@@ -36,6 +36,8 @@ extension Checks {
             try disk("attach", "-quiet", "-nobrowse", "-noautoopen", "-mountpoint", volume.path, image.path)
             var failure: Error?
             var pending: DeliveryBatch?
+            var subfolder: DeliveryBatch?
+            let destination = volume.appending(path: "Temporary folder", directoryHint: .isDirectory)
             var options = ExportOptions()
             options.prefix = "Pending"
             func identifier() throws -> String? {
@@ -44,6 +46,10 @@ extension Checks {
             let original = try identifier()
             do {
                 pending = try await engine.prepareExport([photo], catalogue: [], folder: volume, options: options)
+                if format == "ExFAT" || format.hasPrefix("MS-DOS") {
+                    try manager.createDirectory(at: destination, withIntermediateDirectories: false)
+                    subfolder = try await engine.prepareExport([photo], catalogue: [], folder: destination, options: options)
+                }
                 deliveryTime += try await ContinuousClock().measure {
                     try await deliveryOnVolume(photo, engine: engine, volume: volume, format: format)
                 }
@@ -71,6 +77,12 @@ extension Checks {
             try disk("attach", "-quiet", "-nobrowse", "-noautoopen", "-mountpoint", volume.path, image.path)
             // macOS 15 gives a FAT32 drive a new identifier on every mount.
             let returned = try identifier(), identified = original != nil && returned == original
+            if let subfolder {
+                try manager.removeItem(at: destination)
+                let lost = try await engine.export(subfolder)[0]
+                try expect(lost.written.isEmpty && lost.failed.count == 1 && lost.failed[0].contains("Start the export again."),
+                           "\(format) needs a new export when the destination disappeared during a remount")
+            }
             let again = pending.retry([stopped])
             let resumed: DeliveryReport?
             if let again { resumed = try await engine.export(again)[0] } else { resumed = nil }
@@ -137,7 +149,7 @@ extension Checks {
         try previous.write(to: first)
         let skipped = try await deliver(.skip)
         let numbered = try await deliver(.number)
-        try expect(try skipped.skipped == [first.lastPathComponent + " · Already exists."] &&
+        try expect(try skipped.skipped == [first.lastPathComponent + " · " + ExportConflict.skipped] &&
                    numbered.written == [next] && Data(contentsOf: next) == bytes &&
                    Data(contentsOf: first) == previous, "\(format) skips and numbers without overwriting")
 

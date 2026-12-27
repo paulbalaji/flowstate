@@ -86,13 +86,17 @@ extension Imaging {
 
     // The exclusive lock covers creation through publication. A retry may
     // only unlink an abandoned regular file with our entire staging name.
+    // An empty one may be new and not locked yet. On a network drive a lock may not reach another Mac.
     static func clearPartials(in folder: URL, directory: Int32) throws {
+        var disk = statfs()
+        guard fstatfs(directory, &disk) == 0, disk.f_flags & UInt32(MNT_LOCAL) != 0 else { return }
         for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) {
             guard name.hasPrefix(".flowstate-"), name.hasSuffix(".partial"),
                   let id = UUID(uuidString: String(name.dropFirst(11).dropLast(8))),
                   name == ".flowstate-\(id.uuidString).partial" else { continue }
             var info = stat()
-            guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { continue }
+            guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+                  info.st_size > 0 else { continue }
             let fd = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_EXLOCK | O_CLOEXEC)
             guard fd >= 0 else { continue }
             defer { close(fd) }
@@ -147,27 +151,30 @@ extension Imaging {
     // jump the queue without another read or a second catalogue entry.
     package func reference(_ photo: Photo) throws -> Photo {
         guard let pending = photo.pending else { return photo }
-        if let result = additions[photo.digest] {
-            guard try FileStamp(photo.url) == pending.stamp else { throw Failure("The original changed during import.") }
+        guard let stamp = try FileStamp(photo.url), !stamp.placeholder,
+              stamp == pending.stamp || (pending.stamp == nil && photo.pendingMatch(photo.url, stamp)) else {
+            throw Failure("The original changed during import.")
+        }
+        if pending.stamp != nil, let result = additions[photo.digest] {
             return try result.get()
         }
         try Task.checkCancellation()
         let result = Result<Photo, Error> {
             try autoreleasepool {
-                guard pending.stamp.size <= memory / 4 else { throw Failure("The original is too large to open on this Mac.") }
+                guard stamp.size <= memory / 4 else { throw Failure("The original is too large to open on this Mac.") }
                 let handle = try FolderDiscovery.openLocal(photo.url)
                 defer { try? handle.close() }
                 let bytes = try handle.readToEnd() ?? Data()
-                guard bytes.count == pending.stamp.size, try FileStamp(photo.url) == pending.stamp else {
+                guard bytes.count == stamp.size, try FileStamp(photo.url) == stamp else {
                     throw Failure("The original changed during import.")
                 }
                 let hash = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
                 let details = try readSource(photo.url, digest: hash, photographer: pending.credit, bytes: bytes)
-                guard try FileStamp(photo.url) == pending.stamp else { throw Failure("The original changed during import.") }
+                guard try FileStamp(photo.url) == stamp else { throw Failure("The original changed during import.") }
                 return details
             }
         }
-        if !Task.isCancelled { additions[photo.digest] = result }
+        if !Task.isCancelled, pending.stamp != nil { additions[photo.digest] = result }
         return try result.get()
     }
 
@@ -193,6 +200,12 @@ extension Imaging {
         let ext = input.pathExtension.lowercased()
         guard raw.contains(ext), let type = UTType(filenameExtension: ext) else { return nil }
         return [kCGImageSourceTypeIdentifierHint: type.identifier] as CFDictionary
+    }
+
+    func cameraPreview(_ data: Data, edits: Edits) throws -> CGImage {
+        let camera = try EngineFrame(data).applying(edits)
+        let frame = try camera.needsFit ? camera : camera.reduced(edge: 2048)
+        return try develop(frame, edits: edits, edge: 2048)
     }
 
     // A reduced decode can succeed after only the first progressive scans.
@@ -234,9 +247,7 @@ extension Imaging {
                     throw Failure("Original changed during import.")
                 }
                 dngDigest = Self.dngDigest(input, data)
-                let camera = try EngineFrame(data).applying(.rawDefaults)
-                let frame = try camera.needsFit ? camera : camera.reduced(edge: 2048)
-                image = try develop(frame, edits: .rawDefaults, edge: 2048)
+                image = try cameraPreview(data, edits: .rawDefaults)
             } else {
                 image = try savedPicture(input)
             }
@@ -249,7 +260,8 @@ extension Imaging {
         photo.picture = Picture(image)?.signature
         let preview = bytes == nil ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
         if let file = file(preview) {
-            try jpeg(image, quality: 0.94).write(to: file, options: .atomic)
+            if bytes == nil { try savePreview(image, for: photo, to: file) }
+            else { try jpeg(image, quality: 0.94).write(to: file, options: .atomic) }
         }
         // Ingest has already verified the original and any destination copy.
         photo.requiresLensWarp = bytes == nil ? Self.requiredLensWarp(input, expected: nil) : corrections?.required ?? false
@@ -387,6 +399,12 @@ package actor ImportBatch {
             } catch is CancellationError { throw CancellationError() }
             catch { unavailable = error.localizedDescription }
         }
+    }
+
+    package func referenceStamp(_ photo: Photo) -> FileStamp? {
+        if let stamp = photo.pendingStamp { return stamp }
+        guard let stamp = try? FileStamp(photo.url), photo.pendingMatch(photo.url, stamp) else { return nil }
+        return stamp
     }
 
     package func list(_ urls: [URL]) throws -> [Photo] {

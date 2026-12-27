@@ -1394,7 +1394,7 @@ and half-width stayed within 15%. At Size 25 and Amount 25, 50 and
 100, strength also stayed within 15% at 1200, 1404, 2048 and 3000 px
 on the middle grey chart.
 
-In the unreleased build, Speckled uses small, softly joined clusters.
+Speckled uses small, softly joined clusters.
 Coarse spreads the two sizes further apart. Night Colour adds variation
 in the shadows and between channels. Monochrome removes the colour component.
 

@@ -17,15 +17,15 @@ import UniformTypeIdentifiers
         throw Failure("FAIL \(label)")
     }
 
-    static func fixture(at url: URL, stripes: Bool, width: Int = 900, progressive: Bool = false) throws {
-        let context = CGContext(data: nil, width: width, height: 600, bitsPerComponent: 8, bytesPerRow: 0,
+    static func fixture(at url: URL, stripes: Bool, width: Int = 900, height: Int = 600, progressive: Bool = false) throws {
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         context.setFillColor(red: 0.5, green: 0.3, blue: 0.1, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: width, height: 600))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         if stripes {
             context.setFillColor(gray: 0.1, alpha: 1)
             for x in stride(from: 0, to: width, by: 20) {
-                context.fill(CGRect(x: x, y: 0, width: 10, height: 600))
+                context.fill(CGRect(x: x, y: 0, width: 10, height: height))
             }
         }
         let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
@@ -52,6 +52,7 @@ import UniformTypeIdentifiers
         let flat = card.appending(path: "plain.jpg")
         try fixture(at: input, stripes: true)
         try fixture(at: flat, stripes: false)
+        try await classicChecks(root)
         // Simulate a Lightroom JPEG with a Camera Raw packet in APP1.
         let packet = """
         <x:xmpmeta xmlns:x="adobe:ns:meta/">
@@ -88,6 +89,8 @@ import UniformTypeIdentifiers
         try await grayMixerPixelChecks(engine: engine)
         try await finishingChecks(engine: engine)
         try await CropChecks.run(root, engine: engine)
+        try await EditToolChecks.run(root, engine: engine)
+        try savedRepairChecks(photo, root)
         try syncChecks(photo)
         try sliderChecks()
         try layoutChecks()
@@ -531,7 +534,18 @@ import UniformTypeIdentifiers
     }
 
     static func main() async {
-        do { try await run() }
+        do {
+            if CommandLine.arguments.dropFirst().first == "--brush-timing" { return try await brushTiming() }
+            if CommandLine.arguments.dropFirst().first == "--brush-crash" { return try await brushCrash() }
+            try await subjectChecks()
+            if CommandLine.arguments.dropFirst().first == "--subject-only" { return try await subjectFiles() }
+            try await brushChecks()
+            if CommandLine.arguments.dropFirst().first == "--brush-only" { return }
+            try await run()
+            try await maskPlaceCheck()
+            try await maskTurnCheck()
+            try await maskGuardOnPicture()
+        }
         catch { print(error.localizedDescription); exit(1) }
     }
 }

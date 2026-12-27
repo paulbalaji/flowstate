@@ -13,7 +13,13 @@ extension Checks {
         let metadata: [CFString: Any] = [
             kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 45, kCGImagePropertyGPSLatitudeRef: "N",
                                             kCGImagePropertyGPSLongitude: 30, kCGImagePropertyGPSLongitudeRef: "E"],
-            kCGImagePropertyExifDictionary: [kCGImagePropertyExifBodySerialNumber: "Secret123"],
+            kCGImagePropertyExifDictionary: [
+                kCGImagePropertyExifBodySerialNumber: "Secret123",
+                kCGImagePropertyExifDateTimeOriginal: "2024:02:29 23:59:59",
+                kCGImagePropertyExifDateTimeDigitized: "2024:02:29 23:59:59",
+                kCGImagePropertyExifOffsetTimeOriginal: "+05:45", kCGImagePropertyExifOffsetTimeDigitized: "+05:45",
+                kCGImagePropertyExifSubsecTimeOriginal: "071", kCGImagePropertyExifSubsecTimeDigitized: "071"
+            ],
             kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Test Camera"]
         ]
         CGImageDestinationAddImage(writer, pixels, metadata as CFDictionary)
@@ -23,6 +29,7 @@ extension Checks {
               (props[kCGImagePropertyExifDictionary] as? [CFString: Any])?[kCGImagePropertyExifBodySerialNumber] as? String == "Secret123"
         else { throw Failure("Missing GPS or serial number in the test original.") }
         var photo = try await engine.ingest(tagged)
+        TimeCorrection.shift(seconds: 7200).apply(to: &photo)
         photo.edits = source.edits
         photo.photographer = "François"
         photo.copyright = "© North Press"
@@ -42,7 +49,7 @@ extension Checks {
         settings.prefix = "Proof"
         let presets = try ExportPreset.change([], name: "Proofs", settings: settings)
         let renamed = try ExportPreset.change(presets, original: "Proofs", name: "Web")
-        let reloaded = try JSONDecoder().decode([ExportPreset].self, from: JSONEncoder().encode(renamed))
+        let reloaded = try ExportPreset.load(JSONEncoder().encode(renamed))
         try expect(reloaded.first?.settings == settings, "rename and reload keep size, naming and privacy choices")
         settings.includeCredit = false
         let privateSet = try ExportPreset.change(reloaded, original: "Web", name: "Web", settings: settings)
@@ -62,13 +69,11 @@ extension Checks {
         }
         let unique = try ExportPreset.change(cafe, name: "Cafe", settings: presets[0].settings)
         try expect(unique.count == 2, "preset names distinguish accents but reject case and composition duplicates")
-        let duplicates = cafe + (try ExportPreset.change([], name: "CAFE\u{301}", settings: presets[0].settings))
-            + (try ExportPreset.change([], name: "Café 2", settings: settings)) + cafe
-        let loaded = try ExportPreset.load(JSONEncoder().encode(duplicates))
-        let remaining = try ExportPreset.change(loaded, original: "Café 3")
-        try expect(loaded.count == 4 && loaded.first { $0.name == "CAFÉ 3" }?.settings.includeCredit == true &&
-                   remaining.map(\.name) == ["Café", "Café 2", "Café 4"] && remaining.allSatisfy { !$0.settings.includeCredit },
-                   "numbering equivalent preset names preserves each privacy choice")
+        let duplicate = try ExportPreset.change([], name: "CAFE\u{301}", settings: presets[0].settings)
+        do {
+            _ = try ExportPreset.load(JSONEncoder().encode(cafe + duplicate))
+            throw Failure("Loaded ambiguous export privacy settings.")
+        } catch let failure as Failure where failure.errorDescription == "An export preset already has that name." {}
         let journal = Catalogue.Journal(catalogue)
         for format in [ExportFormat.jpeg, .tiff] {
             for include in [false, true] {
@@ -86,6 +91,14 @@ extension Checks {
                 let iptc = properties[kCGImagePropertyIPTCDictionary] as? [CFString: Any]
                 let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
                 let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+                try expect(exif?[kCGImagePropertyExifDateTimeOriginal] as? String == "2024:03:01 01:59:59"
+                           && exif?[kCGImagePropertyExifDateTimeDigitized] as? String == "2024:03:01 01:59:59"
+                           && exif?[kCGImagePropertyExifOffsetTimeOriginal] as? String == "+05:45"
+                           && exif?[kCGImagePropertyExifOffsetTimeDigitized] as? String == "+05:45"
+                           && exif?[kCGImagePropertyExifSubsecTimeOriginal] as? String == "071"
+                           && exif?[kCGImagePropertyExifSubsecTimeDigitized] as? String == "071"
+                           && tiff?[kCGImagePropertyTIFFDateTime] == nil,
+                           "\(format) carries the shifted clock, zone and fractions regardless of credit")
                 let tags = CGImageSourceCopyMetadataAtIndex(image, 0, nil)
                 let packet = tags.flatMap { CGImageMetadataCreateXMPData($0, nil) }
                     .map { String(decoding: $0 as Data, as: UTF8.self) } ?? ""
@@ -251,7 +264,7 @@ extension Checks {
         }
         let skipped = try await engine.export(prepare(.skip), journal: Catalogue.Journal(db))[0]
         let numbered = try await engine.export(prepare(.number), journal: Catalogue.Journal(db))[0]
-        try expect(try skipped.skipped == ["Print-0001.jpg · Already exists."] &&
+        try expect(try skipped.skipped == ["Print-0001.jpg · " + ExportConflict.skipped] &&
                    numbered.written == [root.appending(path: "Print-0001-2.jpg")] && Data(contentsOf: camera) == bytes,
                    "Skip and Add a number still deliver safely without listing the folder")
     }

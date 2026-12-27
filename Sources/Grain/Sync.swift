@@ -6,7 +6,7 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
     case profile, whiteBalance, exposure, contrast, highlights, shadows, whites, blacks
     case texture, clarity, dehaze, vibrance, saturation, parametricCurve, pointCurve
     case mixer, grayMixer, grading, calibration, sharpening, luminanceNoise, colorNoise
-    case distortion, lensVignette, transform, rotation, vignette, grain, crop
+    case distortion, lensVignette, transform, rotation, vignette, glow, grain, crop, heal, masks
 
     package var title: String {
         switch self {
@@ -37,34 +37,18 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
         case .transform: "Transform"
         case .rotation: "Rotate (Transform)"
         case .vignette: "Post-Crop Vignette"
+        case .glow: "Glow"
         case .grain: "Grain"
         case .crop: "Crop & Rotation"
+        case .heal: "Heal"
+        case .masks: "Masking"
         }
     }
-
-    package static let standard: Set<EditGroup> = {
-        let groups = sg_standard_edit_groups()
-        return Set(allCases.filter {
-            switch $0 {
-            case .profile: groups.profile
-            case .whiteBalance: groups.white_balance
-            case .exposure, .contrast, .highlights, .shadows, .whites, .blacks: groups.tone
-            case .texture, .clarity, .dehaze, .vibrance, .saturation: groups.presence
-            case .parametricCurve, .pointCurve: groups.curves
-            case .mixer, .grayMixer: groups.mixer
-            case .grading: groups.grading
-            case .calibration: groups.calibration
-            case .sharpening, .luminanceNoise, .colorNoise: groups.detail
-            case .distortion, .lensVignette: groups.lens
-            case .transform, .rotation: groups.transform
-            case .vignette, .grain: groups.effects
-            case .crop: groups.crop
-            }
-        })
-    }()
 }
 
 extension Photo {
+    package var copyGroups: Set<EditGroup> { modifiedGroups.subtracting([.crop, .heal, .masks]) }
+
     package var modifiedGroups: Set<EditGroup> {
         var groups = edits.modifiedGroups
         if isRaw {
@@ -75,9 +59,9 @@ extension Photo {
     }
 
     // Photo-specific groups such as gradients belong here only by explicit
-    // selection. Heal belongs to the original and stays out of the picker.
+    // selection. Heal belongs to the original, so no preset can hold it.
     package var presetGroups: Set<EditGroup> {
-        modifiedGroups.subtracting([.whiteBalance, .exposure, .crop, .rotation])
+        modifiedGroups.subtracting([.whiteBalance, .exposure, .crop, .rotation, .heal, .masks])
     }
 }
 
@@ -121,8 +105,21 @@ extension Edits {
     // RAW temperature and tint are absolute. A finished picture has only
     // shifts from its own white balance. Neither pair transfers to the other.
     package func applying(to photos: [Photo], fromRaw: Bool, groups: Set<EditGroup>, previous: Edits?,
-                          preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil) throws -> (edits: [Edits], skipped: Int) {
+                          preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil, preset: Bool = false) throws -> (edits: [Edits], skipped: Int) {
         var values = try applying(to: photos.map(\.edits), groups: groups, previous: previous)
+        // Only transfers between photos combine local work. Internal group
+        // restoration (including Undo and panel comparisons) still replaces it.
+        if previous == nil {
+            for i in photos.indices {
+                let own = photos[i].edits
+                if groups.contains(.heal) {
+                    values[i].repairs = try repairs.map { try $0.adding(to: own.repairs) } ?? own.repairs
+                }
+                if groups.contains(.masks), preset || masks?.hasSubject != true {
+                    values[i].masks = masks.flatMap { MaskSet.add($0, to: own.masks) } ?? own.masks
+                }
+            }
+        }
         let balance = previous.map { $0.white != white || $0.warmth != warmth || $0.tint != tint } ?? groups.contains(.whiteBalance)
         var skipped = 0
         if balance {
@@ -152,11 +149,27 @@ extension Edits {
     private func applying(to targets: [Edits], groups: Set<EditGroup> = [], previous: Edits? = nil) throws -> [Edits] {
         // Bound the transient JSON arena even for Select All on a large shoot.
         let selected = groups.map(\.rawValue)
+        // Apply once to a selection with identical settings. White balance
+        // eligibility is still checked per original by the caller.
+        if targets.count > 1, let first = targets.first, targets.dropFirst().allSatisfy({ $0 == first }) {
+            let values = try applying(to: [first], groups: groups, previous: previous)
+            return Array(repeating: values[0], count: targets.count)
+        }
         var results = [Edits]()
         results.reserveCapacity(targets.count)
         for start in stride(from: 0, to: targets.count, by: 256) {
             let batch = Array(targets[start..<min(start + 256, targets.count)])
-            let values: [Edits] = try Request(targets: batch, source: self, previous: previous, selected: selected, modified: false).run()
+            var values: [Edits] = try Request(targets: batch, source: self, previous: previous, selected: selected, modified: false).run()
+            // The mask engine decides, so Auto Sync carries only what changed and
+            // masks from a newer version stay on their photo.
+            for i in values.indices {
+                let own = batch[i].masks
+                if let previous {
+                    values[i].masks = previous.masks == masks ? own : MaskSet.sync(own, from: previous.masks, to: masks)
+                } else {
+                    values[i].masks = groups.contains(.masks) ? MaskSet.replace(own, with: masks) : own
+                }
+            }
             results.append(contentsOf: values)
         }
         return results

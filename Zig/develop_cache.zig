@@ -10,6 +10,7 @@ pub const Stage = enum {
     calibration,
     contrast,
     highlights,
+    glow,
     vibrance,
     mixer,
     regions,
@@ -31,7 +32,9 @@ pub const Cache = struct {
     work: []f32 = &.{},
     saved: []f32 = &.{},
     size: [4]usize = undefined,
+    scene: ?@import("develop_local.zig").Scene = null,
     settings: d.Settings = .{},
+    mask_changes: @import("masks.zig").Changes = @splat(0),
     knots: std.ArrayList(Point) = .empty,
     stage: ?Stage = null,
     grain: @import("grain.zig").Field = .{},
@@ -67,8 +70,15 @@ pub const Cache = struct {
         // Pass order differs from the field order in the C struct.
         // Enabling grain can enlarge a small crop to its display size.
         var earliest: ?Stage = if ((settings.grain == 0) != (self.settings.grain == 0) and settings.edge != 0) .vertical else null;
+        for (std.enums.values(Stage), self.mask_changes, @import("masks.zig").changes(settings.masks)) |key, old, now| {
+            if (old != now) {
+                if (earliest == null or @backingInt(key) < @backingInt(earliest.?)) earliest = key;
+                break;
+            }
+        }
         comptime var stage: Stage = .contrast;
         inline for (@typeInfo(d.Settings).@"struct".field_names) |name| {
+            if (comptime std.mem.eql(u8, name, "masks")) continue;
             if (comptime @hasField(Stage, name)) stage = @field(Stage, name);
             const equal = if (comptime std.mem.eql(u8, name, "curves"))
                 self.sameCurves(settings)
@@ -83,6 +93,7 @@ pub const Cache = struct {
 
     pub fn restore(self: *const Cache, pic: *d.Picture) void {
         pic.width, pic.height, pic.full_long_edge, pic.grain_edge = self.size;
+        pic.scene = self.scene;
         pic.pixels = pic.pixels[0 .. 3 * pic.width * pic.height];
         @memcpy(pic.pixels, self.saved[0..pic.pixels.len]);
     }
@@ -91,6 +102,7 @@ pub const Cache = struct {
         if (self.saved.len == 0) self.saved = try allocator.alloc(f32, self.work.len);
         @memcpy(self.saved[0..pic.pixels.len], pic.pixels);
         self.size = .{ pic.width, pic.height, pic.full_long_edge, pic.grain_edge };
+        self.scene = pic.scene;
         self.stage = stage;
     }
 
@@ -98,6 +110,8 @@ pub const Cache = struct {
     // mutate or free all four knot arrays as soon as the call returns.
     pub fn remember(self: *Cache, settings: d.Settings) !void {
         self.settings = settings;
+        self.mask_changes = @import("masks.zig").changes(settings.masks);
+        self.settings.masks = null;
         self.knots.clearRetainingCapacity();
         for (&self.settings.curves) |*curve| {
             if (curve.count != 0) try self.knots.appendSlice(allocator, curve.points.?[0..curve.count]);

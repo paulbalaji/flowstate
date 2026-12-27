@@ -26,8 +26,36 @@ extension Checks {
                    disconnected.cachedPreview(added, edge: 2048) == nil,
                    "Add keeps its thumbnail available offline without caching it as a finished edit")
         try bytes.write(to: source)
+        try await engine.saveLoupe(added)
+        var turned = added
+        turned.edits.turns = 1
+        try await engine.saveLoupe(turned)
+        try manager.removeItem(at: source)
+        await disconnected.prepareLoupe(added, native: false)
+        await disconnected.prepareLoupe(turned, native: false)
+        var newer = turned
+        newer.edits.exposure = 1
+        await disconnected.prepareLoupe(newer, native: false)
+        try expect(disconnected.loupePreview(added, native: false)?.image.width == 900 &&
+                   disconnected.loupePreview(turned, native: false)?.image.width == 600 &&
+                   disconnected.loupePreview(newer, native: false) == nil,
+                   "Add saves a larger offline picture and isolates a rotated edit from a later exposure")
+        // With both large pictures gone a virtual copy must still have its own
+        // orientation. A newer edit cannot borrow either thumbnail.
+        let tiny = Imaging(previews: cache)
+        let names = try manager.contentsOfDirectory(atPath: cache.path)
+        for name in names where !name.contains("grid") && !name.hasSuffix("embedded.jpg") {
+            try manager.removeItem(at: cache.appending(path: name))
+        }
+        let originalTile = try await tiny.thumbnail(added)
+        let turnedTile = try await tiny.thumbnail(turned)
+        try expect(originalTile.image.width == 640 && turnedTile.image.height == 640 &&
+                   turnedTile.image.width == originalTile.image.height && tiny.cachedPreview(newer, edge: 640) == nil,
+                   "the grid keeps matching thumbnails for the original and rotated edit offline")
+        try bytes.write(to: source)
         try manager.removeItem(at: cache.appending(path: previewFile(added, "embedded")))
         var photo = try await engine.ingest(source)
+        await engine.prepareLoupe(photo, native: true)
         let tile = try await engine.preview(photo, edge: 640)
         try expect(engine.cachedPreview(photo, edge: 640) === tile &&
                    engine.cachedPreview(photo, edge: 2048) == nil, "warm filmstrip is immediately available at its real size")
@@ -36,12 +64,16 @@ extension Checks {
         try expect(engine.cachedPreview(edited, edge: 640) == nil &&
                    engine.cachedPreview(edited, edge: 640, original: true) === tile,
                    "edited and Before requests cannot reuse the wrong pixels")
+        try expect(engine.loupePreview(photo, native: true)?.image.width == photo.width &&
+                   engine.loupePreview(edited, native: true) == nil,
+                   "a focus check uses the full JPEG and never covers an edit with the camera picture")
         let full = try await engine.preview(edited, edge: 2048)
         guard let original = CIImage(contentsOf: source) else { throw Failure("Missing JPEG fixture") }
         let export = try await engine.develop(original, edits: edited.edits, edge: 0, nativeEdge: 0)
         try expect(try matches(full, export), "a JPEG that fits without resizing keeps its export pixels in Develop")
         let repeated = try await engine.preview(edited, edge: 2048)
-        try expect(full === repeated && engine.cachedPreview(photo, edge: 2048) == nil,
+        try expect(full === repeated && engine.loupePreview(edited, native: false)?.image === full &&
+                   engine.cachedPreview(photo, edge: 2048) == nil,
                    "Develop and detail share a completed render only for matching edits")
         _ = try await engine.preview(edited, edge: 512, geometryOnly: true)
         try expect(engine.cachedPreview(edited, edge: 512) == nil, "metering cannot replace Navigator pixels")
@@ -58,6 +90,7 @@ extension Checks {
         try fixture(at: source, stripes: false)
         let replacement = try await engine.ingest(source)
         try expect(replacement.id == photo.id && replacement.digest != photo.digest &&
+                   engine.loupePreview(replacement, native: true) == nil &&
                    engine.cachedPreview(replacement, edge: 640) == nil,
                    "a reused card path cannot show the previous photograph")
         photo.edits.lens = false

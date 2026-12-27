@@ -17,6 +17,13 @@ The [National Park Service](https://www.nps.gov/glac/learn/photosmultimedia/phot
 | [Howe Ridge](https://www.flickr.com/photos/glaciernps/25711252203/) | Jacob W. Frank, National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3APastel_Sunrise_over_Howe_Ridge_%2825711252203%29.jpg) |
 | [Many Glacier](https://www.flickr.com/photos/glaciernps/19431136310/) | Jacob W. Frank, National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3AMany_Glacier_Valley_Sunrise_%2819431136310%29.jpg) |
 
+Two more photographs appear only on the Features page. They are not in the sample download.
+
+| Sample | Credit | Source |
+|---|---|---|
+| [Chief Mountain](https://www.flickr.com/photos/glaciernps/48490364537/) | National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3ASpring_Sunset_over_Glacier_National_Park_%2848490364537%29.jpg) |
+| [Sun Point](https://www.flickr.com/photos/glaciernps/54005563175/) | Sophia Britto, National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3ASun_Point_and_St_Mary_Lake_%2854005563175%29.jpg) |
+
 The About window uses the same public domain Howe Ridge photograph, credited to Jacob W. Frank, National Park Service.
 
 ## Refresh both surfaces
@@ -61,9 +68,30 @@ done
 sips -s format jpeg -s formatOptions 55 --resampleWidth 1600 "$sample" --out website/photos/golden-valley-1600.jpg
 ```
 
+## Features pictures
+
+The Features page uses `website/photos/` too. Before and After are exports from the same photo with flowstate 0.5.0, at 1800 × 1200 (Heal 1500 × 1000).
+
+| File | Sample | How to remake it |
+|---|---|---|
+| `masks-before`, `masks-after` | Chief Mountain | One linear gradient from 10% to 62% of the height with Exposure −1.20 and Contrast +20. Another from 90% up to 55% with Exposure +1.60, Shadows +50 and Temp +14. |
+| `heal-before`, `heal-after` | Grinnell | Click eleven stones on the ice at the right with Heal and keep the source it chooses. Export at full size and take 1500 × 1000 at (3862, 1882). |
+| `glow-before`, `glow-after` | Sun Point | Halation, Amount 100, Range 60, Spread 80 |
+
+The other pictures show the workspace at 1080 × 720 points, captured offscreen at 2160 × 1440. The capture tool only draws the two README views, so these need scenes of their own. Keep local folder names out of them.
+
+| File | Workspace | Phone crop |
+|---|---|---|
+| `compare` | Compare with Golden Valley, Fifty Mountain, Many Glacier and Mount Wilbur | 1080 × 1350 at (0, 78) |
+| `grain` | Golden Valley at 100% in Develop. Grain is Speckled, Amount 45, Size 25, Roughness 50. The left panel and filmstrip are hidden. | 1040 × 1300 at (1120, 72) |
+| `presets` | Many Glacier in Develop with four saved presets and Black and White applied. The right panel and filmstrip are hidden. | 1040 × 1300 at (0, 72) |
+| `lightroom` | Library after importing a made-up Lightroom catalogue with eleven samples and one virtual copy. The right panel and filmstrip are hidden. | 1040 × 1300 at (0, 72) |
+
+Save the phone crops 1040 pixels wide as `-tall.avif`. Use `sips` as above at quality 55 for AVIF, and 70 at 1000 pixels wide for JPEG.
+
 ## Roadmap pictures
 
-In `website/index.html`, put the newest release first and give it the `released` class for the red mark. Keep `id="next"` on the first upcoming release. Show one change per version at 12∶5, with the same framing on phones and laptops. Use a working build for upcoming tools and replace the picture if the tool changes before release.
+In `website/releases/index.html`, put the newest release first and give it the `released` class for the red mark. The home page repeats that release. In `website/roadmap/index.html`, keep `id="next"` on the first upcoming release. Show one change per version at 12∶5, with the same framing on phones and laptops. Use a working build for upcoming tools and replace the picture if the tool changes before release. Leave the picture out while there is nothing real to show.
 
 Use sRGB and measure crops in pixels from the top left. For tagged screenshots, use `git show v0.1.0:website/screenshots/library.jpg` or `git show v0.2.0:website/screenshots/develop.jpg` and redirect the output to a temporary file.
 
@@ -74,13 +102,13 @@ Use sRGB and measure crops in pixels from the top left. For tagged screenshots, 
 | 0.2.0 | `balance` | From Develop with Golden Valley open, centre the 552 × 160 white balance panel at (2052, 672) on a 600 × 250 dark grey background (`#282828`). |
 | 0.1.0 | `flags` | From Library take 792 × 330 at (451, 99), covering Golden Valley and Oldman Lake. |
 | 0.4.0 | `crop` | Turn a copy of Apgar 6.5° anticlockwise and take the central 5600 × 2200 pixels. Open it in Crop at 2300 × 1512 and unlock the aspect ratio. Centre a frame 84% of the width and 72% of the height. Capture at +6.30° while turning so the waterline is level and the fine grid shows. Take 1320 × 550 at (418, 369). |
-| 0.5.0 | `gradient` | In a build with Masking, open Oldman Lake in Develop at 1800 × 1080. Drag a linear gradient from (45%, 9%) to (54%, 50%) of the photo, measured from the top left. Show the red overlay and take 660 × 275 at (414, 200) in the capture. |
+| 0.5.0 | `gradient` | In 0.5.0, open Oldman Lake in Develop at 1110 × 1080 points. Drag a linear gradient from (45%, 9%) to (54%, 50%) of the photo, measured from the top left. Show the red overlay and draw the window offscreen at three pixels per point, 3330 × 3240. Take 1500 × 625 at (632, 843) and resize to 1320 × 550. Like the Features pictures, it needs a scene of its own. |
 
-Save each crop as a PNG outside the site, then use `sips` as above, at quality 64 for AVIF (68 for Crop) and 82 for JPEG (69 for Crop, 92 for flags, white balance and the gradient). Keep both files below 120 KB each and use their pixel dimensions on the image.
+Save each crop as a PNG outside the site, then use `sips` as above, at quality 64 for AVIF (68 for Crop) and 82 for JPEG (69 for Crop, 66 for the gradient, 92 for flags and white balance). Keep both files below 120 KB each and use their pixel dimensions on the image.
 
 ## Preview and publish the website
 
-[flowstate.rocks](https://flowstate.rocks/) serves only the static files in `website/`. Preview with `python3 -m http.server 8080 --directory website --bind 127.0.0.1`. The Cloudflare Worker configuration lives in `wrangler.jsonc`. Check the upload with `npx --yes wrangler@4.177.0 deploy --dry-run`. An authorised maintainer can publish the same directory by omitting `--dry-run`. The old address redirects here with the Worker in `website-redirect/`, published the same way with `--config website-redirect/wrangler.jsonc`.
+[flowstate.rocks](https://flowstate.rocks/) serves only the static files in `website/`: the home page, Features, Releases, Roadmap and Install. The header and footer are written out in all five pages, so change them together. At a release, move the version from Roadmap to Releases and update it on the home page and under Install. Preview with `python3 -m http.server 8080 --directory website --bind 127.0.0.1`. The Cloudflare Worker configuration lives in `wrangler.jsonc`. Check the upload with `npx --yes wrangler@4.177.0 deploy --dry-run`. An authorised maintainer can publish the same directory by omitting `--dry-run`. The old address redirects here with the Worker in `website-redirect/`, published the same way with `--config website-redirect/wrangler.jsonc`.
 
 ## Link preview
 

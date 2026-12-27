@@ -61,7 +61,22 @@ const Luminance = struct {
     amount: f32,
     noise: f32,
     contrast: f32,
+    detail: f32,
     pub const measure = local.moments;
+
+    pub fn at(self: Luminance, pic: *const develop.Picture, i: usize) ?Luminance {
+        const value = pic.local.amount("noise", i, self.amount);
+        if (value <= 0) return null;
+        const amount = value / 100;
+        const floor = self.noise;
+        const high = std.math.clamp(60 * (floor - 0.003), 0, 1);
+        const measured = (0.01 + 2 * floor + 0.055 * high) * (0.65 + amount);
+        const sigma = @max(measured, 0.022 + 0.006 * amount) * (1.4 - 0.008 * self.detail);
+        var result = self;
+        result.amount = @min(0.95, 0.14 + 810 * floor) * @sqrt(amount) * (1 + 0.3 * @max(0, 1 - 2 * amount));
+        result.noise = sigma * sigma;
+        return result;
+    }
 
     pub fn adjust(self: Luminance, rgb: RGB, mean: @Vector(2, f32)) RGB {
         const y = local.light(rgb);
@@ -79,7 +94,7 @@ const Luminance = struct {
 
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
     const prepare = local.Guides.preparing(pic);
-    if (s.chroma == 0 and s.luminance == 0 and !prepare) return;
+    if (s.chroma == 0 and s.luminance == 0 and !pic.local.has("noise") and !prepare) return;
     const floor = pic.noise_floor orelse noiseFloor(pic);
     const high = std.math.clamp(60 * (floor - 0.003), 0, 1);
     if (s.chroma != 0) {
@@ -90,15 +105,11 @@ pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Alloca
             .threshold = sigma * sigma,
         });
     }
-    if (s.luminance != 0 or prepare) {
-        const amount = s.luminance / 100;
-        // Keep a small tolerance for visible fluctuations on clean
-        // files without widening the filter on already noisy frames.
-        const measured = (0.01 + 2 * floor + 0.055 * high) * (0.65 + amount);
-        const sigma = @max(measured, 0.022 + 0.006 * amount) * (1.4 - 0.008 * s.luma_detail);
+    if (s.luminance != 0 or pic.local.has("noise") or prepare) {
         try local.window(pic, scratch, 1.75 + 65 * floor + high, Luminance{
-            .amount = @min(0.95, 0.14 + 810 * floor) * @sqrt(amount) * (1 + 0.3 * @max(0, 1 - 2 * amount)),
-            .noise = sigma * sigma,
+            .amount = s.luminance,
+            .noise = floor,
+            .detail = s.luma_detail,
             .contrast = 0.001 * s.luma_contrast,
         });
     }

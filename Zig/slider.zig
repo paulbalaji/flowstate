@@ -69,7 +69,7 @@ const Scale = extern struct {
 
     fn increment(self: Scale, coarse: bool, fine: bool) f64 {
         if (fine) return 1 / self.precision();
-        if (self.lower == -5 and self.upper == 5 and self.digits == 2) return if (coarse) 0.33 else 0.1;
+        if (self.digits == 2 and self.lower == -self.upper and self.upper >= 4 and self.upper <= 5) return if (coarse) 0.33 else 0.1;
         if (self.lower >= 1000) return if (coarse) 250 else 50;
         if (self.digits == 0 and self.span() >= 200) return if (coarse) 20 else 5;
         return @as(f64, if (coarse) 5 else 1) / self.precision();

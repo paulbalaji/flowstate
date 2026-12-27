@@ -33,13 +33,17 @@ final class Projects {
         else { open(nil) }
         // Closing the window ends the app too.
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [weak self] _ in
-            MainActor.assumeIsolated { _ = self?.library?.keepCrop() }
+            MainActor.assumeIsolated {
+                // A number typed without Return counts too, even if another app is in front.
+                if let entry = self?.library?.keyboard.entry { entry.window?.makeFirstResponder(nil) }
+                _ = self?.library?.keepTool()
+            }
         }
     }
 
     // The background task owns the connection until the backup and upgrade
     // are complete. Only the main actor uses it after the handover.
-    @concurrent private static func prepare(_ file: URL?, root: URL, create: Bool) async throws -> sending (Catalogue, [Photo], [URL], [SavedFilter]) {
+    @concurrent private static func prepare(_ file: URL?, root: URL, create: Bool) async throws -> sending (Catalogue, [Photo], [URL], [SavedFilter], Library.InitialIndex) {
         let db: Catalogue
         if let file {
             let path = create ? file : file.standardizedFileURL.resolvingSymlinksInPath()
@@ -47,7 +51,9 @@ final class Projects {
             db = try Catalogue.project(path, cache: root, create: create)
         } else { db = try Catalogue(at: root) }
         try Task.checkCancellation()
-        return try (db, db.loadUpdated(), db.trackedFolders(), db.savedFilters())
+        let photos = try db.loadUpdated()
+        try Task.checkCancellation()
+        return try (db, photos, db.trackedFolders(), db.savedFilters(), Library.InitialIndex(db, photos))
     }
 
     func stopOpening() {
@@ -68,7 +74,7 @@ final class Projects {
             return
         }
         // Before reading, in case it is the same project again.
-        if let library, !library.keepCrop() { return }
+        if let library, !library.keepTool() { return }
         loadingFile = url
         loader = Task {
             defer {
@@ -83,9 +89,9 @@ final class Projects {
             do {
                 if let backup, let url { try await Catalogue.restore(from: backup, to: url) }
                 try Task.checkCancellation()
-                let (db, photos, folders, filters) = try await Self.prepare(url, root: root, create: create)
+                let (db, photos, folders, filters, index) = try await Self.prepare(url, root: root, create: create)
                 try Task.checkCancellation()
-                let next = Library(catalogue: db, loaded: photos, folders: folders, filters: filters)
+                let next = Library(catalogue: db, loaded: photos, folders: folders, filters: filters, prepared: index)
                 library?.clearUndo()
                 library?.savePosition()
                 library?.stopMonitoring()
@@ -109,6 +115,16 @@ final class Projects {
             panel.message = "Choose a new file. Edits and collections are saved automatically. Originals stay in place."
         }
         if panel.runModal() == .OK, let file = panel.url { open(file, create: create) }
+    }
+
+    func chooseClassic() {
+        guard let library, !busy else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Import Lightroom Catalogue"
+        panel.message = "Choose a Lightroom Classic catalogue to review. Originals stay in place."
+        panel.allowedContentTypes = [UTType(filenameExtension: "lrcat") ?? .data]
+        panel.prompt = "Review"
+        if panel.runModal() == .OK, let file = panel.url { library.reviewClassic(file) }
     }
 
     func backup() {
@@ -203,7 +219,7 @@ struct ProjectActions: View {
             }.disabled(library.photos.isEmpty)
         }
         Button("Find Exported Edit…") { projects.library?.chooseExport() }
-            .disabled(projects.library?.cropTool != false)
+            .disabled(projects.library?.toolOpen != false)
         Button("Locate Original…") {
             if let library = projects.library, let photo = library.active { library.locateOriginal(photo) }
         }.disabled(projects.library?.current == nil)

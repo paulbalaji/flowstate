@@ -23,7 +23,7 @@ typedef enum sg_action : uint8_t {
     SG_ACTION_BALANCE = 10,
     SG_ACTION_MONO = 11,
     SG_ACTION_COMPARE = 12,
-    SG_ACTION_COMPARE_PHOTOS = 50,
+    SG_ACTION_COMPARE_PHOTOS = 54,
     SG_ACTION_ZOOM = 13,
     SG_ACTION_BEFORE = 14,
     SG_ACTION_NAVIGATE = 15,
@@ -56,7 +56,18 @@ typedef enum sg_action : uint8_t {
     SG_ACTION_SYNC_IMMEDIATE = 42,
     SG_ACTION_MATCH_TOTAL_EXPOSURES = 43,
     SG_ACTION_SWAP_CROP_ASPECT = 44,
-    SG_ACTION_FINISH_TOOL = 45
+    SG_ACTION_FINISH_TOOL = 45,
+    SG_ACTION_MASK = 46,
+    SG_ACTION_GRADIENT = 47,     // 0 linear, 1 radial
+    SG_ACTION_MASK_OVERLAY = 48, // 0 on or off, 1 next colour
+    SG_ACTION_INVERT_MASK = 49,
+    SG_ACTION_DELETE_MASK = 50,
+    SG_ACTION_STEP_MASK = 51,    // -1 up, 1 down. Option moves the mask
+    SG_ACTION_RENAME_MASK = 52,
+    SG_ACTION_BRUSH_SIZE = 53,
+    SG_ACTION_HEAL = 55,
+    SG_ACTION_HIDE_SPOTS = 56,
+    SG_ACTION_DELETE_SPOT = 57
 } sg_action;
 
 typedef struct {
@@ -68,7 +79,7 @@ typedef struct {
 
 typedef struct {
     bool command, shift, option, control;
-    bool develop, single, cropping, typing;
+    bool develop, single, cropping, typing, masking, brushing, healing;
 } sg_shortcut_input;
 
 // Key is a single layout-normalised Unicode scalar, including AppKit special keys.

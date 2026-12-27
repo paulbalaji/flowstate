@@ -7,21 +7,23 @@ struct CollectionPanel: View {
 
     var body: some View {
         SidebarGroup("Collections", empty: lib.albums.isEmpty && lib.savedFilters.isEmpty) {
-            ForEach(lib.albums, id: \.self) { name in
-                let scope = Scope.album(name)
-                SidebarRow(title: name, count: lib.tally[scope, default: 0], selected: lib.scope == scope) { lib.scope = scope }
-                    .help(name)
-                    .dropDestination(for: CollectionItem.self) { items, _ in lib.addToCollection(name, dropped: items) }
-                    .contextMenu {
-                        Button("Rename…") { lib.scope = scope; lib.sheet = .rename }
-                        Button("Remove Collection") { lib.replaceCollection(name, with: nil) }
-                    }
-            }
-            ForEach(lib.savedFilters, id: \.name) { saved in
-                // No number. It would mean searching the whole catalogue after every change.
-                SidebarRow(title: saved.name, symbol: "magnifyingglass", selected: lib.smartCollection == saved) { lib.recall(saved) }
-                    .help("Smart collection. Searches all photos for " + saved.name)
-                    .contextMenu { Button("Delete Smart Collection") { lib.deleteFilter(saved) } }
+            LazyVStack(spacing: 0) {
+                ForEach(lib.albums, id: \.self) { name in
+                    let scope = Scope.album(name)
+                    SidebarRow(title: name, count: lib.tally[scope, default: 0], selected: lib.scope == scope) { lib.scope = scope }
+                        .help(name)
+                        .dropDestination(for: CollectionItem.self) { items, _ in lib.addToCollection(name, dropped: items) }
+                        .contextMenu {
+                            Button("Rename…") { lib.scope = scope; lib.sheet = .rename }
+                            Button("Remove Collection") { lib.replaceCollection(name, with: nil) }
+                        }
+                }
+                ForEach(lib.savedFilters, id: \.name) { saved in
+                    // No number. It would mean searching the whole catalogue after every change.
+                    SidebarRow(title: saved.name, symbol: "magnifyingglass", selected: lib.smartCollection == saved) { lib.recall(saved) }
+                        .help("Smart collection. Searches all photos for " + saved.name)
+                        .contextMenu { Button("Delete Smart Collection") { lib.deleteFilter(saved) } }
+                }
             }
         } actions: { shown in
             HeadingMenu(title: "Add a collection", shown: shown) { close in

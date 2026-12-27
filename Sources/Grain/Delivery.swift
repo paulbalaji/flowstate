@@ -5,6 +5,8 @@ import ImageIO
 
 package enum ExportConflict: String, CaseIterable, Codable, Sendable {
     case skip = "Skip", number = "Add a number", replace = "Replace after asking"
+
+    package static let skipped = "Already exported. To keep both, choose Number in Export."
 }
 
 package enum ExportFormat: String, CaseIterable, Codable, Sendable {
@@ -321,12 +323,14 @@ package struct DeliveryReport: Sendable {
             Imaging.recordBaseline(output.source, data)
         }
         try Task.checkCancellation()
-        let temporary = url.deletingLastPathComponent().appending(path: ".\(UUID())")
+        let temporary = url.deletingLastPathComponent().appending(path: ".flowstate-\(UUID().uuidString).partial")
         let directory = parent.fileDescriptor
         try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
         let fd = openat(directory, temporary.lastPathComponent, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0o666)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        // Says that the file is in use. Where a drive has no locks, clearPartials can’t take one and leaves it alone.
+        flock(fd, LOCK_EX | LOCK_NB)
         var info = stat()
         defer {
             var current = stat()
@@ -390,6 +394,7 @@ extension Photo {
             case .colorNoise: finish.chroma > 0
             case .lensVignette: finish.lensAmount != 0
             case .vignette: finish.amount != 0
+            case .glow: edits.glow?.active == true
             case .grain: finish.grain > 0
             case .crop: hasDeliveryCrop
             case .whiteBalance: isRaw ? edits.white != nil || pendingBalance : edits.warmth != 0 || (edits.tint ?? 0) != 0
@@ -416,7 +421,7 @@ extension Photo {
         // Ingest stores sensor dimensions. Only consult EXIF if orientation matters.
         let upright = trims(width, height), sideways = trims(height, width)
         guard upright != sideways else { return upright }
-        guard let orientation = exifOrientation ?? originalOrientation else { return true }
+        guard let orientation = exifOrientation ?? orientationRead ?? originalOrientation else { return true }
         return (5...8).contains(orientation) ? sideways : upright
     }
 
@@ -426,10 +431,19 @@ extension Photo {
     var originalOrientation: Int? {
         if Thread.isMainThread { Self.headerReadsOnMain += 1 }
         guard let stamp = try? FileStamp(url), !stamp.placeholder,
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return Self.orientation(source)
+    }
+
+    static func orientation(_ source: CGImageSource) -> Int? {
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               properties[kCGImagePropertyPixelWidth] != nil else { return nil }
         return properties[kCGImagePropertyOrientation] as? Int ?? 1
+    }
+
+    func verifiedOrientation(_ value: Int?) -> OriginalAudit.Orientation? {
+        guard exifOrientation == nil, !needsDetails, let value, (1...8).contains(value) else { return nil }
+        return OriginalAudit.Orientation(url: url, digest: digest, value: value)
     }
 
     var isJPEG: Bool { ["JPG", "JPEG"].contains(format) }
@@ -539,6 +553,13 @@ package struct DeliveryBatch: Sendable {
     package struct Previous: Codable, Sendable {
         fileprivate let location: WriteLocation
         package let options: ExportOptions
+
+        @concurrent package func availableFolder() async -> URL? {
+            let folder = URL(fileURLWithPath: location.folder.path, isDirectory: true)
+            guard !location.disconnected, folder.resolvingSymlinksInPath().path == folder.path,
+                  (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return nil }
+            return folder
+        }
     }
 
     package var previous: Previous { Previous(location: location, options: options) }
@@ -556,6 +577,17 @@ package struct DeliveryBatch: Sendable {
             })
         }
         return remaining.isEmpty ? nil : DeliveryBatch(plans: remaining, location: location, parent: parent, options: options)
+    }
+
+    /// The same files, drawn with the edits their photos have now.
+    package func updating(_ current: (Photo) -> Photo) -> DeliveryBatch {
+        var batch = self
+        for plan in batch.plans.indices {
+            for output in batch.plans[plan].outputs.indices {
+                batch.plans[plan].outputs[output].source = current(plans[plan].outputs[output].source)
+            }
+        }
+        return batch
     }
 
     package var replacements: [String] {
@@ -584,10 +616,7 @@ private func numbered(_ stem: String, _ number: Int) throws -> String {
 extension Imaging {
     @concurrent package nonisolated func prepareExport(_ selection: [Photo], catalogue: [Photo],
                                repeating previous: DeliveryBatch.Previous) async throws -> DeliveryBatch? {
-        let location = previous.location
-        let folder = URL(fileURLWithPath: location.folder.path, isDirectory: true)
-        guard !location.disconnected, folder.resolvingSymlinksInPath().path == folder.path,
-              (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return nil }
+        guard let folder = await previous.availableFolder() else { return nil }
         return try await prepareExport(selection, catalogue: catalogue, folder: folder, options: previous.options)
     }
 
@@ -631,7 +660,7 @@ extension Imaging {
                                                     occupied, original, !linked)) {
                     case SG_NUMBER: suffix += 1; continue retry
                     case SG_ORIGINAL: output.skip = "Original photo protected."
-                    case SG_SKIP: output.skip = "Already exists."
+                    case SG_SKIP: output.skip = ExportConflict.skipped
                     case SG_LINK: output.skip = "Cannot replace links or folders."
                     case SG_REPLACE:
                         guard let stamp = try FileStamp(url), !stamp.placeholder,
@@ -691,7 +720,7 @@ extension Imaging {
                 guard !location.disconnected else { throw POSIXError(.ENODEV) }
                 try parent.checkDirectory(location.folder, during: "export")
                 if output.replacing == nil, FileManager.default.fileExists(atPath: destination.path) {
-                    report.skipped.append("\(output.name) · Already exists.")
+                    report.skipped.append("\(output.name) · \(ExportConflict.skipped)")
                     await journal?.finished(output.name)
                     continue
                 }
@@ -713,17 +742,17 @@ extension Imaging {
 
     private func render(_ output: Delivery.Output, options: ExportOptions) throws -> (Data, Data?) {
         let photo = output.source
-        let credit = options.includeCredit ? photo : nil
         if output.kind == .original { return (try Data(contentsOf: photo.url), nil) }
         return try autoreleasepool {
             if output.kind == .jpeg {
-                let image = try exportFrame(photo, edge: options.longEdge, format: .RGBA8)
-                return (try exportJPEG(image, options: options, credit: credit), Picture(image)?.signature)
+                let (image, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA8, includeCredit: options.includeCredit)
+                return (try exportJPEG(image, options: options, metadata: metadata), Picture(image)?.signature)
             }
             guard let space = options.space.space else { throw Failure("\(options.space.rawValue) is unavailable on this Mac.") }
-            let image = try exportFrame(photo, edge: options.longEdge, format: .RGBA16, outputSpace: space)
+            let (image, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16, outputSpace: space,
+                                                    includeCredit: options.includeCredit)
             try Task.checkCancellation()
-            return (try exportTIFF(image, credit: credit), Picture(image)?.signature)
+            return (try exportTIFF(image, metadata: metadata), Picture(image)?.signature)
         }
     }
 }
@@ -739,6 +768,7 @@ extension Imaging {
         let parent = batch.parent.reconnected(at: batch.location)
         let hold = parent.hold()
         defer { try? hold?.close() }
+        try? Self.clearPartials(in: batch.location.folder, directory: parent.fileDescriptor)
         return try await withThrowingTaskGroup(of: (Int, Imaging, DeliveryReport).self) { group in
             var results = [DeliveryReport](repeating: DeliveryReport(), count: batch.count)
             var queue = JobQueue(count: batch.count, workers: workers)

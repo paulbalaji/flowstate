@@ -10,18 +10,35 @@ extension Edits {
     ]
 
     // The curve points live only for the call. Edge 0 keeps the original size.
-    func withEngineSettings<T>(edge: Int, geometryOnly: Bool = false, raw: Bool = false,
-                               _ body: (UnsafePointer<sg_develop_settings>) throws -> T) rethrows -> T {
+    package func withEngineSettings<T>(edge: Int, geometryOnly: Bool = false, raw: Bool = false, prepared: MaskSet? = nil,
+                               _ body: (UnsafePointer<sg_develop_settings>) throws -> T) throws -> T {
         var settings = sg_develop_settings()
         sg_develop_defaults(&settings)
         settings.edge = edge
         frame(&settings)
         guard !geometryOnly else { return try body(&settings) }
+        if let reason = masks?.brushFailure { throw Failure(reason) }
         tone(&settings)
         colour(&settings)
         finish(&settings)
+        if let glow { settings.glow = glow.value }
         // RAW colour noise was removed on the sensor grid before the profile.
         if raw { settings.chroma = 0 }
+        var local: OpaquePointer?
+        defer { sg_masks_release(local) }
+        defer { withExtendedLifetime(prepared) {} }
+        if let prepared {
+            if sg_masks_active(prepared.handle) { settings.masks = prepared.handle }
+        } else if let masks {
+            let status = Array(masks.json.utf8).withUnsafeBufferPointer {
+                sg_masks_read($0.baseAddress, $0.count, &local)
+            }
+            guard status == 0 else {
+                throw Failure(status == 3 ? "This photo’s masks were made in a newer version of flowstate." : "Could not read the saved masks.")
+            }
+            // Masks that change nothing must leave the photo exactly as it was.
+            if sg_masks_active(local) { settings.masks = local }
+        }
         let lines = curves.map { [$0.composite, $0.red, $0.green, $0.blue] } ?? []
         let knots = lines.map { $0 == PointCurve() ? [] : $0.knots }
         return try knots.flatMap(\.self).withUnsafeBufferPointer { points in
@@ -50,6 +67,9 @@ extension Edits {
         settings.distortion = Float(finishing.distortion)
         settings.lens_amount = Float(finishing.lensAmount)
         settings.lens_midpoint = Float(finishing.lensMidpoint)
+        if let perspective = finishing.perspective {
+            Self.fill(&settings.upright, perspective.matrix)
+        }
         settings.vertical = Float(finishing.vertical)
         settings.horizontal = Float(finishing.horizontal)
         settings.rotation = Float(finishing.rotation)

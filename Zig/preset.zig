@@ -32,14 +32,14 @@ pub export fn sg_preset_white_mode(mode: [*:0]const u8) WhiteMode {
 }
 
 fn scalar(node: *const Node, low: f64, high: f64) !f64 {
-    if (node.first != null) return invalid;
+    if (node.first != null or node.table) return invalid;
     const v = try file.number(node.text);
     if (v < low or v > high) return invalid;
     return v;
 }
 
 fn boolean(node: *const Node) !bool {
-    if (node.first != null) return invalid;
+    if (node.first != null or node.table) return invalid;
     if (std.ascii.eqlIgnoreCase(node.text, "true") or is(node.text, "1")) return true;
     if (std.ascii.eqlIgnoreCase(node.text, "false") or is(node.text, "0")) return false;
     return invalid;
@@ -56,11 +56,11 @@ fn curve(a: Allocator, node: *const Node) !d.Curve {
     var points: [256]Point = undefined;
     var count: usize = 0;
     const seq = node.child("rdf:Seq");
-    if (node.text.len != 0) return invalid;
-    if (seq) |list| if (list != node.first or list.next != null or list.text.len != 0) return invalid;
+    if (node.text.len != 0 or node.attributes or (seq == null and !node.table)) return invalid;
+    if (seq) |list| if (list.attributes or list != node.first or list.next != null or list.text.len != 0) return invalid;
     var item = (seq orelse node).first;
     while (item) |entry| {
-        if (entry.first != null or count == points.len) return invalid;
+        if (entry.attributes or entry.first != null or count == points.len) return invalid;
         var x: f64 = undefined;
         var y: f64 = undefined;
         if (seq != null) {
@@ -81,23 +81,24 @@ fn curve(a: Allocator, node: *const Node) !d.Curve {
         count += 1;
     }
     if (count < 2) return invalid;
-    // Keep inset endpoints. Adding flat knots would also change the
-    // curvature of the interior intervals in the natural spline.
+    // The spline holds the first and last outputs outside the knots.
+    // Adding endpoints would change the slope between the source points.
     if (count == 2 and points[0].x == 0 and points[0].y == 0 and points[1].x == 1 and points[1].y == 1) return .{};
     return .{ .points = (try a.dupe(Point, points[0..count])).ptr, .count = count };
 }
 
 fn slider(s: *d.Settings, node: *const Node) !bool {
-    const key = node.key;
+    const key = canonical(node.key);
     const Field = struct { Str, *f32, f64, f64 };
     const cal = &s.calibration;
+    const g = &s.glow.entries[0];
     const fields = [_]Field{
         .{ "Contrast2012", &s.contrast, -100, 100 },                      .{ "Whites2012", &s.whites, -100, 100 },                                  .{ "Blacks2012", &s.blacks, -100, 100 },
         .{ "Highlights2012", &s.highlights, -100, 100 },                  .{ "Shadows2012", &s.shadows, -100, 100 },                                .{ "ParametricShadows", &s.regions[0], -100, 100 },
         .{ "ParametricDarks", &s.regions[1], -100, 100 },                 .{ "ParametricLights", &s.regions[2], -100, 100 },                        .{ "ParametricHighlights", &s.regions[3], -100, 100 },
         .{ "ParametricShadowSplit", &s.splits[0], 1, 99 },                .{ "ParametricMidtoneSplit", &s.splits[1], 1, 99 },                       .{ "ParametricHighlightSplit", &s.splits[2], 1, 99 },
         .{ "Vibrance", &s.vibrance, -100, 100 },                          .{ "Saturation", &s.saturation, -100, 100 },                              .{ "ColorGradeBlending", &s.blending, 0, 100 },
-        .{ "SplitToningBalance", &s.balance, -100, 100 },                 .{ "Texture", &s.texture, -100, 100 },                                    .{ "Clarity2012", &s.clarity, -100, 100 },
+        .{ "ColorGradeBalance", &s.balance, -100, 100 },                  .{ "Texture", &s.texture, -100, 100 },                                    .{ "Clarity2012", &s.clarity, -100, 100 },
         .{ "Dehaze", &s.dehaze, -100, 100 },                              .{ "LuminanceSmoothing", &s.luminance, 0, 100 },                          .{ "LuminanceNoiseReductionDetail", &s.luma_detail, 0, 100 },
         .{ "LuminanceNoiseReductionContrast", &s.luma_contrast, 0, 100 }, .{ "ColorNoiseReduction", &s.chroma, 0, 100 },                            .{ "ColorNoiseReductionDetail", &s.chroma_detail, 0, 100 },
         .{ "ColorNoiseReductionSmoothness", &s.smoothness, 0, 100 },      .{ "Sharpness", &s.sharpen, 0, 150 },                                     .{ "SharpenRadius", &s.radius, 0.5, 3 },
@@ -110,9 +111,12 @@ fn slider(s: *d.Settings, node: *const Node) !bool {
         .{ "GrainSize", &s.size, 0, 100 },                                .{ "GrainFrequency", &s.roughness, 0, 100 },                              .{ "ShadowTint", &cal.shadow_tint, -100, 100 },
         .{ "RedHue", &cal.hue[0], -100, 100 },                            .{ "RedSaturation", &cal.saturation[0], -100, 100 },                      .{ "GreenHue", &cal.hue[1], -100, 100 },
         .{ "GreenSaturation", &cal.saturation[1], -100, 100 },            .{ "BlueHue", &cal.hue[2], -100, 100 },                                   .{ "BlueSaturation", &cal.saturation[2], -100, 100 },
+        .{ "Glow", &g.amount, 0, 100 },                                   .{ "GlowRange", &g.range, 0, 100 },                                       .{ "GlowSpread", &g.spread, 0, 100 },
+        .{ "GlowWarmth", &g.warmth, -100, 100 },                          .{ "GlowDirection", &g.direction, -180, 180 },                            .{ "GlowDirectionalSoftness", &g.softness, 0, 100 },
     };
     for (fields) |f| if (is(key, f[0])) {
         f[1].* = @floatCast(try scalar(node, f[2], f[3]));
+        if (std.mem.startsWith(u8, key, "Glow")) s.glow.count = 1;
         return true;
     };
     inline for (.{ "Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta" }, 0..) |band, i| {
@@ -131,12 +135,11 @@ fn slider(s: *d.Settings, node: *const Node) !bool {
         }
     }
     inline for (.{ "Shadow", "Midtone", "Highlight", "Global" }, 0..) |zone, i| {
-        const split = i == 0 or i == 2;
-        const prefix = if (split) "SplitToning" else "ColorGrade";
+        const prefix = "ColorGrade";
         if (is(key, prefix ++ zone ++ "Hue")) {
             s.grading[i].hue = try scalar(node, 0, 360);
             return true;
-        } else if (is(key, prefix ++ zone ++ (if (split) "Saturation" else "Sat"))) {
+        } else if (is(key, prefix ++ zone ++ "Sat")) {
             s.grading[i].saturation = try scalar(node, 0, 100);
             return true;
         } else if (is(key, "ColorGrade" ++ zone ++ "Lum")) {
@@ -150,10 +153,14 @@ fn slider(s: *d.Settings, node: *const Node) !bool {
             return true;
         }
     }
-    if (is(key, "PostCropVignetteStyle")) {
-        const style = try scalar(node, 1, 3);
+    const glow = is(key, "GlowStyle");
+    if (glow or is(key, "PostCropVignetteStyle")) {
+        const style = if (glow) try scalar(node, 0, 4) else try scalar(node, 1, 3);
         if (style != @trunc(style)) return invalid;
-        s.vignette_style = @intFromFloat(style);
+        if (glow) {
+            g.style = @fromBackingInt(@as(u32, @intFromFloat(style)));
+            s.glow.count = 1;
+        } else s.vignette_style = @intFromFloat(style);
         return true;
     }
     if (is(key, "CropAngle")) {
@@ -168,9 +175,85 @@ fn channel(key: Str) ?usize {
     return null;
 }
 
+const Alias = struct { old: Str, current: Str };
+const aliases = [_]Alias{
+    .{ .old = "SplitToningShadowHue", .current = "ColorGradeShadowHue" },
+    .{ .old = "SplitToningShadowSaturation", .current = "ColorGradeShadowSat" },
+    .{ .old = "SplitToningHighlightHue", .current = "ColorGradeHighlightHue" },
+    .{ .old = "SplitToningHighlightSaturation", .current = "ColorGradeHighlightSat" },
+    .{ .old = "SplitToningBalance", .current = "ColorGradeBalance" },
+};
+
+fn canonical(key: Str) Str {
+    for (aliases) |alias| if (is(key, alias.old)) return alias.current;
+    return key;
+}
+
+fn oneOf(key: Str, keys: []const Str) bool {
+    for (keys) |k| if (is(key, k)) return true;
+    return false;
+}
+
 fn metadata(key: Str) bool {
-    for ([_]Str{ "Name", "ShortName", "SortName", "Description", "Group", "Copyright", "UUID", "Version", "CompatibleVersion", "ProcessVersion", "PresetType", "HasSettings", "Cluster", "ContactInfo", "Stubbed" }) |name| if (is(key, name)) return true;
-    return std.mem.startsWith(u8, key, "Supports") or std.mem.startsWith(u8, key, "ShowIn") or std.mem.startsWith(u8, key, "rdf:");
+    return oneOf(key, &.{ "Name", "ShortName", "SortName", "Description", "Group", "Copyright", "UUID", "Version", "PresetType", "HasSettings", "Cluster", "ContactInfo" }) or
+        std.mem.startsWith(u8, key, "AsShot") or std.mem.startsWith(u8, key, "Supports") or std.mem.startsWith(u8, key, "ShowIn") or std.mem.startsWith(u8, key, "rdf:");
+}
+
+// A catalogue stores the complete current state, including inactive groups,
+// cached legacy controls and metadata. Only report actual omissions.
+fn inactive(node: *const Node) bool {
+    const k = node.key;
+    if (oneOf(k, &.{
+        "ProcessVersion",       "CompatibleVersion",          "ToneCurveName2012",
+        "Brightness",           "Contrast",                   "Exposure",
+        "Shadows",              "CustomTemperature",          "CustomTint",
+        "OverrideLookVignette", "EnableDistractionRemoval",   "DepthMapInfo",
+        "HDRMaxValue",          "MissingCameraProfileDigest", "orientation",
+    })) return true;
+    if (std.mem.startsWith(u8, k, "LensProfile") and !is(k, "LensProfileEnable")) return true;
+    if (std.mem.startsWith(u8, k, "Defringe") and !std.mem.endsWith(u8, k, "Amount")) return true;
+    if (is(k, "CurveRefineSaturation")) return is(node.text, "100");
+    if (is(k, "LensBlur")) return is(node.value("Active"), "false");
+    return node.first == null and (is(node.text, "0") or is(node.text, "false") or node.text.len == 0);
+}
+
+// Classic can retain all six candidate matrices even on untouched photos.
+// Only the selected mode is an edit. Never infer it from guides or a digest.
+fn upright(root: *const Node, seen: std.StringHashMapUnmanaged(bool)) !?@import("perspective.zig").Matrix {
+    const mode = root.child("PerspectiveUpright") orelse root.child("UprightMode") orelse return null;
+    if (seen.get(mode.key).? or (root.child("PerspectiveUpright") != null and root.child("UprightMode") != null)) return invalid;
+    const value = try scalar(mode, 0, 5);
+    if (@floor(value) != value) return invalid;
+    if (value == 0) return @import("perspective.zig").identity;
+    var key = "UprightTransform_0".*;
+    key[key.len - 1] += @intFromFloat(value);
+    const matrix = root.child(&key) orelse return invalid;
+    if (seen.get(&key).? or matrix.table or matrix.first != null) return invalid;
+    var entries = std.mem.splitScalar(u8, matrix.text, ',');
+    var result: [9]f64 = undefined;
+    for (&result) |*v| v.* = try file.number(std.mem.trim(u8, entries.next() orelse return invalid, " \t\r\n"));
+    if (entries.next() != null or !@import("perspective.zig").valid(result)) return invalid;
+    return result;
+}
+
+const Control = extern struct {
+    key: [*:0]const u8,
+    value: f64,
+    adapted: bool,
+};
+
+const Info = extern struct {
+    title: ?[*:0]const u8 = null,
+    group: ?[*:0]const u8 = null,
+    mode: WhiteMode = .manual,
+    treatment: bool = false,
+    crop: bool = false,
+};
+
+const profile_keys = [_]Str{ "CameraProfile", "CameraProfileDigest", "ProfileName", "Look", "RGBTable", "LookTable" };
+
+fn optionalScalar(parent: *const Node, key: Str, low: f64, high: f64) ?f64 {
+    return scalar(parent.child(key) orelse return null, low, high) catch null;
 }
 
 // Nested profile hints must have one unambiguous source.
@@ -183,11 +266,16 @@ fn body(n: *const Node) !*const Node {
 fn label(parent: *const Node, key: Str) Str {
     const n = parent.child(key) orelse return "";
     if (n.child("rdf:Alt")) |alt| return alt.value("rdf:li");
+    if (n.table) return n.value("en-US");
     return n.text;
 }
 
 const Preset = struct {
     arena: std.heap.ArenaAllocator,
+    source: file.Source,
+    info: Info = .{},
+    controls: std.ArrayList(Control) = .empty,
+    requested: std.ArrayList([*:0]const u8) = .empty,
     raw: Raw = .{},
     edits: d.Settings = .{},
     unavailable: ?[*:0]const u8 = null,
@@ -207,52 +295,216 @@ const Preset = struct {
         return creative.monochrome(scratch, encoded.text, id, is(node.key, "RGBTable"));
     }
 
-    fn map(self: *Preset, node: *const Node, parent: *const Node) !bool {
-        const key = node.key;
-        if (is(key, "Exposure2012")) {
-            self.raw.exposure_ev = try scalar(node, -5, 5);
-        } else if (is(key, "ConvertToGrayscale") or is(key, "CameraProfile") or is(key, "ProfileName")) {
-            return true;
-        } else if (std.mem.startsWith(u8, key, "GrayMixer") and !self.edits.black_and_white and parent.child("ConvertToGrayscale") != null) {
-            return false;
-        } else if (is(key, "WhiteBalance") or is(key, "Temperature") or is(key, "Tint")) {
-            switch (whiteMode(parent.value("WhiteBalance"))) {
-                .manual => {},
-                .as_shot => return is(key, "WhiteBalance"),
-                .auto, .unsupported => return false,
-            }
-            const temp = parent.child("Temperature") orelse return false;
-            const tint = parent.child("Tint") orelse return false;
-            self.raw.temperature = try scalar(temp, 2000, 50000);
-            self.raw.tint = try scalar(tint, -150, 150);
-            self.raw.custom_white = true;
-        } else return slider(&self.edits, node);
-        return true;
+    fn set(self: *Preset, key: Str, number: f64, adapted: bool) !void {
+        const value = if (is(key, "Contrast2012"))
+            1 + number / 200
+        else if (is(key, "Saturation"))
+            1 + number / 100
+        else if (is(key, "Vibrance"))
+            number / 100
+        else if (is(key, "Temperature"))
+            number - 6500
+        else
+            number;
+        const a = self.arena.allocator();
+        if (adapted or is(key, "ConvertToGrayscale")) {
+            for (self.controls.items) |*entry| if (is(key, std.mem.span(entry.key))) {
+                entry.value = value;
+                entry.adapted = adapted;
+                return;
+            };
+        }
+        try self.controls.append(a, .{ .key = try a.dupeSentinel(u8, canonical(key), 0), .value = value, .adapted = adapted });
+        try self.record(key, true);
     }
 
-    fn fields(self: *Preset, parent: *const Node, profile: bool, scratch: Allocator) !void {
-        var seen: std.StringHashMapUnmanaged(void) = .empty;
-        var item = parent.first;
+    fn fields(self: *Preset, root: *const Node, scratch: Allocator) !void {
+        const catalogue = self.source == .catalogue;
+        const strict = self.source == .strict;
+        const standalone = is(root.value("PresetType"), "Look") or root.child("RGBTable") != null or root.child("LookTable") != null;
+        var seen: std.StringHashMapUnmanaged(bool) = .empty;
+        var item = root.first;
+        var valid_profile = true;
+        while (item) |node| : (item = node.next) {
+            if (node.key.len == 0 or seen.count() >= 1024) return invalid;
+            if (metadata(node.key)) continue;
+            const field = try seen.getOrPut(scratch, node.key);
+            field.value_ptr.* = field.found_existing;
+            if (field.found_existing) {
+                if (strict or catalogue) return invalid;
+                valid_profile = false;
+            }
+        }
+
+        const a = self.arena.allocator();
+        const title = if (root.table) root.title else label(root, "Name");
+        if (title.len != 0) self.info.title = try a.dupeSentinel(u8, title, 0);
+        if (!root.table and label(root, "Group").len != 0) self.info.group = try a.dupeSentinel(u8, label(root, "Group"), 0);
+        self.info.mode = if (seen.get("WhiteBalance") orelse false) .unsupported else whiteMode(root.value("WhiteBalance"));
+        const manual = self.info.mode == .manual;
+        const temp = if (manual and !(seen.get("Temperature") orelse false)) optionalScalar(root, "Temperature", 2000, 10000) else null;
+        const tint = if (manual and !(seen.get("Tint") orelse false)) optionalScalar(root, "Tint", -150, 150) else null;
+        const paired = temp != null and tint != null;
+        if (paired) {
+            self.raw.temperature = temp.?;
+            self.raw.tint = tint.?;
+            self.raw.custom_white = true;
+        }
+
+        const transform = upright(root, seen) catch |err| blk: {
+            if (strict) return err;
+            try self.record("PerspectiveUpright", false);
+            break :blk null;
+        };
+        if (transform) |matrix| {
+            self.edits.upright = matrix;
+            if (!catalogue or !std.mem.eql(f64, &matrix, &@import("perspective.zig").identity))
+                try self.record("PerspectiveUpright", true);
+        }
+
+        var crop_fields: usize = 0;
+        var bad_crop = false;
+        item = root.first;
         while (item) |node| : (item = node.next) {
             const key = node.key;
-            if (key.len == 0) return invalid;
             if (metadata(key)) continue;
-            if (seen.count() >= 1024 or (try seen.getOrPut(scratch, key)).found_existing) return invalid;
-            if (is(key, "CameraModelRestriction") and node.text.len == 0) continue;
-            if (std.mem.startsWith(u8, key, "Table_") or is(key, "Look")) continue;
-            if (profile and is(key, "Amount")) continue;
-            if (is(key, "ToneCurveName2012") and parent.child("ToneCurvePV2012") != null) continue;
-            if (is(key, "RGBTableAmount") and parent.child("RGBTable") != null) continue;
-            if (is(key, "LookTable") or is(key, "RGBTable")) {
-                try self.record(key, false);
+            if (oneOf(key, &profile_keys)) continue;
+            if (is(key, "PerspectiveUpright") or std.mem.startsWith(u8, key, "Upright")) continue;
+            if (seen.get(key).?) {
+                if (root.child(key) == node) try self.record(key, false);
                 continue;
             }
-            if (profile) continue;
+            if (is(key, "CameraModelRestriction") and node.text.len == 0) continue;
+            if (oneOf(key, &.{ "AutoGrayscaleMix", "RequiresRGBTables" }) and !(boolean(node) catch true)) continue;
+            if (strict and (standalone or oneOf(key, &.{ "ProcessVersion", "CompatibleVersion", "Stubbed" }))) continue;
+            if (is(key, "WhiteBalance")) {
+                if (self.info.mode == .as_shot) try self.record(key, true) else if (!paired) try self.record(key, false);
+                continue;
+            }
+            if (is(key, "Temperature") or is(key, "Tint")) {
+                if (self.info.mode == .as_shot) continue;
+                const value = if (is(key, "Temperature")) temp else tint;
+                if (value != null and (!catalogue or paired)) try self.set(key, value.?, false) else try self.record(key, false);
+                continue;
+            }
+            if (is(key, "ConvertToGrayscale")) {
+                const mono = boolean(node) catch {
+                    if (strict) return invalid;
+                    valid_profile = false;
+                    try self.record(key, false);
+                    continue;
+                };
+                self.edits.black_and_white = mono;
+                try self.set(key, @floatFromInt(@intFromBool(mono)), false);
+                continue;
+            }
+            if (!root.table and (is(key, "tiff:Orientation") or is(key, "EnableMaskGroupBasedCorrections"))) continue;
+            if (!root.table and is(key, "MaskGroupBasedCorrections")) {
+                // A bare description is not a list of named corrections.
+                if (!strict and node.child("rdf:Seq") == null) {
+                    if (node.first != null) try self.record(key, false);
+                    continue;
+                }
+                const corrections = try @import("mask_xmp.zig").read(a, root, node);
+                self.edits.masks = corrections;
+                if (strict) {
+                    for (corrections.masks) |mask| try self.record(mask.name, mask.unsupported == null);
+                    if (corrections.masks.len == 0) try self.record(key, true);
+                } else {
+                    var applied = false;
+                    var locked = false;
+                    for (corrections.masks) |mask| {
+                        if (mask.unsupported == null) applied = true else locked = true;
+                    }
+                    if (applied) try self.record(key, true);
+                    if (locked) try self.record(key, false);
+                }
+                continue;
+            }
             if (channel(key)) |i| {
-                self.edits.curves[i] = try curve(self.arena.allocator(), node);
+                self.edits.curves[i] = curve(a, node) catch |err| {
+                    if (strict or err == error.OutOfMemory) return err;
+                    valid_profile = false;
+                    try self.record(key, false);
+                    continue;
+                };
                 try self.record(key, true);
-            } else try self.record(key, try self.map(node, parent));
+                continue;
+            }
+            if (is(key, "HasCrop") and catalogue) continue;
+            const crop = oneOf(key, &.{ "CropLeft", "CropRight", "CropTop", "CropBottom", "CropAngle" });
+            if ((crop or is(key, "PostCropVignetteStyle")) and !strict) {
+                if (!catalogue or !crop) {
+                    try self.record(key, false);
+                    continue;
+                }
+                if (!is(key, "CropAngle")) crop_fields += 1;
+                _ = slider(&self.edits, node) catch {
+                    bad_crop = true;
+                    continue;
+                };
+                continue;
+            }
+            const value = self.map(node) catch |err| {
+                if (strict) return err;
+                valid_profile = false;
+                try self.record(key, false);
+                continue;
+            };
+            if (value) |v| {
+                // A valid modern grading field takes precedence in either order.
+                const current = canonical(key);
+                if (!is(key, current) and !(seen.get(current) orelse false)) {
+                    if (root.child(current)) |other| {
+                        var sample = d.Settings{};
+                        if (slider(&sample, other) catch false) {
+                            if (v != try file.number(other.text)) {
+                                try self.record(key, false);
+                                continue;
+                            }
+                        }
+                    }
+                }
+                try self.set(key, v, false);
+            } else if ((!node.table or node.first != null) and (!catalogue or !inactive(node))) {
+                try self.record(key, false);
+            }
         }
+        // Every setting of an untouched photo names a style. Zero is no glow.
+        if (self.edits.glow.entries[0].amount == 0) self.edits.glow = .{};
+        if (catalogue) {
+            if (!bad_crop and crop_fields == 4) {
+                self.info.crop = true;
+            } else if (bad_crop or crop_fields != 0 or self.edits.straighten != 0 or is(root.value("HasCrop"), "true")) {
+                try self.record("Crop", false);
+            }
+        }
+        const low, const mid, const high = self.edits.splits;
+        if (low >= mid or mid >= high) {
+            if (strict) return invalid;
+            valid_profile = false;
+        }
+        for (profile_keys) |key| {
+            if (root.child(key) != null or (is(key, "Look") and is(root.value("PresetType"), "Look")))
+                try self.requested.append(a, try a.dupeSentinel(u8, key, 0));
+        }
+        if (self.requested.items.len != 0) {
+            if (valid_profile or catalogue) self.profile(root, standalone, scratch) catch |err| {
+                if (strict or err == error.OutOfMemory) return err;
+            };
+            if (strict or !self.info.treatment) for (self.requested.items) |key| {
+                try self.record(std.mem.span(key), strict);
+            };
+        }
+    }
+
+    fn map(self: *Preset, node: *const Node) !?f64 {
+        if (is(node.key, "Exposure2012")) {
+            self.raw.exposure_ev = try scalar(node, -5, 5);
+            return self.raw.exposure_ev;
+        }
+        if (!try slider(&self.edits, node)) return null;
+        return try file.number(node.text);
     }
 
     // Strength estimated from paired exports of public photos. Fold it into
@@ -270,12 +522,7 @@ const Preset = struct {
         self.adapted = true;
     }
 
-    fn parse(self: *Preset, input: Str) !void {
-        var temp = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-        defer temp.deinit();
-        const scratch = temp.allocator();
-        const root = try file.read(scratch, input);
-        const standalone = is(root.value("PresetType"), "Look") or root.child("RGBTable") != null or root.child("LookTable") != null;
+    fn profile(self: *Preset, root: *const Node, standalone: bool, scratch: Allocator) !void {
         const nested = root.child("Look");
         if (nested != null and standalone) return invalid;
         const wrapper = if (nested) |n| try body(n) else root;
@@ -304,42 +551,80 @@ const Preset = struct {
             request.table_monochrome = request.table_monochrome or mono;
         }
         const mapped = profiles.map(request);
+        if (!mapped.replaced and mapped.selection == .colour and root.child("CameraProfile") == null and root.child("ProfileName") == null and self.source != .strict) return;
+        self.info.treatment = true;
         self.edits.black_and_white = mapped.selection == .monochrome;
         if (mapped.replaced) self.unavailable = try self.arena.allocator().dupeSentinel(u8, request.original(), 0);
-        try self.fields(root, standalone, scratch);
-        if (has_profile) try self.record("Look", true);
+        if (self.source != .strict) {
+            const mono: f64 = if (self.edits.black_and_white) 1 else 0;
+            try self.set("ConvertToGrayscale", mono, false);
+        }
         const name = if (request.name.len != 0) request.name else request.profile;
         if (name.len != 0) {
             const strength = if (has_profile) wrapper.child("Amount") else null;
             const amount = if (strength) |n| scalar(n, 0, 2) catch 0 else 1;
             self.adapt(name, @floatCast(amount));
         }
-        if (self.keys[0].items.len + self.keys[1].items.len == 0) return invalid;
-        const a, const b, const c = self.edits.splits;
+        if (self.adapted) {
+            if (self.edits.black_and_white) {
+                try self.set("Contrast2012", self.edits.contrast, true);
+                try self.set("GrayMixerAqua", self.edits.grey_mix[4], true);
+                try self.set("GrayMixerBlue", self.edits.grey_mix[5], true);
+            } else try self.set("Saturation", self.edits.saturation, true);
+        }
+    }
+
+    fn parse(self: *Preset, input: Str) !void {
+        var temp = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        defer temp.deinit();
+        const scratch = temp.allocator();
+        const root = try file.read(scratch, input, self.source);
+        if (self.source == .catalogue and !is(root.value("ProcessVersion"), "15.4")) return error.UnknownProcess;
+        try self.fields(root, scratch);
+        if (!self.info.crop and self.keys[0].items.len + self.keys[1].items.len == 0) return invalid;
         const l, const t, const r, const bottom = self.edits.crop;
-        if (a >= b or b >= c or l >= r or t >= bottom) return invalid;
+        if (self.source == .strict and (l >= r or t >= bottom)) return invalid;
         self.raw.develop = &self.edits;
     }
 };
 
 pub export fn sg_preset_read(bytes: ?[*]const u8, len: usize, out: ?*?*Preset) c_int {
+    return sg_preset_translate(.strict, bytes, len, out);
+}
+
+pub export fn sg_preset_translate(source: file.Source, bytes: ?[*]const u8, len: usize, out: ?*?*Preset) c_int {
     const slot = out orelse return 1;
     slot.* = null;
     const data = bytes orelse return 1;
     if (len > 8 << 20 or len > std.math.maxInt(usize) - @intFromPtr(data)) return 2;
     const page = std.heap.page_allocator;
     const preset = page.create(Preset) catch return 4;
-    preset.* = .{ .arena = std.heap.ArenaAllocator.init(page) };
+    preset.* = .{ .source = source, .arena = std.heap.ArenaAllocator.init(page) };
     preset.parse(data[0..len]) catch |err| {
         sg_preset_release(preset);
         return switch (err) {
             error.OutOfMemory => 4,
             error.InvalidTable => 3,
+            error.UnknownProcess => 5,
             else => 2,
         };
     };
     slot.* = preset;
     return 0;
+}
+
+pub export fn sg_preset_info(preset: *const Preset) Info {
+    return preset.info;
+}
+
+pub export fn sg_preset_control(preset: *const Preset, index: usize) ?*const Control {
+    if (index >= preset.controls.items.len) return null;
+    return &preset.controls.items[index];
+}
+
+pub export fn sg_preset_requested(preset: *const Preset, index: usize) ?[*:0]const u8 {
+    if (index >= preset.requested.items.len) return null;
+    return preset.requested.items[index];
 }
 
 pub export fn sg_preset_settings(preset: *const Preset) *const Raw {
@@ -365,6 +650,7 @@ pub export fn sg_preset_key(preset: *const Preset, applied: bool, index: usize) 
 
 pub export fn sg_preset_release(preset: ?*Preset) void {
     const p = preset orelse return;
+    if (p.edits.masks) |set| set.deinit();
     p.arena.deinit();
     std.heap.page_allocator.destroy(p);
 }
@@ -384,6 +670,25 @@ fn fixture(bytes: Str) !*Preset {
     try std.testing.expectEqual(0, sg_preset_read(input.ptr, input.len, &handle));
     @memset(input, 0);
     return handle.?;
+}
+
+test "only the selected Upright solution moves pixels and malformed matrices cannot blank the photo" {
+    const cached = "c:Exposure2012=\"1\" c:UprightTransform_5=\"1,0.1,-0.05,0,1,0,0,0,1\" ";
+    const cases = [_]Str{ start ++ cached ++ ">" ++ end, start ++ cached ++ "c:PerspectiveUpright=\"0\">" ++ end, start ++ cached ++ "c:PerspectiveUpright=\"5\">" ++ end };
+    for (cases, 0..) |bytes, i| {
+        const p = try fixture(bytes);
+        defer sg_preset_release(p);
+        const plan = try @import("geometry.zig").Plan.init(1000, 1000, p.edits);
+        const top = plan.sourcePoint(500, 100, true).?;
+        const bottom = plan.sourcePoint(500, 900, true).?;
+        try std.testing.expectApproxEqAbs(@as(f64, if (i == 2) 80.0 / 1.1 else 0), top[0] - bottom[0], 0.0001);
+    }
+    const broken = start ++ "c:PerspectiveUpright=\"5\" c:UprightTransform_5=\"1,0,0,0,0,0,0,0,1\">" ++ end;
+    var handle: ?*Preset = null;
+    try std.testing.expectEqual(2, sg_preset_read(broken.ptr, broken.len, &handle));
+    try std.testing.expectEqual(0, sg_preset_translate(.xmp, broken.ptr, broken.len, &handle));
+    defer sg_preset_release(handle);
+    try std.testing.expectEqualStrings("PerspectiveUpright", std.mem.span(sg_preset_key(handle.?, false, 0).?));
 }
 
 test "whole legacy and XMP presets produce the same pixels without applying a mask globally" {
@@ -490,6 +795,57 @@ test "inset channel knots hold the ends without bending the straight segment" {
     try std.testing.expectEqual(@as(f32, 1), rgb[8]);
 }
 
+test "preset keeps a mixed mask intact without applying its supported half" {
+    const ramp = "<r:li c:What=\"Mask/Gradient\" c:FullX=\"0\" c:FullY=\"0\" c:ZeroX=\"1\" c:ZeroY=\"0\"/>";
+    const input = start ++ "c:Exposure2012=\"1\"><c:MaskGroupBasedCorrections><r:Seq>" ++
+        "<r:li><r:Description c:What=\"Correction\" c:CorrectionName=\"Sky\" c:LocalExposure2012=\"0.5\"><c:CorrectionMasks><r:Seq>" ++
+        ramp ++ "<r:li c:What=\"Mask/Subject\" c:MaskName=\"Person\"/></r:Seq></c:CorrectionMasks></r:Description></r:li>" ++
+        "<r:li c:What=\"Correction\" c:CorrectionName=\"Face\" c:CorrectionAmount=\"0.5\" c:LocalExposure2012=\"-0.5\"><c:CorrectionMasks><r:Seq>" ++
+        "<r:li c:What=\"Mask/CircularGradient\" c:Left=\"0.25\" c:Right=\"0.75\" c:Top=\"0\" c:Bottom=\"1\" c:Feather=\"0\" c:Flipped=\"true\"/>" ++
+        "</r:Seq></c:CorrectionMasks></r:li>" ++
+        "<r:li c:What=\"Correction\" c:CorrectionName=\"Blur\" c:LocalSharpness=\"-0.75\" c:LocalExposure2012=\"0.1\"><c:CorrectionMasks><r:Seq>" ++
+        ramp ++ "</r:Seq></c:CorrectionMasks></r:li>" ++
+        "<r:li c:What=\"Correction\" c:CorrectionName=\"Beyond\" c:LocalExposure2012=\"1.25\"><c:CorrectionMasks><r:Seq>" ++
+        ramp ++ "</r:Seq></c:CorrectionMasks></r:li>" ++
+        "<r:li c:What=\"Correction\" c:CorrectionName=\"Leaves\" c:LocalExposure2012=\"0.5\"><c:CorrectionMasks><r:Seq>" ++
+        "<r:li c:What=\"Mask/RangeMask\"><c:CorrectionRangeMask c:Type=\"1\" c:Version=\"3\"/></r:li>" ++
+        "</r:Seq></c:CorrectionMasks></r:li></r:Seq></c:MaskGroupBasedCorrections>" ++ end;
+    var bytes = input.*;
+    var h: ?*Preset = null;
+    try std.testing.expectEqual(0, sg_preset_read(&bytes, bytes.len, &h));
+    defer sg_preset_release(h);
+    @memset(&bytes, 0);
+    const preset = h.?;
+    try std.testing.expectEqual(1, preset.raw.exposure_ev);
+    try std.testing.expectEqualStrings("Sky", std.mem.span(sg_preset_key(preset, false, 0).?));
+    const record = @import("mask_record.zig");
+    var len: usize = 0;
+    const json = record.sg_masks_json(preset.edits.masks, &len).?;
+    var copy: ?*@import("masks.zig").Set = null;
+    try std.testing.expectEqual(0, record.sg_masks_read(json, len, &copy));
+    defer record.sg_masks_release(copy);
+    try std.testing.expectEqualStrings("Blur", std.mem.span(sg_preset_key(preset, false, 1).?));
+    try std.testing.expectEqualStrings("LocalSharpness", copy.?.masks[2].unsupported.?.kind);
+    try std.testing.expect(copy.?.masks[3].unsupported != null);
+    try std.testing.expectEqualStrings("Beyond", std.mem.span(sg_preset_key(preset, false, 2).?));
+    try std.testing.expectEqualStrings("LocalExposure2012", copy.?.masks[3].unsupported.?.kind);
+    try std.testing.expectEqualStrings("Leaves", std.mem.span(sg_preset_key(preset, false, 3).?));
+    const leaves = copy.?.masks[4].unsupported.?;
+    try std.testing.expectEqualStrings("Mask/RangeMask", leaves.kind);
+    try std.testing.expect(std.mem.indexOf(u8, leaves.data, "CorrectionRangeMask") != null);
+    const saved = copy.?.masks[0].unsupported.?;
+    try std.testing.expectEqualStrings("Mask/Subject", saved.kind);
+    try std.testing.expect(std.mem.indexOf(u8, saved.data, "Person") != null and std.mem.indexOf(u8, saved.data, "FullX") != null);
+    var pixels: [20 * 10 * 3]f32 = @splat(0.25);
+    var pic = d.Picture{ .width = 20, .height = 10, .pixels = &pixels, .full_long_edge = 20 };
+    try d.apply(&pic, .{ .masks = copy }, std.testing.allocator);
+    for (0..10) |y| for (0..20) |x| {
+        const u = @as(f64, @floatFromInt(x)) - 9.5;
+        const v = @as(f64, @floatFromInt(y)) - 4.5;
+        try std.testing.expectEqual(@as(f32, if (u * u + v * v < 25) 0.125 else 0.25), pixels[(y * 20 + x) * 3]);
+    };
+}
+
 test "creative strengths combine with explicit sliders and leave unrelated treatments alone" {
     const colour = try fixture(start ++ "c:Saturation=\"95\"><c:Look><r:Description c:Name=\"Modern 01\" c:Amount=\"0.5\"/></c:Look>" ++ end);
     defer sg_preset_release(colour);
@@ -507,4 +863,18 @@ test "creative strengths combine with explicit sliders and leave unrelated treat
         defer sg_preset_release(other);
         try std.testing.expect(sg_preset_adapted(other) == null and other.edits.saturation == -5);
     }
+}
+
+test "a Glow preset projects a warm motion trail upwards" {
+    const preset = try fixture(start ++
+        \\c:Glow="70" c:GlowStyle="3" c:GlowRange="40" c:GlowSpread="55" c:GlowWarmth="90" c:GlowDirection="-90" c:GlowDirectionalSoftness="10">
+    ++ end);
+    defer sg_preset_release(preset);
+    const w = 129;
+    var picture: [w * w][3]f32 = @splat(@splat(0));
+    for (61..68) |y| @memset(picture[y * w + 61 .. y * w + 68], @splat(0.8));
+    try std.testing.expectEqual(0, d.sg_develop(@ptrCast(&picture), 3 * w * w, w, w, w, sg_preset_settings(preset).develop));
+    const trail = picture[50 * w + 64];
+    try std.testing.expect(trail[0] > trail[2] and trail[2] > 0.01);
+    try std.testing.expectEqual(@as(f32, 0), picture[78 * w + 64][0]);
 }

@@ -97,7 +97,7 @@ pub fn filter(pic: *Picture, scratch: std.mem.Allocator, op: anytype) !void {
                 for (picture.rows(y, y + 1), 0..) |*rgb, x| {
                     const v = light(rgb.*);
                     const guide = self.filter_op.remap(v, pair.at(x + picture.origin[0], v), 1);
-                    rgb.* = self.filter_op.adjust(rgb.*, v, guide);
+                    rgb.* = self.filter_op.adjust(rgb.*, v, guide, y * picture.width + x);
                 }
             }
         }

@@ -34,7 +34,8 @@ package final class CanvasFrame: @unchecked Sendable {
         }
     }
 
-    init(renderer: Renderer, context: CIContext, image: CIImage, source: Imaging.Preview.Source = .rendered, nativeSize: CGSize? = nil) throws {
+    init(renderer: Renderer, context: CIContext, image: CIImage, source: Imaging.Preview.Source = .rendered, nativeSize: CGSize? = nil,
+         previous: CanvasFrame? = nil, region: sg_brush_region = .init()) throws {
         self.nativeSize = nativeSize
         self.source = source
         self.renderer = renderer
@@ -49,7 +50,25 @@ package final class CanvasFrame: @unchecked Sendable {
         self.texture = texture
         // Core Image's origin is bottom left. The canvas samples from the top.
         let upright = image.transformed(by: CGAffineTransform(translationX: 0, y: image.extent.height).scaledBy(x: 1, y: -1))
-        context.render(upright, to: texture, commandBuffer: command, bounds: image.extent, colorSpace: Imaging.rgb)
+        if let previous, region.right > region.x, region.bottom > region.y {
+            // Publish a new immutable texture even if the previous frame is
+            // still being presented. Only convert the newly rendered pixels.
+            let x = Int(region.x), y = Int(region.y)
+            let w = Int(region.right) - x, h = Int(region.bottom) - y
+            descriptor.width = w
+            descriptor.height = h
+            guard let patch = queue.device.makeTexture(descriptor: descriptor) else { throw Failure("Could not create the preview.") }
+            context.render(upright, to: patch, commandBuffer: command,
+                           bounds: CGRect(x: x, y: y, width: w, height: h), colorSpace: Imaging.rgb)
+            guard let copy = command.makeBlitCommandEncoder() else { throw Failure("Could not copy the preview.") }
+            copy.copy(from: previous.texture, to: texture)
+            copy.copy(from: patch, sourceSlice: 0, sourceLevel: 0, sourceOrigin: .init(),
+                      sourceSize: MTLSizeMake(w, h, 1), to: texture, destinationSlice: 0, destinationLevel: 0,
+                      destinationOrigin: MTLOriginMake(x, y, 0))
+            copy.endEncoding()
+        } else {
+            context.render(upright, to: texture, commandBuffer: command, bounds: image.extent, colorSpace: Imaging.rgb)
+        }
         command.commit()
         command.waitUntilCompleted()
         guard command.status == .completed else { throw Failure("Could not draw the preview.") }
@@ -126,13 +145,17 @@ final class PicturePreview {
     // owner even if the frame is evicted while this preview is current.
     let camera: EngineFrame?
     let source: CIImage?
-    private let handle: OpaquePointer
-    private let width, height: Int
+    // Only a finished picture is repaired on the way in.
+    let repairs: RepairRecord?
+    let handle: OpaquePointer
+    let width, height: Int
+    private var brushTarget: MTLTexture?
     let opaque: Bool
 
     init(_ camera: EngineFrame, region: CGRect) throws {
         self.camera = camera
         source = nil
+        repairs = nil
         (width, height) = (Int(region.width), Int(region.height))
         let rect = sg_region(x: Int(region.minX), y: Int(region.minY), width: width, height: height)
         guard let prepared = sg_preview_region(camera.handle, rect) else {
@@ -145,6 +168,7 @@ final class PicturePreview {
     init(_ camera: EngineFrame) throws {
         self.camera = camera
         source = nil
+        repairs = nil
         (width, height) = (camera.width, camera.height)
         var input: UnsafeMutablePointer<Float>?
         var info = sg_preview_source(frame: camera.handle, matrix: nil)
@@ -155,8 +179,9 @@ final class PicturePreview {
         opaque = true
     }
 
-    init(_ source: CIImage, samples: [UInt16], nativeEdge: Int) throws {
+    init(_ source: CIImage, samples: [UInt16], nativeEdge: Int, repairs: RepairRecord? = nil) throws {
         camera = nil
+        self.repairs = repairs
         self.source = source
         width = Int(source.extent.width)
         height = Int(source.extent.height)
@@ -170,31 +195,46 @@ final class PicturePreview {
 
     deinit { sg_preview_release(handle) }
 
-    func render(_ edits: Edits, edge: Int, device: MTLDevice) throws -> CIImage {
-        try edits.withEngineSettings(edge: edge, raw: camera != nil) { develop in
+    // The part on screen at 100%, wherever crop and Transform have moved it.
+    // Nil when the edits need the whole photo. Glow takes its light from the photo at Fit.
+    func section(_ edits: Edits, light: PicturePreview?, device: MTLDevice) throws -> CIImage? {
+        guard let camera else { return nil }
+        var settings = camera.settings(edits)
+        return try edits.withEngineSettings(edge: 0, raw: true) { develop in
+            guard sg_preview_local(develop) else { return nil }
+            settings.develop = develop
+            return try Self.image(device, width: width, height: height) { sg_preview_section(handle, &settings, light?.handle, $0) }
+        }
+    }
+
+    func render(_ edits: Edits, edge: Int, device: MTLDevice, prepared: MaskSet? = nil,
+                reuse: UnsafeMutablePointer<sg_brush_region>? = nil) throws -> CIImage {
+        try edits.withEngineSettings(edge: edge, raw: camera != nil, prepared: prepared) { develop in
             var w = 0, h = 0
             guard sg_develop_size(width, height, develop, &w, &h) == 0 else { throw Failure("Could not apply these settings.") }
-            guard let image = try Self.image(device, width: w, height: h, draw: { texture in
+            guard let image = try Self.image(device, width: w, height: h, target: reuse == nil ? nil : brushTarget, save: { if prepared != nil { self.brushTarget = $0 } }, draw: { texture in
                 if let camera {
                     var settings = camera.settings(edits)
                     settings.develop = develop
                     return sg_preview_texture(handle, &settings, texture)
                 }
-                return edits.withPictureSettings(develop) { sg_rgb_texture(handle, &$0, texture) }
+                return edits.withPictureSettings(develop) { sg_rgb_texture(handle, &$0, texture, reuse) }
             }) else { throw Failure("Could not draw the preview.") }
             return image
         }
     }
 
     static func image(_ device: MTLDevice, width w: Int, height h: Int,
+                      target previous: MTLTexture? = nil, save: (MTLTexture) -> Void = { _ in },
                       draw: (UnsafeMutableRawPointer) -> Bool) throws -> CIImage? {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Unorm, width: w, height: h, mipmapped: false)
         descriptor.storageMode = .private
         descriptor.usage = [.shaderRead, .shaderWrite]
-        guard let space = Imaging.proPhotoSpace(), let target = device.makeTexture(descriptor: descriptor) else {
+        guard let space = Imaging.proPhotoSpace(), let target = previous ?? device.makeTexture(descriptor: descriptor) else {
             throw Failure("Could not create the preview.")
         }
         let texture = Unmanaged.passUnretained(target as AnyObject).toOpaque()
+        save(target)
         guard draw(texture) else { return nil }
         guard let image = CIImage(mtlTexture: target, options: [.colorSpace: space]) else {
             throw Failure("Could not draw the preview.")

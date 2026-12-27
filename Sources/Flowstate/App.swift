@@ -36,7 +36,10 @@ func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoC
 }
 
 struct Flowstate: App {
+    static let help = URL(string: "https://github.com/paulbalaji/flowstate#readme")!
+    @NSApplicationDelegateAdaptor private var quitting: Quitting
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openURL) private var openURL
     @ViewState private var projects = Projects()
     @AppStorage("canvasShade") private var canvasShade = Style.canvasShade
     private var library: Library? { projects.opening ? nil : projects.library }
@@ -66,7 +69,7 @@ struct Flowstate: App {
                     Workspace(lib: library, projects: projects, canvasShade: $canvasShade)
                         .modifier(CardMonitor(lib: library))
                         .onAppear { library.loadPresets() }
-                        .onDisappear { if !projects.opening { library.savePosition() } }
+                        .onDisappear { if !projects.opening, library.keepTool() { library.savePosition() } }
                         .id(ObjectIdentifier(library))
                 }
                 else { ContentUnavailableView("Catalogue unavailable", systemImage: "externaldrive.badge.xmark",
@@ -80,6 +83,8 @@ struct Flowstate: App {
             .frame(minWidth: WorkspaceLayout.minimum.width, minHeight: WorkspaceLayout.minimum.height)
             .preferredColorScheme(.dark).tint(.quietInk).focusEffectDisabled()
             .onAppear {
+                quitting.projects = projects
+                quitting.reopen = { openWindow(id: "main") }
                 // Test runs stay behind whatever is being used on this Mac.
                 if ProcessInfo.processInfo.environment["FLOWSTATE_BACKGROUND"] != nil {
                     NSApp.setActivationPolicy(.accessory)
@@ -95,7 +100,12 @@ struct Flowstate: App {
             CommandGroup(replacing: .appInfo) {
                 Button("About flowstate") { openWindow(id: "about") }
             }
-            if let library, let wait = library.catalogueWait, !library.editingText,
+            if library?.sheet == .classicImport {
+                CommandGroup(replacing: .undoRedo) {
+                    Button("Undo") {}.keyboardShortcut("z").disabled(true)
+                    Button("Redo") {}.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(true)
+                }
+            } else if let library, let wait = library.catalogueWait, !library.editingText,
                library.waitsForCatalogue(redo: false) || library.waitsForCatalogue(redo: true) {
                 CommandGroup(replacing: .undoRedo) {
                     ForEach([false, true], id: \.self) { redo in
@@ -114,11 +124,16 @@ struct Flowstate: App {
                 Divider()
                 Button("Import…") { library?.sheet = .ingest }.keyboardShortcut("i")
                     .disabled(projects.busy || library == nil)
+                Button("Import Lightroom Catalogue…") { projects.chooseClassic() }
+                    .disabled(projects.busy || library == nil)
                 Button("Export…") { library?.sheet = .export }.keyboardShortcut("e")
                     .disabled(projects.busy || library?.current == nil)
                 Button("Export Again") { library?.exportAgain() }
                     .keyboardShortcut("e", modifiers: [.option, .shift, .command])
                     .disabled(projects.busy || library?.current == nil)
+            }
+            CommandGroup(replacing: .help) {
+                Button("flowstate Help") { openURL(Self.help) }.keyboardShortcut("?")
             }
             CommandMenu("Library") {
                 Button("New Collection from Selection…") { library?.sheet = .album }
@@ -183,14 +198,10 @@ struct Flowstate: App {
 
 // Capture only the workspace. Preset discovery, volume monitoring and project
 // restoration belong to the live window and never run for documentation.
-@MainActor package func previewWorkspace(catalogue: Catalogue, develop: Bool, native: Bool = false) throws -> some View {
+@MainActor package func previewWorkspace(catalogue: Catalogue, develop: Bool) throws -> some View {
     let library = try Library(catalogue: catalogue)
     library.thumbnail = 182
-    if native {
-        library.send(develop ? .develop : .loupe)
-        library.send(.zoom)
-        if !develop { library.send(.inspector) }
-    } else if develop { library.send(.develop) }
+    if develop { library.send(.develop) }
     else if let root = library.folderRows.first, root.hasChildren {
         library.toggleFolder(root.path)
         library.scope = .folder(root.path)
@@ -220,6 +231,7 @@ struct Workspace: View {
     @FocusedValue(\.slider) private var sliderFocused
     @FocusedValue(\.presetRow) private var presetFocused
     @ViewState private var tabbing = false
+    @ViewState private var undoCancels = false
     @ViewState private var stageSize = CGSize.zero
     private var state: sg_workspace { lib.workspace }
     @ViewState private var centre = CGPoint(x: 0.5, y: 0.5)
@@ -316,9 +328,9 @@ struct Workspace: View {
                             if change.count > 0 {
                                 Text("Review affected photos in **After update** until you close this catalogue or quit flowstate.")
                             }
-                            Text("Existing photos keep their noise settings. New RAW photos start with Colour at 25.")
+                            Text("Photos with Distortion or Transform may crop in slightly to fill the frame. Check their edges.")
                             Text(change.backup.lastPathComponent).font(.fileName(Style.body)).textSelection(.enabled)
-                            Text("To go back, open the backup with your previous version of flowstate.")
+                            Text("Older versions can’t open this catalogue now. To go back, open a copy of the backup with your previous version of flowstate.")
                         }
                     }
                     HStack {
@@ -341,10 +353,13 @@ struct Workspace: View {
                     switch sheet {
                     case .savePreset, .renamePreset:
                         SettingsPicker(lib: lib, syncing: false,
-                                       groups: lib.editingPreset?.saved?.groups ?? lib.sheetSource?.presetGroups ?? [],
+                                       groups: lib.startingGroups,
                                        presetName: lib.editingPreset?.name ?? "", folder: lib.editingPreset?.group ?? "My Presets")
                     case .copySettings, .syncSettings:
-                        SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.copyGroups)
+                        SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.startingGroups)
+                    case .perspective:
+                        if let photo = lib.sheetSource { PerspectiveGuides(lib: lib, drawn: photo) }
+                    case .classicImport: ClassicSheet(lib: lib, project: projects.title)
                     case .ingest: ImportWorkspace(lib: lib).padding(12)
                     case .findOriginals: FindOriginals(lib: lib)
                     case .statistics: StatisticsSheet(photos: Array(lib.visible), scope: lib.scope.title, dismiss: lib.cancelPresentation)
@@ -445,6 +460,12 @@ struct Workspace: View {
                         .onChange(of: browsing) { if browsing { lib.keyboard.arrived() } }
                         .onChange(of: lib.develop) { focusPhoto() }
                         .onChange(of: lib.scope) { browsing = true }
+                        .overlay {
+                            // It goes with the sidebar that holds the sliders of its masks.
+                            if lib.masking, state.inspector, !state.full, !lib.masks.items.isEmpty {
+                                GeometryReader { MaskListPanel(session: lib.masks, stage: $0.size) }
+                            }
+                        }
                     if !state.full && state.toolbar { toolbar(layout).focusSection() }
                 }.frame(width: layout.canvas).background(backdrop).clipped()
                 if state.inspector, !state.full, let photo = lib.active {
@@ -490,7 +511,7 @@ struct Workspace: View {
                 SidebarGroup("Navigator") {
                     DraftContent {
                         FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
-                                  originalRevision: lib.revision(for: photo), before: lib.before, scrubbing: lib.drafting,
+                                  originalRevision: lib.revision(for: photo), before: lib.before, stepping: lib.stepping && !lib.develop, scrubbing: lib.drafting,
                                   preview: lib.previewEdits(for: photo))
                     }
                         .frame(maxWidth: .infinity).frame(height: layout.navigator)
@@ -536,8 +557,10 @@ struct Workspace: View {
                 .buttonStyle(ToolButtonStyle(active: single && !lib.compare)).help("Loupe").accessibilityLabel("Loupe").disabled(lib.current == nil)
             if !lib.develop {
                 Button("Compare") { lib.send(.comparePhotos) }
-                    .buttonStyle(ToolButtonStyle(word: true, width: 62)).help("Compare photos (C)")
-                    .disabled(lib.visible.count < 2 || lib.job != nil)
+                    .buttonStyle(ToolButtonStyle(word: true, width: 62))
+                    .help(lib.incoming?.copied == false && !lib.canComparePhotos
+                          ? "Available when these photos have been added." : "Compare photos (C)")
+                    .disabled(!lib.canComparePhotos)
             }
             if single {
                 Button { lib.send(.compare) } label: { Glyph(stacked ? .compareStacked : .compare) }
@@ -601,7 +624,7 @@ struct Workspace: View {
                 Text(photo.name).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.ink)
                     .help(photo.name)
                 if photo.virtualCopy != nil {
-                    Text("Virtual copy").font(.system(size: Style.small)).layoutPriority(1)
+                    Text(photo.copyName ?? "Virtual copy").font(.system(size: Style.small)).lineLimit(1).layoutPriority(1)
                         .help("Independent edits of the same original file")
                 }
                 if let issue = lib.issue(for: photo) {
@@ -624,7 +647,8 @@ struct Workspace: View {
                     Label("Checking originals…", systemImage: "stop.circle")
                 }.help("Stop checking originals").accessibilityLabel("Stop checking originals")
             }
-            if lib.status != "Ready", !lib.checkingOriginals || lib.job != nil { Text(lib.status).lineLimit(1).help(lib.status) }
+            if let warning = lib.active?.edits.masks?.maskWarning { Text(warning) }
+            else if lib.status != "Ready", !lib.checkingOriginals || lib.job != nil { Text(lib.status).lineLimit(1).help(lib.status) }
             if let folder = lib.exportedFolder {
                 Button("Show in Finder") { Finder.show(folder) }
             }
@@ -701,9 +725,11 @@ struct Workspace: View {
                         }
                         FrameView(engine: lib.viewer, photo: lib.cropPreview(photo, showFullFrame: true), edge: 2048,
                                               originalRevision: lib.revision(for: photo), before: lib.before && !lib.compare,
-                                              clipping: lib.clipping, openingIn: lib, plate: lib.compare ? "After" : nil, scrubbing: lib.drafting,
+                                              clipping: lib.clipping, stepping: lib.stepping && !lib.develop, openingIn: lib, plate: lib.compare ? "After" : nil, scrubbing: lib.drafting,
                                               preview: lib.previewEdits(for: photo),
                                               crop: lib.cropTool ? lib.crop : nil,
+                                              masks: lib.masking ? lib.masks : nil,
+                                              heal: lib.healing ? lib : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil,
                                               zoom: lib.cropTool ? 0 : Int(state.zoom), centre: $centre,
                                               toggleZoom: { lib.send(.zoom) })
@@ -731,11 +757,22 @@ struct Workspace: View {
                     let grid = WorkspaceLayout.Grid(width: viewport.size.width, preferred: lib.thumbnail,
                                                     height: viewport.size.height, style: state.grid_style)
                     let position = lib.gridPosition, height = viewport.size.height
+                    let items = lib.visible
+                    let rows = (items.count + grid.columns - 1) / grid.columns
                     ScrollViewReader { proxy in
                         ScrollView {
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: grid.gap), count: grid.columns), spacing: grid.gap) {
-                                ForEach(lib.visible) { item in
-                                    interactiveTile(item) { tile(item, height: grid.height, stars: grid.cell >= 190) }.id(item.id)
+                            // Looking up a distant row must not ask every preceding photo for its identity.
+                            LazyVStack(alignment: .leading, spacing: grid.gap) {
+                                ForEach(0..<rows, id: \.self) { row in
+                                    let start = row * grid.columns
+                                    HStack(spacing: grid.gap) {
+                                        // Reuse the cells when filtering. Each thumbnail keys its work by photo.
+                                        ForEach(start..<min(start + grid.columns, items.count), id: \.self) { index in
+                                            let item = items[index]
+                                            interactiveTile(item) { tile(item, height: grid.height, stars: grid.cell >= 190) }
+                                                .frame(width: grid.cell)
+                                        }
+                                    }
                                 }
                             }.padding(grid.inset)
                             .id("grid")
@@ -747,7 +784,12 @@ struct Workspace: View {
                         .onChange(of: lib.current, initial: true) { old, id in
                             if old == id, let position {
                                 proxy.scrollTo("grid", anchor: UnitPoint(x: 0, y: position))
-                            } else if let id { proxy.scrollTo(id) }
+                            } else if let index = lib.visibleIndex(id) {
+                                proxy.scrollTo(index / grid.columns)
+                            }
+                        }
+                        .onChange(of: grid.columns) {
+                            if let position { proxy.scrollTo("grid", anchor: UnitPoint(x: 0, y: position)) }
                         }
                     }
                 }
@@ -804,7 +846,7 @@ struct Workspace: View {
                 .overlay(alignment: .top) { gridBadges(item) }
                 .overlay(alignment: .bottomLeading) {
                     if item.virtualCopy != nil {
-                        Text("Virtual copy").font(.system(size: Style.small, weight: .medium)).lineLimit(1)
+                        Text(item.copyName ?? "Virtual copy").font(.system(size: Style.small, weight: .medium)).lineLimit(1)
                             .foregroundStyle(Color.active).photoPlate(3).padding(4)
                             .help("Virtual copy of \(item.name)")
                     }
@@ -840,8 +882,11 @@ struct Workspace: View {
 
     private func interactiveTile(_ item: Photo, @ViewBuilder content: () -> some View) -> some View {
         content().contentShape(Rectangle())
-        .onTapGesture(count: 2) { lib.select(item); if !lib.develop { lib.send(.loupe) } }
+        // Select immediately, without waiting for the double-click interval.
         .onTapGesture { lib.select(item, modifiers: NSEvent.modifierFlags) }
+        .simultaneousGesture(TapGesture(count: 2).onEnded {
+            if !lib.develop && lib.current == item.id { lib.send(.loupe) }
+        })
         .draggable(CollectionItem(id: item.id, url: item.url))
         .contextMenu {
             Button("Create Virtual Copy") { lib.select(item); lib.createCopy() }.disabled(!lib.canVersion)
@@ -860,6 +905,12 @@ struct Workspace: View {
     }
 
     private func handle(_ event: NSEvent) -> Bool {
+        // Nothing here keeps ⌘Q from the menu. A held slider is saved first, since the menu bar lights up
+        // before the app quits, and that ends the drag as if it had been called off.
+        if event.modifierFlags.contains(.command), event.characters(byApplyingModifiers: .command) == "q" {
+            if lib.keyboard.drag != nil { _ = lib.keepTool() }
+            return false
+        }
         if lib.presenting, event.keyCode == 53 {
             if !event.isARepeat { lib.cancelPresentation() }
             return true
@@ -868,6 +919,17 @@ struct Workspace: View {
         if let entry = lib.keyboard.entry {
             if entry.takeKeyboard() { entry.window?.sendEvent(event) }
             return true
+        }
+        // During a drag Undo and Redo cancel that drag alone. The keys come here before the menu.
+        // The same press can repeat after the drag is gone.
+        if event.modifierFlags.contains(.command), event.modifierFlags.isDisjoint(with: [.option, .control]),
+           event.characters(byApplyingModifiers: .command) == "z" {
+            if lib.holdingDrag {
+                lib.cancelHeldDrag()
+                focusPhoto()
+                undoCancels = true
+            } else if !event.isARepeat { undoCancels = false }
+            if undoCancels { return true }
         }
         let owner = keyOwner
         if owner == .drag {
@@ -911,7 +973,8 @@ struct Workspace: View {
         if let session = lib.comparison, session.handle(input, modifiers: event.modifierFlags,
                                                         repeating: event.isARepeat, in: lib) { return true }
         guard let key = WorkspaceShortcut.resolve(input, modifiers: event.modifierFlags, develop: lib.develop,
-                                                  single: single || lib.comparison != nil, cropping: lib.cropTool)
+                                                  single: single || lib.comparison != nil, cropping: lib.cropTool, masking: lib.masking,
+                                                  brushing: lib.masking && lib.masks.brush.armed, healing: lib.healing)
         else { return false }
         // The local monitor sees key events before SwiftUI controls.
         if case .navigate = key, owner == .slider { return false }
@@ -943,12 +1006,12 @@ struct Workspace: View {
         case .auto(let balance): if lib.job == nil { lib.autoAdjust(photo, whiteBalance: balance) }
         case .reveal: Finder.reveal(photo.url)
         case .selectAll: lib.selectAll()
-        case .rotate(let turn): lib.mark(editsOnly: true) { $0.edits.turns = Int(sg_rotate(Int32(truncatingIfNeeded: $0.edits.turns), Int32(turn))) }
+        case .rotate(let turn): lib.change(lib.markTargets, editsOnly: true) { $0.edits.turns = Int(sg_rotate(Int32(truncatingIfNeeded: $0.edits.turns), Int32(turn))) }
         case .navigate(let delta, let extend): lib.step(delta, extend: extend)
         case .rate, .flag, .star, .comparePhotos: return false
         // Consumed above by Zig or the import handler. Enumerate them so
         // adding a command always requires an explicit routing decision.
-        case .swapCropAspect, .finishTool, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,
+        case .heal, .hideSpots, .deleteSpot, .swapCropAspect, .finishTool, .mask, .gradient, .maskOverlay, .invertMask, .deleteMask, .stepMask, .renameMask, .brushSize, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,
              .compare, .zoom, .before, .space, .panels, .escape, .header, .strip, .sidebar, .inspector,
              .toolbar, .resize, .magnify, .ingest: return false
         }

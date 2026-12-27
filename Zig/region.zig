@@ -18,7 +18,7 @@ pub const Rect = extern struct {
     width: usize,
     height: usize,
 
-    fn expanded(r: Rect, canvas: Size, margin: usize) Rect {
+    pub fn expanded(r: Rect, canvas: Size, margin: usize) Rect {
         const x = r.x -| margin;
         const y = r.y -| margin;
         return .{ .x = x, .y = y, .width = @min(canvas[0], r.x + r.width + margin) - x, .height = @min(canvas[1], r.y + r.height + margin) - y };
@@ -38,7 +38,38 @@ pub const Rect = extern struct {
     fn point(p: geometry.Plan, x: usize, y: usize) ?geometry.Point {
         const v = @max(0.5, p.size[1] - @as(f64, @floatFromInt(p.height - y)) + 0.5);
         const u = @min(p.size[0] - 0.5, @as(f64, @floatFromInt(x)) + 0.5);
-        return p.place(u, v);
+        return p.sourcePoint(u, v, true);
+    }
+
+    pub fn holds(r: Rect, other: Rect) bool {
+        return other.x >= r.x and other.y >= r.y and other.x + other.width <= r.x + r.width and other.y + other.height <= r.y + r.height;
+    }
+
+    // As source, but quick enough for every step of a drag: 33 points a side
+    // and a margin for what lies between them.
+    pub fn reach(r: Rect, p: geometry.Plan, canvas: Size) Rect {
+        const steps = 32;
+        var low: geometry.Point = .{ @floatFromInt(canvas[0]), @floatFromInt(canvas[1]) };
+        var high: geometry.Point = @splat(0);
+        var empty = false;
+        for (0..steps + 1) |j| {
+            for (0..steps + 1) |i| {
+                const pt = point(p, r.x + (r.width - 1) * i / steps, r.y + (r.height - 1) * j / steps) orelse {
+                    empty = true;
+                    continue;
+                };
+                low = @min(low, pt);
+                high = @max(high, pt);
+            }
+        }
+        if (low[0] > high[0]) return .{ .width = @min(canvas[0], 1), .height = @min(canvas[1], 1) };
+        // Next to an empty corner the photo's own edge can lie a whole step further out.
+        const spare: f64 = if (empty) @floatFromInt(4 * @max(r.width, r.height) / steps + 4) else 4;
+        const a = @max(@as(geometry.Point, @splat(0)), low - @as(geometry.Point, @splat(spare)));
+        const b = @min(@as(geometry.Point, .{ @floatFromInt(canvas[0]), @floatFromInt(canvas[1]) }), high + @as(geometry.Point, @splat(spare)));
+        const x: usize = @intFromFloat(a[0]);
+        const y: usize = @intFromFloat(a[1]);
+        return .{ .x = x, .y = y, .width = @as(usize, @intFromFloat(@ceil(b[0]))) - x, .height = @as(usize, @intFromFloat(@ceil(b[1]))) - y };
     }
 
     fn source(r: Rect, p: geometry.Plan, canvas: Size) Rect {
@@ -133,12 +164,23 @@ const Original = union(enum) {
     }
 
     fn develop(self: Original, size: Size, src: *d.Picture, s: d.Settings) !void {
+        // A local adjustment is anchored to the entire upright image. Process
+        // the spatial passes before extracting the requested rectangle.
+        if (s.masks != null) {
+            var whole = try (Rect{ .width = size[0], .height = size[1] }).picture(size);
+            defer allocator.free(whole.pixels);
+            try self.read(&whole, false);
+            try d.applyRange(&whole, s, allocator, null, .calibration, .calibration, .distortion);
+            src.cancelled = whole.cancelled;
+            extract(whole, src);
+            return;
+        }
         const denoise = s.chroma != 0 or s.luminance != 0;
         // A pyramid or surround map depends on the whole scene. Stop at
         // the last guide and discard its full-size input before detail.
         // The 64 by 64 noise sample would exceed a tiny original.
         const whole_noise = denoise and (s.texture != 0 or @max(size[0], size[1]) < 64);
-        if (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0 or whole_noise) {
+        if (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0 or s.glow.on() or whole_noise) {
             var whole = try (Rect{ .width = size[0], .height = size[1] }).picture(size);
             defer allocator.free(whole.pixels);
             try self.read(&whole, false);
@@ -190,6 +232,12 @@ fn extract(whole: d.Picture, src: *d.Picture) void {
     }
 }
 
+// Maximum native filter supports, in application order.
+pub fn support(s: d.Settings) usize {
+    return @as(usize, if (s.texture != 0) 21 else 0) + @as(usize, if (s.chroma != 0) 43 else 0) +
+        @as(usize, if (s.luminance != 0) 6 else 0) + @as(usize, if (s.sharpen != 0) 6 else 0);
+}
+
 pub const Section = struct {
     size: Size,
     plan: geometry.Plan,
@@ -208,10 +256,7 @@ pub const Section = struct {
         const target = r.expanded(canvas, 2 * @as(usize, @intFromFloat(@ceil(radius))));
         const moved = !geometry.unchanged(size[0], size[1], s);
         const region = if (moved) target.source(plan, size) else target;
-        // Maximum native filter supports, in application order.
-        const margin: usize = @as(usize, if (s.texture != 0) 21 else 0) + @as(usize, if (s.chroma != 0) 43 else 0) +
-            @as(usize, if (s.luminance != 0) 6 else 0) + @as(usize, if (s.sharpen != 0) 6 else 0);
-        return .{ .size = size, .plan = plan, .canvas = canvas, .rect = r, .moved = moved, .target = target, .source = region.expanded(size, if (prepare) 21 + 43 + 6 + 6 else margin) };
+        return .{ .size = size, .plan = plan, .canvas = canvas, .rect = r, .moved = moved, .target = target, .source = region.expanded(size, if (prepare) 21 + 43 + 6 + 6 else support(s)) };
     }
 
     fn finish(view: Section, original: Original, src: *d.Picture, s: d.Settings, output: [*]Pixel) !void {
@@ -276,6 +321,7 @@ const Native = struct {
         n.guides.enhance = late.enhance;
         n.guides.soften = late.soften;
         n.guides.haze = late.haze;
+        n.guides.light_source = late.light_source;
         n.ready.store(true, .release);
     }
 
@@ -295,7 +341,7 @@ const Native = struct {
                 t.* = if (pos) |p| geometry.tap(src, p - origin) else .{};
             }
         }
-        if (s.highlights == 0 and s.shadows == 0 and s.clarity == 0 and s.dehaze == 0 and s.texture == 0) {
+        if (s.highlights == 0 and s.shadows == 0 and s.clarity == 0 and s.dehaze == 0 and s.texture == 0 and !s.glow.on()) {
             try n.original.read(&src, false);
             try d.applyRange(&src, s, allocator, null, .calibration, .calibration, .contrast);
             n.floor = try n.original.floor(n.view.size, s);
@@ -311,15 +357,18 @@ const Native = struct {
         try n.saved.remember(s);
     }
 
-    fn drawLive(n: *Native, edits: raw.Settings, target: ?*anyopaque) ![*]const Pixel {
+    fn drawLive(n: *Native, edits: raw.Settings, fit: ?*preview.Preview, target: ?*anyopaque) ![*]const Pixel {
         const s = (edits.develop orelse return error.Invalidated).*;
         if (s.grain != 0) return error.Invalidated;
         if (!n.matches(edits, s)) return error.Invalidated;
         if (n.live == null) n.live = preview.guided(n.original.camera.frame, n.view.source, n.guides.storage.buffer) orelse return error.Metal;
+        n.live.?.fit = fit;
+        defer n.live.?.fit = null;
         return preview.renderGuides(n.live.?, &n.guides, n.view, n.floor, edits, target);
     }
 
     fn matches(n: *Native, edits: raw.Settings, s: d.Settings) bool {
+        if (s.masks != null) return false;
         if (!n.ready.load(.acquire) and (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0)) return false;
         var camera = edits;
         camera.develop = null;
@@ -327,7 +376,7 @@ const Native = struct {
         if (!std.meta.eql(n.original.camera.settings, camera)) return false;
         const old = n.saved.settings;
         var fixed = s;
-        inline for (.{ "lens_amount", "lens_midpoint", "highlights", "shadows", "texture", "clarity", "dehaze", "luminance", "luma_detail", "luma_contrast", "chroma", "chroma_detail", "smoothness", "sharpen", "radius", "detail", "masking" }) |name|
+        inline for (.{ "lens_amount", "lens_midpoint", "highlights", "shadows", "glow", "texture", "clarity", "dehaze", "luminance", "luma_detail", "luma_contrast", "chroma", "chroma_detail", "smoothness", "sharpen", "radius", "detail", "masking" }) |name|
             @field(fixed, name) = @field(old, name);
         if (!n.saved.sameCurves(fixed)) return false;
         fixed.curves = old.curves;
@@ -336,7 +385,8 @@ const Native = struct {
         // Never apply a stale whole-photo measurement. A finite filter
         // downstream of a changed slider can run again on the padded tile.
         const tone = s.highlights != old.highlights or s.shadows != old.shadows;
-        const texture = tone or s.texture != old.texture;
+        const lit = tone or !std.meta.eql(s.glow, old.glow);
+        const texture = lit or s.texture != old.texture;
         const clarity = texture or s.clarity != old.clarity;
         const haze = clarity or s.dehaze != old.dehaze;
         if ((texture and s.clarity != 0) or (clarity and s.dehaze != 0) or
@@ -344,7 +394,7 @@ const Native = struct {
         const colour = s.chroma != old.chroma or (s.chroma != 0 and (s.smoothness != old.smoothness or s.chroma_detail != old.chroma_detail));
         const light = s.luminance != old.luminance or (s.luminance != 0 and (s.luma_detail != old.luma_detail or s.luma_contrast != old.luma_contrast));
         n.guides.reuse = .{
-            .texture = !tone,
+            .texture = !lit,
             .colour = old.chroma != 0 and s.smoothness == old.smoothness,
             .light = !colour,
             .sharpen = !haze and !colour and !light and @max(1, s.radius) == @max(1, old.radius),
@@ -355,6 +405,9 @@ const Native = struct {
     fn render(n: *Native, edits: raw.Settings, output: [*]Pixel) !void {
         const s = edits.develop.?.*;
         if (!n.matches(edits, s)) return error.Invalidated;
+        // The glow starts from the light after these two sliders.
+        const old = n.saved.settings;
+        if (s.glow.on() and (!n.ready.load(.acquire) or s.highlights != old.highlights or s.shadows != old.shadows)) return error.Invalidated;
         const r = n.view.source;
         var src = d.Picture{ .origin = .{ r.x, r.y }, .canvas = n.view.size, .width = r.width, .height = r.height, .full_long_edge = @max(n.view.size[0], n.view.size[1]), .pixels = n.saved.work };
         src.guides = &n.guides;
@@ -370,7 +423,7 @@ const Native = struct {
 
 pub export fn sg_guides_prepare(frame: *const raw.Prepared, edits: *const raw.Settings, rect: Rect) ?*Native {
     const settings = edits.develop orelse return null;
-    if (!edits.valid() or frame.reduced or frame.width * frame.height > 65_000_000 or
+    if (settings.masks != null or !edits.valid() or frame.reduced or frame.width * frame.height > 65_000_000 or
         frame.colour.storage.len < frame.width * frame.height) return null;
     const view = Section.init(.{ frame.width, frame.height }, settings.*, rect, true) catch return null;
     // RGB, Texture, Luminance and Sharpening. RAW colour noise is
@@ -380,7 +433,8 @@ pub export fn sg_guides_prepare(frame: *const raw.Prepared, edits: *const raw.Se
     const area = view.source.width * view.source.height;
     const pyramid = ((frame.width + 1) / 2) * ((frame.height + 1) / 2);
     const taps = if (view.moved and settings.grain == 0) rect.width * rect.height * @sizeOf(geometry.Tap) else 0;
-    const bytes = area * stride + pyramid * 4 + taps + 8 * 1024 * 1024;
+    // The surround maps, the light for Glow and alignment take the rest.
+    const bytes = area * stride + pyramid * 4 + taps + 12 * 1024 * 1024;
     const retained = bytes + area * 12;
     if (retained > 384 * 1024 * 1024) return null;
     // Both eager and deferred preparation need the whole linear scene.
@@ -417,8 +471,9 @@ pub export fn sg_guides_complete(n: *Native, edits: *const raw.Settings) bool {
     return true;
 }
 
-pub export fn sg_guides_texture(n: *Native, edits: *const raw.Settings, target: *anyopaque) bool {
-    _ = n.drawLive(edits.*, target) catch return false;
+// The whole photo at Fit lends its glow while a slider moves.
+pub export fn sg_guides_texture(n: *Native, edits: *const raw.Settings, fit: ?*preview.Preview, target: *anyopaque) bool {
+    _ = n.drawLive(edits.*, fit, target) catch return false;
     return true;
 }
 
@@ -507,10 +562,20 @@ test "native sections match export across seams, the noise grid and the corners 
     defer std.testing.allocator.free(full);
     const patch = try std.testing.allocator.alloc(Pixel, 47 * 53);
     defer std.testing.allocator.free(patch);
+    const m = @import("masks.zig");
+    var masks = try m.Set.init(&.{
+        .{ .edits = .{ .exposure = 1, .contrast = 30, .highlights = -60, .shadows = 40, .whites = 20, .texture = 40, .clarity = 40, .dehaze = 30, .saturation = 40, .noise = 40, .sharpness = 50 }, .components = &.{.{ .shape = .{ .linear = .{ .start = .{ 0.3, 0.2 }, .end = .{ 0.6, 0.8 } } } }} },
+        .{ .edits = .{ .exposure = -1, .temperature = 40 }, .components = &.{.{ .invert = true, .shape = .{ .radial = .{ .centre = .{ 0.5, 0.5 }, .radii = .{ 0.35, 0.2 }, .angle = 30 } } }} },
+    });
+    masks.orientation = 6;
+    defer masks.deinit();
     const cases = [_]d.Settings{
         .{ .sharpen = 85, .chroma = 45, .luminance = 30, .lens_amount = 40, .vignette = -30, .grain = 55, .size = 80 },
         .{ .contrast = 28, .whites = 60, .blacks = -40, .texture = 25, .turns = 1, .crop_ratio = 1.3, .centre_x = 0.2, .grain = 33 },
         .{ .highlights = -45, .shadows = 32, .dehaze = 20, .clarity = 43, .sharpen = 80, .distortion = 28, .rotation = 5, .chroma = 45, .grain = 25 },
+        .{ .masks = &masks },
+        .{ .masks = &masks, .highlights = -45, .sharpen = 80, .distortion = 28, .rotation = 5, .chroma = 45, .crop_ratio = 1.3, .grain = 25, .upright = .{ 1, 0.03, 0, -0.02, 1, 0, 0.09, 0.14, 1 } },
+        .{ .shadows = 30, .clarity = 20, .luminance = 25, .straighten = 4, .crop = .{ 0.05, 0.05, 0.95, 0.95 }, .glow = .{ .count = 2, .entries = .{ .{ .amount = 60 }, .{ .style = .diffusion, .amount = 40 }, .{}, .{}, .{} } } },
     };
     const textures = @import("grain.zig").texture_count;
     for (0..cases.len + 2 * textures) |index| {
@@ -545,7 +610,7 @@ test "native sections match export across seams, the noise grid and the corners 
     for ([_]f32{ -75, 48 }) |amount| {
         crop.lens_amount = amount;
         crop.sharpen = 40;
-        const live = try prepared.drawLive(camera, null);
+        const live = try prepared.drawLive(camera, null, null);
         try std.testing.expectEqual(0, sg_native_region(&frame, &camera, null, null, w, h, tile, patch.ptr));
         for (patch, 0..) |pixel, i| for (pixel, live[i]) |u, v| try std.testing.expect(@max(u, v) - @min(u, v) <= 257);
     }
@@ -573,11 +638,17 @@ test "native sections match export across seams, the noise grid and the corners 
         .{ .chroma = 72, .smoothness = 95, .luminance = 38 },
         .{ .sharpen = 66 },
         .{ .sharpen = 100, .radius = 2.3 },
+        .{ .texture = 30, .glow = .{ .count = 1, .entries = .{ .{ .amount = 70, .range = 90 }, .{}, .{}, .{}, .{} } } },
     }) |change| {
         edits = change;
         try std.testing.expect(sg_guides_render(guides, &options, patch.ptr));
-        const live = try guides.drawLive(options, null);
-        for (patch, 0..) |pixel, i| for (pixel, live[i]) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 257);
+        if (change.glow.on()) {
+            // Without the whole photo there is no light to show.
+            try std.testing.expectError(error.Invalidated, guides.drawLive(options, null, null));
+        } else {
+            const live = try guides.drawLive(options, null, null);
+            for (patch, 0..) |pixel, i| for (pixel, live[i]) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 257);
+        }
         try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, w, h, &options));
         // The scene fields now start from a float32 camera transform.
         // The unassisted release comparison above stays independent.
@@ -586,9 +657,55 @@ test "native sections match export across seams, the noise grid and the corners 
             for (expected, pixel) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
         }
     }
+    edits = .{ .shadows = 12, .glow = .{ .count = 1, .entries = .{ .{ .amount = 70 }, .{}, .{}, .{}, .{} } } };
+    try std.testing.expectError(error.Invalidated, guides.render(options, patch.ptr));
     edits = .{ .clarity = 21, .highlights = 12 };
     try std.testing.expectError(error.Invalidated, guides.render(options, patch.ptr));
     edits = .{ .clarity = 21 };
     options.exposure_ev = 0.5;
     try std.testing.expectError(error.Invalidated, guides.render(options, patch.ptr));
+}
+
+test "live sections follow a crop, a turn and Transform with every control that needs no whole photo" {
+    if (!preview.sg_metal_available()) return error.SkipZigTest;
+    const w = 351;
+    const h = 223;
+    const codes = try allocator.alloc([3]u16, w * h);
+    defer allocator.free(codes);
+    for (codes, 0..) |*pixel, i| {
+        const l = 2000 + (i * 37 % 30500);
+        pixel.* = .{ @intCast(l / 2), @intCast(l), @intCast(l / 2 + i % 271) };
+    }
+    const frame = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .iso = 800, .model = .{ .a7iv = .compressed }, .camera_profile = @import("camera_profiles.zig").a7iv, .colour = .{ .storage = codes }, .width = w, .height = h, .rotation = .right, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
+    const rect = Rect{ .x = 23, .y = 31, .width = 67, .height = 53 };
+    const patch = try std.testing.allocator.alloc(Pixel, rect.width * rect.height);
+    defer std.testing.allocator.free(patch);
+    const live = preview.sg_preview_region(&frame, rect) orelse return error.Metal;
+    defer preview.sg_preview_release(live);
+    // One preview serves the whole drag, so every step has to load what it needs.
+    for ([_]d.Settings{
+        .{},
+        .{ .contrast = 30, .saturation = -20 },
+        .{ .crop = .{ 0.1, 0.12, 0.9, 0.88 }, .straighten = 4 },
+        .{ .crop = .{ 0.1, 0.12, 0.9, 0.88 }, .straighten = 4, .contrast = 40, .texture = 30, .sharpen = 60 },
+        .{ .turns = 1, .crop_ratio = 0.8, .lens_amount = -40, .vignette = -35 },
+        .{ .vertical = 45, .horizontal = -30, .rotation = 6 },
+        .{ .turns = 3, .scale = 50, .distortion = 60, .sharpen = 20 },
+        .{ .scale = 150, .offset_x = 20, .distortion = -80 },
+        .{ .texture = -40 },
+        .{},
+    }) |edits| {
+        for ([_]f64{ 0, 0.7 }) |ev| {
+            const options = raw.Settings{ .develop = &edits, .exposure_ev = ev };
+            try std.testing.expectEqual(0, sg_native_region(&frame, &options, null, null, w, h, rect, patch.ptr));
+            var seconds: f64 = undefined;
+            const drawn = preview.sg_preview_render(live, &options, &seconds) orelse return error.Metal;
+            for (patch, 0..) |pixel, i| for (pixel, drawn[i]) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 257);
+        }
+    }
+    // These need the whole photo. Never guess them from a section.
+    for ([_]d.Settings{ .{ .highlights = 1 }, .{ .shadows = 1 }, .{ .clarity = 1 }, .{ .dehaze = 1 }, .{ .luminance = 1 }, .{ .chroma = 1 }, .{ .grain = 1 } }) |edits| {
+        var seconds: f64 = undefined;
+        try std.testing.expect(!preview.sg_preview_local(&edits) and preview.sg_preview_render(live, &.{ .develop = &edits }, &seconds) == null);
+    }
 }

@@ -66,6 +66,9 @@ extension Checks {
             try Data(source.utf8).write(to: legacy)
             return Preset.discover(in: [legacy])
         }
+        let local = try load("Tint=4, GradientBasedCorrections={{What='Correction'}}, PaintBasedCorrections={}, MaskGroupBasedCorrections={}").presets.first
+        try expect(local?.unsupported == ["GradientBasedCorrections"] && Preset.maskTitles["GradientBasedCorrections"] == "Linear gradient masks",
+                   "legacy masks are named, and only when there are some")
         let partial = try load("Exposure2012=42, ToneCurvePV2012Blue={0,0,255,10,128,0}, Saturation=-10")
         try expect(partial.presets.first?.name == "Fallback" && partial.presets.first?.supported == ["Saturation"] &&
                    partial.presets.first?.unsupported == ["Exposure2012", "ToneCurvePV2012Blue"],

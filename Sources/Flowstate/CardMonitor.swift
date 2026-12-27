@@ -46,7 +46,6 @@ struct CardMonitor: ViewModifier {
                 for task in probes.values { task.cancel() }
                 probes.removeAll()
                 mounted.removeAll()
-                lib.abandonJob()
                 lib.stopMonitoring()
             }
             .onChange(of: lib.canUpdateOriginals) { resumeImport(); lib.monitor?.resume() }

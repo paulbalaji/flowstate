@@ -3,14 +3,16 @@ const std = @import("std");
 
 pub fn build(b: *std.Build) void {
     const name = b.option([]const u8, "kernel", "Zig file without its extension") orelse return;
+    const target = b.standardTargetOptions(.{});
     const module = b.createModule(.{
         .root_source_file = b.path(b.fmt("{s}.zig", .{name})),
-        .target = b.graph.host,
+        .target = target,
         .optimize = .safe,
         .link_libc = true,
     });
+    module.linkSystemLibrary("z", .{});
     // JPEG XL tiles in ProRAW use the same ImageIO decoder as the app.
-    if (b.graph.host.result.os.tag == .macos) {
+    if (target.result.os.tag == .macos) {
         module.linkFramework("ImageIO", .{});
         module.linkFramework("CoreGraphics", .{});
         module.linkFramework("CoreFoundation", .{});
@@ -23,5 +25,8 @@ pub fn build(b: *std.Build) void {
         module.linkFramework("Metal", .{});
         module.linkFramework("Foundation", .{});
     }
-    b.installArtifact(b.addLibrary(.{ .name = name, .linkage = .dynamic, .root_module = module }));
+    const library = b.addLibrary(.{ .name = name, .linkage = .dynamic, .root_module = module });
+    // Linux otherwise reports a missing symbol only when a tool loads the library.
+    library.link_z_defs = true;
+    b.installArtifact(library);
 }

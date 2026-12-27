@@ -6,7 +6,6 @@ const develop = @import("develop.zig");
 const Picture = develop.Picture;
 const Settings = develop.Settings;
 pub const Point = @Vector(2, f64);
-const RGB = @Vector(3, f32);
 
 fn pair(x: f64, y: f64) Point {
     return .{ x, y };
@@ -16,57 +15,87 @@ fn rotate(p: Point, c: f64, s: f64) Point {
     return pair(c * p[0] - s * p[1], s * p[0] + c * p[1]);
 }
 
-const Projection = struct {
-    identity: bool,
-    centre: Point,
-    offset: Point,
-    scale: Point,
-    cosine: f64,
-    sine: f64,
-    inverse: [3][3]f64,
+const perspective = @import("perspective.zig");
+const Matrix = perspective.Matrix;
+const product = perspective.product;
 
-    fn init(size: Point, s: Settings) Projection {
-        const angle = -s.rotation * std.math.pi / 180;
-        // In centred unit coordinates the four corners (u,v) = (+/-1,+/-1)
-        // move to (u*(a-k*v), v*(b-l*u)). Choose the homogeneous denominator
-        // 1+p*u+q*v to cancel both uv terms, then take the adjugate.
-        const k = s.vertical / 300;
-        const l = s.horizontal / 300;
-        const a = 1 + @abs(k);
-        const b = 1 + @abs(l);
-        const p = l / b;
-        const q = k / a;
-        const xx = a - k * q;
-        const xy = -k * p;
-        const xz = a * p;
-        const yx = -l * q;
-        const yy = b - l * p;
-        const yz = b * q;
-        return .{
-            .identity = k == 0 and l == 0 and angle == 0 and s.scale == 100 and s.aspect == 0 and s.offset_x == 0 and s.offset_y == 0,
-            .centre = size * pair(0.5, 0.5),
-            .offset = size * pair(s.offset_x / 100, s.offset_y / 100),
-            .scale = pair(100 / s.scale / (1 + @max(0, s.aspect) / 100), 100 / s.scale / (1 + @max(0, -s.aspect) / 100)),
-            .cosine = @cos(angle),
-            .sine = @sin(angle),
-            .inverse = .{
-                .{ yy - yz * q, xz * q - xy, xy * yz - xz * yy },
-                .{ yz * p - yx, xx - xz * p, xz * yx - xx * yz },
-                .{ yx * q - yy * p, xy * p - xx * q, xx * yy - xy * yx },
-            },
-        };
-    }
+// Manual adjustments are relative to the turned frame.
+fn manual(size: Point, s: Settings) Matrix {
+    if (s.vertical == 0 and s.horizontal == 0 and s.rotation == 0 and s.aspect == 0 and s.scale == 100 and s.offset_x == 0 and s.offset_y == 0)
+        return perspective.translate(-size * pair(0.5, 0.5));
+    const angle = -s.rotation * std.math.pi / 180;
+    // In centred unit coordinates the four corners (u,v) = (+/-1,+/-1)
+    // move to (u*(a-k*v), v*(b-l*u)). Choose the homogeneous denominator
+    // 1+p*u+q*v to cancel both uv terms, then take the adjugate.
+    const k = s.vertical / 300;
+    const l = s.horizontal / 300;
+    const a = 1 + @abs(k);
+    const b = 1 + @abs(l);
+    const p = l / b;
+    const q = k / a;
+    const xx = a - k * q;
+    const xy = -k * p;
+    const xz = a * p;
+    const yx = -l * q;
+    const yy = b - l * p;
+    const yz = b * q;
+    const centre = size * pair(0.5, 0.5);
+    const offset = size * pair(s.offset_x / 100, s.offset_y / 100);
+    const scale = pair(100 / s.scale / (1 + @max(0, s.aspect) / 100), 100 / s.scale / (1 + @max(0, -s.aspect) / 100)) / centre;
+    const rotation = perspective.affine(rotate(.{ 1, 0 }, @cos(angle), @sin(angle)) * scale, rotate(.{ 0, 1 }, @cos(angle), @sin(angle)) * scale, .{ 0, 0 });
+    const inverse = perspective.inverse(.{ xx, xy, xz, yx, yy, yz, p, q, 1 }) orelse unreachable;
+    return product(perspective.scale(centre[0], centre[1]), product(inverse, product(rotation, perspective.translate(-centre - offset))));
+}
 
-    fn undo(self: *const Projection, pos: Point) ?Point {
-        if (self.identity) return pos - self.centre;
-        const r = rotate(pos - self.centre - self.offset, self.cosine, self.sine) * self.scale / self.centre;
-        var uvw: [3]f64 = undefined;
-        for (self.inverse, &uvw) |row, *v| v.* = row[0] * r[0] + row[1] * r[1] + row[2];
-        const u, const v, const w = uvw;
-        if (@abs(u) > w or @abs(v) > w or w <= 0) return null;
-        return pair(u / w, v / w) * self.centre;
+// Bound the radial map along each axis. Outward displacement is greatest on
+// the centre line at a given x or y. Inside that box all four edges are safe.
+fn safeRadius(radius: f64, diagonal: f64, distortion: f64) f64 {
+    if (distortion <= 0) return radius;
+    var lo: f64 = 0;
+    var hi = radius;
+    for (0..40) |_| {
+        const d = (lo + hi) / 2;
+        const r = d / diagonal;
+        if (d * (1 + distortion * (1 - r) * (1 - r) * (1 + 2 * r)) <= radius) lo = d else hi = d;
     }
-};
+    return lo;
+}
+
+fn fits(m: Matrix, extent: Point, centre: Point, safe: Point) bool {
+    for ([_]f64{ 0, extent[0] }) |x| {
+        for ([_]f64{ 0, extent[1] }) |y| {
+            if (m[6] * x + m[7] * y + m[8] <= 0) return false;
+            const pt = perspective.map(&m, .{ x, y });
+            if (@reduce(.Or, @abs(pt - centre) > safe + pair(1e-7, 1e-7))) return false;
+        }
+    }
+    return true;
+}
+
+// The preimage of the safe box is convex. Fit the requested aspect inside
+// it once per plan, keeping the requested centre whenever possible.
+fn constrain(m: Matrix, extent: Point, centre: Point, safe: Point) !Matrix {
+    if (fits(m, extent, centre, safe)) return m;
+    const mid = extent * pair(0.5, 0.5);
+    var anchor = mid;
+    if (!fits(product(m, perspective.translate(mid)), .{ 0, 0 }, centre, safe * pair(0.9, 0.9))) {
+        const forward = perspective.inverse(m) orelse return error.InvalidPicture;
+        anchor = perspective.map(&forward, centre);
+    }
+    var lo: f64 = 0;
+    var hi: f64 = 1;
+    var best: Matrix = undefined;
+    for (0..32) |_| {
+        const k = (lo + hi) / 2;
+        const candidate = product(m, perspective.affine(.{ k, 0 }, .{ 0, k }, anchor - mid * pair(k, k)));
+        if (fits(candidate, extent, centre, safe)) {
+            best = candidate;
+            lo = k;
+        } else hi = k;
+    }
+    if (lo == 0) return error.InvalidPicture;
+    return best;
+}
 
 // Store the fractional part separately. Metal cannot retain subpixel
 // precision in a float position near the edge of a large sensor.
@@ -83,20 +112,28 @@ pub fn tap(pic: Picture, pos: Point) Tap {
     return .{ .x = @intFromFloat(x), .y = @intFromFloat(y), .dx = @floatCast(x - @floor(x)), .dy = @floatCast(y - @floor(y)) };
 }
 
-fn sample(pic: Picture, pos: Point) RGB {
-    const t = tap(pic, pos);
-    const i: usize = t.x;
-    const j: usize = t.y;
-    const a = 3 * (j * pic.width + i);
-    const b = if (i + 1 < pic.width) a + 3 else a;
-    const step = if (j + 1 < pic.height) 3 * pic.width else 0;
-    const pixels = pic.pixels;
-    const tl: RGB = pixels[a..][0..3].*;
-    const tr: RGB = pixels[b..][0..3].*;
-    const bl: RGB = pixels[a + step ..][0..3].*;
-    const br: RGB = pixels[b + step ..][0..3].*;
-    const dx: RGB = @splat(t.dx);
-    const dy: RGB = @splat(t.dy);
+fn texel(comptime n: usize, source: anytype, i: usize) @Vector(n, f32) {
+    if (n == 1) return .{source.coverage(i)};
+    return source.pixels[i * 3 ..][0..3].*;
+}
+
+fn sample(comptime n: usize, pic: anytype, pos: Point) @Vector(n, f32) {
+    const Pixel = @Vector(n, f32);
+    const width = if (n == 1) pic.plane.grid.width else pic.width;
+    const height = if (n == 1) pic.plane.grid.height else pic.height;
+    const x = std.math.clamp(pos[0] - 0.5, 0, @as(f64, @floatFromInt(width - 1)));
+    const y = std.math.clamp(pos[1] - 0.5, 0, @as(f64, @floatFromInt(height - 1)));
+    const i: usize = @intFromFloat(x);
+    const j: usize = @intFromFloat(y);
+    const a = j * width + i;
+    const b = if (i + 1 < width) a + 1 else a;
+    const step = if (j + 1 < height) width else 0;
+    const tl: Pixel = texel(n, pic, a);
+    const tr: Pixel = texel(n, pic, b);
+    const bl: Pixel = texel(n, pic, a + step);
+    const br: Pixel = texel(n, pic, b + step);
+    const dx: Pixel = @splat(@floatCast(x - @floor(x)));
+    const dy: Pixel = @splat(@floatCast(y - @floor(y)));
     const top = tl + (tr - tl) * dx;
     return top + (bl + (br - bl) * dx - top) * dy;
 }
@@ -149,17 +186,11 @@ fn turned(p: Point, turns: u32) Point {
 }
 
 pub const Plan = struct {
-    projection: Projection,
-    // The top left of the crop and its axes in the photo after
-    // Transform and quarter turns. Every crop comes after Transform, as in Lightroom.
-    origin: Point,
-    across: Point,
-    down: Point,
+    inverse: Matrix,
     size: Point,
     width: usize,
     height: usize,
     step: Point,
-    turns: u32,
     distortion: f64,
     centre: Point,
     inv_radius: f64,
@@ -180,6 +211,8 @@ pub const Plan = struct {
             else => return error.InvalidPicture,
         }
         const source = pair(@floatFromInt(w), @floatFromInt(h));
+        const guided = !std.mem.eql(f64, &s.upright, &perspective.identity);
+        if (guided and !perspective.valid(s.upright)) return error.InvalidPicture;
         const frame = Frame.init(source, s);
         const size = if (s.turns % 2 == 0) frame.size else pair(frame.size[1], frame.size[0]);
         var crop = render.Rect{ .x = 0, .y = 0, .width = size[0], .height = size[1] };
@@ -204,46 +237,60 @@ pub const Plan = struct {
         const width = @max(1, if (resize) @round(aspect[0] * limit / longest) else @ceil(crop.width - 1e-9));
         const height = @max(1, if (resize) @round(aspect[1] * limit / longest) else @ceil(crop.height - 1e-9));
         const centre = source * pair(0.5, 0.5);
+        const diagonal = @sqrt(@reduce(.Add, centre * centre));
+        const distortion = s.distortion / 180;
+        const safe = pair(safeRadius(centre[0], diagonal, distortion), safeRadius(centre[1], diagonal, distortion));
+        // Correct the whole turned photo once. A crop then selects the
+        // same pixels as the unframed view, even with manual offsets.
         const whole = if (s.turns % 2 == 0) source else pair(source[1], source[0]);
+        const back = 4 - s.turns % 4;
+        const unturn = perspective.affine(turned(.{ 1, 0 }, back), turned(.{ 0, 1 }, back), centre);
+        // A saved Scale below 100 can only zoom out inside an inset crop.
+        // Fit Transform first, then use the available border around the crop.
+        var base = s;
+        base.scale = @max(100, s.scale);
+        const adjusted = product(unturn, manual(whole, base));
         const corner = pair(crop.x, size[1] - crop.y - crop.height) - size * pair(0.5, 0.5);
+        const zoom: f64 = 100 / @as(f64, @min(100, s.scale));
+        const offset = turned(frame.centre - centre, s.turns) + frame.direction(corner, s.turns);
+        const origin = whole * pair(0.5, 0.5) + offset * pair(zoom, zoom);
+        const framing = perspective.affine(frame.direction(.{ zoom, 0 }, s.turns), frame.direction(.{ 0, zoom }, s.turns), origin);
+        const lens = try constrain(perspective.identity, source, centre, safe);
+        const upright = if (guided) try constrain(product(perspective.scale(source[0], source[1]), product(perspective.inverse(s.upright).?, perspective.scale(1 / source[0], 1 / source[1]))), source, centre, centre) else perspective.identity;
+        const corrected = try constrain(product(upright, adjusted), whole, centre, centre);
+        const framed_map = try constrain(product(corrected, framing), pair(crop.width, crop.height), centre, centre);
         return .{
+            .inverse = product(lens, framed_map),
             // Cell spacing follows the delivery. The uncropped native edge
             // still calibrates strength independently of this geometry.
             .grain_edge = @intFromFloat(@max(width, height)),
-            .projection = Projection.init(whole, s),
-            .origin = whole * pair(0.5, 0.5) + turned(frame.centre - centre, s.turns) + frame.direction(corner, s.turns),
-            .across = frame.direction(pair(1, 0), s.turns),
-            .down = frame.direction(pair(0, 1), s.turns),
             .size = pair(crop.width, crop.height),
             .width = @intFromFloat(width),
             .height = @intFromFloat(height),
             .step = if (resize) pair(crop.width / width, crop.height / height) else pair(1, 1),
-            .turns = s.turns,
-            .distortion = s.distortion / 180,
+            .distortion = distortion,
             .centre = centre,
-            .inv_radius = 1 / @sqrt(@reduce(.Add, centre * centre)),
+            .inv_radius = 1 / diagonal,
         };
     }
 
     // Where a point of the finished picture lies in the source. Null means an
     // empty corner.
     pub fn place(self: *const Plan, x: f64, y: f64) ?Point {
-        const shown = self.origin + self.across * pair(x, x) + self.down * pair(y, y);
-        const projected = self.projection.undo(shown) orelse return null;
-        var src = self.centre + turned(projected, 4 - self.turns % 4);
+        return self.sourcePoint(x, y, true);
+    }
+
+    // Handles can lie outside the crop. Only actual output pixels are clipped.
+    pub fn sourcePoint(self: *const Plan, x: f64, y: f64, comptime clip: bool) ?Point {
+        var src = perspective.map(&self.inverse, pair(x, y));
         if (self.distortion != 0) {
             const delta = src - self.centre;
             const r = @min(1, @sqrt(@reduce(.Add, delta * delta)) * self.inv_radius);
             const k = self.distortion * (1 - r) * (1 - r) * (1 + 2 * r);
             src += delta * pair(k, k);
-            if (@reduce(.Or, @abs(src - self.centre) > self.centre)) return null;
+            if (clip and @reduce(.Or, @abs(src - self.centre) > self.centre + pair(1e-6, 1e-6))) return null;
         }
         return src;
-    }
-
-    fn colour(self: *const Plan, pic: Picture, x: f64, y: f64) RGB {
-        const pos = self.place(x, y) orelse return @splat(0);
-        return sample(pic, pos - pair(@floatFromInt(pic.origin[0]), @floatFromInt(pic.origin[1])));
     }
 };
 
@@ -263,30 +310,38 @@ const Job = struct {
 
     fn rows(self: *const Job, dst: *Picture, first: usize, end: usize) void {
         const p = &self.plan;
-        // Average a grid of bilinear samples over the footprint when
-        // reducing. At 2:1 a single centre sample covers all four sites.
-        const nx: usize = @intFromFloat(@ceil(@min(p.step[0], p.size[0]) * 0.5));
-        const ny: usize = @intFromFloat(@ceil(@min(p.step[1], p.size[1]) * 0.5));
-        const dx = p.step[0] / @as(f64, @floatFromInt(nx));
-        const dy = p.step[1] / @as(f64, @floatFromInt(ny));
-        const weight: RGB = @splat(1 / @as(f32, @floatFromInt(nx * ny)));
-        for (first..end) |y| {
-            const top = p.size[1] - @as(f64, @floatFromInt(p.height - y - dst.origin[1])) * p.step[1];
-            for (0..dst.width) |x| {
-                const left = @as(f64, @floatFromInt(x + dst.origin[0])) * p.step[0];
-                var sum: RGB = @splat(0);
-                for (0..ny) |j| {
-                    const v = @max(0.5, top + (@as(f64, @floatFromInt(j)) + 0.5) * dy);
-                    for (0..nx) |i| {
-                        const u = @min(p.size[0] - 0.5, left + (@as(f64, @floatFromInt(i)) + 0.5) * dx);
-                        sum += p.colour(self.source, u, v);
-                    }
-                }
-                dst.pixels[(y * dst.width + x) * 3 ..][0..3].* = sum * weight;
-            }
-        }
+        resample(p, self.source, dst.pixels, first, end, dst.width, dst.origin);
     }
 };
+
+pub fn resample(p: *const Plan, source: anytype, pixels: []f32, first: usize, end: usize, width: usize, origin: [2]usize) void {
+    const n = if (@TypeOf(source) == Picture) 3 else 1;
+    const Pixel = @Vector(n, f32);
+    // Average a grid of bilinear samples over the footprint when
+    // reducing. At 2:1 a single centre sample covers all four sites.
+    const nx: usize = @intFromFloat(@ceil(@min(p.step[0], p.size[0]) * 0.5));
+    const ny: usize = @intFromFloat(@ceil(@min(p.step[1], p.size[1]) * 0.5));
+    const dx = p.step[0] / @as(f64, @floatFromInt(nx));
+    const dy = p.step[1] / @as(f64, @floatFromInt(ny));
+    const weight: Pixel = @splat(1 / @as(f32, @floatFromInt(nx * ny)));
+    for (first..end) |y| {
+        const top = p.size[1] - @as(f64, @floatFromInt(p.height - y - origin[1])) * p.step[1];
+        for (0..width) |x| {
+            const left = @as(f64, @floatFromInt(x + origin[0])) * p.step[0];
+            var sum: Pixel = @splat(0);
+            for (0..ny) |j| {
+                const v = @max(0.5, top + (@as(f64, @floatFromInt(j)) + 0.5) * dy);
+                for (0..nx) |i| {
+                    const u = @min(p.size[0] - 0.5, left + (@as(f64, @floatFromInt(i)) + 0.5) * dx);
+                    const pos = p.sourcePoint(u, v, true) orelse continue;
+                    const start: Point = if (n == 3) pair(@floatFromInt(source.origin[0]), @floatFromInt(source.origin[1])) else @splat(0);
+                    sum += sample(n, source, pos - start);
+                }
+            }
+            pixels[(y * width + x) * n ..][0..n].* = sum * weight;
+        }
+    }
+}
 
 pub fn project(src: Picture, dst: *Picture, plan: Plan) !void {
     const job = Job{ .source = src, .plan = plan };
@@ -294,7 +349,7 @@ pub fn project(src: Picture, dst: *Picture, plan: Plan) !void {
 }
 
 pub fn unchanged(w: usize, h: usize, s: Settings) bool {
-    return !framed(s) and s.crop_ratio == 0 and s.turns % 4 == 0 and s.distortion == 0 and
+    return std.mem.eql(f64, &s.upright, &perspective.identity) and !framed(s) and s.crop_ratio == 0 and s.turns % 4 == 0 and s.distortion == 0 and
         s.rotation == 0 and s.scale == 100 and s.aspect == 0 and s.offset_x == 0 and s.offset_y == 0 and
         s.vertical == 0 and s.horizontal == 0 and (s.edge == 0 or s.edge >= @max(w, h));
 }
@@ -342,8 +397,9 @@ test "straightened crop, half turn, Transform, distortion and resize stay regist
     }, allocator);
     try std.testing.expectEqual(512, picture.width);
     try std.testing.expectEqual(320, picture.height);
-    // Worked out separately: crop, half turn, inverse of Transform, then distortion.
-    for ([_]usize{ 10260, 82176, 148942 }, [_][2]f32{ .{ 884.135, 627.248 }, .{ 504.977, 507.369 }, .{ 192.391, 375.922 } }) |i, expected| {
+    // Reference grid for a crop after Transform. Invert the measured radial displacement,
+    // scale the radius by 0.85960038 (short edge bound), then apply the displacement.
+    for ([_]usize{ 10260, 82176, 148942 }, [_][2]f32{ .{ 849.609, 599.635 }, .{ 518.008, 492.645 }, .{ 240.203, 378.746 } }) |i, expected| {
         for (expected, data[3 * i ..][0..2]) |v, got| try std.testing.expectApproxEqAbs(v, got, 0.5);
     }
 }
@@ -370,5 +426,31 @@ test "resizing a landscape or portrait covers both edges without an extra row or
         const last = pic.pixels[3 * 39];
         try std.testing.expectApproxEqAbs(@as(f32, 0.3), @min(first, last), 0.0001);
         try std.testing.expectApproxEqAbs(@as(f32, 6.7), @max(first, last), 0.0001);
+    }
+}
+
+test "the entire delivered frame has source pixels even with extreme combined corrections" {
+    const allocator = std.testing.allocator;
+    const data = try allocator.alloc(f32, 121 * 83 * 3);
+    defer allocator.free(data);
+    for (0..4) |turns| {
+        for ([_]f32{ -100, 0, 100 }) |vertical| {
+            for ([_]f32{ -100, 100 }) |horizontal| {
+                @memset(data, 1);
+                var pic = Picture{ .pixels = data, .width = 121, .height = 83, .full_long_edge = 121 };
+                try apply(&pic, .{
+                    .vertical = vertical,
+                    .horizontal = horizontal,
+                    .turns = @intCast(turns),
+                    .distortion = 100,
+                    .straighten = 38,
+                    .rotation = -9,
+                    .scale = 50,
+                    .upright = .{ 1, 0.09, 0.05, 0.05, 1, -0.15, -0.23, 0.47, 1 },
+                    .crop = .{ 0.04, 0.13, 0.97, 0.985 },
+                }, allocator);
+                for (pic.pixels) |sampled| try std.testing.expectEqual(1, sampled);
+            }
+        }
     }
 }

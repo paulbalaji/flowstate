@@ -162,13 +162,11 @@ struct DevelopSlider: View {
                 .background { if active { Color.clear.chip(.selected).padding(.horizontal, -4) } }
                 .frame(width: row.label_width + 8, height: row.label_height, alignment: .trailing).contentShape(Rectangle())
                 .padding(.leading, -8)
-                // Now, not after the wait for a second click. By then Tab may have moved on.
-                .simultaneousGesture(TapGesture().onEnded { focused = true })
-                .gesture(TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
-                    switch gesture {
-                    case .first: reset()
-                    case .second: targetAdjustment(title, $value, scale.range, scale.digits)
-                    }
+                // One gesture that acts at once. By the end of a wait for a second click Tab may have moved
+                // on, and next to another tap macOS 15 did not report that wait at all.
+                .simultaneousGesture(TapGesture().onEnded {
+                    focused = true
+                    if DoubleClick.current { reset() } else { targetAdjustment(title, $value, scale.range, scale.digits) }
                 })
                 .accessibilityHidden(true)
                 .help("Click to target \(title) for + and −. Double-click to reset.")
@@ -365,16 +363,21 @@ private struct SliderEntry: NSViewRepresentable {
     }
 }
 
-/// Two presses that stay in place. On macOS 15 SwiftUI also takes a drag for the first click,
-/// so a click soon after a drag would reset what was just set.
-private struct DoubleClick {
-    private var last: Date?
+/// Two presses that stay in place. A click soon after a drag must not reset what was just set.
+@MainActor private struct DoubleClick {
+    private var still = false
 
     mutating func ends(_ press: DragGesture.Value) -> Bool {
-        guard hypot(press.translation.width, press.translation.height) < 4 else { last = nil; return false }
-        if let last, press.time.timeIntervalSince(last) < NSEvent.doubleClickInterval { self.last = nil; return true }
-        last = press.time
-        return false
+        let first = still
+        still = hypot(press.translation.width, press.translation.height) < 4
+        guard first, still else { return false }
+        return Self.current
+    }
+
+    /// The system counts clicks by time and place, so one on another control in between starts again.
+    static var current: Bool {
+        guard let event = NSApp.currentEvent, event.type == .leftMouseUp else { return false }
+        return event.clickCount == 2
     }
 }
 

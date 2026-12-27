@@ -70,9 +70,9 @@ private enum Action: CaseIterable {
         try db.save(photos)
         try db.saveTrackedFolders([drive])
     }
-    UserDefaults.standard.removeObject(forKey: "previousExport")
-    defer { UserDefaults.standard.removeObject(forKey: "previousExport") }
     var lib = try Library(catalogue: Catalogue(at: project))
+    lib.previousExport = nil
+    defer { lib.previousExport = nil }
     let undo = UndoManager()
     undo.groupsByEvent = false
     lib.undo = undo
@@ -108,8 +108,11 @@ private enum Action: CaseIterable {
               Set(lib.photos.map(\.id)).count == lib.photos.count,
               lib.photos.allSatisfy({ files[$0.url] == $0.digest }) else { throw Failure("Catalogue mismatch") }
         for (url, digest) in files where try hash(url) != digest { throw Failure("Original changed \(url.lastPathComponent)") }
-        guard try Set(contents(drive) + contents(card) + contents(copies)) == Set(files.keys),
-              try contents(root).count == 7, try contents(project).count == 2 else { throw Failure("Unexpected file") }
+        let found = try Set(contents(drive) + contents(card) + contents(copies)), beside = try contents(root), inside = try contents(project)
+        guard found == Set(files.keys), beside.count == 7, inside.count == 2 else {
+            let photos = found.symmetricDifference(files.keys)
+            throw Failure("Missing or unexpected files: \((photos + beside + inside).map(\.lastPathComponent).sorted())")
+        }
         var connection: OpaquePointer?, rows: OpaquePointer?
         defer { sqlite3_finalize(rows); sqlite3_close(connection) }
         let query = "SELECT json_extract(p.value,'$.filename') || hex(x.fingerprint) FROM exports x JOIN export_values p ON x.photo=p.id"

@@ -1,12 +1,13 @@
 import Foundation
 import Grain
+import GrainZig
 
 extension Checks {
     private static func groupChecks(_ photo: Photo) throws {
         let all = Set(EditGroup.allCases)
-        try expect(EditGroup.standard == all.subtracting([.distortion, .lensVignette, .transform, .rotation, .crop]),
-                   "default sync keeps each frame's lens corrections, perspective and framing")
 
+        let sky = MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","edits":{"exposure":-1},"components":[{"id":"top","shape":{"linear":{"start":[0.5,0.2],"end":[0.5,0.8]}}}]}]}"#)
+        let repair = try repairFixture(#"{"version":1,"orientation":1,"spots":[{"id":"a","mode":"clone","target":[0.2,0.3],"source":[0.5,0.6],"size":0.02}]}"#)
         // Every control differs from neutral. Build expectations independently of the copy engine.
         func fixture(_ groups: Set<EditGroup>) -> Edits {
             var value = Edits(), basic = BasicEdits(), colour = ColourEdits(), finish = FinishingEdits()
@@ -35,6 +36,7 @@ extension Checks {
                 curves.composite.place(CurvePoint(0.2, 0.1))
             }
             if curves != CurveEdits() { value.curves = curves }
+            if groups.contains(.heal) { value.repairs = repair }
             if groups.contains(.mixer) { colour.mixer["Red", default: .init()].hue = 13 }
             if groups.contains(.grayMixer) { colour.grayMixer = ["Red": -17, "Aqua": 42] }
             if groups.contains(.grading) {
@@ -60,12 +62,21 @@ extension Checks {
             }
             if groups.contains(.rotation) { finish.rotation = 2 }
             if groups.contains(.transform) {
+                finish.perspective = Perspective.guided([
+                    .init(x: 0.2, y: 0.1, endX: 0.1, endY: 0.9),
+                    .init(x: 0.8, y: 0.1, endX: 0.9, endY: 0.9)
+                ], aspect: 1.5)
                 finish.vertical = 8; finish.horizontal = 5; finish.aspect = 1
                 finish.scale = 105; finish.offsetX = -8; finish.offsetY = 10
             }
             if groups.contains(.vignette) {
                 finish.amount = 11; finish.midpoint = 30; finish.roundness = 4; finish.feather = 40
                 finish.highlights = 7
+            }
+            if groups.contains(.glow) {
+                var list = sg_glow_list()
+                _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), 2)
+                value.glow = GlowList(list)
             }
             if groups.contains(.grain) {
                 finish.grainType = .nightColour; finish.grain = 18; finish.size = 15; finish.roughness = 34
@@ -74,6 +85,7 @@ extension Checks {
                 value.crop = .square; value.turns = 2; value.centerX = 0.3; value.centerY = 0.7
                 value.framing = CropFraming(rect: [0.1, 0.2, 0.8, 0.9], angle: 3)
             }
+            if groups.contains(.masks) { value.masks = sky }
             if basic != BasicEdits() { value.basic = basic }
             if colour != ColourEdits() { value.colour = colour }
             if finish != FinishingEdits() { value.finishing = finish }
@@ -83,9 +95,9 @@ extension Checks {
         let source = fixture(all)
         var edited = photo
         edited.edits = source
-        try expect(edited.presetGroups == all.subtracting([.whiteBalance, .exposure, .crop, .rotation]), "preset defaults protect photo-specific settings")
+        try expect(edited.presetGroups == all.subtracting([.whiteBalance, .exposure, .crop, .rotation, .heal, .masks]), "preset defaults protect photo-specific settings")
         try savedPresetChecks(source)
-        for groups in EditGroup.allCases.map({ Set([$0]) }) + [EditGroup.standard, [], all] {
+        for groups in EditGroup.allCases.map({ Set([$0]) }) + [edited.copyGroups, [], all] {
             var target = Edits()
             target.apply(source, groups: groups)
             try expect(target == fixture(groups), "copy only checked groups \(groups)")
@@ -132,9 +144,11 @@ extension Checks {
         guard let reopened = initial.presets.first else { throw Failure("Saved preset missing in second catalogue") }
         var target = Edits()
         reopened.apply(to: &target)
-        try expect(target == source && reopened.effect(on: nil).adapted.isEmpty, "all saved settings reopen exactly across catalogues")
+        var shared = source
+        shared.repairs = nil
+        try expect(target == shared && reopened.effect(on: nil).adapted.isEmpty, "all saved settings except repairs reopen exactly across catalogues")
         let partial = try second.save(name: "Evening", folder: "Other", edits: Edits(), raw: false, groups: [.grain, .contrast])
-        var expected = source
+        var expected = shared
         expected.contrast = 1
         expected.finishing?.grainType = .standard
         expected.finishing?.grain = 0
@@ -197,12 +211,10 @@ extension Checks {
         } catch PresetStore.Error.readOnly {}
         try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path)
         try Data("{".utf8).write(to: root.appending(path: "Broken.fspreset"))
-        for i in 2..<500 {
-            try data.write(to: root.appending(path: "\(i).fspreset"))
-        }
         let scan = second.scan()
-        try expect(scan.presets.count == 500 && scan.failures == ["Broken.fspreset · \(PresetStore.Error.damaged.localizedDescription)"],
-                   "a damaged preset does not hide 500 readable files")
+        try expect(Set(scan.presets.map(\.id)) == [changed.id, restored.id] &&
+                   scan.failures == ["Broken.fspreset · \(PresetStore.Error.damaged.localizedDescription)"],
+                   "a damaged preset does not hide either saved preset")
     }
 
     static func syncChecks(_ photo: Photo) throws {

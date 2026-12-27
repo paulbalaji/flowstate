@@ -15,7 +15,7 @@ pub const Action = enum(u8) {
     balance = 10,
     mono = 11,
     compare = 12,
-    compare_photos = 50,
+    compare_photos = 54,
     zoom = 13,
     before = 14,
     navigate = 15,
@@ -49,6 +49,17 @@ pub const Action = enum(u8) {
     match_total_exposures = 43,
     swap_crop_aspect = 44,
     finish_tool = 45,
+    mask = 46,
+    gradient = 47,
+    mask_overlay = 48,
+    invert_mask = 49,
+    delete_mask = 50,
+    step_mask = 51,
+    rename_mask = 52,
+    brush_size = 53,
+    heal = 55,
+    hide_spots = 56,
+    delete_spot = 57,
     _,
 };
 
@@ -68,6 +79,9 @@ pub const Input = extern struct {
     single: bool = false,
     cropping: bool = false,
     typing: bool = false,
+    masking: bool = false,
+    brushing: bool = false,
+    healing: bool = false,
 };
 
 pub fn resolve(scalar: u32, input: Input) Command {
@@ -122,6 +136,9 @@ pub fn resolve(scalar: u32, input: Input) Command {
     }
     // The host moves focus instead when a control has the keyboard.
     if (key == '\t' or key == 0x19) return .{ .action = .panels, .shift = shift };
+    // Up and Down walk the list of masks, and Option moves the mask itself.
+    if (input.masking and !shift and (key == 0xf700 or key == 0xf701))
+        return .{ .action = .step_mask, .value = if (key == 0xf700) -1 else 1, .option = input.option };
     if (input.option) return .{};
     switch (key) {
         '0'...'5' => return .{ .action = .rate, .value = @intCast(key - '0'), .shift = shift },
@@ -132,13 +149,29 @@ pub fn resolve(scalar: u32, input: Input) Command {
         },
         'u' => return .{ .action = .flag, .shift = shift },
         'l' => return .{ .action = .lights, .value = if (shift) -1 else 1 },
+        'm' => return .{ .action = .gradient, .value = @intFromBool(shift) },
         0xf702, 0xf703 => return .{ .action = .navigate, .value = if (key == 0xf702) -1 else 1, .shift = shift },
         else => {},
     }
-    if (shift) return .{};
+    if (input.masking and input.brushing and (key == '[' or key == ']'))
+        return .{ .action = .brush_size, .value = if (key == '[') -1 else 1, .shift = shift };
+    if (input.masking) switch (key) {
+        'o' => return .{ .action = .mask_overlay, .value = @intFromBool(shift) },
+        '\'' => return .{ .action = if (shift) .none else .invert_mask },
+        0x08, 0x7f, 0xf728 => return .{ .action = if (shift) .none else .delete_mask },
+        '\r', 0x03 => return .{ .action = if (shift) .none else .rename_mask },
+        else => {},
+    };
+    if (shift) return .{ .action = if (key == 'w') .mask else .none };
+    if (input.healing) switch (key) {
+        '[', ']' => return .{ .action = .brush_size, .value = if (key == '[') -1 else 1 },
+        'h' => return .{ .action = .hide_spots },
+        0x7f, 0x08, 0xf728 => return .{ .action = .delete_spot },
+        else => {},
+    };
     if (key == '[' or key == ']') return .{ .action = .star, .value = if (key == '[') -1 else 1 };
     return .{ .action = switch (key) {
-        '\r', 0x03 => if (input.cropping) .finish_tool else .none,
+        '\r', 0x03 => if (input.cropping or input.healing) .finish_tool else .none,
         0x1b => .escape,
         0xf708 => .header,
         0xf709 => .strip,
@@ -154,6 +187,7 @@ pub fn resolve(scalar: u32, input: Input) Command {
         'j' => if (input.develop) .clipping else if (!input.single) .grid_style else .none,
         'i' => if (input.single) .info else .none,
         'r' => .crop,
+        'q' => .heal,
         'w' => .balance,
         'v' => .mono,
         'y' => .compare,
@@ -165,7 +199,7 @@ pub fn resolve(scalar: u32, input: Input) Command {
 
 pub fn allowsRepeat(action: Action) bool {
     return switch (action) {
-        .adjust, .navigate, .star, .resize => true,
+        .adjust, .navigate, .star, .resize, .step_mask, .brush_size => true,
         else => false,
     };
 }
@@ -190,10 +224,10 @@ fn expectKey(key: u32, context: Input, expected: Command) !void {
 
 test "command ABI and key repeat policy" {
     try std.testing.expectEqual(4, @sizeOf(Command));
-    try std.testing.expectEqual(8, @sizeOf(Input));
+    try std.testing.expectEqual(11, @sizeOf(Input));
     for (0..256) |i| {
         const action: Action = @fromBackingInt(@intCast(i));
-        const expected = action == .navigate or action == .star or action == .resize or action == .adjust;
+        const expected = action == .navigate or action == .star or action == .resize or action == .adjust or action == .step_mask or action == .brush_size;
         try std.testing.expectEqual(expected, sg_shortcut_repeats(action));
     }
 }
@@ -203,7 +237,7 @@ test "bare keys, function keys and view-specific overlays" {
     const actions = [_]Action{ .grid, .loupe, .develop, .full, .crop, .balance, .mono, .compare, .zoom, .space, .toolbar, .escape, .header, .strip, .sidebar, .inspector };
     for (keys, actions) |k, action| {
         try expectKey(k, .{}, .{ .action = action });
-        try expectKey(k, .{ .shift = true }, .{});
+        try expectKey(k, .{ .shift = true }, .{ .action = if (k == 'w') .mask else .none });
         try expectKey(k, .{ .option = true }, .{});
     }
     const modes = [_]Input{ .{}, .{ .single = true }, .{ .single = true, .develop = true } };
@@ -281,7 +315,11 @@ test "match total exposures requires exact modifiers in Grid, Loupe and Develop"
             input.command = flags & 1 != 0;
             input.option = flags & 2 != 0;
             input.shift = flags & 4 != 0;
-            try expectKey('M', input, .{ .action = if (flags == 7) .match_total_exposures else .none });
+            try expectKey('M', input, switch (flags) {
+                0, 4 => .{ .action = .gradient, .value = @intFromBool(input.shift) },
+                7 => .{ .action = .match_total_exposures },
+                else => .{},
+            });
         }
     }
 }
@@ -315,5 +353,27 @@ test "size keys distinguish grid, loupe, magnification and slider step modifiers
                 try expectKey(key, .{ .develop = true, .single = true, .shift = shift, .option = option }, .{ .action = .adjust, .value = value, .shift = shift, .option = option });
             }
         }
+    }
+}
+
+test "mask keys act only while Masking is open and Delete never reaches the library" {
+    for ([_]bool{ false, true }) |option| for ([_]u32{ 0xf700, 0xf701 }, [_]i8{ -1, 1 }) |key, value| {
+        try expectKey(key, .{ .masking = true, .option = option }, .{ .action = .step_mask, .value = value, .option = option });
+        try expectKey(key, .{ .develop = true, .option = option }, .{});
+    };
+    // Brackets normally change the photo's star rating.
+    for ([_]u32{ '[', ']' }, [_]i8{ -1, 1 }) |key, step| {
+        try expectKey(key, .{ .masking = true }, .{ .action = .star, .value = step });
+        for ([_]bool{ false, true }) |shift| {
+            try expectKey(key, .{ .masking = true, .brushing = true, .shift = shift }, .{ .action = .brush_size, .value = step, .shift = shift });
+        }
+    }
+    try expectKey('\r', .{ .masking = true }, .{ .action = .rename_mask });
+    for ([_]u32{ 'O', '\'', 0x08, 0x7f, 0xf728 }, [_]Action{ .mask_overlay, .invert_mask, .delete_mask, .delete_mask, .delete_mask }) |key, action| {
+        try expectKey(key, .{ .develop = true, .single = true, .masking = true }, .{ .action = action });
+        try expectKey(key, .{ .develop = true, .single = true }, .{});
+        try expectKey(key, .{ .masking = true, .command = true }, .{});
+        try expectKey(key, .{ .masking = true, .option = true }, .{});
+        try expectKey(key, .{ .masking = true, .shift = true }, if (action == .mask_overlay) .{ .action = action, .value = 1 } else .{});
     }
 }

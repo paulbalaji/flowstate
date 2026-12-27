@@ -103,6 +103,7 @@ extension Checks {
             try run(file, """
                 DROP TABLE exports;
                 DROP TABLE export_values;
+                DROP TABLE brush_nodes;
                 VACUUM; -- remove sqlite_sequence, absent in the old catalogue
                 UPDATE photos SET rendering='{"version":\(version)}', record=json_remove(record,'$.picture','$.edits.finishing.grainType');
                 """)
@@ -204,15 +205,17 @@ extension Checks {
         photo.edits.basic = BasicEdits()
         photo.edits.basic?.shadows = 18
         photo.edits.tint = 7
+        photo.edits.masks = MaskRecord(json: #"{"version":1,"masks":[]}"#)
         try Catalogue.project(file, cache: folder, create: true).save([photo])
         try run(file, "UPDATE photos SET record=json_set(record,'$.future',42,'$.edits.basic.future',17)")
         photo.edits = Edits()
         try Catalogue.project(file, cache: folder).save([photo])
         let values = try text(file, """
             SELECT json_array(json_extract(record,'$.future'),json_extract(record,'$.edits.basic.future'),
-                              json_extract(record,'$.edits.basic.shadows'),json_extract(record,'$.edits.tint')) FROM photos
+                              json_extract(record,'$.edits.basic.shadows'),json_extract(record,'$.edits.tint'),
+                              json_extract(record,'$.edits.masks')) FROM photos
             """)
-        try expect(values == "[42,17,0,null]", "reset clears known fields and retains unknown controls")
+        try expect(values == "[42,17,0,null,null]", "reset clears known fields and retains unknown controls")
 
         let saved = SavedFilter(name: "Saved")
         try Catalogue.project(file, cache: folder).saveFilters([saved])
@@ -485,7 +488,7 @@ extension Checks {
         return bytes
     }
 
-    private static func run(_ file: URL, _ sql: String) throws {
+    static func run(_ file: URL, _ sql: String) throws {
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
         guard sqlite3_open(file.path, &db) == SQLITE_OK, sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else {
@@ -501,7 +504,7 @@ extension Checks {
         return try records.map { try String(decoding: JSONSerialization.data(withJSONObject: $0, options: .sortedKeys), as: UTF8.self) }
     }
 
-    private static func text(_ file: URL, _ sql: String) throws -> String {
+    static func text(_ file: URL, _ sql: String) throws -> String {
         var db: OpaquePointer?, row: OpaquePointer?
         defer { sqlite3_finalize(row); sqlite3_close(db) }
         guard sqlite3_open(file.path, &db) == SQLITE_OK, sqlite3_prepare_v2(db, sql, -1, &row, nil) == SQLITE_OK,

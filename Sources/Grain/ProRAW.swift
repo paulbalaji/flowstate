@@ -1,7 +1,9 @@
 import CoreGraphics
 import CryptoKit
+import Darwin
 import Foundation
 import GrainZig
+import ImageIO
 
 extension Imaging {
     static let originalLimit = 256 << 20
@@ -24,6 +26,9 @@ extension Imaging {
     }
 
     static func recordBaseline(_ photo: Photo, _ raw: Data) {
+        if photo.exifOrientation == nil, let source = CGImageSourceCreateWithData(raw as CFData, nil) {
+            photo.verifiedOrientation(Photo.orientation(source))?.publish()
+        }
         if photo.dngDigest == nil, let baseline = dngDigest(photo.url, raw) {
             NotificationCenter.default.post(name: OriginalAudit.baseline, object: OriginalAudit.Update(photo, photo.digest, baseline, nil))
         }
@@ -35,10 +40,32 @@ extension Imaging {
         }
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
-        guard let data = try file.read(upToCount: limit + 1), !data.isEmpty, data.count <= limit else {
+        let descriptor = file.fileDescriptor
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_size > 0, info.st_size <= limit else {
             throw Failure("Empty or oversized input.")
         }
-        return data
+        // FileHandle's large allocations stay resident across many photos. Use
+        // anonymous pages so the last reader returns them directly to macOS.
+        // Never map the original itself. A card can be removed during a read.
+        let count = Int(info.st_size)
+        guard let buffer = mmap(nil, count, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0),
+              buffer != MAP_FAILED else { throw Failure("Not enough memory to read the photo.") }
+        do {
+            var offset = 0
+            while offset < count {
+                try Task.checkCancellation()
+                let n = Darwin.read(descriptor, buffer + offset, count - offset)
+                if n < 0 && errno == EINTR { continue }
+                guard n > 0 else { throw Failure("Could not read the complete photo.") }
+                offset += n
+            }
+            guard try file.read(upToCount: 1)?.isEmpty != false else { throw Failure.changedOriginal }
+            return Data(bytesNoCopy: buffer, count: count, deallocator: .unmap)
+        } catch {
+            munmap(buffer, count)
+            throw error
+        }
     }
 
     // The standard ROMM colour space has a linear toe. The measured

@@ -9,13 +9,52 @@
 - [Develop sliders](../Sources/Flowstate/DevelopSlider.swift) use [Zig geometry and gestures](../Zig/slider.zig). SwiftUI draws the controls.
 - SwiftUI and AppKit own the event loop, views, text, accessibility and native dialogs. Swift still hosts project selection, file monitoring, presets and parts of the processing pipeline. Apple frameworks provide image containers, colour management, Core Image and GPU execution. See the [remaining migration](https://github.com/paulbalaji/flowstate/issues/64). Keep imaging research and experiments separate in Neuro.
 
+## Masks
+
+The [Develop C interface](../Zig/include/develop.h) exposes linear, radial and brush masks to preview and export. The catalogue stores the JSON snapshot. Panel work is separate. Pass a mask handle in `sg_develop_settings.masks` and keep it alive through rendering. Each render size and concurrent render needs its own handle. An absent handle means no local adjustments.
+
+### Saved edits
+
+Keep one UTF-8 JSON value for copy, paste, sync and undo. A minimal example darkens a sky by half a stop and cuts out an ellipse.
+
+```json
+{"version":1,"orientation":1,"masks":[
+  {"id":"sky","name":"Sky","edits":{"exposure":-0.5},"components":[
+    {"id":"top","shape":{"linear":{"start":[0.5,0.2],"end":[0.5,0.6]}}},
+    {"id":"cut","combine":"subtract","shape":{"radial":{"centre":[0.4,0.4],"radii":[0.1,0.2],"angle":15,"feather":0.5}}}
+  ]}
+]}
+```
+
+- IDs are unique among siblings. Keep them across moves and edits, and give a duplicate a fresh ID. List order determines the order of composition. A group contains one list of components with no further groups. The first component always starts the selection, even after deletion.
+- `enabled` defaults to true, `amount` to 100 percent (0 to 200), `invert` to false. Inversion is available on each component and on the whole mask. Inverting a linear component swaps its ends, as Lightroom does, so the slower part of the falloff changes sides. Everything else inverts to the complement. Add combines coverages as a union, subtract multiplies by the complement and intersect multiplies coverages. Independent masks add weighted slider amounts before each stage.
+- Exposure runs from −4 to +4 stops and hue uses degrees. Sharpness accepts 0 to 100 and maps to global Amount 0 to 60. Local Clarity softens at three quarters of the global setting and reaches global +75 at +50 and +100 at +100. Positive local Dehaze reaches global +62.5 at +50 and +100 at +100. These conversions precede weighting and addition. Raising local Whites brightens every tone alike by up to 74 percent at +100 and rolls off at white, on RAW and finished pictures. Lightroom Classic 16.1 gave 1.18 times the light at +25 and 1.37 times at +50 on one photo of each. Larger amounts are extrapolated, and lowering local Whites still follows the slider for the whole photo. The other controls use signed percentages. Noise changes luminance reduction down to zero. Temperature and Tint shift the already balanced picture and preserve white. XMP import leaves masks with negative Sharpness or local Hue unapplied.
+- `sg_masks_read` copies the input. Status 3 locks a newer record. Preserve its bytes through `sg_masks_json` and release the handle. The caller must preserve the previous record on any failed edit. A non-zero mask or component edge or feather outside the radial shape is reserved and rejected.
+- `sg_preset_read` imports Camera Raw correction groups from XMP. A correction with unsupported fields or components remains in the record with its name, reason and ordered source fields in `unsupported`. Enumerate `sg_preset_key(preset, false, index)` for unapplied names. The preset owns this handle. Copy the JSON before releasing the preset. For a photo from a Lightroom catalogue, `sg_masks_stored` sets the orientation of its file and leaves out the masks with `unsupported`.
+
+### Coordinates and rendering
+
+Store centres and line ends as fractions of the original unrotated axes. The record carries the EXIF orientation. The input picture is upright. Both radii use the original long edge, angles are clockwise degrees and radial feather runs from 0 to 1. Imported XMP can instead supply `diagonal: true` with the half diagonal in original axis fractions. Its components can be negative after `sg_masks_add` moves a mask to a photo stored another way up. Resolve those corners with `Selection.init` at the destination size before editing handles.
+
+`sg_mask_handles`, `sg_mask_hit` and `sg_mask_drag` project through framing, lens corrections, manual rotation and resize. `sg_masks_overlay` writes one float per output pixel. Rendering samples coverage before the frame is resampled, so neighbourhood filters see the whole picture.
+
+A [brush](brush.md) component stores a 64-digit hexadecimal head in `shape.brush`. Catalogue rendering version 5 keeps the actual strokes in `brush_nodes`. Each SHA-256 digest covers the parent marker, optional parent digest and little-endian stroke bytes. One lift saves the node and photo together. Each stroke has a 1 MiB limit, with 64 MiB across distinct reachable strokes per edit. The catalogue keeps detached nodes for Undo. The 8 MiB mask JSON limit still applies.
+
+Brush points use the upright original axes and long-edge radius. Bind the verified heads with `sg_brush_bind` before rendering. Follow edges reads the same unedited native sRGB guide throughout a stroke and on replay. CPU Develop and Metal sample the same native 16-bit coverage before transforming or reducing the result. Saved brush previews use the original through the export path. Live opaque pictures without repairs use the Metal preview at native input resolution. RAW, transparency and repairs use the CPU colour stages.
+
+The CPU caches up to 256 MiB of 16-bit weights per handle, then evaluates additional layers on demand. `sg_masks_prepare` accepts the preceding snapshot to reuse unchanged planes and stage revisions. Metal evaluates the same shapes from compact commands in the affected passes. No masks or cached planes are stored in the global slider values.
+
 ## Develop canvas
 
 [PhotoCanvas](../Sources/Flowstate/PhotoCanvas.swift) keeps one request in flight per view and replaces pending requests with the newest edit. For opaque JPEG, HEIC, PNG and TIFF originals, Zig decodes a reduced ProPhoto RGB source once and directs the [Metal plan](../Zig/preview.zig) into a texture. The host converts it to an sRGB proof on the GPU. Core Animation handles the display profile. RAW treatments, transparency and offline previews still use their reference processing before presentation. Export always starts from the original.
 
 The photo and Navigator sample the same unmarked texture. Clipping reads the nearest codes. The histogram reads back only 768 counts. At 100% and 200%, a [native region](../Zig/region.zig) covers the visible part of the photo.
 
-On an idle Mac, run `Scripts/zig.sh timing -- edit PHOTO1 PHOTO2 PHOTO3 PHOTO4` with four local photos. The tool creates a disposable project, drives the front window and restores focus. Set `FLOWSTATE_TIMING_RAW` to a private output prefix for the sample log. Use actual drawable presentation times for the canvas and transaction markers for SwiftUI. Missing display times stay missing.
+On an idle Mac, run `Scripts/zig.sh timing -- edit PHOTO1 PHOTO2 PHOTO3 PHOTO4` with four local photos, or `timing -- masks RAW1 RAW2` to drag a gradient with one and five masks. The tool creates a disposable project, drives the front window and restores focus. Set `FLOWSTATE_TIMING_RAW` to a private output prefix for the sample log. Use actual drawable presentation times for the canvas and transaction markers for SwiftUI. Missing display times stay missing.
+
+Heal repairs the photo before anything else reads it. `sg_raw_repair` derives a frame whose camera pixels already hold the repairs, after colour noise reduction and before the tone guides are measured. Fit, 100%, thumbnails and export read that frame, so none of them has its own repair step. The full-size plane shares its memory with the original and only copies the pages a repair touches. `sg_rgb_repair` does the same for finished pictures.
+
+Glow follows Highlights and Shadows and comes before colour, curves, detail and crop. Zig and Metal pool the linear light of the whole photo into a small grid, estimate clipped highlights from it and spread it. The photo itself stays at its own resolution. At 100% a [native region](../Zig/region.zig) reads the grid measured on the original. While a slider moves, the photo at Fit works the light out and lends it to the region, then the original's own light replaces it at rest.
 
 ## Rendering versions
 
@@ -40,14 +79,18 @@ codesign --verify --strict .build/flowstate.app
 scratch=$(mktemp -d) || exit 1
 FLOWSTATE_HOME="$scratch" FLOWSTATE_BACKGROUND=1 \
   .build/flowstate.app/Contents/MacOS/flowstate --check-workspace
+FLOWSTATE_HOME="$scratch" FLOWSTATE_BACKGROUND=1 \
+  .build/flowstate.app/Contents/MacOS/flowstate --check-controls
 Scripts/zig.sh bench
 ```
 
 Remove the temporary directory after the check. The packaged check opens a temporary catalogue and checks the macOS command bridge. It also draws the sliders off screen and samples their pixels. Check the actual Develop window after changing a control. Sampled pixels alone cannot verify that it is visible there.
 
+`--check-controls` takes about a minute. It drags every slider the panels show, the curve, a wheel and the tools on the photo, then ends each drag with a release, Escape, Undo, another app, another photo, a lost drive, quitting, Copy or a dialogue. It finds the sliders itself, so a new one needs no check of its own for these. A new drag on the photo belongs in its list of tools.
+
 On an idle Mac, run `Scripts/check-response.sh` after packaging. It runs the workspace check and enforces the 50 ms response limit for Replace, Paste on 200 RAWs and Stop with a stalled drive. The ordinary workspace check verifies the same actions and their saved results under load without judging speed.
 
-On Linux, run `zig test Zig/portable.zig -Osafe` to exercise the portable modules alone. On macOS add `-lc -framework ImageIO -framework CoreGraphics -framework CoreFoundation` for JPEG XL tiles. The desktop app requires macOS.
+On Linux, run `zig test Zig/portable.zig -Osafe -lc -lz` to exercise the portable modules alone. The desktop app requires macOS. Before pushing, run `Scripts/check-linux.sh` on the Mac to compile and link everything CI builds on Linux.
 
 The test suite creates temporary fixtures, checks the catalogue, image processing, copy and export paths, and exits nonzero on failure. Pass local image paths after `Scripts/zig.sh test --` for additional decode and classification smoke tests. Keep camera files and personal catalogues out of git.
 

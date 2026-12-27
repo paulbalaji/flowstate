@@ -29,7 +29,7 @@ extension Library {
 
     @discardableResult
     func findOriginal(_ url: URL) -> Bool {
-        guard job == nil, !presenting, !cropTool, draft == nil, url.isFileURL, WorkspaceKeys.finishEntry() else { return false }
+        guard job == nil, !presenting, !toolOpen, draft == nil, url.isFileURL, WorkspaceKeys.finishEntry() else { return false }
         run { [self] in
             status = "Finding exported edit…"
             let result = try await Catalogue.Journal(catalogue).findOriginal(url, in: photos, engine: worker)
@@ -91,7 +91,7 @@ struct FindOriginal: View {
     private var title: String {
         guard let hit = current else { return "No match in this catalogue" }
         if opened, let date = hit.date { return "Exported from this photo on \(date)" }
-        if hit.exact { return "\(results.count) matching exports" }
+        if hit.exact { return opened ? "Matching export" : "\(results.count) matching exports" }
         return results.count == 1 ? "Possible match" : "\(results.count) possible matches"
     }
 

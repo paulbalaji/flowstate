@@ -69,16 +69,15 @@ package struct CurveEdits: Codable, Hashable, Sendable {
     package var composite = PointCurve(), red = PointCurve(), green = PointCurve(), blue = PointCurve()
     package init() {}
 
-    package mutating func setXMP(_ key: String, value: Double) -> Bool {
-        guard (-100...100).contains(value) else { return false }
+    mutating func assign(_ key: String, value: Double) -> Bool {
         switch key {
         case "ParametricShadows": shadows = value
         case "ParametricDarks": darks = value
         case "ParametricLights": lights = value
         case "ParametricHighlights": highlights = value
-        case "ParametricShadowSplit" where (1...99).contains(value): shadowSplit = value
-        case "ParametricMidtoneSplit" where (1...99).contains(value): midtoneSplit = value
-        case "ParametricHighlightSplit" where (1...99).contains(value): highlightSplit = value
+        case "ParametricShadowSplit": shadowSplit = value
+        case "ParametricMidtoneSplit": midtoneSplit = value
+        case "ParametricHighlightSplit": highlightSplit = value
         default: return false
         }
         return true

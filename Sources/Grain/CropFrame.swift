@@ -138,7 +138,8 @@ extension Photo {
     package var cropSize: CGSize? { needsDetails ? nil : uprightSize }
 
     /// Catalogues from before 0.4.0 leave the orientation to the original.
-    package var needsOrientation: Bool { exifOrientation == nil && orientationRead == nil && !needsDetails }
+    package var needsVerifiedOrientation: Bool { exifOrientation == nil && !needsDetails }
+    package var needsOrientation: Bool { needsVerifiedOrientation && orientationRead == nil }
 
     /// Reads it. This waits for the drive, so never on the main thread. Nil if the original can't be read now.
     package func oriented() -> Photo? {
@@ -148,7 +149,9 @@ extension Photo {
         return photo
     }
 
-    package mutating func takeOrientation(from other: Photo) { orientationRead = other.orientationRead }
+    package mutating func takeOrientation(from other: Photo) {
+        if exifOrientation == nil { orientationRead = other.exifOrientation ?? other.orientationRead }
+    }
     package mutating func forgetOrientation() { orientationRead = nil }
 
     package mutating func take(_ groups: Set<EditGroup>, from source: Photo) {

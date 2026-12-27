@@ -259,6 +259,24 @@ pub fn parse(bytes: []const u8) !Input {
     return .{ .root = root, .raw = raw, .payload = payload, .layout = layout, .white_level = level, .aps = aps, .rotation = rotation, .neutral = try asShot(raw), .iso = tiff.sensitivity(root) catch 0 };
 }
 
+// ImageIO selects the small preview in the first directory. The third
+// directory carries the full JPEG, before the mosaic. Leave rotation to
+// ImageIO when the file needs its enclosing orientation tag.
+pub fn fullPreview(bytes: []const u8) ![]const u8 {
+    const input = try parse(bytes);
+    const data = input.root.data;
+    var offset: usize = tiff.word(data[4..], .little);
+    var directory = input.root;
+    for (0..2) |_| {
+        offset = tiff.word(try tiff.region(data, offset + 2 + 12 * directory.rows.len, 4), .little);
+        if (offset == 0) return error.MissingTag;
+        directory = try Ifd.init(data, .little, offset);
+    }
+    if (input.rotation != .none or try Rotation.fromRoot(directory) != .none or
+        try long(directory, 254) != 1 or !try directory.matches(259, &.{7})) return error.UnsupportedArw;
+    return tiff.region(data, try long(directory, 513), try long(directory, 514));
+}
+
 pub fn fixture() [416]u8 {
     var data: [416]u8 = @splat(0);
     @memcpy(data[0..8], "II*\x00\x08\x00\x00\x00");
@@ -300,6 +318,26 @@ pub fn fixture() [416]u8 {
     for ([_]u32{ 12, 8, 7008, 4672 }, 0..) |v, i|
         std.mem.writeInt(u32, data[400 + 4 * i ..][0..4], v, .little);
     return data;
+}
+
+test "Sony focus preview stays inside the metadata prefix" {
+    const data = try std.testing.allocator.alloc(u8, 512 + strip_size);
+    defer std.testing.allocator.free(data);
+    @memset(data[0..512], 0);
+    @memcpy(data[0..416], &fixture());
+    tiff.field(data, 262, .little, 273, 4, 1, 512);
+    std.mem.writeInt(u32, data[82..86], 416, .little);
+    std.mem.writeInt(u32, data[418..422], 422, .little);
+    data[422] = 5;
+    tiff.field(data, 424, .little, 254, 4, 1, 1);
+    tiff.field(data, 436, .little, 259, 3, 1, 7);
+    tiff.field(data, 448, .little, 274, 3, 1, 1);
+    tiff.field(data, 460, .little, 513, 4, 1, 508);
+    tiff.field(data, 472, .little, 514, 4, 1, 4);
+    @memcpy(data[508..512], "\xff\xd8\xff\xd9");
+    try std.testing.expectEqualSlices(u8, data[508..512], try fullPreview(data));
+    data[480] = 5;
+    try std.testing.expectError(error.InvalidOffset, fullPreview(data));
 }
 
 test "ARW2 borrows one full strip and reads unsorted curve, white balance and ISO tags" {

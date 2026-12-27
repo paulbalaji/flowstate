@@ -26,7 +26,7 @@ import os
 }
 
 // For negative assertions, let the queued callback run before checking its effect.
-@MainActor private func nextTurn(_ failure: String) throws {
+@MainActor func nextTurn(_ failure: String) throws {
     var reached = false
     DispatchQueue.main.async { reached = true }
     try waitFor(failure) { reached }
@@ -35,7 +35,7 @@ import os
 // Exercise the packaged executable and its native bridges without opening
 // the user's projects, restoring windows or starting the import observers.
 @_cdecl("sg_macos_check")
-@MainActor public func checkMacHost() -> Int32 {
+@MainActor public func checkMacHost(controls: Bool) -> Int32 {
     do {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
@@ -51,6 +51,10 @@ import os
             throw Failure("A test run saves its settings in the user's")
         }
         print("PASS a test run keeps its settings in its own folder")
+        if controls {
+            print(try checkHeldControls(root))
+            return 0
+        }
         let library = try Library(catalogue: Catalogue(at: root))
         func key(_ input: String) throws {
             guard let action = WorkspaceShortcut.resolve(input, develop: library.develop,
@@ -132,7 +136,66 @@ import os
         try checkSettings(root)
         print("PASS named subsets, selective Copy, Paste, Sync and Previous across cameras, Undo and Redo")
         try checkCrop(root)
+        check("Copy, Paste and Sync add selected repairs once and keep other repairs") {
+            try checkLocalCopies(root)
+            return true
+        }
+        try checkTools(root)
+        print("PASS Crop and Heal open, close, keep and undo alike")
+        try checkHeal(root)
+        print("PASS Heal drag cancellation, current edits, rotation, Undo, Redo and reopening")
+        if hasSession {
+            check("+ and - follow the glow on show to the next photo") {
+                try checkGlowTarget(root)
+                return true
+            }
+        }
+        if hasSession {
+            check("a double-click opens a photo from the grid") {
+                try checkGridClicks(root)
+                return true
+            }
+            check("a double-click resets a glow") {
+                try checkGlowClicks(root)
+                return true
+            }
+        }
+        if try checkGlow(root) { print("PASS Glow rows select, hide, delete and undo one step at a time") }
         print("PASS Crop opens without a change, Undo per drag, Cancel, Return, selection, Auto Sync and Undo")
+        check("Undo a command separately from the held edit") {
+            try checkHeldEdits(root)
+            return true
+        }
+        check("A glow slider with Auto Sync leaves the other glows alone") {
+            try checkSyncedGlow(root)
+            return true
+        }
+        check("A subject that arrives behind a dialogue is part of what it confirms") {
+            try checkLateSubject(root)
+            return true
+        }
+        check("A change that arrives during a drag outlives it") {
+            try checkLateChange(root)
+            return true
+        }
+        check("Copy, step and Export Again finish strokes without a preview") {
+            try checkImmediateStroke(root)
+            return true
+        }
+        check("A repaired spot stays repaired while painting a mask") {
+            try checkBrushRepair(root)
+            return true
+        }
+        check("Holding a brush stroke still never starts the settled picture") {
+            try checkPausedStroke(root)
+            return true
+        }
+        check("Brush and Subject survive snapshots, export recovery and presets in another catalogue") {
+            try checkSavedMasks(root)
+            return true
+        }
+        try checkMasks(root)
+        print("PASS Masking drags, sliders, keys, Copy, Previous, Auto Sync, newer records and Undo")
         let walks = CropWalks(root: root)
         check("a turn with Auto Sync leaves the other crops alone") { try walks.turnWithAutoSync() }
         check("Esc puts a dragged angle back") { try walks.escapeInAngle() }
@@ -141,6 +204,11 @@ import os
         check("a silent drive leaves its photos unchanged") { try walks.silentDrive() }
         check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
         check("a crop that could not be saved keeps Redo") { try walks.failedCropKeepsRedo() }
+        check("Paste keeps the orientation of a reconnected original and copy") { try walks.movedCrop() }
+        check("a known upright crop keeps the edited RAW in a pair") { try walks.pairedCrop() }
+        check("export keeps the verified orientation on reopening") { try walks.verifiedCrop(export: true) }
+        check("Develop keeps the verified orientation on reopening") { try walks.verifiedCrop(export: false) }
+        check("a lost destination requires a fresh export") { try walks.lostExportFolder() }
         check("a broken original never decides which way up a photo is") { try walks.brokenOriginal() }
         check("a crop outlives its original going away") { try walks.driveGone() }
         check("Paste, Reset, Previous and presets keep an unfinished crop in Undo") { try walks.replacedCrop() }
@@ -161,6 +229,7 @@ import os
         check("Grain Type, Auto Sync, Undo, crop pixels and reset") { try checkGrain(root) }
         check("presets for this photo, the selection and Auto Sync, and Undo") { try checkPresetReach(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
+        check("Import waits for its button, Escape leaves nothing behind, and a review outlives its window") { try checkImportScreen(root) }
         check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
         check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
         check("a changed folder cannot redirect an export or retry") { try checkExportDestination(root, replace: false) }
@@ -169,6 +238,11 @@ import os
         check("Retry protects a restored original across filename case") { try checkRestoredReplacement(root) }
         check("Replace reports a retained previous file") { try checkExportDestination(root, replace: true) }
         check("Paste on 200 upgraded RAWs and Stop during a blocked replacement") { try checkStalledExport(root) }
+        check("Quit during an export or a copy asks first and leaves only whole files") { try checkQuitting(root) }
+        check("flowstate Help opens the README on GitHub") {
+            guard Flowstate.help.absoluteString == "https://github.com/paulbalaji/flowstate#readme" else { throw Failure("Help opens \(Flowstate.help)") }
+            return true
+        }
         check("marks for photos an export did not write") { try checkExportMarks(root) }
         check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
         check("small targets reach into the empty space around them") { try checkTargets() }
@@ -252,6 +326,8 @@ import os
     let catalogue = try Catalogue(at: root.appending(path: "Tally"))
     var photos = try (0..<4).map { try workspacePhoto(root.appending(path: "tally-\($0).CR2"), bytes: Data([UInt8($0 == 3 ? 2 : $0)])) }
     photos[0].flag = .pick
+    photos[1].rating = 5
+    for i in photos.indices { photos[i].edits.exposure = 1 }
     photos[1].albums = ["Best"]
     try catalogue.save(photos)
     let library = try Library(catalogue: catalogue)
@@ -263,6 +339,24 @@ import os
     guard library.tally[.picks] == 0, library.tally[.rejects] == 2, library.tally[.album("Best")] == 2 else { throw Failure("Sidebar numbers after a change") }
     undo.undo()
     guard library.tally[.picks] == 1, library.tally[.rejects] == 0, library.tally[.album("Best")] == 1 else { throw Failure("Sidebar numbers after undo") }
+    // Different prior marks must follow the photos even as a new rating
+    // reorders them and a flag filter hides them from the grid.
+    library.ordering = .rating
+    library.selectAll()
+    library.mark { $0.flag = .reject; $0.rating = 3 }
+    library.scope = .picks
+    guard library.visible.isEmpty, library.tally[.rejects] == 4 else { throw Failure("Stale pick filter after marking") }
+    undo.undo()
+    guard library.visible.map(\.id) == [photos[0].id], library.tally[.picks] == 1, library.tally[.rejects] == 0,
+          try catalogue.load().map(\.flag) == photos.map(\.flag) else { throw Failure("Undo lost mixed flags") }
+    library.scope = .all
+    guard library.visible.first?.id == photos[1].id, try catalogue.load().map(\.rating) == [0, 5, 0, 0] else {
+        throw Failure("Undo lost rating order")
+    }
+    undo.redo()
+    guard try catalogue.load().allSatisfy({ $0.rating == 3 && $0.flag == .reject && $0.edits.exposure == 1 }) else {
+        throw Failure("Redo changed an edit or missed a mark")
+    }
     // Only the smart collection may look selected while it is on show, and a changed filter ends that.
     library.filter.stars = 3
     library.saveFilter(named: "Three")
@@ -356,7 +450,7 @@ private func checkImportMode() throws {
 @MainActor private func checkPanelPreview() throws {
     var edits = Edits()
     let titles = ["Basic", "Tone Curve", EditGroup.mixer.title, EditGroup.grayMixer.title, "Colour Grading", "Calibration", "Detail",
-                  "Lens Corrections", "Transform", "Grain", "Effects"]
+                  "Lens Corrections", "Transform", "Glow", "Grain", "Effects"]
     guard edits.lens, titles.allSatisfy({ withoutPanel($0, edits) == edits }) else { throw Failure("Panel eye on an untouched photo") }
     var raw = edits
     raw.white = WhiteBalance(4000, 12)
@@ -435,7 +529,22 @@ private func checkImportMode() throws {
         try ends("stepping to another photo") { lib.step(-1) }
         guard lib.current == first.id, lib.photos.map(\.edits) == original else { throw Failure("Edits after an eye was held") }
 
-        try edit("rotate") { lib.mark { $0.edits.turns = 1 } }
+        guard let guides = Perspective.guided([
+            .init(x: 0.2, y: 0, endX: 0.1, endY: 1),
+            .init(x: 0.8, y: 0, endX: 0.9, endY: 1)
+        ], aspect: 1.5) else { throw Failure("Missing guide correction") }
+        try edit("Guides") {
+            guard let active = lib.active else { return }
+            lib.applyPerspective(guides, to: active)
+        }
+        guard let saved = lib.active?.edits, saved.finishing?.perspective == guides,
+              withoutPanel("Transform", saved) == first.edits else { throw Failure("Guides changed another panel") }
+        undo.undo()
+        guard lib.photos.map(\.edits) == original else { throw Failure("Undo Guides changed the open photos") }
+        guard try catalogue.load().map(\.edits) == original else { throw Failure("Undo Guides changed saved edits") }
+        try ends("Undo Guides and release", release)
+
+        try edit("rotate") { lib.change(lib.markTargets, editsOnly: true) { $0.edits.turns = 1 } }
         guard lib.heldPanel == panel, lib.active?.edits.turns == 1 else { throw Failure("Rotation while an eye is held") }
         try ends("rotate and release", release)
         try edit("a slider step") {
@@ -525,16 +634,70 @@ private func checkImportMode() throws {
     guard ratio(.restInk, .panel) > usable, usable >= 6, usable > 2.5 * inactive else { throw Failure("Increase Contrast or disabled text") }
 }
 
-private final class PointerWindow: NSWindow {
+final class PointerWindow: NSWindow {
     var key = true
     var mouse = CGPoint(x: -10, y: -10)
     override var isKeyWindow: Bool { key }
     override var mouseLocationOutsideOfEventStream: NSPoint { mouse }
+
+    /// While SwiftUI follows a drag, macOS 27 drops every key before a key monitor or the menu can see it.
+    /// AppKit knows from the press on. It forgets with the first movement sent from here, but not in the app.
+    private(set) var dropsKeys = false
+    private static func appKitDropsKeys() -> Bool {
+        let name = NSSelectorFromString("_isSuppressingKeyEquivalentsDueToActiveGestureRecognizers")
+        guard let method = class_getClassMethod(NSApplication.self, name) else { return false }
+        typealias Question = @convention(c) (AnyClass, Selector) -> Bool
+        return unsafeBitCast(method_getImplementation(method), to: Question.self)(NSApplication.self, name)
+    }
+
+    /// Gives a key to the key monitor. False leaves it to the menu or the window. Every check has to come through
+    /// here, so that none can rely on a key that never arrives in the app.
+    func handles(_ event: NSEvent, in lib: Library) throws -> Bool {
+        guard !dropsKeys else { throw Failure("macOS drops key \(event.keyCode) while this drag is held") }
+        return lib.keyboard.view?.handle?(event) == true
+    }
+
+    /// `count` is what the system says about a click: two for the second one at the same place in quick succession.
+    func send(_ type: NSEvent.EventType, at point: CGPoint, count: Int = 1) throws {
+        mouse = point
+        guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
+        // The app's own queue makes it the current event, as in the app. On macOS 26 the queue can turn
+        // the place in the window into the one on the screen, so the window gets the original.
+        NSApp.postEvent(event, atStart: true)
+        _ = NSApp.nextEvent(matching: NSEvent.EventTypeMask(rawValue: 1 << type.rawValue), until: nil, inMode: .default, dequeue: true)
+        guard let current = NSApp.currentEvent, current.type == type, current.windowNumber == windowNumber, current.clickCount == count else {
+            throw Failure("The mouse event got lost")
+        }
+        sendEvent(event)
+        if type == .leftMouseDown { dropsKeys = Self.appKitDropsKeys() } else if type == .leftMouseUp { dropsKeys = false }
+    }
+
+    func click(_ point: CGPoint, count: Int = 1) throws {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            try send(type, at: point, count: count)
+            try nextTurn("The window did not process the click")
+            contentView?.layoutSubtreeIfNeeded()
+        }
+    }
+
+    /// Clicks a slider's name, which gives it the keyboard and + and −. Works however small the window is.
+    func clickName(_ row: SliderRow.Place, _ title: String, count: Int = 1, in lib: Library) throws {
+        row.scrollToVisible(row.bounds)
+        try nextTurn("The panel did not scroll to \(title)")
+        contentView?.layoutSubtreeIfNeeded()
+        let place = row.convert(row.bounds, to: nil)
+        try click(CGPoint(x: place.minX + 40, y: place.midY), count: count)
+        // Tab may follow at once, long before the time for a second click is over.
+        try waitFor("A click on the name of \(title) at \(place) does not focus it") {
+            lib.keyboard.asked == nil && lib.keyboard.panelRows().map { $0.rows[$0.focused] === row } == true
+        }
+    }
 }
 
 // The window is never shown. It only says where the mouse is and whether it is active.
 /// Windows need somebody logged in at the screen.
-private var hasSession: Bool { CGSessionCopyCurrentDictionary() != nil }
+var hasSession: Bool { CGSessionCopyCurrentDictionary() != nil }
 
 @MainActor private func checkPointer() throws -> Bool {
     guard hasSession else { return false }
@@ -868,7 +1031,7 @@ private enum Interruption { case cancel, abandon, move }
     lib.undo = undo
     func rate(_ ids: Set<Photo.ID>, _ stars: Int) {
         undo.beginUndoGrouping()
-        lib.change(ids) { $0.rating = stars }
+        lib.mark({ $0.rating = stars }, on: ids)
         undo.endUndoGrouping()
     }
     rate([first.id], 1)
@@ -992,6 +1155,117 @@ private enum Interruption { case cancel, abandon, move }
           try [files[3], twin, copy].allSatisfy({ try Data(contentsOf: $0) == bytes[3] }) else {
         throw Failure("Undo of reviewed Copy changed a file or an earlier import")
     }
+}
+
+/// The import screen in the real workspace, with the mouse and the keyboard.
+@MainActor private func checkImportScreen(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let manager = FileManager.default
+    let shoot = root.resolvingSymlinksInPath().appending(path: "Import screen", directoryHint: .isDirectory)
+    let folder = shoot.appending(path: "DCIM", directoryHint: .isDirectory)
+    try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+    guard let sample = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg") else { throw Failure("No sample photo") }
+    let jpeg = try Data(contentsOf: sample)
+    /// Different files with the same picture. Data after the end of a JPEG is allowed.
+    func add(_ numbers: ClosedRange<Int>) throws {
+        for i in numbers { try (jpeg + Data([UInt8(i)])).write(to: folder.appending(path: "\(i).jpg")) }
+    }
+    func files() throws -> [String: Data] {
+        try Dictionary(uniqueKeysWithValues: manager.contentsOfDirectory(atPath: folder.path).map { ($0, try Data(contentsOf: folder.appending(path: $0))) })
+    }
+    try add(1...3)
+    let before = try files()
+    let catalogue = try Catalogue(at: root.appending(path: "Import screen project"))
+    let first = root.appending(path: "import-first.jpg")
+    try jpeg.write(to: first)
+    try catalogue.save([workspacePhoto(first, bytes: jpeg, width: 24, height: 16)])
+    let lib = try Library(catalogue: catalogue)
+    defer { lib.stopMonitoring() }
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
+    let spoken = try SpokenView(Workspace(lib: lib, projects: Projects(library: lib), canvasShade: .constant(Style.canvasShade))
+        .modifier(CardMonitor(lib: lib)), in: window)
+    window.orderBack(nil)
+    defer { spoken.close() }
+    try waitFor("No workspace key monitor") { lib.keyboard.view?.handle != nil && lib.monitor != nil }
+
+    func click(_ name: String) throws {
+        let frame = window.convertFromScreen(spoken.frame(name))
+        guard frame.width > 0 else { throw Failure("Nothing on screen is called \(name)") }
+        try window.click(CGPoint(x: frame.midX, y: frame.midY))
+    }
+    func key(_ code: UInt16, _ text: String) throws {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)
+        else { throw Failure("No key event") }
+        // Like the key monitor: a field keeps its keys, except for Escape in a dialogue.
+        if try window.firstResponder is NSTextView && code != 53 || !window.handles(event, in: lib) { window.sendEvent(event) }
+        try nextTurn("The window did not process the key")
+    }
+    /// The way in from a card or from File → Import….
+    func open() throws {
+        lib.offeredCard = shoot
+        lib.sheet = .ingest
+        try waitFor("The folder was not listed") { spoken.contains("Import 3 photos") && spoken.contains("Track this folder") }
+    }
+    func untouched(_ what: String) throws {
+        guard lib.job == nil, lib.photos.map(\.url) == [first], lib.photos[0].rating == 0, lib.photos[0].flag == .none,
+              lib.trackedFolders.isEmpty, try catalogue.trackedFolders().isEmpty, try catalogue.importDestinations().isEmpty,
+              try files() == before else { throw Failure("\(what) changed the project or the folder") }
+    }
+
+    try open()
+    try untouched("Opening Import")
+    try click("Track this folder")
+    try click("Photographer")
+    try waitFor("The photographer's name cannot be typed") { window.firstResponder is NSTextView }
+    // Each of these is a shortcut in the grid.
+    for (code, text) in [(UInt16(35), "p"), (7, "x"), (23, "5")] { try key(code, text) }
+    guard (window.firstResponder as? NSTextView)?.string == "px5" else { throw Failure("The photographer's name lost a key") }
+    try key(53, "\u{1b}")
+    guard lib.sheet == nil else { throw Failure("Escape does not close Import") }
+    try untouched("Escape")
+
+    try open()
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didUnmountNotification, object: nil, userInfo: [NSWorkspace.volumeURLUserInfoKey: shoot])
+    try waitFor("Import keeps the photos of a lost drive") { spoken.contains("Import") && !spoken.contains("Import 3 photos") }
+    guard spoken.texts.contains("Drive disconnected. Choose another source.") || spoken.contains("Drive disconnected. Choose another source.") else {
+        throw Failure("Import does not say that the drive is gone")
+    }
+    try click("Import")
+    try untouched("A lost drive")
+    try click("Cancel")
+    guard lib.sheet == nil else { throw Failure("Cancel does not close Import") }
+
+    try open()
+    try click("Track this folder")
+    NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: nil)
+    try nextTurn("The workspace did not notice another app")
+    try click("Import 3 photos")
+    guard lib.sheet == nil, lib.job != nil else { throw Failure("Import does not start") }
+    try waitFor("Add did not finish") { lib.job == nil }
+    guard lib.error == nil, lib.photos.count == 4, Set(lib.photos.dropFirst().map(\.url.lastPathComponent)) == Set(before.keys),
+          lib.photos.dropFirst().allSatisfy({ $0.url.deletingLastPathComponent().path == folder.path }),
+          try catalogue.trackedFolders().map(\.path) == [folder.path], try files() == before else {
+        throw Failure(lib.error ?? "Add did not use the photos where they are")
+    }
+
+    // Closing the window in the middle of a review stops the folder watch, not the import.
+    try add(4...9)
+    let arrived = try files()
+    lib.scanFolders()
+    try waitFor("New photos did not reach review") { !lib.scanningFolders && lib.newPhotos.count == 6 }
+    lib.reviewNewPhotos()
+    try waitFor("The review did not list the new photos") { spoken.contains("Import 6 photos") }
+    try click("Import 6 photos")
+    guard lib.job != nil else { throw Failure("The review does not start") }
+    window.contentView = nil
+    try waitFor("The window did not close") { lib.monitor == nil }
+    guard lib.job != nil else { throw Failure("The review ended before the window closed") }
+    try waitFor("The review did not finish") { lib.job == nil }
+    guard lib.error == nil, try catalogue.load().count == 10, try files() == arrived else {
+        throw Failure("Closing the window lost the review: \(lib.error ?? lib.status)")
+    }
+    return true
 }
 
 @MainActor private func checkImportDestinations(_ root: URL) throws {
@@ -1134,17 +1408,19 @@ private enum Interruption { case cancel, abandon, move }
     let catalogue = try Catalogue(at: root.appending(path: "Pending"))
     let wanted = try workspacePhoto(root.appending(path: "wanted.jpg"), bytes: Data([1]))
     let hidden = try workspacePhoto(root.appending(path: "other.jpg"), bytes: Data([2]))
-    try catalogue.save([wanted, hidden])
+    // Exercise the background index with one original and many hidden copies.
+    let photos = [wanted, hidden] + (0..<1024).map { _ in hidden.copyVersion() }
+    try catalogue.save(photos)
     let lib = try Library(catalogue: catalogue)
     lib.filter.search = "wanted"
     lib.index()
     lib.selected = Set(lib.visible.map(\.id))
     lib.mark { $0.rating = 4 }
-    guard try catalogue.load().last?.rating == 0 else { throw Failure("Pending search rated a hidden photo") }
+    guard try catalogue.load().dropFirst().allSatisfy({ $0.rating == 0 }) else { throw Failure("Pending search rated a hidden photo") }
     try waitFor("Search did not finish") { !lib.visible.isEmpty }
     guard lib.visible.map(\.id) == [wanted.id] else { throw Failure("Refresh lost the search") }
     lib.mark { $0.rating = 5 }
-    guard try catalogue.load().map(\.rating) == [5, 0] else { throw Failure("Search targeted the wrong photo") }
+    guard try catalogue.load().filter({ $0.rating != 0 }).map(\.id) == [wanted.id], lib.active?.rating == 5 else { throw Failure("Search targeted the wrong photo") }
 }
 
 func checkMixedDeliveries(_ root: URL) throws {
@@ -1371,6 +1647,332 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard lib.active?.edits.finishing?.grain == 25, try frame(width: 320) != crop
     else { throw Failure("Resetting Type did not change Coarse grain at the same Amount") }
     return true
+}
+
+/// Crop and Heal open, close and undo the same way.
+@MainActor private func checkTools(_ root: URL) throws {
+    let catalogue = try Catalogue(at: root.appending(path: "Tools"))
+    var photo = try workspacePhoto(root.appending(path: "tools.jpg"), bytes: Data([1]), width: 900, height: 600)
+    var spots: OpaquePointer?
+    defer { sg_spots_release(spots) }
+    let dust = Array(#"{"version":1,"orientation":1,"original":[900,600],"spots":[{"id":"dust","mode":"heal","target":[0.5,0.5],"source":[0.2,0.5],"size":0.05}]}"#.utf8)
+    guard sg_spots_read(dust, dust.count, nil, 0, &spots) == 0, let spots else { throw Failure("Missing repair") }
+    photo.edits.repairs = try RepairRecord(copying: spots).fitted(width: 900, height: 600)
+    try catalogue.save([photo])
+    let lib = try Library(catalogue: catalogue), undo = UndoManager()
+    lib.undo = undo
+    lib.select(photo)
+    lib.send(.develop)
+    func key(_ input: String) throws {
+        guard let action = WorkspaceShortcut.resolve(input, develop: lib.develop, single: true, cropping: lib.cropTool, healing: lib.healing),
+              lib.send(action) else { throw Failure("Unhandled tool key \(input)") }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+    }
+    let tools: [(key: String, open: () -> Bool)] = [("r", { lib.cropTool }), ("q", { lib.healing })]
+    for tool in tools {
+        for end in ["\r", "\u{3}", "\u{1b}", tool.key, "g"] {
+            lib.send(.develop)
+            if lib.workspace.zoom == 0 { try key("z") }
+            try key(tool.key)
+            guard tool.open(), lib.toolOpen, lib.workspace.inspector else { throw Failure("\(tool.key) did not open its tool") }
+            try key(end)
+            guard !lib.toolOpen, lib.develop == (end != "g"), lib.workspace.zoom == 1 else { throw Failure("\(end.debugDescription) after \(tool.key)") }
+        }
+        lib.send(.develop)
+        for other in tools where other.key != tool.key {
+            try key(tool.key)
+            try key(other.key)
+            guard other.open(), !tool.open() else { throw Failure("\(other.key) after \(tool.key)") }
+            lib.send(.finishTool)
+        }
+    }
+    guard !undo.canUndo, lib.photos.map(\.edits) == [photo.edits] else { throw Failure("Opening tools changed the photo") }
+
+    // Two crop drags and a moved repair are two steps, whichever way the tools were left.
+    try key("r")
+    for x in [-60.0, -30] {
+        lib.crop.press(.resize([.right, .bottom]))
+        lib.crop.pull(by: CGSize(width: x, height: x), swept: 0, shift: false, minimum: 20)
+        lib.crop.release()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+    }
+    try key("q")
+    guard let cropped = lib.active, cropped.edits.framing != nil, cropped.edits.repairs == photo.edits.repairs else { throw Failure("Heal lost the crop") }
+    lib.heal.selected = 0
+    var item = lib.heal.item(cropped)
+    for step in 1...3 {
+        item.pin.target.x = 0.5 + Double(step) * 0.02
+        try lib.heal.stage(lib, cropped, command: SG_REPAIR_UPDATE, index: 0, item: item)
+    }
+    // Leaving during a drag keeps it, as Crop does.
+    try key("r")
+    guard lib.cropTool, lib.draft == nil, let moved = lib.active, moved.edits.framing == cropped.edits.framing,
+          moved.edits.repairs != photo.edits.repairs, try catalogue.load().map(\.edits) == [moved.edits] else { throw Failure("Crop lost the repair") }
+    try key("\r")
+    undo.undo()
+    guard lib.active?.edits == cropped.edits else { throw Failure("Undo the repair") }
+    undo.undo()
+    guard !undo.canUndo, lib.active?.edits == photo.edits else { throw Failure("Undo the crop") }
+    undo.redo()
+    undo.redo()
+    guard lib.active?.edits == moved.edits else { throw Failure("Redo crop and repair") }
+}
+
+// Send native events to an offscreen canvas. A late mouse-up must never
+// replace a different edit, even after switching away and back.
+@MainActor private func checkHeal(_ root: URL) throws {
+    guard CGSessionCopyCurrentDictionary() != nil else { print("SKIP Heal · no macOS GUI session"); return }
+    _ = NSApplication.shared
+    let catalogue = try Catalogue(at: root.appending(path: "Heal"))
+    let photo = try workspacePhoto(root.appending(path: "dust.jpg"), bytes: Data([1]), width: 768, height: 512)
+    var other = photo
+    other.virtualCopy = "copy"
+    try catalogue.save([photo, other])
+    let lib = try Library(catalogue: catalogue)
+    lib.select(photo)
+    lib.send(.develop)
+    lib.send(.heal)
+    let rect = CGRect(x: 0, y: 0, width: 768, height: 512)
+    guard let context = CGContext(data: nil, width: 768, height: 512, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+          let image = context.makeImage() else { throw Failure("Heal fixture") }
+    let guide = try HealGuide(image, width: 768, height: 512)
+    let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+    let view = HealInput.SpotView(frame: rect)
+    window.contentView = view
+    func event(_ kind: NSEvent.EventType, _ x: Int) throws {
+        guard let input = lib.active, let event = NSEvent.mouseEvent(with: kind,
+            location: view.convert(CGPoint(x: x, y: 256), to: nil), modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)
+        else { throw Failure("Heal event") }
+        view.input = HealInput(lib: lib, photo: lib.previewPhoto(input), region: CGRect(x: 0, y: 0, width: 1, height: 1), pan: { _ in }, guide: guide, selected: nil, hidden: false, diameter: 0.025)
+        switch kind {
+        case .leftMouseDown: view.mouseDown(with: event)
+        case .leftMouseDragged: view.mouseDragged(with: event)
+        default: view.mouseUp(with: event)
+        }
+    }
+    func start(_ x: Int) throws {
+        try event(.leftMouseDown, x)
+        try event(.leftMouseDragged, x + 6)
+    }
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    lib.undo = undo
+    undo.beginUndoGrouping()
+    try start(384)
+    guard var later = lib.active?.edits else { throw Failure("Heal photo") }
+    later.exposure = 0.5
+    lib.commit(photo, later)
+    try event(.leftMouseUp, 390)
+    undo.endUndoGrouping()
+    guard let painted = lib.active?.edits, painted.exposure == 0.5, painted.repairs != nil else {
+        throw Failure("Painting overwrote a later adjustment")
+    }
+    try start(384)
+    guard lib.holdingDrag else { throw Failure("Held Heal pin did not take Undo") }
+    lib.cancelHeldDrag()
+    try event(.leftMouseUp, 390)
+    guard lib.active?.edits == painted, lib.draft == nil, undo.canUndo else { throw Failure("Undo lost a repair") }
+    try start(384)
+    guard lib.draft?.edits.repairs != painted.repairs else { throw Failure("Pin did not move") }
+    lib.send(.escape)
+    guard lib.draft == nil, lib.healing else { throw Failure("Escape did not stop the drag") }
+    try event(.leftMouseDragged, 395)
+    try event(.leftMouseUp, 395)
+    guard lib.active?.edits == painted, lib.draft == nil else { throw Failure("Cancelled pin was saved") }
+    // Every other way out keeps the pin where it is, and a stroke as far as it was painted.
+    let exits: [(String, () -> Void)] = [
+        ("Crop", { lib.send(.crop) }), ("Heal", { lib.send(.heal) }), ("Return", { lib.send(.finishTool) }),
+        ("G", { lib.send(.grid) }), ("E", { lib.send(.loupe) }), ("D", { lib.send(.develop) }),
+        ("arrow keys", { lib.step(1) }), ("a click in the filmstrip", { lib.select(other) }),
+        ("a filter", { lib.filter.stars = 1; lib.filter.stars = 0 }),
+        ("quitting", { NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil) })
+    ]
+    let projects = Projects(library: lib)
+    defer { withExtendedLifetime(projects) {} }
+    for (name, leave) in exits {
+        for x in [384, 200] {
+            lib.select(photo)
+            lib.send(.develop)
+            if !lib.healing { lib.send(.heal) }
+            undo.beginUndoGrouping()
+            try start(x)
+            leave()
+            undo.endUndoGrouping()
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+            guard lib.draft == nil, lib.heal.drag == nil else { throw Failure("Heal is still dragging after \(name)") }
+            let kept = try catalogue.load().first?.edits
+            guard kept != painted, kept?.repairs?.count == (x == 384 ? 1 : 2), lib.photos[0].edits == kept else { throw Failure("Leaving Heal with \(name) lost the repair") }
+            undo.undo()
+            guard try catalogue.load().first?.edits == painted else { throw Failure("Undo after leaving Heal with \(name)") }
+        }
+    }
+    lib.select(photo)
+    lib.send(.develop)
+    if !lib.healing { lib.send(.heal) }
+    undo.beginUndoGrouping()
+    try start(290)
+    guard var turned = lib.active?.edits else { throw Failure("Heal photo") }
+    turned.turns = 1
+    lib.commit(photo, turned)
+    try event(.leftMouseUp, 296)
+    undo.endUndoGrouping()
+    guard lib.active?.edits.turns == 1, lib.active?.edits.repairs == painted.repairs else { throw Failure("Heal undid rotation") }
+    try start(290)
+    undo.undo()
+    try event(.leftMouseUp, 296)
+    guard lib.active?.edits == painted, lib.draft == nil else { throw Failure("Heal reversed Undo") }
+    undo.beginUndoGrouping()
+    try start(384)
+    try event(.leftMouseUp, 390)
+    undo.endUndoGrouping()
+    let moved = lib.active?.edits
+    undo.undo()
+    guard lib.active?.edits == painted, moved != painted else { throw Failure("Heal Undo lost a stroke") }
+    undo.redo()
+    guard lib.active?.edits == moved, try catalogue.load().first?.edits == moved else { throw Failure("Heal Redo lost a stroke") }
+}
+
+@MainActor private func checkGlow(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let catalogue = try Catalogue(at: root.appending(path: "Glow"))
+    var photo = try workspacePhoto(root.appending(path: "lamp.jpg"), bytes: Data([1]))
+    var list = sg_glow_list()
+    for style in [1, 3] as [UInt32] { _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), style) }
+    photo.edits.glow = GlowList(list)
+    try catalogue.save([photo])
+    let lib = try Library(catalogue: catalogue)
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    lib.undo = undo
+    lib.select(photo)
+    lib.send(.develop)
+    let value = Binding(get: { lib.active?.edits.glow }, set: { next in lib.change { $0.edits.glow = next } })
+    let panel = try SpokenView(GlowPanel(value: value, lib: lib).frame(width: 288).environment(lib), size: CGSize(width: 288, height: 420))
+    defer { panel.close() }
+    func press(_ name: String) throws {
+        undo.beginUndoGrouping()
+        try panel.press(name)
+        undo.endUndoGrouping()
+    }
+    func glow() throws -> sg_glow_list? { try catalogue.load().first?.edits.glow?.value }
+    try waitFor("Glow rows") { panel.contains("Hide Bloom") && panel.contains("Delete Motion") && panel.contains("Add a glow") }
+    try press("Motion")
+    try waitFor("Direction for Motion") { panel.contains("Glow, Direction") }
+    try press("Bloom")
+    try waitFor("No Direction for Bloom") { panel.contains("Glow, Amount") && !panel.contains("Glow, Direction") }
+    guard lib.active?.edits == photo.edits else { throw Failure("Choosing a glow changed the photo") }
+    try press("Hide Bloom")
+    guard try glow()?.entries.0.enabled == false, try glow()?.count == 2 else { throw Failure("Hiding a glow lost its settings") }
+    try waitFor("Hidden glow") { panel.contains("Show Bloom") }
+    try press("Delete Motion")
+    guard try glow()?.count == 1 else { throw Failure("Glow was not deleted") }
+    undo.undo()
+    undo.undo()
+    guard try catalogue.load().first?.edits == photo.edits else { throw Failure("Undo after hiding and deleting a glow") }
+    return true
+}
+
+/// A single click acts at once, also where a second one means something else.
+@MainActor private func checkGridClicks(_ root: URL) throws {
+    let lib = try localLibrary(root.appending(path: "Grid clicks"))
+    lib.send(.grid)
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
+    let spoken = try SpokenView(Workspace(lib: lib, projects: Projects(library: lib), canvasShade: .constant(Style.canvasShade)), in: window)
+    window.orderBack(nil)
+    defer { spoken.close() }
+    let photo = lib.photos[1]
+    try waitFor("No photo in the grid") { spoken.frame(photo.name).width > 0 }
+    let tile = window.convertFromScreen(spoken.frame(photo.name)), place = CGPoint(x: tile.midX, y: tile.midY)
+    try window.click(place)
+    guard lib.current == photo.id, !lib.loupe else { throw Failure("A click at \(place) does not select the photo at once") }
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: NSEvent.doubleClickInterval + 0.1))
+    guard !lib.loupe else { throw Failure("One click opened Loupe") }
+    for count in 1...2 { try window.click(place, count: count) }
+    guard lib.current == photo.id, lib.loupe else { throw Failure("A double-click at \(place) does not open Loupe") }
+}
+
+@MainActor private func checkGlowClicks(_ root: URL) throws {
+    let lib = try localLibrary(root.appending(path: "Glow clicks"))
+    var list = sg_glow_list()
+    for style in [1, 3] as [UInt32] { _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), style) }
+    (list.entries.0.range, list.entries.1.range) = (70, 80)
+    let glows = GlowList(list)
+    lib.change { $0.edits.glow = glows }
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 300, height: 1600), styleMask: .borderless, backing: .buffered, defer: false)
+    let panel = try SpokenView(PanelHost(lib: lib).environment(lib), in: window)
+    window.orderBack(nil)
+    defer { panel.close() }
+    try waitFor("Glow rows") { panel.contains("Delete Motion") }
+    let row = window.convertFromScreen(panel.frame("Motion")), place = CGPoint(x: row.midX, y: row.midY)
+    try window.click(place)
+    guard lib.selectedGlow == 3, lib.photos[0].edits.glow == glows else { throw Failure("A click at \(place) does not choose Motion alone") }
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: NSEvent.doubleClickInterval + 0.1))
+    guard lib.photos[0].edits.glow == glows else { throw Failure("One click reset Motion") }
+    for count in 1...2 { try window.click(place, count: count) }
+    guard let after = lib.photos[0].edits.glow?.value, after.entries.0.range == 70, after.entries.1.range == 50, after.entries.1.amount == 0 else {
+        throw Failure("A double-click at \(place) does not reset Motion alone: \(lib.photos[0].edits.glow?.glows ?? [])")
+    }
+}
+
+@MainActor private func checkGlowTarget(_ root: URL) throws {
+    let catalogue = try Catalogue(at: root.appending(path: "Glow target")), jpeg = try workspaceJPEG()
+    let photos = try [[1, 3], [1]].enumerated().map { i, styles in
+        var list = sg_glow_list()
+        for style in styles { _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), UInt32(style)) }
+        // A photo that is found missing halfway takes no more changes.
+        let url = root.appending(path: "target-\(i).jpg")
+        try jpeg.write(to: url)
+        var photo = try workspacePhoto(url, bytes: jpeg, width: 24, height: 16)
+        photo.edits.glow = GlowList(list)
+        return photo
+    }
+    try catalogue.save(photos)
+    let lib = try Library(catalogue: catalogue)
+    lib.select(photos[0])
+    lib.send(.develop)
+    var target: AdjustmentTarget?
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 300, height: 400), styleMask: .borderless, backing: .buffered, defer: false)
+    let panel = try SpokenView(PanelHost(lib: lib).environment(lib).environment(\.targetAdjustment) { name, value, range, digits in
+        target = AdjustmentTarget(name: name, value: value, scale: SliderScale(range, digits: digits))
+    }, in: window)
+    window.orderBack(nil)
+    defer { panel.close() }
+    try waitFor("Glow rows") { panel.contains("Delete Motion") }
+    try panel.press("Motion")
+    func click(_ title: String, count: Int = 1) throws {
+        try waitFor("No \(title)") { panel.frame("Glow, " + title).width > 0 }
+        let frame = window.convertFromScreen(panel.frame("Glow, " + title))
+        guard let row = lib.keyboard.rows.allObjects.first(where: {
+            $0.window === window && abs($0.convert($0.bounds, to: nil).midY - frame.midY) < 4
+        }) else { throw Failure("No row for \(title)") }
+        target = nil
+        try window.clickName(row, title, count: count, in: lib)
+        // Together with the focus, so there is nothing to wait for.
+        guard count == 2 || target?.name == "Glow/" + title else { throw Failure("The name of \(title) has the keyboard but not + and −") }
+    }
+    try click("Direction")
+    guard target?.available(in: lib) != nil else { throw Failure("Direction is not on show") }
+    lib.select(photos[1])
+    guard target?.available(in: lib) == nil else { throw Failure("+ would turn a missing Motion") }
+    lib.select(photos[0])
+    try waitFor("Motion again") { panel.contains("Glow, Direction") }
+    try click("Amount")
+    lib.select(photos[1])
+    target?.available(in: lib)?.step(1, coarse: false, fine: false, in: lib)
+    guard let after = lib.photos[1].edits.glow?.value, after.count == 1, after.entries.0.amount == 41,
+          lib.photos[0].edits == photos[0].edits else { throw Failure("+ moved a glow that is not on show") }
+    try waitFor("Bloom on the next photo") { !panel.contains("Glow, Direction") }
+    try click("Range")
+    target?.step(1, coarse: false, fine: false, in: lib)
+    let range = lib.photos[1].edits.glow?.value.entries.0.range
+    guard range == 51 else { throw Failure("+ moves Range to \(range ?? 0)") }
+    let moved = lib.photos[1].edits
+    for title in ["Range", "Amount", "Range"] { try click(title) }
+    guard lib.photos[1].edits == moved else { throw Failure("Clicks on two names in quick succession reset one") }
+    try click("Range", count: 2)
+    guard lib.photos[1].edits.glow?.value.entries.0.range == 50 else { throw Failure("A double-click on a name does not reset") }
 }
 
 @MainActor private func checkCrop(_ root: URL) throws {
@@ -2033,7 +2635,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard lib.sheet == .syncSettings, lib.subsetAction == nil else { throw Failure("Cancel subset rename") }
     lib.cancelPresentation()
     lib.confirmSettings(reopened.groups(named: "Colour"))
-    guard lib.previousPhoto == nil, lib.copyGroups == [.exposure], !undo.canUndo else { throw Failure("Cancel Sync") }
+    guard lib.previousPhoto == nil, lib.copied?.groups == [.exposure], !undo.canUndo else { throw Failure("Cancel Sync") }
     lib.beginSettings(.syncSettings)
     lib.selected.remove(sibling.id)
     lib.confirmSettings([.crop])
@@ -2048,10 +2650,8 @@ func checkMixedDeliveries(_ root: URL) throws {
         lib.beginSettings(.syncSettings)
         lib.confirmSettings(reopened.groups(named: "Colour"))
     }, expected: [source.edits, b, c])
-    guard lib.copyGroups == [.whiteBalance], lib.sheet == nil else { throw Failure("Remember Sync choices") }
     undo.undo()
-    // Immediate Sync reads the active photo and last confirmed selection of
-    // fields, independent of both the clipboard and a cancelled picker.
+    // Immediate Sync uses this photo's changes even after a narrower Sync.
     lib.current = sibling.id
     lib.beginSettings(.syncSettings)
     lib.cancelPresentation()
@@ -2064,7 +2664,15 @@ func checkMixedDeliveries(_ root: URL) throws {
     undo.undo()
     lib.select(source)
     lib.selected = [source.id, target.id, sibling.id]
-    try checkBatch(lib.syncImmediately, expected: [source.edits, b, c])
+    var synced = [source.edits, b, c]
+    synced[1].exposure = 1
+    synced[2].exposure = 1
+    try checkBatch(lib.syncImmediately, expected: synced)
+    undo.undo()
+    try checkBatch({
+        lib.beginSettings(.syncSettings)
+        lib.confirmSettings([.whiteBalance])
+    }, expected: [source.edits, b, c])
     lib.select(target)
     lib.selected.insert(sibling.id)
     b.exposure = 1
@@ -2096,7 +2704,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.beginSettings(.copySettings)
     undo.undo()
     lib.confirmSettings([.crop])
-    guard lib.error != nil, lib.copied?.groups == [.exposure] else { throw Failure("Copy accepted stale edits") }
+    guard lib.error == nil, lib.copied?.groups == [.crop], lib.copied?.source.edits == lib.active?.edits else { throw Failure("Copy took other edits than the photo shows") }
 }
 
 @MainActor private func checkRelink(_ catalogue: Catalogue, root: URL) throws {
@@ -2280,7 +2888,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     let curve = CurvePanel(value: Binding(get: { state.curves }, set: { state.curves = $0 }), lib: lib, photo: photo)
     let grade = GradeWheel(label: "Midtones", size: 120, showRail: false, control: Binding(get: { state.wheel }, set: { state.wheel = $0 }))
 
-    typealias Mouse = (NSEvent.EventType, Double, Double) throws -> Void
+    typealias Mouse = (NSEvent.EventType, Double, Double, Int) throws -> Void
     func stage(_ view: some View, _ spot: @escaping (CGSize) -> CGPoint, _ body: (Mouse) throws -> Void) throws {
         state.finished = 0; state.returned = 0
         let panel = view.frame(width: width).environment(lib)
@@ -2295,13 +2903,9 @@ func checkMixedDeliveries(_ root: URL) throws {
         window.orderBack(nil)
         defer { window.close() }
         host.layoutSubtreeIfNeeded()
-        func mouse(_ type: NSEvent.EventType, _ dx: Double, _ dy: Double) throws {
+        func mouse(_ type: NSEvent.EventType, _ dx: Double, _ dy: Double, _ count: Int) throws {
             let start = spot(size)
-            window.mouse = host.convert(CGPoint(x: start.x + dx, y: start.y + dy), to: nil)
-            guard let event = NSEvent.mouseEvent(with: type, location: window.mouse, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
-            window.sendEvent(event)
+            try window.send(type, at: host.convert(CGPoint(x: start.x + dx, y: start.y + dy), to: nil), count: count)
             host.layoutSubtreeIfNeeded()
         }
         try body(mouse)
@@ -2309,31 +2913,32 @@ func checkMixedDeliveries(_ root: URL) throws {
 
     func check(_ name: String, _ view: some View, _ spot: @escaping (CGSize) -> CGPoint, _ value: () -> [Double]) throws { try stage(view, spot) { mouse in
         let untouched = value()
-        try mouse(.leftMouseDown, 0, 0)
-        try mouse(.leftMouseDragged, 14, -14)
-        guard lib.keyboard.drag != nil, value() != untouched else { throw Failure("\(name) drag does not hold the keyboard") }
-        try mouse(.leftMouseUp, 14, -14)
+        try mouse(.leftMouseDown, 0, 0, 1)
+        try mouse(.leftMouseDragged, 14, -14, 1)
+        guard lib.keyboard.drag != nil else { throw Failure("\(name) drag does not hold the keyboard") }
+        guard value() != untouched else { throw Failure("\(name) drag changes nothing") }
+        try mouse(.leftMouseUp, 14, -14, 1)
         guard lib.keyboard.drag == nil, state.finished == 1, state.returned == 1 else { throw Failure("\(name) drag keeps the keyboard") }
         // What a change of photo does while the button is still down.
-        try mouse(.leftMouseDown, 0, 0)
-        try mouse(.leftMouseDragged, 8, -8)
+        try mouse(.leftMouseDown, 0, 0, 1)
+        try mouse(.leftMouseDragged, 8, -8, 1)
         lib.keyboard.drag = nil
         let left = value()
-        try mouse(.leftMouseDragged, 20, -20)
-        try mouse(.leftMouseUp, 20, -20)
+        try mouse(.leftMouseDragged, 20, -20, 1)
+        try mouse(.leftMouseUp, 20, -20, 1)
         guard value() == left, state.finished == 1, state.returned == 1 else { throw Failure("\(name) drag went on after the photo changed") }
         // Esc while the button is down.
-        try mouse(.leftMouseDown, 0, 0)
-        try mouse(.leftMouseDragged, 8, -8)
+        try mouse(.leftMouseDown, 0, 0, 1)
+        try mouse(.leftMouseDragged, 8, -8, 1)
         lib.cancelSlider(holdingKeys: true)
         let cancelled = value()
-        try mouse(.leftMouseDragged, 20, -20)
+        try mouse(.leftMouseDragged, 20, -20, 1)
         guard lib.keyboard.drag != nil else { throw Failure("\(name) gives the keys back before the button comes up") }
-        try mouse(.leftMouseUp, 20, -20)
+        try mouse(.leftMouseUp, 20, -20, 1)
         guard value() == cancelled, state.finished == 1, state.returned == 1 else { throw Failure("\(name) drag went on after Esc") }
         // And the next press works again.
-        try mouse(.leftMouseDown, 0, 0)
-        try mouse(.leftMouseUp, 0, 0)
+        try mouse(.leftMouseDown, 0, 0, 1)
+        try mouse(.leftMouseUp, 0, 0, 1)
         guard state.finished == 2, lib.keyboard.drag == nil else {
             throw Failure("\(name) after an interrupted drag: \(state.finished) edits, drag \(lib.keyboard.drag == nil ? "over" : "stuck"), value \(value())")
         }
@@ -2341,15 +2946,17 @@ func checkMixedDeliveries(_ root: URL) throws {
 
     // A click soon after a drag keeps the value. Only two clicks in place reset it.
     func clicks(_ name: String, _ view: some View, _ spot: @escaping (CGSize) -> CGPoint, _ edited: () -> Bool) throws { try stage(view, spot) { mouse in
-        try mouse(.leftMouseDown, 0, 0)
-        try mouse(.leftMouseDragged, 14, 0)
-        try mouse(.leftMouseUp, 14, 0)
+        try mouse(.leftMouseDown, 0, 0, 1)
+        try mouse(.leftMouseDragged, 14, 0, 1)
+        try mouse(.leftMouseUp, 14, 0, 1)
         guard edited() else { throw Failure("\(name) did not move") }
-        try mouse(.leftMouseDown, 14, 0)
-        try mouse(.leftMouseUp, 14, 0)
-        guard edited() else { throw Failure("\(name) was reset by a click after a drag") }
-        try mouse(.leftMouseDown, 14, 0)
-        try mouse(.leftMouseUp, 14, 0)
+        for count in [2, 1] {
+            try mouse(.leftMouseDown, 14, 0, count)
+            try mouse(.leftMouseUp, 14, 0, count)
+            guard edited() else { throw Failure("\(name) was reset by a click after a drag, or by two far apart") }
+        }
+        try mouse(.leftMouseDown, 14, 0, 2)
+        try mouse(.leftMouseUp, 14, 0, 2)
         guard !edited() else { throw Failure("\(name) did not reset on a double-click") }
     } }
 
@@ -2423,7 +3030,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)
         else { throw Failure("No key event") }
-        if window.firstResponder is NSTextView || lib.keyboard.view?.handle?(event) != true { window.sendEvent(event) }
+        if try window.firstResponder is NSTextView || !window.handles(event, in: lib) { window.sendEvent(event) }
     }
     try waitFor("No Exposure slider") { spoken.frame("Exposure").width > 0 && lib.keyboard.view?.handle != nil }
 
@@ -2477,6 +3084,11 @@ func checkMixedDeliveries(_ root: URL) throws {
         try press(49, " ")
         guard (lib.workspace.zoom != 0) == zoomed else { throw Failure("Space does not zoom after a number closes") }
     }
+    try open()
+    for (code, text) in [(UInt16(18), "1"), (47, "."), (26, "7")] { try press(code, text) }
+    NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+    let kept = try catalogue.load()[0].edits.exposure
+    guard kept == 1.7 else { throw Failure("Quitting before Return keeps Exposure \(kept) instead of 1.7") }
     return true
 }
 
@@ -2506,7 +3118,6 @@ func checkMixedDeliveries(_ root: URL) throws {
     try waitFor("No workspace key monitor or photo focus") {
         lib.keyboard.view?.handle != nil && window.firstResponder is NSView
     }
-    guard let keys = lib.keyboard.view else { throw Failure("No workspace key monitor") }
     window.recalculateKeyViewLoop()
     func update() throws {
         try nextTurn("The workspace did not process the previous event")
@@ -2516,18 +3127,14 @@ func checkMixedDeliveries(_ root: URL) throws {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { throw Failure("No key event") }
-        if window.firstResponder is NSTextView || keys.handle?(event) != true { window.sendEvent(event) }
+        if try window.firstResponder is NSTextView || !window.handles(event, in: lib) { window.sendEvent(event) }
     }
     func press(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
         try send(code, text, flags)
         try update()
     }
     func mouse(_ type: NSEvent.EventType, _ point: CGPoint) throws {
-        window.mouse = host.convert(point, to: nil)
-        guard let event = NSEvent.mouseEvent(with: type, location: window.mouse, modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-            eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
-        window.sendEvent(event)
+        try window.send(type, at: host.convert(point, to: nil))
         try update()
     }
     /// A text field tracks the mouse until the release, which must already be waiting in this app's queue.
@@ -2603,13 +3210,8 @@ func checkMixedDeliveries(_ root: URL) throws {
         return row.convert(row.bounds, to: host)
     }
     func click(_ slider: Int) throws {
-        let frame = try place(slider), name = CGPoint(x: frame.minX + 40, y: frame.midY)
-        try mouse(.leftMouseDown, name)
-        try mouse(.leftMouseUp, name)
-        // Tab may follow at once, long before the time for a second click is over.
-        try waitFor("A click on the name of slider \(slider) at \(name) does not focus it") {
-            lib.keyboard.asked == nil && lib.keyboard.panelRows()?.focused == slider
-        }
+        _ = try place(slider)
+        try window.clickName(sliderRows()[slider], "slider \(slider)", in: lib)
     }
     /// Tab, then the focus it asked for. Returns the focused slider, or nothing on the photo.
     func tabbed(_ key: String, _ shift: NSEvent.ModifierFlags = []) throws -> Int? {
@@ -2679,8 +3281,12 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard let draft = lib.draft, draft.id == photos[0].id, draft.edits.exposure != edited[0].exposure else {
         throw Failure("Exposure drag did not start")
     }
-    try press(124, "\u{f703}", arrow)
-    try press(23, "5")
+    let version = ProcessInfo.processInfo.operatingSystemVersion
+    print("NOTE macOS \(version.majorVersion).\(version.minorVersion) \(window.dropsKeys ? "drops" : "delivers") keys while a slider is held")
+    if !window.dropsKeys {
+        try press(124, "\u{f703}", arrow)
+        try press(23, "5")
+    }
     if lib.current != photos[0].id || lib.draft?.edits != draft.edits || lib.photos.contains(where: { $0.rating != 0 }) {
         failures.append("Photo keys interrupted the drag")
     }
@@ -2710,6 +3316,11 @@ func checkMixedDeliveries(_ root: URL) throws {
             try press(53, "\u{1b}")
             try press(23, "5")
         }),
+        ("Undo", {
+            try press(6, "z", .command)
+            try press(6, "z", .command)
+            try press(23, "5")
+        }),
         ("sheet", { lib.sheet = .statistics }),
         ("deactivation", {
             window.key = false
@@ -2725,8 +3336,15 @@ func checkMixedDeliveries(_ root: URL) throws {
         try mouse(.leftMouseDown, thumb)
         try mouse(.leftMouseDragged, moved)
         guard let preview = lib.draft, preview.edits != before[0] else { throw Failure("No draft before \(name)") }
-        try press(6, "z", .command)
-        guard lib.draft?.edits == preview.edits, lib.photos.map(\.edits) == before else { throw Failure("Undo interrupted drag") }
+        if window.dropsKeys, ["Escape", "Undo"].contains(name) {
+            // The limit in the README: the key does nothing, and after the release ⌘Z takes back the whole drag.
+            try mouse(.leftMouseUp, end)
+            guard lib.photos[0].edits != before[0] else { throw Failure("A held slider was not saved") }
+            try press(6, "z", .command)
+            lib.undo?.undo()
+            guard lib.photos.map(\.edits) == before else { throw Failure("⌘Z after the release does not take back the drag") }
+            continue
+        }
         try interrupt()
         try waitFor("Drag did not cancel after \(name)") { lib.draft == nil }
         try mouse(.leftMouseDragged, end)
@@ -2741,10 +3359,36 @@ func checkMixedDeliveries(_ root: URL) throws {
         }
     }
 
+    // ⌘Q goes on to the menu, and what is held is saved by then. The menu bar ends the drag before the app quits.
+    func quits() throws -> Bool {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: "q", charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12)
+        else { throw Failure("No key event") }
+        return try !window.handles(event, in: lib)
+    }
+    lib.select(photos[0])
+    try update()
+    let unheld = lib.photos.map(\.edits)
+    try mouse(.leftMouseDown, thumb)
+    try mouse(.leftMouseDragged, moved)
+    guard let held = lib.draft?.edits, held != unheld[0] else { throw Failure("No draft before quitting") }
+    if !window.dropsKeys {
+        guard try quits(), try catalogue.load()[0].edits == held else { throw Failure("⌘Q reaches the menu before the held slider is saved") }
+        lib.cancelSlider()
+    }
+    NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+    try mouse(.leftMouseUp, end)
+    guard lib.photos[0].edits == held, try catalogue.load()[0].edits == held else { throw Failure("Quitting lost the held slider") }
+    lib.commit(lib.photos[0], unheld[0])
+
+    lib.autoSync = false
+    try update()
+
     // An entry that resigns to the window should leave the photo ready for Space.
     let number = CGPoint(x: frame.maxX - 18, y: frame.midY)
     try clickText(number)
     _ = try editor("No numeric entry")
+    guard try quits() else { throw Failure("⌘Q waits for the end of a typed number") }
     window.makeFirstResponder(nil)
     try waitFor("The number did not release the keyboard") { lib.keyboard.entry == nil && window.firstResponder is NSView }
     lib.select(photos[2])
@@ -3425,6 +4069,175 @@ private func checkImportSafety() throws -> Bool {
     return true
 }
 
+/// FLOWSTATE_TEST_PHOTOS names a folder with at least 12 photos to export instead of the one in the app.
+@MainActor private func checkQuitting(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let manager = FileManager.default, total = 12
+    let folder = root.appending(path: "Quitting")
+    try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+    var sources = [URL]()
+    if let path = ProcessInfo.processInfo.environment["FLOWSTATE_TEST_PHOTOS"] {
+        sources = try manager.contentsOfDirectory(at: URL(fileURLWithPath: path), includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "jpg" }.sorted { $0.path < $1.path }
+    } else if let photo = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg") {
+        sources = Array(repeating: photo, count: total)
+    }
+    guard sources.count >= total else { throw Failure("Not enough photos to export") }
+    let originals = try sources.prefix(total).enumerated().map { index, source in
+        let url = folder.appending(path: "photo-\(index + 1).jpg")
+        try manager.copyItem(at: source, to: url)
+        return url
+    }
+    func result<T: Sendable>(_ name: String, _ work: @escaping @MainActor () async throws -> T) throws -> T {
+        var result: Result<T, Error>?
+        Task { do { result = .success(try await work()) } catch { result = .failure(error) } }
+        try waitFor(name) { result != nil }
+        guard let result else { throw Failure(name) }
+        return try result.get()
+    }
+    let catalogue = try Catalogue(at: folder.appending(path: "Catalogue"))
+    let lib = try Library(catalogue: catalogue)
+    try catalogue.save(result("Reading the photos") { [worker = lib.worker] in
+        var photos = [Photo]()
+        for url in originals { photos.append(try await worker.ingest(url)) }
+        return photos
+    })
+    let library = try Library(catalogue: catalogue), projects = Projects(library: library)
+    library.selected = Set(library.photos.map(\.id))
+
+    /// Quits once and returns the question and whether macOS would end the app.
+    func quit(_ library: Library, _ projects: Projects, answer: Bool, limit: Duration = .seconds(30)) throws -> (asked: [String], ends: Bool) {
+        let quitting = Quitting()
+        var asked = [String](), ended = false
+        quitting.projects = projects
+        quitting.limit = limit
+        quitting.ask = { alert in
+            asked = [alert.messageText, alert.informativeText] + alert.buttons.map(\.title)
+            return answer
+        }
+        quitting.end = { ended = true }
+        switch quitting.applicationShouldTerminate(NSApplication.shared) {
+        case .terminateNow: return (asked, true)
+        case .terminateCancel: return (asked, false)
+        default:
+            try waitFor("Quit never ended") { ended }
+            return (asked, true)
+        }
+    }
+    func destination(_ name: String) throws -> URL {
+        let url = folder.appending(path: name)
+        try manager.createDirectory(at: url, withIntermediateDirectories: false)
+        return url
+    }
+    func files(_ folder: URL) throws -> [String] { try manager.contentsOfDirectory(atPath: folder.path) }
+    func export(to folder: URL) throws {
+        var options = ExportOptions()
+        options.format = .tiff
+        library.export(try result("Export plan") { [options] in
+            try await library.worker.prepareExport(library.selection, catalogue: library.photos, folder: folder, options: options)
+        })
+    }
+    func whole(_ folder: URL) throws -> Int {
+        let names = try files(folder)
+        for name in names {
+            guard !name.hasPrefix("."), let source = CGImageSourceCreateWithURL(folder.appending(path: name) as CFURL, nil),
+                  CGImageSourceCreateImageAtIndex(source, 0, nil)?.dataProvider?.data != nil else { throw Failure("Quit left \(name)") }
+        }
+        return names.count
+    }
+
+    for (work, text) in [(UnfinishedWork(left: 1, total: 1), "1 photo hasn’t been exported yet."),
+                         (UnfinishedWork(left: 1, total: 12), "1 of 12 photos hasn’t been exported yet."),
+                         (UnfinishedWork(left: 7, total: 12), "7 of 12 photos haven’t been exported yet."),
+                         (UnfinishedWork(importing: true, left: 12, total: 12), "12 photos haven’t been imported yet.")] {
+        guard work.question.informativeText == text else { throw Failure("Question before quitting: \(work.question.informativeText)") }
+    }
+    guard try quit(library, projects, answer: false) == ([], true) else { throw Failure("Quitting asks without an export") }
+
+    // One file a crash left behind, one that another flowstate is still writing, one that could be anybody's.
+    let kept = try destination("Kept")
+    let names = [".flowstate-\(UUID().uuidString).partial", ".flowstate-\(UUID().uuidString).partial", ".\(UUID().uuidString)"]
+    for name in names { try Data([1]).write(to: kept.appending(path: name)) }
+    let writing = open(kept.appending(path: names[1]).path, O_RDONLY)
+    guard flock(writing, LOCK_EX | LOCK_NB) == 0 else { throw Failure("Cannot lock the test file") }
+    try export(to: kept)
+    try waitFor("No photo was exported") { library.unfinished?.left ?? total < total }
+    let left = library.unfinished?.left ?? 0
+    guard try quit(library, projects, answer: false) == (["Quit while exporting?", UnfinishedWork(left: left, total: total).question.informativeText,
+                                                          "Keep Exporting", "Quit"], false) else { throw Failure("Keep Exporting") }
+    try waitFor("The export did not go on") { library.job == nil }
+    close(writing)
+    let hidden = try files(kept).filter { $0.hasPrefix(".") }
+    guard Set(hidden) == Set(names[1...]) else { throw Failure("Hidden files after an export: \(hidden)") }
+    for name in hidden { try manager.removeItem(at: kept.appending(path: name)) }
+    guard try whole(kept) == total, library.exportSummary == nil else { throw Failure("Keep Exporting lost photos") }
+    guard try quit(library, projects, answer: false) == ([], true) else { throw Failure("Quitting asks after an export") }
+
+    // Quit as a file is being written, each time with one more finished. Export Again takes the same way out.
+    for attempt in 0..<4 {
+        let place = try destination("Quit \(attempt)")
+        if attempt == 3 {
+            library.previousExport = try result("Export plan") {
+                try await library.worker.prepareExport(library.selection, catalogue: library.photos, folder: place, options: ExportOptions())
+            }.previous
+            library.exportAgain()
+        } else { try export(to: place) }
+        try waitFor("Never writing a file after \(attempt) finished") {
+            let hidden = try files(place).map { $0.hasPrefix(".") }
+            return hidden.contains(true) && hidden.count { !$0 } >= attempt
+        }
+        let answer = try quit(library, projects, answer: true)
+        let count = try whole(place)
+        guard answer.asked.count == 4, answer.ends, library.job == nil, count >= attempt, count < total else { throw Failure("Quit ends with \(count) files, asked \(answer.asked)") }
+        library.cancelPresentation()
+    }
+
+    // Copying in from a card stops the same way.
+    let copies = try destination("Copies")
+    let importer = try Library(catalogue: Catalogue(at: folder.appending(path: "Import"))), importing = Projects(library: importer)
+    importer.ingest(originals, destination: copies, photographer: "")
+    try waitFor("Nothing was copied") { try !files(copies).isEmpty }
+    guard try quit(importer, importing, answer: true).asked.first == "Quit while importing?", importer.job == nil,
+          try whole(copies) < total else { throw Failure("Quit while copying") }
+
+    // A review is one batch. It keeps asking until that batch is in the catalogue, and quitting keeps the checked copies.
+    let arrivals = try destination("Arrivals"), reviewed = try destination("Reviewed")
+    // Copy skips identical photos. Data after the end of a JPEG tells these apart.
+    for (i, original) in originals.enumerated() {
+        try (Data(contentsOf: original) + Data([UInt8(i)])).write(to: arrivals.appending(path: original.lastPathComponent))
+    }
+    let reviewer = try Library(catalogue: Catalogue(at: folder.appending(path: "Review"))), reviewing = Projects(library: reviewer)
+    defer { reviewer.stopMonitoring() }
+    reviewer.trackFolder(arrivals)
+    try waitFor("The folder is not tracked") { reviewer.job == nil }
+    reviewer.monitor?.resume()
+    try waitFor("New photos did not reach review") { !reviewer.scanningFolders && reviewer.newPhotos.count == total }
+    reviewer.ingest(reviewer.newPhotos, destination: reviewed, photographer: "", reviewing: true)
+    try waitFor("The review did not open its copies") {
+        reviewer.status.hasPrefix("Opening") && !["Opening 1 ", "Opening 2 "].contains(where: reviewer.status.hasPrefix)
+    }
+    let question = UnfinishedWork(importing: true, left: total, total: total).question.informativeText
+    guard try quit(reviewer, reviewing, answer: false).asked.dropFirst().first == question, reviewer.job != nil else {
+        throw Failure("Quitting counts a review that is not saved yet")
+    }
+    guard try quit(reviewer, reviewing, answer: true).asked.count == 4, reviewer.job == nil else { throw Failure("Quit during a review") }
+    let saved = try Catalogue(at: folder.appending(path: "Review")).load()
+    guard try whole(reviewed) == total, saved.count >= 2, saved.count < total,
+          saved.allSatisfy({ $0.url.deletingLastPathComponent().lastPathComponent == "Reviewed" }) else {
+        throw Failure("Quitting during a review saved \(saved.count) of its checked copies")
+    }
+
+    // A drive that stopped responding ignores the cancellation.
+    var release: CheckedContinuation<Void, Never>?
+    importer.run { await withCheckedContinuation { release = $0 } }
+    try waitFor("No stalled job") { release != nil }
+    importer.unfinished = UnfinishedWork(left: 1, total: 1)
+    guard try quit(importer, importing, answer: true, limit: .milliseconds(200)).ends, importer.job != nil else { throw Failure("A stalled drive holds up Quit") }
+    release?.resume()
+    try waitFor("The stalled job did not end") { importer.job == nil }
+    return true
+}
+
 @MainActor private func checkExportMarks(_ root: URL) throws -> Bool {
     let folder = root.appending(path: "Exports"), originals = root.appending(path: "Originals")
     for place in [folder, originals] { try FileManager.default.createDirectory(at: place, withIntermediateDirectories: false) }
@@ -3470,9 +4283,9 @@ private func checkImportSafety() throws -> Bool {
 
     lib.cancelPresentation()
     lib.select(photos[0])
-    UserDefaults.standard.removeObject(forKey: "previousExport")
+    lib.previousExport = nil
     let window = NSApp?.currentEvent?.window ?? NSApp?.keyWindow
-    let state = "job \(lib.job != nil), presenting \(lib.presenting), error \(lib.error as Any), summary \(lib.exportSummary != nil), draft \(lib.draft != nil), selected \(lib.selected.count), event \(String(describing: NSApp?.currentEvent?.type.rawValue)), window \(String(describing: window?.title)) first \(String(describing: window?.firstResponder)), stored \(UserDefaults.standard.data(forKey: "previousExport") != nil)"
+    let state = "job \(lib.job != nil), presenting \(lib.presenting), error \(lib.error as Any), summary \(lib.exportSummary != nil), draft \(lib.draft != nil), selected \(lib.selected.count), event \(String(describing: NSApp?.currentEvent?.type.rawValue)), window \(String(describing: window?.title)) first \(String(describing: window?.firstResponder)), stored \(lib.previousExport != nil)"
     lib.exportAgain()
     guard lib.sheet == .export, lib.job == nil else { throw Failure("Export Again guessed a destination. Before: \(state). After: sheet \(String(describing: lib.sheet)), job \(lib.job != nil)") }
     lib.cancelPresentation()
@@ -3684,7 +4497,7 @@ private struct PanelHost: View {
 }
 
 /// Holds a view in a window that is never shown, so VoiceOver's own calls can be made on it.
-@MainActor private final class SpokenView {
+@MainActor final class SpokenView {
     private let window: NSWindow
     let host: NSView
 
@@ -3707,7 +4520,7 @@ private struct PanelHost: View {
     func close() { window.close() }
 
     // SwiftUI's elements answer these calls without declaring the protocol.
-    private func all() -> [NSObject] {
+    func all() -> [NSObject] {
         host.layoutSubtreeIfNeeded()
         var found = [NSObject]()
         func collect(_ element: NSObject) {
@@ -3718,11 +4531,11 @@ private struct PanelHost: View {
         return found
     }
 
-    private func read(_ element: NSObject, _ name: String) -> Any? {
+    func read(_ element: NSObject, _ name: String) -> Any? {
         element.responds(to: Selector((name))) ? element.value(forKey: name) : nil
     }
 
-    private func label(_ element: NSObject) -> String { read(element, "accessibilityLabel") as? String ?? "" }
+    func label(_ element: NSObject) -> String { read(element, "accessibilityLabel") as? String ?? "" }
 
     var labels: [String] { all().map(label).filter { !$0.isEmpty } }
     /// Plain text is a value, not a label.

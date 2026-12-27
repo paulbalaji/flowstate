@@ -57,7 +57,7 @@ extension Checks {
         edited.edits.exposure = 1
         let model = PhotoModel()
         model.update([pending], at: [0])
-        let undo = try model.inverse([pending], slots: [0], replacingWith: [edited])
+        let undo = model.inverse([pending], slots: [0], replacingWith: [edited], editsOnly: false)
         let completed = verified.restoringChanges(from: edited)
         let restored = try model.resolve(undo, in: [completed]).1[0]
         let encoder = JSONEncoder()
