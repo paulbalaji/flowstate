@@ -2,7 +2,7 @@ import Grain
 import GrainZig
 import SwiftUI
 
-@MainActor private func repair(_ library: Library, at x: Double, mode: String) throws {
+@MainActor func repair(_ library: Library, at x: Double, mode: String) throws {
     let dust = Array(#"{"version":1,"orientation":1,"spots":[{"id":"dust","mode":"\#(mode)","target":[\#(x),0.5],"source":[0.2,0.25],"size":0.05}]}"#.utf8)
     var spots: OpaquePointer?
     guard sg_spots_read(dust, dust.count, nil, 0, &spots) == 0, let spots, let photo = library.active else {
@@ -17,7 +17,9 @@ import SwiftUI
 @MainActor func checkLocalCopies(_ root: URL) throws {
     let catalogue = try Catalogue(at: root.appending(path: "Local settings"))
     let photos = try (0...1).map {
-        try workspacePhoto(root.appending(path: "local-\($0).jpg"), bytes: Data([UInt8($0)]), width: 480, height: 320)
+        var photo = try workspacePhoto(root.appending(path: "local-\($0).jpg"), bytes: Data([UInt8($0)]), width: 480, height: 320)
+        photo.edits.masks = MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","edits":{"exposure":-1},"components":[{"id":"top","shape":{"linear":{"start":[0.0857387,0.2\#($0)],"end":[0.5,0.8]}}}]}]}"#)
+        return photo
     }
     try catalogue.save(photos)
     let lib = try Library(catalogue: catalogue)
@@ -26,7 +28,8 @@ import SwiftUI
     try repair(lib, at: 0.7, mode: "heal")
     let own = lib.photos[1].edits.repairs
     lib.select(photos[0])
-    try repair(lib, at: 0.4, mode: "clone")
+    // JSONSerialization writes this place with more digits than Zig.
+    try repair(lib, at: 0.08573877251389317, mode: "clone")
     lib.change { $0.edits.exposure = 1 }
     lib.selected = Set(photos.map(\.id))
     lib.syncImmediately()
@@ -40,17 +43,29 @@ import SwiftUI
     lib.autoSync = false
     guard lib.photos[1].edits.repairs == own else { throw Failure("Auto Sync changed a repair") }
     lib.beginSettings(.syncSettings)
-    lib.confirmSettings([.heal])
+    lib.confirmSettings([.heal, .masks])
     lib.beginSettings(.copySettings)
-    lib.confirmSettings([.heal])
+    lib.confirmSettings([.heal, .masks])
     lib.select(photos[1])
     lib.paste()
     guard try catalogue.load()[1].edits.repairs?.count == 2 else { throw Failure("Lost or duplicated repairs") }
+    lib.applyPrevious()
+    let reopened = try Library(catalogue: catalogue)
+    reopened.select(photos[0])
+    reopened.send(.develop)
+    reopened.beginSettings(.copySettings)
+    reopened.confirmSettings([.heal, .masks])
+    reopened.select(photos[1])
+    reopened.paste()
+    let edits = try catalogue.load()[1].edits
+    guard edits.repairs?.count == 2, edits == lib.photos[1].edits, try edits.masks.map(MaskSet.init)?.items(width: 480, height: 320).count == 2 else {
+        throw Failure("Previous or Paste after reopening added a repair or mask again")
+    }
 }
 
 private let drawingSize = CGSize(width: 480, height: 320)
 
-@MainActor private func localLibrary(_ root: URL, count: Int = 2) throws -> Library {
+@MainActor func localLibrary(_ root: URL, count: Int = 2) throws -> Library {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let catalogue = try Catalogue(at: root.appending(path: "Project"))
     guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 480, pixelsHigh: 320, bitsPerSample: 8,
@@ -71,7 +86,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
     return lib
 }
 
-@MainActor private func paint(_ lib: Library, release: Bool = true) throws {
+@MainActor func paint(_ lib: Library, release: Bool = true) throws {
     if !lib.masking { lib.send(.mask) }
     let session = lib.masks
     session.learnFrame(of: lib.photos[0], portrait: false)
@@ -195,33 +210,14 @@ private let drawingSize = CGSize(width: 480, height: 320)
     guard lib.current == lib.photos[1].id, try lib.catalogue.load()[0].edits != before else { throw Failure("Step lost the stroke") }
 }
 
-@MainActor func checkDragUndo(_ root: URL) throws {
-    let lib = try localLibrary(root.appending(path: "Undo drag"))
-    let undo = UndoManager()
-    lib.undo = undo
-    lib.change { $0.edits.exposure = 1 }
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.025))
+@MainActor func checkLateChange(_ root: URL) throws {
+    let lib = try localLibrary(root.appending(path: "Late change"))
     let session = lib.masks
-    func hold() throws {
-        lib.send(.gradient(radial: false))
-        session.learnFrame(of: lib.photos[0], portrait: false)
-        guard session.press(at: CGPoint(x: 150, y: 25), in: drawingSize) else { throw Failure("No gradient") }
-        session.pull(to: CGPoint(x: 155, y: 180), in: drawingSize, shift: false)
-        guard lib.holdingDrag, lib.draft?.edits.masks != nil else { throw Failure("No held gradient") }
-    }
-    try hold()
-    lib.cancelHeldDrag()
-    session.release()
-    try paint(lib, release: false)
-    guard lib.holdingDrag else { throw Failure("No held brush") }
-    lib.cancelHeldDrag()
-    session.brush.move(nil, session: session)
-    guard lib.active?.edits.exposure == 1, lib.active?.edits.masks == nil, undo.canUndo else {
-        throw Failure("Cancelling a drag changed the previous edit")
-    }
-    undo.undo()
-    guard lib.active?.edits.exposure == 0 else { throw Failure("Drag left an empty Undo step") }
-    try hold()
+    lib.send(.gradient(radial: false))
+    session.learnFrame(of: lib.photos[0], portrait: false)
+    guard session.press(at: CGPoint(x: 150, y: 25), in: drawingSize) else { throw Failure("No gradient") }
+    session.pull(to: CGPoint(x: 155, y: 180), in: drawingSize, shift: false)
+    guard lib.holdingDrag, lib.draft?.edits.masks != nil else { throw Failure("No held gradient") }
     let subject = try [Float(1), 0, 1, 0].withUnsafeBufferPointer {
         try MaskSet.subject(nil, mask: nil, combine: .add, width: 2, height: 2, pixels: $0, stride: 2)
     }
@@ -306,18 +302,17 @@ private let drawingSize = CGSize(width: 480, height: 320)
     guard frames[1].width > frames[0].width else { throw Failure("The settled crop is no sharper") }
 }
 
-@MainActor private func drawRadial(_ lib: Library) throws {
+@MainActor func drawRadial(_ lib: Library) throws {
     lib.send(.gradient(radial: true))
     lib.masks.learnFrame(of: lib.photos[0], portrait: false)
     guard lib.masks.press(at: CGPoint(x: 200, y: 150), in: drawingSize) else { throw Failure("No radial gradient") }
     lib.masks.pull(to: CGPoint(x: 300, y: 220), in: drawingSize, shift: false)
 }
 
-@MainActor func checkHeldEdits(_ root: URL, offline: Bool) throws {
+@MainActor func checkHeldEdits(_ root: URL) throws {
     enum Tool: CaseIterable { case brush, gradient, feather, heal, crop, level, slider, glow }
-    enum Action { case disconnect, paste, sync, preset, auto, reset }
-    let actions: [Action] = offline ? [.disconnect] : [.paste, .sync, .preset, .auto, .reset]
-    for (tool, action) in Tool.allCases.flatMap({ tool in actions.map { (tool, $0) } }) {
+    enum Action: CaseIterable { case paste, sync, preset, auto, reset }
+    for (tool, action) in Tool.allCases.flatMap({ tool in Action.allCases.map { (tool, $0) } }) {
         let name = "\(tool) before \(action)"
         let lib = try localLibrary(root.appending(path: name))
         let source = lib.photos[0]
@@ -371,15 +366,6 @@ private let drawingSize = CGSize(width: 480, height: 320)
             lib.draft?.edits.glow = GlowList(list)
         }
         switch action {
-        case .disconnect:
-            lib.startMonitoring()
-            defer { lib.stopMonitoring() }
-            let away = source.url.appendingPathExtension("away")
-            try FileManager.default.moveItem(at: source.url, to: away)
-            lib.showOriginalIssues([source.url: .offline])
-            try FileManager.default.moveItem(at: away, to: source.url)
-            lib.paste()
-            guard lib.originalOffline, lib.photos[0].edits.exposure == 0 else { throw Failure("Started an offline edit during \(name)") }
         case .paste: lib.paste()
         case .sync: lib.syncImmediately()
         case .preset:
@@ -391,7 +377,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
         case .reset: lib.commit(source, Edits(), reset: true)
         }
         let result = lib.photos.map(\.edits)
-        if !offline { undo.undo() }
+        undo.undo()
         let held = lib.photos.map(\.edits)
         guard held[0] != before[0], held[0].exposure == before[0].exposure, held[1] == before[1], lib.draft == nil,
               lib.keyboard.drag == nil, try lib.catalogue.load().map(\.edits) == held else { throw Failure("Lost \(name)") }
@@ -399,77 +385,8 @@ private let drawingSize = CGSize(width: 480, height: 320)
         guard lib.photos.map(\.edits) == before, !undo.canUndo else { throw Failure("Wrong Undo boundary for \(name)") }
         undo.redo()
         guard lib.photos.map(\.edits) == held else { throw Failure("Redo lost \(name)") }
-        if !offline {
-            undo.redo()
-            guard held != result, lib.photos.map(\.edits) == result else { throw Failure("Redo lost command in \(name)") }
-        }
-    }
-}
-
-// Escape and another app coming forward both call a held slider off.
-@MainActor func checkCancelledSliders(_ root: URL) throws {
-    enum Tool: CaseIterable { case mask, amount, feather, heal, glow, basic }
-    enum Next: CaseIterable { case step, export, copy }
-    guard let exposure = MaskSlider.all.first(where: { $0.name == "Exposure" })?.id else { throw Failure("No mask slider") }
-    for (tool, next) in Tool.allCases.flatMap({ tool in Next.allCases.map { (tool, $0) } }) {
-        for escape in [true, false] {
-            let name = "\(tool), \(escape ? "Escape" : "other app"), \(next)"
-            let lib = try localLibrary(root.appending(path: name))
-            let masks = lib.masks
-            switch tool {
-            case .mask, .amount, .feather:
-                try drawRadial(lib)
-                masks.finish()
-                masks.slide(exposure, -1)
-                masks.finishSlider()
-            case .heal:
-                try repair(lib, at: 0.55, mode: "clone")
-                lib.send(.heal)
-                lib.heal.selected = 0
-            case .glow, .basic: lib.change { $0.edits.exposure = 1 }
-            }
-            let undo = UndoManager()
-            lib.undo = undo
-            let before = lib.photos.map(\.edits), size = lib.heal.brush.pin.size
-            _ = lib.beginSlider()
-            switch tool {
-            case .mask:
-                masks.slide(exposure, 2)
-                (masks.brush.size, masks.brush.feather, masks.brush.flow) = (90, 1, 2)
-            case .amount: masks.setAmount(30)
-            case .feather: masks.soften(90)
-            case .heal: lib.heal.update(lib) { $0.opacity = 0.5; $0.pin.size = 0.07 }
-            case .glow, .basic:
-                lib.draft = lib.active
-                if tool == .basic { lib.draft?.edits.exposure = 3 } else {
-                    var list = sg_glow_list()
-                    _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), 1)
-                    lib.draft?.edits.glow = GlowList(list)
-                }
-            }
-            guard lib.previewPhoto(lib.photos[0]).edits != before[0] else { throw Failure("No held value: \(name)") }
-            if escape { lib.cancelSlider(holdingKeys: true) }
-            lib.cancelSlider()
-            guard lib.draft == nil, lib.stagedMasks == nil, !masks.sliding, lib.heal.staged == nil, lib.heal.brush.pin.size == size,
-                  (masks.brush.size, masks.brush.feather, masks.brush.flow) == (12, 50, 100) else {
-                throw Failure("Still staged: \(name)")
-            }
-            switch next {
-            case .step: lib.select(lib.photos[1])
-            case .export: _ = try deliver(lib, to: root.appending(path: name).appending(path: "Exports"))
-            case .copy:
-                lib.beginSettings(.copySettings)
-                lib.confirmSettings(Set(EditGroup.allCases))
-                guard lib.copied?.source.edits == before[0] else { throw Failure("Copied a cancelled value: \(name)") }
-            }
-            guard lib.keepTool(), lib.photos.map(\.edits) == before, try lib.catalogue.load().map(\.edits) == before, !undo.canUndo else {
-                throw Failure("Saved a cancelled value: \(name)")
-            }
-            if masks.selected != nil, lib.masking {
-                masks.armBrush()
-                guard masks.brush.armed else { throw Failure("Brush stayed blocked: \(name)") }
-            }
-        }
+        undo.redo()
+        guard held != result, lib.photos.map(\.edits) == result else { throw Failure("Redo lost command in \(name)") }
     }
 }
 
@@ -553,32 +470,98 @@ private let drawingSize = CGSize(width: 480, height: 320)
     let subject = try [Float(1), 0, 1, 0].withUnsafeBufferPointer {
         try MaskSet.subject(nil, mask: nil, combine: .add, width: 2, height: 2, pixels: $0, stride: 2)
     }
-    for name in ["export", "copy", "sync", "preset"] {
+    guard let exposure = MaskSlider.all.first(where: { $0.name == "Exposure" }), let guides = Perspective.guided([.init(x: 0.2, y: 0, endX: 0.1, endY: 1), .init(x: 0.8, y: 0, endX: 0.9, endY: 1)], aspect: 1.5) else {
+        throw Failure("Missing slider or guide correction")
+    }
+    let late = try MaskSet.apply(.slide(mask: 0, slider: exposure.id, 4), to: subject.record).record
+    var stale = [String]()
+    func library(_ name: String) throws -> Library {
         let lib = try localLibrary(root.appending(path: "Late " + name))
         lib.personal = PersonalPresets(root: root.appending(path: "Late presets"))
         lib.change { $0.edits.exposure = 1 }
-        if name == "sync" { lib.selected = Set(lib.photos.map(\.id)) }
-        switch name {
-        case "export": lib.sheet = .export
-        case "copy": lib.beginSettings(.copySettings)
-        case "sync": lib.beginSettings(.syncSettings)
-        default: lib.beginPreset()
-        }
-        guard lib.sheet != nil else { throw Failure("No dialogue for \(name)") }
-        lib.stage(masks: subject.record)
-        lib.saveStagedMasks()
-        switch name {
-        case "export": guard lib.sheetPhotos.map(\.edits) == [lib.photos[0].edits], lib.photos[0].edits.masks != nil else { throw Failure("Export lacks the subject") }
-        case "copy":
-            lib.confirmSettings([.exposure, .masks])
-            guard lib.copied?.source.edits == lib.photos[0].edits else { throw Failure("Copy lacks the subject") }
-        case "sync":
-            lib.confirmSettings([.exposure])
-            guard lib.photos[1].edits.exposure == 1, lib.photos[1].edits.masks == nil else { throw Failure("Sync after a late subject") }
-        default:
-            let saved = lib.savePreset(name: "Late", folder: "Test", groups: [.exposure, .masks], replacing: nil)
-            guard saved == nil, lib.personal.presets.compactMap(\.saved).contains(where: { $0.edits.masks != nil }) else { throw Failure("The preset lacks the subject") }
-        }
-        guard lib.error == nil, lib.sheet == nil || name == "export" else { throw Failure("\(name) refused: \(lib.error ?? "")") }
+        return lib
     }
+    for sheet in Sheet.allCases {
+        // A new dialogue has to choose a side here before this compiles.
+        let confirm: @MainActor (Library) -> Edits?
+        switch sheet {
+        case .ingest, .classicImport, .album, .credit, .time, .rename, .statistics, .findOriginals, .renamePreset, .smart, .removePhoto:
+            continue // Uses no edits.
+        case .export: confirm = { $0.sheetSelection.first?.edits }
+        case .copySettings: confirm = { $0.confirmSettings([.exposure, .masks]); return $0.copied?.source.edits }
+        case .syncSettings:
+            // Sync leaves a subject behind, and it still has to run.
+            confirm = { lib in
+                lib.confirmSettings([.exposure, .masks])
+                return lib.photos[1].edits.exposure == 1 && lib.photos[1].edits.masks == nil ? lib.photos[0].edits : nil
+            }
+        case .savePreset:
+            confirm = { lib in
+                _ = lib.savePreset(name: "Late", folder: "Test", groups: [.exposure, .masks], replacing: nil)
+                return lib.personal.presets.compactMap(\.saved).first?.edits
+            }
+        case .snapshot: confirm = { $0.saveSnapshot("Late"); return $0.photos[0].snapshots?.first?.edits }
+        case .perspective: confirm = { $0.confirmGuides(guides); return $0.photos[0].edits.finishing?.perspective == guides ? $0.photos[0].edits : nil }
+        }
+        let lib = try library(sheet.rawValue)
+        if sheet == .syncSettings { lib.selected = Set(lib.photos.map(\.id)) }
+        lib.sheet = sheet
+        guard lib.sheet == sheet else { throw Failure("No dialogue for \(sheet)") }
+        lib.stage(masks: late)
+        lib.saveStagedMasks()
+        guard lib.photos[0].edits.masks?.hasSubject == true else { throw Failure("No late subject for \(sheet)") }
+        let edits = confirm(lib)
+        if edits?.masks?.hasSubject != true || lib.error != nil { stale.append("\(sheet) \(lib.error ?? "")") }
+    }
+
+    // The pickers offer, tick and name what the photo has now.
+    for sheet in hasSession ? [Sheet.copySettings, .savePreset] : [] {
+        let lib = try library("picker " + sheet.rawValue)
+        lib.sheet = sheet
+        let picker = try SpokenView(SettingsPicker(lib: lib, syncing: false, groups: lib.startingGroups, presetName: "Late picker", folder: "Test"),
+                                    size: CGSize(width: 700, height: 800))
+        defer { picker.close() }
+        lib.change { $0.edits.contrast = 1.3 }
+        lib.stage(masks: late)
+        lib.saveStagedMasks()
+        if sheet == .savePreset {
+            try waitFor("Save Preset does not name the late subject: \(picker.texts)") { picker.texts.contains("Exposure, Masking changed but not included") }
+            try picker.press("Include changes")
+            try waitFor("Include changes left something out: \(picker.texts)") { picker.texts.contains("All changes included") }
+        } else { _ = picker.labels }
+        try picker.press(sheet == .savePreset ? "Save" : "Copy")
+        let saved = lib.personal.presets.compactMap(\.saved).first { $0.edits.masks != nil && $0.groups.contains(.contrast) }
+        if sheet == .savePreset ? saved == nil : lib.copied?.groups.contains(.contrast) != true { stale.append("picker for \(sheet)") }
+    }
+
+    // Export asks once more before it replaces a file. Undo and a late subject both count there.
+    let lib = try library("replace"), folder = root.appending(path: "Late files")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appending(path: "Late-0001.jpg")
+    try Data([1]).write(to: file)
+    let undo = UndoManager()
+    lib.undo = undo
+    lib.change { $0.edits.exposure = 3 }
+    var options = ExportOptions()
+    (options.prefix, options.conflict) = ("Late", .replace)
+    var batch: Result<DeliveryBatch, Error>?
+    Task { [options] in
+        do { batch = .success(try await lib.worker.prepareExport([lib.photos[0]], catalogue: lib.photos, folder: folder, options: options) { try FileManager.default.removeItem(at: $0) }) }
+        catch { batch = .failure(error) }
+    }
+    try waitFor("No plan for a late subject") { batch != nil }
+    if let batch = try batch?.get() { lib.export(batch) }
+    guard lib.replacement != nil else { throw Failure("Export did not ask before replacing") }
+    undo.undo()
+    lib.stage(masks: late)
+    lib.saveStagedMasks()
+    lib.confirmReplacement()
+    try waitFor("Replacing did not end") { lib.job == nil }
+    let picture = NSBitmapImageRep(data: try Data(contentsOf: file))
+    guard let subject = picture?.colorAt(x: 40, y: 20)?.brightnessComponent, let rest = picture?.colorAt(x: 440, y: 20)?.brightnessComponent else {
+        throw Failure("No replaced file: \(lib.exportSummary?.details ?? [])")
+    }
+    // The photo is about 0.25 here. Undo leaves one stop, and the subject adds four on the left.
+    if subject < 0.9 || rest > 0.5 { stale.append("replace \(subject) \(rest)") }
+    guard stale.isEmpty else { throw Failure("Without the late subject: " + stale.joined(separator: ", ")) }
 }

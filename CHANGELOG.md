@@ -16,6 +16,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - At high ISO, Loupe could keep a slightly noisier preview than the photo shows in Develop, if the grid drew it first.
 - An edited RAW photo whose drive is disconnected shows its edits on the saved unedited picture again, marked **Preview out of date**, instead of **Preview unavailable**.
 
+## [0.5.1] - 2026-12-27
+
+### Fixed
+
+- On macOS 27, Esc and ⌘Z now cancel a drag on a slider, the tone curve or a colour wheel, and ⌘Q saves it and quits. In 0.5.0, keys did nothing until you let go.
+- On macOS 27, keys work as soon as you press in the photo with Crop, Heal, a brush or a gradient. In 0.5.0, they did nothing for about half a second.
+- With scroll bars that always show, as with a mouse, **Tone Curve** and **Detail** no longer make flowstate hang at certain heights of a tall window. In 0.5.0, one processor core stayed busy and sliders stopped responding.
+- When you type a number and then drag another slider, ⌘Z undoes one at a time.
+- In Heal, switching apps while you hold **Threshold** brings back its earlier value.
+
 ## [0.5.0] - 2026-12-27
 
 ### Before you update
@@ -37,6 +47,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Choose **File → Import Lightroom Catalogue…** to review and add folders, stars, flags and ordinary collections from Lightroom Classic 16.1. Originals stay in place. Undo the whole import in one step.
 - Bring supported Lightroom edits across, including crop and straighten. Unedited RAWs start with Colour noise reduction at 25, just as they do with Add. In Develop, open Presets to see what changed or stayed in Lightroom. Import again to pick up missing edits without replacing your own.
 - Combine up to five glows in Develop: Diffusion, Bloom, Halation, Motion and Streak. Each has its own controls and can be switched off without losing its settings. Presets, Copy and Sync include them. Auto Sync changes only the same glow on each photo.
+- On the website, a Features page shows Compare, masks, Heal, Glow, grain, presets and the Lightroom import on real photos.
 
 ### Changed
 
@@ -57,7 +68,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Quitting while photos export or copy from a card asks first and says how many are left. If you quit anyway, finished photos stay and the half-written one is removed. After a crash, the next export to the same folder clears what was left behind. Closing the window no longer cancels an export or import.
+- Quitting while photos export or copy from a card asks first and says how many are left. If you quit anyway, finished photos stay and flowstate takes up to ten seconds to remove the half-written one. After a crash, the next export to the same folder clears half-written files, except on network drives. An empty hidden file can stay behind. Closing the window no longer cancels an export or import.
 - **Help → flowstate Help** opens the guide on GitHub.
 - A number you typed into a slider is kept when you quit before pressing Return.
 - Undo after Paste, Sync, a preset, Auto or Reset keeps the edit you were making. Undo again to remove that edit.
@@ -65,7 +76,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Leica Q3 photos taken at high ISO no longer fail to open as damaged when a few dead pixels sit at the edge of the sensor.
 - A few original CR3 photos from the EOS R6 Mark III no longer fail to open as unsupported.
 - Healed and cloned spots stay repaired while you paint a mask.
-- Undo while you drag a slider, a crop, a mask or a repair cancels just that drag. Releasing the pointer keeps other edits that arrived while you were drawing.
+- Pasting or syncing the same Heal spots again no longer adds them twice.
+- Undo while you drag a crop, a mask or a repair cancels just that drag. Releasing the pointer keeps other edits that arrived while you were drawing. On macOS 27, keys do nothing until you let go of a slider, the tone curve or a colour wheel. Undo then takes back the whole drag.
 - Moving on, saving settings or exporting keeps the last stroke even while its preview is still drawing.
 - Export, Copy, Sync and Save Preset use the settings you see when you confirm, even if Subject finishes after the dialogue opens.
 - Snapshots and recovered exports keep painted and Subject masks. Personal presets carry them between catalogues. If a mask is missing, its name appears and the other adjustments still apply.
@@ -74,7 +86,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Export tells you to start again if a drive returns without a usable destination folder.
 - A single click in the filmstrip or grid selects the photo immediately. Double-clicking in the grid still opens Loupe.
 - On macOS 15, a click on a slider’s name chooses it for + and − again, and a double-click resets it.
-- Quick clicks on different sliders no longer reset one of them. ⌘Q works while you hold a slider or type a number.
+- Quick clicks on different sliders no longer reset one of them. ⌘Q works while you type a number.
 - VoiceOver in Compare skips photos and loading messages outside the visible selection.
 - Lightroom catalogue imports no longer report a skipped correction when Upright was off.
 - Lightroom import counts edits without a photo and photos without a matching original. It warns about damaged catalogues and skips mismatched and duplicate files.
@@ -303,7 +315,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.5.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/paulbalaji/flowstate/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/paulbalaji/flowstate/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/paulbalaji/flowstate/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/paulbalaji/flowstate/compare/v0.3.0...v0.3.1

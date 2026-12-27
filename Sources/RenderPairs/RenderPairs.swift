@@ -48,6 +48,7 @@ import Grain
     }
 
     static func main() async throws {
+        reportCrashesHere()
         if let arg = CommandLine.arguments.dropFirst().first, let mode = NativeExport.Mode(rawValue: arg) {
             do {
                 try await NativeExport.run(Array(CommandLine.arguments.dropFirst(2)), mode: mode)

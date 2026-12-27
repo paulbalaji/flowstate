@@ -143,6 +143,7 @@ private func run() throws {
 
 @main enum KernelBench {
     static func main() {
+        reportCrashesHere()
         do { try run() }
         catch {
             FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))

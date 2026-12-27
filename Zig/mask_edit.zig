@@ -391,7 +391,15 @@ pub export fn sg_masks_add(target: ?*const m.Set, added: ?*const m.Set, out: ?*?
     const a = arena.allocator();
     var list: std.ArrayList(m.Mask) = .empty;
     list.appendSlice(a, mine) catch return 4;
-    for (placed(a, new, orientation) catch return 4) |mask| add(a, &list, mine, mask) catch return 4;
+    // Turning a mask there and back rounds. One that came from here is still equal the other way up.
+    const there = if (target) |s| placed(a, s, new.orientation) catch return 4 else mine;
+    for (placed(a, new, orientation) catch return 4, new.masks) |mask, original| {
+        if ((contains(a, mine, mask) catch return 4) or (contains(a, there, original) catch return 4)) continue;
+        var fresh = mask;
+        // Presets without IDs all count from the same number, so a taken one gets another.
+        if (find(m.Mask, list.items, mask.id) != null) fresh.id = newID(a) catch return 4;
+        list.append(a, fresh) catch return 4;
+    }
     return finish(a, list.items, orientation, slot);
 }
 
@@ -447,16 +455,14 @@ pub export fn sg_masks_stored(set: ?*const m.Set, orientation: u32, out: ?*?*m.S
     return finish(a, list.items, @intCast(orientation), slot);
 }
 
-/// A mask that is already there unchanged is not added again. Presets without
-/// IDs all count from the same number, so a taken one gets another.
-fn add(a: Allocator, list: *std.ArrayList(m.Mask), mine: []const m.Mask, mask: m.Mask) !void {
+/// A mask that is there unchanged, whatever its ID. That belongs to the photo.
+fn contains(a: Allocator, masks: []const m.Mask, mask: m.Mask) !bool {
     var fresh = mask;
-    for (mine) |old| {
+    for (masks) |old| {
         fresh.id = old.id;
-        if (try same(a, old, fresh)) return;
+        if (try same(a, old, fresh)) return true;
     }
-    fresh.id = if (find(m.Mask, list.items, mask.id) == null) mask.id else try newID(a);
-    try list.append(a, fresh);
+    return false;
 }
 
 // MARK: Marks on the photo
@@ -836,6 +842,11 @@ test "a preset's masks keep their place on a photo stored another way up" {
         try expectEqual(0, sg_masks_add(both, added, &again));
         defer record.sg_masks_release(again);
         try expectEqual(5, again.?.masks.len);
+        // Copied back, they are the masks the first photo already has.
+        var back: ?*m.Set = null;
+        try expectEqual(0, sg_masks_add(added, both, &back));
+        defer record.sg_masks_release(back);
+        try expectEqual(5, back.?.masks.len);
     };
     const sideways = try read(6, preset);
     defer record.sg_masks_release(sideways);

@@ -2,9 +2,9 @@
 
 Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the catalogue. Your originals stay untouched.
 
-**[Download 0.5.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.5.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
+**[Download 0.5.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.5.1)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-New in 0.5.0: [masks, Heal, Glow and Transform](#heal-masks-glow-and-transform), [faster culling](#check-focus-and-compare-photos) and [importing a Lightroom Classic catalogue](#import-a-lightroom-classic-catalogue).
+New in 0.5.0: [masks, Heal, Glow, and Auto and guides in Transform](#heal-masks-glow-and-transform), [faster culling](#check-focus-and-compare-photos) and [importing a Lightroom Classic catalogue](#import-a-lightroom-classic-catalogue).
 
 [![Develop workspace with the histogram, tone controls and filmstrip around a Glacier National Park landscape](website/screenshots/develop.jpg)](website/screenshots/develop.jpg)
 
@@ -105,7 +105,7 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
-git clone --branch v0.5.0 https://github.com/paulbalaji/flowstate.git
+git clone --branch v0.5.1 https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
 .build/toolchain/bin/python -m pip install ziglang==0.17.1
@@ -145,13 +145,13 @@ Press **C** in Library to compare up to six selected photos. With one selected, 
 - Z or Space switches between Fit and 100%. Wait for the loading label to clear before judging focus.
 - Drag or press Shift with an arrow key to pan together. Press K to move one photo, then K again to keep that offset as you pan together. G returns to Grid.
 
-If two cameras disagree on the time, right-click selected photos and choose **Adjust capture time…**. The correction stays in the catalogue, and JPEG and TIFF exports include it.
+If two cameras disagree on the time, right-click selected photos and choose **Adjust Capture Time…**. The correction stays in the catalogue, and JPEG and TIFF exports include it.
 
 ### Use the keyboard
 
 On the photo or in the grid, Tab hides the side panels and Shift-Tab hides all panels, as in Lightroom Classic. Press again to bring them back. Click a slider’s name, then use Tab and Shift-Tab to move between sliders. Tab after the last slider returns to the photo. To reach every control without a mouse, press Control-F7 to turn on **Keyboard navigation** in macOS. Tab then always moves between controls.
 
-Use the arrow keys on a focused slider, with Shift for larger steps or Option for fine adjustments. Press Esc to cancel a drag on a slider, the tone curve or a colour wheel. After a drag or a change of photo, Left and Right move between photos again. Space opens Loupe or toggles zoom, even on a focused slider.
+Use the arrow keys on a focused slider, with Shift for larger steps or Option for fine adjustments. Press Esc or ⌘Z to cancel a drag on a slider, the tone curve or a colour wheel. After a drag or a change of photo, Left and Right move between photos again. Space opens Loupe or toggles zoom, even on a focused slider.
 
 F shows the photo full view and F5 to F8 toggle each panel. Option-Tab and Option-Shift-Tab hide panels from anywhere except a text field. Right-click the photo in Loupe or Develop to change the **Background Colour** from Darker Grey. VoiceOver can adjust sliders, colour wheels and tone curves. See the [full shortcut list](docs/lightroom-coverage.md#mac-shortcuts).
 
@@ -204,7 +204,7 @@ Under Metadata, click Credit to set the photographer, copyright and keywords for
 - For JPEG export of a RAW and JPEG pair, the JPEG is developed unless only the RAW has edits.
 - With JPEGmini Pro installed, you can open finished JPEGs there. The app remembers this choice and cannot confirm the compression. **Check JPEGmini’s save settings first**, because it may replace your exports.
 
-If you cancel an export or some files fail, the summary groups missing files by reason. **Try Again** keeps their names and settings and leaves completed files alone. **Show in Library** selects the affected photos so you can locate missing originals or change the export settings. **In development for 0.5.0** · Quitting during an export or a copy asks first.
+If you cancel an export or some files fail, the summary groups missing files by reason. **Try Again** keeps their names and settings and leaves completed files alone. **Show in Library** selects the affected photos so you can locate missing originals or change the export settings. Quitting during an export or a copy asks first.
 
 ### Keep another edit
 
@@ -252,7 +252,7 @@ Even with Auto Sync on, only the active photo previews the change. Copy, export 
 
 ## Save your own presets
 
-Edit a photo and press ⇧⌘N in Develop. You can also choose **Settings → Save Preset…** or **+** in the Presets panel. Name the preset and choose a folder or type a new one. Changed settings start checked except White Balance, Exposure, crop and rotation. Tick Masking to take gradients, Brush and Subject into other catalogues. Heal stays out of presets. Save Preset lists any changes left out. Choose **Include** or **Include changes** to tick them all. Tick any setting to include its current value, even zero. Unchecked settings stay as they are on each photo.
+Edit a photo and press ⇧⌘N in Develop. You can also choose **Settings → Save Preset…** or **+** in the Presets panel. Name the preset and choose a folder or type a new one. Changed settings start checked except White Balance, Exposure, Masking, crop and rotation. Tick Masking to take gradients, Brush and Subject into other catalogues. Heal stays out of presets. Save Preset lists any changes left out. Choose **Include** or **Include changes** to tick them all. Tick any setting to include its current value, even zero. Unchecked settings stay as they are on each photo.
 
 Your folders appear above Lightroom’s. Click the arrow to see what will change. Click the name to apply it to this photo, or to the selection with Auto Sync on. ⌘Z undoes the whole change. Control-click a preset you made to rename it, move it, update it from the current photo or move it to the Trash.
 
@@ -292,7 +292,8 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 ## Roadmap
 
-- **[0.5.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.5.0), latest** · [Masks](https://github.com/paulbalaji/flowstate/issues/52), [Heal](https://github.com/paulbalaji/flowstate/issues/22), [Glow](https://github.com/paulbalaji/flowstate/issues/37), [straightening buildings](https://github.com/paulbalaji/flowstate/issues/34), faster culling, [capture time in exports](https://github.com/paulbalaji/flowstate/issues/133) and importing a [Lightroom Classic catalogue](https://github.com/paulbalaji/flowstate/issues/53) with supported edits.
+- **[0.5.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.5.1), latest** · On macOS 27, keys work while you drag. **Tone Curve** and **Detail** no longer hang beside scroll bars that always show.
+- **[0.5.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.5.0)** · [Masks](https://github.com/paulbalaji/flowstate/issues/52), [Heal](https://github.com/paulbalaji/flowstate/issues/22), [Glow](https://github.com/paulbalaji/flowstate/issues/37), [straightening buildings](https://github.com/paulbalaji/flowstate/issues/34), faster culling, [capture time in exports](https://github.com/paulbalaji/flowstate/issues/133), importing a [Lightroom Classic catalogue](https://github.com/paulbalaji/flowstate/issues/53) with supported edits, and opening a few Leica Q3 and EOS R6 Mark III RAWs that 0.4.0 refused.
 - **[0.4.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.4.0)** · [Compare](https://github.com/paulbalaji/flowstate/issues/46) two to six photos at 100%, [crop freely and straighten](https://github.com/paulbalaji/flowstate/issues/51), and recover earlier settings with [Find Exported Edit…](https://github.com/paulbalaji/flowstate/issues/124). Save [your own presets](https://github.com/paulbalaji/flowstate/issues/25), try [four types of film grain](https://github.com/paulbalaji/flowstate/issues/128) and open supported RAWs at [any ISO](https://github.com/paulbalaji/flowstate/issues/126).
 - **[0.3.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.3.1)** · Opens more RAWs that other apps changed before you imported them, and Nikon ZR photos marked as portrait.
 - **[0.3.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.3.0)** · [Colour and Monochrome](https://github.com/paulbalaji/flowstate/issues/74) without Lightroom Classic, a [new interface](https://github.com/paulbalaji/flowstate/issues/122) in neutral greys and [16-bit TIFFs](#export-tiffs). [High ISO comparisons](#required-raw-cameras) show where photos differed from Lightroom.
@@ -301,8 +302,9 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 ### What comes next
 
-- **0.6.0, in progress** · [Simpler import](https://github.com/paulbalaji/flowstate/issues/132), [removing larger objects](https://github.com/paulbalaji/flowstate/issues/134), [stacks for bursts](https://github.com/paulbalaji/flowstate/issues/48), [trying presets on a shoot](https://github.com/paulbalaji/flowstate/issues/136), [saving corrected capture times in originals](https://github.com/paulbalaji/flowstate/issues/133) and [taking edits to Lightroom](https://github.com/paulbalaji/flowstate/issues/137) with XMP files beside copied RAWs.
+- **0.6.0, in progress** · [Simpler import](https://github.com/paulbalaji/flowstate/issues/132), [removing larger objects](https://github.com/paulbalaji/flowstate/issues/134), [stacks for bursts](https://github.com/paulbalaji/flowstate/issues/48), [trying presets on a shoot](https://github.com/paulbalaji/flowstate/issues/136), [seeing your projects](https://github.com/paulbalaji/flowstate/issues/139) as mosaics of their photos, [saving corrected capture times in originals](https://github.com/paulbalaji/flowstate/issues/133), [taking edits to Lightroom](https://github.com/paulbalaji/flowstate/issues/137) with XMP files beside copied RAWs, and [better high ISO colour](https://github.com/paulbalaji/flowstate/issues/126) with cleaner skin tones and violet stage light.
 - **0.7.0, planned** · [Even out a shoot](https://github.com/paulbalaji/flowstate/issues/135) by matching brightness and white balance across photos.
+- **0.8.0, planned** · [Faster everywhere](https://github.com/paulbalaji/flowstate/issues/140), with less waiting when you open RAWs, drag sliders and export.
 - **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
 
 Tethering, HDR and panorama merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).

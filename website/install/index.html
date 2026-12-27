@@ -3,28 +3,31 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Install flowstate on a Mac with Apple Silicon and macOS 14 or later, and see what to check before you rely on it.">
+  <meta name="description" content="Download flowstate for Apple Silicon and macOS 14 or later, or build it from source. Check camera support and back up your catalogue before updating.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/install/">
   <meta property="og:title" content="Install · flowstate">
-  <meta property="og:description" content="Install flowstate on a Mac with Apple Silicon and macOS 14 or later, and see what to check before you rely on it.">
+  <meta property="og:description" content="Download flowstate for Apple Silicon and macOS 14 or later, or build it from source. Check camera support and back up your catalogue before updating.">
   <meta property="og:site_name" content="flowstate">
-  <meta property="og:image" content="https://flowstate.rocks/preview.jpg">
+  <meta property="og:image" content="https://flowstate.rocks/install/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="A mountain in Glacier National Park at sunrise above the flowstate name and mark">
+  <meta property="og:image:alt" content="Install flowstate, flowstate">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#0e0e0e">
   <title>Install · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/install/">
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <header>
     <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
     <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/">Blog</a>
       <a href="/releases/">Releases</a>
       <a href="/roadmap/">Roadmap</a>
       <a href="/install/" aria-current="page">Install</a>
@@ -34,17 +37,17 @@
 
   <main>
     <section id="install" aria-labelledby="install-title">
-      <h1 id="install-title">Install</h1>
+      <h1 id="install-title">Install flowstate</h1>
       <div>
         <ol>
-          <li><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.5.0">Download flowstate-0.5.0.zip</a>, open the zip and move flowstate to Applications.</li>
-          <li>Open it. macOS blocks it the first time, because it isn’t notarised by Apple yet.</li>
-          <li>In System Settings, go to Privacy &amp; Security, scroll down to Security and click Open Anyway. <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#install">More on this</a></li>
+          <li>On a Mac with Apple Silicon and macOS 14 or later, <a href="https://github.com/paulbalaji/flowstate/releases/download/v0.5.1/flowstate-0.5.1.zip">download flowstate-0.5.1.zip</a>, open the zip and move flowstate to Applications.</li>
+          <li>Open flowstate. macOS blocks the first launch because Apple hasn’t notarised the app yet.</li>
+          <li>In System Settings, go to Privacy &amp; Security, scroll down to Security and click Open Anyway. You do this once per download. <a href="https://support.apple.com/en-gb/102445">Apple’s guide</a></li>
         </ol>
       </div>
       <div>
-        <p>Or <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#build">build it</a> with Swift 6.2 or later, the macOS SDK, Git and Python 3. <span class="mac">These commands install Zig 0.17.1 in the project folder.</span></p>
-        <pre tabindex="0" aria-label="Build commands"><code>git clone --branch v0.5.0 \
+        <p>To build from <a href="https://github.com/paulbalaji/flowstate">source</a>, you’ll need Swift 6.2 or later, the macOS SDK, Git and Python 3. <span class="mac">These commands install Zig 0.17.1 in the project folder.</span></p>
+        <pre tabindex="0" aria-label="Build commands"><code>git clone --branch v0.5.1 \
   https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
@@ -54,24 +57,24 @@ Scripts/package.sh
 open .build/flowstate.app</code></pre>
       </div>
     </section>
-    <section id="limits" class="limits" aria-labelledby="limits-title">
+    <section id="limits" class="facts" aria-labelledby="limits-title">
       <h2 id="limits-title">Before you rely on it</h2>
       <ul>
-        <li><strong>Back up before you update.</strong> Keep a separate copy of your originals. Photos with Distortion or Transform can crop differently. 0.4.0 can’t open an updated catalogue. To go back, open a copy of the <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#projects-and-backups">dated catalogue backup</a> in your previous version.</li>
-        <li><strong>Check your camera and file type.</strong> flowstate opens <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras">specific file types from seven cameras</a>. Nikon ZR High Efficiency and 5D Mark IV multiple exposures still won’t open.</li>
-        <li><strong>Check high ISO photos.</strong> Shadow detail and colour can differ from Lightroom. <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras">See which files we checked</a>.</li>
+        <li><strong>Back up before you update.</strong> Keep a separate copy of your originals. Photos with Distortion or Transform can crop differently. 0.4.0 can’t open an updated catalogue. To go back, open a copy of the <a href="/features/projects/#restore">dated catalogue backup</a> in your previous version.</li>
+        <li><strong>Check your camera and file type.</strong> flowstate opens <a href="/features/raw/">specific file types from seven cameras</a>. Nikon ZR High Efficiency and 5D Mark IV multiple exposures still won’t open.</li>
+        <li><strong>Check high ISO photos.</strong> Shadow detail and colour can differ from Lightroom. <a href="/features/raw/">See which files we checked</a>.</li>
         <li><strong>Previews can differ from exports.</strong> Both use the same profile. Exports start from the original, so colour and highlights can change.</li>
         <li><strong>Lightroom presets are approximate.</strong> Each preset shows what it adapts or skips.</li>
-        <li><strong>Lightroom imports leave some things behind.</strong> We’ve only tested catalogues from Lightroom Classic 16.1. Choose File → Import Lightroom Catalogue… to <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#import-a-lightroom-classic-catalogue">review what comes across</a>.</li>
-        <li><strong>Check Glow at rest.</strong> At 100%, brightness can change slightly when you let go of a slider.</li>
-        <li><strong>Use short Heal strokes on stars.</strong> A long stroke can be visible in a dense starry sky.</li>
+        <li><strong>Check which Lightroom edits transfer.</strong> We’ve only tested catalogues from Lightroom Classic 16.1. Choose File → Import Lightroom Catalogue… to <a href="/features/lightroom-import/">review what comes across</a>.</li>
+        <li><strong>Release the slider before judging Glow.</strong> At 100%, brightness can change slightly when you let go of a slider.</li>
+        <li><strong>Use short strokes to heal a starry sky.</strong> A long stroke can be visible in a dense starry sky.</li>
       </ul>
     </section>
   </main>
 
   <footer>
-    <p>Photographs of Glacier National Park by the <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">National Park Service</a></p>
-    <p><a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
   </footer>
 </body>
 </html>

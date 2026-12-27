@@ -534,6 +534,7 @@ import UniformTypeIdentifiers
     }
 
     static func main() async {
+        reportCrashesHere()
         do {
             if CommandLine.arguments.dropFirst().first == "--brush-timing" { return try await brushTiming() }
             if CommandLine.arguments.dropFirst().first == "--brush-crash" { return try await brushCrash() }

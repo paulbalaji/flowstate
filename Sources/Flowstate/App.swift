@@ -330,7 +330,7 @@ struct Workspace: View {
                             }
                             Text("Photos with Distortion or Transform may crop in slightly to fill the frame. Check their edges.")
                             Text(change.backup.lastPathComponent).font(.fileName(Style.body)).textSelection(.enabled)
-                            Text("Older versions can’t open this catalogue now. To go back, open the backup with your previous version of flowstate.")
+                            Text("Older versions can’t open this catalogue now. To go back, open a copy of the backup with your previous version of flowstate.")
                         }
                     }
                     HStack {
@@ -353,12 +353,12 @@ struct Workspace: View {
                     switch sheet {
                     case .savePreset, .renamePreset:
                         SettingsPicker(lib: lib, syncing: false,
-                                       groups: lib.editingPreset?.saved?.groups ?? lib.sheetSource?.presetGroups ?? [],
+                                       groups: lib.startingGroups,
                                        presetName: lib.editingPreset?.name ?? "", folder: lib.editingPreset?.group ?? "My Presets")
                     case .copySettings, .syncSettings:
-                        SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.sheetSource?.copyGroups ?? [])
+                        SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.startingGroups)
                     case .perspective:
-                        if let photo = lib.sheetSource { PerspectiveGuides(lib: lib, photo: photo) }
+                        if let photo = lib.sheetSource { PerspectiveGuides(lib: lib, drawn: photo) }
                     case .classicImport: ClassicSheet(lib: lib, project: projects.title)
                     case .ingest: ImportWorkspace(lib: lib).padding(12)
                     case .findOriginals: FindOriginals(lib: lib)
@@ -438,6 +438,8 @@ struct Workspace: View {
                 if layout.left > 0 { leftPanel(layout).focusSection() }
                 VStack(spacing: 0) {
                     ZStack {
+                        // Under a tool, for a click beside its marks.
+                        Color.clear.contentShape(Rectangle()).onTapGesture { focusPhoto() }
                         if lib.photos.isEmpty {
                             VStack(spacing: 12) {
                                 Text("No photos yet").font(.system(size: Style.title, weight: .medium)).foregroundStyle(Color.ink)
@@ -455,7 +457,8 @@ struct Workspace: View {
                                 Rectangle().strokeBorder(Color.active, lineWidth: 1.5).allowsHitTesting(false)
                             }
                         }
-                        .simultaneousGesture(TapGesture().onEnded { focusPhoto() })
+                        // A tool on the photo does this itself. As long as a tap is possible, macOS 27 drops every key.
+                        .simultaneousGesture(TapGesture().onEnded { focusPhoto() }, including: lib.toolOpen || lib.masking ? .subviews : .all)
                         .onAppear { photoTakesKeys() }
                         .onChange(of: browsing) { if browsing { lib.keyboard.arrived() } }
                         .onChange(of: lib.develop) { focusPhoto() }
@@ -905,8 +908,11 @@ struct Workspace: View {
     }
 
     private func handle(_ event: NSEvent) -> Bool {
-        // Quitting saves what is still held or typed, so nothing here keeps ⌘Q from the menu.
-        if event.modifierFlags.contains(.command), event.characters(byApplyingModifiers: .command) == "q" { return false }
+        // The question before quitting can take the release and then keep the app open. Any other release can get
+        // lost too, and the next key finds the button up. Nothing here keeps ⌘Q from the menu.
+        let quits = event.modifierFlags.contains(.command) && event.characters(byApplyingModifiers: .command) == "q"
+        if lib.keyboard.drag != nil, quits || !lib.keyboard.buttonDown() { lib.releaseSlider() }
+        if quits { return false }
         if lib.presenting, event.keyCode == 53 {
             if !event.isARepeat { lib.cancelPresentation() }
             return true

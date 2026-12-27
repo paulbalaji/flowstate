@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Preview Lightroom presets on your photo and check which settings apply. Save your own presets for use across projects.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://flowstate.rocks/features/presets/">
+  <meta property="og:title" content="Use Lightroom presets or save your own · flowstate">
+  <meta property="og:description" content="Preview Lightroom presets on your photo and check which settings apply. Save your own presets for use across projects.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/features/presets/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Presets, flowstate. Part of a picture: A cliff in monochrome with the Black and White preset selected in Develop">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Use Lightroom presets or save your own · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/features/presets/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/" aria-current="true">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when now"><a href="/blog/0-1-0/">Since 0.1.0</a>, your own <a href="/blog/0-4-0/">since 0.4.0</a></p>
+        <h1 id="title">Presets</h1>
+      </div>
+      <p>Hover over a preset to preview it on your photo. flowstate finds your installed Lightroom presets and lets you save your own.</p>
+    </section>
+
+    <figure>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/presets-tall.avif"><source type="image/avif" srcset="/photos/presets.avif"><img src="/photos/presets.jpg" data-card="0% 17% 1.25" fetchpriority="high" width="2160" height="1440" alt="A cliff in monochrome with the Black and White preset selected in Develop"></picture>
+      <figcaption>Four saved presets. Black and White is applied to Many Glacier.</figcaption>
+    </figure>
+
+    <section class="prose" id="use" aria-labelledby="use-title">
+      <h2 id="use-title">What a click changes</h2>
+      <div>
+        <p>Click to apply a preset to the current photo. If Auto Sync is on, that click changes every selected photo. Control-click to apply it to the selection without turning on Auto Sync. One Undo reverses the batch.</p>
+        <p>If a preset adds too much contrast, adjust Contrast in Develop. Presets move the usual sliders and have no separate strength control.</p>
+      </div>
+    </section>
+
+    <section class="beside" id="own" aria-labelledby="own-title">
+      <div>
+        <h2 id="own-title">Save your own</h2>
+        <p>Press ⇧⌘N. Changed settings start ticked except White Balance, Exposure, Masking, crop and rotation. Those usually vary by photo. Check the list of omissions at the bottom and click Include to add them.</p>
+        <p>Settings you leave unticked stay as they are on the next photo. Heal is never part of a preset.</p>
+        <p>Your presets work in every project. To change one later, Control-click it.</p>
+      </div>
+      <picture><source type="image/avif" srcset="/photos/save-preset.avif"><img src="/photos/save-preset.jpg" loading="lazy" width="1500" height="1050" alt="Save Preset includes Contrast, Shadows and Clarity. A note says the preset omits the change to Exposure"></picture>
+    </section>
+
+    <section class="prose" id="lightroom" aria-labelledby="lightroom-title">
+      <h2 id="lightroom-title">Presets from Lightroom</h2>
+      <div>
+        <p>flowstate finds your installed presets, both XMP and the older .lrtemplate files. Add others with <strong>+</strong>. The files stay as they are.</p>
+        <p>Click the arrow beside a preset to see what flowstate applies, adapts or skips. Black and white profiles become Monochrome. All others become Colour. Linear and radial gradients transfer. Other masks and automatic B&amp;W mixes don’t.</p>
+        <p>The same preset can give a different result in Lightroom. flowstate uses its own profiles and some sliders differ in strength.</p>
+      </div>
+    </section>
+
+    <section class="facts" id="keys" aria-labelledby="keys-title">
+      <h2 id="keys-title">Shortcuts</h2>
+      <dl class="shortcuts">
+        <div><dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>N</kbd></dt><dd>Save a preset</dd></div>
+        <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Preview the next one in the list</dd></div>
+        <div><dt><kbd>Return</kbd></dt><dd>Apply it</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Go back</dd></div>
+      </dl>
+    </section>
+
+    <section class="prose" id="next" aria-labelledby="next-title">
+      <h2 id="next-title">In testing for 0.6.0: preview a whole selection</h2>
+      <div>
+        <p>A preset that suits the first photo can ruin the tenth. At the moment you find out after applying it. We’re testing a change for 0.6.0 that previews the preset on every selected photo in Grid.</p>
+        <p>You’d click to leave individual photos out, then apply the preset to the rest in one step. This may change before release.</p>
+      </div>
+    </section>
+
+    <section class="facts" id="more" aria-labelledby="more-title">
+      <h2 id="more-title">Read next</h2>
+      <ul>
+        <li><strong><a href="/features/profiles/">Colour and Monochrome</a></strong> The two profiles presets build on.</li>
+        <li><strong><a href="/features/lightroom-import/">Import a Lightroom catalogue</a></strong> Bring the edits you already have.</li>
+        <li><strong><a href="/features/grain/">Film grain</a></strong> Four types to save in a preset.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

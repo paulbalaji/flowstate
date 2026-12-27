@@ -38,7 +38,7 @@ enum Ordering: String, CaseIterable, Codable {
     case added = "Import order", time = "Capture time", rating = "Highest rated"
 }
 
-enum Sheet: String, Identifiable {
+enum Sheet: String, CaseIterable, Identifiable {
     case ingest, classicImport, export, album, credit, time, rename, statistics, findOriginals
     case savePreset, renamePreset, copySettings, syncSettings, smart, snapshot, removePhoto, perspective
     var id: String { rawValue }
@@ -217,6 +217,8 @@ final class Library {
         pendingCrop = edits
         before = false
         guard !leaving else { return }
+        let alone = startUndoStep()
+        defer { if alone { endUndoStep() } }
         undo?.registerUndo(withTarget: steps) { [weak self] steps in
             MainActor.assumeIsolated {
                 guard let self, self.cropSteps === steps, self.cropTool else { return }
@@ -432,17 +434,27 @@ final class Library {
         let id = UUID()
         let before: Bool
         let crop: Edits?
-        let repair: sg_repair
+        let repair: sg_repair, threshold: Double
         let brush: (size: Double, feather: Double, flow: Double)
         var cancelled = false
+        /// Ends it like letting go of the button, for a release that never arrives.
+        let release: @MainActor () -> Void
     }
 
-    func beginSlider() -> UUID {
+    func beginSlider(release: @escaping @MainActor () -> Void = {}) -> UUID {
         endPreview()
-        let drag = SliderDrag(before: before, crop: pendingCrop, repair: heal.brush,
-                              brush: (masks.brush.size, masks.brush.feather, masks.brush.flow))
+        let drag = SliderDrag(before: before, crop: pendingCrop, repair: heal.brush, threshold: heal.threshold,
+                              brush: (masks.brush.size, masks.brush.feather, masks.brush.flow), release: release)
         keyboard.drag = drag
         return drag.id
+    }
+
+    /// Whatever the same event does next is an Undo step of its own.
+    func releaseSlider() {
+        let previous = ownUndoStep
+        ownUndoStep = true
+        defer { ownUndoStep = previous }
+        keyboard.drag?.release()
     }
 
     /// A number typed into a slider belongs to the photo, or with Auto Sync the photos, it was typed for.
@@ -466,7 +478,7 @@ final class Library {
         guard !drag.cancelled else { return }
         draft = nil
         masks.cancelSlider()
-        heal.brush = drag.repair
+        (heal.brush, heal.threshold) = (drag.repair, drag.threshold)
         (masks.brush.size, masks.brush.feather, masks.brush.flow) = drag.brush
         if cropTool {
             crop.cancelDrag()
@@ -540,8 +552,15 @@ final class Library {
         else { sheet = nil }
     }
 
-    /// What a dialogue acts on: the photos and the current photo it was opened with.
-    private(set) var sheetSelection = [Photo]()
+    /// The photos a dialogue was opened with. Subject can finish behind it, so their edits can be old.
+    private var whenOpened = (photos: [Photo](), source: Photo?.none)
+    /// What a dialogue acts on: those photos as they are now.
+    var sheetSelection: [Photo] { whenOpened.photos.map { latest($0) } }
+    var sheetSource: Photo? { whenOpened.source.map { latest($0) } }
+    /// Sync leaves these white balances alone, as the dialogue said when it opened.
+    var sheetPendingBalance: Set<Photo.ID> { Set(whenOpened.photos.filter(\.pendingBalance).map(\.id)) }
+
+    private func latest(_ photo: Photo) -> Photo { model.find(photo.id).map { photos[$0] } ?? photo }
     private var sheetRevision: Int64?
 
     func confirmCatalogueChange() -> Bool {
@@ -555,10 +574,7 @@ final class Library {
         } catch { self.error = error.localizedDescription; return false }
     }
 
-    private(set) var sheetSource: Photo?
-    var sheetTargets: Set<Photo.ID> { Set(sheetSelection.map(\.id)) }
-    /// The same photos with the edits they show now. Subject can finish behind the dialogue.
-    var sheetPhotos: [Photo] { sheetSelection.map { photo in model.find(photo.id).map { photos[$0] } ?? photo } }
+    var sheetTargets: Set<Photo.ID> { Set(whenOpened.photos.map(\.id)) }
 
     private(set) var editingSnapshot: Photo.Snapshot?
     var sheet: Sheet? {
@@ -573,14 +589,11 @@ final class Library {
             // An import or a menu command can change the selection behind a dialogue.
             switch sheet {
             case .snapshot, .removePhoto, .savePreset:
-                sheetSource = active
-                sheetSelection = active.map { [$0] } ?? []
+                whenOpened = (active.map { [$0] } ?? [], active)
             case .album, .credit, .time, .export, .findOriginals, .copySettings, .syncSettings, .perspective:
-                sheetSelection = selection
-                sheetSource = active
+                whenOpened = (selection, active)
             default:
-                sheetSelection = []
-                sheetSource = nil
+                whenOpened = ([], nil)
             }
             if let sheetSource { readOrientation(of: [sheetSource]) }
             if sheet == nil { editingPreset = nil }
@@ -1195,7 +1208,7 @@ final class Library {
             let recipients = slots.filter { photos[$0].id != source?.id }
             // A drive may have reconnected while Sync was open. Keep the
             // white balances the dialogue promised to leave alone.
-            let pending = sheet == .syncSettings ? Set(sheetSelection.filter(\.pendingBalance).map(\.id)) : []
+            let pending = sheet == .syncSettings ? sheetPendingBalance : []
             let (values, skipped) = try edits.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
                                                        groups: groups, previous: source?.edits, preservingBalance: pending,
                                                        cropOf: made, preset: preset)
@@ -1679,20 +1692,24 @@ final class Library {
         for action in pendingUndo.allObjects { undo?.removeAllActions(withTarget: action) }
     }
 
+    /// True if what is registered next is a step of its own, whatever else the same event does.
+    private func startUndoStep() -> Bool {
+        guard ownUndoStep, let undo, undo.groupsByEvent, undo.groupingLevel == 0 else { return false }
+        undo.groupsByEvent = false
+        undo.beginUndoGrouping()
+        return true
+    }
+
+    private func endUndoStep() {
+        undo?.endUndoGrouping()
+        undo?.groupsByEvent = true
+    }
+
     func registerUndo(catalogueChange: Bool = false, pending: PhotoModel.Inverse? = nil,
                       _ action: @escaping @MainActor (Library) throws -> Void) {
         let target: AnyObject = pending ?? self
-        let alone = ownUndoStep && undo?.groupsByEvent == true && undo?.groupingLevel == 0
-        if alone {
-            undo?.groupsByEvent = false
-            undo?.beginUndoGrouping()
-        }
-        defer {
-            if alone {
-                undo?.endUndoGrouping()
-                undo?.groupsByEvent = true
-            }
-        }
+        let alone = startUndoStep()
+        defer { if alone { endUndoStep() } }
         undo?.registerUndo(withTarget: target) { [weak self] target in
             MainActor.assumeIsolated {
                 guard let library = self else { return }
@@ -2237,6 +2254,8 @@ final class Library {
 
     private func startExport(_ batch: DeliveryBatch) {
         sheet = nil
+        // Export can have asked about existing files in the meantime.
+        let batch = batch.updating { latest($0) }
         run(wait: Self.exportWait) { [self] in try await deliver(batch) }
     }
 
@@ -2387,7 +2406,7 @@ extension Library {
     func askToRemove() {
         guard canVersion, WorkspaceKeys.finishEntry(), keepTool(), let photo = active else { return }
         sheet = .removePhoto
-        sheetSelection = photo.virtualCopy == nil ? photos.filter { PathKey($0.url.path) == photo.id } : [photo]
+        whenOpened.photos = photo.virtualCopy == nil ? photos.filter { PathKey($0.url.path) == photo.id } : [photo]
     }
 
     func confirmRemoval() {
