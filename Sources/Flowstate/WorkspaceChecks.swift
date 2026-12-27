@@ -261,6 +261,9 @@ import os
             try checkProjectStart(root)
             return true
         }
+        check("Projects: open, go back, type a name and use the arrows with real clicks and keys, and nothing opens during an export") {
+            try checkWall(root)
+        }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app") { try checkAppMenu(root) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
@@ -1247,6 +1250,11 @@ let menuCheck = "--check-menu"
     guard hasSession else { return false }
     let home = root.appending(path: "Menu")
     try Catalogue(at: home).save([workspacePhoto(root.appending(path: "menu.jpg"), bytes: Data([1]))])
+    let other = root.appending(path: "Menu Other.flowstate")
+    _ = try Catalogue.project(other, cache: home, create: true)
+    var listed = ProjectList(home: home)
+    _ = listed.opened(other, identity: nil, bookmark: nil)
+    _ = listed.opened(listed.defaultFile, identity: nil, bookmark: nil)
     let app = Process(), output = Pipe()
     app.executableURL = Bundle.main.executableURL
     app.arguments = [menuCheck]
@@ -1260,7 +1268,7 @@ let menuCheck = "--check-menu"
     }
     // It ended like a force quit, long after the project had opened.
     var list = ProjectList(home: home)
-    guard list.records.map(\.name) == ["Default catalogue"], list.takeUnfinished() == nil else {
+    guard list.records.map(\.name) == ["Default catalogue", "Menu Other"], list.takeUnfinished() == nil else {
         throw Failure("A force quit blames a project that had opened")
     }
     return true
@@ -1319,20 +1327,133 @@ let menuCheck = "--check-menu"
     guard projects.title == "Start A", projects.message == nil else { throw Failure("Cannot open another project after a missing one") }
 }
 
+/// Every project on one screen, with the mouse and the keyboard.
+@MainActor private func checkWall(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let home = root.appending(path: "Wall"), previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
+    guard setenv("FLOWSTATE_HOME", home.path, 1) == 0 else { throw Failure("Cannot isolate project") }
+    defer { if let previous { setenv("FLOWSTATE_HOME", previous, 1) } else { unsetenv("FLOWSTATE_HOME") } }
+    let names = ["Lake", "Night Sky", "Zoë’s Sunday"], files = names.map { root.appending(path: "Wall \($0).flowstate") }
+    for (i, file) in files.enumerated() {
+        let photo = try workspacePhoto(root.appending(path: "Wall/\(i).jpg"), bytes: Data([UInt8(i)]))
+        try Catalogue.project(file, cache: home, create: true).save([photo])
+    }
+    let projects = Projects()
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
+    let view = try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade))
+        .frame(width: 1320, height: 830).environment(\.controlActiveState, .key), in: window)
+    defer { view.close() }
+    window.orderBack(nil)
+    try waitFor("The first start doesn’t offer a project") { view.contains("New Project…") && view.texts.contains("No projects yet") }
+    for file in files {
+        projects.open(file)
+        try waitFor("Cannot open \(file.lastPathComponent)") { !projects.opening && !projects.showsWall && projects.file?.lastPathComponent == file.lastPathComponent }
+    }
+    func title(_ i: Int) -> String { "Wall " + names[i] }
+    func tile(_ i: Int) -> String? { view.labels.first { $0.hasPrefix(title(i) + ", 1 photo") } }
+    func click(_ name: String) throws {
+        let frame = view.frame(name)
+        guard !frame.isEmpty else { throw Failure("Cannot see \(name)") }
+        try window.click(window.convertPoint(fromScreen: CGPoint(x: frame.midX, y: frame.midY)))
+    }
+    func showWall() throws {
+        try click("\(projects.title), show projects")
+        try waitFor("A click on the project’s name doesn’t show the others") { projects.showsWall && tile(0) != nil && tile(1) != nil && tile(2) != nil }
+    }
+    func key(_ code: UInt16, _ text: String) throws {
+        func find(_ view: NSView) -> WorkspaceKeys.KeyView? {
+            if let view = view as? WorkspaceKeys.KeyView { return view }
+            for inner in view.subviews { if let found = find(inner) { return found } }
+            return nil
+        }
+        guard let keys = window.contentView.flatMap(find), let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: text,
+            charactersIgnoringModifiers: text, isARepeat: false, keyCode: code), keys.handle?(event) == true else { throw Failure("Key \(code) does nothing") }
+        try nextTurn("The key did nothing")
+    }
+    func opens(_ i: Int, _ how: String) throws {
+        try waitFor("\(how) doesn’t open \(names[i])") { !projects.opening && !projects.showsWall && projects.title == title(i) }
+        projects.shown()
+    }
+    try showWall()
+    guard tile(2)?.hasSuffix("Current project") == true, tile(0)?.hasSuffix("Opened today") == true else { throw Failure("The tiles say \(view.labels)") }
+    let library = projects.library
+    try key(53, "\u{1b}")
+    guard !projects.showsWall, projects.library === library else { throw Failure("Escape left the project") }
+    try showWall()
+    try click(tile(2)!)
+    guard !projects.showsWall, projects.library === library else { throw Failure("Choosing the open project read it again") }
+    try showWall()
+    try click(tile(0)!)
+    try opens(0, "A click")
+    // Lake is first now, then Zoë, then Night Sky.
+    try showWall()
+    try key(124, "")
+    try key(124, "")
+    try key(36, "\r")
+    try opens(1, "→ and Return")
+    try showWall()
+    for letter in "sun" { try key(1, String(letter)) }
+    try key(36, "\r")
+    try opens(2, "A typed name")
+
+    // An export goes on behind this screen and holds the project.
+    let lib = projects.library!
+    lib.unfinished = UnfinishedWork(left: 2, total: 3)
+    lib.job = Task { try? await Task.sleep(for: .seconds(60)) }
+    defer { lib.job?.cancel() }
+    try showWall()
+    try click(tile(0)!)
+    projects.choose(projects.list.records[1])
+    guard !projects.opening, projects.library === lib, projects.locked == "Finish exporting before switching projects", view.contains("Stop") else {
+        throw Failure("A project can be left during its export")
+    }
+    try key(53, "\u{1b}")
+    lib.job?.cancel()
+    lib.job = nil
+    lib.unfinished = nil
+
+    // A file that is gone, off the list and back.
+    try showWall()
+    try FileManager.default.removeItem(at: files[0])
+    projects.look()
+    try waitFor("A missing file isn’t named") { view.labels.contains { $0.contains("Project file not found") } }
+    guard let gone = projects.list.records.first(where: { $0.name == title(0) }) else { throw Failure("Lost a project") }
+    projects.remove(gone)
+    try waitFor("Undo is missing") { view.contains("Undo") && projects.list.records.count == 2 }
+    try click("Undo")
+    guard projects.list.records.count == 3 else { throw Failure("Undo doesn’t bring a project back") }
+    return true
+}
+
 /// Runs in the app that `checkAppMenu` starts. The menu bar only stays up to date while the app's own event loop goes on.
 @MainActor func checkMenu(_ projects: Projects) {
     reportCrashesHere()
     @MainActor func wait(_ failure: @autoclosure () -> String, _ ready: @MainActor () -> Bool) async throws {
-        for _ in 0..<200 {
+        for _ in 0..<100 {
             if ready() { return }
             try await Task.sleep(for: .milliseconds(100))
         }
-        throw Failure("Timed out after 20 s: \(failure())")
+        throw Failure("Timed out after 10 s: \(failure())")
     }
     Task {
         do {
             try await wait("No project") { projects.library != nil && !projects.busy }
             guard let lib = projects.library else { throw Failure("No project") }
+            // As the keyboard makes it, since a made-up ⇧⌘O also counts as ⌘O.
+            @MainActor func press(_ key: CGKeyCode, _ flags: CGEventFlags) -> Bool {
+                NSApp.mainMenu?.items.compactMap(\.submenu).forEach { $0.delegate?.menuNeedsUpdate?($0) }
+                guard let made = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true) else { return false }
+                made.flags = flags
+                return NSEvent(cgEvent: made).map { NSApp.mainMenu?.performKeyEquivalent(with: $0) == true } == true
+            }
+            @MainActor func item(_ title: String) -> String {
+                NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items).first { $0.title == title }.map { "\($0.isEnabled) \($0.keyEquivalent) \($0.keyEquivalentModifierMask.rawValue)" } ?? "none"
+            }
+            try await wait("⇧⌘O doesn’t show the projects: \(item("Projects…")), \(projects.canShowWall)") { projects.showsWall || press(31, [.maskCommand, .maskShift]) && projects.showsWall }
+            projects.remove(projects.list.records[1])
+            try await wait("⌘Z doesn’t bring a project back: \(item("Undo Remove from List"))") { projects.list.records.count == 2 || press(6, .maskCommand) && projects.list.records.count == 2 }
+            projects.closeWall()
             // Import starts here and not in the user's Pictures.
             let card = Projects.home.appending(path: "Card")
             try FileManager.default.createDirectory(at: card.appending(path: "DCIM"), withIntermediateDirectories: true)
@@ -2520,6 +2641,11 @@ func checkMixedDeliveries(_ root: URL) throws {
     drag(.move, 30, 10)
     NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
     let quit = try catalogue.load()[2].edits.framing
+    drag(.move, 20, 0)
+    projects.showWall()
+    guard projects.showsWall, try catalogue.load()[2].edits.framing != quit else { throw Failure("Showing the projects lost the crop") }
+    projects.closeWall()
+    try key("r")
     drag(.move, -50, 0)
     projects.open(root.appending(path: "Missing.flowstate"))
     try waitFor("The missing project never reported back") { !projects.opening }

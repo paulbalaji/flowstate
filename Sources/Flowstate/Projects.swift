@@ -36,6 +36,7 @@ final class Projects {
         if let library { self.library = library }
         else if let unfinished = list.takeUnfinished() { message = "\(unfinished.name) didn’t finish opening last time." }
         else if let last = list.records.first { open(last) }
+        started = true
         // Closing the window ends the app too.
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -50,8 +51,118 @@ final class Projects {
         }
     }
 
+    // MARK: The screen with every project
+
+    /// Asked for while a project is open. Without one it shows anyway.
+    private var wall = false
+    var showsWall: Bool { wall || library == nil }
+    /// What each drive last answered.
+    private(set) var places: [ProjectRecord.ID: ProjectPlace] = [:]
+    private(set) var mounted = Set<String>()
+    /// Can come back until the screen closes.
+    private(set) var removed: ProjectRecord?
+    /// The screen stays until opening takes long enough to say so. At the start it must not flash up.
+    private(set) var opensFromWall = false
+    private var started = false
+    private(set) var slow = false
+    private var loadingRecord: ProjectRecord.ID?
+    var loadingPicture: URL? { loadingRecord.flatMap { list[$0]?.picture == nil ? nil : list.picture($0) } }
+    var canShowWall: Bool { !showsWall && !opening && library?.presenting == false }
+
+    func showWall() {
+        guard canShowWall, let library, library.keepTool() else { return }
+        library.savePosition()
+        message = nil
+        remember()
+        draw()
+        wall = true
+    }
+
+    func closeWall() {
+        guard library != nil, !opening else { return }
+        leaveWall()
+    }
+
+    private func leaveWall() {
+        (wall, message, removed) = (false, nil, nil)
+        list.sweep()
+    }
+
+    /// Why no other project can open now.
+    var locked: String? {
+        guard wall, let library else { return nil }
+        if library.job != nil {
+            let work = library.unfinished.map { $0.importing ? "importing" : "exporting" } ?? "the current operation"
+            return "Finish \(work) before switching projects"
+        }
+        return library.presenting ? "Go back to \(title) first. It has a message for you." : nil
+    }
+
+    /// Asks every drive at once. None of them can hold up the screen.
+    func look() {
+        mounted = ProjectList.mountedDrives()
+        for record in list.records {
+            Task {
+                let place = await ProjectList.find(record)
+                places[record.id] = place
+                if case .ready(let file) = place { list.update(record.id, file: file) }
+            }
+        }
+    }
+
+    func choose(_ record: ProjectRecord) {
+        guard !opening else { return }
+        if record.id == current { return closeWall() }
+        guard locked == nil else { return }
+        if places[record.id] == .missing { choose(create: false, replacing: record) } else { open(record) }
+    }
+
+    func remove(_ record: ProjectRecord) {
+        guard record.id != current, let record = list.remove(record.id) else { return }
+        (removed, message) = (record, nil)
+    }
+
+    func undoRemove() {
+        guard let removed else { return }
+        list.restore(removed)
+        self.removed = nil
+    }
+
+    func backUp(_ record: ProjectRecord) {
+        let panel = Self.backupPanel(record.name)
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        message = "Backing up \(record.name)…"
+        Task {
+            do {
+                try await Catalogue.backup(record.file, to: destination)
+                message = "Verified backup · \(destination.lastPathComponent)"
+            } catch { message = error.localizedDescription }
+        }
+    }
+
     /// Library is on screen, so this project opens.
-    func shown() { list.settle() }
+    func shown() {
+        list.settle()
+        draw()
+    }
+
+    /// Renews the picture of the open project behind everything else. Nothing waits for it.
+    @discardableResult func draw() -> Task<Void, Never>? {
+        guard let library, let current else { return nil }
+        let photos = library.photos, imaging = library.viewer
+        let known = list[current]?.picture, file = list.picture(current)
+        return Task {
+            let drawn = await Task.detached(priority: .utility) { () -> String? in
+                let known = FileManager.default.fileExists(atPath: file.path) ? known : nil
+                guard let picture = try? imaging.projectPicture(photos, unless: known) else { return nil }
+                return (try? picture.jpeg.write(to: file, options: .atomic)).map { picture.key }
+            }.value
+            guard let key = drawn else { return }
+            // Removed from the list in the meantime.
+            if list[current] == nil { try? FileManager.default.removeItem(at: file) }
+            list.update(current, picture: key)
+        }
+    }
 
     private func remember() {
         guard let library, let current else { return }
@@ -60,7 +171,7 @@ final class Projects {
 
     /// Where the user can see it: over the open project, or in the place of one.
     private func report(_ text: String) {
-        if let library { library.error = text } else { message = text }
+        if let library, !wall { library.error = text } else { message = text }
     }
 
     // The background task owns the connection until the backup and upgrade
@@ -91,8 +202,8 @@ final class Projects {
         self.loader = nil
         launchProject = nil
         list.settle()
-        let text = "The drive isn’t responding. The state of \(loading ?? "the project") is unknown."
-        if let library { library.status = text }
+        let text = "Stopped opening \(loading ?? "the project")."
+        if let library, !wall { library.status = text }
         else { message = text }
     }
 
@@ -108,7 +219,7 @@ final class Projects {
     }
 
     /// `record` is the entry that was chosen. Its file may have moved.
-    func open(_ url: URL, create: Bool = false, restoring backup: URL? = nil, record: ProjectRecord? = nil) {
+    func open(_ url: URL, create: Bool = false, restoring backup: URL? = nil, record: ProjectRecord? = nil, repairing: ProjectRecord.ID? = nil) {
         // Finder can deliver a project while the last one is opening.
         if opening, library == nil, !create { launchProject = url; return }
         guard !busy else {
@@ -118,8 +229,13 @@ final class Projects {
         // Before reading, in case it is the same project again.
         if let library, !library.keepTool() { return }
         loading = record?.name ?? url.deletingPathExtension().lastPathComponent
-        message = nil
+        loadingRecord = record?.id
+        (message, slow, opensFromWall) = (nil, false, started && showsWall)
         if let record { list.begin(record.id) }
+        Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            slow = opening
+        }
         loader = Task {
             defer {
                 if !Task.isCancelled {
@@ -143,17 +259,19 @@ final class Projects {
                 let (db, bookmark, photos, summary, folders, filters, index) = try await Self.prepare(file, root: root, create: create)
                 try Task.checkCancellation()
                 let next = Library(catalogue: db, loaded: photos, folders: folders, filters: filters, prepared: index)
+                draw()
                 library?.clearUndo()
                 library?.savePosition()
                 library?.stopMonitoring()
                 library?.heldPanel = nil
                 remember()
                 library = next
-                let id = list.opened(db.projectURL ?? list.defaultFile, identity: db.identity, bookmark: bookmark, replacing: record?.id)
+                let id = list.opened(db.projectURL ?? list.defaultFile, identity: db.identity, bookmark: bookmark, replacing: record?.id ?? repairing)
                 current = id
                 // Only Library on screen proves that it opens.
                 list.begin(id)
                 list.update(id, summary)
+                leaveWall()
                 if let file = db.projectURL { NSDocumentController.shared.noteNewRecentDocumentURL(file) }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -163,15 +281,31 @@ final class Projects {
         }
     }
 
-    func choose(create: Bool) {
+    /// The Default catalogue is no .flowstate file and its folder is hidden, so it needs help to be found again.
+    private final class DefaultCatalogue: NSObject, NSOpenSavePanelDelegate {
+        func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
+            url.hasDirectoryPath || url.pathExtension.lowercased() == "flowstate"
+                || url.standardizedFileURL.path == Projects.home.appending(path: "Catalogue.sqlite").standardizedFileURL.path
+        }
+    }
+
+    /// `replacing` is the tile whose file is gone.
+    func choose(create: Bool, replacing: ProjectRecord? = nil) {
+        guard !busy else { return }
         let panel: NSSavePanel = create ? NSSavePanel() : NSOpenPanel()
+        let helper = DefaultCatalogue()
         panel.title = create ? "New Project" : "Open Project"
         panel.allowedContentTypes = [.flowstate]
         if create {
             panel.nameFieldStringValue = "Untitled.flowstate"
             panel.message = "Choose a new file. Edits and collections are saved automatically. Originals stay in place."
+        } else if let replacing { panel.message = "The file of \(replacing.name) wasn’t found. Choose it here." }
+        else if list.hidesDefault {
+            panel.allowedContentTypes = []
+            panel.directoryURL = root
+            panel.delegate = helper
         }
-        if panel.runModal() == .OK, let file = panel.url { open(file, create: create) }
+        if panel.runModal() == .OK, let file = panel.url { open(file, create: create, repairing: replacing?.id) }
     }
 
     func chooseClassic() {
@@ -184,13 +318,18 @@ final class Projects {
         if panel.runModal() == .OK, let file = panel.url { library.reviewClassic(file) }
     }
 
-    func backup() {
-        guard let library, !busy else { return }
+    private static func backupPanel(_ name: String) -> NSSavePanel {
         let panel = NSSavePanel()
         panel.title = "Back Up Catalogue"
         panel.allowedContentTypes = [.flowstate]
-        panel.nameFieldStringValue = title + " Backup.flowstate"
+        panel.nameFieldStringValue = name + " Backup.flowstate"
         panel.message = "Save a private copy of the catalogue, including edits and file paths. Back up originals separately. Choose a new name."
+        return panel
+    }
+
+    func backup() {
+        guard let library, !busy else { return }
+        let panel = Self.backupPanel(title)
         guard panel.runModal() == .OK, let destination = panel.url else { return }
         library.run {
             library.workingFile = destination.lastPathComponent
@@ -243,44 +382,45 @@ final class Projects {
 
 struct ProjectActions: View {
     let projects: Projects
+    /// Nil while its photos are not on screen.
+    let library: Library?
+
     var body: some View {
-        if let library = projects.library, library.develop {
-            Button("New Snapshot…") { library.beginSnapshot() }.keyboardShortcut("n").disabled(!library.canVersion)
-        }
-        Button("New Project…") { projects.choose(create: true) }
-            .keyboardShortcut("n", modifiers: [.option, .command])
-        if let library = projects.library {
-            Button("Create Virtual Copy") { library.createCopy() }.keyboardShortcut("'").disabled(!library.canVersion)
-            Button(library.active?.virtualCopy == nil ? "Remove Photo from Catalogue…" : "Remove Virtual Copy…") {
-                library.askToRemove()
-            }.disabled(!library.canVersion)
-        }
-        Button("Open Project…") { projects.choose(create: false) }.keyboardShortcut("o")
-        Menu("Open Recent") {
-            ForEach(projects.list.records.filter { $0.id != projects.current }) { record in
-                Button(record.name) { projects.open(record) }.help(record.file.path)
+        Group {
+            if let library, library.develop {
+                Button("New Snapshot…") { library.beginSnapshot() }.keyboardShortcut("n").disabled(!library.canVersion)
             }
-        }.disabled(projects.list.records.allSatisfy { $0.id == projects.current })
+            Button("New Project…") { projects.choose(create: true) }
+                .keyboardShortcut("n", modifiers: [.option, .command])
+            if let library {
+                Button("Create Virtual Copy") { library.createCopy() }.keyboardShortcut("'").disabled(!library.canVersion)
+                Button(library.active?.virtualCopy == nil ? "Remove Photo from Catalogue…" : "Remove Virtual Copy…") {
+                    library.askToRemove()
+                }.disabled(!library.canVersion)
+            }
+            Button("Open Project…") { projects.choose(create: false) }.keyboardShortcut("o")
+        }.disabled(projects.busy)
+        // Also during an export, to look something up.
+        Button("Projects…") { projects.showWall() }.keyboardShortcut("o", modifiers: [.shift, .command]).disabled(!projects.canShowWall)
         Divider()
-        Button("Back Up Catalogue…") { projects.backup() }.disabled(projects.library == nil)
-        Button("Restore Catalogue…") { projects.restore() }
-        Divider()
-        if let library = projects.library {
-            Button("Track Folder…") { library.chooseTrackedFolder() }
-            Button(library.checkingOriginals ? "Stop Checking Originals" : "Check Originals") {
-                if library.checkingOriginals { library.monitor?.cancel() }
-                else { library.monitor?.request(verifyAll: true) }
-            }.disabled(library.photos.isEmpty)
-        }
-        Button("Find Exported Edit…") { projects.library?.chooseExport() }
-            .disabled(projects.library?.toolOpen != false)
-        Button("Locate Original…") {
-            if let library = projects.library, let photo = library.active { library.locateOriginal(photo) }
-        }.disabled(projects.library?.current == nil)
-        Button("Find Originals…") { projects.library?.sheet = .findOriginals }
-            .disabled(projects.library?.selected.isEmpty != false)
-        Button("Export Catalogue Metadata…") { projects.exportMetadata() }
-            .disabled(projects.library?.photos.isEmpty != false)
+        Group {
+            Button("Back Up Catalogue…") { projects.backup() }.disabled(library == nil)
+            Button("Restore Catalogue…") { projects.restore() }
+            Divider()
+            if let library {
+                Button("Track Folder…") { library.chooseTrackedFolder() }
+                Button(library.checkingOriginals ? "Stop Checking Originals" : "Check Originals") {
+                    if library.checkingOriginals { library.monitor?.cancel() }
+                    else { library.monitor?.request(verifyAll: true) }
+                }.disabled(library.photos.isEmpty)
+            }
+            Button("Find Exported Edit…") { library?.chooseExport() }.disabled(library?.toolOpen != false)
+            Button("Locate Original…") {
+                if let library, let photo = library.active { library.locateOriginal(photo) }
+            }.disabled(library?.current == nil)
+            Button("Find Originals…") { library?.sheet = .findOriginals }.disabled(library?.selected.isEmpty != false)
+            Button("Export Catalogue Metadata…") { projects.exportMetadata() }.disabled(library?.photos.isEmpty != false)
+        }.disabled(projects.busy)
     }
 }
 

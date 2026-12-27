@@ -3,6 +3,8 @@ import Grain
 
 struct CardMonitor: ViewModifier {
     let lib: Library
+    /// Another screen is in front of the photos.
+    var hidden = false
     @ViewState private var offers = [URL]()
     @ViewState private var mounted = Set<URL>()
 
@@ -32,7 +34,7 @@ struct CardMonitor: ViewModifier {
     func body(content: Content) -> some View {
         content
             .safeAreaInset(edge: .top, spacing: 0) {
-                if let card = offers.first, !lib.presenting {
+                if let card = offers.first, !lib.presenting, !hidden {
                     HStack(spacing: 12) {
                         Label("Camera card connected", systemImage: "sdcard")
                         Text(card.lastPathComponent).foregroundStyle(Color.quietInk).lineLimit(1)
