@@ -194,6 +194,18 @@ extension Checks {
         let numbered = try await engine.export(prepare())
         try expect(numbered[0].written.first?.lastPathComponent == "Job-0001-3.jpg", "numbering preserves existing files")
         options.conflict = .replace
+        let last = Data("most recent".utf8)
+        try last.write(to: existing)
+        let numberedBytes = try Data(contentsOf: numbered[0].written[0])
+        let noTrash = try await engine.prepareExport([source], catalogue: [], folder: root, options: options) { _ in
+            throw CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: ".Trashes/501"])
+        }
+        let kept = try await engine.export(noTrash)[0]
+        let free = root.appending(path: "Job-0001-4.jpg")
+        try expect(try kept.written == [existing] && kept.failed.isEmpty && Data(contentsOf: existing).count > 500 &&
+                   kept.replaced[existing]?.contains(free.lastPathComponent) == true && Data(contentsOf: free) == last &&
+                   Data(contentsOf: backup) == old && Data(contentsOf: numbered[0].written[0]) == numberedBytes,
+                   "a missing Trash keeps the old export under a free number without overwriting other files")
         options.prefix = ""
         let same = try await prepare([], source.url.deletingLastPathComponent())
         try expect(same.replacements.isEmpty, "same-folder export cannot replace its own source")
