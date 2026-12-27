@@ -175,14 +175,3 @@ pub export fn sg_delivery_number(stem: [*:0]const u8, number: usize, out: [*]u8,
 pub export fn sg_delivery_workers(jpeg: bool, edge: usize, pixels: usize) usize {
     return if (jpeg and edge > 0 and edge <= 3000 and pixels <= 37_000_000) 2 else 1;
 }
-
-// Fingerprint the finished temporary file before publication. The source is the actual
-// render choice after resolving a JPEG and RAW pair. Keep the edit and export
-// snapshots here, independent of changes made since the batch started.
-pub export fn sg_delivery_finish(photo_id: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, path: [*:0]const u8, original: bool, bytes: [*]const u8, count: usize, fingerprint: *[32]u8) bool {
-    std.debug.assert(photo_id[0] != 0 and edits[0] == '{' and settings[0] == '{');
-    std.crypto.hash.sha2.Sha256.hash(bytes[0..count], fingerprint, .{});
-    // Only finished, rendered JPEGs may go to the post-processor.
-    return !original and std.mem.endsWith(u8, std.mem.span(path), ".jpg") and
-        count >= 2 and bytes[0] == 0xff and bytes[1] == 0xd8;
-}

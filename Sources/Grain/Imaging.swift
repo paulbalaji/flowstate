@@ -680,7 +680,7 @@ package actor Imaging {
         }
         let stamp = try FileStamp(photo.url)
         guard try Self.digest(photo.url) == photo.digest else {
-            throw Failure("Original changed since import. Export skipped.")
+            throw Failure("Original changed since import. Export failed.")
         }
         var edits = photo.edits
         let delta = decoderExposure ? edits.exposure : 0
@@ -693,7 +693,7 @@ package actor Imaging {
         guard photo.isRaw else {
             let image = try develop(full, edits: edits, edge: edge, nativeEdge: 0, format: format, outputSpace: outputSpace)
             // The pixels were read after the hash.
-            guard try FileStamp(photo.url) == stamp else { throw Failure("Original changed since import. Export skipped.") }
+            guard try FileStamp(photo.url) == stamp else { throw Failure("Original changed since import. Export failed.") }
             return image
         }
         return try render(full, edits: edits, edge: edge, format: format, outputSpace: outputSpace)

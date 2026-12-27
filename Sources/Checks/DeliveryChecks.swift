@@ -133,6 +133,20 @@ extension Checks {
         try expect(try protected.replacements.isEmpty && guarded[0].skipped == ["job-0001.jpg · Original photo protected."]
                    && Data(contentsOf: existing) == original, "unselected catalogue photo protected across folder alias and case")
         options.prefix = "Job"
+        try files.removeItem(at: existing)
+        for policy in [ExportConflict.skip, .number] {
+            options.conflict = policy
+            let report = try await engine.export(prepare([other]))[0]
+            try expect(!files.fileExists(atPath: existing.path) && (policy == .skip
+                       ? report.skipped == ["Job-0001.jpg · Original photo protected."]
+                       : report.written.first?.lastPathComponent == "Job-0001-2.jpg"), "reserve missing original for \(policy)")
+            for file in report.written { try files.removeItem(at: file) }
+        }
+        options.conflict = .replace
+        try files.createDirectory(at: existing, withIntermediateDirectories: false)
+        let unrelated = try await engine.export(prepare([other], folder))[0]
+        try expect(unrelated.written.count == 1, "an inaccessible original elsewhere cannot block an export")
+        try files.removeItem(at: existing)
         try old.write(to: existing)
         let replacement = try await prepare()
         try expect(replacement.replacements == ["Job-0001.jpg"], "ordinary output needs confirmation")

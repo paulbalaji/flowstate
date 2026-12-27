@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import GrainZig
 import ImageIO
@@ -74,7 +75,12 @@ package struct RenderedJPEG: Sendable {
 }
 
 private func movePrevious(_ url: URL, confirmed: FileStamp, reserved: Set<String>, trash: (URL) throws -> Void) throws -> String {
-    guard try FileStamp(url) == confirmed else { throw Failure("File changed since confirmation.") }
+    func check() throws {
+        var info = stat()
+        guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+              try FileStamp(url) == confirmed else { throw Failure("File changed since confirmation.") }
+    }
+    try check()
     do {
         try trash(url)
         return "Previous file is in the Trash."
@@ -85,6 +91,7 @@ private func movePrevious(_ url: URL, confirmed: FileStamp, reserved: Set<String
             let name = try numbered(stem, number) + "." + url.pathExtension
             number += 1
             if reserved.contains(name.lowercased()) { continue }
+            try check()
             do {
                 try Imaging.publishExclusive(url, to: url.deletingLastPathComponent().appending(path: name))
                 return "Previous file kept as \(name)."
@@ -101,20 +108,11 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var failed = [String]()
     package fileprivate(set) var fingerprints = [URL: Data]()
 
-    // No history is stored. Pass the exact edit that drew the file, even if
-    // the selection or the edits have changed while it was exporting.
-    fileprivate mutating func finish(_ data: Data, at url: URL, output: Delivery.Output, options: ExportOptions) throws {
-        let source = output.source
-        let edits = String(decoding: try JSONEncoder().encode(source.edits), as: UTF8.self)
-        let settings = String(decoding: try JSONEncoder().encode(options), as: UTF8.self)
-        var digest = [UInt8](repeating: 0, count: 32)
+    fileprivate mutating func finish(_ data: Data, at url: URL, output: Delivery.Output) throws {
         guard !data.isEmpty else { throw Failure("The exported file is empty.") }
-        let jpeg = data.withUnsafeBytes { raw in
-            sg_delivery_finish(source.catalogueKey, edits, settings, url.path, output.kind == .original,
-                               raw.bindMemory(to: UInt8.self).baseAddress, raw.count, &digest)
-        }
+        let digest = Data(SHA256.hash(data: data))
         let expected = digest.map { String(format: "%02x", $0) }.joined()
-        if output.kind == .original && expected != source.digest { throw Failure("Source changed. Copy discarded.") }
+        if output.kind == .original && expected != output.source.digest { throw Failure("Source changed. Copy discarded.") }
         try Task.checkCancellation()
         let temporary = url.deletingLastPathComponent().appending(path: ".\(UUID())")
         let fd = open(temporary.path, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0o666)
@@ -140,17 +138,18 @@ package struct DeliveryReport: Sendable {
         try Task.checkCancellation()
         replaced[url] = try output.replacing?()
         do {
+            guard try FileStamp(temporary) == stamp else { throw Failure("File changed during export.") }
             try Imaging.publishExclusive(temporary, to: url)
             guard let published = try FileStamp(url), published.identity == stamp.identity,
                   published.size == stamp.size, published.seconds == stamp.seconds, published.nanos == stamp.nanos else {
                 throw Failure("File changed after export.")
             }
-            if jpeg { renderedJPEG = RenderedJPEG(url, stamp: published) }
+            if output.kind == .jpeg { renderedJPEG = RenderedJPEG(url, stamp: published) }
         } catch {
             guard let previous = replaced[url] else { throw error }
             throw Failure("\(error.localizedDescription) \(previous)")
         }
-        fingerprints[url] = Data(digest)
+        fingerprints[url] = digest
         written.append(url)
     }
 }
@@ -294,17 +293,16 @@ extension Imaging {
                                trash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) throws -> DeliveryBatch {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
         var plans = try options.plan(selection)
-        var paths = Set<String>(), originals = Set<FileStamp.Identity>()
-        if options.conflict == .replace {
-            for photo in catalogue + selection {
-                try Task.checkCancellation()
-                let path = photo.url.standardizedFileURL.resolvingSymlinksInPath()
-                if paths.insert(path.path.lowercased()).inserted, let stamp = try FileStamp(path) {
-                    originals.insert(stamp.identity)
-                }
+        var protected = Set<String>(), originals = Set<FileStamp.Identity>()
+        for photo in catalogue + selection {
+            try Task.checkCancellation()
+            let path = photo.url.standardizedFileURL.resolvingSymlinksInPath()
+            if path.deletingLastPathComponent().path.lowercased() == folder.path.lowercased() {
+                protected.insert(path.lastPathComponent.lowercased())
             }
+            if options.conflict == .replace, let stamp = try? FileStamp(path) { originals.insert(stamp.identity) }
         }
-        var reserved = Set(plans.flatMap(\.filenames).map { $0.lowercased() })
+        var reserved = protected.union(plans.flatMap(\.filenames).map { $0.lowercased() })
         for i in plans.indices {
             try Task.checkCancellation()
             plans[i].resolvePair()
@@ -327,7 +325,7 @@ extension Imaging {
                         continue
                     }
                     let linked = info.st_nlink != 1 || info.st_mode & S_IFMT != S_IFREG
-                    let original = paths.contains(url.path.lowercased()) ||
+                    let original = protected.contains(name.lowercased()) ||
                         (exists && originals.contains(.init(device: info.st_dev, inode: info.st_ino)))
                     let occupied = exists || (suffix > 1 && reserved.contains(name.lowercased()))
                     output.name = name
@@ -382,7 +380,7 @@ extension Imaging {
                     continue
                 }
                 let data = try render(output, options: options)
-                try report.finish(data, at: destination, output: output, options: options)
+                try report.finish(data, at: destination, output: output)
             } catch is CancellationError { break }
             catch { report.failed.append("\(output.name) · \(error.localizedDescription)") }
         }

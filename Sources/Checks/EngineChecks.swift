@@ -340,7 +340,7 @@ extension Checks {
                 for format in [ExportFormat.jpeg, .tiff] {
                     let report = try await deliver(changed, engine: engine, folder: folder, format: format)
                     try expect(report.written.isEmpty && report.failed.count == 1 &&
-                               report.failed[0].hasSuffix("Original changed since import. Export skipped."),
+                               report.failed[0].hasSuffix("Original changed since import. Export failed."),
                                "\(photo.camera) verifies a prepared original before \(format.rawValue) export")
                 }
             }
