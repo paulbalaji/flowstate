@@ -6,7 +6,7 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
     case profile, whiteBalance, exposure, contrast, highlights, shadows, whites, blacks
     case texture, clarity, dehaze, vibrance, saturation, parametricCurve, pointCurve
     case mixer, grayMixer, grading, calibration, sharpening, luminanceNoise, colorNoise
-    case distortion, lensVignette, transform, rotation, vignette, grain, crop
+    case distortion, lensVignette, transform, rotation, vignette, grain, crop, masks
 
     package var title: String {
         switch self {
@@ -39,12 +39,13 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
         case .vignette: "Post-Crop Vignette"
         case .grain: "Grain"
         case .crop: "Crop & 90° Turns"
+        case .masks: "Masking"
         }
     }
 }
 
 extension Photo {
-    package var copyGroups: Set<EditGroup> { modifiedGroups.subtracting([.crop]) }
+    package var copyGroups: Set<EditGroup> { modifiedGroups.subtracting([.crop, .masks]) }
 
     package var modifiedGroups: Set<EditGroup> {
         var groups = edits.modifiedGroups
@@ -58,7 +59,7 @@ extension Photo {
     // Photo-specific groups such as gradients belong here only by explicit
     // selection. Heal belongs to the original and stays out of the picker.
     package var presetGroups: Set<EditGroup> {
-        modifiedGroups.subtracting([.whiteBalance, .exposure, .crop, .rotation])
+        modifiedGroups.subtracting([.whiteBalance, .exposure, .crop, .rotation, .masks])
     }
 }
 
@@ -127,14 +128,24 @@ extension Edits {
         // Apply once to a selection with identical settings. White balance
         // eligibility is still checked per original by the caller.
         if targets.count > 1, let first = targets.first, targets.dropFirst().allSatisfy({ $0 == first }) {
-            let values: [Edits] = try Request(targets: [first], source: self, previous: previous, selected: selected, modified: false).run()
+            let values = try applying(to: [first], groups: groups, previous: previous)
             return Array(repeating: values[0], count: targets.count)
         }
         var results = [Edits]()
         results.reserveCapacity(targets.count)
         for start in stride(from: 0, to: targets.count, by: 256) {
             let batch = Array(targets[start..<min(start + 256, targets.count)])
-            let values: [Edits] = try Request(targets: batch, source: self, previous: previous, selected: selected, modified: false).run()
+            var values: [Edits] = try Request(targets: batch, source: self, previous: previous, selected: selected, modified: false).run()
+            // The mask engine decides, so Auto Sync carries only what changed and
+            // masks from a newer version stay on their photo.
+            for i in values.indices {
+                let own = batch[i].masks
+                if let previous {
+                    values[i].masks = previous.masks == masks ? own : MaskSet.sync(own, from: previous.masks, to: masks)
+                } else {
+                    values[i].masks = groups.contains(.masks) ? MaskSet.replace(own, with: masks) : own
+                }
+            }
             results.append(contentsOf: values)
         }
         return results

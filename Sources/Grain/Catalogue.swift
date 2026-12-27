@@ -97,6 +97,7 @@ package struct Edits: Codable, Hashable, Sendable {
     package var curves: CurveEdits?
     package var colour: ColourEdits?
     package var finishing: FinishingEdits?
+    package var masks: MaskRecord?
     package var exposure = 0.0
     package var contrast = 1.0
     package var saturation = 1.0

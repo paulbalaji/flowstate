@@ -194,15 +194,17 @@ extension Checks {
         photo.edits.basic = BasicEdits()
         photo.edits.basic?.shadows = 18
         photo.edits.tint = 7
+        photo.edits.masks = MaskRecord(json: #"{"version":1,"masks":[]}"#)
         try Catalogue.project(file, cache: folder, create: true).save([photo])
         try run(file, "UPDATE photos SET record=json_set(record,'$.future',42,'$.edits.basic.future',17)")
         photo.edits = Edits()
         try Catalogue.project(file, cache: folder).save([photo])
         let values = try text(file, """
             SELECT json_array(json_extract(record,'$.future'),json_extract(record,'$.edits.basic.future'),
-                              json_extract(record,'$.edits.basic.shadows'),json_extract(record,'$.edits.tint')) FROM photos
+                              json_extract(record,'$.edits.basic.shadows'),json_extract(record,'$.edits.tint'),
+                              json_extract(record,'$.edits.masks')) FROM photos
             """)
-        try expect(values == "[42,17,0,null]", "reset clears known fields and retains unknown controls")
+        try expect(values == "[42,17,0,null,null]", "reset clears known fields and retains unknown controls")
 
         let saved = SavedFilter(name: "Saved")
         try Catalogue.project(file, cache: folder).saveFilters([saved])

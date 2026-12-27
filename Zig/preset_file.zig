@@ -58,6 +58,7 @@ extern fn xmlTextReaderConstValue(*Reader) ?[*:0]const u8;
 fn xmlKey(a: Allocator, r: *Reader) !Str {
     const ns = std.mem.span(xmlTextReaderConstNamespaceUri(r) orelse return "");
     const name = std.mem.span(xmlTextReaderConstLocalName(r));
+    if (eql(u8, ns, "http://ns.adobe.com/tiff/1.0/") and eql(u8, name, "Orientation")) return "tiff:Orientation";
     if (name.len > 240) return invalid;
     if (eql(u8, ns, "http://ns.adobe.com/camera-raw-settings/1.0/")) return a.dupe(u8, name);
     if (eql(u8, ns, "http://www.w3.org/1999/02/22-rdf-syntax-ns#")) return std.mem.concat(a, u8, &.{ "rdf:", name });

@@ -19,6 +19,10 @@ package struct Preset: Identifiable, Sendable {
     package let supported: [String]
     package let unsupported: [String]
     // Local UI only. Never include imported profile names or digests in diagnostics.
+    /// Masks that apply, and those kept without an effect. Their names belong to
+    /// the preset's author, so they too stay out of diagnostics.
+    package let masks, lockedMasks: [MaskItem]
+    private let maskRecord: MaskRecord?
     package let adaptedProfile: String?
     package let adaptedControls: [String: Double]
     private let requestedProfiles: [String]
@@ -32,6 +36,9 @@ package struct Preset: Identifiable, Sendable {
         self.name = name
         group = folder
         self.saved = saved
+        masks = []
+        lockedMasks = []
+        maskRecord = nil
         supported = EditGroup.allCases.filter(saved.groups.contains).map(\.title)
         unsupported = skipped.sorted()
         adaptedProfile = nil
@@ -95,7 +102,10 @@ package struct Preset: Identifiable, Sendable {
             let skipped = saved.groups.subtracting(applied).map(\.title)
             return Effect(changes: supported.filter { !skipped.contains($0) }, adapted: [], skipped: skipped + unsupported)
         }
-        let used = Self.labels(supported), unused = Self.labels(unsupported)
+        let used = Self.labels(supported)
+        var unused = Self.labels(unsupported.filter { $0 != Self.maskField || lockedMasks.isEmpty })
+        unused += lockedMasks.map { "\($0.name) (\($0.lockedTitle) mask)" }
+        if let photo, !canAddMasks(to: photo) { unused.append("Masks") }
         let treatment = adaptedProfile != nil ? Self.labels([Self.grayscale] + Array(adaptedControls.keys)) : []
         let adapted = used.filter { unused.contains($0) || treatment.contains($0) }
         return Effect(changes: used.filter { !adapted.contains($0) }, adapted: adapted, skipped: unused.filter { !adapted.contains($0) })
@@ -106,6 +116,7 @@ package struct Preset: Identifiable, Sendable {
     package static func labels(_ keys: [String]) -> [String] {
         let parts: [(String, [String])] = [
             ("", ["ProcessVersion", "Version", "ToneCurveName", "HasCrop", "AlreadyApplied"]),
+            ("Masks", Array(maskTitles.keys)),
             ("Profile", ["Look", "CameraProfile", "ProfileName", "RequiresRGBTables"]),
             ("Black and white", ["ConvertToGrayscale", "GrayMixer", "AutoGrayscaleMix"]),
             ("White balance", ["WhiteBalance", "Temperature", "Tint", "IncrementalT"]),
@@ -145,6 +156,10 @@ package struct Preset: Identifiable, Sendable {
     private static let crs = "http://ns.adobe.com/camera-raw-settings/1.0/"
     private static let rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
     private static let grayscale = "ConvertToGrayscale"
+    package static let maskField = "MaskGroupBasedCorrections"
+    /// Where Lightroom keeps masks, now and in presets from before its Masking panel.
+    package static let maskTitles = [maskField: "Masks", "LocalCorrections": "Masks", "PaintBasedCorrections": "Brush masks",
+                                     "GradientBasedCorrections": "Linear gradient masks", "CircularGradientBasedCorrections": "Radial gradient masks"]
     private static let profileFields = ["CameraProfile", "CameraProfileDigest", "ProfileName", "Look", "RGBTable", "LookTable"]
 
     package func support(on photo: Photo) -> (supported: [String], unsupported: [String]) {
@@ -288,6 +303,10 @@ package struct Preset: Identifiable, Sendable {
                     curves[channel] = curve
                     continue
                 }
+                // Whether the masks are on is part of the masks.
+                if key == "Enable" + Self.maskField { continue }
+                // Room for masks, but none in it.
+                if Self.maskTitles[key] != nil, (try? node.nodes(forXPath: ".//*[local-name()!='Seq']"))?.isEmpty == true { continue }
                 let text = node.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 if key == "Name" {
                     let alt = (node as? XMLElement)?.elements(forLocalName: "Alt", uri: Self.rdf).first
@@ -309,7 +328,8 @@ package struct Preset: Identifiable, Sendable {
                 }
             }
         }
-        try self.init(url: url, title: title, group: folder, fields: fields, curves: curves, unmapped: ignored, data: data)
+        let masks = ignored.contains(Self.maskField) ? MaskSet.preset(data) : nil
+        try self.init(url: url, title: title, group: folder, fields: fields, curves: curves, unmapped: ignored, data: data, masks: masks)
     }
 
     private init(url: URL, legacy: LegacyTemplate, data: Data) throws {
@@ -321,6 +341,9 @@ package struct Preset: Identifiable, Sendable {
                 curves[channel] = curve
             } else if let text = value.text {
                 fields[key] = text
+            } else if case .table(let fields, let items) = value, fields.isEmpty, items.isEmpty, Self.maskTitles[key] != nil {
+                // Room for masks, but none in it.
+                continue
             } else {
                 // A nested setting (e.g. a mask) must never become a global edit.
                 ignored.insert(key)
@@ -330,8 +353,14 @@ package struct Preset: Identifiable, Sendable {
     }
 
     private init(url: URL, title: String?, group folder: String?, fields: [String: String], curves: [Channel: PointCurve],
-                 unmapped: Set<String>, data: Data) throws {
+                 unmapped: Set<String>, data: Data, masks record: MaskRecord? = nil) throws {
         var ignored = unmapped
+        let items = record.flatMap { try? MaskSet($0) }?.items(width: 3, height: 2) ?? []
+        masks = items.filter { !$0.locked }
+        lockedMasks = items.filter(\.locked)
+        // Nothing to draw is no reason to take a photo's own masks away.
+        maskRecord = masks.isEmpty ? nil : record
+        if maskRecord != nil, lockedMasks.isEmpty { ignored.remove(Self.maskField) }
         var settings = [String: Double]()
         if let value = fields[Self.grayscale], !ignored.contains(Self.grayscale) {
             switch value.lowercased() {
@@ -395,7 +424,7 @@ package struct Preset: Identifiable, Sendable {
            whiteMode != SG_WB_MANUAL || settings["Temperature"] == nil || settings["Tint"] == nil {
             ignored.insert("WhiteBalance")
         }
-        guard asShot || !settings.isEmpty || !curves.isEmpty || !ignored.isEmpty else { throw Failure("No preset settings.") }
+        guard asShot || !settings.isEmpty || !curves.isEmpty || !ignored.isEmpty || maskRecord != nil else { throw Failure("No preset settings.") }
         id = url
         name = title.flatMap { $0.isEmpty ? nil : $0 } ?? url.deletingPathExtension().lastPathComponent
         let parent = url.deletingLastPathComponent()
@@ -404,7 +433,8 @@ package struct Preset: Identifiable, Sendable {
         settings.merge(adaptedControls) { _, adapted in adapted }
         controls = settings
         pointCurves = curves
-        supported = (Array(settings.keys) + curves.keys.map(\.rawValue) + (asShot ? ["WhiteBalance"] : [])).sorted()
+        supported = (Array(settings.keys) + curves.keys.map(\.rawValue) + (asShot ? ["WhiteBalance"] : []) +
+                     (maskRecord != nil ? [Self.maskField] : [])).sorted()
         unsupported = ignored.sorted()
     }
 
@@ -426,6 +456,12 @@ package struct Preset: Identifiable, Sendable {
         return true
     }
 
+    /// False when the photo's own masks can't be combined with the preset's, which then stay away.
+    package func canAddMasks(to photo: Photo) -> Bool {
+        guard let maskRecord, let own = photo.edits.masks else { return true }
+        return MaskSet.add(maskRecord, to: own) != nil
+    }
+
     package func apply(to photo: inout Photo) {
         apply(to: &photo.edits, raw: photo.isRaw)
         if saved == nil, photo.edits.finishing == FinishingEdits() { photo.edits.finishing = nil }
@@ -437,6 +473,10 @@ package struct Preset: Identifiable, Sendable {
             return
         }
         for (key, value) in controls { _ = Self.applyExtra(key, value, to: &edits) }
+        // Drawn masks are work, so the preset's join them.
+        if let maskRecord, let masked = MaskSet.add(maskRecord, to: edits.masks) {
+            edits.masks = masked
+        }
         if !pointCurves.isEmpty {
             var curves = edits.curves ?? CurveEdits()
             for (channel, curve) in pointCurves {

@@ -52,11 +52,11 @@ struct Inspector: View {
         return VStack(spacing: 0) {
             DraftContent { histogram(layout) }
             if lib.develop {
-                // A band of its own between what the camera did and what you do. Healing and masks join here.
                 Hairline()
                 HStack(spacing: 14) {
-                    tool(.adjust, !lib.cropTool, "Edit", "Edit") { lib.endTools() }
+                    tool(.adjust, !lib.cropTool && !lib.masking, "Edit", "Edit") { lib.endTools() }
                     tool(.crop, lib.cropTool, "Crop", "Crop and rotate (R)") { lib.send(.crop) }
+                    tool(.mask, lib.masking, "Masking", "Masking (⇧W)") { lib.send(.mask) }
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, layout.panelInset + Style.axis - 7).frame(height: layout.toolbox)
@@ -67,7 +67,9 @@ struct Inspector: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                 // Crop is one task with its own Done. The other panels come back with it.
-                if lib.develop && !lib.cropTool {
+                if lib.masking {
+                    MaskPanel(session: lib.masks, inset: layout.panelInset).disabled(lib.originalOffline)
+                } else if lib.develop && !lib.cropTool {
                     DraftContent { adjustments(layout) }.disabled(lib.originalOffline)
                 }
                 if !lib.cropTool { facts(layout) }

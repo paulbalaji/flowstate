@@ -529,7 +529,12 @@ import UniformTypeIdentifiers
     }
 
     static func main() async {
-        do { try await run() }
+        do {
+            try await run()
+            try await maskPlaceCheck()
+            try await maskTurnCheck()
+            try await maskGuardOnPicture()
+        }
         catch { print(error.localizedDescription); exit(1) }
     }
 }

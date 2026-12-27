@@ -434,6 +434,12 @@ struct Workspace: View {
                         .onAppear { browsing = true }
                         .onChange(of: lib.develop) { focusPhoto() }
                         .onChange(of: lib.scope) { browsing = true }
+                        .overlay {
+                            // It goes with the sidebar that holds the sliders of its masks.
+                            if lib.masking, state.inspector, !state.full, !lib.masks.items.isEmpty {
+                                GeometryReader { MaskListPanel(session: lib.masks, stage: $0.size) }
+                            }
+                        }
                     if !state.full && state.toolbar { toolbar(layout).focusSection() }
                 }.frame(width: layout.canvas).background(backdrop).clipped()
                 if state.inspector, !state.full, let photo = lib.active {
@@ -695,6 +701,7 @@ struct Workspace: View {
                                               clipping: lib.clipping, openingIn: lib, plate: lib.compare ? "After" : nil, scrubbing: lib.drafting,
                                               preview: lib.previewEdits(for: photo),
                                               cropEditor: lib.cropTool ? lib : nil,
+                                              masks: lib.masking ? lib.masks : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil,
                                               zoom: lib.cropTool ? 0 : Int(state.zoom), centre: $centre,
                                               toggleZoom: { lib.send(.zoom) })
@@ -897,7 +904,7 @@ struct Workspace: View {
         if let session = lib.comparison, session.handle(input, modifiers: event.modifierFlags,
                                                         repeating: event.isARepeat, in: lib) { return true }
         guard let key = WorkspaceShortcut.resolve(input, modifiers: event.modifierFlags, develop: lib.develop,
-                                                  single: single || lib.comparison != nil, cropping: lib.cropTool)
+                                                  single: single || lib.comparison != nil, cropping: lib.cropTool, masking: lib.masking)
         else { return false }
         // The local monitor sees key events before SwiftUI controls.
         if case .navigate = key, owner == .slider { return false }
@@ -934,7 +941,7 @@ struct Workspace: View {
         case .rate, .flag, .star, .comparePhotos: return false
         // Consumed above by Zig or the import handler. Enumerate them so
         // adding a command always requires an explicit routing decision.
-        case .swapCropAspect, .acceptCrop, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,
+        case .swapCropAspect, .acceptCrop, .mask, .gradient, .maskOverlay, .invertMask, .deleteMask, .stepMask, .renameMask, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,
              .compare, .zoom, .before, .space, .panels, .escape, .header, .strip, .sidebar, .inspector,
              .toolbar, .resize, .magnify, .ingest: return false
         }

@@ -13,6 +13,7 @@ typedef struct {
     bool develop, loupe, crop, sampling, clipping, compare, before, auto_sync;
     bool header, sidebar, inspector, toolbar, strip, full;
     uint8_t zoom, previous_zoom;
+    bool masking;
 } sg_workspace;
 
 sg_workspace sg_workspace_init(void);

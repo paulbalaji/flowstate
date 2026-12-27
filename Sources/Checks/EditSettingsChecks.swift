@@ -28,7 +28,7 @@ extension Checks {
 
         // Nobody can add a saved setting without a check here.
         let elsewhere: Set = ["white", "basic", "curves", "colour", "finishing", "framing", "crop", "turns", "lens", "basic.profile",
-                              "finishing.roughness", "finishing.grainType"]
+                              "finishing.roughness", "finishing.grainType", "masks"]
         func fields(_ value: Any, _ prefix: String = "") -> [String] {
             Mirror(reflecting: value).children.compactMap { $0.label.map { prefix + $0 } }
         }
@@ -495,6 +495,8 @@ extension Checks {
                 print("Export against preview \(name), \(label): mean \(mean.size), shift \(mean.shift) of 255")
                 try expect(matches(mean, label == "every control" ? .maximum : .ordinary), "\(name) with \(label) exports its Develop preview")
             }
+            photo.edits = Edits()
+            try await maskChecks(photo, engine: engine, folder: folder, label: name)
         }
     }
 

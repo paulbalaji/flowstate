@@ -3,7 +3,7 @@ import SwiftUI
 /// Symbols the system set lacks or draws for another purpose. All share a
 /// 14 by 12 box and one stroke, so a row of them sits level.
 struct Glyph: View {
-    enum Name { case grid, photo, compare, compareStacked, fullView, secondWindow, leftPanel, rightPanel, pick, reject, adjust, crop }
+    enum Name { case grid, photo, compare, compareStacked, fullView, secondWindow, leftPanel, rightPanel, pick, reject, adjust, crop, mask }
     let name: Name
     /// Width in points. Height and stroke follow.
     var size: CGFloat = 16
@@ -74,6 +74,9 @@ struct Glyph: View {
                     stroke([CGPoint(x: x + 2.4, y: y), CGPoint(x: 13.5, y: y)])
                     context.fill(box(x - 1.2, y - 2.8, 2.4, 5.6), with: ink)
                 }
+            case .mask:
+                context.stroke(Path(ellipseIn: CGRect(x: 2, y: 1, width: 10, height: 10)), with: ink,
+                               style: StrokeStyle(lineWidth: line.lineWidth, dash: [2.5, 1.45]))
             case .crop:
                 stroke([CGPoint(x: 3.5, y: 0), CGPoint(x: 3.5, y: 9), CGPoint(x: 13.5, y: 9)])
                 stroke([CGPoint(x: 0.5, y: 3), CGPoint(x: 10.5, y: 3), CGPoint(x: 10.5, y: 12)])

@@ -67,7 +67,8 @@ struct AdjustmentTarget {
 
     // Keep the target across profile and photo changes, but pause hidden controls.
     @MainActor func available(in lib: Library) -> AdjustmentTarget? {
-        guard let photo = lib.active, !lib.originalOffline else { return nil }
+        // Only sliders on show move. Masking replaces the panels, and the other way round.
+        guard let photo = lib.active, !lib.originalOffline, name.hasPrefix(MaskPanel.group + "/") == lib.masking || name.hasPrefix("Crop/") else { return nil }
         let profile = lib.previewPhoto(photo).edits.profile
         if name.hasPrefix(EditGroup.grayMixer.title + "/") { return profile.isMonochrome ? self : nil }
         if profile.isMonochrome {
@@ -90,6 +91,7 @@ struct AdjustmentTarget {
         let next = currentScale.stepped(current, direction: direction, coarse: coarse, fine: fine)
         guard next != current else { return }
         value.wrappedValue = next
+        if lib.masking { return lib.masks.finishSlider() }
         if !crop, let draft = lib.draft, draft.id == photo.id {
             lib.commit(photo, draft.edits)
         }

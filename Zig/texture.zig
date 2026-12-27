@@ -16,6 +16,11 @@ const Texture = struct {
     pub const guide_name = "texture";
     amount: f32,
 
+    pub fn at(self: Texture, pic: *const develop.Picture, i: usize) ?Texture {
+        const value = pic.local.amount("texture", i, self.amount);
+        return if (value == 0) null else .{ .amount = strength(value) };
+    }
+
     pub fn measure(rgb: RGB) Field {
         const root = @sqrt(@max(@as(RGB, @splat(0)), rgb));
         const y = local.luminance(root);
@@ -46,8 +51,8 @@ pub fn strength(value: f32) f32 {
 }
 
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
-    if (s.texture == 0 and !local.Guides.preparing(pic)) return;
-    try local.window(pic, scratch, radius, Texture{ .amount = strength(s.texture) });
+    if (s.texture == 0 and !pic.local.has("texture") and !local.Guides.preparing(pic)) return;
+    try local.window(pic, scratch, radius, Texture{ .amount = s.texture });
 }
 
 test "texture reveals or softens fine blue detail across a strong brightness edge" {

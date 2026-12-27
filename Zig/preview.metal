@@ -25,6 +25,7 @@ struct Colour {
     uint count;
     float profileSaturation;
     uint contrast;
+    uint spacing;
 };
 
 float low(float3 v) {
@@ -93,11 +94,12 @@ float3 wheel(device const RGB *table, float angle) {
     float3 a = table[i], b = table[i + 1];
     return a + (angle - float(i)) * (b - a);
 }
-float3 mixer(float3 v, device const RGB *table) {
+float3 mixer(float3 v, device const RGB *table, float localHue) {
     float peak = high(v), span = peak - low(v);
     if (span == 0 || peak <= 0) return v;
     float angle = hueDegrees(v, peak, span);
     float3 band = wheel(table, angle);
+    if (localHue != 0) band.x += localHue - 360 * floor((band.x + localHue + 180) / 360);
     if (all(band == 0)) return v;
     float s = min(1.f, span / peak);
     float strength = max(0.f, band.y) * (1 - s);
@@ -332,11 +334,6 @@ float3 camera(float3 codes, device const Tables &t) {
     float a = low(v), b = high(v);
     float l = linear(t.sourceTone, a * 4096), h = linear(t.sourceTone, b * 4096);
     float3 toned = b == a ? float3(l) : select(l + (h - l) * ((v - a) / (b - a)), float3(h), v == b);
-    if (features & (1 << 15)) {
-        if (low(scene) > 1) return low(scene);
-        if (high(scene) < 0) return high(scene);
-        return grey(toned);
-    }
     float y = grey(v);
     if (y != 0) {
         float gain = grey(toned) / y;
@@ -376,10 +373,141 @@ kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device
     dst[p.start + pos.x + pos.y * size.x] = v;
 }
 
+// See mask_preview.zig. The first packet carries orientation, input
+// scale and global amounts. Only the last packet in a mask contributes
+// edits, so overlapping components cannot apply the same slider twice.
+struct Selection {
+    uint kind, count, op, flags, claritySigns;
+    float values[15];
+};
+enum LocalIndex { Exposure, Temperature, Tint, Contrast, Whites, Blacks, Highlights, Shadows,
+                  Hue, Saturation, TextureAmount, Clarity, Dehaze, NoiseAmount, Sharpness };
+struct Changes { float value[15]; };
+bool varies(device const Selection *s, uint key) { return (s[0].flags & (1u << key)) != 0; }
+
+float radialSlope(float a, float b) {
+    return a + b == 0 ? 0 : 2 * a * b / (a + b);
+}
+float radialWeight(float radius, device const float *p) {
+    float x = 5 * (1 + (radius - 1) * p[6]);
+    if (x >= 7) return 0;
+    if (x <= 0) return 1;
+    int i = int(x);
+    float t = x - i;
+    device const float *k = p + 7;
+    float a = k[i], b = k[i+1];
+    float left = radialSlope(a - k[max(0, i-1)], b - a);
+    float right = radialSlope(b - a, k[min(7, i+2)] - b);
+    return a + (b-a)*t*t*(3-2*t) + t*(1-t)*((1-t)*left-t*right);
+}
+
+// Pass the bits of the sliders to read. A mask without any of them is skipped.
+Changes localChanges(device const Selection *s, uint2 pixel, uint sliders) {
+    Changes result = {};
+    device const float *g = s[0].values;
+    float2 p = (float2(pixel) + .5f) * g[0];
+    uint orientation = s[0].op;
+    if (orientation >= 5) p = p.yx;
+    if (orientation == 2 || orientation == 3 || orientation == 7 || orientation == 8) p.x = g[1] - p.x;
+    if (orientation == 3 || orientation == 4 || orientation == 6 || orientation == 7) p.y = g[2] - p.y;
+    float weight = 0, parent = 0;
+    for (uint j = 1; j <= s[0].count; ++j) {
+        device const Selection &c = s[j];
+        if (c.kind == 6) {
+            if (!(c.flags & sliders)) j += c.count;
+            continue;
+        }
+        if (c.kind == 3) {
+            parent = weight;
+            weight = 0;
+            continue;
+        }
+        if (c.kind == 5) {
+            float amount = c.flags ? 1 - weight : weight;
+            for (uint k = 0; k < 15; ++k) result.value[k] += amount * c.values[k];
+            weight = 0;
+            continue;
+        }
+        float v;
+        if (c.kind == 4) {
+            v = weight;
+            weight = parent;
+        } else {
+            device const float *a = c.values;
+            float2 delta = p - float2(a[0], a[1]);
+            float2 axis = float2(a[2], a[3]);
+            float x = dot(delta, axis);
+            if (c.kind == 1) {
+                float t = saturate(1 - x);
+                v = t * t * (2 - t * t);
+            }
+            else {
+                float y = dot(delta, float2(-axis.y, axis.x));
+                float r = length(float2(x / a[4], y / a[5]));
+                v = radialWeight(r, a);
+            }
+        }
+        if (c.flags) v = 1 - v;
+        if (c.op == 0) weight += (1 - weight) * v;
+        else weight *= c.op == 1 ? 1 - v : v;
+    }
+    return result;
+}
+
+float localLimit(float delta, float space) {
+    if (space == 0) return 0;
+    float a = delta * delta, b = space * space;
+    return delta * space / sqrt(sqrt(a * a + b * b));
+}
+// Raising Exposure and moving Whites follow the curves of the whole picture on
+// finished photos. See brighten in rgb_develop.zig and finishedWhites in develop_tone.zig.
+float localBrighten(float x, float ev) {
+    if (x <= 0 || x >= 1) return x;
+    float toe = x * (165 + 55 * ev), shadows = 1 + .48f * toe * toe / (1 + toe * toe);
+    float t = min(1.f, x * (4 + 2 * ev * ev));
+    float middle = ev * (shadows + (.19f - .032f * ev) * t * t * (3 - 2 * t));
+    float shoulder = ev / (ev + .1f) * pow(x, 5.5f / (1 + .25f * ev * ev));
+    return x / (x + (1 - x) * exp2(-middle - shoulder));
+}
+float localWhites(float x, float whites) {
+    if (whites < 0) {
+        float s = -whites, middle = 1.29f * pow(x, .6f) / (1 + s * s), shoulder = 1.52f * pow(s, 2.f / 3) * x * x * x;
+        return x / (x + (1 - x) * exp2(s * (middle + shoulder)));
+    }
+    float gain = whites * (.92f + 4.35f * whites * whites);
+    return x + localLimit(gain * x * sqrt(x * sqrt(x)) / (1 + 6 * x), .96f * (1 - x));
+}
+float localEnds(float input, float whites, float blacks, bool finished) {
+    if (input >= 1) return input;
+    float x = max(0.f, input);
+    if (finished && whites != 0) x = localWhites(x, whites);
+    else if (whites != 0) {
+        float gain = whites * (whites > 0 ? .86f : .56f);
+        x += localLimit(gain * x * sqrt(x / (1 + 2 * x * x)), .98f * (1 - x));
+    }
+    if (blacks != 0) {
+        float delta = .20f * blacks * sqrt(x + (blacks > 0 ? .001f : 0.f)) * pow(1 - x, 1.7f);
+        x += blacks > 0 ? delta : localLimit(delta, .99f * x);
+    }
+    return x + min(0.f, input);
+}
+// See lift in develop_tone.zig.
+float localLift(float x, float whites) {
+    return x > 0 && x < 1 ? x + localLimit(.74f * whites * x, .98f * (1 - x)) : x;
+}
+float localContrast(float x, float ev, float s) {
+    if (x <= 0 || x >= 1 || s == 0) return x;
+    float t = pow(x, 1 / ev), weight = 1 - abs(2 * t - 1);
+    float gain = s >= 0 ? 1 + .76f * s * weight : 1 / (1 + (exp2(-s) - 1) * weight);
+    return pow(saturate(.5f + (t - .5f) * gain), ev);
+}
+
 kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
                    texture2d<float, access::write> target [[texture(0), function_constant(canvas)]],
                    device const Tables &t [[buffer(4)]], constant Colour &p [[buffer(5)]],
-                   uint2 pos [[thread_position_in_grid]]) {
+                   device const Selection *masks [[buffer(6)]], uint2 pos [[thread_position_in_grid]]) {
+    // Only the pixels that sceneRows reads.
+    if (features & (1u << 19)) pos = min(uint2(p.width, p.count / p.width) - 1, p.spacing / 2) + pos * p.spacing;
     uint i = pos.y * p.width + pos.x;
     float3 v = src[(features & (1 << 26)) ? p.count - i - 1 : i];
     if (features & 2)
@@ -388,20 +516,54 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
         v = transform(t.cameraMatrix, v);
     else if (p.exposure <= 1)
         v *= p.exposure;
-    if (!(features & 2) && p.exposure > 1)
-        v = composite(t.sourceTone, v, false);
+    if (!(features & 2) && p.exposure > 1) v = composite(t.sourceTone, v, false);
     if (features & (1u << 30)) {
         for (uint c = 0; c < 3; ++c) v[c] = lookup(t.profileTone, v[c], false);
         float y = grey(v);
         v = y + (v - y) * p.profileSaturation;
     }
     if (features & 4) v = calibrate(v, p);
-    if (p.contrast)
+    Changes edits = {};
+    const uint sliders = (features & (1u << 17) ? (1u << Highlights) - 1 : 0) | (features & (1u << 18) ? 1u << Hue | 1u << Saturation : 0);
+    if (sliders) edits = localChanges(masks, pos, sliders);
+    device const float *g = masks[0].values;
+    bool early = features & (1u << 17), finished = !(features & 2);
+    if (early) {
+        float ev = clamp(edits.value[Exposure], -10.f, 10.f);
+        if (edits.value[Temperature] != 0 || edits.value[Tint] != 0) {
+            float temp = clamp(edits.value[Temperature], -100.f, 100.f) / 100;
+            float tint = clamp(edits.value[Tint], -100.f, 100.f) / 100;
+            float3 strength = temp < 0 ? float3(.93f, .53f, -1.54f) : float3(1.04f, .59f, -1.72f);
+            float3 roll = temp < 0 ? float3(.17f, .15f, .25f) : float3(.9f, .5f, .72f);
+            float3 gain = exp2(strength * temp / (1 + roll * abs(temp))
+                               + tint * float3(.02f - .03f * tint, -.368f, .35f + .022f * tint));
+            v = select(v, v * gain / (1 + v * (gain - 1)), (v > 0) & (v < 1));
+        }
+        if (finished && ev > 0) {
+            float strength = min(ev, 5.f), lo = low(v), hi = high(v);
+            float dark = localBrighten(lo, strength), bright = localBrighten(hi, strength);
+            v = dark + (v - lo) * (hi > lo ? (bright - dark) / (hi - lo) : 0.f);
+        } else v *= exp2(ev);
+    }
+    // Where a mask changes nothing, use the table of the whole picture.
+    if (early && edits.value[Contrast] != 0) {
+        float a = clamp(g[4] + edits.value[Contrast], -100.f, 100.f) / 100;
+        for (uint c = 0; c < 3; ++c) v[c] = localContrast(v[c], g[3], a);
+    } else if (p.contrast)
         for (uint c = 0; c < 3; ++c)
             v[c] = lookup(t.contrast, v[c], false);
-    if (features & 16) v = composite(t.ends, v, false);
+    if (early && (edits.value[Whites] != 0 || edits.value[Blacks] != 0)) {
+        float raised = clamp(edits.value[Whites], 0.f, 100.f) / 100;
+        float whites = clamp(g[5] + min(0.f, edits.value[Whites]), -100.f, 100.f) / 100;
+        float blacks = clamp(g[6] + edits.value[Blacks], -100.f, 100.f) / 100;
+        if (whites != 0 || blacks != 0 || raised != 0) {
+            float lo = low(v), hi = high(v);
+            float dark = localLift(localEnds(lo, whites, blacks, finished), raised), bright = localLift(localEnds(hi, whites, blacks, finished), raised);
+            v = dark + (v - lo) * (hi > lo ? (bright - dark) / (hi - lo) : 0.f);
+        }
+    } else if (features & 16) v = composite(t.ends, v, false);
     if (features & 4096) v = vibrance(v, p.vibrance);
-    if (features & 32) v = mixer(v, t.bands);
+    if (features & 32) v = mixer(v, t.bands, edits.value[Hue]);
     if (features & 64) v = composite(t.point[0], v, true);
     for (uint c = 0; c < 3; ++c)
         if (features & (128u << c)) v[c] = lookup(t.point[c + 1], v[c], true);
@@ -413,7 +575,8 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
     if (features & 2048) v = grey(v);
     if (features & 8192) {
         float y = grey(v);
-        v = y + (v - y) * p.saturation;
+        float factor = clamp(p.saturation + edits.value[Saturation] / 100, 0.f, 2.f);
+        if (factor != 1) v = y + (v - y) * factor;
     }
     if (features & 16384)
         for (uint c = 0; c < 3; ++c) {
@@ -487,6 +650,7 @@ struct Pair {
     float highlights, shadows;
     uint x, y;
     float mean, shadow, floor;
+    float highlightGain, shadowGain, easing;
 };
 float binomial(device const float *src, uint x, uint last) {
     return (src[max(0, int(x) - 1)] + 3 * (src[x] + src[min(x + 1, last)]) + src[min(x + 2, last)]) * .125f;
@@ -516,7 +680,7 @@ float moveTone(float v, float amount) {
 }
 kernel void expandGuide(device RGB *src [[buffer(0)]], device float *levels [[buffer(1)]],
                         device const float4 *scene [[buffer(2)]], constant Pair &p [[buffer(5)]],
-                        uint2 pos [[thread_position_in_grid]]) {
+                        device const Selection *masks [[buffer(6)]], uint2 pos [[thread_position_in_grid]]) {
     uint i = pos.y * p.fine.width + pos.x, w = p.coarse.width;
     pos += uint2(p.x, p.y);
     uint2 a = pos / 2;
@@ -543,8 +707,18 @@ kernel void expandGuide(device RGB *src [[buffer(0)]], device float *levels [[bu
     float3 key;
     if (features == 2) key = float3(p.mean, p.shadow, p.floor);
     else key = scene[0].xyz;
-    float highlight = p.highlights * (.012f + .077f * y + 1.14f * max(0.f, guide - key.x - .06f));
-    float shadow = p.shadows * (key.z + 1.08f * max(0.f, key.y - guide));
+    float highlights = p.highlights, shadows = p.shadows;
+    if (varies(masks, Highlights) || varies(masks, Shadows)) {
+        Changes edits = localChanges(masks, pos, 1u << Highlights | 1u << Shadows);
+        float h = clamp(masks[0].values[7] + edits.value[Highlights], -100.f, 100.f);
+        float s = clamp(masks[0].values[8] + edits.value[Shadows], -100.f, 100.f);
+        if (h == 0 && s == 0) return;
+        float extra = max(0.f, s - 50);
+        highlights = p.highlightGain * h * (h > 0 ? .0105f : .0095f);
+        shadows = p.shadowGain * (s - p.easing * extra * extra / (50 + extra)) * (s > 0 ? .0106f : .0093f);
+    }
+    float highlight = highlights * (.012f + .077f * y + 1.14f * max(0.f, guide - key.x - .06f));
+    float shadow = shadows * (key.z + 1.08f * max(0.f, key.y - guide));
     float amount = clamp(highlight + shadow, -.7f, .7f);
     float3 rgb = src[i];
     float lo = low(rgb), hi = high(rgb), dark = moveTone(lo, amount), bright = moveTone(hi, amount);
@@ -570,7 +744,7 @@ Window noiseWindow(constant Noise &p, float radius, float amount, float detail, 
 
 // One 32 x 4 group. Each thread samples eight patches, then the group
 // sorts their diagonal differences before either noise pass runs.
-kernel void noiseFloor(device const RGB *src [[buffer(0)]], device Window *windows [[buffer(1)]],
+kernel void noiseFloor(device const Selection *masks [[buffer(6)]], device const RGB *src [[buffer(0)]], device Window *windows [[buffer(1)]],
                        constant Noise &p [[buffer(5)]], uint id [[thread_index_in_threadgroup]]) {
     threadgroup float samples[1024];
     float noise = p.floor;
@@ -609,6 +783,11 @@ kernel void noiseFloor(device const RGB *src [[buffer(0)]], device Window *windo
     float amount = p.luma / 100;
     float measured = (.01f + 2 * noise + .055f * high) * (.65f + amount);
     sigma = max(measured, .022f + .006f * amount) * (1.4f - .008f * p.lumaDetail);
+    if (varies(masks, NoiseAmount)) {
+        windows[1] = noiseWindow(p, 1.75f + 65 * noise + high, min(.95f, .14f + 810 * noise),
+                                 (.01f + 2 * noise + .055f * high) * (1.4f - .008f * p.lumaDetail), .001f * p.contrast);
+        return;
+    }
     windows[1] = noiseWindow(p, 1.75f + 65 * noise + high, min(.95f, .14f + 810 * noise) * sqrt(amount)
                              * (1 + .3f * max(0.f, 1 - 2 * amount)), sigma * sigma, .001f * p.contrast);
 }
@@ -772,7 +951,8 @@ void horizontal(device packed_float3 *rgb, device Field *rows, thread const Wind
 }
 
 template <class Field, class S>
-void vertical(device RGB *dst, device packed_float3 *rgb, device Field *rows, thread const Window &p, uint2 pos) {
+void vertical(device RGB *dst, device packed_float3 *rgb, device Field *rows, thread const Window &p, uint2 pos,
+              device const Selection *masks) {
     uint y = pos.y * 8;
     S sum;
     int r = int(p.radius);
@@ -783,7 +963,22 @@ void vertical(device RGB *dst, device packed_float3 *rgb, device Field *rows, th
         Field b = rows[max(0, int(y) - r) * p.width + pos.x];
         sum.add(a);
         uint i = y * p.width + pos.x;
-        dst[i] = sum.mean(a, b, p).adjust(rgb[i], p);
+        Window local = p;
+        bool skip = false;
+        uint key = features == 0 ? TextureAmount : NoiseAmount;
+        if ((features == 0 || features == 4) && varies(masks, key)) {
+            float change = localChanges(masks, uint2(pos.x, y), 1u << key).value[key];
+            float v = clamp(masks[0].values[key - 1] + change, -100.f, 100.f);
+            skip = features == 0 ? v == 0 : v <= 0;
+            if (features == 0) local.amount = v * (v > 0 ? .013f : .0105f) / (1 + .005f * abs(v));
+            else {
+                float amount = max(0.f, v / 100);
+                float sigma = max(p.detail * (.65f + amount), (.022f + .006f * amount) * masks[0].values[14]);
+                local.amount = p.amount * sqrt(amount) * (1 + .3f * max(0.f, 1 - 2 * amount));
+                local.detail = sigma * sigma;
+            }
+        }
+        dst[i] = skip ? float3(rgb[i]) : sum.mean(a, b, p).adjust(rgb[i], local);
         sum.remove(b);
     }
 }
@@ -826,16 +1021,16 @@ kernel void across(device packed_float3 *rgb [[buffer(0)]], device void *rows [[
 }
 kernel void down(device RGB *dst [[buffer(2)]], device packed_float3 *rgb [[buffer(0)]],
                  device void *rows [[buffer(1)]], device const Window *noise [[buffer(3)]],
-                 constant Window &fixed [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+                 constant Window &fixed [[buffer(5)]], device const Selection *masks [[buffer(6)]], uint2 pos [[thread_position_in_grid]]) {
     Window p = fixed;
     if (features == 1) p = noise[0];
     else if (features == 4) p = noise[1];
     if (features == 0)
-        vertical<Texture, TextureSum>(dst, rgb, (device Texture *)rows, p, pos);
+        vertical<Texture, TextureSum>(dst, rgb, (device Texture *)rows, p, pos, masks);
     else if (features == 1)
-        vertical<Residual, ResidualSum>(dst, rgb, (device Residual *)rows, p, pos);
+        vertical<Residual, ResidualSum>(dst, rgb, (device Residual *)rows, p, pos, masks);
     else
-        vertical<Moments, FieldSum<Moments, float2>>(dst, rgb, (device Moments *)rows, p, pos);
+        vertical<Moments, FieldSum<Moments, float2>>(dst, rgb, (device Moments *)rows, p, pos, masks);
 }
 
 struct Sharp {
@@ -872,7 +1067,7 @@ kernel void sharpenRows(device const RGB *src [[buffer(0)]], device RGB *rows [[
 }
 kernel void sharpenColumns(device const RGB *src [[buffer(0)]], device const RGB *rows [[buffer(1)]],
                            device RGB *dst [[buffer(2)]], constant Sharp &p [[buffer(5)]],
-                           uint2 pos [[thread_position_in_grid]]) {
+                           device const Selection *masks [[buffer(6)]], uint2 pos [[thread_position_in_grid]]) {
     uint i = pos.y * p.width + pos.x;
     float3 rgb = src[i];
     float root = sqrt(max(0.f, light(rgb)));
@@ -885,9 +1080,18 @@ kernel void sharpenColumns(device const RGB *src [[buffer(0)]], device const RGB
         float edge = p.mask > 0 ? square / (square + p.mask * p.mask) : 1;
         float contrast = 1 + .65f * variance * (variance - .004f) / (square + .000009f);
         float small = root - mean.x, large = mean.x - mean.y;
-        float extra = p.boost * (small - p.balance * large);
-        float change = contrast * (p.fine * small + p.broad * large
-                                    + extra / sqrt(1 + p.suppress * variance + 300 * extra * extra));
+        float fine = p.fine, broad = p.broad, boost = p.boost, balance = p.balance, suppress = p.suppress;
+        if (varies(masks, Sharpness)) {
+            float v = clamp(masks[0].values[13] + localChanges(masks, pos, 1u << Sharpness).value[Sharpness], 0.f, 150.f);
+            float a = v / 50;
+            fine *= a;
+            broad *= a;
+            boost *= pow(a, 2.79f);
+            balance = .067f + .32f * a;
+            suppress = 41 * a * a;
+        }
+        float extra = boost * (small - balance * large);
+        float change = contrast * (fine * small + broad * large + extra / sqrt(1 + suppress * variance + 300 * extra * extra));
         float fade = saturate(min((root - .038f) / .267f, (1 - root) / .234f));
         float lift = fade * fade * (3 - 2 * fade) * edge * change / sqrt(1 + 41 * change * change);
         float gain = max(0.f, 1 + lift / root);
@@ -1010,7 +1214,7 @@ float3 mapPoint(device const float3 *base, uint i) {
 }
 kernel void adjustMap(device const RGB *src [[buffer(0)]], device const float3 *base [[buffer(1)]],
                       device RGB *dst [[buffer(2)]], constant Map &p [[buffer(5)]],
-                      uint2 pos [[thread_position_in_grid]]) {
+                      device const Selection *masks [[buffer(6)]], uint2 pos [[thread_position_in_grid]]) {
     float2 point = max(0.f, (float2(pos + uint2(p.x, p.y)) + .5f) / float(p.step) - .5f);
     uint2 a = uint2(point), b = min(a + 1, uint2(p.cols, p.rows) - 1);
     float2 f = point - float2(a);
@@ -1018,8 +1222,14 @@ kernel void adjustMap(device const RGB *src [[buffer(0)]], device const float3 *
     top += (mapPoint(base, a.y * p.cols + b.x) - top) * f.x;
     bottom += (mapPoint(base, b.y * p.cols + b.x) - bottom) * f.x;
     uint i = pos.y * p.width + pos.x;
-    float3 guide = top + (bottom - top) * f.y;
-    dst[i] = surround(src[i], guide, p.amount);
+    float amount = p.amount;
+    uint key = features == 1 ? Dehaze : Clarity;
+    if (varies(masks, key)) {
+        float v = clamp(masks[0].values[key - 1] + localChanges(masks, pos, 1u << key).value[key], -100.f, 100.f) / 100;
+        if (features == 1 ? v == 0 : features == 2 ? v <= 0 : v >= 0) { dst[i] = src[i]; return; }
+        amount = features ? v : -1.68f * v / (1 - .68f * v);
+    }
+    dst[i] = surround(src[i], top + (bottom - top) * f.y, amount);
 }
 
 struct AxisMask {

@@ -65,7 +65,7 @@ fn pair(v: @Vector(2, f64)) [2]f32 {
 const Metal = opaque {};
 pub extern fn sg_metal_available() bool;
 extern fn sg_metal_prepare(usize, usize, ?*anyopaque, usize, ?[*]sdr.Linear, *[*]f32, *[*]Pixel, **Tables) ?*Metal;
-extern fn sg_metal_render(*Metal, *const [11]usize, [*]const Pass, usize, *f64, ?*anyopaque) bool;
+extern fn sg_metal_render(*Metal, *const [11]usize, [*]const Pass, usize, [*]const u8, usize, *f64, ?*anyopaque) bool;
 extern fn sg_metal_release(*Metal) void;
 comptime {
     if (@import("builtin").os.tag != .macos) _ = @import("metal_absent.zig");
@@ -92,6 +92,7 @@ const Section = struct {
 const Plan = struct {
     section: ?Section = null,
 
+    masks: @import("mask_preview.zig").Commands = .{},
     // 0 is the shared input, 1 delivery and 2 the shared lookup tables.
     // 3 and 5 alternate, 4 saves colour, 6 holds horizontal means, 7 and
     // 8 the reduced guides, 9 the transformed frame and 10 the grain.
@@ -106,12 +107,29 @@ const Plan = struct {
         pass.guide_offset = @intCast(@intFromPtr(field.ptr) - @intFromPtr(self.section.?.guides.storage.buffer.ptr));
     }
 
+    fn sceneStep(w: usize, h: usize) usize {
+        return @max(@max(w, h) / 256, 1);
+    }
+
+    fn sceneCount(length: usize, step: usize) usize {
+        return (length - 1 - @min(step / 2, length - 1)) / step + 1;
+    }
+
     // Keep the pyramid packed into one temporary allocation. Offset zero
     // belongs to the first half-resolution plane.
+    fn scene(self: *Plan, w: usize, h: usize, camera: bool) void {
+        const step = sceneStep(w, h);
+        const rows = sceneCount(h, step);
+        const samples = [4]u32{ @intCast(w), @intCast(h), @intCast(step), @intCast(rows) };
+        self.sizes[8] = (rows + 1) * 16;
+        self.add("sceneRows", 0, rows, 1, .{ 3, 8, 0, 0 }, samples);
+        self.add("sceneKey", @intFromBool(camera), 1, 1, .{ 8, 0, 0, 0 }, samples);
+    }
+
     fn local(self: *Plan, w: usize, h: usize, s: d.Settings, meter: ?tone.Meter) !void {
         const gain = try local_tone.strengths(s, meter);
         const Level = extern struct { width: u32, height: u32, offset: u32 };
-        const Pair = extern struct { fine: Level, coarse: Level, highlights: f32, shadows: f32, x: u32 = 0, y: u32 = 0, mean: f32 = 0, shadow: f32 = 0, floor: f32 = 0 };
+        const Pair = extern struct { fine: Level, coarse: Level, highlights: f32, shadows: f32, x: u32 = 0, y: u32 = 0, mean: f32 = 0, shadow: f32 = 0, floor: f32 = 0, factors: local_tone.Factors = .{} };
         var levels: [10]Level = undefined;
         levels[0] = .{ .width = @intCast(w), .height = @intCast(h), .offset = 0 };
         if (self.section) |tile| {
@@ -121,6 +139,7 @@ const Plan = struct {
                 .coarse = .{ .width = @intCast(g.tone.width), .height = @intCast(g.tone.height), .offset = 0 },
                 .highlights = gain.highlights,
                 .shadows = gain.shadows,
+                .factors = local_tone.factors(meter),
                 .x = @intCast(tile.source.x),
                 .y = @intCast(tile.source.y),
                 .mean = g.scene.mean,
@@ -130,12 +149,6 @@ const Plan = struct {
             self.bind(g.tone.values);
             return;
         }
-        const step = @max(@max(w, h) / 256, 1);
-        const rows = (h - 1 - @min(step / 2, h - 1)) / step + 1;
-        const scene = [4]u32{ @intCast(w), @intCast(h), @intCast(step), @intCast(rows) };
-        self.sizes[8] = (rows + 1) * 16;
-        self.add("sceneRows", 0, rows, 1, .{ 3, 8, 0, 0 }, scene);
-        self.add("sceneKey", @intFromBool(meter != null), 1, 1, .{ 8, 0, 0, 0 }, scene);
         var count: usize = 0;
         var offset: u32 = 0;
         while (true) {
@@ -156,6 +169,7 @@ const Plan = struct {
                 .coarse = levels[count + 1],
                 .highlights = gain.highlights,
                 .shadows = gain.shadows,
+                .factors = local_tone.factors(meter),
             });
         }
     }
@@ -289,23 +303,30 @@ const Plan = struct {
         const full: f32 = @floatFromInt(edge);
         const scale = if (self.section != null) 1 else @as(f32, @floatFromInt(@max(w, h))) / full;
         var src: u32 = 4;
-        if (s.texture != 0) {
+        const active = self.masks.active;
+        if (s.texture != 0 or active.texture != 0) {
             self.window(src, w, h, 0, 21 * scale, @import("texture.zig").strength(s.texture), 0, 0);
             src = next(src);
             self.sizes[src] = w * h * 12;
         }
-        if (s.clarity != 0) {
-            const a = s.clarity / 100;
-            if (a < 0) self.surround(src, w, h, @import("clarity.zig").softening(a), .soften) else self.surround(src, w, h, a, .enhance);
+        const signs = if (active.clarity != 0) self.masks.list.items[0].clarity_signs else 0;
+        const a = s.clarity / 100;
+        if (a < 0 or signs & 1 != 0) {
+            self.surround(src, w, h, @import("clarity.zig").softening(a), .soften);
             src = next(src);
             self.sizes[src] = w * h * 12;
         }
-        if (s.dehaze != 0) {
+        if (a > 0 or signs & 2 != 0) {
+            self.surround(src, w, h, a, .enhance);
+            src = next(src);
+            self.sizes[src] = w * h * 12;
+        }
+        if (s.dehaze != 0 or active.dehaze != 0) {
             self.surround(src, w, h, s.dehaze / 100, .dehaze);
             src = next(src);
             self.sizes[src] = w * h * 12;
         }
-        if (s.chroma != 0 or s.luminance != 0) {
+        if (s.chroma != 0 or s.luminance != 0 or active.noise != 0) {
             if (!(s.smoothness >= 0 and s.smoothness <= 100 and s.chroma >= 0 and s.chroma <= 100 and s.luminance >= 0 and s.luminance <= 100)) return error.InvalidAmount;
             const Noise = extern struct { width: u32, height: u32, scale: f32, chroma: f32, detail: f32, smoothness: f32, luma: f32, luma_detail: f32, contrast: f32, floor: f32 };
             self.sizes[7] = @max(self.sizes[7], 2 * 9 * 4);
@@ -325,15 +346,17 @@ const Plan = struct {
                 self.window(src, w, h, 1, 0, 0, 0, 0);
                 src = next(src);
             }
-            if (s.luminance != 0) {
+            if (s.luminance != 0 or active.noise != 0) {
                 self.window(src, w, h, 4, 0, 0, 0, 0);
                 src = next(src);
             }
         }
-        if (s.sharpen != 0) {
+        if (s.sharpen != 0 or active.sharpness != 0) {
+            var base = s;
+            if (active.sharpness != 0) base.sharpen = 50;
             const Parameters = @import("sharpen.zig").Parameters;
             const Sharpen = extern struct { width: u32, height: u32, parameters: Parameters };
-            const data = Sharpen{ .width = @intCast(w), .height = @intCast(h), .parameters = try Parameters.init(s, scale) };
+            const data = Sharpen{ .width = @intCast(w), .height = @intCast(h), .parameters = try Parameters.init(base, scale) };
             self.sizes[next(src)] = w * h * 12;
             if (self.section) |tile| if (tile.guides.reuse.sharpen) {
                 self.add("sharpenColumns", 1, w, h, .{ src, 0, next(src), 0 }, data);
@@ -399,6 +422,7 @@ const Colour = extern struct {
     count: u32,
     profile_saturation: f32 = 1,
     contrast: u32,
+    spacing: u32 = 0,
 };
 
 const Source = extern struct {
@@ -467,14 +491,16 @@ pub const Preview = struct {
 
         if (!(@abs(s.contrast) <= 100 and @abs(s.whites) <= 100 and @abs(s.blacks) <= 100 and
             @abs(s.vibrance) <= 100 and @abs(s.saturation) <= 100)) return error.InvalidAmount;
-        // Exposure and Contrast share the pipeline already on screen.
+        const active = plan.masks.active;
+        if (active.exposure != 0 or active.temperature != 0 or active.tint != 0 or active.contrast != 0 or active.whites != 0 or active.blacks != 0) flags |= 1 << 17;
+        if (active.hue != 0 or active.saturation != 0) flags |= 1 << 18;
         if (!cached and s.contrast != 0) tone.build(&t.contrast, sensor, s, true);
         if (!cached and (s.whites != 0 or s.blacks != 0)) {
             tone.build(&t.ends, sensor, s, false);
             flags |= 16;
         }
         for (s.mixer) |band| {
-            if (band.hue != 0 or band.saturation != 0 or band.luminance != 0) {
+            if (active.hue != 0 or band.hue != 0 or band.saturation != 0 or band.luminance != 0) {
                 t.bands = try mixer.wheel(s.mixer);
                 flags |= 32;
                 break;
@@ -490,13 +516,12 @@ pub const Preview = struct {
             t.grey = try mixer.wheel(controls);
             flags |= 1024;
         } else if (options.monochrome or s.black_and_white) {
-            // Hue and gamut adjustments in the camera step preserve Y.
-            // Keep RGB only when another control still needs the channels.
-            const needs_colour = s.contrast != 0 or flags & (4 | 16 | 32 | 64 | 128 | 256 | 512) != 0 or s.highlights != 0 or s.shadows != 0;
-            flags |= if (!cached and self.frame != null and !needs_colour) @as(u32, 1 << 15) else 2048;
+            // Always after the camera step. Taking the luminance earlier rounds
+            // differently, and a mask would then move pixels outside its area.
+            flags |= 2048;
         }
         if (s.vibrance != 0 and !grey and !options.monochrome and !s.black_and_white) flags |= 4096;
-        if (s.saturation != 0) flags |= 8192;
+        if (s.saturation != 0 or active.saturation != 0) flags |= 8192;
         for (s.grading) |zone| {
             if (zone.saturation != 0 or zone.luminance != 0) {
                 t.grade = try grading.gains(s);
@@ -516,7 +541,7 @@ pub const Preview = struct {
             .sat = s.calibration.saturation,
         };
         // Finished-picture profiles apply contrast and saturation ahead of
-        // Calibration. Reuse the RAW tone table since these are exclusive.
+        // Calibration. Exposure has used the source table.
         if (self.rgb_profile) |profile| {
             tone.build(&t.profile_tone, null, .{ .contrast = profile[0] }, true);
             data.profile_saturation = 1 + profile[1] / 100;
@@ -527,11 +552,21 @@ pub const Preview = struct {
             data.exposure = 1;
             data.contrast = 0;
         }
-        if (s.highlights != 0 or s.shadows != 0) {
-            // Camera, RGB lighting and profiles, Calibration, Contrast and endpoints.
-            const early = 2 | 4 | 16 | (1 << 26) | (3 << 29);
+        const local = s.highlights != 0 or s.shadows != 0 or active.highlights != 0 or active.shadows != 0;
+        if (local) {
+            // Camera, RGB lighting and profiles, masks, Calibration, Contrast and endpoints.
+            const early = 2 | 4 | 8 | 16 | (1 << 26) | (1 << 17) | (3 << 29);
             plan.sizes[3] = self.width * self.height * 12;
-            plan.add("colour", flags & early, self.width, self.height, .{ src, 3, 0, 0 }, data);
+            // Highlights and Shadows measure the scene as it is without masks.
+            const masked: u32 = flags & (1 << 17);
+            if (masked != 0 and !cached) {
+                const step = Plan.sceneStep(self.width, self.height);
+                data.spacing = @intCast(step);
+                plan.add("colour", (flags & early & ~masked) | (1 << 19), Plan.sceneCount(self.width, step), Plan.sceneCount(self.height, step), .{ 0, 3, 0, 0 }, data);
+                plan.scene(self.width, self.height, self.frame != null);
+            }
+            plan.add("colour", flags & early, self.width, self.height, .{ 0, 3, 0, 0 }, data);
+            if (masked == 0 and !cached) plan.scene(self.width, self.height, self.frame != null);
             try plan.local(self.width, self.height, s, if (self.frame) |frame| frame.meter else null);
             flags &= ~@as(u32, early);
             data.exposure = 1;
@@ -669,7 +704,8 @@ pub const Preview = struct {
             // camera pipeline and explicit destinations compress gamut.
             if (self.frame == null and !self.linear) final.features |= 1 << 31;
         }
-        if (!sg_metal_render(self.metal, &plan.sizes, &plan.passes, plan.count, seconds, target)) return error.Metal;
+        const bytes = plan.masks.bytes();
+        if (!sg_metal_render(self.metal, &plan.sizes, &plan.passes, plan.count, bytes.ptr, bytes.len, seconds, target)) return error.Metal;
     }
 
     fn render(self: *Preview, options: raw.Settings, seconds: *f64, target: ?*anyopaque) !void {
@@ -679,6 +715,9 @@ pub const Preview = struct {
         var plan = Plan{};
         const w = self.width;
         const h = self.height;
+        defer plan.masks.deinit();
+        try plan.masks.encode(s, w, h, if (self.frame) |frame| frame.meter.pivot_ev else tone.middle);
+        const active = plan.masks.active;
         var camera_settings = options;
         camera_settings.develop = null;
         const noise_changed = self.frame != null and self.frame.?.noise_curve != null and
@@ -691,7 +730,7 @@ pub const Preview = struct {
             self.grain_key = null;
         }
         // With no later controls, specialise away the intermediate.
-        if (colourOnly(w, h, s)) {
+        if (active.texture == 0 and active.clarity == 0 and active.dehaze == 0 and active.noise == 0 and active.sharpness == 0 and colourOnly(w, h, s)) {
             self.previous = null;
             try self.colour(&plan, options, s, 1, true);
             try self.submit(&plan, seconds, target);
@@ -716,7 +755,7 @@ fn colourOnly(w: usize, h: usize, s: d.Settings) bool {
 // Direct camera samples can use the same fused colour pass at any position.
 // A scene key, pyramid or neighbourhood must never be measured on a section.
 pub export fn sg_preview_local(w: usize, h: usize, s: *const d.Settings) bool {
-    return s.highlights == 0 and s.shadows == 0 and colourOnly(w, h, s.*);
+    return s.masks == null and s.highlights == 0 and s.shadows == 0 and colourOnly(w, h, s.*);
 }
 
 // Metal borrows full pages from the decoder. Reduced frames contain
@@ -767,7 +806,7 @@ fn profileRect(frame: *const raw.Prepared, options: raw.Settings, output: []sdr.
             if (grid) @intCast(frame.width - 1) else 0,      if (grid) @intCast(frame.height - 1) else 0,
         });
         var seconds: f64 = 0;
-        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &seconds, null)) return error.Metal;
+        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &seconds, null)) return error.Metal;
     }
 }
 
@@ -795,7 +834,7 @@ pub fn deliverNative(pic: *d.Picture, rect: region.Rect, output: [*]Pixel) !void
             .stride = @intCast(pic.width),
         });
         var seconds: f64 = 0;
-        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &seconds, null)) return error.Metal;
+        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &seconds, null)) return error.Metal;
         @memcpy(output[row * rect.width ..][0 .. rows * rect.width], pixels[0 .. rows * rect.width]);
     }
 }
@@ -954,7 +993,13 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
         .grain = 24,
     };
     var scratch: [w * h * 3]f32 = undefined;
-    for (0..10) |step| {
+    var masks = try @import("masks.zig").Set.init(&.{
+        .{ .components = &.{.{ .shape = .{ .linear = .{ .start = .{ 0.25, 0.1 }, .end = .{ 0.7, 0.9 } } } }}, .edits = .{ .exposure = -0.65, .temperature = 10, .tint = -25, .contrast = 19, .highlights = 20, .shadows = -70, .whites = -35, .blacks = 15, .hue = -22, .saturation = 15 } },
+        .{ .components = &.{.{ .shape = .{ .radial = .{ .centre = .{ 0.66, 0.45 }, .radii = .{ 0.22, 0.33 }, .angle = 26 } } }}, .edits = .{ .exposure = 0.4, .clarity = 54, .texture = -85, .noise = 35, .sharpness = 27, .dehaze = 41 } },
+    });
+    defer masks.deinit();
+    masks.orientation = 6;
+    for (0..13) |step| {
         switch (step) {
             0 => {},
             1 => s.grain = 43,
@@ -968,7 +1013,10 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
                 s.size = 60;
             },
             8 => s.grain_type = 2,
-            else => s.grain_type = 0,
+            9 => s.grain_type = 0,
+            10 => s.masks = &masks,
+            11 => s = .{ .masks = &masks },
+            else => s.masks = null,
         }
         @memcpy(&scratch, pixels[0..scratch.len]);
         var picture = d.Picture{ .width = w, .height = h, .full_long_edge = 415, .pixels = &scratch };
@@ -1135,6 +1183,150 @@ test "preview maps signed and above-white primaries once into the selected linea
     }
 }
 
+// RELEASE GUARD for masks. Do not skip or loosen either test.
+// Luminance noise reduction is left out on purpose. It measures the noise of the
+// whole picture, masks included, and moves pixels outside by up to 12 in 65,535.
+const Guard = struct {
+    const m = @import("masks.zig");
+    const Route = enum { rgb, colour, monochrome, canvas_rgb, canvas_colour, canvas_monochrome };
+
+    frame: raw.Prepared,
+    finished: []Pixel,
+    canvas: *Preview,
+    finished_canvas: *Preview,
+
+    // Same pixel positions as a RAW frame and as a finished picture.
+    fn init(w: usize, h: usize) !Guard {
+        // The GPU reads these in place, so they start on a page.
+        const samples = try allocator.alloc(sdr.Linear, w * h);
+        errdefer allocator.free(samples);
+        const finished = try allocator.alloc(Pixel, w * h);
+        errdefer allocator.free(finished);
+        for (samples, finished, 0..) |*sample, *pixel, i| {
+            const x = i % w;
+            const y = i / w;
+            const rgb = [3]u16{ @intCast(300 + x * 56000 / w + y * 2300 / h), @intCast(200 + (x * 131 + y * 811) % 60000), @intCast(500 + (y * 907 + x * 53) % 50000) };
+            pixel.* = rgb ++ [1]u16{65535};
+            for (sample, rgb) |*v, c| v.* = @floatFromInt(c);
+        }
+        return .{ .finished = finished, .canvas = undefined, .finished_canvas = undefined, .frame = .{
+            .model = .{ .a7iv = .compressed },
+            .camera_profile = @import("camera_profiles.zig").a7iv,
+            .colour = .{ .averages = samples },
+            .width = w,
+            .height = h,
+            .neutral = .{ 0.5, 1, 0.625 },
+            .baseline = 0,
+            .reduced = true,
+        } };
+    }
+
+    // Separate from init, since the canvas keeps a pointer to the frame.
+    fn prepare(self: *Guard) !void {
+        var input: [*]f32 = undefined;
+        const f = &self.frame;
+        self.canvas = sg_preview_prepare(f.width, f.height, f.width, &.{ .frame = f }, &input) orelse return unavailable();
+        errdefer sg_preview_release(self.canvas);
+        self.finished_canvas = sg_preview_prepare(f.width, f.height, f.width, null, &input) orelse return error.Metal;
+        for (self.finished, 0..) |pixel, i| {
+            for (pixel[0..3], input[3 * i ..][0..3]) |code, *v| v.* = @floatCast(sdr.tables().decode[code]);
+        }
+    }
+
+    fn release(self: *Guard) void {
+        sg_preview_release(self.canvas);
+        sg_preview_release(self.finished_canvas);
+    }
+
+    fn deinit(self: *Guard) void {
+        allocator.free(self.frame.colour.averages);
+        allocator.free(self.finished);
+    }
+
+    fn draw(self: *Guard, route: Route, ev: f64, edits: d.Settings, masks: ?*m.Set, out: []Pixel) !void {
+        const w = self.frame.width;
+        const h = self.frame.height;
+        var settings = edits;
+        settings.masks = masks;
+        const plain = std.meta.eql(settings, d.Settings{});
+        const options = raw.Settings{ .monochrome = route == .canvas_monochrome, .exposure_ev = ev, .develop = if (plain) null else &settings };
+        switch (route) {
+            .rgb => try std.testing.expectEqual(0, @import("rgb_develop.zig").sg_rgb_look(self.finished.ptr, w, h, w, &.{ .exposure_ev = ev, .develop = &settings }, out.ptr, w, h)),
+            .colour, .monochrome => try std.testing.expectEqual(0, raw.sg_raw_profile(&self.frame, if (route == .colour) 1 else 2, out.ptr, w, h, &options)),
+            .canvas_rgb, .canvas_colour, .canvas_monochrome => {
+                var seconds: f64 = undefined;
+                @memcpy(out, (sg_preview_render(if (route == .canvas_rgb) self.finished_canvas else self.canvas, &options, &seconds) orelse return error.Metal)[0 .. w * h]);
+            },
+        }
+    }
+};
+
+test "a mask that changes nothing leaves every pixel, and any other leaves all pixels outside its area" {
+    const w = 96;
+    const h = 64;
+    const m = Guard.m;
+    var guard = try Guard.init(w, h);
+    defer guard.deinit();
+    try guard.prepare();
+    defer guard.release();
+    // The left third stays outside. A mask without edits covers the whole picture.
+    const part = m.Component{ .shape = .{ .linear = .{ .start = .{ 1, 0 }, .end = .{ 0.4, 0 } } } };
+    const whole = m.Component{ .shape = .{ .linear = .{ .start = .{ 1, 0 }, .end = .{ 0, 0 } } } };
+    var idle = try m.Set.init(&.{ .{ .components = &.{whole} }, .{ .components = &.{}, .invert = true, .edits = .{ .exposure = 2 } } });
+    defer idle.deinit();
+    try std.testing.expect(!@import("mask_edit.zig").sg_masks_active(&idle));
+    var set = try m.Set.init(&.{ .{ .components = &.{whole} }, .{ .components = &.{part}, .edits = .{ .exposure = 1.5, .temperature = 40, .contrast = 30, .highlights = -60, .shadows = 40, .whites = 20, .texture = 40, .clarity = 40, .dehaze = 30, .saturation = 40, .sharpness = 50 } } });
+    defer set.deinit();
+    try std.testing.expect(@import("mask_edit.zig").sg_masks_active(&set));
+
+    const sharp = d.Settings{ .contrast = 25, .whites = 20, .blacks = -15, .vibrance = 30, .saturation = 10, .vignette = -20, .grain = 20 };
+    var nearby = sharp;
+    nearby.highlights = -40;
+    nearby.shadows = 30;
+    nearby.texture = 20;
+    nearby.clarity = 20;
+    nearby.dehaze = 15;
+    nearby.luminance = 20;
+    nearby.sharpen = 40;
+    for ([_]d.Settings{ .{}, sharp, nearby }, 0..) |edits, n| for (std.enums.values(Guard.Route)) |route| {
+        var pictures: [3][w * h]Pixel = undefined;
+        for (&pictures, [_]?*m.Set{ null, &idle, &set }) |*picture, masks| try guard.draw(route, 0, edits, masks, picture);
+        try std.testing.expectEqualSlices(Pixel, &pictures[0], &pictures[1]);
+        for (0..h) |y| {
+            const row = y * w;
+            // The other filters reach across the edge of a mask. The next test has room for them.
+            if (n < 2) try std.testing.expectEqualSlices(Pixel, pictures[0][row..][0 .. w / 3], pictures[2][row..][0 .. w / 3]);
+            try std.testing.expect(!std.mem.eql(u8, std.mem.sliceAsBytes(pictures[0][row + w / 2 ..][0 .. w / 2]), std.mem.sliceAsBytes(pictures[2][row + w / 2 ..][0 .. w / 2])));
+        }
+    };
+}
+
+test "a mask leaves the far side of the picture alone under every filter that reads its surroundings" {
+    const w = 1024;
+    const h = 64;
+    const m = Guard.m;
+    var guard = try Guard.init(w, h);
+    defer guard.deinit();
+    try guard.prepare();
+    defer guard.release();
+    const edge = m.Component{ .shape = .{ .linear = .{ .start = .{ 1, 0 }, .end = .{ 0.95, 0 } } } };
+    var set = try m.Set.init(&.{.{ .components = &.{edge}, .edits = .{ .exposure = 1.5, .temperature = 40, .contrast = 30, .whites = 20, .blacks = 20, .saturation = 40 } }});
+    defer set.deinit();
+    const pictures = try allocator.alloc(Pixel, 2 * w * h);
+    defer allocator.free(pictures);
+    inline for (.{ "highlights", "shadows", "texture", "clarity", "dehaze", "sharpen" }) |name| for (std.enums.values(Guard.Route)) |route| {
+        var edits = d.Settings{ .contrast = 20 };
+        @field(edits, name) = 50;
+        try guard.draw(route, 0, edits, null, pictures[0 .. w * h]);
+        try guard.draw(route, 0, edits, &set, pictures[w * h ..]);
+        for (0..h) |y| {
+            const row = y * w;
+            // Clarity reaches furthest, 0.46 of the frame: three passes of a 0.16 surround.
+            try std.testing.expectEqualSlices(Pixel, pictures[row..][0 .. w / 3], pictures[w * h + row ..][0 .. w / 3]);
+        }
+    };
+}
+
 test "finished exposure keeps sky and skin hues in preview and export through zero" {
     const rgb = @import("rgb_develop.zig");
     const source = [_]Pixel{ .{ 50704, 57089, 61044, 65535 }, .{ 46544, 32956, 26059, 65535 } };
@@ -1182,6 +1374,82 @@ test "finished Whites follow the bright end of the grey wedge before and after e
         var seconds: f64 = undefined;
         const view = sg_preview_render(preview, &.{ .exposure_ev = ev, .develop = &edits }, &seconds) orelse return error.Metal;
         for (view[0][0..3]) |v| try std.testing.expectApproxEqAbs(linear[exported[0][0]], linear[v], 0.00015);
+    }
+}
+
+test "raised Whites and an inverted gradient match between preview and export" {
+    const w = 300;
+    const h = 40;
+    const m = @import("masks.zig");
+    var input: [*]f32 = undefined;
+    const preview = sg_preview_prepare(w, h, w, null, &input) orelse return unavailable();
+    defer sg_preview_release(preview);
+    const pixels = input[0 .. w * h * 3];
+    for (0..w * h) |i| {
+        const x = @as(f32, @floatFromInt(i % w)) / w;
+        pixels[i * 3 ..][0..3].* = .{ x, 1.1 * x * x, 0.02 + 0.03 * @as(f32, @floatFromInt(i / w)) };
+    }
+    const across = m.Component{ .invert = true, .shape = .{ .linear = .{ .start = .{ 0.2, 0 }, .end = .{ 0.8, 0.02 } } } };
+    var set = try m.Set.init(&.{ .{ .components = &.{across}, .edits = .{ .whites = 80 } }, .{ .components = &.{.{ .shape = across.shape }}, .edits = .{ .whites = -50, .blacks = 20 } } });
+    defer set.deinit();
+    for ([_]f32{ 0, 30 }) |whites| {
+        const edits = d.Settings{ .whites = whites, .masks = &set };
+        var copy: [w * h * 3]f32 = undefined;
+        @memcpy(&copy, pixels);
+        var picture = d.Picture{ .width = w, .height = h, .full_long_edge = w, .pixels = &copy };
+        try d.apply(&picture, edits, std.testing.allocator);
+        var seconds: f64 = undefined;
+        const out = sg_preview_render(preview, &.{ .develop = &edits }, &seconds) orelse return error.Metal;
+        for (picture.rows(0, h), 0..) |rgb, i| for (gamut.deliver(gamut.prophoto, rgb), 0..) |v, c|
+            try std.testing.expectApproxEqAbs(@as(f64, std.math.clamp(v, 0, 1)), sdr.tables().decode[out[i][c]], 0.00015);
+    }
+}
+
+test "a mask at full strength does what the slider for the whole photo does" {
+    const w = 96;
+    const h = 64;
+    const m = Guard.m;
+    var guard = try Guard.init(w, h);
+    defer guard.deinit();
+    try guard.prepare();
+    defer guard.release();
+    const linear = &sdr.tables().decode;
+    // One even mask, and one that fades out beyond the left half. Only the second
+    // needs the curve for each pixel instead of a table for the whole photo.
+    const even = m.Component{ .shape = .{ .linear = .{ .start = .{ 1, 0 }, .end = .{ 2, 0 } } } };
+    const fading = m.Component{ .shape = .{ .linear = .{ .start = .{ 0.5, 0 }, .end = .{ 0.9, 0 } } } };
+    inline for (.{ "exposure", "contrast", "whites", "blacks", "highlights", "shadows", "saturation" }) |name| {
+        const exposure = comptime std.mem.eql(u8, name, "exposure");
+        // These read their surroundings, so a mask that fades gives them others.
+        const nearby = comptime std.mem.eql(u8, name, "highlights") or std.mem.eql(u8, name, "shadows");
+        for ([_]f32{ -40, 40 }) |change| for ([_]m.Component{ even, fading }) |shape| for (std.enums.values(Guard.Route)) |route| {
+            if (nearby and shape.shape.linear.start[0] != 1) continue;
+            // Exposure on a RAW acts before its profile, a mask after it.
+            if (exposure and route != .rgb and route != .canvas_rgb) continue;
+            // Raising Whites follows its own curve in a mask. See develop_tone.zig.
+            if (change > 0 and comptime std.mem.eql(u8, name, "whites")) continue;
+            var edits = m.Edits{};
+            @field(edits, name) = if (exposure) change / 40 else change;
+            var set = try m.Set.init(&.{.{ .components = &.{shape}, .edits = edits }});
+            defer set.deinit();
+            var base = d.Settings{};
+            var whole = base;
+            if (!exposure) {
+                @field(base, name) = 10;
+                @field(whole, name) = 10 + change;
+            }
+            var pictures: [2][w * h]Pixel = undefined;
+            try guard.draw(route, if (exposure) change / 40 else 0, whole, null, &pictures[0]);
+            try guard.draw(route, 0, base, &set, &pictures[1]);
+            for (0..h) |y| for (pictures[0][y * w ..][0 .. w / 2 - 1], pictures[1][y * w ..][0 .. w / 2 - 1]) |slider, mask| {
+                for (slider[0..3], mask[0..3]) |a, b| {
+                    std.testing.expectApproxEqAbs(linear[a], linear[b], 0.00025) catch |err| {
+                        std.debug.print("{s} {d} on {t}, even {}\n", .{ name, change, route, shape.shape.linear.start[0] == 1 });
+                        return err;
+                    };
+                }
+            };
+        };
     }
 }
 

@@ -65,6 +65,7 @@ final class Library {
                 keepingCandidate = false
                 endPreview()
                 keyboard.drag = nil
+                if masking { masks.cancelDrag() }
                 draft = nil
                 pendingCrop = nil
                 if (cropTool || sampling) && originalOffline { endTools() }
@@ -98,6 +99,8 @@ final class Library {
     var cropTool: Bool { workspace.crop }
     var sampling: Bool { workspace.sampling }
     var clipping: Bool { workspace.clipping }
+    var masking: Bool { workspace.masking }
+    @ObservationIgnored private(set) lazy var masks = MaskSession(host: self)
     var compare: Bool { workspace.compare }
     var comparison: Compare?
     var keepingCandidate = false
@@ -117,7 +120,12 @@ final class Library {
     @discardableResult
     func send(_ action: WorkspaceShortcut) -> Bool {
         if let comparison { return comparison.send(action, in: self) }
-        if (action == .crop || action == .balance) && originalOffline { return true }
+        if originalOffline {
+            switch action {
+            case .crop, .balance, .mask, .gradient: return true
+            default: break
+            }
+        }
         if action == .comparePhotos {
             guard let session = Compare(self) else { return false }
             send(.grid)
@@ -136,6 +144,7 @@ final class Library {
             default: break
             }
         }
+        if masking, masks.handle(action) { return true }
         var next = workspace
         guard sg_workspace_send(&next, action.command) else { return false }
         if !next.crop { pendingCrop = nil }
@@ -149,6 +158,8 @@ final class Library {
             keepingCandidate = false
             refresh()
         }
+        if case .gradient(let radial) = action { masks.arm(radial: radial) }
+        else if !masking { masks.close() }
         return true
     }
 
@@ -158,6 +169,7 @@ final class Library {
 
     func endTools() {
         pendingCrop = nil
+        masks.close()
         sg_end_tools(&workspace)
     }
 

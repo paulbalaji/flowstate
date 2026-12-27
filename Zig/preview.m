@@ -144,7 +144,7 @@ void *sg_metal_prepare(size_t bytes, size_t tables, void *samples, size_t shared
     }
 }
 
-bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size_t count, double *seconds, void *target) {
+bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size_t count, const void *masks, size_t maskBytes, double *seconds, void *target) {
     @autoreleasepool {
         SGPreview *picture = (__bridge SGPreview *)handle;
         id<MTLTexture> texture = (__bridge id<MTLTexture>)target;
@@ -157,9 +157,19 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
             picture->buffers[i] = [library.device newBufferWithLength:sizes[i] options:MTLResourceStorageModePrivate];
             if (!picture->buffers[i]) return false;
         }
+        id<MTLBuffer> selection = nil;
+        if (maskBytes) {
+            selection = [library.device newBufferWithBytes:masks length:maskBytes options:MTLResourceStorageModeShared];
+            if (!selection) return false;
+        }
         id<MTLCommandBuffer> command = [picture->queue commandBuffer];
         id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
         if (!encoder) return false;
+        if (selection) [encoder setBuffer:selection offset:0 atIndex:6];
+        else {
+            const uint32_t empty[20] = {0};
+            [encoder setBytes:empty length:sizeof(empty) atIndex:6];
+        }
         [encoder setBuffer:picture->buffers[2] offset:0 atIndex:4];
         for (size_t i = 0; i < count; ++i) {
             const Pass *pass = &passes[i];

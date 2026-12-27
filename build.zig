@@ -24,6 +24,8 @@ pub fn build(b: *std.Build) void {
     sqlite.addIncludePath(.{ .cwd_relative = include });
     core.addImport("sqlite", sqlite.createModule());
     const engine = b.addObject(.{ .name = "grain", .root_module = core });
+    // Reading JSON numbers needs 128-bit floats, which macOS has no helpers for.
+    engine.bundle_compiler_rt = true;
     const main = b.addObject(.{ .name = "main", .root_module = b.createModule(.{
         .root_source_file = b.path("Zig/main.zig"),
         .target = target,
@@ -39,8 +41,18 @@ pub fn build(b: *std.Build) void {
 
     // Use Apple's linker for the SDK's SQLite stubs, including arm64e SDKs.
     const tests = b.addTest(.{ .root_module = core, .emit_object = true });
+    // Zig 0.17.1 test-obj leaves quad-precision JSON conversions unresolved
+    // even with -fcompiler-rt. Supply the runtime to Apple's linker directly.
+    const runtime = b.addObject(.{ .name = "test-runtime", .root_module = b.createModule(.{
+        .root_source_file = b.addWriteFiles().add("runtime.zig", ""),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    }) });
+    runtime.bundle_compiler_rt = true;
     const link = b.addSystemCommand(&.{ "xcrun", "clang", "-target", "arm64-apple-macos14", "-isysroot", sdk });
     link.addFileArg(tests.getEmittedBin());
+    link.addFileArg(runtime.getEmittedBin());
     link.addFileArg(preview);
     link.addArgs(&.{ "-framework", "Metal", "-framework", "Foundation", "-framework", "ImageIO", "-framework", "CoreGraphics", "-framework", "CoreFoundation", "-lsqlite3", "-lxml2", "-lz", "-o" });
     const binary = link.addOutputFileArg("tests");

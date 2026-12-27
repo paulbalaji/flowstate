@@ -23,6 +23,7 @@ pub const Workspace = extern struct {
     full: bool = false,
     zoom: u8 = 0,
     previous_zoom: u8 = 1,
+    masking: bool = false,
 
     fn magnify(self: *Workspace, value: u8) void {
         if (value != self.zoom) {
@@ -63,6 +64,7 @@ export fn sg_set_zoom(s: *Workspace, value: u8) void {
 export fn sg_end_tools(s: *Workspace) void {
     s.crop = false;
     s.sampling = false;
+    s.masking = false;
 }
 
 // Buttons and keys feed the same reducer. No catalogue or platform callbacks
@@ -90,6 +92,16 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
                 s.sampling = !s.sampling;
                 s.crop = false;
             }
+            s.masking = false;
+        },
+        // A new gradient opens Masking, the tool's own key also closes it.
+        .mask, .gradient => {
+            const open = !s.masking or cmd.action == .gradient;
+            s.open(.develop);
+            s.before = false;
+            s.inspector = true;
+            sg_end_tools(s);
+            s.masking = open;
         },
         .compare => {
             s.open(.develop);
@@ -123,6 +135,11 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
             }
         },
         .escape => {
+            // Leave the photo zoomed as it was, since that is how masks are placed.
+            if (s.masking) {
+                s.masking = false;
+                return true;
+            }
             if (!s.full and s.zoom == 0 and !s.develop and !s.compare) s.loupe = false;
             s.full = false;
             s.compare = false;
@@ -234,4 +251,24 @@ test "dimmed lights take precedence over full screen and lights out stays black"
     try std.testing.expectEqual(0.0, sg_canvas_white(.{ .develop = true, .lights = 2 }, 0));
     try std.testing.expectEqual(0.0, sg_canvas_white(.{ .loupe = true, .full = true }, 0));
     try std.testing.expectEqual(0.0, sg_canvas_white(.{ .full = true }, 0));
+}
+
+test "Masking replaces the other tools, and Escape closes it without losing the zoom" {
+    var state = sg_workspace_init();
+    _ = send(&state, shortcut.resolve('r', .{}));
+    _ = send(&state, shortcut.resolve('W', .{ .shift = true }));
+    try std.testing.expect(state.develop and state.masking and !state.crop);
+    _ = send(&state, shortcut.resolve('m', .{ .develop = true, .single = true, .masking = true }));
+    _ = send(&state, .{ .action = .zoom });
+    try std.testing.expect(state.masking and state.zoom != 0);
+    _ = send(&state, .{ .action = .escape });
+    try std.testing.expect(!state.masking and state.zoom != 0 and state.develop);
+    _ = send(&state, shortcut.resolve('M', .{ .shift = true }));
+    _ = send(&state, shortcut.resolve('W', .{ .shift = true }));
+    try std.testing.expect(!state.masking);
+    for ([_]shortcut.Action{ .crop, .balance, .grid }) |tool| {
+        _ = send(&state, .{ .action = .gradient });
+        _ = send(&state, .{ .action = tool });
+        try std.testing.expect(!state.masking);
+    }
 }

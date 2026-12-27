@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Masks with linear and radial gradients. Draw them on the photo, add, subtract or intersect them, and give each mask its own sliders. Open Masking with ⇧W, or start a gradient with M or ⇧M. The list floats over the photo, where you can move it or fold it into a strip.
+- Linear and radial gradient masks in Lightroom XMP presets now apply, next to the masks already on the photo. The preset panel names any mask it cannot draw yet.
 - Reopen a project on this Mac at the same photo in Library or Develop, with your folder or collection, filters, sort order and place in the grid. If the photo is gone or hidden, the grid opens at a nearby photo.
 - Choose **Second copy** in Import to check two destinations independently against the card. The report tells you which copy failed.
 - Drop an exported photo on the window or choose File → Find Exported Edit to open the original and save the exported edit as a snapshot or virtual copy. If several exports match, flowstate selects the one with the same filename first. Use the arrow keys to compare possible matches. The catalogue stores export details privately.
@@ -25,7 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Auto tells you when the photo is already balanced. Crop shows the swap arrow only for shapes you can turn. Empty folder lists disappear and counts use the singular for one item.
-- Copy and Sync now start with just the settings you changed on this photo. Tick Crop & 90° Turns to include the framing.
+- Copy and Sync now start with just the settings you changed on this photo. Tick Masks or Crop & 90° Turns to include local edits or framing.
 - When your Mac runs low on memory, flowstate releases cached previews while keeping the current photo open.
 - On large selections, it’s faster to apply stars, flags and presets, paste or sync settings, and undo these changes.
 - Large catalogues and projects open faster, especially with many folders and collections.

@@ -236,7 +236,7 @@ const Preset = struct {
         while (item) |node| : (item = node.next) {
             const key = node.key;
             if (key.len == 0) return invalid;
-            if (metadata(key)) continue;
+            if (metadata(key) or is(key, "tiff:Orientation")) continue;
             if (seen.count() >= 1024 or (try seen.getOrPut(scratch, key)).found_existing) return invalid;
             if (is(key, "CameraModelRestriction") and node.text.len == 0) continue;
             if (std.mem.startsWith(u8, key, "Table_") or is(key, "Look")) continue;
@@ -248,6 +248,13 @@ const Preset = struct {
                 continue;
             }
             if (profile) continue;
+            if (is(key, "MaskGroupBasedCorrections")) {
+                const set = try @import("mask_xmp.zig").read(self.arena.allocator(), parent, node);
+                self.edits.masks = set;
+                for (set.masks) |mask| try self.record(mask.name, mask.unsupported == null);
+                if (set.masks.len == 0) try self.record(key, true);
+                continue;
+            }
             if (channel(key)) |i| {
                 self.edits.curves[i] = try curve(self.arena.allocator(), node);
                 try self.record(key, true);
@@ -365,6 +372,7 @@ pub export fn sg_preset_key(preset: *const Preset, applied: bool, index: usize) 
 
 pub export fn sg_preset_release(preset: ?*Preset) void {
     const p = preset orelse return;
+    if (p.edits.masks) |set| set.deinit();
     p.arena.deinit();
     std.heap.page_allocator.destroy(p);
 }
@@ -488,6 +496,57 @@ test "inset channel knots hold the ends without bending the straight segment" {
     try std.testing.expectEqual(@as(f32, 0), rgb[2]);
     try std.testing.expectApproxEqAbs(@as(f32, @floatCast(transfer.decode(0.25))), rgb[5], 1e-5);
     try std.testing.expectEqual(@as(f32, 1), rgb[8]);
+}
+
+test "preset keeps a mixed mask intact without applying its supported half" {
+    const ramp = "<r:li c:What=\"Mask/Gradient\" c:FullX=\"0\" c:FullY=\"0\" c:ZeroX=\"1\" c:ZeroY=\"0\"/>";
+    const input = start ++ "c:Exposure2012=\"1\"><c:MaskGroupBasedCorrections><r:Seq>" ++
+        "<r:li><r:Description c:What=\"Correction\" c:CorrectionName=\"Sky\" c:LocalExposure2012=\"0.5\"><c:CorrectionMasks><r:Seq>" ++
+        ramp ++ "<r:li c:What=\"Mask/Subject\" c:MaskName=\"Person\"/></r:Seq></c:CorrectionMasks></r:Description></r:li>" ++
+        "<r:li c:What=\"Correction\" c:CorrectionName=\"Face\" c:CorrectionAmount=\"0.5\" c:LocalExposure2012=\"-0.5\"><c:CorrectionMasks><r:Seq>" ++
+        "<r:li c:What=\"Mask/CircularGradient\" c:Left=\"0.25\" c:Right=\"0.75\" c:Top=\"0\" c:Bottom=\"1\" c:Feather=\"0\" c:Flipped=\"true\"/>" ++
+        "</r:Seq></c:CorrectionMasks></r:li>" ++
+        "<r:li c:What=\"Correction\" c:CorrectionName=\"Blur\" c:LocalSharpness=\"-0.75\" c:LocalExposure2012=\"0.1\"><c:CorrectionMasks><r:Seq>" ++
+        ramp ++ "</r:Seq></c:CorrectionMasks></r:li>" ++
+        "<r:li c:What=\"Correction\" c:CorrectionName=\"Beyond\" c:LocalExposure2012=\"1.25\"><c:CorrectionMasks><r:Seq>" ++
+        ramp ++ "</r:Seq></c:CorrectionMasks></r:li>" ++
+        "<r:li c:What=\"Correction\" c:CorrectionName=\"Leaves\" c:LocalExposure2012=\"0.5\"><c:CorrectionMasks><r:Seq>" ++
+        "<r:li c:What=\"Mask/RangeMask\"><c:CorrectionRangeMask c:Type=\"1\" c:Version=\"3\"/></r:li>" ++
+        "</r:Seq></c:CorrectionMasks></r:li></r:Seq></c:MaskGroupBasedCorrections>" ++ end;
+    var bytes = input.*;
+    var h: ?*Preset = null;
+    try std.testing.expectEqual(0, sg_preset_read(&bytes, bytes.len, &h));
+    defer sg_preset_release(h);
+    @memset(&bytes, 0);
+    const preset = h.?;
+    try std.testing.expectEqual(1, preset.raw.exposure_ev);
+    try std.testing.expectEqualStrings("Sky", std.mem.span(sg_preset_key(preset, false, 0).?));
+    const record = @import("mask_record.zig");
+    var len: usize = 0;
+    const json = record.sg_masks_json(preset.edits.masks, &len).?;
+    var copy: ?*@import("masks.zig").Set = null;
+    try std.testing.expectEqual(0, record.sg_masks_read(json, len, &copy));
+    defer record.sg_masks_release(copy);
+    try std.testing.expectEqualStrings("Blur", std.mem.span(sg_preset_key(preset, false, 1).?));
+    try std.testing.expectEqualStrings("LocalSharpness", copy.?.masks[2].unsupported.?.kind);
+    try std.testing.expect(copy.?.masks[3].unsupported != null);
+    try std.testing.expectEqualStrings("Beyond", std.mem.span(sg_preset_key(preset, false, 2).?));
+    try std.testing.expectEqualStrings("LocalExposure2012", copy.?.masks[3].unsupported.?.kind);
+    try std.testing.expectEqualStrings("Leaves", std.mem.span(sg_preset_key(preset, false, 3).?));
+    const leaves = copy.?.masks[4].unsupported.?;
+    try std.testing.expectEqualStrings("Mask/RangeMask", leaves.kind);
+    try std.testing.expect(std.mem.indexOf(u8, leaves.data, "CorrectionRangeMask") != null);
+    const saved = copy.?.masks[0].unsupported.?;
+    try std.testing.expectEqualStrings("Mask/Subject", saved.kind);
+    try std.testing.expect(std.mem.indexOf(u8, saved.data, "Person") != null and std.mem.indexOf(u8, saved.data, "FullX") != null);
+    var pixels: [20 * 10 * 3]f32 = @splat(0.25);
+    var pic = d.Picture{ .width = 20, .height = 10, .pixels = &pixels, .full_long_edge = 20 };
+    try d.apply(&pic, .{ .masks = copy }, std.testing.allocator);
+    for (0..10) |y| for (0..20) |x| {
+        const u = @as(f64, @floatFromInt(x)) - 9.5;
+        const v = @as(f64, @floatFromInt(y)) - 4.5;
+        try std.testing.expectEqual(@as(f32, if (u * u + v * v < 25) 0.125 else 0.25), pixels[(y * 20 + x) * 3]);
+    };
 }
 
 test "creative strengths combine with explicit sliders and leave unrelated treatments alone" {

@@ -117,13 +117,15 @@ Use the arrow keys on a focused slider, with Shift for larger steps or Option fo
 
 F shows the photo full view and F5 to F8 toggle each panel. Option-Tab and Option-Shift-Tab hide panels from anywhere except a text field. Right-click the photo in Loupe or Develop to change the **Background Colour** from Darker Grey. See the [full shortcut list](docs/lightroom-coverage.md#mac-shortcuts).
 
+In the unreleased build, press ⇧W for **Masking**. Press M and drag for a linear gradient or ⇧M for a radial one. Add, subtract or intersect more gradients under the mask, then set its sliders. O shows what the mask covers, ↑ and ↓ move through the list, Delete removes the selected gradient and Esc closes the tool.
+
 Crops use fixed shapes such as 3:2, 4:5, 16:9 and square. Press X while cropping to swap orientation and **Return** to apply. Changing photo or tool first discards the crop. You cannot resize a crop freely yet, and the crop tool has no straighten control. **Transform → Rotate** can level a photo. Imported crops and angles are kept.
 
 If two cameras disagree on the time, right-click selected photos and choose **Adjust capture time…**. The originals’ EXIF does not change.
 
 ### Share Develop settings
 
-Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You choose which settings to include and can save that list as a subset. In the unreleased build, Copy and Sync start with the changes on this photo except crop and 90° turns. **Modified** restores that selection. Paste applies the settings you copied. White Balance only transfers between RAW photos or between finished pictures. **Auto Sync** applies each change to the selection and switches off when you leave Develop. In the unreleased build, presets, Paste, Sync and Auto Sync skip offline photos and tell you how many they skipped. **Match Total Exposures** (⌥⇧⌘M) evens out a sequence using shutter speed, aperture and ISO. It skips photos with missing data or whose Exposure would pass ±5, and cannot account for changing light. One Undo restores the whole batch.
+Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You choose which settings to include and can save that list as a subset. In the unreleased build, Copy and Sync start with the changes on this photo except masks, crop and 90° turns. **Modified** restores that selection. Paste applies the settings you copied. White Balance only transfers between RAW photos or between finished pictures. **Auto Sync** applies each change to the selection and switches off when you leave Develop. In the unreleased build, presets, Paste, Sync and Auto Sync skip offline photos and tell you how many they skipped. **Match Total Exposures** (⌥⇧⌘M) evens out a sequence using shutter speed, aperture and ISO. It skips photos with missing data or whose Exposure would pass ±5, and cannot account for changing light. One Undo restores the whole batch.
 
 ### Choose grain
 
@@ -195,7 +197,7 @@ flowstate doesn’t apply Lightroom edits from XMP files or from XMP saved insid
 
 ## Bring presets and catalogues from Lightroom
 
-The app finds your installed Lightroom presets, both XMP and older `.lrtemplate` files. Use + under **Presets** to add others. Click the arrow beside a preset to see its settings. Clicking the preset applies it. Black and white profiles become Monochrome and other profiles become Colour. Presets that use Modern 01 adjust Saturation. Those that use B&W 03 adjust Contrast and the Aqua and Blue sliders in B&W Mix. You can change these settings after applying the preset. Masks and automatic B&W mixes are skipped. [How settings are mapped](docs/lightroom-coverage.md#preset-mapping).
+The app finds your installed Lightroom presets, both XMP and older `.lrtemplate` files. Use + under **Presets** to add others. Click the arrow beside a preset to see its settings. Clicking the preset applies it. Black and white profiles become Monochrome and other profiles become Colour. Presets that use Modern 01 adjust Saturation. Those that use B&W 03 adjust Contrast and the Aqua and Blue sliders in B&W Mix. You can change these settings after applying the preset. The unreleased build adds linear and radial gradients from XMP presets to existing masks. Other masks and automatic B&W mixes are skipped. [How settings are mapped](docs/lightroom-coverage.md#preset-mapping).
 
 ### Try a Classic catalogue locally
 

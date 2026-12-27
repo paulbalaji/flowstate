@@ -129,6 +129,7 @@ extension Checks {
                    "an offline original is reported")
 
         let env = ProcessInfo.processInfo.environment
+        try await maskRAWChecks(env["MASK_RAWS"], folder: folder)
         for path in ["Q3_DNG", "GR3_DNG", "A7IV_COMPRESSED_ARW", "ZR_NEF", "IPHONE_DNG", "CANON_CR2",
                      "Q3_NOISY_DNG", "R6_CR3", "R6_ORDINARY_CR3"] {
             guard let file = env[path] else { continue }

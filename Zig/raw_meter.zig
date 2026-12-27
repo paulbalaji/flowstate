@@ -21,7 +21,7 @@ pub export fn sg_raw_meter_area(source: ?*const raw.Prepared, settings: ?*const 
     var high: geometry.Point = @splat(-std.math.inf(f64));
     for ([_]f64{ left, right }) |x| {
         for ([_]f64{ top, bottom }) |y| {
-            const place = plan.place(x * plan.size[0], y * plan.size[1]) orelse return 3;
+            const place = plan.sourcePoint(x * plan.size[0], y * plan.size[1], true) orelse return 3;
             low = @min(low, place);
             high = @max(high, place);
         }

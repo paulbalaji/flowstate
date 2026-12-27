@@ -17,6 +17,7 @@
 #include "histogram.h"
 #include "render.h"
 #include "develop.h"
+#include "mask_edit.h"
 #include "catalogue.h"
 #include "model.h"
 #include "jobs.h"
@@ -125,7 +126,7 @@ typedef enum { SG_WB_MANUAL, SG_WB_AS_SHOT, SG_WB_AUTO, SG_WB_UNSUPPORTED } sg_w
 sg_white_mode sg_preset_white_mode(const char *mode);
 
 // Pass the complete UTF-8 XMP or .lrtemplate file (8 MiB maximum).
-// On success the handle owns the settings, curves and strings.
+// On success the handle owns the settings, masks, curves and key strings.
 // The file buffer can be released immediately. Errors leave *out null.
 // 1 invalid argument, 2 malformed file, 3 invalid table, 4 allocation failure.
 typedef struct sg_preset sg_preset;
@@ -142,7 +143,7 @@ const sg_develop_settings *sg_preset_adapted(const sg_preset *preset);
 int32_t sg_preset_profile(const sg_preset *preset);
 // Borrowed original name when replaced, otherwise NULL.
 const char *sg_preset_unavailable_profile(const sg_preset *preset);
-// Enumerate original Lightroom keys from index zero until NULL. An applied
+// Enumerate Lightroom keys, and mask names from zero until NULL. An applied
 // zero is an explicit reset. Omitted settings retain their default values.
 const char *sg_preset_key(const sg_preset *preset, bool applied, size_t index);
 void sg_preset_release(sg_preset *preset);

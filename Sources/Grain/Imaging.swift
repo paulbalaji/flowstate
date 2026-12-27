@@ -678,7 +678,7 @@ extension Imaging {
     }
 
     private static func outputSize(_ photo: Photo, native size: CGSize) -> CGSize? {
-        return photo.edits.withEngineSettings(edge: 0, geometryOnly: true) { edits in
+        return try? photo.edits.withEngineSettings(edge: 0, geometryOnly: true) { edits in
             var w = 0, h = 0
             guard sg_develop_size(Int(size.width), Int(size.height), edits, &w, &h) == 0 else { return nil }
             return CGSize(width: w, height: h)

@@ -129,6 +129,8 @@ import os
         print("PASS named subsets, selective Copy, Paste, Sync and Previous across cameras, Undo and Redo")
         try checkCrop(root)
         print("PASS staged Crop, aspect swap, Cancel, Enter, selection, Auto Sync and Undo")
+        try checkMasks(root)
+        print("PASS Masking drags, sliders, keys, Copy, Previous, Auto Sync, newer records and Undo")
         try checkExposureMatch(root)
         print("PASS Match Total Exposures in Library and Develop, mixed cameras, skips and one-step Undo")
         try checkRelink(library.catalogue, root: root)

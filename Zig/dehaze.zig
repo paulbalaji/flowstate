@@ -25,6 +25,11 @@ const Haze = struct {
     amount: f32,
     pub const sigma = 0.08;
 
+    pub fn at(self: Haze, pic: *const develop.Picture, i: usize) ?Haze {
+        const value = pic.local.amount("dehaze", i, self.amount);
+        return if (value == 0) null else .{ .amount = value / 100 };
+    }
+
     pub fn measure(_: Haze, tile: surround.Tile) Field {
         // Average before taking minima so a single noisy site cannot set the veil.
         const step = @max(1, (tile.width + 2) / 4);
@@ -113,8 +118,8 @@ const Haze = struct {
 };
 
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
-    if (s.dehaze == 0 and !(pic.guides != null and pic.guides.?.phase == .scene)) return;
-    try surround.apply(pic, scratch, Haze{ .amount = s.dehaze / 100 });
+    if (s.dehaze == 0 and !pic.local.has("dehaze") and !local.Guides.preparing(pic)) return;
+    try surround.apply(pic, scratch, Haze{ .amount = s.dehaze });
 }
 
 test "dehaze responds to a dark surround, preserves neutral endpoints and reverses direction" {

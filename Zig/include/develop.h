@@ -19,6 +19,22 @@ typedef struct {
     size_t count; // zero for identity
 } sg_develop_curve;
 
+// A v1 JSON record is a snapshot. Use one handle per photo and render
+// size. Do not render and update a handle concurrently. Input bytes are
+// copied. On failure keep the prior record intact, including newer versions.
+// 0 success, 1 null argument, 2 invalid record/layout, 3 locked record,
+// 4 allocation failed. On 3 read returns a handle for exact JSON retrieval
+// and release only. Only release handles from sg_masks_read.
+struct sg_masks;
+int32_t sg_masks_read(const uint8_t *bytes, size_t len, struct sg_masks **out);
+const uint8_t *sg_masks_json(struct sg_masks *set, size_t *len); // borrowed
+void sg_masks_release(struct sg_masks *set);
+
+// Optional warm-up. Reuse the previous snapshot's unchanged weights.
+// width and height are the uncropped upright input, in pixels.
+int32_t sg_masks_prepare(struct sg_masks *set, const struct sg_masks *previous,
+                         size_t width, size_t height);
+
 // Use sg_develop_defaults before setting individual sliders. All amounts in
 // slider units, signed percentages except where indicated.
 typedef struct {
@@ -52,7 +68,37 @@ typedef struct {
         float shadow_tint;
         float hue[3], saturation[3]; // red, green, blue primaries
     } calibration;
+    struct sg_masks *masks; // one handle per photo and concurrent render
 } sg_develop_settings;
+
+// Orientation is the EXIF value recorded with the mask, 1 if upright.
+// Screen points are pixels in sg_develop_size output, top left origin.
+typedef struct {
+    size_t width, height;
+    const sg_develop_settings *settings;
+    uint32_t orientation;
+} sg_mask_view;
+typedef struct { double x, y; } sg_mask_point;
+enum { SG_MASK_LINEAR, SG_MASK_RADIAL };
+typedef struct {
+    uint32_t kind;
+    sg_mask_point a, b; // linear start/end or radial centre/radii
+    double angle, feather; // clockwise degrees, fraction 0..1
+} sg_gradient;
+enum { SG_MASK_CREATE, SG_MASK_MOVE, SG_MASK_FIRST, SG_MASK_SECOND, SG_MASK_ROTATE, SG_MASK_FEATHER };
+typedef struct { sg_mask_point move, first, second, rotate, feather; } sg_mask_points;
+int32_t sg_mask_handles(const sg_mask_view *view, const sg_gradient *gradient, sg_mask_points *out);
+// Return the nearest handle code within tolerance in output pixels or -1.
+int32_t sg_mask_hit(const sg_mask_view *view, const sg_gradient *gradient,
+                    sg_mask_point p, double tolerance);
+// Pass the original gradient and mouse-down point for each drag update.
+// Create needs just the kind in a zeroed gradient. No change on failure.
+int32_t sg_mask_drag(const sg_mask_view *view, sg_gradient *gradient, uint32_t handle,
+                     sg_mask_point from, sg_mask_point to, bool shift);
+// One mask by zero-based index before amount and enabled. count is output
+// width * height. A value of one means fully selected, zero unselected.
+int32_t sg_masks_overlay(struct sg_masks *set, size_t index, const sg_mask_view *view,
+                         float *weights, size_t count);
 
 void sg_develop_defaults(sg_develop_settings *out);
 // Query the packed output dimensions before applying crop, rotation or resize.

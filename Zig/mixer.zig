@@ -66,7 +66,7 @@ pub fn sample(table: *const Wheel, hue: f32) Band {
 
 pub fn apply(picture: *d.Picture, settings: d.Settings, _: std.mem.Allocator) !void {
     for (settings.mixer) |band| {
-        if (band.hue != 0 or band.saturation != 0 or band.luminance != 0) {
+        if (band.hue != 0 or band.saturation != 0 or band.luminance != 0 or picture.local.has("hue")) {
             const table = try wheel(settings.mixer);
             return d.parallel(picture, &table, rows);
         }
@@ -74,7 +74,7 @@ pub fn apply(picture: *d.Picture, settings: d.Settings, _: std.mem.Allocator) !v
 }
 
 fn rows(table: *const Wheel, picture: *d.Picture, first: usize, end: usize) void {
-    for (picture.rows(first, end)) |*rgb| {
+    for (picture.rows(first, end), first * picture.width..) |*rgb, i| {
         const r, const g, const b = rgb.*;
         const peak = @max(r, g, b);
         const span = peak - @min(r, g, b);
@@ -85,7 +85,8 @@ fn rows(table: *const Wheel, picture: *d.Picture, first: usize, end: usize) void
         const base: f64 = if (peak == r) (if (first_channel < second_channel) 360 else 0) else if (peak == g) 120 else 240;
         const hue: f32 = @floatCast(base + (first_channel - second_channel) * 60 / span);
         const band = sample(table, hue);
-        const turn = band.hue;
+        const local_hue = picture.local.delta("hue", i);
+        const turn = if (local_hue == 0) band.hue else @mod(540 + band.hue + local_hue, 360) - 180;
         const sat = band.saturation;
         const lum = band.luminance;
         if (turn == 0 and sat == 0 and lum == 0) continue;

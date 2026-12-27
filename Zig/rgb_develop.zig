@@ -103,7 +103,7 @@ const to_xyz = [9]f64{
 // A finished picture already has a white point. Increase the ratio of
 // light to remaining headroom, keeping both endpoints fixed. The toe,
 // midtone gain and breadth of the shoulder follow the grey wedge.
-fn brighten(x: f64, ev: f64) f64 {
+pub fn brighten(x: f64, ev: f64) f64 {
     // Start at the nominal gain near black, then lift the shadows
     // smoothly towards the measured strength at middle grey.
     const toe = x * (165 + 55 * ev);

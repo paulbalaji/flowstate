@@ -187,7 +187,7 @@ private final class NativeGuides: @unchecked Sendable {
         guard !Task.isCancelled else { return nil }
         let box = sg_region(x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
         var settings = camera.settings(edits)
-        return edits.withEngineSettings(edge: 0, raw: true) { develop in
+        return try? edits.withEngineSettings(edge: 0, raw: true) { develop in
             settings.develop = develop
             guard let handle = sg_guides_prepare(camera.handle, &settings, box) else { return nil }
             return NativeGuides(camera, rect, edits, handle)
@@ -197,7 +197,7 @@ private final class NativeGuides: @unchecked Sendable {
     @concurrent func complete() async {
         guard !Task.isCancelled else { return }
         var settings = camera.settings(edits)
-        edits.withEngineSettings(edge: 0, raw: true) { develop in
+        try? edits.withEngineSettings(edge: 0, raw: true) { develop in
             settings.develop = develop
             _ = sg_guides_complete(handle, &settings)
         }
@@ -217,7 +217,7 @@ private final class NativeGuides: @unchecked Sendable {
         let w = Int(rect.width), h = Int(rect.height)
         var pixels = Data(count: w * h * 8)
         var settings = camera.settings(edits)
-        let ok = edits.withEngineSettings(edge: 0, raw: true) { develop in
+        let ok = try edits.withEngineSettings(edge: 0, raw: true) { develop in
             settings.develop = develop
             return pixels.withUnsafeMutableBytes { buffer in
                 sg_guides_render(handle, &settings, buffer.bindMemory(to: UInt16.self).baseAddress)
@@ -275,7 +275,7 @@ package actor EngineQueue {
     package func dragDetail(_ photo: Photo, rect: CGRect, over base: CanvasFrame) throws -> CanvasFrame? {
         guard let original, original.digest == photo.digest, original.frame.colour == photo.edits.rawColour, max(rect.width, rect.height) <= 4096 else { return nil }
         let image: CIImage
-        if photo.edits.withEngineSettings(edge: 0, raw: true, { sg_preview_local(original.frame.width, original.frame.height, $0) }) {
+        if try photo.edits.withEngineSettings(edge: 0, raw: true, { sg_preview_local(original.frame.width, original.frame.height, $0) }) {
             if section?.rect != rect {
                 section = (rect, try PicturePreview(original.frame, region: rect))
             }
@@ -618,7 +618,7 @@ extension EngineQueue {
         let w = Int(size.width), h = Int(size.height)
         let box = sg_region(x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
         var pixels = Data(count: box.width * box.height * 8)
-        let result = photo.edits.withEngineSettings(edge: 0, raw: camera != nil) { develop in
+        let result = try photo.edits.withEngineSettings(edge: 0, raw: camera != nil) { develop in
             pixels.withUnsafeMutableBytes { buffer in
                 let target = buffer.bindMemory(to: UInt16.self).baseAddress
                 if let camera {

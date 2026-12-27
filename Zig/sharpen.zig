@@ -52,6 +52,7 @@ const Filter = struct {
     p: Parameters,
     saved: ?[]Field = null,
     prepare_only: bool = false,
+    variable: ?*const develop.Settings = null,
     // Three taps measure the finer band, five measure its surround.
     // Sample the same binomial kernels on rows and columns.
     fn field(data: anytype, i: usize) Field {
@@ -101,19 +102,27 @@ const Filter = struct {
                     saved[index] = mean;
                     if (self.prepare_only) continue;
                 };
+                var p = self.p;
+                if (self.variable) |settings| {
+                    const value = std.math.clamp(settings.sharpen + pic.local.delta("sharpness", y * pic.width + x), 0, 150);
+                    if (value == 0) continue;
+                    var selected = settings.*;
+                    selected.sharpen = value;
+                    p = Parameters.init(selected, pic.scale()) catch unreachable;
+                }
                 const variance = @max(0, mean[2] - mean[1] * mean[1]);
                 const square = variance * variance;
-                const edge = if (self.p.mask > 0) square / (square + self.p.mask * self.p.mask) else 1;
+                const edge = if (p.mask > 0) square / (square + p.mask * p.mask) else 1;
                 // Distinguish fine ripples from strong structure. Apply the
                 // extra contrast before limiting the final excursion.
                 const contrast = 1 + 0.65 * variance * (variance - 0.004) / (square + 0.000009);
                 const small = root - mean[0];
                 const large = mean[0] - mean[1];
-                const extra = self.p.boost * (small - self.p.balance * large);
+                const extra = p.boost * (small - p.balance * large);
                 // Limit high-frequency gain on strong edges and taper
                 // the result near black and white before restoring colour.
-                const change = contrast * (self.p.fine * small + self.p.broad * large +
-                    extra / @sqrt(1 + self.p.suppress * variance + 300 * extra * extra));
+                const change = contrast * (p.fine * small + p.broad * large +
+                    extra / @sqrt(1 + p.suppress * variance + 300 * extra * extra));
                 const fade = std.math.clamp(@min((root - 0.038) / 0.267, (1 - root) / 0.234), 0, 1);
                 const lift = fade * fade * (3 - 2 * fade) * edge * change / @sqrt(1 + 41 * change * change);
                 const gain = @max(0, 1 + lift / root);
@@ -124,10 +133,11 @@ const Filter = struct {
 };
 
 pub fn apply(pic: *Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
-    if (s.sharpen == 0 and !local.Guides.preparing(pic)) return;
+    const variable = pic.local.has("sharpness");
+    if (!variable and s.sharpen == 0 and !local.Guides.preparing(pic)) return;
     var settings = s;
     if (settings.sharpen == 0) settings.sharpen = 1;
-    var filter = Filter{ .buffer = &.{}, .p = try Parameters.init(settings, pic.scale()), .prepare_only = s.sharpen == 0 };
+    var filter = Filter{ .buffer = &.{}, .p = try Parameters.init(settings, pic.scale()), .variable = if (variable) &s else null, .prepare_only = !variable and s.sharpen == 0 };
     if (pic.guides) |g| {
         if (g.phase == .section) {
             g.sharpen = try g.storage.allocator().alloc(Field, pic.width * pic.height);

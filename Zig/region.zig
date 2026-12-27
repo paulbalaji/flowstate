@@ -38,7 +38,7 @@ pub const Rect = extern struct {
     fn point(p: geometry.Plan, x: usize, y: usize) ?geometry.Point {
         const v = @max(0.5, p.size[1] - @as(f64, @floatFromInt(p.height - y)) + 0.5);
         const u = @min(p.size[0] - 0.5, @as(f64, @floatFromInt(x)) + 0.5);
-        return p.place(u, v);
+        return p.sourcePoint(u, v, true);
     }
 
     fn source(r: Rect, p: geometry.Plan, canvas: Size) Rect {
@@ -134,6 +134,17 @@ const Original = union(enum) {
     }
 
     fn develop(self: Original, size: Size, src: *d.Picture, s: d.Settings) !void {
+        // A local adjustment is anchored to the entire upright image. Process
+        // the spatial passes before extracting the requested rectangle.
+        if (s.masks != null) {
+            var whole = try (Rect{ .width = size[0], .height = size[1] }).picture(size);
+            defer allocator.free(whole.pixels);
+            try self.read(&whole, false);
+            try d.applyRange(&whole, s, allocator, null, .calibration, .calibration, .distortion);
+            src.cancelled = whole.cancelled;
+            extract(whole, src);
+            return;
+        }
         const denoise = s.chroma != 0 or s.luminance != 0;
         // A pyramid or surround map depends on the whole scene. Stop at
         // the last guide and discard its full-size input before detail.
@@ -307,6 +318,7 @@ const Native = struct {
     }
 
     fn matches(n: *Native, edits: raw.Settings, s: d.Settings) bool {
+        if (s.masks != null) return false;
         if (!n.ready.load(.acquire) and (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0)) return false;
         var camera = edits;
         camera.develop = null;
@@ -357,7 +369,7 @@ const Native = struct {
 
 pub export fn sg_guides_prepare(frame: *const raw.Prepared, edits: *const raw.Settings, rect: Rect) ?*Native {
     const settings = edits.develop orelse return null;
-    if (!edits.valid() or frame.reduced or frame.width * frame.height > 65_000_000 or
+    if (settings.masks != null or !edits.valid() or frame.reduced or frame.width * frame.height > 65_000_000 or
         frame.colour.storage.len < frame.width * frame.height) return null;
     const view = Section.init(.{ frame.width, frame.height }, settings.*, rect, true) catch return null;
     // RGB, Texture, Luminance and Sharpening. RAW colour noise is
@@ -458,10 +470,19 @@ test "native sections match export across seams, the noise grid and the corners 
     defer std.testing.allocator.free(full);
     const patch = try std.testing.allocator.alloc(Pixel, 47 * 53);
     defer std.testing.allocator.free(patch);
+    const m = @import("masks.zig");
+    var masks = try m.Set.init(&.{
+        .{ .edits = .{ .exposure = 1, .contrast = 30, .highlights = -60, .shadows = 40, .whites = 20, .texture = 40, .clarity = 40, .dehaze = 30, .saturation = 40, .noise = 40, .sharpness = 50 }, .components = &.{.{ .shape = .{ .linear = .{ .start = .{ 0.3, 0.2 }, .end = .{ 0.6, 0.8 } } } }} },
+        .{ .edits = .{ .exposure = -1, .temperature = 40 }, .components = &.{.{ .invert = true, .shape = .{ .radial = .{ .centre = .{ 0.5, 0.5 }, .radii = .{ 0.35, 0.2 }, .angle = 30 } } }} },
+    });
+    masks.orientation = 6;
+    defer masks.deinit();
     const cases = [_]d.Settings{
         .{ .sharpen = 85, .chroma = 45, .luminance = 30, .lens_amount = 40, .vignette = -30, .grain = 55, .size = 80 },
         .{ .contrast = 28, .whites = 60, .blacks = -40, .texture = 25, .turns = 1, .crop_ratio = 1.3, .centre_x = 0.2, .grain = 33 },
         .{ .highlights = -45, .shadows = 32, .dehaze = 20, .clarity = 43, .sharpen = 80, .distortion = 28, .rotation = 5, .chroma = 45, .grain = 25 },
+        .{ .masks = &masks },
+        .{ .masks = &masks, .highlights = -45, .sharpen = 80, .distortion = 28, .rotation = 5, .chroma = 45, .crop_ratio = 1.3, .grain = 25 },
     };
     for (0..cases.len + 10) |index| {
         // Compare all five textures at 1:1 on the whole photo and a quarter-width crop.

@@ -52,6 +52,7 @@ struct FrameView: View {
     var scrubbing = false
     var preview: Edits?
     var cropEditor: Library?
+    var masks: MaskSession?
     var sampling: ((CGPoint) -> Void)?
     var zoom = 0
     var centre: Binding<CGPoint> = .constant(CGPoint(x: 0.5, y: 0.5))
@@ -82,7 +83,7 @@ struct FrameView: View {
                 return copy
             }
             DevelopPhoto(engine: engine, photo: picture, revision: originalRevision, clipping: clipping,
-                         cropEditor: before ? nil : cropEditor, sampling: sampling, main: edge == 2048, scrubbing: scrubbing, previewing: preview != nil,
+                         cropEditor: before ? nil : cropEditor, masks: before ? nil : masks, sampling: sampling, main: edge == 2048, scrubbing: scrubbing, previewing: preview != nil,
                          zoom: zoom, centre: centre, toggleZoom: toggleZoom, openingIn: openingIn, plate: plate)
                 .id(source)
         }
@@ -95,6 +96,7 @@ private struct DevelopPhoto: View {
     let revision: Int
     let clipping: Bool
     let cropEditor: Library?
+    let masks: MaskSession?
     let sampling: ((CGPoint) -> Void)?
     let main: Bool
     let scrubbing: Bool
@@ -237,7 +239,15 @@ private struct DevelopPhoto: View {
         .modifier(FirstOpening(library: openingIn, id: photo.id))
         .overlay {
             if let size, failure == nil {
-                if let cropEditor, display.edits == photo.edits, cropEditor.cropEdits.framing == nil {
+                if let masks {
+                    GeometryReader { area in
+                        let factor = area.size.width / pixels.width
+                        MaskCanvas(session: masks)
+                            .frame(width: dimensions.width * factor, height: dimensions.height * factor)
+                            .offset(x: -pixels.minX * factor, y: -pixels.minY * factor)
+                    }
+                    .clipped().contentShape(Rectangle())
+                } else if let cropEditor, display.edits == photo.edits, cropEditor.cropEdits.framing == nil {
                     CropGuide(lib: cropEditor, image: size, id: photo.id)
                 } else if let sampling, display.edits == photo.edits {
                     GeometryReader { geo in

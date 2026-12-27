@@ -10,6 +10,11 @@ const Soften = struct {
     amount: f32,
     pub const sigma = 0.014;
 
+    pub fn at(self: Soften, pic: *const develop.Picture, i: usize) ?Soften {
+        const value = pic.local.amount("clarity", i, self.amount);
+        return if (value >= 0) null else .{ .amount = softening(value / 100) };
+    }
+
     pub fn measure(_: Soften, tile: surround.Tile) @Vector(1, f32) {
         return .{std.math.clamp(local.luminance(tile.average()), 0, 1)};
     }
@@ -29,6 +34,11 @@ const Enhance = struct {
     pub const guide_name = "enhance";
     const Field = @Vector(2, f32);
     pub const sigma = 0.16;
+
+    pub fn at(self: Enhance, pic: *const develop.Picture, i: usize) ?Enhance {
+        const value = pic.local.amount("clarity", i, self.amount);
+        return if (value <= 0) null else .{ .amount = value / 100 };
+    }
 
     pub fn measure(_: Enhance, tile: surround.Tile) Field {
         return .{ @min(1, local.light(tile.average())), 0 };
@@ -72,15 +82,19 @@ pub fn softening(amount: f32) f32 {
 }
 
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
-    const amount = s.clarity / 100;
-    // Capture the other direction before changing the input.
+    var negative = s.clarity < 0;
+    var positive = s.clarity > 0;
+    for (pic.local.layers) |layer| {
+        const value = layer.mask.edits.clarity * layer.scale;
+        negative = negative or value < 0;
+        positive = positive or value > 0;
+    }
     if (pic.guides) |g| if (g.phase == .scene) {
-        if (amount >= 0) try surround.apply(pic, scratch, Soften{ .amount = 0 });
-        if (amount <= 0) try surround.apply(pic, scratch, Enhance{ .amount = 0 });
+        if (!negative) try surround.apply(pic, scratch, Soften{ .amount = 0 });
+        if (!positive) try surround.apply(pic, scratch, Enhance{ .amount = 0 });
     };
-    if (amount == 0) return;
-    if (amount < 0) return surround.apply(pic, scratch, Soften{ .amount = softening(amount) });
-    try surround.apply(pic, scratch, Enhance{ .amount = amount });
+    if (negative) try surround.apply(pic, scratch, Soften{ .amount = s.clarity });
+    if (positive) try surround.apply(pic, scratch, Enhance{ .amount = s.clarity });
 }
 
 test "clarity follows the surround and agrees after reducing a step edge" {

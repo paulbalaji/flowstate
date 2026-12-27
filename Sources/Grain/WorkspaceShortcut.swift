@@ -5,6 +5,8 @@ package enum WorkspaceShortcut: Equatable {
     case grid, loupe, develop, gridStyle, info, full, lights(Int), clipping, crop, balance, mono, compare, zoom, before
     case comparePhotos
     case swapCropAspect, acceptCrop
+    case mask, gradient(radial: Bool), maskOverlay(nextColour: Bool), invertMask, deleteMask
+    case stepMask(Int, reorder: Bool), renameMask
     case navigate(Int, extend: Bool), space, panels(all: Bool), escape, header, strip, sidebar, inspector, toolbar
     case rate(Int, advance: Bool), flag(Flag, advance: Bool), star(Int), rotate(Int)
     case selectAll, copy, paste, reset, ingest, export, auto(whiteBalance: Bool), reveal
@@ -23,11 +25,11 @@ package enum WorkspaceShortcut: Equatable {
 
     package static func resolve(_ input: String, modifiers: NSEvent.ModifierFlags = [],
                                 develop: Bool = false, single: Bool = false, cropping: Bool = false,
-                                typing: Bool = false) -> Self? {
+                                typing: Bool = false, masking: Bool = false) -> Self? {
         guard let key = input.unicodeScalars.first, input.unicodeScalars.count == 1 else { return nil }
         let context = sg_shortcut_input(command: modifiers.contains(.command), shift: modifiers.contains(.shift),
                                         option: modifiers.contains(.option), control: modifiers.contains(.control),
-                                        develop: develop, single: single, cropping: cropping, typing: typing)
+                                        develop: develop, single: single, cropping: cropping, typing: typing, masking: masking)
         return Self(sg_shortcut(key.value, context))
     }
 
@@ -48,6 +50,13 @@ package enum WorkspaceShortcut: Equatable {
         case SG_ACTION_CROP: self = .crop
         case SG_ACTION_SWAP_CROP_ASPECT: self = .swapCropAspect
         case SG_ACTION_ACCEPT_CROP: self = .acceptCrop
+        case SG_ACTION_MASK: self = .mask
+        case SG_ACTION_GRADIENT: self = .gradient(radial: value == 1)
+        case SG_ACTION_MASK_OVERLAY: self = .maskOverlay(nextColour: value == 1)
+        case SG_ACTION_INVERT_MASK: self = .invertMask
+        case SG_ACTION_DELETE_MASK: self = .deleteMask
+        case SG_ACTION_STEP_MASK: self = .stepMask(value, reorder: command.option)
+        case SG_ACTION_RENAME_MASK: self = .renameMask
         case SG_ACTION_BALANCE: self = .balance
         case SG_ACTION_MONO: self = .mono
         case SG_ACTION_COMPARE: self = .compare
@@ -111,6 +120,13 @@ package enum WorkspaceShortcut: Equatable {
         case .crop: return make(SG_ACTION_CROP)
         case .swapCropAspect: return make(SG_ACTION_SWAP_CROP_ASPECT)
         case .acceptCrop: return make(SG_ACTION_ACCEPT_CROP)
+        case .mask: return make(SG_ACTION_MASK)
+        case let .gradient(radial): return make(SG_ACTION_GRADIENT, radial ? 1 : 0)
+        case let .maskOverlay(nextColour): return make(SG_ACTION_MASK_OVERLAY, nextColour ? 1 : 0)
+        case .invertMask: return make(SG_ACTION_INVERT_MASK)
+        case .deleteMask: return make(SG_ACTION_DELETE_MASK)
+        case let .stepMask(delta, reorder): return make(SG_ACTION_STEP_MASK, delta, option: reorder)
+        case .renameMask: return make(SG_ACTION_RENAME_MASK)
         case .balance: return make(SG_ACTION_BALANCE)
         case .mono: return make(SG_ACTION_MONO)
         case .compare: return make(SG_ACTION_COMPARE)

@@ -131,6 +131,8 @@ struct SettingsPicker: View {
                 field(.rotation)
                 field(.vignette)
                 field(.crop)
+                field(.masks)
+                if groups.contains(.masks) { Text("Replaces existing masks").foregroundStyle(.secondary) }
             }
         }
         .fixedSize(horizontal: false, vertical: true)

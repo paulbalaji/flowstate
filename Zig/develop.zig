@@ -6,6 +6,9 @@ const Allocator = std.mem.Allocator;
 pub const Picture = struct {
     pixels: []f32,
     cache: ?*restart.Cache = null,
+    local: @import("masks.zig").Frame = .{},
+    // Set when masks changed the tones that Highlights and Shadows measure.
+    scene: ?@import("develop_local.zig").Scene = null,
     // Asked between stages, on the calling thread.
     cancelled: ?*const fn () callconv(.c) bool = null,
     width: usize,
@@ -104,6 +107,7 @@ pub const Settings = extern struct {
     roughness: f32 = 50,
     grain_type: u32 = 0,
     calibration: @import("develop_calibration.zig").Settings = .{},
+    masks: ?*@import("masks.zig").Set = null,
 };
 
 // libdispatch lends the calling thread its current queue's workers. Split
@@ -162,6 +166,17 @@ pub fn applyRange(picture: *Picture, settings: Settings, scratch: Allocator, cac
     const area = std.math.mul(usize, picture.width, picture.height) catch return error.InvalidPicture;
     if (picture.width == 0 or picture.height == 0 or picture.full_long_edge < @max(picture.width, picture.height) or
         picture.pixels.len % 3 != 0 or picture.pixels.len / 3 != area) return error.InvalidPicture;
+
+    if (settings.masks) |set| {
+        if (@backingInt(first) <= @backingInt(restart.Stage.vertical)) {
+            try set.prepare(picture.width, picture.height, null);
+            picture.local = set.frame;
+        }
+    }
+    defer {
+        picture.local = .{};
+        picture.scene = null;
+    }
 
     // The window passes release their single horizontal plane before
     // the next pass. Reuse its storage, keeping each stage's own input.
@@ -370,6 +385,10 @@ test "strong Clarity and Dehaze keep fine fluctuations in a smooth sky subdued" 
             try std.testing.expect(step > 0 and step < 0.01);
         }
     }
+}
+
+comptime {
+    _ = @import("mask_record.zig");
 }
 
 test "effects preserve the order of adjacent tones on ramps, steps, checks and fine texture" {

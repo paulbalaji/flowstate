@@ -5,6 +5,7 @@ extension Checks {
     private static func groupChecks(_ photo: Photo) throws {
         let all = Set(EditGroup.allCases)
 
+        let sky = MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","edits":{"exposure":-1},"components":[{"id":"top","shape":{"linear":{"start":[0.5,0.2],"end":[0.5,0.8]}}}]}]}"#)
         // Every control differs from neutral. Build expectations independently of the copy engine.
         func fixture(_ groups: Set<EditGroup>) -> Edits {
             var value = Edits(), basic = BasicEdits(), colour = ColourEdits(), finish = FinishingEdits()
@@ -72,6 +73,7 @@ extension Checks {
                 value.crop = .square; value.turns = 2; value.centerX = 0.3; value.centerY = 0.7
                 value.framing = CropFraming(rect: [0.1, 0.2, 0.8, 0.9], angle: 3)
             }
+            if groups.contains(.masks) { value.masks = sky }
             if basic != BasicEdits() { value.basic = basic }
             if colour != ColourEdits() { value.colour = colour }
             if finish != FinishingEdits() { value.finishing = finish }
@@ -81,7 +83,7 @@ extension Checks {
         let source = fixture(all)
         var edited = photo
         edited.edits = source
-        try expect(edited.presetGroups == all.subtracting([.whiteBalance, .exposure, .crop, .rotation]), "preset defaults protect photo-specific settings")
+        try expect(edited.presetGroups == all.subtracting([.whiteBalance, .exposure, .crop, .rotation, .masks]), "preset defaults protect photo-specific settings")
         try savedPresetChecks(source)
         for groups in EditGroup.allCases.map({ Set([$0]) }) + [edited.copyGroups, [], all] {
             var target = Edits()
