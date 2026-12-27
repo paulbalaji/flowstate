@@ -1,12 +1,12 @@
 #!/bin/bash
-# Run after packaging, in a quiet slot. Scheduling delays count towards the
+# Run after Scripts/package.sh app-checks, in a quiet slot. Scheduling delays count towards the
 # 50 ms window response budget here, never in the functional workspace checks.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 home=$(mktemp -d)
 trap 'rm -r "$home"' EXIT
 export FLOWSTATE_HOME="$home" FLOWSTATE_BACKGROUND=1 SILVERGRAIN_HOME="$home" SILVERGRAIN_BACKGROUND=1
-.build/flowstate.app/Contents/MacOS/flowstate --check-workspace | awk '
+.build/AppChecks workspace .build/flowstate.app | awk '
     /^FAIL / { print; failed = 1 }
     /^Response (Replace|Paste|Stop) / {
         print

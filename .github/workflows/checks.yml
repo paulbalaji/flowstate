@@ -143,7 +143,7 @@ jobs:
         run: |
           Scripts/package.sh tools
           # Preserve executable permissions and the signed bundle across runners.
-          tar -C .build -cf "$RUNNER_TEMP/app.tar" flowstate.app RenderPairs Screenshots wordmark.svg
+          tar -C .build -cf "$RUNNER_TEMP/app.tar" flowstate.app AppChecks RenderPairs Screenshots wordmark.svg howe-ridge.jpg
       - uses: actions/upload-artifact@v7
         with:
           name: app
@@ -151,7 +151,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The rest runs the packaged app.
+  # The rest checks the packaged app, and the library that is in it.
   install-15:
     needs: [site, package]
     if: contains(fromJSON(needs.site.outputs.jobs), 'install-15')
@@ -200,7 +200,7 @@ jobs:
         run: |
           tar -xf app.tar
           codesign --verify --strict flowstate.app
-          FLOWSTATE_BACKGROUND=1 FLOWSTATE_HOME="$(mktemp -d)" flowstate.app/Contents/MacOS/flowstate --check-workspace
+          FLOWSTATE_BACKGROUND=1 FLOWSTATE_HOME="$(mktemp -d)" ./AppChecks workspace flowstate.app
 
   controls-26:
     needs: [site, package]
@@ -215,11 +215,11 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: app
-      - name: End a drag on every control of the packaged app on macOS 26
+      - name: End a drag on every control of the app on macOS 26
         env:
           # Taken from the matrix itself, so the parts always cover the whole table.
           FLOWSTATE_PART: ${{ strategy.job-index }}/${{ strategy.job-total }}
         run: |
           tar -xf app.tar
           codesign --verify --strict flowstate.app
-          FLOWSTATE_BACKGROUND=1 FLOWSTATE_HOME="$(mktemp -d)" flowstate.app/Contents/MacOS/flowstate --check-controls
+          FLOWSTATE_BACKGROUND=1 FLOWSTATE_HOME="$(mktemp -d)" ./AppChecks controls

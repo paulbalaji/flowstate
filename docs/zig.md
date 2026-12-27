@@ -66,7 +66,9 @@ For JPEG, HEIC, PNG and TIFF, Core Image supplies colour conversion. [Zig](../Zi
 
 `Catalogue.loadUpdated` runs each time a catalogue opens. It first saves a verified backup beside an older catalogue. One transaction updates the records, keeping the earlier edit values and original profile name. If the save fails, the catalogue does not open. The backup can remain on disk. A build refuses to open a catalogue that holds a photo with a newer version. It checks before it writes anything, because saving a photo would drop edits it does not know.
 
-`PreviewKey` combines the original’s hash, rendering version (currently 4), source type and the picture to show. A saved RAW picture includes the profile, exposure, Whites, white balance, noise reduction and any B&W Mix. A finished picture uses a hash of the edits. Edits at their defaults do not count. If you add a group of settings, add it to `PreviewKey.defaults`. An offline photo can show an older preview, marked **Preview out of date**, until the original is back.
+`PreviewKey` combines the original’s hash, rendering version (currently 4), source type and the picture to show. A saved RAW picture includes the profile, exposure, Whites, white balance, noise reduction and any B&W Mix. A finished picture uses a hash of the edits. Edits at their defaults do not count. If you add a group of settings, add it to `PreviewKey.defaults`. For a noisy RAW the grid saves its own quicker picture under a `quick_` name, because the exact one takes up to ten times as long. Loupe uses that picture only until it can read the original.
+
+[SavedPreviews](../Sources/Grain/SavedPreviews.swift) writes these files and removes the ones they replace. All projects share the folder, and one may be on a drive that is offline now. So a file goes only if the same picture was saved under a newer name, or if an edit replaced it, this session drew it and no virtual copy shows it. An edit removes nothing until the unedited picture is saved, because Undo on a lost drive falls back on it. Each session in which the RAW settings of a photo change can leave its last picture behind. Nothing goes while another flowstate runs, because an older one still reads the earlier names. An offline photo can show an older preview, marked **Preview out of date**, until the original is back.
 
 ## Verify
 
@@ -74,35 +76,37 @@ Install [Zig 0.17.1](https://ziglang.org/download/) as described in the [build i
 
 ```sh
 Scripts/zig.sh test
-Scripts/package.sh
+Scripts/package.sh app-checks
 codesign --verify --strict .build/flowstate.app
 scratch=$(mktemp -d) || exit 1
 FLOWSTATE_HOME="$scratch" FLOWSTATE_BACKGROUND=1 \
-  .build/flowstate.app/Contents/MacOS/flowstate --check-workspace
+  .build/AppChecks workspace .build/flowstate.app
 FLOWSTATE_HOME="$scratch" FLOWSTATE_BACKGROUND=1 \
-  .build/flowstate.app/Contents/MacOS/flowstate --check-controls
+  .build/AppChecks controls
 Scripts/zig.sh bench
 ```
 
-Remove the temporary directory after the check. The packaged check opens a temporary catalogue and checks the macOS command bridge. It also draws the sliders off screen and samples their pixels. Check the actual Develop window after changing a control. Sampled pixels alone cannot verify that it is visible there.
+Remove the temporary directory after the check. [`AppChecks`](../Sources/AppChecks/AppChecks.swift) links the same compiled library as the app, so the app itself contains no checks. It reaches the library’s internals with `@testable`. `Scripts/package.sh` alone builds only the app.
 
-`--check-controls` takes about a minute. It drags every slider the panels show, the curve, a wheel and the tools on the photo, then ends each drag with a release, Escape, Undo, another app, another photo, a lost drive, quitting, Copy, a dialogue or a release that never arrives. Keys go straight to the app’s key handler, so check by hand in the app that macOS 27 delivers them during a drag. It finds the sliders itself, so a new one needs no check of its own for these. A new drag on the photo belongs in its list of tools.
+`workspace` starts the packaged app in the background with a home of its own. It checks the version, signature, file types and settings, then quits it. The other checks open a temporary catalogue and check the macOS command bridge. They also draw the sliders off screen and sample their pixels. Check the actual Develop window after changing a control. Sampled pixels alone cannot verify that it is visible there.
 
-On an idle Mac, run `Scripts/check-response.sh` after packaging. It runs the workspace check and enforces the 50 ms response limit for Replace, Paste on 200 RAWs and Stop with a stalled drive. The ordinary workspace check verifies the same actions and their saved results under load without judging speed.
+`AppChecks controls` takes about a minute. It drags every slider the panels show, the curve, a wheel and the tools on the photo, then ends each drag with a release, Escape, Undo, another app, another photo, a lost drive, quitting, Copy, a dialogue or a release that never arrives. Keys go straight to the app’s key handler, so check by hand in the app that macOS 27 delivers them during a drag. It finds the sliders itself, so a new one needs no check of its own for these. A new drag on the photo belongs in its list of tools.
+
+On an idle Mac, run `Scripts/check-response.sh` after `Scripts/package.sh app-checks`. It runs the workspace check and enforces the 50 ms response limit for Replace, Paste on 200 RAWs and Stop with a stalled drive. The ordinary workspace check verifies the same actions and their saved results under load without judging speed.
 
 On Linux, run `zig test Zig/portable.zig -Osafe -lc -lz` to exercise the portable modules alone. The desktop app requires macOS. Before pushing, run `Scripts/check-linux.sh` on the Mac to compile and link everything CI builds on Linux.
 
 CI runs the jobs that a push can break. [`Scripts/ci_jobs.py`](../Scripts/ci_jobs.py) holds the table and compares the commit with earlier ones that passed. The run’s summary gives a reason for each job. A file without a rule runs everything, and `Scripts/test_ci_jobs.py` asks for the rule. A tag needs one run with every job in it, for the same app code. A release has one before its tag, since the new version in `Scripts/host.sh` runs everything.
 
-CI compiles Swift file by file to save time. `Scripts/release.sh` builds the released app as one module, then runs both packaged checks on it.
+CI compiles Swift file by file to save time. `Scripts/release.sh` builds the released app as one module, then runs the workspace and controls checks. It refuses a tag that CI has not passed.
 
-`FLOWSTATE_PART=0/3` limits `--check-controls` to the first of three parts. CI runs the parts side by side.
+`FLOWSTATE_PART=0/3` limits `AppChecks controls` to the first of three parts. CI runs the parts side by side.
 
 The test suite creates temporary fixtures, checks the catalogue, image processing, copy and export paths, and exits nonzero on failure. Pass local image paths after `Scripts/zig.sh test --` for additional decode and classification smoke tests. Keep camera files and personal catalogues out of git.
 
 ## Data and processing
 
-- Originals remain ordinary files. The app stores paths, metadata, keywords, credits, ratings, collection membership and edit settings as JSON records in SQLite. Back up `~/Library/Application Support/flowstate/Catalogue.sqlite` with the app closed. The adjacent `Previews` folder is disposable when originals are available. It currently has no automatic size limit.
+- Originals remain ordinary files. The app stores paths, metadata, keywords, credits, ratings, collection membership and edit settings as JSON records in SQLite. Back up `~/Library/Application Support/flowstate/Catalogue.sqlite` with the app closed. The adjacent `Previews` folder is disposable when originals are available. It has no size limit. An edit removes the picture it replaces, but only if it was drawn since the catalogue opened.
 - Set `FLOWSTATE_HOME` to use a separate catalogue directory. The app then keeps its settings there too, in `Settings.plist`. Paths are absolute. Moving a source can leave a cached image visible while export fails. Export checks the source hash before rendering.
 - Zig owns the executable entry point, workspace decisions, layout, SQLite transactions, image kernels and render planning. SwiftUI and AppKit host the workspace. Metal accelerates Core Image when available. Browsing uses cached JPEG previews up to 2048 px. A small in-memory cache keeps recent frames available and the previous edit stays visible while the next one renders. Export renders the original again, so RAW highlights and colour can differ from the preview.
 - RAW decoding depends on the installed macOS version. See the [camera limits](../README.md#required-raw-cameras) for model and compression limits. No video workflow is included.
