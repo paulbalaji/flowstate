@@ -303,7 +303,7 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 - **0.6.0, in progress** · [Simpler import](https://github.com/paulbalaji/flowstate/issues/132), [removing larger objects](https://github.com/paulbalaji/flowstate/issues/134), [stacks for bursts](https://github.com/paulbalaji/flowstate/issues/48), [trying presets on a shoot](https://github.com/paulbalaji/flowstate/issues/136), [seeing your projects](https://github.com/paulbalaji/flowstate/issues/139) as mosaics of their photos, [saving corrected capture times in originals](https://github.com/paulbalaji/flowstate/issues/133), [taking edits to Lightroom](https://github.com/paulbalaji/flowstate/issues/137) with XMP files beside copied RAWs, and [better high ISO colour](https://github.com/paulbalaji/flowstate/issues/126) with cleaner skin tones and violet stage light.
 - **0.7.0, planned** · [Even out a shoot](https://github.com/paulbalaji/flowstate/issues/135) by matching brightness and white balance across photos.
-- **0.9.0, planned** · [Faster everywhere](https://github.com/paulbalaji/flowstate/issues/140), with less waiting when you open RAWs, drag sliders and export.
+- **0.8.0, planned** · [Faster everywhere](https://github.com/paulbalaji/flowstate/issues/140), with less waiting when you open RAWs, drag sliders and export.
 - **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
 
 Tethering, HDR and panorama merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).
