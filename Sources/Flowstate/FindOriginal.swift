@@ -21,8 +21,8 @@ extension OriginalMatch {
 extension Library {
     func chooseExport() {
         let panel = NSOpenPanel()
-        panel.title = "Find Original"
-        panel.message = "Choose an exported picture to find its original in this catalogue."
+        panel.title = "Find Exported Edit"
+        panel.message = "Choose an exported photo to find the edit you used."
         panel.allowedContentTypes = [.image]
         if panel.runModal() == .OK, let url = panel.url { findOriginal(url) }
     }
@@ -31,7 +31,7 @@ extension Library {
     func findOriginal(_ url: URL) -> Bool {
         guard job == nil, !presenting, !cropTool, draft == nil, url.isFileURL, WorkspaceKeys.finishEntry() else { return false }
         run { [self] in
-            status = "Finding original…"
+            status = "Finding exported edit…"
             let search = try await Catalogue.Journal(catalogue).findOriginal(url, in: photos, engine: worker)
             if let first = search.matches.first, search.matches.count == 1, first.exact {
                 openMatch(first)
@@ -72,8 +72,15 @@ extension Library {
 struct FindOriginal: View {
     let lib: Library
     let search: OriginalSearch
-    @ViewState private var selected = 0
+    @ViewState private var selected: Int
     @FocusState private var navigating: Bool
+
+    init(lib: Library, search: OriginalSearch) {
+        self.lib = lib
+        self.search = search
+        let index = search.matches.firstIndex { $0.exact && $0.record?.photo.filename == search.filename }
+        _selected = ViewState(initialValue: index ?? 0)
+    }
 
     private var results: [OriginalMatch] { search.matches }
     private var current: OriginalMatch? { results.isEmpty ? nil : results[selected] }
@@ -178,7 +185,7 @@ struct FindOriginal: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .focusable().focusEffectDisabled().focused($navigating)
-            .onAppear { navigating = true }
+            .onAppear { navigating = true; proxy.scrollTo(selected) }
             .onKeyPress { key in
                 switch key.key {
                 case .leftArrow: selected = max(0, selected - 1)

@@ -101,7 +101,10 @@ struct Dialog: View {
     private func actions(_ plan: TimePlan?) -> some View {
         HStack {
             if sheet == .snapshot || sheet == .removePhoto {
-                Text(lib.sheetSource?.name ?? "").lineLimit(1).truncationMode(.middle).foregroundStyle(Color.quietInk)
+                if let source = lib.sheetSource {
+                    Text(source.name + (source.virtualCopy == nil ? "" : " · Virtual copy"))
+                        .lineLimit(1).truncationMode(.middle).foregroundStyle(Color.quietInk)
+                }
             } else if sheet == .album || sheet == .credit {
                 Text(photoCountLabel(lib.sheetSelection.count)).font(.figures(Style.body)).foregroundStyle(Color.quietInk)
             }
@@ -331,13 +334,17 @@ private struct ExportPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                Text("\(lib.sheetSelection.count) selected").font(.figures(Style.body)).foregroundStyle(Color.quietInk)
+                if lib.sheetSelection.count == 1, let photo = lib.sheetSelection.first {
+                    Text(photo.name + (photo.virtualCopy == nil ? "" : " · Virtual copy"))
+                        .font(.fileName(Style.body)).foregroundStyle(Color.quietInk).lineLimit(1)
+                        .truncationMode(.middle).help(photo.name)
+                }
                 Spacer()
                 if let reason {
                     Text(reason).foregroundStyle(Color.active).fixedSize(horizontal: false, vertical: true)
                 }
                 Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
-                Button(checking == nil ? "Export" : "Checking…") {
+                Button(checking == nil ? photoCountLabel(lib.sheetSelection.count, verb: "Export") : "Checking…") {
                     guard let destination, var export = plan.options else { return }
                     export.jpegmini = sendJPEGs
                     checking = Task {
@@ -352,7 +359,7 @@ private struct ExportPanel: View {
                     }
                 }
                 .buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
-                .disabled(reason != nil)
+                .fixedSize().disabled(reason != nil)
             }
         }
         .padding(Style.margin)

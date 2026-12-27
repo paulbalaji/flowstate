@@ -28,6 +28,14 @@ extension OriginalIssue {
 }
 
 extension Photo {
+    func frameDescription(issue: OriginalIssue?, export: ExportMark?) -> String {
+        let mark = flag == .pick ? "Picked" : flag == .reject ? "Rejected" : ""
+        let crop = edits.framing != nil ? "Imported crop" : edits.crop != .original ? "Cropped" : ""
+        return [name, issue?.badgeTitle ?? "", export?.title ?? "", virtualCopy == nil ? "" : "Virtual copy", mark,
+                rating > 0 ? "\(min(5, rating)) of 5 stars" : "", crop, developed ? "Developed" : ""]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     /// Whether Develop changed anything besides the crop, which has its own mark.
     var developed: Bool {
         let edit = edits
@@ -84,11 +92,7 @@ struct FilmstripCell: View {
         let imported = photo.edits.framing != nil
         let cropped = imported || photo.edits.crop != .original
         let adjusted = photo.developed
-        let flag = photo.flag == .pick ? "Picked" : photo.flag == .reject ? "Rejected" : ""
-        let crop = imported ? "Imported crop" : cropped ? "Cropped" : ""
-        let details = [photo.name, issue?.badgeTitle ?? "", export?.title ?? "", photo.virtualCopy == nil ? "" : "Virtual copy", flag,
-                       rating > 0 ? "\(rating) of 5 stars" : "", crop, adjusted ? "Developed" : ""]
-            .filter { !$0.isEmpty }.joined(separator: " · ")
+        let details = photo.frameDescription(issue: issue, export: export)
 
         VStack(spacing: 0) {
             FrameView(engine: engine, photo: photo, edge: 640, originalRevision: originalRevision, photoOpacity: photoOpacity)

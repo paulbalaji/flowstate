@@ -851,7 +851,8 @@ final class Library {
         }
     }
 
-    func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [], from source: Photo? = nil) {
+    func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [],
+               from source: Photo? = nil, confirmation: String = "") {
         if let source, !viewer.canEdit(source) { reportSkipped(1); return }
         let all = model.positions(targets)
         let slots = all.filter { viewer.canEdit(photos[$0]) }
@@ -868,7 +869,7 @@ final class Library {
             updateEdits(Set(replacements.keys)) { photo in
                 if let value = replacements[photo.id] { photo.edits = value }
             }
-            var message = ""
+            var message = job == nil && !searchPending && targets.count == slots.count ? confirmation : ""
             if skipped > 0 {
                 message = raw && edits.relativeBalance
                     ? "White Balance skipped for \(photoCountLabel(skipped)). Connect the original and copy again."
@@ -994,7 +995,9 @@ final class Library {
     }
 
     private func syncSettings(from source: Photo, groups: Set<EditGroup>) {
-        apply(source.edits, raw: source.isRaw, to: selected.subtracting([source.id]), groups: groups)
+        let targets = selected.subtracting([source.id])
+        apply(source.edits, raw: source.isRaw, to: targets, groups: groups,
+              confirmation: "Synced settings to \(photoCountLabel(targets.count))")
     }
 
     func beginSettings(_ action: Sheet) {
@@ -1013,6 +1016,7 @@ final class Library {
         }
         if sheet == .copySettings {
             copied = (active.edits, groups, active.isRaw)
+            if job == nil { status = "Copied settings from \(active.name)" }
         } else {
             syncSettings(from: active, groups: groups)
             guard error == nil else { return }
@@ -1024,7 +1028,9 @@ final class Library {
     func paste() {
         guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, let copied, let current else { return }
         let batch = sg_mark_selection(workspace) || sg_sync_selection(workspace, selected.contains(current))
-        apply(copied.edits, raw: copied.raw, to: batch ? selected : [current], groups: copied.groups)
+        let targets = batch ? selected : [current]
+        apply(copied.edits, raw: copied.raw, to: targets, groups: copied.groups,
+              confirmation: "Pasted settings to \(photoCountLabel(targets.count))")
     }
 
     func applyPrevious() {
@@ -1364,7 +1370,7 @@ final class Library {
     }
 
     struct ExportSummary {
-        let cancelled: Bool
+        let title: String
         let folder: URL
         let counts: String
         let groups: [(reason: String, items: [DeliveryReport.Missing])]
@@ -1487,7 +1493,14 @@ final class Library {
             exportedFolder = batch.folder
             return
         }
-        exportSummary = ExportSummary(cancelled: Task.isCancelled, folder: batch.folder, counts: status,
+        let title: String
+        if Task.isCancelled { title = "Export cancelled" }
+        else if !missing.isEmpty || handoffFailed { title = "Export incomplete" }
+        else if written == 0 {
+            title = "Nothing exported"
+            status = skipped.count == 1 ? "1 photo skipped" : "\(skipped.count) files skipped"
+        } else { title = "Some files skipped" }
+        exportSummary = ExportSummary(title: title, folder: batch.folder, counts: status,
                                       groups: groups.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
                                       details: details, retry: batch.retry(results))
     }

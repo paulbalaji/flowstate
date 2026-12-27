@@ -33,6 +33,21 @@ struct SettingsPicker: View {
             Hairline()
             if !renaming {
                 settings.disabled(lib.subsetAction != nil || conflict != nil)
+                if saving, let source = lib.sheetSource {
+                    let omitted = source.edits.modifiedGroups.subtracting(groups)
+                    HStack {
+                        if !omitted.isEmpty {
+                            let names = EditGroup.allCases.filter(omitted.contains).map(\.title).joined(separator: ", ")
+                            Text(names + " changed but not included").lineLimit(1).truncationMode(.middle).help(names)
+                            Spacer()
+                            Button(omitted.count == 1 ? "Include" : "Include changes") { groups.formUnion(omitted) }
+                                .disabled(conflict != nil)
+                        } else if !source.edits.modifiedGroups.isEmpty {
+                            Text("All changes included").foregroundStyle(Color.quietInk)
+                        }
+                    }
+                    .padding(.horizontal, Style.margin).frame(height: 28)
+                }
                 Hairline()
             }
             footer
@@ -83,7 +98,7 @@ struct SettingsPicker: View {
             StudioField("Preset name", text: $presetName)
                 .focused($enteringPreset).onAppear { enteringPreset = true }
             Text("Folder").padding(.leading, 8)
-            StudioField("New folder", text: $folder)
+            StudioField("New folder", text: $folder).accessibilityLabel("Preset folder")
             Menu {
                 ForEach(folders, id: \.self) { title in
                     Button(title) { folder = title }
@@ -91,7 +106,7 @@ struct SettingsPicker: View {
                 Divider()
                 Button("New Folder…") { folder = "" }
             } label: { Image(systemName: "folder") }
-                .fixedSize().help("Choose a folder or type a new name")
+                .fixedSize().accessibilityLabel("Choose preset folder").help("Choose a folder or type a new name")
         }
         .padding(.horizontal, Style.margin).padding(.bottom, Style.margin)
     }
@@ -121,7 +136,7 @@ struct SettingsPicker: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.vertical, 14).background(Color.panel)
+        .padding(.vertical, saving ? 7 : 14).background(Color.panel)
     }
 
     private var footer: some View {

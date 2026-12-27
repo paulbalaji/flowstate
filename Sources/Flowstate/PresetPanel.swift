@@ -32,7 +32,7 @@ struct PresetPanel: View {
             LazyVStack(spacing: 0) {
                 // A click must never change more photos than people expect.
                 if lib.selected.count > 1, !empty {
-                    Text(lib.autoSync ? "A click changes all \(lib.selected.count) photos" : "A click changes this photo only")
+                    Text(lib.autoSync ? "Applies to all \(lib.selected.count) photos" : "Applies to this photo only")
                         .lineLimit(1).font(.system(size: Style.body)).foregroundStyle(Color.quietInk)
                         .padding(.leading, Style.indent).frame(maxWidth: .infinity, alignment: .leading).frame(height: Style.row)
                 }
@@ -59,6 +59,12 @@ struct PresetPanel: View {
         .onChange(of: lib.active?.digest) { focused = nil }
         .onChange(of: focused) { if focused == nil { lib.endKeyboardPreview() } }
         .onDisappear { lib.endPreview() }
+        .onChange(of: lib.personal.presets.isEmpty) { _, empty in
+            // Keep a previously flat group visible after the first save.
+            if !empty, let group = lib.presets.first?.group, lib.presets.allSatisfy({ $0.group == group }) {
+                opened.insert(group)
+            }
+        }
         .onChange(of: lib.savedFolder) {
             if let folder = lib.savedFolder { folded.remove(folder); lib.savedFolder = nil }
         }

@@ -21,17 +21,11 @@ struct EmptyContactSheet: View {
                 ForEach(0..<slots, id: \.self) { i in
                     let row = i / grid.columns, column = i % grid.columns
                     if row >= rows || column >= span {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Color.control.frame(height: max(1, grid.height - 5))
-                            if style != 0 {
-                                Text(String(i + 1)).font(.figures(Style.caption))
-                                    .foregroundStyle(Color.quietInk).frame(height: 23)
-                            }
-                        }
-                        .padding(.horizontal, 6).padding(.top, 5).frame(width: grid.cell)
-                        .opacity(max(0.2, 1 - 0.8 * Double(i) / Double(slots)))
-                        .offset(x: CGFloat(column) * width, y: CGFloat(row) * height)
-                        .accessibilityHidden(true)
+                        Color.control.frame(height: max(1, grid.height - 5))
+                            .padding(.horizontal, 6).padding(.top, 5).frame(width: grid.cell)
+                            .opacity(max(0.2, 1 - 0.8 * Double(i) / Double(slots)))
+                            .offset(x: CGFloat(column) * width, y: CGFloat(row) * height)
+                            .accessibilityHidden(true)
                     }
                 }
                 VStack(alignment: .leading, spacing: 4) {
