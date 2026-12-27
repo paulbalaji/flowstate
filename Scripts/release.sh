@@ -29,7 +29,7 @@ cat >> "$work/notes.md" <<NOTES
 Download \`flowstate-$version.zip\`, open it and move flowstate to Applications. The app isn't notarised by Apple yet, so macOS blocks it the first time. [How to open it](https://github.com/paulbalaji/flowstate/blob/$1/README.md#install)
 NOTES
 
-"$work/source/Scripts/package.sh"
+"$work/source/Scripts/package.sh" app-checks
 app="$work/source/.build/flowstate.app"
 binary="$app/Contents/MacOS/flowstate"
 [[ $(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist") == "$version" ]] ||
@@ -45,7 +45,8 @@ zip="$work/flowstate-$version.zip"
 ditto -c -k --keepParent "$app" "$zip"
 ditto -x -k "$zip" "$work/test"
 codesign --verify --strict "$work/test/flowstate.app"
-for check in workspace controls; do "$work/test/flowstate.app/Contents/MacOS/flowstate" "--check-$check"; done
+"$work/source/.build/AppChecks" workspace "$work/test/flowstate.app"
+"$work/source/.build/AppChecks" controls
 (cd "$work" && shasum -a 256 "flowstate-$version.zip" > "flowstate-$version.zip.sha256")
 gh release create "$1" --verify-tag --title "flowstate $version" --notes-file "$work/notes.md" \
     "$zip" "$zip.sha256"

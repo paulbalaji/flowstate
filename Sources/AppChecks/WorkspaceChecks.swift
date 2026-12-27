@@ -2,6 +2,7 @@ import Foundation
 import CryptoKit
 import CoreImage
 import Metal
+@testable import Flowstate
 import Grain
 import GrainZig
 import SwiftUI
@@ -33,10 +34,9 @@ import os
     try waitFor(failure) { reached }
 }
 
-// Exercise the packaged executable and its native bridges without opening
+// Exercise the app and its native bridges without opening
 // the user's projects, restoring windows or starting the import observers.
-@_cdecl("sg_macos_check")
-@MainActor public func checkMacHost(controls: Bool) -> Int32 {
+@MainActor func checkMacHost(controls: Bool, packaged: URL? = nil) -> Int32 {
     reportCrashesHere()
     OriginalMonitor.settling = .milliseconds(50)
     setvbuf(stdout, nil, _IOLBF, 0) // A log shows each line at its own time, also when a check gets stuck.
@@ -78,6 +78,9 @@ import os
         guard !library.develop, !library.sampling, !library.compare,
               sg_mark_selection(library.workspace), !library.send(.copy) else { throw Failure("Grid") }
         print("PASS packaged Zig workspace, macOS shortcuts and temporary SQLite catalogue")
+        if let packaged {
+            print((try checkPackage(packaged, root) ? "PASS" : "SKIP") + " the packaged app opens its window, keeps to its own home and quits")
+        }
         try checkUpdatedPhotos(root)
         print("PASS upgrade review lists only changed edits and protects unreadable originals")
         // 449 starts with virtual copy, export and Undo. 6 also exercises Redo.
@@ -1234,7 +1237,7 @@ private enum Interruption { case cancel, abandon, move }
     guard reopened.error == nil, reopened.photos.last?.url == files[1] else { throw Failure(reopened.error ?? "A removed photo cannot be added again") }
 }
 
-/// Starts the app with this argument to check its menu bar, which does not exist outside the running app.
+/// Starts the app in a process of its own to check its menu bar, which does not exist outside the running app.
 let menuCheck = "--check-menu"
 
 @MainActor private func checkAppMenu(_ root: URL) throws -> Bool {

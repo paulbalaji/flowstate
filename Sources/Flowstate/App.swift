@@ -16,10 +16,8 @@ func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoC
         print("Use FLOWSTATE_\(name) instead of SILVERGRAIN_\(name).") // old name
         exit(1)
     }
-    if CommandLine.arguments.contains(menuCheck), variables["FLOWSTATE_HOME"] == nil {
-        print("\(menuCheck) needs a FLOWSTATE_HOME of its own.")
-        exit(1)
-    }
+    // On a Mac that someone is using, macOS must not open a window about a test run that crashed.
+    if variables["FLOWSTATE_BACKGROUND"] != nil { reportCrashesHere() }
     if let home = variables["FLOWSTATE_HOME"], !keepSettings(in: URL(fileURLWithPath: home)) {
         print("Cannot keep the settings of a test run apart")
         exit(1)
@@ -46,11 +44,13 @@ struct Flowstate: App {
     @Environment(\.openURL) private var openURL
     @ViewState private var projects = Projects()
     @AppStorage("canvasShade") private var canvasShade = Style.canvasShade
+    /// The checks of the menu bar need the running app.
+    static var started: ((Projects) -> Void)?
     private var library: Library? { projects.opening ? nil : projects.library }
 
     init() {
         // Not from the window: with some homes it never appears in the background.
-        if CommandLine.arguments.contains(menuCheck) { checkMenu(projects) }
+        Self.started?(projects)
     }
 
     private var collection: String? {

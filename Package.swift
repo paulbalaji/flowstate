@@ -12,8 +12,10 @@ let package = Package(
     targets: [
         .systemLibrary(name: "GrainZig", path: "Zig/include"),
         .target(name: "Grain", dependencies: ["GrainZig"], linkerSettings: [.linkedLibrary("sqlite3")]),
+        // -enable-testing lets AppChecks reach the internals of the same library that the app ships with.
         .target(name: "Flowstate", dependencies: ["Grain", "GrainZig"],
-                swiftSettings: timing ? [.define("TIMING")] : []),
+                swiftSettings: [.unsafeFlags(["-enable-testing"])] + (timing ? [.define("TIMING")] : [])),
+        .executableTarget(name: "AppChecks", dependencies: ["Flowstate", "Grain", "GrainZig"]),
         .executableTarget(name: "Screenshots", dependencies: ["Flowstate", "Grain"]),
         .executableTarget(name: "RenderPairs", dependencies: ["Grain", "GrainZig"]),
         .executableTarget(name: "KernelBench", dependencies: ["Grain"]),

@@ -1,4 +1,5 @@
 import AppKit
+@testable import Flowstate
 import Grain
 
 @MainActor func checkCompare(_ root: URL) throws {

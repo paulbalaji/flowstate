@@ -38,10 +38,14 @@ case "$action" in
         tool Checks "$@"
         exit ;;
     checks) compile KernelBench; compile Checks; exit ;;
+    app-checks)
+        compile AppChecks
+        cp "$bin/AppChecks" Resources/wordmark.svg Resources/howe-ridge.jpg .build/
+        exit ;;
     tools)
         compile RenderPairs
         compile Screenshots
-        cp "$bin/RenderPairs" "$bin/Screenshots" Resources/wordmark.svg .build/
+        cp "$bin/RenderPairs" "$bin/Screenshots" .build/
         exit ;;
     screenshots)
         compile Screenshots

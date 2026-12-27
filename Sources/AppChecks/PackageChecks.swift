@@ -1,0 +1,63 @@
+import AppKit
+import Grain
+
+/// What only the package can show. It starts like the app that people download, in the background and with a home of its own.
+@MainActor func checkPackage(_ app: URL, _ root: URL) throws -> Bool {
+    guard let bundle = Bundle(url: app), let info = bundle.infoDictionary, let executable = bundle.executableURL else { throw Failure("No app at \(app.path)") }
+    guard bundle.bundleIdentifier == "com.paulbalaji.flowstate" else { throw Failure("The app is called \(bundle.bundleIdentifier ?? "nothing")") }
+    guard let version = info["CFBundleShortVersionString"] as? String, version.wholeMatch(of: /\d+\.\d+\.\d+/) != nil else { throw Failure("The app has no version") }
+    let exported = (info["UTExportedTypeDeclarations"] as? [[String: Any]])?.first
+    let tags = exported?["UTTypeTagSpecification"] as? [String: Any]
+    let opened = (info["CFBundleDocumentTypes"] as? [[String: Any]])?.first?["LSItemContentTypes"] as? [String]
+    guard exported?["UTTypeIdentifier"] as? String == "com.paulbalaji.flowstate.project", opened == ["com.paulbalaji.flowstate.project"],
+          tags?["public.filename-extension"] as? [String] == ["flowstate"] else { throw Failure("The app does not open .flowstate projects") }
+    for (name, kind) in [("wordmark", "svg"), ("howe-ridge", "jpg"), ("flowstate", "icns")] {
+        guard let picture = bundle.url(forResource: name, withExtension: kind).flatMap(NSImage.init(contentsOf:)), picture.isValid else {
+            throw Failure("The app has no \(name).\(kind)")
+        }
+    }
+    let signature = Process()
+    signature.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+    signature.arguments = ["--verify", "--strict", app.path]
+    try signature.run()
+    signature.waitUntilExit()
+    guard signature.terminationStatus == 0 else { throw Failure("The signature does not match the app") }
+
+    guard hasSession else { return false }
+    func saved() -> NSDictionary {
+        CFPreferencesCopyMultiple(nil, "com.paulbalaji.flowstate" as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+    }
+    let before = saved(), home = root.appending(path: "Package")
+    let running = Process(), output = home.appendingPathExtension("txt")
+    try Data().write(to: output)
+    running.executableURL = executable
+    running.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
+    running.standardOutput = try FileHandle(forWritingTo: output)
+    running.standardError = FileHandle.nullDevice
+    func said() -> String { (try? String(contentsOf: output, encoding: .utf8)) ?? "" }
+    /// Without its name or content, which would need a permission.
+    func window() -> Bool {
+        let all = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
+        return all.contains {
+            let size = $0[kCGWindowBounds as String] as? [String: Double]
+            return $0[kCGWindowOwnerPID as String] as? Int32 == running.processIdentifier && size?["Width"] ?? 0 >= WorkspaceLayout.minimum.width
+        }
+    }
+    try running.run()
+    defer { if running.isRunning { running.terminate(); running.waitUntilExit() } }
+    try waitFor("The app has no window") {
+        guard running.isRunning else { throw Failure("The app ended with \(running.terminationStatus). \(said())") }
+        return window()
+    }
+    try waitFor("The app has no catalogue") { FileManager.default.fileExists(atPath: home.appending(path: "Catalogue.sqlite").path) }
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier != running.processIdentifier else { throw Failure("The app came to the front") }
+    // Quit as in the menu, so that everything it does on the way out happens.
+    guard let quitting = NSRunningApplication(processIdentifier: running.processIdentifier), quitting.terminate() else { throw Failure("The app cannot be asked to quit") }
+    try waitFor("The app does not quit") { !running.isRunning }
+    guard running.terminationReason == .exit, running.terminationStatus == 0, said().isEmpty else {
+        throw Failure("The app ended with \(running.terminationStatus). \(said())")
+    }
+    guard NSDictionary(contentsOf: home.appending(path: "Settings.plist"))?["testRun"] as? Bool == true else { throw Failure("The app does not keep its settings in its home") }
+    guard saved() == before else { throw Failure("The app changed the user's settings") }
+    return true
+}

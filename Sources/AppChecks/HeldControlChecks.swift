@@ -1,3 +1,4 @@
+@testable import Flowstate
 import Grain
 import GrainZig
 import SwiftUI
