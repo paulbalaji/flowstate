@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Paint masks with Brush. Change Size, Feather and Flow, follow clear edges or hold Option to erase. Undo removes one stroke at a time.
 - Linear and radial gradient masks in Lightroom XMP presets now apply, next to the masks already on the photo. The preset panel names any mask it cannot draw yet.
 - Select the subject in one click on your Mac. The selection follows crops, rotation and export. Sync and Paste skip masks when the source includes Subject.
+- Press Q in Develop to heal or clone small spots. Paint over dust, adjust the source or use Show Spots to find marks. A repair stays in place when you crop, turn, straighten or use Transform.
 - Straighten buildings in Develop with **Transform → Auto** or draw two to four guides. Adjust Vertical and Horizontal by hand. The crop trims empty corners. Lightroom imports now use the selected Upright correction when the result is saved.
 - Import Lightroom virtual copies with their own names, ratings and edits. Reconnecting the original brings its copies back too.
 - Choose **File → Import Lightroom Catalogue…** to review and add folders, stars, flags and ordinary collections from Lightroom Classic 16.1. Originals stay in place. Undo the whole import in one step.
@@ -19,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- An unfinished repair is kept when you go to another photo, tool or project, or quit, as a crop already is.
 - Compare finished photos while Add continues. Export reuses your last settings and folder when available.
 - JPEGs and TIFFs now include the capture time shown in Library, including any correction. Photos without a capture time stay undated.
 - At 100%, a cropped, turned or transformed RAW photo now stays sharp while you drag Exposure, white balance, curves, colour, Texture, Sharpening, lens, Transform or vignette sliders. With Highlights, Shadows, Clarity, Dehaze, noise reduction or grain in use, most of these still show a softer picture until you let go, with or without a crop.

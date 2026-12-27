@@ -73,13 +73,14 @@ final class Library {
                 }
                 crop.cancelDrag()
                 pendingCrop = nil
-                if (cropTool || sampling) && originalOffline { endTools() }
+                if (toolOpen || sampling) && originalOffline { endTools() }
                 heldPanel = nil
                 opening = nil
                 if let matchStatus, status == matchStatus { status = "Ready" }
                 matchStatus = nil
                 if let current, develop || loupe || workspace.full { opened.insert(current) }
                 if let active { readOrientation(of: [active]) }
+                heal.clearSelection()
             }
             if develop { recordDevelopPhoto() }
         }
@@ -104,6 +105,8 @@ final class Library {
     private(set) var workspace = sg_workspace_init() { didSet { heldPanel = nil; endPreview() } }
     var develop: Bool { workspace.develop }
     var loupe: Bool { workspace.loupe }
+    let heal = HealTool()
+    var healing: Bool { workspace.healing }
     var cropTool: Bool { workspace.crop }
     var sampling: Bool { workspace.sampling }
     var clipping: Bool { workspace.clipping }
@@ -130,7 +133,7 @@ final class Library {
         if let comparison { return comparison.send(action, in: self) }
         if originalOffline {
             switch action {
-            case .crop, .balance, .mask, .gradient: return true
+            case .crop, .heal, .balance, .mask, .gradient: return true
             default: break
             }
         }
@@ -141,6 +144,7 @@ final class Library {
             session.focus(1, in: self)
             return true
         }
+        if healing && heal.handle(action, in: self) { return true }
         if cropTool {
             switch action {
             case .escape:
@@ -157,13 +161,14 @@ final class Library {
         if masking, masks.handle(action) { return true }
         var next = workspace
         guard sg_workspace_send(&next, action.command) else { return false }
-        if cropTool, !next.crop {
-            guard keepCrop() else { return true }
+        if cropTool && !next.crop || healing && !next.healing {
+            guard keepTool() else { return true }
             next = workspace
             _ = sg_workspace_send(&next, action.command)
         }
         if !next.crop { crop.close() }
         if next.develop && !develop { recordDevelopPhoto() }
+        if healing && !next.healing { heal.clearSelection() }
         opening = nil
         if let current, next.develop || next.loupe || next.full {
             if opened.insert(current).inserted, action == .develop { opening = current }
@@ -186,6 +191,7 @@ final class Library {
     func endTools() {
         pendingCrop = nil
         masks.close()
+        heal.clearSelection()
         crop.close()
         sg_end_tools(&workspace)
     }
@@ -234,11 +240,18 @@ final class Library {
         cropEdits.turns = Int(sg_rotate(Int32(clamping: cropEdits.turns), Int32(turns)))
     }
 
-    /// Saves the crop so far. Only Escape and Cancel throw one away. False if it could not be saved.
+    /// Crop and Heal each take the photo and the panels for themselves.
+    var toolOpen: Bool { cropTool || healing }
+
+    /// Saves what the open tool did so far. Only Escape and Cancel throw a crop away. False if it could not be saved.
     @discardableResult
-    func keepCrop() -> Bool {
-        guard cropTool else { return true }
+    func keepTool() -> Bool {
+        guard toolOpen else { return true }
         guard WorkspaceKeys.finishEntry() else { return false }
+        if healing {
+            if let drag = heal.drag { drag.release() } else { heal.finish(self) }
+            return error == nil
+        }
         // Undo of single drags ends here, so the last one needs no step.
         leaving = true
         crop.release()
@@ -342,7 +355,7 @@ final class Library {
     }
 
     private func show(_ choice: Choice) {
-        guard develop, !before, !cropTool, !presenting, draft == nil, keyboard.drag == nil, heldPanel == nil,
+        guard develop, !before, !toolOpen, !presenting, draft == nil, keyboard.drag == nil, heldPanel == nil,
               var photo = active, canEdit(photo) else { return }
         switch choice {
         case .profile(let profile): photo.edits.profile = profile
@@ -358,7 +371,7 @@ final class Library {
 
     func previewEdits(for photo: Photo) -> Edits? {
         guard let trial, trial.id == photo.id, trial.digest == photo.digest, current == photo.id,
-              !presenting, !cropTool, draft == nil, heldPanel == nil else { return nil }
+              !presenting, !toolOpen, draft == nil, heldPanel == nil else { return nil }
         return trial.edits
     }
 
@@ -367,6 +380,7 @@ final class Library {
     var draft: Photo? {
         didSet {
             if (oldValue == nil) != (draft == nil) { drafting = draft != nil }
+            if draft == nil { heal.staged = nil }
         }
     }
 
@@ -498,8 +512,8 @@ final class Library {
     var sheet: Sheet? {
         didSet {
             subsetAction = nil
-            // Export, Copy and the others work with the crop on screen, so they wait for one that cannot be saved.
-            if sheet != nil, !keepCrop() {
+            // Export, Copy and the others work with the crop or repair on screen, so they wait for one that cannot be saved.
+            if sheet != nil, !keepTool() {
                 sheet = nil
                 return
             }
@@ -613,7 +627,7 @@ final class Library {
         originalRevision &+= 1
         guard issues != originalIssues else { return }
         originalIssues = issues
-        if originalOffline, keepCrop() { endTools() }
+        if originalOffline, keepTool() { endTools() }
         // What was read from a file that is not the original doesn't count.
         for slot in photos.indices where photos[slot].orientationRead != nil {
             guard let issue = issues[photos[slot].url], issue != .offline else { continue }
@@ -1003,6 +1017,8 @@ final class Library {
         }
         let retained = model.positions(selected, visible: true)
         if retained.count != selected.count, finishTyping() { refresh(); return }
+        // The mark that filters the photo out leaves its unfinished repair with it.
+        if retained.count != selected.count, heal.drag != nil || heal.staged != nil, keepTool() { refresh(); return }
         if retained.count != selected.count { selected = Set(retained.map { visible[$0].id }) }
         reconcileAnchor()
     }
@@ -1036,7 +1052,7 @@ final class Library {
         if keepingCandidate, model.find(current, visible: true) == nil { selected.removeAll() }
         let id = photo.id
         // With Auto Sync the crop belongs to the photos selected until now.
-        if id != current { guard keepCrop() else { return } }
+        if id != current { guard keepTool() else { return } }
         let shift = modifiers.contains(.shift)
         // Resolve positions only for Shift-click. Ordinary clicks and keyboard
         // extension can update the ID set directly.
@@ -1084,7 +1100,7 @@ final class Library {
     }
 
     func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false) {
-        guard !reset || keepCrop() else { return }
+        guard !reset || keepTool() else { return }
         endPreview()
         draft = nil
         before = false
@@ -1197,7 +1213,7 @@ final class Library {
 
     func autoAdjust(_ photo: Photo, whiteBalance: Bool, point: CGPoint? = nil) {
         guard canEdit(photo) else { reportSkipped(1); return }
-        guard keepCrop() else { return }
+        guard keepTool() else { return }
         endTools()
         let photo = photos.first { $0.id == photo.id } ?? photo
         run { [self, autoSync, selected] in
@@ -1324,7 +1340,7 @@ final class Library {
     }
 
     func syncImmediately() {
-        guard !presenting, canSync, WorkspaceKeys.finishEntry(), draft == nil, keepCrop(), let active else { return }
+        guard !presenting, canSync, WorkspaceKeys.finishEntry(), draft == nil, keepTool(), let active else { return }
         let groups = active.copyGroups
         guard !groups.isEmpty else { status = "No changed settings to sync"; return }
         syncSettings(from: active, groups: groups)
@@ -1365,7 +1381,7 @@ final class Library {
     }
 
     func paste() {
-        guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, canPaste, keepCrop(), let copied, let current else { return }
+        guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, canPaste, keepTool(), let copied, let current else { return }
         let batch = sg_mark_selection(workspace) || sg_sync_selection(workspace, selected.contains(current))
         let targets = batch ? selected : [current]
         apply(copied.source.edits, raw: copied.source.isRaw, to: targets, groups: copied.groups, copying: copied.source,
@@ -1374,7 +1390,7 @@ final class Library {
 
     func applyPrevious() {
         guard develop, !presenting, WorkspaceKeys.finishEntry(), draft == nil, let current, selected == [current],
-              let previousPhoto, keepCrop() else { return }
+              let previousPhoto, keepTool() else { return }
         apply(previousPhoto.edits, raw: previousPhoto.isRaw, to: [current], groups: Set(EditGroup.allCases), copying: previousPhoto)
     }
 
@@ -1505,6 +1521,12 @@ final class Library {
     private func saveChanges(at indices: [Int], _ changed: [Photo], editsOnly: Bool = false) {
         guard !indices.isEmpty else { return }
         do {
+            var changed = changed
+            for i in changed.indices {
+                guard let record = changed[i].edits.repairs, record != photos[indices[i]].edits.repairs else { continue }
+                let size = repairSize(changed[i])
+                changed[i].edits.repairs = try record.fitted(width: size.width, height: size.height)
+            }
             let inverse = undo.map { _ in model.inverse(photos, slots: indices, replacingWith: changed, editsOnly: editsOnly) }
             try catalogue.save(changed)
             if let inverse {
@@ -1518,6 +1540,12 @@ final class Library {
             var next = photos
             for (i, p) in zip(indices, changed) {
                 if p.needsDetails, p.pendingCapture == nil, incoming?.copied == false { capturePriority.insert(p.id) }
+                if p.id == current, heal.drag != nil || heal.staged != nil {
+                    // The pin under the mouse belongs to the framing and the repairs it was picked up in.
+                    var geometry = p.edits
+                    geometry.apply(photos[i].edits, groups: [.crop, .transform, .rotation, .distortion, .profile, .heal])
+                    if geometry != p.edits { heal.cancelDrag() }
+                }
                 if photos[i].edits != p.edits, p.id == current {
                     endPreview()
                     // Undo, Reset or Paste may replace the underlying crop.
@@ -1533,6 +1561,7 @@ final class Library {
                 next[i] = p
             }
             photos = next
+            if healing, let selected = heal.selected, selected >= active?.edits.repairs?.count ?? 0 { heal.selected = nil }
             // Edits do not change the search index, sort order or membership.
             if editsOnly { visible = VisiblePhotos(next, slots: visible.slots); return }
             if case .album(let title) = scope, !photos.contains(where: { $0.albums.contains(title) }) { scope = .all }
@@ -2043,7 +2072,7 @@ final class Library {
     }
 
     func exportAgain() {
-        guard job == nil, !presenting, !selected.isEmpty, WorkspaceKeys.finishEntry(), draft == nil, keepCrop() else { return }
+        guard job == nil, !presenting, !selected.isEmpty, WorkspaceKeys.finishEntry(), draft == nil, keepTool() else { return }
         guard let previous = previousExport else {
             exportNotice = "No previous export. Choose a folder."
             sheet = .export
@@ -2228,7 +2257,7 @@ struct ImportReceipt {
 }
 
 extension Library {
-    var canVersion: Bool { comparison == nil && active?.needsDetails == false && !presenting && draft == nil && !cropTool && job == nil }
+    var canVersion: Bool { comparison == nil && active?.needsDetails == false && !presenting && draft == nil && !toolOpen && job == nil }
 
     func createCopy(edits: Edits? = nil) {
         guard canVersion, WorkspaceKeys.finishEntry(), let photo = active else { return }

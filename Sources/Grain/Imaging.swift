@@ -46,7 +46,7 @@ extension Photo {
 }
 
 extension Edits {
-    var needsDetail: Bool { framing != nil || crop.ratio != nil || (finishing?.grain ?? 0) > 0 }
+    var needsDetail: Bool { repairs != nil || framing != nil || crop.ratio != nil || (finishing?.grain ?? 0) > 0 }
 }
 
 package actor Imaging {
@@ -112,10 +112,12 @@ package actor Imaging {
                     livePicture = nil
                 }
             } else if let source = try picturePreview(photo) {
-                if livePicture?.source !== source {
+                if livePicture?.source !== source || livePicture?.repairs != photo.edits.repairs {
                     livePicture = nil
-                    let samples = try proPhoto(source, Int(source.extent.width), Int(source.extent.height))
-                    livePicture = try PicturePreview(source, samples: samples, nativeEdge: max(photo.width, photo.height))
+                    let width = Int(source.extent.width), height = Int(source.extent.height), edge = max(photo.width, photo.height)
+                    var samples = try proPhoto(source, width, height)
+                    try photo.edits.repairs?.apply(to: &samples, width: width, height: height, nativeEdge: edge)
+                    livePicture = try PicturePreview(source, samples: samples, nativeEdge: edge, repairs: photo.edits.repairs)
                 }
             } else {
                 livePicture = nil
@@ -772,7 +774,7 @@ package actor Imaging {
             if let frame = engine.frame(photo) {
                 photo.resolveBalance(frame.asShotWhite)
             } else if let stamp = try? FileStamp(photo.url), !stamp.placeholder {
-                let frame = try EngineFrame(Self.verifiedOriginal(photo)).applying(photo.edits).reduced(edge: 2048)
+                let frame = try EngineFrame(Self.verifiedOriginal(photo)).preview(photo.edits)
                 photo.resolveBalance(frame.asShotWhite)
                 return Preview(try develop(frame, edits: photo.edits, edge: edge, geometryOnly: geometryOnly))
             }
@@ -833,7 +835,7 @@ package actor Imaging {
                     return try develop(CIImage(cgImage: proxy), edits: remaining, edge: edge,
                                        nativeEdge: max(photo.width, photo.height), geometryOnly: geometryOnly)
                 }
-                let frame = try EngineFrame(Self.verifiedOriginal(photo)).applying(photo.edits).reduced(edge: 2048)
+                let frame = try EngineFrame(Self.verifiedOriginal(photo)).preview(photo.edits)
                 return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
             }
             if edge == 2048 || edge == 512 || (edge == 640 && photo.mayHaveAlpha && edits != Edits()) {

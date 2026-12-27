@@ -41,6 +41,7 @@ const groups = [_]Group{
     .{ .name = "grain", .section = "finishing", .fields = "grain size roughness grainType" },
     .{ .name = "crop", .fields = "crop framing centerX centerY turns" },
     .{ .name = "masks", .fields = "masks" },
+    .{ .name = "heal", .fields = "repairs" },
 };
 
 fn eq(x: Text, y: Text) bool {

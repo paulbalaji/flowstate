@@ -276,6 +276,11 @@ pub const Plan = struct {
 
     // Where a point of the finished picture lies in the source. Null means an
     // empty corner.
+    pub fn place(self: *const Plan, x: f64, y: f64) ?Point {
+        return self.sourcePoint(x, y, true);
+    }
+
+    // Handles can lie outside the crop. Only actual output pixels are clipped.
     pub fn sourcePoint(self: *const Plan, x: f64, y: f64, comptime clip: bool) ?Point {
         var src = perspective.map(&self.inverse, pair(x, y));
         if (self.distortion != 0) {

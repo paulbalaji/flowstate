@@ -6,7 +6,7 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
     case profile, whiteBalance, exposure, contrast, highlights, shadows, whites, blacks
     case texture, clarity, dehaze, vibrance, saturation, parametricCurve, pointCurve
     case mixer, grayMixer, grading, calibration, sharpening, luminanceNoise, colorNoise
-    case distortion, lensVignette, transform, rotation, vignette, grain, crop, masks
+    case distortion, lensVignette, transform, rotation, vignette, grain, crop, heal, masks
 
     package var title: String {
         switch self {
@@ -39,6 +39,7 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
         case .vignette: "Post-Crop Vignette"
         case .grain: "Grain"
         case .crop: "Crop & Rotation"
+        case .heal: "Heal"
         case .masks: "Masking"
         }
     }
@@ -57,9 +58,9 @@ extension Photo {
     }
 
     // Photo-specific groups such as gradients belong here only by explicit
-    // selection. Heal belongs to the original and stays out of the picker.
+    // selection. Heal belongs to the original, so no preset can hold it.
     package var presetGroups: Set<EditGroup> {
-        modifiedGroups.subtracting([.whiteBalance, .exposure, .crop, .rotation, .masks])
+        modifiedGroups.subtracting([.whiteBalance, .exposure, .crop, .rotation, .heal, .masks])
     }
 }
 

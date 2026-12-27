@@ -33,7 +33,7 @@ final class Projects {
         else { open(nil) }
         // Closing the window ends the app too.
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [weak self] _ in
-            MainActor.assumeIsolated { _ = self?.library?.keepCrop() }
+            MainActor.assumeIsolated { _ = self?.library?.keepTool() }
         }
     }
 
@@ -70,7 +70,7 @@ final class Projects {
             return
         }
         // Before reading, in case it is the same project again.
-        if let library, !library.keepCrop() { return }
+        if let library, !library.keepTool() { return }
         loadingFile = url
         loader = Task {
             defer {
@@ -215,7 +215,7 @@ struct ProjectActions: View {
             }.disabled(library.photos.isEmpty)
         }
         Button("Find Exported Edit…") { projects.library?.chooseExport() }
-            .disabled(projects.library?.cropTool != false)
+            .disabled(projects.library?.toolOpen != false)
         Button("Locate Original…") {
             if let library = projects.library, let photo = library.active { library.locateOriginal(photo) }
         }.disabled(projects.library?.current == nil)

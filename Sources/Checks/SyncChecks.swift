@@ -6,6 +6,7 @@ extension Checks {
         let all = Set(EditGroup.allCases)
 
         let sky = MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","edits":{"exposure":-1},"components":[{"id":"top","shape":{"linear":{"start":[0.5,0.2],"end":[0.5,0.8]}}}]}]}"#)
+        let repair = try repairFixture(#"{"version":1,"orientation":1,"spots":[{"id":"a","mode":"clone","target":[0.2,0.3],"source":[0.5,0.6],"size":0.02}]}"#)
         // Every control differs from neutral. Build expectations independently of the copy engine.
         func fixture(_ groups: Set<EditGroup>) -> Edits {
             var value = Edits(), basic = BasicEdits(), colour = ColourEdits(), finish = FinishingEdits()
@@ -34,6 +35,7 @@ extension Checks {
                 curves.composite.place(CurvePoint(0.2, 0.1))
             }
             if curves != CurveEdits() { value.curves = curves }
+            if groups.contains(.heal) { value.repairs = repair }
             if groups.contains(.mixer) { colour.mixer["Red", default: .init()].hue = 13 }
             if groups.contains(.grayMixer) { colour.grayMixer = ["Red": -17, "Aqua": 42] }
             if groups.contains(.grading) {
@@ -87,7 +89,7 @@ extension Checks {
         let source = fixture(all)
         var edited = photo
         edited.edits = source
-        try expect(edited.presetGroups == all.subtracting([.whiteBalance, .exposure, .crop, .rotation, .masks]), "preset defaults protect photo-specific settings")
+        try expect(edited.presetGroups == all.subtracting([.whiteBalance, .exposure, .crop, .rotation, .heal, .masks]), "preset defaults protect photo-specific settings")
         try savedPresetChecks(source)
         for groups in EditGroup.allCases.map({ Set([$0]) }) + [edited.copyGroups, [], all] {
             var target = Edits()
@@ -136,9 +138,11 @@ extension Checks {
         guard let reopened = initial.presets.first else { throw Failure("Saved preset missing in second catalogue") }
         var target = Edits()
         reopened.apply(to: &target)
-        try expect(target == source && reopened.effect(on: nil).adapted.isEmpty, "all saved settings reopen exactly across catalogues")
+        var shared = source
+        shared.repairs = nil
+        try expect(target == shared && reopened.effect(on: nil).adapted.isEmpty, "all saved settings except repairs reopen exactly across catalogues")
         let partial = try second.save(name: "Evening", folder: "Other", edits: Edits(), raw: false, groups: [.grain, .contrast])
-        var expected = source
+        var expected = shared
         expected.contrast = 1
         expected.finishing?.grainType = .standard
         expected.finishing?.grain = 0
