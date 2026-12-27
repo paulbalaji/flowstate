@@ -533,9 +533,10 @@ extension Checks {
         let opened = try await cold.trialRender(candidate).image
         try expect(try missing && opened.width == 640 && saved(folder).isEmpty, "Try opens an original without saving a preview")
         let current = try await engine.thumbnail(photo).image
-        let before = try saved(engine.previews)
+        let previews = await engine.previews
+        let before = try saved(previews)
         guard let shown = try await engine.trialPreview(candidate)?.image else { throw Failure("Try needs the original of a photo with a saved preview") }
-        try expect(!before.isEmpty && saved(engine.previews) == before, "Try leaves every saved preview as it was")
+        try expect(!before.isEmpty && saved(previews) == before, "Try leaves every saved preview as it was")
         let applied = try await engine.thumbnail(candidate).image
         try expect(pixels(shown) == pixels(applied) && pixels(shown) != pixels(current), "Try shows what Grid shows after Apply")
     }

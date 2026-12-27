@@ -224,7 +224,8 @@ package final class MaskSet {
 
     /// The photo's own masks followed by a preset's. Nil when the two can't be combined.
     static func add(_ added: MaskRecord, to target: MaskRecord?) -> MaskRecord? {
-        guard !added.hasSubject, let new = try? MaskSet(added) else { return nil }
+        guard !added.hasSubject, let new = try? MaskSet(added), !new.newer else { return nil }
+        if target == nil { return added }
         var mine: MaskSet?
         if let target {
             guard let set = try? MaskSet(target) else { return nil }
