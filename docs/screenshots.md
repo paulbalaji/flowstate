@@ -73,10 +73,10 @@ Use sRGB and measure crops in pixels from the top left. For tagged screenshots, 
 | 0.3.0 | `profiles` | From the two Grinnell AVIF exports, take 720 × 600 at (180, 280) from `grinnell-edited` and 720 × 600 at (900, 280) from `grinnell-mono`. Join left to right and resize to 960 × 400. |
 | 0.2.0 | `balance` | From Develop with Golden Valley open, centre the 552 × 160 white balance panel at (2052, 672) on a 600 × 250 dark grey background (`#282828`). |
 | 0.1.0 | `flags` | From Library take 792 × 330 at (451, 99), covering Golden Valley and Oldman Lake. |
-| 0.4.0 | `crop` | In a 2640 × 1660 capture, open Many Glacier in Crop, shrink the frame at its original aspect ratio and turn to +14.70°. Capture while turning so the fine grid shows. Take 1200 × 500 at (640, 266). |
+| 0.4.0 | `crop` | Turn a copy of Apgar 6.5° anticlockwise and take the central 5600 × 2200 pixels. Open it in Crop at 2300 × 1512 and unlock the aspect ratio. Centre a frame 84% of the width and 72% of the height. Capture at +6.30° while turning so the waterline is level and the fine grid shows. Take 1320 × 550 at (418, 369). |
 | 0.5.0 | `gradient` | In a build with Masking, open Oldman Lake in Develop at 1800 × 1080. Drag a linear gradient from (45%, 9%) to (54%, 50%) of the photo, measured from the top left. Show the red overlay and take 660 × 275 at (414, 200) in the capture. |
 
-Save each crop as a PNG outside the site, then use `sips` as above, at quality 64 for AVIF and 82 for JPEG (86 for Crop, 92 for flags, white balance and the gradient). Keep both files below 120 KB each and use their pixel dimensions on the image.
+Save each crop as a PNG outside the site, then use `sips` as above, at quality 64 for AVIF (68 for Crop) and 82 for JPEG (69 for Crop, 92 for flags, white balance and the gradient). Keep both files below 120 KB each and use their pixel dimensions on the image.
 
 ## Preview and publish the website
 

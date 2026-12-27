@@ -64,6 +64,21 @@ extension Checks {
         encoder.outputFormatting = .sortedKeys
         try expect(try verified.photographer == "Alex" && completed.photographer == "Assistant" &&
                    encoder.encode(restored) == encoder.encode(verified), "Undo during Add restores the whole verified record")
+
+        // ImageIO can still make a thumbnail from the early scans of a progressive JPEG.
+        let progressive = shoot.appending(path: "progressive.jpg")
+        try fixture(at: progressive, stripes: true, progressive: true)
+        let bytes = try Data(contentsOf: progressive)
+        try (bytes + [0]).write(to: progressive)
+        _ = try await engine.reference(add.list([progressive])[0])
+        let cut = shoot.appending(path: "cut.jpg")
+        try bytes.dropLast(100).write(to: cut)
+        do {
+            _ = try await engine.reference(add.list([cut])[0])
+            throw Failure("Added a truncated progressive JPEG")
+        } catch let failure as Failure {
+            try expect(failure.errorDescription == "The JPEG is damaged or incomplete.", "Add refuses a truncated progressive JPEG")
+        }
         await engine.finishAdding()
         let originalA = try Data(contentsOf: a)
         let originalB = try Data(contentsOf: b)

@@ -103,7 +103,7 @@ extension Edits {
     // RAW temperature and tint are absolute. A finished picture has only
     // shifts from its own white balance. Neither pair transfers to the other.
     package func applying(to photos: [Photo], fromRaw: Bool, groups: Set<EditGroup>, previous: Edits?,
-                          preservingBalance: Set<Photo.ID> = [], cropOf origin: Photo? = nil) throws -> (edits: [Edits], skipped: Int) {
+                          preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil) throws -> (edits: [Edits], skipped: Int) {
         var values = try applying(to: photos.map(\.edits), groups: groups, previous: previous)
         let balance = previous.map { $0.white != white || $0.warmth != warmth || $0.tint != tint } ?? groups.contains(.whiteBalance)
         var skipped = 0
@@ -119,8 +119,9 @@ extension Edits {
                 skipped += 1
             }
         }
-        if let origin {
-            for i in photos.indices where values[i].framing != photos[i].edits.framing || values[i].turns != photos[i].edits.turns {
+        // A turn alone leaves each photo its own crop.
+        if let origin, previous.map({ $0.framing != framing }) ?? groups.contains(.crop) {
+            for i in photos.indices {
                 var item = photos[i]
                 item.edits = values[i]
                 item.adoptCrop(from: origin)

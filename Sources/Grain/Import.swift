@@ -204,6 +204,13 @@ extension Imaging {
         return try develop(frame, edits: edits, edge: 2048)
     }
 
+    // A reduced decode can succeed after only the first progressive scans.
+    // Require an end marker after the last scan, allowing appended metadata.
+    static func hasJPEGEnd(_ data: Data) -> Bool {
+        guard let scan = data.range(of: Data([0xff, 0xda]), options: .backwards) else { return false }
+        return data.range(of: Data([0xff, 0xd9]), in: scan.upperBound..<data.endIndex) != nil
+    }
+
     private func readSource(_ input: URL, digest: String, photographer: String, bytes: Data? = nil) throws -> Photo {
         try Task.checkCancellation()
         let imageSource = if let bytes { CGImageSourceCreateWithData(bytes as CFData, Self.referenceOptions(input)) }
@@ -214,8 +221,11 @@ extension Imaging {
         }
         var dngDigest: String?
         let image: CGImage
-        if bytes != nil {
+        if let bytes {
             if CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString {
+                guard bytes.suffix(2).elementsEqual([0xff, 0xd9]) || Self.hasJPEGEnd(bytes) else {
+                    throw Failure("The JPEG is damaged or incomplete.")
+                }
                 _ = try Self.checkedJPEG(source, subsample: 8)
             }
             guard let embedded = CGImageSourceCreateThumbnailAtIndex(source, 0, [
@@ -225,7 +235,7 @@ extension Imaging {
                 kCGImageSourceShouldCacheImmediately: true
             ] as CFDictionary) else { throw Failure("Cannot open the preview for \(input.lastPathComponent).") }
             image = embedded
-            if let bytes { dngDigest = Self.dngDigest(input, bytes) }
+            dngDigest = Self.dngDigest(input, bytes)
         } else {
             if Self.raw.contains(input.pathExtension.lowercased()) {
                 let data = try Self.readCameraFile(input, limit: Self.originalLimit)

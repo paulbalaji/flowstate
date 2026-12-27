@@ -282,6 +282,7 @@ package struct Photo: Identifiable, Codable, Sendable {
             restored.rendering = rendering
         } else {
             precondition(virtualCopy == snapshot.virtualCopy)
+            restored.exifOrientation = snapshot.exifOrientation ?? exifOrientation
         }
         restored.url = url
         restored.digest = digest
@@ -475,7 +476,7 @@ package final class Catalogue {
                 if photo.isRaw, photo.renderingVersion == 3 {
                     let tone = photo.edits.basic ?? BasicEdits()
                     if tone.highlights != 0 || tone.shadows != 0 || tone.whites != 0 || tone.blacks != 0 ||
-                        (photo.edits.finishing?.grain ?? 0) > 0 {
+                        (photo.edits.finishing?.grain ?? 0) > 0 || photo.edits.cropsAfterTransform {
                         affected.insert(photos.count)
                         changedRAW[photo.displayCamera, default: 0] += 1
                     }

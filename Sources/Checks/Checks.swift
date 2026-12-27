@@ -17,7 +17,7 @@ import UniformTypeIdentifiers
         throw Failure("FAIL \(label)")
     }
 
-    static func fixture(at url: URL, stripes: Bool, width: Int = 900, height: Int = 600) throws {
+    static func fixture(at url: URL, stripes: Bool, width: Int = 900, height: Int = 600, progressive: Bool = false) throws {
         let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         context.setFillColor(red: 0.5, green: 0.3, blue: 0.1, alpha: 1)
@@ -29,11 +29,12 @@ import UniformTypeIdentifiers
             }
         }
         let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
-        let metadata: [CFString: Any] = [
+        var metadata: [CFString: Any] = [
             kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Test Camera"],
             kCGImagePropertyExifDictionary: [kCGImagePropertyExifFNumber: 2.8, kCGImagePropertyExifExposureTime: 0.01,
                                             kCGImagePropertyExifDateTimeOriginal: "2026:04:20 05:12:09"]
         ]
+        if progressive { metadata[kCGImagePropertyJFIFDictionary] = [kCGImagePropertyJFIFIsProgressive: true] }
         CGImageDestinationAddImage(destination, context.makeImage()!, metadata as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { throw Failure("Fixture creation failed") }
     }

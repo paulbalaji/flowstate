@@ -51,6 +51,7 @@ extension Library {
         select(match.photo)
         send(.develop)
         status = match.exact ? "Exported from this photo on \(match.date ?? "")" : "Possible match"
+        matchStatus = status
     }
 
     func recover(_ match: OriginalMatch, asCopy: Bool) {

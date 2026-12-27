@@ -131,24 +131,36 @@ extension CropFrame {
 extension Photo {
     /// Width and height the right way up, before the edits. The catalogue only has them as the sensor lies.
     package var uprightSize: CGSize {
-        (5...8).contains(exifOrientation ?? originalOrientation ?? 1)
-            ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+        (5...8).contains(exifOrientation ?? 1) ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
     }
+
+    /// What a copied crop was made for. Sizes arrive only once Add has read the photo.
+    package var cropSize: CGSize? { needsDetails ? nil : uprightSize }
+
+    /// Catalogues from before 0.4.0 leave the orientation to the original.
+    package var needsOrientation: Bool { exifOrientation == nil && !needsDetails }
+
+    /// Reads it. This waits for the drive, so never on the main thread. Nil without the original.
+    package func oriented() -> Photo? {
+        guard let stamp = try? FileStamp(url), !stamp.placeholder else { return nil }
+        var photo = self
+        photo.exifOrientation = originalOrientation ?? 1
+        return photo
+    }
+
+    package mutating func takeOrientation(from other: Photo) { exifOrientation = other.exifOrientation }
 
     package mutating func take(_ groups: Set<EditGroup>, from source: Photo) {
         edits.apply(source.edits, groups: groups)
-        if groups.contains(.crop) { adoptCrop(from: source) }
+        if groups.contains(.crop), let size = source.cropSize { adoptCrop(from: size) }
     }
 
-    /// A crop copied from another photo is saved relative to that photo's sides.
+    /// A crop from another photo or a preset is saved relative to the sides of the photo it was made for.
     /// Keep its shape here instead of stretching it to this one's.
-    package mutating func adoptCrop(from source: Photo) {
-        guard edits.framing != nil, id != source.id else { return }
-        func shown(_ photo: Photo) -> CGSize {
-            let size = photo.uprightSize
-            return edits.turns % 2 == 0 ? size : CGSize(width: size.height, height: size.width)
-        }
-        let old = shown(source), new = shown(self)
+    package mutating func adoptCrop(from source: CGSize) {
+        guard edits.framing != nil, let cropSize else { return }
+        func shown(_ size: CGSize) -> CGSize { edits.turns % 2 == 0 ? size : CGSize(width: size.height, height: size.width) }
+        let old = shown(source), new = shown(cropSize)
         guard abs(old.width / old.height - new.width / new.height) > 0.005 else { return }
         edits.setCrop(edits.cropFrame(photo: old).moved(to: new))
     }

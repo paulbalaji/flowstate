@@ -418,11 +418,15 @@ extension Photo {
         // Ingest stores sensor dimensions. Only consult EXIF if orientation matters.
         let upright = trims(width, height), sideways = trims(height, width)
         guard upright != sideways else { return upright }
-        guard let orientation = originalOrientation else { return true }
+        guard let orientation = exifOrientation ?? originalOrientation else { return true }
         return (5...8).contains(orientation) ? sideways : upright
     }
 
+    /// Reading an original can wait for its drive. Checks count the reads that would hold up the window.
+    package nonisolated(unsafe) private(set) static var headerReadsOnMain = 0
+
     var originalOrientation: Int? {
+        if Thread.isMainThread { Self.headerReadsOnMain += 1 }
         guard let stamp = try? FileStamp(url), !stamp.placeholder,
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return nil }
