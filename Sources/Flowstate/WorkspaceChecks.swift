@@ -1044,17 +1044,19 @@ private enum Interruption { case cancel, abandon, move }
     let catalogue = try Catalogue(at: root.appending(path: "Pending"))
     let wanted = try workspacePhoto(root.appending(path: "wanted.jpg"), bytes: Data([1]))
     let hidden = try workspacePhoto(root.appending(path: "other.jpg"), bytes: Data([2]))
-    try catalogue.save([wanted, hidden])
+    // Exercise the background index with one original and many hidden copies.
+    let photos = [wanted, hidden] + (0..<1024).map { _ in hidden.copyVersion() }
+    try catalogue.save(photos)
     let lib = try Library(catalogue: catalogue)
     lib.filter.search = "wanted"
     lib.index()
     lib.selected = Set(lib.visible.map(\.id))
     lib.mark { $0.rating = 4 }
-    guard try catalogue.load().last?.rating == 0 else { throw Failure("Pending search rated a hidden photo") }
+    guard try catalogue.load().dropFirst().allSatisfy({ $0.rating == 0 }) else { throw Failure("Pending search rated a hidden photo") }
     try waitFor("Search did not finish") { !lib.visible.isEmpty }
     guard lib.visible.map(\.id) == [wanted.id] else { throw Failure("Refresh lost the search") }
     lib.mark { $0.rating = 5 }
-    guard try catalogue.load().map(\.rating) == [5, 0] else { throw Failure("Search targeted the wrong photo") }
+    guard try catalogue.load().filter({ $0.rating != 0 }).map(\.id) == [wanted.id], lib.active?.rating == 5 else { throw Failure("Search targeted the wrong photo") }
 }
 
 func checkMixedDeliveries(_ root: URL) throws {

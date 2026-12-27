@@ -692,19 +692,29 @@ final class Library {
     private var searchPending: Bool { !filter.search.isEmpty && model.search == nil }
     var filter = SavedFilter(name: "") {
         didSet {
+            if searchPending && !searchStarted { startSearch() }
             refresh()
-            guard searchPending, !searchStarted else { return }
-            searchStarted = true
-            model.beginSearch()
-            let snapshot = photos
-            Task { [weak self] in
-                let search = await Task.detached(priority: .userInitiated) { PhotoSearch(snapshot) }.value
-                guard let self, model.search == nil else { return }
-                model.search = search
-                if !filter.search.isEmpty { refresh() }
-            }
         }
     }
+
+    private func startSearch() {
+        searchStarted = true
+        model.beginSearch()
+        // On a small shoot, indexing takes less than a frame. Avoid laying
+        // out an empty grid and rebuilding it for the first keystroke.
+        if photos.count <= 1024 {
+            model.search = PhotoSearch(photos)
+            return
+        }
+        let snapshot = photos
+        Task { [weak self] in
+            let search = await Task.detached(priority: .userInitiated) { PhotoSearch(snapshot) }.value
+            guard let self, model.search == nil else { return }
+            model.search = search
+            if !filter.search.isEmpty { refresh() }
+        }
+    }
+
     var metadata: MetadataFilter {
         get { filter.metadata }
         set { filter.metadata = newValue }
