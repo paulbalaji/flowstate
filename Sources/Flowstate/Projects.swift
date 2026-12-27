@@ -229,6 +229,7 @@ struct ProjectPosition: Codable {
     let index: Int
     let next, previous: Photo.ID?
     let scroll: Double?
+    let targetCollection: String?
 }
 
 extension Library {
@@ -238,7 +239,7 @@ extension Library {
         let position = ProjectPosition(scope: scope, includeSubfolders: includeSubfolders, filter: filter,
                                        ordering: ordering, photo: current, digest: active?.digest,
                                        develop: develop, index: index ?? 0, next: neighbor(1)?.id,
-                                       previous: neighbor(-1)?.id, scroll: gridPosition)
+                                       previous: neighbor(-1)?.id, scroll: gridPosition, targetCollection: targetCollection)
         if let data = try? JSONEncoder().encode(position) {
             UserDefaults.standard.set(data, forKey: key)
         }

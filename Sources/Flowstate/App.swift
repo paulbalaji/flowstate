@@ -990,7 +990,7 @@ struct Workspace: View {
         case .selectAll: lib.selectAll()
         case .rotate(let turn): lib.change(lib.markTargets, editsOnly: true) { $0.edits.turns = Int(sg_rotate(Int32(truncatingIfNeeded: $0.edits.turns), Int32(turn))) }
         case .navigate(let delta, let extend): lib.step(delta, extend: extend)
-        case .rate, .flag, .star, .comparePhotos, .stack, .unstack, .toggleStack, .promote: return false
+        case .rate, .flag, .star, .addTarget, .comparePhotos, .stack, .unstack, .toggleStack, .promote: return false
         // Consumed above by Zig or the import handler. Enumerate them so
         // adding a command always requires an explicit routing decision.
         case .swapCropAspect, .acceptCrop, .mask, .gradient, .maskOverlay, .invertMask, .deleteMask, .stepMask, .renameMask, .brushSize, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,

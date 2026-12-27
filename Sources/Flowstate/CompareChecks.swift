@@ -131,6 +131,7 @@ import Grain
     // One shot has two files. A rated JPEG must protect its RAW as well.
     frames[6].rating = 4
     frames[7].flag = .pick
+    frames[7].albums.insert("Delivery")
     frames.append(try workspacePhoto(root.appending(path: "exposure-6.DNG"), bytes: Data([9]), camera: "Test"))
     try catalogue.save(frames)
     let lib = try Library(catalogue: catalogue)
@@ -149,6 +150,14 @@ import Grain
           lib.activeStack?.shots == 8, lib.statisticsPhotos.count == 9 else {
         throw Failure("A closed burst lost a file or selected a hidden member")
     }
+    lib.targetCollection = "Delivery"
+    try perform { lib.send(.addTarget) }
+    try perform { lib.send(.addTarget) }
+    guard try catalogue.load().filter({ $0.albums.contains("Delivery") }).map(\.id) == [frames[0].id, frames[7].id]
+    else { throw Failure("Target collection included hidden files") }
+    undo.undo()
+    guard try catalogue.load().filter({ $0.albums.contains("Delivery") }).map(\.id) == [frames[7].id]
+    else { throw Failure("Undo changed an existing collection member") }
     lib.send(.toggleStack)
     guard lib.visible.count == 9 else { throw Failure("A paired JPEG disappeared") }
     lib.select(frames[6])

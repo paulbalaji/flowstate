@@ -61,6 +61,7 @@ pub const Action = enum(u8) {
     unstack = 56,
     toggle_stack = 57,
     promote = 58,
+    add_target = 59,
     _,
 };
 
@@ -176,6 +177,7 @@ pub fn resolve(scalar: u32, input: Input) Command {
         ' ' => .space,
         't' => .toolbar,
         'c' => if (input.develop) .none else .compare_photos,
+        'b' => .add_target,
         'g' => .grid,
         'e' => .loupe,
         'd' => .develop,

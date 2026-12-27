@@ -128,6 +128,7 @@ final class Library {
             }
         }
         switch action {
+        case .addTarget: addToTarget(); return true
         case .stack: stackSelection(); return true
         case .unstack: unstack(); return true
         case .toggleStack: if let current { toggleStack(current) }; return true
@@ -680,7 +681,12 @@ final class Library {
     var scanning = false
     weak var undo: UndoManager?
     var ordering = Ordering.added { didSet { refresh() } }
-    var albums = [String]()
+    var targetCollection: String?
+    var albums = [String]() {
+        didSet {
+            if let targetCollection, !albums.contains(targetCollection) { self.targetCollection = nil }
+        }
+    }
     /// Photos in each place on the left, before any filter. Folders count themselves.
     private(set) var tally = [Scope: Int]()
     var credits = [String]()
@@ -736,6 +742,7 @@ final class Library {
         savedFilters = filters
         let position = initial.position
         if let position {
+            targetCollection = position.targetCollection
             searchStarted = model.search != nil
             includeSubfolders = position.includeSubfolders
             scope = position.scope
@@ -2057,13 +2064,29 @@ final class Library {
         return true
     }
 
+    private func addToTarget() {
+        guard !presenting, !editingText, !selected.isEmpty, !searchPending, !cropTool, !masking else { return }
+        guard let targetCollection else {
+            status = "Right-click a collection and choose Set as Target Collection"
+            return
+        }
+        let count = selected.count
+        let additions = selection.filter { !$0.albums.contains(targetCollection) }
+        if !additions.isEmpty { change(Set(additions.map(\.id))) { $0.albums.insert(targetCollection) } }
+        if error == nil { status = "Added \(additions.count) of \(count) to \(targetCollection)" }
+    }
+
     func replaceCollection(_ title: String, with newTitle: String?) {
+        let wasTarget = targetCollection == title
         let ids = Set(photos.filter { $0.albums.contains(title) }.map(\.id))
         change(ids) { photo in
             photo.albums.remove(title)
             if let newTitle { photo.albums.insert(newTitle) }
         }
-        if let newTitle, albums.contains(newTitle) { scope = .album(newTitle) }
+        if let newTitle, albums.contains(newTitle) {
+            if wasTarget { targetCollection = newTitle }
+            scope = .album(newTitle)
+        }
     }
 }
 
