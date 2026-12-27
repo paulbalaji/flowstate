@@ -197,18 +197,23 @@ import SQLite3
     undo.undo()
     lib.autoSync = false
 
-    // A hidden shot found in another folder stays in its place in the stack.
-    guard let hidden = lib.photos.first(where: { $0.id == frames[3].id }), let place = hidden.stack, place.shot > 1 else {
+    // A hidden shot and the top photo stay in their places in the stack when their files turn up in another folder.
+    guard let hidden = lib.photos.first(where: { $0.id == frames[3].id }), hidden.stack?.shot ?? 1 > 1 else {
         throw Failure("The fourth frame is not a hidden shot")
     }
-    let stacks = lib.photos.map(\.stack), found = root.appending(path: "Found/exposure-3.jpg")
-    try FileManager.default.createDirectory(at: found.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try Data([3]).write(to: found)
-    lib.applyRelinks([hidden.url: try catalogue.relink(hidden, to: found)])
-    let reopened = try Library(catalogue: catalogue)
-    for library in [lib, reopened] {
-        guard library.photos.first(where: { $0.url == found })?.stack == place, library.photos.map(\.stack) == stacks,
-              library.visible.map(\.id) == [top.id] else { throw Failure("Locate Original took a hidden shot out of its stack") }
+    let stacks = lib.photos.map(\.stack), elsewhere = root.appending(path: "Found")
+    try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+    for (photo, byte) in [(hidden, UInt8(3)), (top, 9)] {
+        let found = elsewhere.appending(path: photo.name)
+        try Data([byte]).write(to: found)
+        lib.applyRelinks([photo.url: try catalogue.relink(photo, to: found)])
+        let reopened = try Library(catalogue: catalogue)
+        for library in [lib, reopened] {
+            guard library.photos.contains(where: { $0.url == found && $0.stack == photo.stack }), library.photos.map(\.stack) == stacks,
+                  library.visible.map(\.name) == [top.name], library.active?.name == top.name else {
+                throw Failure("Locate Original took \(photo.name) out of its stack")
+            }
+        }
     }
     try perform { lib.send(.unstack) }
     guard lib.visible.count == 9, try catalogue.load().allSatisfy({ $0.stack == nil }) else {
@@ -273,6 +278,7 @@ import SQLite3
           lib.selectionSummary == "2 shown · 2 hidden in stacks · 1 selected" else { throw Failure("The offer does not stack the burst: \(lib.selectionSummary)") }
 
     // Another top by key, then two more frames of the same burst. They go behind it.
+    try stage.photoHasKeys(after: "Import")
     guard let top = lib.visible.first(where: { $0.stack != nil }) else { throw Failure("The burst has no top") }
     lib.select(top)
     try stage.key(1, "s")
@@ -280,7 +286,7 @@ import SQLite3
     try stage.key(1, "S", .shift)
     try stage.key(1, "s")
     guard lib.active?.name == "10-02.jpg", lib.visible.count == 2, try stacked()["10-02.jpg"]?.shot == 1 else {
-        throw Failure("S, → and ⇧S do not choose another top: \(lib.active?.name ?? "")")
+        throw Failure("S, → and ⇧S do not choose another top: \(stage.state), stacks \(try stacked().mapValues(\.shot))")
     }
     // A closed stack is one photo for a mark and for an export.
     try stage.key(35, "p")
@@ -431,10 +437,11 @@ import SQLite3
         try waitFor("The photos were not read") { lib.job == nil && !lib.photos.contains(where: \.needsDetails) }
     }
     try importClassic("Import 3 photos")
+    try stage.photoHasKeys(after: "Import from Lightroom")
     lib.selected = try [id("10-01.jpg"), id("10-02.jpg"), id("10-03.jpg")]
     lib.current = try id("10-01.jpg")
     try stage.key(5, "g", .command)
-    guard lib.visible.count == 2 else { throw Failure("⌘G does not stack the Lightroom photos: \(lib.status)") }
+    guard lib.visible.count == 2 else { throw Failure("⌘G does not stack the Lightroom photos: \(stage.state)") }
     try sql("INSERT INTO Adobe_imageDevelopSettings VALUES(1,NULL,0,0,NULL,2,'s={ProcessVersion=\"15.4\", Exposure2012=2}')")
     try importClassic("Import Edits")
     attempt { try reaches(["10-02.jpg"], "Show in Library after Import Edits") }

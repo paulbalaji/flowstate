@@ -1354,6 +1354,25 @@ let menuCheck = "--check-menu"
         try nextTurn("The window did not process the key")
     }
 
+    /// Who gets the next key, and what else decides what it does.
+    var state: String {
+        let responder = window.firstResponder
+        let field = (responder as? NSTextView)?.delegate as? NSTextField
+        let keyboard = field.map { "field \($0.accessibilityLabel() ?? $0.placeholderString ?? "without a name")" } ?? responder.map { "\(type(of: $0))" } ?? "nobody"
+        return "keyboard with \(keyboard), search “\(lib.filter.search)”, active \(lib.active?.name ?? "none"), selected \(lib.selected.count), "
+            + "shown \(lib.visible.count), presenting \(lib.presenting), editing \(lib.editingText), can stack \(lib.canStack), status “\(lib.status)”"
+    }
+
+    /// The photo has the keyboard again once a dialogue is gone. Anything typed before that would end up in a field.
+    func photoHasKeys(after step: String) throws {
+        let before = state, start = ContinuousClock.now
+        while window.firstResponder is NSTextView {
+            guard ContinuousClock.now - start < .seconds(5) else { throw Failure("\(step) leaves the photo without the keyboard: at first \(before), after 5 s \(state)") }
+            try nextTurn("The keyboard did not move")
+        }
+        print("Keyboard after \(step): \((ContinuousClock.now - start) / .milliseconds(1)) ms, at first \(before)")
+    }
+
     /// Lists `card` as the source.
     func open(_ card: URL, _ button: String) throws {
         // Import starts in the last card, or else in the user's Pictures.
