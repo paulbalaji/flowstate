@@ -13,8 +13,8 @@ enum CropChecks {
         let w = Int(photo.width), h = Int(photo.height)
         var bytes = [UInt8](repeating: 255, count: w * h * 4)
         for y in 0..<h { for x in 0..<w {
-            bytes[4 * (y * w + x)] = UInt8((Double(x) + 0.5) / 900 * 255)
-            bytes[4 * (y * w + x) + 1] = UInt8((Double(y) + 0.5) / 600 * 255)
+            bytes[4 * (y * w + x)] = UInt8(((Double(x) + 0.5) / 900 * 255).rounded())
+            bytes[4 * (y * w + x) + 1] = UInt8(((Double(y) + 0.5) / 600 * 255).rounded())
             bytes[4 * (y * w + x) + 2] = 128
         } }
         return bytes.withUnsafeMutableBytes { raw in
@@ -40,13 +40,15 @@ enum CropChecks {
         let data = bytes(image), a = frame.degrees * .pi / 180
         var worst = 0.0
         for i in [0.05, 0.5, 0.95] { for j in [0.05, 0.5, 0.95] {
-            let u = (i - 0.5) * frame.size.width, v = (j - 0.5) * frame.size.height
+            // Measure the centre of the sampled patch, including the half pixel.
+            let row = Int(j * Double(image.height)), column = Int(i * Double(image.width))
+            let u = ((Double(column) + 0.5) / Double(image.width) - 0.5) * frame.size.width
+            let v = ((Double(row) + 0.5) / Double(image.height) - 0.5) * frame.size.height
             var x = frame.centre.x + cos(a) * u - sin(a) * v, y = frame.centre.y + sin(a) * u + cos(a) * v
             var size = frame.photo
             // Back to the photo before its quarter turns.
             for _ in 0..<turns { (x, y) = (y, size.width - x); size = CGSize(width: size.height, height: size.width) }
             // Average a small patch, since JPEG and 8 bits blur single pixels.
-            let row = Int(j * Double(image.height)), column = Int(i * Double(image.width))
             var (red, green) = (0.0, 0.0)
             for r in row - 4...row + 4 { for c in column - 4...column + 4 {
                 red += Double(data[4 * (r * image.width + c)]) / 81
@@ -68,7 +70,7 @@ enum CropChecks {
             let frame = CropFrame(photo: shown(turns)).turned(to: angle).resized([.right, .bottom], by: CGSize(width: -90, height: -130), locked: false, minimum: 20)
                 .panned(by: CGSize(width: 25, height: -15))
             edits.setCrop(frame)
-            let image = try await engine.develop(input, edits: edits, edge: 0, nativeEdge: 900)
+            let image = try engine.develop(input, edits: edits, edge: 0, nativeEdge: 900)
             try Checks.expect(abs(Double(image.width) - frame.size.width) <= 1 && abs(Double(image.height) - frame.size.height) <= 1, "crop size at \(angle)° after \(turns) turns")
             worst = max(worst, miss(image, frame, turns: turns))
         } }
@@ -82,7 +84,7 @@ enum CropChecks {
             (old.crop, old.turns, old.centerX, old.centerY, old.finishing) = (shape, turns, centre, 1 - centre, finishing)
             var new = old
             new.setCrop(old.cropFrame(photo: shown(turns)))
-            let before = try await engine.develop(input, edits: old, edge: 0, nativeEdge: 900), after = try await engine.develop(input, edits: new, edge: 0, nativeEdge: 900)
+            let before = try engine.develop(input, edits: old, edge: 0, nativeEdge: 900), after = try engine.develop(input, edits: new, edge: 0, nativeEdge: 900)
             same = same && new.crop == .original && before.width == after.width && bytes(before) == bytes(after)
         } } } }
         try Checks.expect(same, "older fixed shapes keep every pixel as free crops, with and without Transform")
@@ -97,8 +99,8 @@ enum CropChecks {
             var frame = CropFrame(photo: size).resized([.left, .top], by: CGSize(width: box.minX, height: box.minY), locked: false, minimum: 20)
             frame = frame.resized([.right, .bottom], by: CGSize(width: box.maxX - size.width, height: box.maxY - size.height), locked: false, minimum: 20)
             cropped.setCrop(frame)
-            guard let expected = try await engine.develop(input, edits: whole, edge: 0, nativeEdge: 900).cropping(to: box) else { throw Failure("No crop with Transform.") }
-            let image = try await engine.develop(input, edits: cropped, edge: 0, nativeEdge: 900)
+            guard let expected = try engine.develop(input, edits: whole, edge: 0, nativeEdge: 900).cropping(to: box) else { throw Failure("No crop with Transform.") }
+            let image = try engine.develop(input, edits: cropped, edge: 0, nativeEdge: 900)
             let apart = image.width == expected.width && image.height == expected.height
                 ? zip(bytes(image), bytes(expected)).map { abs(Int($0) - Int($1)) }.max()! : 255
             try Checks.expect(apart <= 1, "Transform moves the photo, never the crop, after \(turns) turns (\(apart) levels apart)")

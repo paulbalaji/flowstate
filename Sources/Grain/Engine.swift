@@ -1,4 +1,5 @@
 import CoreImage
+import CryptoKit
 import Foundation
 import GrainZig
 import ImageIO
@@ -356,16 +357,34 @@ package actor EngineQueue {
         return frame
     }
 
-    func fit(_ photo: Photo, keep: Bool, memory: UInt64) throws -> CGImage? {
+    // Keep full-size work on the original's queue. The visible canvas
+    // can still answer a new drag from its reduced frame.
+    func fit(_ photo: Photo, keep: Bool, imaging: Imaging, picture: CIImage?) throws -> CGImage? {
         try Task.checkCancellation()
         if let match = fits.last(where: { $0.digest == photo.digest && $0.edits == photo.edits }) {
             return match.image
         }
         guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
-        let frame = try native(photo, keep: keep)
-        guard frame.needsFit else { return nil }
-        try Imaging.checkMemory(frame.width, frame.height, memory: memory)
-        let image = try frame.image(photo.edits, edge: 2048, geometryOnly: false)
+        let image: CGImage
+        if photo.isRaw {
+            let frame = try native(photo, keep: keep)
+            guard frame.needsFit || photo.needsCropFit else { return nil }
+            try Imaging.checkMemory(frame.width, frame.height, memory: imaging.memory)
+            image = try frame.image(photo.edits, edge: 2048, geometryOnly: false)
+        } else {
+            guard photo.needsCropFit else { return nil }
+            if keep { retainOnly(photo.digest) }
+            guard let space = Imaging.proPhotoSpace() else { throw Failure("Could not read the image.") }
+            let crop: CGImage
+            if let picture {
+                crop = try imaging.develop(picture, edits: photo.edits, edge: 2048, nativeEdge: 0, format: .RGBA16, outputSpace: space)
+                guard try FileStamp(photo.url) == stamp else { throw Failure.changedOriginal }
+            } else {
+                crop = try imaging.exportFrame(photo, edge: 2048, format: .RGBA16, outputSpace: space)
+            }
+            image = try photo.mayHaveAlpha
+                ? Imaging.onWhite(imaging.context.convert(crop, format: .RGBA8, space: Imaging.rgb)) : crop
+        }
         try Task.checkCancellation()
         if fits.count == 2 { fits.removeFirst() }
         fits.append((photo.digest, photo.edits, image))
@@ -466,18 +485,25 @@ extension Imaging {
         return white + mix
     }
 
-    static func engineKey(_ photo: Photo) -> PreviewKey {
+    static func engineKey(_ photo: Photo) throws -> PreviewKey {
         let saved = Self.baked(photo.edits)
+        if photo.renderingVersion >= 4 {
+            // Hash exactly the edits used to draw this preview, including
+            // fractional white balance and B&W Mix in a stable band order.
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            let digest = SHA256.hash(data: try encoder.encode(saved))
+            return key(photo, "raw_" + PreviewKey.hex(digest))
+        }
+        // Older offline previews are still shown as out of date.
+        if saved.finishing != nil { return key(photo, "raw_" + (try PreviewKey.picture(saved))) }
         let whites = saved.basic?.whites ?? 0
         let curve = whites == 0 ? "" : "_whites\(whites.bitPattern)"
         let exposure = saved.exposure == 0 ? "" : "_ev\(saved.exposure.bitPattern)"
-        if saved.finishing != nil || saved.repairs != nil, let picture = try? PreviewKey.picture(saved) {
-            return key(photo, "raw_" + picture)
-        }
         return key(photo, saved.profile.rawValue + "_" + balanceKey(saved) + exposure + curve)
     }
 
-    package nonisolated func engineProxy(_ photo: Photo) -> URL? { file(Self.engineKey(photo)) }
+    package nonisolated func engineProxy(_ photo: Photo) -> URL? { try? file(Self.engineKey(photo)) }
 
     package nonisolated func prepareEngine(_ photo: Photo) async throws -> EngineState {
         try await engine.prepare(photo)
@@ -524,25 +550,27 @@ extension Imaging {
     }
 
     package nonisolated func needsFit(_ photo: Photo) -> Bool {
-        guard photo.isRaw, !photo.needsDetails, !photo.pendingBalance else { return false }
+        guard !photo.needsDetails, !photo.pendingBalance else { return false }
+        if photo.needsCropFit { return true }
+        guard photo.isRaw else { return false }
         return engine.frame(photo)?.needsFit ?? sg_raw_needs_fit(nil, photo.cameraSettings.iso ?? 0)
     }
 
     package func settledCanvas(_ photo: Photo, over base: CanvasFrame, main: Bool) async throws -> CanvasFrame? {
-        guard base.source == .rendered, let image = try await engine.fit(photo, keep: main, memory: memory) else { return nil }
+        guard base.source == .rendered, let image = try await engine.fit(photo, keep: main, imaging: self, picture: activeOriginal(photo)) else { return nil }
         try Task.checkCancellation()
         return try CanvasFrame(renderer: base.renderer, context: context, image: CIImage(cgImage: image),
                                nativeSize: base.nativeSize)
     }
 
     package func settledThumbnail(_ photo: Photo) async throws -> CGImage? {
-        guard let image = try await engine.fit(photo, keep: false, memory: memory) else { return nil }
+        guard let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo)) else { return nil }
         try Task.checkCancellation()
         return try develop(CIImage(cgImage: image), edits: Edits(), edge: 640,
                            nativeEdge: max(image.width, image.height), geometryOnly: true)
     }
 
-    func develop(_ frame: EngineFrame, edits: Edits, edge: Int, geometryOnly: Bool = false,
+    nonisolated func develop(_ frame: EngineFrame, edits: Edits, edge: Int, geometryOnly: Bool = false,
                  format: CIFormat = .RGBA8, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         try Task.checkCancellation()
         try Self.checkMemory(frame.width, frame.height, memory: memory)
@@ -553,7 +581,7 @@ extension Imaging {
 
     // The same edits on a finished RGB picture. Its native edge tells the engine
     // how large the original is.
-    package func develop(_ picture: CIImage, edits: Edits, edge: Int, nativeEdge: Int, geometryOnly: Bool = false,
+    package nonisolated func develop(_ picture: CIImage, edits: Edits, edge: Int, nativeEdge: Int, geometryOnly: Bool = false,
                  format: CIFormat = .RGBA8, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         try Task.checkCancellation()
         let width = Int(picture.extent.width), height = Int(picture.extent.height)
@@ -575,7 +603,7 @@ extension Imaging {
     }
 
     // Colour management in and out. Core Image changes nothing else here.
-    func proPhoto(_ picture: CIImage, _ width: Int, _ height: Int) throws -> [UInt16] {
+    nonisolated func proPhoto(_ picture: CIImage, _ width: Int, _ height: Int) throws -> [UInt16] {
         guard let space = Self.proPhotoSpace() else { throw Failure("Could not read the image.") }
         return try [UInt16](unsafeUninitializedCapacity: width * height * 4) { pixels, count in
             guard let address = pixels.baseAddress else { throw Failure("Could not read the image.") }
@@ -615,7 +643,7 @@ extension Imaging {
         return try developProxy(proxy, photo: photo, edge: edge, geometryOnly: geometryOnly)
     }
 
-    func developProxy(_ proxy: CGImage, photo: Photo, edge: Int, geometryOnly: Bool) throws -> CGImage {
+    nonisolated func developProxy(_ proxy: CGImage, photo: Photo, edge: Int, geometryOnly: Bool) throws -> CGImage {
         var edits = photo.edits
         // Do not apply the RAW adjustments a second time.
         edits.exposure = 0
@@ -633,7 +661,7 @@ extension Imaging {
 extension EngineQueue {
     // Serial with decode, separate from the preview actor. New pointer
     // samples can keep moving the last drawable while a region is in flight.
-    func region(_ photo: Photo, rect: CGRect, imaging: Imaging) async throws -> CGImage? {
+    func region(_ photo: Photo, rect: CGRect, imaging: Imaging, picture: CIImage?) throws -> CGImage? {
         try Task.checkCancellation()
         retainOnly(photo.digest)
         let camera: EngineFrame?
@@ -647,12 +675,11 @@ extension EngineQueue {
             if finished == nil {
                 guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
                 guard try stamp.verifiedDigest(photo.url) == photo.digest else { throw Failure("Original changed since import.") }
-                let decoded = try await imaging.decodePicture(photo.url, edge: 0)
+                let decoded = try picture ?? imaging.decodePicture(photo.url)
                 let dimensions = decoded.extent.size
-                let samples = try await imaging.proPhoto(decoded, Int(dimensions.width), Int(dimensions.height))
+                let samples = try imaging.proPhoto(decoded, Int(dimensions.width), Int(dimensions.height))
                 try Task.checkCancellation()
-                guard try FileStamp(photo.url) == stamp else { throw Failure("Original changed since import.") }
-                retainOnly(photo.digest)
+                guard try stamp.refreshed(photo.url, digest: photo.digest) != nil else { throw Failure("Original changed since import.") }
                 finished = (photo.digest, dimensions, try PictureSamples(samples))
             }
             guard let finished else { return nil }
@@ -683,9 +710,8 @@ extension EngineQueue {
             }
         }
         try Task.checkCancellation()
-        if result == 3 { return nil }
         guard result == 0 else { throw Failure("Could not draw the full-size detail (\(result)).") }
-        return try Imaging.wrapCameraRGB16(pixels, width: box.width, height: box.height, proPhoto: true)
+        return try Imaging.wrapCameraRGB16(pixels, width: box.width, height: box.height, proPhoto: true, alpha: camera == nil)
     }
 }
 

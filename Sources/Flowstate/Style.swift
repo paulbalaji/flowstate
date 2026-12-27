@@ -17,8 +17,7 @@ import SwiftUI
 ///   focused    a light ring with a dark gap around the control
 ///   hover      one step lighter behind, larger for a handle, never the light of an edit
 enum Style {
-    // Ten is only for captions under thumbnails.
-    static let caption: CGFloat = 10, small: CGFloat = 11, body: CGFloat = 12, heading: CGFloat = 13, title: CGFloat = 16
+    static let small: CGFloat = 11, body: CGFloat = 12, heading: CGFloat = 13, title: CGFloat = 16
     /// Things to press have soft corners. Photographs, plots and panels stay square, like prints.
     static let radius: CGFloat = 3
     // One grid for both side panels. Text, numbers and buttons keep `edge` from both sides, a row
@@ -91,7 +90,7 @@ extension NSFont {
     static var mount: Color { grey(78, 100) }           // Current photo.
     // Lines.
     static var rule: Color { grey(40, 110) }            // Edge of a scrolling area, or a real change of subject.
-    static var controlEdge: Color { grey(70, 160) }     // Outline of a field or checkbox.
+    static var controlEdge: Color { grey(99, 160) }     // Outline of a field or checkbox.
     static var rail: Color { grey(100, 130) }           // Slider track.
     static var railHover: Color { grey(116, 160) }
     // Text, symbols and handles.
@@ -103,7 +102,9 @@ extension NSFont {
     static var activeFill: Color { grey(184, 225) }     // The same for areas, which glare sooner than text.
 
     // Meaning. Each one comes with its own symbol or word, never colour alone.
-    static let warning = Color(red: 0.80, green: 0.64, blue: 0.27)
+    static var warning: Color {
+        Contrast.shared.increased ? Color(red: 0.84, green: 0.70, blue: 0.39) : Color(red: 0.80, green: 0.64, blue: 0.27)
+    }
     static let danger = Color(red: 0.86, green: 0.43, blue: 0.39)
     /// The same red where it lies on the mount of a selected or the current photo.
     static var mountedDanger: Color {
@@ -122,7 +123,7 @@ private struct PhotoPlate: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
     let inset: CGFloat
     func body(content: Content) -> some View {
-        content.padding(inset).background(Color.black.opacity(opaque ? 1 : 0.72))
+        content.padding(inset).background(Color.black.opacity(opaque ? 1 : 0.76))
     }
 }
 
@@ -215,7 +216,9 @@ struct BareButtonStyle: ButtonStyle {
     @Environment(\.isFocused) private var focused
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(!enabled ? 0.45 : configuration.isPressed ? 0.75 : 1)
+        configuration.label
+            .foregroundStyle(enabled ? Color.ink : .disabledInk)
+            .opacity(configuration.isPressed ? 0.95 : 1)
             .contentShape(Rectangle()).focusRing(focused && enabled)
     }
 }

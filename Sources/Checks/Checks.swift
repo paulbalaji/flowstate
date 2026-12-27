@@ -17,23 +17,24 @@ import UniformTypeIdentifiers
         throw Failure("FAIL \(label)")
     }
 
-    static func fixture(at url: URL, stripes: Bool) throws {
-        let context = CGContext(data: nil, width: 900, height: 600, bitsPerComponent: 8, bytesPerRow: 0,
+    static func fixture(at url: URL, stripes: Bool, width: Int = 900, progressive: Bool = false) throws {
+        let context = CGContext(data: nil, width: width, height: 600, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         context.setFillColor(red: 0.5, green: 0.3, blue: 0.1, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: 900, height: 600))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: 600))
         if stripes {
             context.setFillColor(gray: 0.1, alpha: 1)
-            for x in stride(from: 0, to: 900, by: 20) {
+            for x in stride(from: 0, to: width, by: 20) {
                 context.fill(CGRect(x: x, y: 0, width: 10, height: 600))
             }
         }
         let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
-        let metadata: [CFString: Any] = [
+        var metadata: [CFString: Any] = [
             kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Test Camera"],
             kCGImagePropertyExifDictionary: [kCGImagePropertyExifFNumber: 2.8, kCGImagePropertyExifExposureTime: 0.01,
                                             kCGImagePropertyExifDateTimeOriginal: "2026:04:20 05:12:09"]
         ]
+        if progressive { metadata[kCGImagePropertyJFIFDictionary] = [kCGImagePropertyJFIFIsProgressive: true] }
         CGImageDestinationAddImage(destination, context.makeImage()!, metadata as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { throw Failure("Fixture creation failed") }
     }
@@ -75,6 +76,7 @@ import UniformTypeIdentifiers
         let files = try await engine.files(in: [root, input])
         try expect(files.count == 2, "recursive scan ignores unrelated files and overlapping paths")
         var photo = try await engine.ingest(input)
+        try await stampChecks(photo, engine: engine, root: root)
         try timeChecks(photo)
         try await cardChecks()
         try await filterChecks(photo, engine: engine)
@@ -239,6 +241,30 @@ import UniformTypeIdentifiers
         var options = ExportOptions()
         options.format = .raw
         let rawPlan = try options.plan([plain, dng, cr3])
+        for format in ExportFormat.allCases {
+            for selected in [[jpeg, plain, cr3, dng], [plain, jpeg, dng, cr3, dng.copyVersion()], [plain]] {
+                var settings = ExportOptions()
+                settings.format = format
+                let sample = try await settings.example(selected)
+                for prefix in ["", "Cafe\u{301}"] {
+                    settings.prefix = prefix
+                    settings.startNumber = 9999
+                    let actual = try settings.plan(selected).flatMap(\.filenames)
+                    guard try sample.filenames(settings) == Array(actual.prefix(2)), sample.count == actual.count else {
+                        throw Failure("Wrong export example or file count for \(format.rawValue)")
+                    }
+                }
+            }
+        }
+        print("PASS filename examples match complete deliveries across formats, pairs and copies")
+        var last = ExportOptions()
+        last.prefix = "Proof"
+        last.startNumber = .max - 1
+        let sample = try await last.example([plain, jpeg, cr3])
+        do {
+            _ = try sample.filenames(last)
+            throw Failure("Example missed an overflow after the second file")
+        } catch let error as Failure where error.errorDescription == "Choose a positive start number that fits the whole sequence." {}
         try expect(rawPlan.map(\.filenames) == [[], ["sample.DNG"], ["sample-2.CR3"]], "duplicate stems on two cards")
         let numbered = try standIn(plain, at: other.appending(path: "Sample-2.DNG"))
         let repeatedStem = try standIn(plain, at: other.appending(path: "sample.NEF"))

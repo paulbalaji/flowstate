@@ -61,13 +61,19 @@ struct Inspector: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, layout.panelInset + Style.axis - 7).frame(height: layout.toolbox)
-                if lib.cropTool { CropPanel(lib: lib) } else if lib.healing { HealPanel(lib: lib) }
+                .disabled(lib.originalOffline)
+                Group {
+                    if lib.cropTool { CropPanel(lib: lib) } else if lib.healing { HealPanel(lib: lib) }
+                }
+                .disabled(lib.originalOffline)
             }
             Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                 // A tool is one task with its own Done. The other panels come back with it.
-                if lib.develop && !lib.toolOpen { DraftContent { adjustments(layout) } }
+                if lib.develop && !lib.toolOpen {
+                    DraftContent { adjustments(layout) }.disabled(lib.originalOffline)
+                }
                 if !lib.toolOpen { facts(layout) }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
@@ -98,6 +104,7 @@ struct Inspector: View {
                         }.disabled(edits == photo.initialEdits)
                     }
                 }
+                .disabled(lib.originalOffline)
                 .buttonStyle(PanelActionStyle()).padding(.horizontal, 10).frame(height: layout.footer)
             }
         }
@@ -252,7 +259,7 @@ struct Inspector: View {
                              hover: { lib.hover(.profile($0), inside: $1) }) { $0.title }
                     .id(photo.id)
                 Button { lib.monochrome() } label: { Text("B&W").padding(.horizontal, 6) }
-                    .buttonStyle(ToolButtonStyle(active: mono, word: true, width: nil, height: 20)).help("Black and white (V)")
+                    .buttonStyle(ToolButtonStyle(active: mono, word: true, width: nil, height: 20)).help("Black and white (V)").accessibilityLabel("Black and white")
             }
             named("WB", edited: whiteBalance.wrappedValue != "As Shot") {
                 StudioPicker("White balance", selection: whiteBalance,
@@ -271,16 +278,16 @@ struct Inspector: View {
             let white = shownWhite(edits), neutral = asShot ?? white ?? WhiteBalance(6000, 0)
             let placeholder = white == nil ? "As Shot" : nil
             DevelopSlider("Temp", value: balance(\.temperature), range: photo.temperatureRange, neutral: neutral.temperature,
-                          colors: Color.railTemperature, placeholder: placeholder)
+                          colors: Color.railTemperature, placeholder: placeholder, unit: "kelvin")
             DevelopSlider("Tint", value: balance(\.tint), range: -150...150, neutral: neutral.tint,
                           colors: Color.railTint, placeholder: placeholder)
             groupTitle("Tone", .tone)
                 .overlay(alignment: .bottomTrailing) {
                     Button { lib.autoAdjust(photo, whiteBalance: false) } label: { Text("Auto").padding(.horizontal, 6) }
                         .buttonStyle(ToolButtonStyle(word: true, width: nil, height: 20)).padding(.trailing, -6)
-                        .help("Set tone automatically")
+                        .help("Set tone automatically").accessibilityLabel("Auto tone")
                 }
-            DevelopSlider("Exposure", value: stage(\.exposure), range: -5...5, digits: 2)
+            DevelopSlider("Exposure", value: stage(\.exposure), range: -5...5, digits: 2, unit: "EV")
             DevelopSlider("Contrast", value: stage(\.contrastAmount))
             PanelRule(soft: true).padding(.vertical, 3)
             DevelopSlider("Highlights", value: values.highlights)
@@ -320,7 +327,7 @@ struct Inspector: View {
 
     private func named<Content: View>(_ name: String, edited: Bool, @ViewBuilder content: () -> Content) -> some View {
         HStack(spacing: 7) {
-            Text(name).foregroundStyle(edited ? Color.active : .restInk).frame(width: Style.axis - 7, alignment: .trailing)
+            Text(name).accessibilityHidden(true).foregroundStyle(edited ? Color.active : .restInk).frame(width: Style.axis - 7, alignment: .trailing)
             content()
         }.frame(height: 24)
     }
@@ -392,7 +399,7 @@ struct Inspector: View {
             guard let current = lib.active else { return Edits()[keyPath: key] }
             return lib.previewPhoto(current).edits[keyPath: key]
         }, set: { [lib] value in
-            guard let current = lib.active else { return }
+            guard let current = lib.active, !lib.originalOffline else { return }
             var staged = lib.previewPhoto(current)
             staged.edits[keyPath: key] = value
             lib.draft = staged

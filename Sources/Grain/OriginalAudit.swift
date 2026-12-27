@@ -28,17 +28,35 @@ package actor OriginalAudit {
         file = cache.appending(path: "Originals-\(key).json")
     }
 
-    package func scan(_ photos: [Photo], verifyAll: Bool = false,
-                      preliminary: (@MainActor @Sendable ([URL: OriginalIssue]) -> Void)? = nil) async throws -> [URL: OriginalIssue] {
+    package static let baseline = Notification.Name("flowstate.verifiedDNG")
+
+    package struct Update: Sendable {
+        package let url: URL
+        package let old, new, picture: String
+        let stamp: FileStamp?
+
+        init(_ photo: Photo, _ digest: String, _ picture: String, _ stamp: FileStamp?) {
+            url = photo.url
+            old = photo.digest
+            new = digest
+            self.picture = picture
+            self.stamp = stamp
+        }
+    }
+
+    package func review(_ photos: [Photo], verifyAll: Bool = false,
+                        preliminary: (@MainActor @Sendable ([URL: OriginalIssue]) -> Void)? = nil) async throws
+        -> (issues: [URL: OriginalIssue], updates: [URL: Update]) {
+        var updates = [URL: Update]()
         try Task.checkCancellation()
         if known == nil {
             known = (try? JSONDecoder().decode([CacheKey: String].self, from: Data(contentsOf: file))) ?? [:]
         }
         var seen = Set<URL>(), results = [URL: OriginalIssue]()
         var verified = [CacheKey: String]()
-        var pending = [(URL, CacheKey, String)]()
+        var pending = [(Int, CacheKey)]()
         var volumes = [dev_t: String]()
-        for photo in photos {
+        for (slot, photo) in photos.enumerated() {
             try Task.checkCancellation()
             let url = photo.url
             guard seen.insert(url).inserted else { continue }
@@ -55,7 +73,7 @@ package actor OriginalAudit {
                 let previous = receipt?.stamp == stamp ? receipt?.hash : (key.volume.isEmpty ? nil : known?[key])
                 switch sg_check_original(stamp.placeholder, verifyAll, previous != nil, previous == photo.digest) {
                 case SG_ORIGINAL_OFFLINE: results[url] = .offline
-                case SG_ORIGINAL_HASH: pending.append((url, key, photo.digest))
+                case SG_ORIGINAL_HASH: pending.append((slot, key))
                 case SG_ORIGINAL_AVAILABLE: verified[key] = previous
                 case SG_ORIGINAL_CHANGED:
                     verified[key] = previous
@@ -66,12 +84,37 @@ package actor OriginalAudit {
         }
         // Missing paths should be visible before a cold library finishes hashing.
         if !pending.isEmpty, let preliminary { await preliminary(results) }
-        for (url, key, expected) in pending {
+        for (slot, key) in pending {
+            let photo = photos[slot]
+            let url = photo.url, expected = photo.digest
             try Task.checkCancellation()
             do {
-                let actual = try verified[key] ?? Imaging.digest(url)
-                guard try FileStamp(url) == key.stamp else { results[url] = .unreadable; continue }
-                verified[key] = actual
+                let actual: String
+                if photo.format == "DNG", key.stamp.size <= Imaging.originalLimit {
+                    let file = try FolderDiscovery.openLocal(url)
+                    defer { try? file.close() }
+                    guard try FileStamp(descriptor: file.fileDescriptor) == key.stamp,
+                          let data = try file.read(upToCount: Int(key.stamp.size) + 1), data.count == key.stamp.size
+                    else { throw Failure.changedOriginal }
+                    actual = PreviewKey.hex(SHA256.hash(data: data))
+                    let needsBaseline = actual == expected && photo.dngDigest == nil
+                    let canCompare = actual != expected && photo.dngDigest != nil
+                    if needsBaseline || canCompare, let picture = Imaging.dngDigest(url, data),
+                       actual == expected || picture == photo.dngDigest {
+                        guard let current = try key.stamp.refreshed(url, digest: actual, file: file) else {
+                            results[url] = .unreadable
+                            continue
+                        }
+                        updates[url] = Update(photo, actual, picture, current)
+                        // Until the catalogue commits this change, a cancelled or deferred
+                        // batch must be able to propose it again on the next pass.
+                        continue
+                    }
+                } else {
+                    actual = try verified[key] ?? Imaging.digest(url)
+                }
+                guard let current = try key.stamp.refreshed(url, digest: actual) else { results[url] = .unreadable; continue }
+                verified[CacheKey(stamp: current, volume: key.volume)] = actual
                 if actual != expected { results[url] = .changed }
             } catch {
                 try Task.checkCancellation()
@@ -84,6 +127,6 @@ package actor OriginalAudit {
             known = verified
             try? JSONEncoder().encode(verified).write(to: file, options: .atomic)
         }
-        return results
+        return (results, updates)
     }
 }

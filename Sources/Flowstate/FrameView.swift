@@ -1,12 +1,18 @@
 import SwiftUI
 import Grain
 
-// Says when the stage does not show the RAW photo yet, or cannot.
+// Explain when the original is unavailable or the RAW photo is still loading.
 struct EngineNote: View {
     let lib: Library
 
     var body: some View {
-        if !lib.before, let photo = lib.active, let current = lib.engineState, current.request == lib.engineRequest {
+        if lib.develop, lib.originalOffline, let photo = lib.active {
+            let path = photo.url.pathComponents
+            let drive = path.count > 2 && path[1] == "Volumes" ? path[2] : "the drive"
+            Label("Original offline. Reconnect \(drive) to edit.", systemImage: "externaldrive.badge.xmark")
+                .font(.system(size: Style.small)).foregroundStyle(Color.active)
+                .padding(.horizontal, 3).photoPlate().padding(8)
+        } else if !lib.before, let photo = lib.active, let current = lib.engineState, current.request == lib.engineRequest {
             let name = photo.edits.profile.title
             Group {
                 switch current.state {
@@ -102,6 +108,7 @@ private struct DevelopPhoto: View {
     let openingIn: Library?
     let plate: String?
     @Environment(\.displayScale) private var scale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var start: CGPoint?
     @ViewState private var native: CGSize?
     @ViewState private var sharp: CGRect?
@@ -128,15 +135,18 @@ private struct DevelopPhoto: View {
     var body: some View {
         let broken = photo.rendering?.earlier == nil ? engine.engineFailure(photo) : nil
         ZStack {
-            // The first drawable must be visible as soon as Metal presents it.
+            // Hold the saved picture above the canvas until the exact Fit is visible.
             if broken == nil, failure == nil, !shown, zoom == 0, whole == nil {
                 if let thumbnail = opening?.image ?? engine.cachedPreview(photo, edge: 640) {
-                    Image(decorative: thumbnail, scale: 1).resizable().scaledToFit()
+                    Image(decorative: thumbnail, scale: 1).resizable().scaledToFit().accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                        .zIndex(opening == nil ? 0 : 1)
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 } else {
                     Color.clear.overlay { if loading && !previewing { ProgressView().controlSize(.small) } }
                         .task {
                             do {
-                                try await Task.sleep(for: .milliseconds(180))
+                                try await Task.sleep(for: .milliseconds(developing ? 1000 : 180))
                                 loading = true
                             } catch { }
                         }
@@ -177,7 +187,8 @@ private struct DevelopPhoto: View {
             if let crop, let whole, broken == nil, failure == nil {
                 CropCanvas(session: crop, photo: photo, image: whole.image, drawn: whole.turns, turns: photo.edits.turns)
             }
-            if developing, !shown, !previewing, broken == nil, failure == nil, photo.isRaw {
+            if main, openingIn?.compare == false, openingIn?.before == false, !shown, !previewing, broken == nil, failure == nil,
+               developing || !photo.isRaw {
                 Color.clear.allowsHitTesting(false)
                     .onChange(of: photo.edits) { drafts?.yield(photo) }
                     .task {
@@ -218,7 +229,7 @@ private struct DevelopPhoto: View {
 
     private func canvas(_ dimensions: CGSize, _ pixels: CGRect) -> some View {
         PhotoCanvas(engine: engine, picture: photo, revision: revision, clipping: clipping, main: main,
-                    developing: developing, scrubbing: scrubbing, previewing: previewing, viewport: pixels, canvas: dimensions,
+                    developing: developing, scrubbing: scrubbing, previewing: previewing, covered: opening != nil, viewport: pixels, canvas: dimensions,
                     zoom: native == nil && opening == nil ? 0 : zoom,
                     prepared: { frame, full in
             let preview = CGSize(width: frame.width, height: frame.height)
@@ -231,12 +242,17 @@ private struct DevelopPhoto: View {
                 let (frame, area) = result
                 if sharp != area { sharp = area }
                 display.edits = photo.edits
-                if !shown { shown = true }
+                if !shown {
+                    let fade = opening != nil && zoom == 0 && !reduceMotion && !scrubbing
+                    withAnimation(fade ? .linear(duration: 0.12) : nil) { shown = true }
+                }
                 if source != frame.source { source = frame.source }
                 if failure != nil { failure = nil }
             case .failure(let error): failure = error.localizedDescription
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(photo.name).accessibilityAddTraits(.isImage)
         .opacity(failure == nil && !(crop != nil && whole != nil) ? 1 : 0)
         .onChange(of: crop == nil ? nil : display.frame.map { ObjectIdentifier($0.picture) }, initial: true) { takeWhole() }
         .modifier(FirstOpening(library: openingIn, id: photo.id))
@@ -297,7 +313,7 @@ private struct Thumbnail: View {
     let photoOpacity: Double
     private let edge = 640
     @ViewState private var rendered: (request: Request, preview: Imaging.Preview, revision: Int)?
-    @ViewState private var failure: (request: Request, revision: Int, reason: String)?
+    @ViewState private var failure: (request: Request, reason: String)?
     @ViewState private var loading: Request?
 
     private struct Work: Equatable {
@@ -328,13 +344,12 @@ private struct Thumbnail: View {
         let retained = rendered?.request.sameSource(as: request) == true ? rendered?.preview : nil
         let current = ready ?? retained
         let failed = failure?.request == request ? failure : nil
-        let retry = photo.retryFailedThumbnail(edge: edge, failedAt: failed?.revision, revision: originalRevision)
         // Let upgraded photos ask for their earlier preview even if the new
         // decoder has already refused the original. Keep the refusal visible.
         let broken = photo.rendering?.earlier == nil ? engine.engineFailure(photo) : nil
-        let error = broken ?? (retry ? nil : failed?.reason)
+        let error = broken ?? failed?.reason
         let image = error != nil && photo.isRaw ? nil : current?.image
-        let task = Work(request: request, retry: retry || outdated ? originalRevision : nil)
+        let task = Work(request: request, retry: outdated ? originalRevision : nil)
 
         #if TIMING
         let input = WindowTiming.input
@@ -402,7 +417,7 @@ private struct Thumbnail: View {
                     }
                 }
             } catch {
-                if !Task.isCancelled { failure = (request, originalRevision, error.localizedDescription) }
+                if !Task.isCancelled { failure = (request, error.localizedDescription) }
             }
         }
     }

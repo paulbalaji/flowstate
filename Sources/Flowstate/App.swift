@@ -160,16 +160,16 @@ struct Flowstate: App {
                 Button("Copy Settings…") { library?.beginSettings(.copySettings) }
                     .disabled(projects.busy || library?.current == nil)
                 Button("Paste Settings") { library?.paste() }
-                    .disabled(projects.busy || library?.current == nil || library?.copied == nil)
+                    .disabled(projects.busy || library?.canPaste != true)
                 Button("Paste Settings from Previous") { library?.applyPrevious() }
                     .disabled(projects.busy || library?.develop != true || library?.selected.count != 1 ||
-                              library?.previousPhoto == nil)
+                              library?.previousPhoto == nil || library?.originalOffline == true)
                 Divider()
                 Button("Sync Settings…") { library?.beginSettings(.syncSettings) }
                     .disabled(projects.busy || library?.canSync != true)
                 Button("Match Total Exposures") { library?.matchTotalExposures() }
                     .keyboardShortcut("m", modifiers: [.option, .shift, .command])
-                    .disabled(projects.busy || library?.hasRecipients != true)
+                    .disabled(projects.busy || library?.hasRecipients != true || library?.originalOffline == true)
             }
         }
 
@@ -389,11 +389,11 @@ struct Workspace: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             guard lib.keyboard.drag != nil else { return }
             lib.cancelSlider()
-            if sliderFocused == true, !lib.presenting { browsing = true }
+            if sliderFocused == true, !lib.presenting { photoTakesKeys() }
         }
         .onChange(of: lib.presenting) {
             lib.cancelSlider()
-            browsing = !lib.presenting
+            if lib.presenting { browsing = false } else { photoTakesKeys() }
         }
         .onChange(of: lib.current) {
             if keyOwner == .slider { focusPhoto() }
@@ -407,6 +407,12 @@ struct Workspace: View {
     private func focusPhoto() {
         guard !lib.presenting, keyOwner != .external else { return }
         tabbing = false
+        photoTakesKeys()
+    }
+
+    /// From the next key on, although SwiftUI moves its focus later.
+    private func photoTakesKeys() {
+        if browsing { lib.keyboard.arrived() } else { lib.keyboard.ask(nil) }
         browsing = true
     }
 
@@ -430,11 +436,13 @@ struct Workspace: View {
                         .contentShape(Rectangle()).focusable().focusEffectDisabled().focused($browsing)
                         .overlay {
                             if tabbing && browsing {
+                                Rectangle().strokeBorder(Color.well, lineWidth: 3).allowsHitTesting(false)
                                 Rectangle().strokeBorder(Color.active, lineWidth: 1.5).allowsHitTesting(false)
                             }
                         }
                         .simultaneousGesture(TapGesture().onEnded { focusPhoto() })
-                        .onAppear { browsing = true }
+                        .onAppear { photoTakesKeys() }
+                        .onChange(of: browsing) { if browsing { lib.keyboard.arrived() } }
                         .onChange(of: lib.develop) { focusPhoto() }
                         .onChange(of: lib.scope) { browsing = true }
                     if !state.full && state.toolbar { toolbar(layout).focusSection() }
@@ -487,6 +495,10 @@ struct Workspace: View {
                     }
                         .frame(maxWidth: .infinity).frame(height: layout.navigator)
                         .onTapGesture { lib.send(.space) }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Navigator preview, \(photo.name)")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { lib.send(.space) }
                 }.padding(.bottom, Style.groupGap)
             }
             Sidebar(lib: lib).padding(.top, lib.active == nil ? Style.edge : 0)
@@ -496,7 +508,7 @@ struct Workspace: View {
                     Button { lib.beginSettings(.copySettings) } label: { Text("Copy…").frame(maxWidth: .infinity) }
                         .help("Choose settings to copy (⇧⌘C)")
                     Button { lib.paste() } label: { Text("Paste").frame(maxWidth: .infinity) }
-                        .disabled(lib.copied == nil).help("Paste copied settings (⇧⌘V)")
+                        .disabled(!lib.canPaste).help("Paste copied settings (⇧⌘V)")
                 } else {
                     Button { lib.sheet = .ingest } label: { Text("Import…").frame(maxWidth: .infinity) }
                         .disabled(lib.job != nil).help("Import (⇧⌘I)")
@@ -554,11 +566,11 @@ struct Workspace: View {
                 }
                 Spacer(minLength: 0)
                 DevelopRail("Thumbnail size", value: $lib.thumbnail, range: WorkspaceLayout.Grid.thumbnailRange,
-                            neutral: WorkspaceLayout.Grid.defaultThumbnail, setting: true)
+                            neutral: WorkspaceLayout.Grid.defaultThumbnail, setting: true, unit: "points")
                     .frame(minWidth: 40, maxWidth: layout.thumbnailRail).help("Thumbnail size")
             }
-            Button { lib.send(.sidebar) } label: { Glyph(.leftPanel) }.help("Left panel (F7)").accessibilityLabel("Left panel")
-            Button { lib.send(.inspector) } label: { Glyph(.rightPanel) }.help("Right panel (F8)").accessibilityLabel("Right panel")
+            Button { lib.send(.sidebar) } label: { Glyph(.leftPanel) }.help("Left panel (F7)").accessibilityLabel("Left panel").accessibilityValue(state.sidebar ? "Shown" : "Hidden")
+            Button { lib.send(.inspector) } label: { Glyph(.rightPanel) }.help("Right panel (F8)").accessibilityLabel("Right panel").accessibilityValue(state.inspector ? "Shown" : "Hidden")
         }
         .buttonStyle(ToolButtonStyle()).font(.system(size: Style.body)).controlSize(.small).padding(.horizontal, 6)
         .frame(height: layout.toolbarHeight)
@@ -640,7 +652,7 @@ struct Workspace: View {
                     .help("Second window").accessibilityLabel("Second window").disabled(lib.current == nil && secondary.panel == nil)
                 Button { lib.send(.strip) } label: {
                     Image(systemName: state.strip ? "chevron.down" : "chevron.up").font(.system(size: 9, weight: .bold))
-                }.help("Filmstrip (F6)").accessibilityLabel("Filmstrip")
+                }.help("Filmstrip (F6)").accessibilityLabel("Filmstrip").accessibilityValue(state.strip ? "Shown" : "Hidden")
             }.buttonStyle(ToolButtonStyle()).padding(.trailing, -7)
         }
         .buttonStyle(BareButtonStyle()).lineLimit(1).font(.system(size: 12))
@@ -792,7 +804,7 @@ struct Workspace: View {
                 .overlay(alignment: .top) { gridBadges(item) }
                 .overlay(alignment: .bottomLeading) {
                     if item.virtualCopy != nil {
-                        Text("Virtual copy").font(.system(size: Style.caption, weight: .medium)).lineLimit(1)
+                        Text("Virtual copy").font(.system(size: Style.small, weight: .medium)).lineLimit(1)
                             .foregroundStyle(Color.active).photoPlate(3).padding(4)
                             .help("Virtual copy of \(item.name)")
                     }
@@ -804,14 +816,14 @@ struct Workspace: View {
                     if item.developed { Glyph(.adjust, size: 11, label: "Developed") }
                     // Narrow frames count the stars, so the name keeps its room.
                     if item.rating > 0 {
-                        Text(stars ? String(repeating: "★", count: item.rating) : "\(item.rating)★").font(.figures(Style.caption)).fixedSize()
+                        Text(stars ? String(repeating: "★", count: item.rating) : "\(item.rating)★").font(.figures(Style.small)).fixedSize()
                     }
                     // Its own column, so names, stars and flags each line up down the grid.
                     ZStack { FlagMark(flag: item.flag, size: 11, mounted: current || selected) }.frame(width: 11)
                 }.font(.system(size: Style.small)).foregroundStyle(text).frame(height: 23)
                 if state.grid_style == 2 {
                     Text(item.settings.isEmpty ? item.displayCamera : item.settings)
-                        .lineLimit(1).font(.figures(Style.caption)).foregroundStyle(current || selected ? text : .quietInk)
+                        .lineLimit(1).font(.figures(Style.small)).foregroundStyle(current || selected ? text : .quietInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .frame(height: 19, alignment: .top)
                 }
@@ -871,9 +883,28 @@ struct Workspace: View {
         if event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
            owner != .photo || lib.keyboard.reachesAll(), let window = event.window {
             tabbing = true
-            // On macOS 15 SwiftUI gives its focus views to other controls on every update, so Tab may not reach the sliders.
+            if owner == .slider, !lib.keyboard.reachesAll(), let (rows, focused) = lib.keyboard.panelRows() {
+                let next = focused + (event.modifierFlags.contains(.shift) ? -1 : 1)
+                if rows.indices.contains(next) {
+                    rows[next].scrollToVisible(rows[next].bounds.insetBy(dx: 0, dy: -Style.headerHeight))
+                    lib.keyboard.ask(rows[next])
+                    rows[next].focus()
+                } else {
+                    photoTakesKeys()
+                }
+                return true
+            }
+            // Before macOS 26 SwiftUI gives its focus views to other controls on every update, which sends AppKit's key loop
+            // round in circles. Its own Tab works there. On macOS 27 its own Tab stays on the photo.
+            guard #available(macOS 26, *) else { return false }
             if event.modifierFlags.contains(.shift) { window.selectPreviousKeyView(nil) }
             else { window.selectNextKeyView(nil) }
+            return true
+        }
+        // The focus may arrive after the next key. An arrow still belongs to the slider that Tab chose.
+        if let row = lib.keyboard.pendingRow, owner == .slider, (123...126).contains(event.keyCode),
+           event.modifierFlags.isDisjoint(with: [.command, .control]) {
+            row.step(event.keyCode == 124 || event.keyCode == 126 ? 1 : -1, event.modifierFlags.contains(.shift), event.modifierFlags.contains(.option))
             return true
         }
         guard !lib.presenting, let input = WorkspaceShortcut.input(event) else { return false }

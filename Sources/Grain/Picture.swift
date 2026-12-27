@@ -55,7 +55,7 @@ extension Catalogue.Journal {
         var candidates = [Photo]()
         var image: CGImage?
         if !exact {
-            let thumbnail = try await engine.queryImage(url, stamp: stamp, edge: 512)
+            let thumbnail = try await engine.queryImage(url, stamp: stamp, digest: digest, edge: 512)
             guard let picture = Picture(thumbnail) else { throw Failure("Could not compare this picture.") }
             image = thumbnail
             candidates = try await engine.similarPhotos(picture, in: photos)
@@ -67,7 +67,7 @@ extension Catalogue.Journal {
         if !owners.isEmpty {
             let items = Dictionary(uniqueKeysWithValues: photos.lazy.filter { owners.contains($0.id) }.map { ($0.id, $0) })
             for record in records {
-                guard let photo = items[PathKey(record.owner)], photo.digest == record.photo.digest,
+                guard let photo = items[PathKey(record.owner)], photo.digest == (record.ownerDigest ?? record.photo.digest),
                       photo.virtualCopy == record.photo.virtualCopy else {
                     throw Failure("The original changed. Reopen the catalogue and try again.")
                 }
@@ -79,7 +79,7 @@ extension Catalogue.Journal {
         }
         // A single unchanged export opens directly, without decoding it again.
         if exact, found.count > 1 || found.first?.changed == true {
-            image = try await engine.queryImage(url, stamp: stamp, edge: 1024)
+            image = try await engine.queryImage(url, stamp: stamp, digest: digest, edge: 1024)
         }
         return OriginalSearch(filename: url.lastPathComponent, image: image, matches: found)
     }
@@ -91,10 +91,10 @@ extension Imaging {
         return (stamp, try stamp.verifiedDigest(url))
     }
 
-    fileprivate func queryImage(_ url: URL, stamp: FileStamp, edge: Int) throws -> CGImage {
+    fileprivate func queryImage(_ url: URL, stamp: FileStamp, digest: String, edge: Int) throws -> CGImage {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = Self.thumbnail(source, edge: edge),
-              try FileStamp(url) == stamp else { throw Failure("Could not read the selected picture.") }
+              try stamp.refreshed(url, digest: digest) != nil else { throw Failure("Could not read the selected picture.") }
         return image
     }
 

@@ -37,13 +37,13 @@ pub fn measured(body: Body, iso: u32) ?Model {
     if (iso < minimum_measured_iso) return null;
     const reference: Model = switch (body) {
         // Fotopolis church series, ISO 1600 to 50000.
-        .q3 => if (iso >= 25000) .{
-            .a = .{ 0.000898, 0.000829, 0.000877 },
-            .b = .{ 9.23e-7, 1.05e-6, 9.16e-7 },
-        } else .{
+        .q3 => return between(iso, 25000, .{
             .a = .{ 0.001246, 0.001282, 0.001151 },
             .b = .{ 2.62e-6, 2.64e-6, 2.48e-6 },
-        },
+        }, .{
+            .a = .{ 0.000898, 0.000829, 0.000877 },
+            .b = .{ 9.23e-7, 1.05e-6, 9.16e-7 },
+        }),
         // Photography Blog, FroKnowsPhoto and the ISO 6400 CR2.
         .canon5d4 => if (iso >= 2000) .{
             .a = .{ 0.000451, 0.000463, 0.000528 },
@@ -62,19 +62,44 @@ pub fn measured(body: Body, iso: u32) ?Model {
         // Six c't frames. The two highest sensitivities use a much
         // narrower recorded span. Below them no positive intercept was
         // resolved reliably in the chart shadows.
-        .gr3 => if (iso >= 51200) .{
-            .a = .{ 0.000752, 0.001008, 0.000784 },
-            .b = .{ 1.91e-6, 3.11e-6, 2.04e-6 },
-        } else if (iso >= 25600) .{
-            .a = .{ 0.000647, 0.001153, 0.000677 },
-            .b = .{ 9.76e-7, 1.26e-6, 1.34e-6 },
-        } else .{
-            .a = .{ 0.000492, 0.001181, 0.000549 },
-            .b = @splat(0),
+        .gr3 => {
+            const middle: Model = .{
+                .a = .{ 0.000647, 0.001153, 0.000677 },
+                .b = .{ 9.76e-7, 1.26e-6, 1.34e-6 },
+            };
+            if (iso <= 25600) return between(iso, 25600, .{
+                .a = .{ 0.000492, 0.001181, 0.000549 },
+                .b = @splat(0),
+            }, middle);
+            return between(iso, 51200, middle, .{
+                .a = .{ 0.000752, 0.001008, 0.000784 },
+                .b = .{ 1.91e-6, 3.11e-6, 2.04e-6 },
+            });
         },
         .iphone, .zr => return null,
     };
+    return atGain(reference, iso);
+}
+
+fn atGain(reference: Model, iso: u32) Model {
     return reference.scaled(@splat(@as(f64, @floatFromInt(iso)) / 3200), 1);
+}
+
+// The two measurements are one stop apart. Interpolate variance in
+// sensor units so a change of gain cannot make the shadows quieter.
+fn between(iso: u32, upper: u32, low: Model, high: Model) Model {
+    const lower = upper / 2;
+    if (iso <= lower) return atGain(low, iso);
+    if (iso >= upper) return atGain(high, iso);
+    const left = atGain(low, lower);
+    const right = atGain(high, upper);
+    const t = @as(f64, @floatFromInt(iso - lower)) / @as(f64, @floatFromInt(upper - lower));
+    var result: Model = undefined;
+    for (0..3) |c| {
+        result.a[c] = std.math.lerp(left.a[c], right.a[c], t);
+        result.b[c] = std.math.lerp(left.b[c], right.b[c], t);
+    }
+    return result;
 }
 
 test "white balance and two-pixel reduction predict the variance of all independent sign pairs" {

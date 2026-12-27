@@ -173,9 +173,11 @@ package struct Photo: Identifiable, Codable, Sendable {
     }
 
     package func rejoining(_ original: Photo) -> Photo {
-        precondition(original.virtualCopy == nil && original.digest == digest)
+        precondition(original.virtualCopy == nil)
         var copy = self
         copy.url = original.url
+        copy.digest = original.digest
+        copy.dngDigest = original.dngDigest
         return copy
     }
 
@@ -204,7 +206,8 @@ package struct Photo: Identifiable, Codable, Sendable {
         return edits != initialEdits || flag != .none || rating != 0 || !albums.isEmpty
             || correctedCapture != nil || photographer != pending.credit || copyright != nil || !keywords.isEmpty
     }
-    package fileprivate(set) var digest: String
+    package internal(set) var digest: String
+    package internal(set) var dngDigest: String?
     package fileprivate(set) var width, height: Int
     var exifOrientation: Int?
     package fileprivate(set) var camera, lens, capture, settings: String
@@ -222,7 +225,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     package var rating = 0
     package var photographer = ""
     package var copyright: String?
-    var creditKeywords: [String]?
+    var creditKeywords: Keywords?
     package var albums = Set<String>()
     package var name: String { url.lastPathComponent }
     package var displayCamera: String {
@@ -244,7 +247,6 @@ package struct Photo: Identifiable, Codable, Sendable {
             // Keep all edits from the snapshot. Only the source details can
             // have become known between a provisional edit and its Undo.
             restored.pending = pending
-            restored.digest = digest
             restored.width = width
             restored.height = height
             restored.exifOrientation = exifOrientation
@@ -262,9 +264,11 @@ package struct Photo: Identifiable, Codable, Sendable {
             restored.picture = picture
             restored.rendering = rendering
         } else {
-            precondition(digest == snapshot.digest && virtualCopy == snapshot.virtualCopy)
+            precondition(virtualCopy == snapshot.virtualCopy)
         }
         restored.url = url
+        restored.digest = digest
+        restored.dngDigest = dngDigest
         return restored
     }
 
@@ -576,7 +580,7 @@ package final class Catalogue {
     }
 
     package func restore(_ removal: Removal, as photos: [Photo]) throws {
-        let targets = try JSONEncoder().encode(photos.map { [$0.catalogueKey, $0.url.absoluteString] })
+        let targets = try JSONEncoder().encode(photos.map { [$0.catalogueKey, $0.url.absoluteString, $0.digest, $0.dngDigest] })
         try check(sg_catalogue_restore(db, removal.rows, String(decoding: targets, as: UTF8.self)))
     }
 
@@ -799,6 +803,7 @@ package struct ExportRecord: Decodable, Sendable {
         let picture: Data?
     }
     let owner: String
+    let ownerDigest: String?
     package let photo: Source
     package let edits: Edits
     package let settings: ExportOptions
@@ -820,28 +825,48 @@ extension Catalogue {
         private var originals: OriginalFiles?
         private var revision: Int64 = -1
 
-        // Never probe a drive on the workspace actor. If the catalogue changed
-        // while the files were being checked, discard that result and start over.
-        @concurrent private static func inspect(_ paths: [String], folder: URL, replacing: Bool) async throws -> OriginalFiles {
-            try OriginalFiles(paths.map { URL(fileURLWithPath: $0, isDirectory: false) }, in: folder, replacing: replacing)
+        private var keys: Data?
+
+        func beginExport(_ planned: OriginalFiles?) {
+            originals = planned
+            keys = nil
+            revision = -1
         }
 
-        func isOriginal(_ url: URL, replacing identity: FileStamp.Identity? = nil, recovery: Bool = false) async throws -> Bool {
+        @concurrent private static func inspect(_ keys: Data, using originals: OriginalFiles, replacing: Bool) async throws -> OriginalFiles {
+            try await originals.checking(keys.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }, replacing: replacing)
+        }
+
+        func isOriginal(_ url: URL, replacing: Bool = false) async throws -> Bool {
             let folder = url.deletingLastPathComponent()
-            let replacing = recovery || identity != nil
             while true {
                 guard !closed else { throw CancellationError() }
                 let current = try catalogue.revision()
-                if let originals, revision == current, originals.folder == folder, !replacing || originals.replacing {
-                    return originals.contains(url.lastPathComponent, identity: identity)
+                let cached = originals?.folder == folder
+                if cached, revision == current, let originals {
+                    if replacing {
+                        let refreshed = try await originals.refreshed()
+                        guard !closed else { throw CancellationError() }
+                        guard try catalogue.revision() == current else { continue }
+                        self.originals = refreshed
+                        return refreshed.names.contains(OriginalFiles.fold(url.lastPathComponent))
+                    }
+                    return originals.names.contains(OriginalFiles.fold(url.lastPathComponent))
                 }
-                var paths = [String]()
                 guard let rows = sg_catalogue_query_originals(catalogue.db) else { throw catalogue.failure() }
+                let snapshot: Data
                 do {
                     defer { sg_catalogue_rows_close(rows) }
-                    while let path = try catalogue.next(rows) { paths.append(String(decoding: path, as: UTF8.self)) }
+                    guard let bytes = try catalogue.next(rows) else { throw catalogue.failure() }
+                    snapshot = bytes
                 }
-                originals = try await Self.inspect(paths, folder: folder, replacing: replacing)
+                // Ratings and edits leave the paths unchanged. Only regroup
+                // originals when catalogue keys change.
+                if !cached || snapshot != keys {
+                    let base = originals.flatMap { $0.folder == folder ? $0 : nil } ?? OriginalFiles(in: folder)
+                    originals = try await Self.inspect(snapshot, using: base, replacing: replacing)
+                    keys = snapshot
+                }
                 revision = current
             }
         }
@@ -867,13 +892,6 @@ extension Catalogue {
         }
     }
 
-    package func exports(of url: URL) throws -> [ExportRecord] {
-        guard let stamp = try FileStamp(url) else { throw Failure("Cannot find this file.") }
-        let results = try records(digest: stamp.verifiedDigest(url))
-        guard !results.isEmpty else { throw Failure("This file is not from this catalogue.") }
-        return results
-    }
-
     func records(digest: String? = nil, picture: Picture? = nil) throws -> [ExportRecord] {
         let cells = picture?.cells ?? []
         let cursor = cells.withUnsafeBufferPointer { sg_catalogue_exports(db, digest, $0.baseAddress) }
@@ -884,5 +902,29 @@ extension Catalogue {
             results.append(try JSONDecoder().decode(ExportRecord.self, from: bytes))
         }
         return results
+    }
+}
+
+extension Catalogue {
+    package func acceptDNGUpdates(_ updates: [URL: OriginalAudit.Update], for family: [Photo]) throws -> [Photo] {
+        try check(sg_catalogue_begin_dng(db))
+        defer { sg_catalogue_rollback(db) }
+        var changes = family
+        for i in changes.indices {
+            let photo = changes[i]
+            guard let update = updates[photo.url], photo.digest == update.old, !photo.needsDetails,
+                  update.new == update.old || photo.dngDigest == update.picture else { throw Failure.changedOriginal }
+            try check(sg_catalogue_update_dng(db, photo.catalogueKey, update.old, update.new, update.picture))
+            changes[i].digest = update.new
+            changes[i].dngDigest = update.picture
+        }
+        for update in updates.values {
+            if let stamp = update.stamp, try FileStamp(update.url) != stamp { throw Failure.changedOriginal }
+        }
+        try check(sg_catalogue_commit(db))
+        for update in updates.values where update.old != update.new {
+            NSLog("DNG metadata %@ %@ -> %@", Date().description, update.old, update.new)
+        }
+        return changes
     }
 }

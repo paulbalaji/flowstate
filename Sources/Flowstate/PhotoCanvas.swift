@@ -12,6 +12,7 @@ struct PhotoCanvas: NSViewRepresentable {
     let developing: Bool
     let scrubbing: Bool
     let previewing: Bool
+    let covered: Bool
     let viewport: CGRect
     let canvas: CGSize
     let zoom: Int
@@ -219,6 +220,7 @@ package final class PhotoSurface: NSView {
 
     private func cancelRefinement() {
         refining?.cancel()
+        refining = nil
         fadingFit = nil
         detailOpacity = 1
         requested = nil
@@ -234,19 +236,24 @@ package final class PhotoSurface: NSView {
         if view.zoom == 0 {
             cancelRefinement()
             detail = nil
-            guard !view.previewing, !ready.settled,
-                  view.engine.hasEngineFrame(view.picture), view.engine.needsFit(view.picture) else { return }
+            guard !view.previewing, !ready.settled, ready.frame.source == .rendered,
+                  view.engine.needsFit(view.picture), !view.picture.isRaw || view.engine.hasEngineFrame(view.picture) else { return }
             refining = Task(priority: view.main ? .userInitiated : .utility) { [weak self] in
                 do {
                     // Let navigation pass and give the main picture priority.
                     try await Task.sleep(for: .milliseconds(view.main ? (ready.request.scrubbing ? 40 : 120) : 600))
-                    guard let frame = try await view.engine.settledCanvas(view.picture, over: ready.frame, main: view.main),
-                          let self, !Task.isCancelled else { return }
-                    fadingFit = frame
-                    try await blend()
-                    fadingFit = nil
-                    self.ready = (frame, view, true)
-                    view.prepared(frame, view.picture.needsDetails ? nil : frame.nativeSize)
+                    let frame = try await view.engine.settledCanvas(view.picture, over: ready.frame, main: view.main)
+                    guard let self, !Task.isCancelled else { return }
+                    // The opening image fades out on presentation. Only blend
+                    // here when the reduced frame was itself on screen.
+                    if let frame, self.view?.covered != true {
+                        fadingFit = frame
+                        try await blend()
+                        fadingFit = nil
+                    }
+                    refining = nil
+                    self.ready = (frame ?? ready.frame, view, true)
+                    if let frame { view.prepared(frame, view.picture.needsDetails ? nil : frame.nativeSize) }
                     redraw()
                 } catch {
                     if !Task.isCancelled { view.changed(.failure(error)) }
@@ -347,13 +354,17 @@ package final class PhotoSurface: NSView {
     // display to present a drawable on until the window becomes visible.
     private func redraw() {
         guard let (frame, request, _) = ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
+        if view?.zoom == 0, view?.covered == true, refining != nil { return }
         submission += 1
         let draw = submission, batch = generation.withLock { $0 }
         let size = convertToBacking(bounds).size
         // A zoomed drawable covers the viewport, never the whole original.
         let fit = view?.zoom == 0
-        let pixels = CGSize(width: min(fit ? CGFloat(frame.width) : .infinity, max(1, size.width.rounded())),
-                            height: min(fit ? CGFloat(frame.height) : .infinity, max(1, size.height.rounded())))
+        // Blend at the incoming resolution. Otherwise the sharper crop
+        // stays small until the very last frame of the fade.
+        let target = fadingFit ?? frame
+        let pixels = CGSize(width: min(fit ? CGFloat(target.width) : .infinity, max(1, size.width.rounded())),
+                            height: min(fit ? CGFloat(target.height) : .infinity, max(1, size.height.rounded())))
         if surface.drawableSize != pixels { surface.drawableSize = pixels }
         guard let drawable = surface.nextDrawable(),
               let command = self.draw(frame, to: drawable.texture) else { retry(draw); return }

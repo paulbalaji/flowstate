@@ -128,11 +128,6 @@ private enum Action: CaseIterable {
             throw Failure("Incomplete receipts")
         }
     }
-    func finish() throws {
-        try waitFor("Job timed out") { lib.job == nil }
-        lib.stopMonitoring()
-        if let error = lib.error { throw Failure(error) }
-    }
     for step in 1...40 {
         let before = try state()
         let all = lib.photos
@@ -150,6 +145,12 @@ private enum Action: CaseIterable {
         // A manually opened empty group adds an Undo step that normal event grouping never creates.
         if (action == .paste && photo.edits.exposure == other.edits.exposure) || (action == .preset && photo.edits.exposure == 2) { action = .edit }
         if inputs.isEmpty && [Action.add, .copy, .cancel].contains(action) { action = .rate }
+        let context = "Seed \(seed), step \(step), \(action)"
+        func finish() throws {
+            try waitFor("\(context) did not finish") { lib.job == nil }
+            lib.stopMonitoring()
+            if let error = lib.error { throw Failure(error) }
+        }
         switch action {
         case .rate, .flag, .edit, .preset, .sync, .paste, .version, .snapshot, .collection:
             undo.beginUndoGrouping()
@@ -226,7 +227,7 @@ private enum Action: CaseIterable {
                     selection.append(raw)
                     options.format = .both
                 }
-                let name = try options.filenames(selection)[0]
+                guard let name = try options.plan(selection).first?.filenames.first else { throw Failure("Missing export name") }
                 let existing = output.appending(path: name)
                 if pick(3) != 0 && !fm.fileExists(atPath: existing.path) {
                     try jpeg.write(to: existing)
@@ -242,7 +243,7 @@ private enum Action: CaseIterable {
                             })
                     } catch { result = .failure(error) }
                 }
-                try waitFor("Export preparation") { result != nil }
+                try waitFor("\(context) did not prepare the export") { result != nil }
                 guard let result else { throw Failure("Export preparation") }
                 lib.export(try result.get())
                 let previous = try lib.replacement?.replacements.map { try hash(output.appending(path: $0)) } ?? []
@@ -274,7 +275,7 @@ private enum Action: CaseIterable {
             let missing = all.filter { $0.url.deletingLastPathComponent().path == drive.path }
             func scan() throws {
                 lib.startMonitoring()
-                try waitFor("Drive check timed out") { !lib.checkingOriginals }
+                try waitFor("\(context) did not check the originals") { !lib.checkingOriginals }
                 lib.stopMonitoring()
             }
             try scan()

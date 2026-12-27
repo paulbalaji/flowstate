@@ -53,7 +53,7 @@ iconutil --convert icns .build/flowstate.iconset --output .build/flowstate.icns
 cp Resources/wordmark.svg Resources/howe-ridge.jpg "$app/Contents/Resources/"
 cp .build/flowstate.icns "$app/Contents/Resources/flowstate.icns"
 xcrun swiftc -target arm64-apple-macosx14.0 "$1" "$bin/libFlowstateMac.a" "$engine" "$preview" \
-    -Xlinker -dead_strip -lsqlite3 -lxml2 -lz -framework Metal -framework AppKit \
+    -Xlinker -dead_strip -Xlinker -S -lsqlite3 -lxml2 -lz -framework Metal -framework AppKit \
     -o "$app/Contents/MacOS/flowstate"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

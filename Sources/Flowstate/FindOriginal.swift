@@ -56,7 +56,7 @@ extension Library {
     func recover(_ match: OriginalMatch, asCopy: Bool) {
         guard let record = match.record, let date = match.date else { return }
         openMatch(match)
-        guard let photo = active, photo.id == match.photo.id, photo.digest == record.photo.digest else { return }
+        guard let photo = active, photo.id == match.photo.id, photo.digest == match.photo.digest else { return }
         if asCopy {
             createCopy(edits: record.edits)
         } else {

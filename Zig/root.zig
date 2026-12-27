@@ -11,6 +11,7 @@ comptime {
     _ = @import("spots.zig");
     _ = @import("spot_edit.zig");
     _ = @import("raw_support.zig");
+    _ = @import("dng_digest.zig");
     _ = @import("lens_corrections.zig");
     _ = @import("meter.zig");
     _ = @import("raw_meter.zig");

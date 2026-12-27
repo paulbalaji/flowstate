@@ -64,11 +64,13 @@ struct Histogram: View {
         // The data keeps its colours but stays behind the photo.
         .opacity(curveBackground ? 1 : 0.6)
         .background(Color.well)
+        .accessibilityElement()
+        .accessibilityAddTraits(.isImage)
+        .accessibilityLabel("RGB histogram of current preview")
+        .accessibilityValue(plot?.summary ?? "")
         .overlay(alignment: .topLeading) { if warnings { warning("shadows", plot?.shadows ?? []) } }
         .overlay(alignment: .topTrailing) { if warnings { warning("highlights", plot?.highlights ?? []) } }
         .overlay { if failed == key { Text("Preview unavailable").foregroundStyle(Color.quietInk) } }
-        .accessibilityLabel("RGB histogram of current preview")
-        .accessibilityValue(plot?.summary ?? "")
         .help(plot?.summary ?? "sRGB preview")
         .task(id: key, priority: .utility) {
             failed = nil
@@ -84,7 +86,7 @@ struct Histogram: View {
                 if !curveBackground { WindowTiming.plotted(photo: photo.id.value, input: input, requested: requested) }
                 #endif
                 plotted = (key, result)
-                if !key.scrubbing, lib.viewer.needsFit(photo), lib.viewer.hasEngineFrame(photo) {
+                if !key.scrubbing, lib.viewer.needsFit(photo), !photo.isRaw || lib.viewer.hasEngineFrame(photo) {
                     try await Task.sleep(for: .milliseconds(600))
                     let final = try await HistogramRenderer.shared.channels(for: photo, key: key, viewer: lib.viewer,
                                                                             editing: false, settle: true)
@@ -112,11 +114,12 @@ private extension Histogram {
                 path.closeSubpath()
             }
             .fill(lost ? colour : .clear)
-            .stroke(lost ? colour : Color.quietInk, lineWidth: 1)
+            .stroke(Color.quietInk, lineWidth: 1)
+            .background(Color.well.padding(-1))
             .frame(width: 9, height: 8)
         }
         .buttonStyle(ToolButtonStyle(active: lib.clipping, width: 19, height: 18, reach: 3))
-        .help(state + "\nShow clipping on the photo (J)").accessibilityLabel("Show clipping").accessibilityValue(state)
+        .help(state + "\nShow clipping on the photo (J)").accessibilityLabel("Show clipping, " + range).accessibilityValue(state)
     }
 }
 

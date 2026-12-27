@@ -139,7 +139,7 @@ struct StudioField: View {
             .font(path ? .fileName(Style.body) : .system(size: Style.body))
             .foregroundStyle(resting ? Color.clear : enabled ? .ink : .disabledInk)
             .padding(.horizontal, 7).frame(height: 24).chip(.well)
-            .overlay(RoundedRectangle(cornerRadius: Style.radius).strokeBorder(Color.rule).allowsHitTesting(false))
+            .overlay(RoundedRectangle(cornerRadius: Style.radius).strokeBorder(Color.controlEdge).allowsHitTesting(false))
             .focusRing(focused)
             .overlay(alignment: .leading) {
                 if resting {
@@ -167,8 +167,8 @@ struct StudioToggleStyle: ToggleStyle {
                     .foregroundStyle(enabled ? Color.active : .disabledInk).opacity(on ? 1 : 0)
                     .frame(width: 13, height: 13)
                     .background(Color.well, in: RoundedRectangle(cornerRadius: 2))
-                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(!enabled ? Color.rule : on ? .quietInk : .controlEdge))
-                configuration.label.foregroundStyle(enabled ? Color.ink : .disabledInk)
+                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(on && enabled ? Color.quietInk : .controlEdge))
+                configuration.label.foregroundStyle(enabled ? Color.ink : .quietInk)
             }.font(.system(size: Style.body)).contentShape(Rectangle())
         }
         .buttonStyle(BareButtonStyle())
@@ -192,6 +192,7 @@ struct StudioPicker<T: Hashable>: View {
     let edited: Bool?
     let hover: ((T, Bool) -> Void)?
     let title: (T) -> String
+    @Environment(\.isEnabled) private var enabled
     @ViewState private var showing = false
     @ViewState private var hovering = false
     @ViewState private var cursor = 0
@@ -210,6 +211,7 @@ struct StudioPicker<T: Hashable>: View {
     }
 
     var body: some View {
+        let available = enabled && !options.isEmpty
         Button { open() } label: {
             HStack(spacing: 5) {
                 Text(title(selection)).lineLimit(1).truncationMode(.middle)
@@ -217,10 +219,11 @@ struct StudioPicker<T: Hashable>: View {
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.quietInk)
             }
-            .font(.system(size: Style.body)).foregroundStyle(edited == true ? Color.active : edited == false && !hovering ? .restInk : .ink)
+            .font(.system(size: Style.body))
+            .foregroundStyle(!available ? Color.disabledInk : edited == true ? .active : edited == false && !hovering ? .restInk : .ink)
             .padding(.horizontal, inline == nil ? 7 : 6)
             .frame(maxWidth: .infinity, minHeight: 22, alignment: inline ?? .leading)
-            .chip(hovering || showing ? .controlHover : inline != nil ? .clear : .control)
+            .chip(!available ? .controlPressed : hovering || showing ? .controlHover : inline != nil ? .clear : .control)
             .contentShape(Rectangle())
         }
         .buttonStyle(BareButtonStyle()).disabled(options.isEmpty)
@@ -317,7 +320,7 @@ struct StudioMenuRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12))
-            .foregroundStyle(configuration.role == .destructive ? Color.danger : .ink)
+            .foregroundStyle(configuration.role == .destructive ? Color.mountedDanger : .ink)
             .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
             .contentShape(Rectangle())
             .background(configuration.isPressed ? Color.controlPressed : hovered ? .controlHover : .clear)

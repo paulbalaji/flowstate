@@ -20,7 +20,7 @@ struct DetailPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { zoom.toggle() } label: {
                 subtitle("Close-up", open: zoom)
-            }.help("Show or hide the close-up")
+            }.help("Show or hide the close-up").accessibilityValue(zoom ? "Expanded" : "Collapsed")
             if zoom {
                 Color.well.aspectRatio(1, contentMode: .fit)
                     .overlay {
@@ -33,7 +33,7 @@ struct DetailPanel: View {
                 amount("Amount", \.sharpen, maximum: 150,
                        colors: [Color(white: 0.45), Color(white: 0.5), Color(red: 0.70, green: 0.34, blue: 0.32)])
             } more: {
-                DevelopSlider("Radius", value: $value.radius, range: 0.5...3, neutral: 1, digits: 1)
+                DevelopSlider("Radius", value: $value.radius, range: 0.5...3, neutral: 1, digits: 1, unit: "pixels")
                     .available(when: value.sharpen > 0)
                 DevelopSlider("Detail", value: $value.detail, range: 0...100, neutral: 25)
                     .available(when: value.sharpen > 0)
@@ -127,9 +127,9 @@ struct TransformPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             DevelopSlider("Vertical", value: $value.vertical)
             DevelopSlider("Horizontal", value: $value.horizontal)
-            DevelopSlider("Rotate", value: $value.rotation, range: -10...10, digits: 1)
+            DevelopSlider("Rotate", value: $value.rotation, range: -10...10, digits: 1, unit: "degrees")
             DevelopSlider("Aspect", value: $value.aspect)
-            DevelopSlider("Scale", value: $value.scale, range: 50...150, neutral: 100)
+            DevelopSlider("Scale", value: $value.scale, range: 50...150, neutral: 100, unit: "%")
             DevelopSlider("X Offset", value: $value.offsetX, digits: 1)
             DevelopSlider("Y Offset", value: $value.offsetY, digits: 1)
         }
@@ -149,18 +149,6 @@ extension Edits {
     }
 }
 
-private extension GrainType {
-    var title: String {
-        switch self {
-        case .standard: "Standard"
-        case .speckled: "Speckled"
-        case .coarse: "Coarse"
-        case .softColour: "Soft Colour"
-        case .nightColour: "Night Colour"
-        }
-    }
-}
-
 struct GrainPanel: View {
     let lib: Library
     @Binding var type: GrainType
@@ -173,9 +161,9 @@ struct GrainPanel: View {
                 Text("Type").foregroundStyle(edited ? Color.active : .restInk)
                     .frame(width: Style.axis - 7, alignment: .trailing).contentShape(Rectangle())
                     .onTapGesture(count: 2) { type = .standard }
-                    .help("Double-click to return to Standard.\nSoft Colour and Night Colour stay neutral in Monochrome.")
+                    .help("Double-click to return to Standard.\nNight Colour stays neutral in Monochrome.")
                 StudioPicker("Grain type", selection: $type, options: GrainType.allCases,
-                             inline: .leading, edited: edited, hover: { lib.hover(.grain($0), inside: $1) }) { $0.title }
+                             inline: .leading, edited: edited, hover: { lib.hover(.grain($0), inside: $1) }) { $0.rawValue }
             }.frame(height: 24)
             DevelopSlider("Amount", value: $value.grain, range: 0...100)
             DevelopSlider("Size", value: $value.size, range: 0...100, neutral: 25)

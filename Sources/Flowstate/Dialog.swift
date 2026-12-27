@@ -176,7 +176,7 @@ struct Dialog: View {
                 }
                 if mode == .reference {
                     Text("Set the active photo’s time. The same shift applies to all selected photos.")
-                    StudioField("yyyy:MM:dd HH:mm:ss", text: $target).onAppear { target = lib.sheetSource?.displayCapture ?? "" }
+                    StudioField("yyyy:MM:dd HH:mm:ss", text: $target).accessibilityLabel("Reference date and time").onAppear { target = lib.sheetSource?.displayCapture ?? "" }
                 }
                 if mode == .events {
                     SharedEventFields(selection: lib.sheetSelection, engine: lib.viewer, originalRevision: lib.originalRevision, events: $events)
@@ -238,10 +238,12 @@ private struct ExportPanel: View {
     @ViewState private var jpegminiAvailable = false
     @ViewState private var checking: Task<Void, Never>?
     @ViewState private var managingPresets = false
+    @ViewState private var sample: Result<ExportOptions.Example, Error>?
+    @ViewState private var includeCredit = false
 
     private var defaults: ExportOptions {
         var settings = ExportOptions()
-        settings.includeCredit = lib.sheetSelection.contains { !$0.photographer.isEmpty || !($0.copyright ?? "").isEmpty }
+        settings.includeCredit = includeCredit
         settings.jpegmini = rememberJPEGmini
         return settings
     }
@@ -277,9 +279,10 @@ private struct ExportPanel: View {
             }
         }
         do {
-            let names = try export.filenames(lib.sheetSelection)
+            guard let example = try sample?.get(), example.format == export.format else { return ("Preparing filenames…", nil) }
+            let names = try example.filenames(export)
             guard let first = names.first else { return ("Nothing to export in this format", nil) }
-            let label = names.count == 1 ? first : "\(names.count) files  ·  " + names.prefix(2).joined(separator: ", ")
+            let label = example.count == 1 ? first : "\(example.count) files  ·  " + names.joined(separator: ", ")
             return (label, export)
         } catch {
             return (error.localizedDescription, nil)
@@ -369,8 +372,17 @@ private struct ExportPanel: View {
             let available = await JPEGmini.application() != nil
             if !Task.isCancelled { jpegminiAvailable = available }
         }
+        .task(id: options.format) {
+            do {
+                let result = try await options.example(lib.sheetSelection)
+                if !Task.isCancelled { sample = .success(result) }
+            } catch {
+                if !Task.isCancelled { sample = .failure(error) }
+            }
+        }
         .onDisappear { checking?.cancel() }
         .onAppear {
+            includeCredit = lib.sheetSelection.contains { !$0.photographer.isEmpty || !($0.copyright ?? "").isEmpty }
             if lib.exportNotice != nil, let previous = lib.previousExport { apply(previous.options) }
             else { options = defaults }
         }
@@ -401,8 +413,8 @@ private struct ExportPanel: View {
             if includesJPEG {
                 row(limitSize ? "Maximum" : "Quality") {
                     DevelopRail(limitSize ? "Maximum quality" : "Quality", value: $options.quality,
-                                range: 0.1...1, neutral: 0.92, digits: 2, setting: true)
-                    Text(options.quality, format: .percent.precision(.fractionLength(0)))
+                                range: 0.1...1, neutral: 0.92, digits: 2, setting: true, unit: "%")
+                    Text(options.quality, format: .percent.precision(.fractionLength(0))).accessibilityHidden(true)
                         .font(.figures(Style.body)).frame(width: 40, alignment: .trailing)
                 }
                 row("File size") {
@@ -462,7 +474,7 @@ private struct ExportPanel: View {
             row("Action") {
                 StudioPicker("After export", selection: available ? $options.jpegmini : .constant(false),
                              options: [false, true]) { $0 ? "Open in JPEGmini Pro" : "Do nothing" }
-                    .disabled(!available).opacity(available ? 1 : 0.6)
+                    .disabled(!available)
                 if !available {
                     Text(includesJPEG ? "JPEGmini Pro was not found." : "JPEGmini Pro requires JPEGs.")
                         .font(.system(size: Style.small)).foregroundStyle(Color.quietInk).fixedSize()

@@ -6,9 +6,9 @@ struct FolderPanel: View {
 
     var body: some View {
         let rows = lib.folderRows
-        let shown = Set(rows.map(\.path))
+        let shown = Set(rows.map(\.id))
         // A tracked folder without photos in the list above still needs a row to be found by.
-        let extra = lib.trackedFolders.filter { !shown.contains($0.path) }
+        let extra = lib.trackedFolders.filter { !shown.contains(PathKey($0.path)) }
         // Deep trees get narrower steps, so no level looks like the one above it and names keep their room.
         let step = min(12, 60 / CGFloat(max(1, rows.map(\.depth).max() ?? 0)))
         SidebarGroup("Folders", empty: rows.isEmpty && extra.isEmpty) {
@@ -46,10 +46,10 @@ struct FolderPanel: View {
     }
 
     private func folder(_ path: String, name: String, count: Int, open: Bool?, inset: CGFloat) -> some View {
-        let tracked = lib.trackedFolders.first { $0.path == path }
+        let tracked = lib.trackedFolder(at: path)
         let offline = tracked.map(lib.offlineFolders.contains) == true
         return SidebarRow(title: name, folder: true, count: count, note: offline ? "Offline" : "", open: open, toggle: { lib.toggleFolder(path) },
-                          inset: inset, selected: lib.scope == .folder(path)) { lib.scope = .folder(path) }
+                          inset: inset, selected: lib.selectedFolder?.utf8.elementsEqual(path.utf8) == true) { lib.scope = .folder(path) }
             .help(path + (tracked == nil ? "" : offline ? "\nTracked, but the folder can’t be reached" : "\nTracked for new photos"))
             .contextMenu {
                 if let tracked {

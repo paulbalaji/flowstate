@@ -49,9 +49,9 @@ struct DevelopRail: View {
     private let slider: DevelopSlider
 
     init(_ title: String, value: Binding<Double>, range: ClosedRange<Double> = -100...100,
-         neutral: Double = 0, digits: Int = 0, colors: [Color] = [], setting: Bool = false) {
+         neutral: Double = 0, digits: Int = 0, colors: [Color] = [], setting: Bool = false, unit: String = "") {
         slider = DevelopSlider(title, value: value, range: range, neutral: neutral,
-                               digits: digits, colors: colors, compact: true, setting: setting)
+                               digits: digits, colors: colors, compact: true, setting: setting, unit: unit)
     }
 
     var body: some View { slider }
@@ -71,6 +71,7 @@ struct DevelopSlider: View {
     private let placeholder: String?
     @Environment(\.focusPhoto) private var focusPhoto
     @Environment(\.finishEdit) private var finishEdit
+    @Environment(\.adjustmentSection) private var section
     @Environment(\.targetAdjustment) private var targetAdjustment
     @Environment(\.activeAdjustment) private var activeAdjustment
     @Environment(Library.self) private var lib
@@ -85,16 +86,18 @@ struct DevelopSlider: View {
 
     init(_ title: String, value: Binding<Double>, range: ClosedRange<Double> = -100...100,
          neutral: Double = 0, digits: Int = 0, colors: [Color] = [], compact: Bool = false,
-         setting: Bool = false, unit: String = "", placeholder: String? = nil) {
+         setting: Bool = false, placeholder: String? = nil, unit: String = "") {
         self.title = title
-        self.unit = unit
         self.placeholder = placeholder
         _value = value
         self.scale = SliderScale(range, digits: digits, neutral: neutral)
         self.colors = colors
         self.compact = compact
         self.setting = setting
+        self.unit = unit
     }
+
+    private var available: Bool { enabled && placeholder == nil }
 
     private var label: String {
         if let placeholder { return placeholder }
@@ -110,6 +113,17 @@ struct DevelopSlider: View {
         if scale.range.lowerBound >= 1000 { return amount.formatted() }
         guard amount != 0, scale.range.lowerBound < 0 else { return label }
         return (amount < 0 ? "−\u{2009}" : "+\u{2009}") + String(format: "%.*f", scale.digits, abs(amount))
+    }
+
+    private var spokenTitle: String {
+        if section == "Basic" { return title == "Temp" ? "Temperature" : title }
+        return section.isEmpty ? title : section + ", " + title
+    }
+
+    private var spokenValue: String {
+        if let placeholder { return placeholder }
+        if setting && unit == "%" { return value.formatted(.percent.precision(.fractionLength(0))) }
+        return unit.isEmpty ? label : label + " " + unit
     }
 
     private func commit(_ amount: Double) {
@@ -142,19 +156,21 @@ struct DevelopSlider: View {
                     Text(title)
                     Text(title).tracking(-0.5)
                 }
-                .foregroundStyle(!enabled ? Color.disabledInk : edited ? .active : .restInk)
+                .foregroundStyle(!available ? Color.disabledInk : edited ? .active : .restInk)
                 .lineLimit(1)
                 // The slider that + and − move.
                 .background { if active { Color.clear.chip(.selected).padding(.horizontal, -4) } }
                 .frame(width: row.label_width + 8, height: row.label_height, alignment: .trailing).contentShape(Rectangle())
                 .padding(.leading, -8)
+                // Now, not after the wait for a second click. By then Tab may have moved on.
+                .simultaneousGesture(TapGesture().onEnded { focused = true })
                 .gesture(TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
-                    focused = true
                     switch gesture {
                     case .first: reset()
                     case .second: targetAdjustment(title, $value, scale.range, scale.digits)
                     }
                 })
+                .accessibilityHidden(true)
                 .help("Click to target \(title) for + and −. Double-click to reset.")
             }
             GeometryReader { geo in
@@ -170,25 +186,36 @@ struct DevelopSlider: View {
                 .gesture(slide(width: geo.size.width))
                 .onHover { hovering = $0 }
                 .pointer(.resizeLeftRight, dragging: pressed ? .resizeLeftRight : nil)
-                .accessibilityElement().accessibilityLabel(title).accessibilityValue(label + unit)
-                .accessibilityAdjustableAction { step($0 == .increment ? 1 : -1) }
+                .accessibilityRepresentation {
+                    Slider(value: Binding(get: { value }, set: { if available { commit(scale.rounded($0)) } }), in: scale.range) {
+                        Text(spokenTitle)
+                    }
+                    .accessibilityValue(spokenValue)
+                    .accessibilityAdjustableAction { direction in
+                        guard available else { return }
+                        step(direction == .increment ? 1 : -1)
+                    }
+                }
             }
             if !compact {
                 Group {
                     if editing {
-                        SliderEntry(label: label, scale: scale, keyboard: lib.keyboard) { amount in
+                        SliderEntry(label: label, scale: scale, keyboard: lib.keyboard) { amount, tabbed in
                             editing = false
                             if let amount { commit(amount) }
+                            // Tab goes on to another control. Otherwise the next key is for the photo already.
+                            if !tabbed { lib.keyboard.ask(nil) }
                             // Let AppKit finish moving to the next responder first.
                             DispatchQueue.main.async {
                                 if let window = lib.keyboard.view?.window, window.firstResponder === window { focusPhoto() }
                             }
                         }
+                        .accessibilityLabel(spokenTitle)
                         .pointer(.iBeam)
                     } else {
-                        Text(readout + unit).font(.figures(Style.body)).tracking(unit.isEmpty ? 0 : -0.5)
+                        Text(unit == "°" ? readout + unit : readout).font(.figures(Style.body)).tracking(unit == "°" ? -0.5 : 0)
                             .fixedSize()
-                            .foregroundStyle(!enabled ? Color.disabledInk : edited ? .active : hoveringValue ? .ink : .quietInk)
+                            .foregroundStyle(!available ? Color.disabledInk : edited ? .active : hoveringValue ? .ink : .quietInk)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                             .background(alignment: .trailing) {
                                 // Shows that the number can be typed or dragged.
@@ -196,19 +223,21 @@ struct DevelopSlider: View {
                             }
                             .contentShape(Rectangle()).gesture(slide(width: nil)).onHover { hoveringValue = $0 }
                             .pointer(.resizeLeftRight, dragging: pressed ? .resizeLeftRight : nil)
+                            .accessibilityHidden(true)
                             .help("Click to type a value or drag to adjust. Hold Shift for fine control.")
                     }
                 }.frame(width: row.field_width, height: row.field_height, alignment: .trailing)
             }
         }
         .font(.system(size: Style.body)).frame(height: compact ? row.rail_height : row.label_height)
-        .disabled(placeholder != nil).opacity(placeholder == nil ? 1 : 0.45)
-        .focusable(enabled && placeholder == nil, interactions: .edit)
+        .disabled(placeholder != nil)
+        .focusable(available, interactions: .edit)
         .focusEffectDisabled().focused($focused).focusedValue(\.slider, true)
+        .background(SliderRow(keyboard: lib.keyboard, enabled: enabled && placeholder == nil, focused: focused, focus: { focused = true }, step: { step($0, coarse: $1, fine: $2) }))
         .onChange(of: pressed) { if !pressed { release() } }
         .onDisappear { release() }
         .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow], phases: [.down, .repeat]) { key in
-            guard !editing, enabled, placeholder == nil, key.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
+            guard !editing, available, key.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
             step(key.key == .upArrow || key.key == .rightArrow ? 1 : -1, coarse: key.modifiers.contains(.shift),
                  fine: key.modifiers.contains(.option))
             return .handled
@@ -220,7 +249,7 @@ struct DevelopSlider: View {
     private func rail(_ size: CGSize) -> some View {
         SliderRail(position: scale.layout(value, width: size.width).centre,
                    neutral: setting ? nil : scale.layout(scale.neutral, width: size.width).centre, edited: !setting && edited, colors: colors,
-                   look: ControlLook(hovering: hovering, pressed: drag.active, focused: focused, enabled: enabled, active: false))
+                   look: ControlLook(hovering: hovering, pressed: drag.active, focused: focused, enabled: available, active: false))
             .frame(width: size.width, height: size.height)
     }
 
@@ -285,7 +314,7 @@ private struct SliderEntry: NSViewRepresentable {
     let label: String
     let scale: SliderScale
     let keyboard: WorkspaceKeys.Focus
-    let end: (Double?) -> Void
+    let end: (_ amount: Double?, _ tabbed: Bool) -> Void
 
     func makeNSView(context: Context) -> NSTextField {
         let field = EntryField(string: label)
@@ -312,7 +341,9 @@ private struct SliderEntry: NSViewRepresentable {
         func controlTextDidEndEditing(_ notification: Notification) {
             guard let field = notification.object as? EntryField else { return }
             field.release()
-            entry.end(cancelled ? nil : entry.scale.parse(field.stringValue))
+            let movement = notification.userInfo?[NSText.movementUserInfoKey] as? Int
+            entry.end(cancelled ? nil : entry.scale.parse(field.stringValue),
+                      movement == NSTextMovement.tab.rawValue || movement == NSTextMovement.backtab.rawValue)
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
