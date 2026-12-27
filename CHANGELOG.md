@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- In Develop, moving a slider while a RAW photo opens updates the saved preview straight away when it matches your profile and settings. At 100%, fine detail follows.
 - On RAW photos, Highlights and Shadows adapt to the range of light in the scene. Whites and Blacks use the full photo, even after cropping.
 - **Add** lists photos straight away. You can rate and edit while the details load, without copying originals. Reopening the catalogue resumes interrupted imports for photos you edited.
 - When two card folders use the same name, Copy adds a number and keeps the RAW, JPEG and XMP sidecar together. Retrying skips identical copies and clears unfinished transfers.

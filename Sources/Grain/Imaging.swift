@@ -322,6 +322,18 @@ package actor Imaging {
         }
     }
 
+    // Only use a saved picture with this profile and RAW settings. Never
+    // launch a second decode or cache this as the final Develop picture.
+    package func openingPreview(_ photo: Photo) throws -> (image: CGImage, size: CGSize)? {
+        try Task.checkCancellation()
+        guard photo.isRaw, !photo.needsDetails, !photo.pendingBalance, !hasEngineFrame(photo),
+              engineFailure(photo) == nil, let file = engineProxy(photo),
+              let proxy = Self.read(file, edge: photo.edits.needsDetail ? 2048 : 640) else { return nil }
+        let input = CGSize(width: proxy.width, height: proxy.height)
+        guard let size = Self.outputSize(photo, preview: input) else { return nil }
+        return (try developProxy(proxy, photo: photo, edge: 640, geometryOnly: false), size)
+    }
+
     package struct Preview: Sendable {
         package enum Source: Sendable { case rendered, camera, outdated, offline }
         package let image: CGImage
@@ -621,16 +633,21 @@ extension Imaging {
     // Resolve orientation while this photo owns the preview. The next
     // candidate may replace activePicture before the canvas sees the result.
     package func nativeSize(_ photo: Photo) -> CGSize? {
-        let size: CGSize
         if photo.isRaw {
             guard let camera = engine.frame(photo.digest) else { return nil }
-            size = camera.originalSize
-        } else {
-            guard let activePicture, activePicture.digest == photo.digest else { return nil }
-            let preview = activePicture.frame.extent
-            let turned = (preview.width > preview.height) != (photo.width > photo.height)
-            size = turned ? CGSize(width: photo.height, height: photo.width) : CGSize(width: photo.width, height: photo.height)
+            return Self.outputSize(photo, native: camera.originalSize)
         }
+        guard let activePicture, activePicture.digest == photo.digest else { return nil }
+        return Self.outputSize(photo, preview: activePicture.frame.extent.size)
+    }
+
+    private static func outputSize(_ photo: Photo, preview: CGSize) -> CGSize? {
+        let turned = (preview.width > preview.height) != (photo.width > photo.height)
+        let size = turned ? CGSize(width: photo.height, height: photo.width) : CGSize(width: photo.width, height: photo.height)
+        return outputSize(photo, native: size)
+    }
+
+    private static func outputSize(_ photo: Photo, native size: CGSize) -> CGSize? {
         return photo.edits.withEngineSettings(edge: 0, geometryOnly: true) { edits in
             var w = 0, h = 0
             guard sg_develop_size(Int(size.width), Int(size.height), edits, &w, &h) == 0 else { return nil }
@@ -638,11 +655,21 @@ extension Imaging {
         }
     }
 
-    package func nativeImage(_ photo: Photo, rect: CGRect) async throws -> CGImage? {
+    private func checkDetailMemory(_ photo: Photo, rect: CGRect) throws {
         // Budget for the decoded original, global guides and filter scratch.
         let pixels = Double(photo.width) * Double(photo.height)
         let needed = pixels * 48 + rect.width * rect.height * 80
         guard needed <= Double(memory) * 0.60 else { throw Failure("Not enough memory for this view.") }
+    }
+
+    package func prepareOriginal(_ photo: Photo, rect: CGRect) async throws {
+        guard let size = engine.frame(photo.digest)?.originalSize, size.width * size.height <= 65_000_000 else { return }
+        try checkDetailMemory(photo, rect: rect)
+        try await engine.prepareOriginal(photo)
+    }
+
+    package func nativeImage(_ photo: Photo, rect: CGRect) async throws -> CGImage? {
+        try checkDetailMemory(photo, rect: rect)
         let image = try await engine.region(photo, rect: rect, imaging: self)
         try Task.checkCancellation()
         return image
