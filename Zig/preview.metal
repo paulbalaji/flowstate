@@ -1143,17 +1143,26 @@ vertex PhotoVertex photoVertex(uint index [[vertex_id]]) {
 }
 
 fragment float4 photoFragment(PhotoVertex point [[stage_in]], texture2d<float> photo [[texture(0)]],
-                              constant uint &clipping [[buffer(0)]]) {
+                              texture2d<float> detail [[texture(1)]], constant uint &clipping [[buffer(0)]],
+                              constant float4 *coords [[buffer(1)]]) {
     constexpr sampler smooth(filter::linear, address::clamp_to_edge);
     constexpr sampler exact(filter::nearest, address::clamp_to_edge);
+    float2 pos = coords[0].xy + point.uv * coords[0].zw;
+    float2 tile = pos - coords[1].zw;
+    float2 uv = pos / coords[1].xy;
+    bool native = all(tile >= 0) && all(tile < coords[2].xy);
+    float4 pixel;
+    if (native) pixel = detail.read(uint2(tile));
+    else pixel = photo.sample(smooth, uv);
     if (clipping) {
-        float4 pixel = photo.sample(exact, point.uv);
-        if (pixel.a > 0) {
-            if (all(pixel.rgb == 0)) return float4(0, 0, 1, 1);
-            if (any(pixel.rgb == pixel.a)) return float4(1, 0, 0, 1);
+        float4 code = pixel;
+        if (!native) code = photo.sample(exact, uv);
+        if (code.a > 0) {
+            if (all(code.rgb == 0)) return float4(0, 0, 1, 1);
+            if (any(code.rgb == code.a)) return float4(1, 0, 0, 1);
         }
     }
-    return photo.sample(smooth, point.uv);
+    return pixel;
 }
 
 // Count the unmarked sRGB photo. Each group reduces locally before merging

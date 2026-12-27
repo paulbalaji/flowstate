@@ -8,7 +8,7 @@ const Field = @Vector(7, f32);
 
 // Diagonal differences cancel a linear ramp. Their median estimates the
 // noise floor even with a few strong edges crossing the sample grid.
-fn noiseFloor(pic: *develop.Picture) f32 {
+pub fn noiseFloor(pic: *develop.Picture) f32 {
     const side = 32;
     var samples: [side * side]f32 = undefined;
     if (pic.width < 2 or pic.height < 2) return 0;
@@ -77,7 +77,7 @@ const Luminance = struct {
 
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
     if (s.chroma == 0 and s.luminance == 0) return;
-    const floor = noiseFloor(pic);
+    const floor = pic.noise_floor orelse noiseFloor(pic);
     const high = std.math.clamp(60 * (floor - 0.003), 0, 1);
     if (s.chroma != 0) {
         const sigma = (0.027 + 0.00032 * s.chroma + 7 * floor + 0.16 * high) * (1.64 - 0.0128 * s.chroma_detail);

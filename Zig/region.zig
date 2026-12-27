@@ -1,0 +1,242 @@
+//! A window on the export, in upright photo coordinates. Never treat the
+//! viewport as a new crop: it has neither its own noise floor nor grain field.
+const std = @import("std");
+const d = @import("develop.zig");
+const raw = @import("raw_develop.zig");
+const rgb = @import("rgb_develop.zig");
+const sdr = @import("sdr_profile.zig");
+const geometry = @import("geometry.zig");
+const noise = @import("noise.zig");
+const allocator = std.heap.page_allocator;
+const Pixel = [4]u16;
+const Size = [2]usize;
+
+const Rect = extern struct {
+    x: usize = 0,
+    y: usize = 0,
+    width: usize,
+    height: usize,
+
+    fn expanded(r: Rect, canvas: Size, margin: usize) Rect {
+        const x = r.x -| margin;
+        const y = r.y -| margin;
+        return .{ .x = x, .y = y, .width = @min(canvas[0], r.x + r.width + margin) - x, .height = @min(canvas[1], r.y + r.height + margin) - y };
+    }
+
+    fn picture(r: Rect, canvas: Size) !d.Picture {
+        return .{
+            .origin = .{ r.x, r.y },
+            .canvas = canvas,
+            .width = r.width,
+            .height = r.height,
+            .full_long_edge = @max(canvas[0], canvas[1]),
+            .pixels = try allocator.alloc(f32, r.width * r.height * 3),
+        };
+    }
+
+    fn source(r: Rect, p: geometry.Plan, canvas: Size) Rect {
+        // Non-linear distortion and blank transformed corners can put an
+        // extremum inside the rectangle. Include both bilinear taps.
+        var low: geometry.Point = .{ @floatFromInt(canvas[0]), @floatFromInt(canvas[1]) };
+        var high: geometry.Point = @splat(0);
+        for (r.y..r.y + r.height) |y| {
+            const v = @max(0.5, p.size[1] - @as(f64, @floatFromInt(p.height - y)) + 0.5);
+            for (r.x..r.x + r.width) |x| {
+                const u = @min(p.size[0] - 0.5, @as(f64, @floatFromInt(x)) + 0.5);
+                const pt = p.place(u, v) orelse continue;
+                low = @min(low, pt);
+                high = @max(high, pt);
+            }
+        }
+        const bounded = @as(geometry.Point, .{ @floatFromInt(canvas[0] - 1), @floatFromInt(canvas[1] - 1) });
+        const a = @max(@as(geometry.Point, @splat(0)), @min(bounded, low - @as(geometry.Point, @splat(0.5))));
+        const b = @max(a, @min(bounded, high + @as(geometry.Point, @splat(0.5))));
+        const x: usize = @intFromFloat(a[0]);
+        const y: usize = @intFromFloat(a[1]);
+        return .{ .x = x, .y = y, .width = @as(usize, @intFromFloat(b[0])) + 1 - x, .height = @as(usize, @intFromFloat(b[1])) + 1 - y };
+    }
+};
+
+const Original = union(enum) {
+    camera: struct { frame: *const raw.Prepared, settings: raw.Settings },
+    picture: struct { pixels: []const Pixel, settings: rgb.Settings },
+
+    fn coordinate(i: usize, side: usize, origin: usize, grid: bool) usize {
+        return if (grid) ((i | 1) * (side - 1)) / 64 + i % 2 else i + origin;
+    }
+
+    fn read(self: Original, pic: *d.Picture, grid: bool) !void {
+        const size = pic.canvas.?;
+        const n = pic.width * pic.height;
+        switch (self) {
+            .camera => |src| {
+                const frame = src.frame;
+                pic.camera = .{ .pivot_ev = frame.pivot_ev };
+                pic.cancelled = src.settings.cancelled;
+                var response: @import("profile_render.zig").Response = undefined;
+                var job = try raw.profileJob(frame, src.settings, &response, pic.rows(0, pic.height));
+                const samples = try allocator.alloc([3]u16, n);
+                defer allocator.free(samples);
+                for (0..pic.height) |j| {
+                    const y = coordinate(j, size[1], pic.origin[1], grid);
+                    const row = samples[j * pic.width ..][0..pic.width];
+                    if (!grid and frame.rotation == .none) {
+                        @memcpy(row, frame.colour.storage[y * size[0] + pic.origin[0] ..][0..pic.width]);
+                    } else for (row, 0..) |*dst, i| {
+                        const x = coordinate(i, size[0], pic.origin[0], grid);
+                        dst.* = frame.colour.storage[frame.sensorIndex(x, y)];
+                    }
+                }
+                job.camera = samples;
+                job.width = pic.width;
+                try job.render();
+            },
+            .picture => |src| {
+                pic.cancelled = src.settings.cancelled;
+                const samples = try allocator.alloc(Pixel, n);
+                defer allocator.free(samples);
+                for (0..pic.height) |j| {
+                    const y = coordinate(j, size[1], pic.origin[1], grid);
+                    for (samples[j * pic.width ..][0..pic.width], 0..) |*dst, i| {
+                        const x = coordinate(i, size[0], pic.origin[0], grid);
+                        dst.* = src.pixels[y * size[0] + x];
+                        if (dst[3] != 65535) return error.Transparency;
+                    }
+                }
+                var response: @import("develop_tone.zig").Table = undefined;
+                const ev = src.settings.exposure_ev;
+                if (ev > 0) rgb.buildExposure(&response, ev);
+                const job = rgb.Source{ .pixels = samples, .light = try rgb.lighting(src.settings), .response = if (ev > 0) &response else null };
+                try d.parallel(pic, &job, rgb.Source.rows);
+                if (src.settings.profile) |profile| try d.apply(pic, profile.*, allocator);
+            },
+        }
+    }
+
+    fn floor(self: Original, size: Size, s: d.Settings) !f32 {
+        if (@min(size[0], size[1]) < 2) return 0;
+        // Pack the 32 x 32 pairs of diagonals in the same order as export.
+        var grid = try (Rect{ .width = 64, .height = 64 }).picture(size);
+        defer allocator.free(grid.pixels);
+        try self.read(&grid, true);
+        try d.applyRange(&grid, s, allocator, null, .calibration, .calibration, .grading);
+        return noise.noiseFloor(&grid);
+    }
+
+    fn develop(self: Original, size: Size, src: *d.Picture, s: d.Settings) !void {
+        const denoise = s.chroma != 0 or s.luminance != 0;
+        // A pyramid or surround map depends on the whole scene. Stop at
+        // the last guide and discard its full-size input before detail.
+        if (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0 or (denoise and s.texture != 0)) {
+            var whole = try (Rect{ .width = size[0], .height = size[1] }).picture(size);
+            defer allocator.free(whole.pixels);
+            try self.read(&whole, false);
+            try d.applyRange(&whole, s, allocator, null, .calibration, .calibration, .dehaze);
+            if (denoise) src.noise_floor = noise.noiseFloor(&whole);
+            src.cancelled = whole.cancelled;
+            for (0..src.height) |j| {
+                const row = whole.rows(j + src.origin[1], j + src.origin[1] + 1);
+                @memcpy(src.rows(j, j + 1), row[src.origin[0]..][0..src.width]);
+            }
+        } else {
+            try self.read(src, false);
+            if (denoise) src.noise_floor = try self.floor(size, s);
+            try d.applyRange(src, s, allocator, null, .calibration, .calibration, .dehaze);
+        }
+        try d.applyRange(src, s, allocator, null, .luminance, .calibration, .distortion);
+    }
+
+    fn encode(self: Original, dst: *d.Picture, r: Rect, output: [*]Pixel) void {
+        const Rows = struct {
+            rect: Rect,
+            out: [*]Pixel,
+            camera: bool,
+            pic: *d.Picture,
+            fn run(ctx: @This(), begin: usize, end: usize) void {
+                for (begin..end) |j| {
+                    const y = ctx.rect.y + j - ctx.pic.origin[1];
+                    const row = ctx.pic.rows(y, y + 1)[ctx.rect.x - ctx.pic.origin[0] ..][0..ctx.rect.width];
+                    for (row, ctx.out[j * ctx.rect.width ..][0..ctx.rect.width]) |pixel, *v| v.* = sdr.deliveryCodes(pixel, ctx.camera);
+                }
+            }
+        };
+        d.strips(Rows{ .rect = r, .out = output, .camera = self == .camera, .pic = dst }, r.height, @min(32, r.height), Rows.run);
+    }
+
+    fn draw(self: Original, size: Size, s: d.Settings, r: Rect, output: [*]Pixel) !void {
+        const plan = try geometry.Plan.init(size[0], size[1], s);
+        const canvas = Size{ plan.width, plan.height };
+        if (s.edge != 0 or r.width == 0 or r.height == 0 or r.x +| r.width > plan.width or r.y +| r.height > plan.height) return error.InvalidPicture;
+        const edge = @max(plan.width, plan.height);
+        const radius = if (s.grain != 0) (try @import("grain.zig").Plan.init(edge, 1, s)).radius else 0;
+        const target = r.expanded(canvas, 2 * @as(usize, @intFromFloat(@ceil(radius))));
+        const moved = !geometry.unchanged(size[0], size[1], s);
+        const region = if (moved) target.source(plan, size) else target;
+        // Maximum native filter supports, in application order.
+        const margin: usize = @as(usize, if (s.texture != 0) 21 else 0) + @as(usize, if (s.chroma != 0) 43 else 0) +
+            @as(usize, if (s.luminance != 0) 6 else 0) + @as(usize, if (s.sharpen != 0) 6 else 0);
+        var src = try region.expanded(size, margin).picture(size);
+        defer allocator.free(src.pixels);
+        try self.develop(size, &src, s);
+        var dst = if (moved) try target.picture(canvas) else src;
+        defer if (moved) allocator.free(dst.pixels);
+        if (moved) try geometry.project(src, &dst, plan);
+        dst.cancelled = src.cancelled;
+        try d.applyFrom(&dst, s, allocator, null, .vignette, .calibration);
+        self.encode(&dst, r, output);
+    }
+};
+
+pub export fn sg_native_region(camera: ?*const raw.Prepared, settings: ?*const raw.Settings, picture: ?[*]const Pixel, edits: ?*const rgb.Settings, width: usize, height: usize, region: Rect, output: [*]Pixel) c_int {
+    if (width == 0 or height == 0 or @max(width, height) > 65535 or (camera == null) == (picture == null)) return 2;
+    var s: d.Settings = .{};
+    const src: Original = if (camera) |frame| blk: {
+        const options = settings orelse return 1;
+        if (width != frame.width or height != frame.height or frame.colour.storage.len < width * height or !options.valid()) return 2;
+        if (options.develop) |v| s = v.*;
+        break :blk .{ .camera = .{ .frame = frame, .settings = options.* } };
+    } else blk: {
+        const options = edits orelse return 1;
+        if (options.develop) |v| s = v.*;
+        break :blk .{ .picture = .{ .pixels = picture.?[0 .. width * height], .settings = options.* } };
+    };
+    src.draw(.{ width, height }, s, region, output) catch |err| return switch (err) {
+        error.Cancelled => 9,
+        error.Transparency => 3,
+        else => 7,
+    };
+    return 0;
+}
+
+test "native sections match export across seams, the noise grid and the corners of a rotated camera" {
+    const w = 351;
+    const h = 223;
+    const codes = try std.testing.allocator.alloc([3]u16, w * h);
+    defer std.testing.allocator.free(codes);
+    for (codes, 0..) |*pixel, i| {
+        const l = 2000 + (i * 37 % 30500);
+        pixel.* = .{ @intCast(l / 2), @intCast(l), @intCast(l / 2 + i % 271) };
+    }
+    const frame = raw.Prepared{ .model = .{ .a7iv = .compressed }, .camera_profile = @import("camera_profiles.zig").a7iv, .colour = .{ .storage = codes }, .width = w, .height = h, .rotation = .right, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
+    const full = try std.testing.allocator.alloc(Pixel, w * h);
+    defer std.testing.allocator.free(full);
+    const patch = try std.testing.allocator.alloc(Pixel, 47 * 53);
+    defer std.testing.allocator.free(patch);
+    for ([_]d.Settings{
+        .{ .sharpen = 85, .chroma = 45, .luminance = 30, .lens_amount = 40, .vignette = -30, .grain = 55, .size = 80 },
+        .{ .contrast = 28, .texture = 25, .turns = 1, .crop_ratio = 1.3, .centre_x = 0.2, .grain = 33 },
+        .{ .highlights = -45, .shadows = 32, .dehaze = 20, .clarity = 43, .sharpen = 80, .distortion = 28, .rotation = 5, .chroma = 45, .grain = 25 },
+    }) |s| {
+        const plan = try geometry.Plan.init(w, h, s);
+        const settings = raw.Settings{ .develop = &s, .exposure_ev = 0.35 };
+        try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, plan.width, plan.height, &settings));
+        for ([_]Size{ .{ 0, 0 }, .{ 54, 35 }, .{ 101, 35 }, .{ plan.width - 47, plan.height - 53 } }) |xy| {
+            const rect = Rect{ .x = xy[0], .y = xy[1], .width = 47, .height = 53 };
+            try std.testing.expectEqual(0, sg_native_region(&frame, &settings, null, null, w, h, rect, patch.ptr));
+            for (patch, 0..) |pixel, i| {
+                const expected = full[(rect.y + i / rect.width) * plan.width + rect.x + i % rect.width];
+                for (expected, pixel) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
+            }
+        }
+    }
+}

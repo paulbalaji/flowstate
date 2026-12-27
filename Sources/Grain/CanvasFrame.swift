@@ -71,7 +71,8 @@ package final class CanvasFrame: @unchecked Sendable {
         return withExtendedLifetime(bins) { Array(UnsafeBufferPointer(start: values, count: count)) }
     }
 
-    package func draw(to target: MTLTexture, clipping: Bool) -> MTLCommandBuffer? {
+    package func draw(to target: MTLTexture, clipping: Bool, viewport: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1),
+                      canvas: CGSize = CGSize(width: 1, height: 1), detail: CanvasFrame? = nil, region: CGRect = .zero) -> MTLCommandBuffer? {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .dontCare
@@ -81,6 +82,11 @@ package final class CanvasFrame: @unchecked Sendable {
         var flag: UInt32 = clipping ? 1 : 0
         encoder.setRenderPipelineState(renderer.pipeline)
         encoder.setFragmentTexture(texture, index: 0)
+        encoder.setFragmentTexture(detail?.texture ?? texture, index: 1)
+        var coordinates = (SIMD4<Float>(Float(viewport.minX), Float(viewport.minY), Float(viewport.width), Float(viewport.height)),
+                           SIMD4<Float>(Float(canvas.width), Float(canvas.height), Float(region.minX), Float(region.minY)),
+                           SIMD4<Float>(Float(region.width), Float(region.height), 0, 0))
+        encoder.setFragmentBytes(&coordinates, length: MemoryLayout.size(ofValue: coordinates), index: 1)
         encoder.setFragmentBytes(&flag, length: MemoryLayout.size(ofValue: flag), index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()

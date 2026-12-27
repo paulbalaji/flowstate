@@ -21,7 +21,15 @@ pub const Workspace = extern struct {
     toolbar: bool = true,
     strip: bool = true,
     full: bool = false,
-    zoom: bool = false,
+    zoom: u8 = 0,
+    previous_zoom: u8 = 1,
+
+    fn magnify(self: *Workspace, value: u8) void {
+        if (value != self.zoom) {
+            self.previous_zoom = self.zoom;
+            self.zoom = value;
+        }
+    }
 
     fn single(self: Workspace) bool {
         return self.develop or self.loupe;
@@ -90,15 +98,19 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
         },
         .space, .zoom => {
             if (s.single()) {
-                s.zoom = !s.zoom;
+                s.magnify(s.previous_zoom);
             } else {
                 s.loupe = true;
-                s.zoom = cmd.action == .zoom;
+                s.magnify(@intFromBool(cmd.action == .zoom));
             }
         },
         .magnify => {
             if (!s.single() and cmd.value > 0) s.loupe = true;
-            s.zoom = cmd.value > 0;
+            s.magnify(switch (cmd.value) {
+                -1 => s.zoom -| 1,
+                1 => @min(2, s.zoom + 1),
+                else => @intCast(std.math.clamp(cmd.value - 2, 0, 2)),
+            });
         },
         .panels => {
             const show = !(s.sidebar or s.inspector or (cmd.shift and (s.strip or s.header)));
@@ -110,10 +122,10 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
             }
         },
         .escape => {
-            if (!s.full and !s.zoom and !s.develop and !s.compare) s.loupe = false;
+            if (!s.full and s.zoom == 0 and !s.develop and !s.compare) s.loupe = false;
             s.full = false;
             s.compare = false;
-            s.zoom = false;
+            s.magnify(0);
             sg_end_tools(s);
         },
         .header => s.header = !s.header,

@@ -261,6 +261,7 @@ final class Library {
     private(set) var engineState: (request: EngineRequest, state: EngineState?)?
 
     func prepareEngine() async {
+        await viewer.engine.retainOnly(engineRequest?.digest)
         guard let request = engineRequest, let photo = active, !viewer.hasEngineFrame(photo) else {
             engineState = nil
             return

@@ -30,8 +30,8 @@ enum Screenshots {
         let ci = CIContext()
         func draw(_ child: NSView) throws {
             if let surface = child as? PhotoSurface {
-                guard let frame = surface.frameToDraw,
-                      let source = CIImage(mtlTexture: frame.texture, options: [.colorSpace: space]) else {
+                guard let frame = try surface.captureTexture(),
+                      let source = CIImage(mtlTexture: frame, options: [.colorSpace: space]) else {
                     throw Failure("Photo is not ready.")
                 }
                 let upright = source.transformed(by: CGAffineTransform(translationX: 0, y: source.extent.height).scaledBy(x: 1, y: -1))

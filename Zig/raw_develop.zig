@@ -81,7 +81,7 @@ pub const Prepared = struct {
         return self.rotation.size(self.width, self.height)[0];
     }
 
-    fn sensorIndex(self: *const Prepared, x: usize, y: usize) usize {
+    pub fn sensorIndex(self: *const Prepared, x: usize, y: usize) usize {
         return switch (self.rotation) {
             .none => y * self.width + x,
             .half => (self.height - y - 1) * self.width + self.width - x - 1,

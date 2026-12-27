@@ -42,6 +42,9 @@ struct FrameView: View {
     var scrubbing = false
     var cropEditor: Library?
     var sampling: ((CGPoint) -> Void)?
+    var zoom = 0
+    var centre: Binding<CGPoint> = .constant(CGPoint(x: 0.5, y: 0.5))
+    var toggleZoom: (() -> Void)?
     private struct Source: Hashable {
         let engine: ObjectIdentifier
         let path: Photo.ID
@@ -63,7 +66,8 @@ struct FrameView: View {
                 return copy
             }
             DevelopPhoto(engine: engine, photo: picture, revision: originalRevision, clipping: clipping,
-                         cropEditor: before ? nil : cropEditor, sampling: sampling, main: edge == 2048, scrubbing: scrubbing)
+                         cropEditor: before ? nil : cropEditor, sampling: sampling, main: edge == 2048, scrubbing: scrubbing,
+                         zoom: zoom, centre: centre, toggleZoom: toggleZoom)
                 .id(source)
         }
     }
@@ -78,6 +82,12 @@ private struct DevelopPhoto: View {
     let sampling: ((CGPoint) -> Void)?
     let main: Bool
     let scrubbing: Bool
+    let zoom: Int
+    let centre: Binding<CGPoint>
+    let toggleZoom: (() -> Void)?
+    @Environment(\.displayScale) private var scale
+    @ViewState private var start: CGPoint?
+    @ViewState private var native: CGSize?
     // Only picking tools need to observe every displayed edit. The
     // placeholder leaves once and does not invalidate the view per frame.
     @Observable final class Display {
@@ -94,7 +104,7 @@ private struct DevelopPhoto: View {
         let broken = engine.engineFailure(photo)
         ZStack {
             // The first drawable must be visible as soon as Metal presents it.
-            if broken == nil, failure == nil, !shown {
+            if broken == nil, failure == nil, !shown, zoom == 0 {
                 if let thumbnail = engine.cachedPreview(photo, edge: 640) {
                     Image(decorative: thumbnail, scale: 1).resizable().scaledToFit()
                 } else {
@@ -108,33 +118,18 @@ private struct DevelopPhoto: View {
                 }
             }
             if broken == nil {
-                PhotoCanvas(engine: engine, picture: photo, revision: revision, clipping: clipping, main: main,
-                            scrubbing: scrubbing, prepared: { dimensions in
-                    if size != dimensions { size = dimensions }
-                }) { result in
-                    switch result {
-                    case .success(let frame):
-                        display.edits = photo.edits
-                        if !shown { shown = true }
-                        if outdated != frame.outdated { outdated = frame.outdated }
-                        if failure != nil { failure = nil }
-                    case .failure(let error): failure = error.localizedDescription
-                    }
-                }
-                .aspectRatio(size.map { $0.width / $0.height } ?? 1, contentMode: .fit)
-                .opacity(failure == nil ? 1 : 0)
-                .overlay {
-                    if let size, failure == nil, cropEditor != nil || sampling != nil, display.edits == photo.edits {
-                        if let cropEditor, cropEditor.cropEdits.framing == nil {
-                            CropGuide(lib: cropEditor, image: size, id: photo.id)
-                        } else if let sampling {
-                            GeometryReader { geo in
-                                Color.clear.contentShape(Rectangle()).onTapGesture { pt in
-                                    sampling(CGPoint(x: pt.x / geo.size.width, y: pt.y / geo.size.height))
-                                }.pointer(.crosshair)
-                            }
-                        }
-                    }
+                GeometryReader { area in
+                    let dimensions = native ?? size ?? CGSize(width: 1, height: 1)
+                    let factor = zoom == 0 ? min(area.size.width / dimensions.width, area.size.height / dimensions.height)
+                                           : CGFloat(zoom) / scale
+                    let visible = CGSize(width: min(area.size.width, dimensions.width * factor),
+                                         height: min(area.size.height, dimensions.height * factor))
+                    let pixels = WorkspaceLayout.viewport(photo: dimensions,
+                        backing: CGSize(width: (visible.width * scale).rounded(), height: (visible.height * scale).rounded()),
+                        centre: centre.wrappedValue, zoom: zoom)
+                    canvas(dimensions, pixels)
+                        .frame(width: visible.width, height: visible.height)
+                        .frame(width: area.size.width, height: area.size.height)
                 }
             }
             if let reason = broken ?? failure {
@@ -148,6 +143,63 @@ private struct DevelopPhoto: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(4)
             }
         }
+    }
+
+    private func canvas(_ dimensions: CGSize, _ pixels: CGRect) -> some View {
+        PhotoCanvas(engine: engine, picture: photo, revision: revision, clipping: clipping, main: main,
+                    scrubbing: scrubbing, viewport: pixels, canvas: dimensions, zoom: native == nil ? 0 : zoom,
+                    prepared: { preview, full in
+            if size != preview { size = preview }
+            if native != full { native = full }
+        }) { result in
+            switch result {
+            case .success(let frame):
+                display.edits = photo.edits
+                if !shown { shown = true }
+                if outdated != frame.outdated { outdated = frame.outdated }
+                if failure != nil { failure = nil }
+            case .failure(let error): failure = error.localizedDescription
+            }
+        }
+        .opacity(failure == nil ? 1 : 0)
+        .overlay {
+            if let size, failure == nil {
+                if let cropEditor, display.edits == photo.edits, cropEditor.cropEdits.framing == nil {
+                    CropGuide(lib: cropEditor, image: size, id: photo.id)
+                } else if let sampling, display.edits == photo.edits {
+                    GeometryReader { geo in
+                        Color.clear.contentShape(Rectangle()).onTapGesture { pt in
+                            sampling(point(pt, geo.size, pixels, dimensions))
+                        }.pointer(.crosshair)
+                    }
+                } else if let toggleZoom, cropEditor == nil, sampling == nil {
+                    GeometryReader { geo in
+                        Color.clear.contentShape(Rectangle())
+                            .onTapGesture { pt in
+                                if zoom == 0 { centre.wrappedValue = point(pt, geo.size, pixels, dimensions) }
+                                toggleZoom()
+                            }
+                            .simultaneousGesture(DragGesture(minimumDistance: 3)
+                                .onChanged { drag in
+                                    guard zoom > 0 else { return }
+                                    let initial = start ?? CGPoint(x: pixels.midX, y: pixels.midY)
+                                    if start == nil { start = initial }
+                                    let delta = scale / CGFloat(zoom)
+                                    centre.wrappedValue = CGPoint(
+                                        x: min(1, max(0, (initial.x - drag.translation.width * delta) / dimensions.width)),
+                                        y: min(1, max(0, (initial.y - drag.translation.height * delta) / dimensions.height)))
+                                }
+                                .onEnded { _ in start = nil })
+                            .pointer(zoom == 0 ? .pointingHand : .openHand, dragging: start == nil ? nil : .closedHand)
+                    }
+                }
+            }
+        }
+    }
+
+    private func point(_ pt: CGPoint, _ size: CGSize, _ pixels: CGRect, _ photo: CGSize) -> CGPoint {
+        CGPoint(x: (pixels.minX + pt.x * pixels.width / size.width) / photo.width,
+                y: (pixels.minY + pt.y * pixels.height / size.height) / photo.height)
     }
 }
 

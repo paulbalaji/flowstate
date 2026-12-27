@@ -33,13 +33,14 @@ pub const Lens = struct {
     darken: bool,
 
     fn rows(self: Lens, pic: *Picture, first: usize, end: usize) void {
-        const w: f32 = @floatFromInt(pic.width);
-        const h: f32 = @floatFromInt(pic.height);
+        const canvas = pic.canvas orelse .{ pic.width, pic.height };
+        const w: f32 = @floatFromInt(canvas[0]);
+        const h: f32 = @floatFromInt(canvas[1]);
         const scale = 1 / (w * w + h * h);
         for (first..end) |y| {
-            const v = 2 * @as(f32, @floatFromInt(y)) + 1 - h;
+            const v = 2 * @as(f32, @floatFromInt(y + pic.origin[1])) + 1 - h;
             for (pic.rows(y, y + 1), 0..) |*rgb, x| {
-                const u = 2 * @as(f32, @floatFromInt(x)) + 1 - w;
+                const u = 2 * @as(f32, @floatFromInt(x + pic.origin[0])) + 1 - w;
                 const r2 = (u * u + v * v) * scale;
                 const falloff = if (self.power == 3) r2 * r2 * r2 else std.math.pow(f32, r2, self.power);
                 const gain = 1 + self.strength * falloff;
@@ -180,9 +181,9 @@ pub const Mask = struct {
 
     fn rows(self: *const Mask, pic: *Picture, first: usize, end: usize) void {
         for (first..end) |y| {
-            const v = self.y.square(y);
+            const v = self.y.square(y + pic.origin[1]);
             for (pic.rows(y, y + 1), 0..) |*rgb, x| {
-                const t = 2048 * @sqrt(v + self.x.square(x));
+                const t = 2048 * @sqrt(v + self.x.square(x + pic.origin[0]));
                 const i: usize = @min(2047, @as(usize, @intFromFloat(t)));
                 const d = self.density[i] + (t - @as(f32, @floatFromInt(i))) * (self.density[i + 1] - self.density[i]);
                 if (d == 0) continue;
@@ -216,7 +217,8 @@ pub const Mask = struct {
 
 pub fn apply(pic: *Picture, s: Settings, _: std.mem.Allocator) !void {
     if (s.vignette == 0) return;
-    const mask = try Mask.init(pic.width, pic.height, s);
+    const canvas = pic.canvas orelse .{ pic.width, pic.height };
+    const mask = try Mask.init(canvas[0], canvas[1], s);
     try develop.parallel(pic, &mask, Mask.rows);
 }
 

@@ -84,7 +84,8 @@ extension Checks {
         let original = WorkspaceLayout.Comparison(size: size, width: 6000, height: 4000, turns: 0)
         let rotated = WorkspaceLayout.Comparison(size: size, width: 6000, height: 4000, turns: 1)
         try expect(original.stacked && !rotated.stacked && original.gap == 2 &&
-                   WorkspaceLayout.zoomed(size) == CGSize(width: 1400, height: 1200),
+                   WorkspaceLayout.viewport(photo: CGSize(width: 6000, height: 4000), backing: size,
+                                            centre: CGPoint(x: 0.5, y: 1), zoom: 1) == CGRect(x: 2650, y: 3400, width: 700, height: 600),
                    "rotated photo comparison and zoom use the measured viewport")
     }
 }

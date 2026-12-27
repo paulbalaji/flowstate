@@ -11,6 +11,10 @@ pub const Picture = struct {
     width: usize,
     height: usize,
     full_long_edge: usize,
+    // Native sections keep the image coordinates of their first sample.
+    origin: [2]usize = .{ 0, 0 },
+    canvas: ?[2]usize = null,
+    noise_floor: ?f32 = null,
     // A monochrome camera profile has already discarded the source hues.
     colour_guide: ?[]const [3]f32 = null,
 
@@ -21,6 +25,7 @@ pub const Picture = struct {
     }
 
     pub fn scale(self: Picture) f32 {
+        if (self.canvas != null) return 1;
         return @as(f32, @floatFromInt(@max(self.width, self.height))) / @as(f32, @floatFromInt(self.full_long_edge));
     }
 };
@@ -142,6 +147,10 @@ pub fn apply(picture: *Picture, settings: Settings, scratch: Allocator) !void {
 }
 
 pub fn applyFrom(picture: *Picture, settings: Settings, scratch: Allocator, cache: ?*restart.Cache, first: restart.Stage, save: restart.Stage) !void {
+    try applyRange(picture, settings, scratch, cache, first, save, .grain);
+}
+
+pub fn applyRange(picture: *Picture, settings: Settings, scratch: Allocator, cache: ?*restart.Cache, first: restart.Stage, save: restart.Stage, last: restart.Stage) !void {
     const area = std.math.mul(usize, picture.width, picture.height) catch return error.InvalidPicture;
     if (picture.width == 0 or picture.height == 0 or picture.full_long_edge < @max(picture.width, picture.height) or
         picture.pixels.len % 3 != 0 or picture.pixels.len / 3 != area) return error.InvalidPicture;
@@ -171,7 +180,7 @@ pub fn applyFrom(picture: *Picture, settings: Settings, scratch: Allocator, cach
         @import("vignette.zig"),
         @import("grain.zig"),
     }, std.enums.values(restart.Stage)) |stage, key| {
-        if (@backingInt(key) >= @backingInt(first)) {
+        if (@backingInt(key) >= @backingInt(first) and @backingInt(key) <= @backingInt(last)) {
             if (picture.cancelled) |ask| if (ask()) return error.Cancelled;
             if (cache) |c| if (key == save and c.stage != save) try c.save(picture, key);
             picture.cache = cache;

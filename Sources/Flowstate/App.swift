@@ -109,10 +109,14 @@ struct Flowstate: App {
 
 // Capture only the workspace. Preset discovery, volume monitoring and project
 // restoration belong to the live window and never run for documentation.
-@MainActor package func previewWorkspace(catalogue: Catalogue, develop: Bool) throws -> some View {
+@MainActor package func previewWorkspace(catalogue: Catalogue, develop: Bool, native: Bool = false) throws -> some View {
     let library = try Library(catalogue: catalogue)
     library.thumbnail = 182
-    if develop { library.send(.develop) }
+    if native {
+        library.send(develop ? .develop : .loupe)
+        library.send(.zoom)
+        if !develop { library.send(.inspector) }
+    } else if develop { library.send(.develop) }
     else if let root = library.folderRows.first, root.hasChildren {
         library.toggleFolder(root.path)
         library.scope = .folder(root.path)
@@ -134,6 +138,7 @@ struct Workspace: View {
     @Environment(\.undoManager) private var undo
     @FocusState private var browsing: Bool
     private var state: sg_workspace { lib.workspace }
+    @ViewState private var centre = CGPoint(x: 0.5, y: 0.5)
     @ViewState private var secondary = SecondaryPreview()
     @ViewState private var selectedAdjustment: AdjustmentTarget?
 
@@ -266,8 +271,10 @@ struct Workspace: View {
                     Image(systemName: "arrowtriangle.down.fill").font(.caption)
                     Text("Navigator").font(.system(size: 14))
                     Spacer()
-                    Button("FIT") { lib.send(.magnify(-1)) }.foregroundStyle(!state.zoom ? .primary : .secondary)
-                    Button("2×") { lib.send(.magnify(1)) }.foregroundStyle(state.zoom ? .primary : .secondary)
+                    ForEach(0...2, id: \.self) { scale in
+                        Button(["Fit", "100%", "200%"][scale]) { lib.send(.magnify(scale + 2)) }
+                            .foregroundStyle(Int(state.zoom) == scale ? .primary : .secondary)
+                    }
                 }.font(.caption).buttonStyle(.plain).padding(.horizontal, 10).frame(height: 29)
                 DraftContent {
                     FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
@@ -306,14 +313,14 @@ struct Workspace: View {
                 if lib.compare { lib.send(.compare) }
                 else if !lib.develop { lib.send(.loupe) }
                 else if lib.before { lib.send(.before) }
-                else if state.zoom { lib.send(.zoom) }
+                else if state.zoom != 0 { lib.send(.magnify(2)) }
             } label: { ClassicToolIcon(symbol: "rectangle", active: single && !lib.compare) }.help("Loupe")
             if single {
                 Button { lib.send(.compare) } label: { ClassicToolIcon(symbol: "rectangle.split.2x1", active: lib.compare) }.help("Before and after (Y)")
                 Button(lib.before ? "Show edits" : "Original") { lib.send(.before) }
                 Spacer()
                 if lib.sampling && !layout.compactToolbar { Text("Click a neutral area").font(.caption) }
-                Button(state.zoom ? "Fit" : "2×") { lib.send(.zoom) }
+                Button(["Fit", "100%", "200%"][Int(state.previous_zoom)]) { lib.send(.zoom) }
             } else {
                 if !layout.compactToolbar { Text("Sort").foregroundStyle(Color(white: 0.82)) }
                 StudioPicker("Sort", selection: $lib.ordering, options: Ordering.allCases) { $0.rawValue }
@@ -456,28 +463,18 @@ struct Workspace: View {
                                                : AnyLayout(HStackLayout(spacing: layout.gap))
                     split {
                         if lib.compare {
-                            FrameView(engine: lib.viewer, photo: photo, edge: 2048, originalRevision: lib.revision(for: photo), before: true)
+                            FrameView(engine: lib.viewer, photo: photo, edge: 2048, originalRevision: lib.revision(for: photo), before: true,
+                                      zoom: Int(state.zoom), centre: $centre, toggleZoom: { lib.send(.zoom) })
                                 .frame(maxWidth: .infinity, maxHeight: .infinity).overlay(alignment: .topLeading) { Text("Before").padding(4).background(.black.opacity(0.6)) }
                         }
-                        let frame = FrameView(engine: lib.viewer, photo: lib.cropPreview(photo, showFullFrame: true), edge: 2048,
+                        FrameView(engine: lib.viewer, photo: lib.cropPreview(photo, showFullFrame: true), edge: 2048,
                                               originalRevision: lib.revision(for: photo), before: lib.before && !lib.compare,
                                               clipping: lib.clipping, scrubbing: lib.drafting,
                                               cropEditor: lib.cropTool ? lib : nil,
-                                              sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil)
-                        Group {
-                            if state.zoom {
-                                GeometryReader { geo in
-                                    let enlarged = WorkspaceLayout.zoomed(geo.size)
-                                    ScrollView([.horizontal, .vertical]) {
-                                        frame.frame(width: enlarged.width, height: enlarged.height)
-                                    }.defaultScrollAnchor(.center)
-                                }
-                            } else {
-                                frame.frame(maxWidth: .infinity, maxHeight: .infinity)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                        .onTapGesture(count: 2) { lib.send(.zoom) }
+                                              sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil,
+                                              zoom: lib.cropTool ? 0 : Int(state.zoom), centre: $centre,
+                                              toggleZoom: { lib.send(.zoom) })
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     .frame(width: area.size.width, height: area.size.height)
                     .overlay(alignment: .bottom) { EngineNote(lib: lib) }

@@ -47,7 +47,10 @@ double sg_resize_thumbnail(double preferred, int32_t direction);
 sg_comparison_metrics sg_comparison_layout(double width, double height,
                                            double image_width, double image_height,
                                            int32_t quarter_turns);
-sg_extent sg_zoomed_size(double width, double height);
+// All arguments in pixels, except the normalised centre and magnification.
+typedef struct { double x, y, width, height; } sg_viewport;
+sg_viewport sg_viewport_pixels(double width, double height, double screen_w, double screen_h,
+                              double centre_x, double centre_y, int32_t zoom);
 sg_inspector_metrics sg_inspector_layout(double width, double height, uint32_t cropping,
                                          double measured_panel_width);
 

@@ -10,7 +10,10 @@ struct PhotoCanvas: NSViewRepresentable {
     let clipping: Bool
     let main: Bool
     let scrubbing: Bool
-    let prepared: (CGSize) -> Void
+    let viewport: CGRect
+    let canvas: CGSize
+    let zoom: Int
+    let prepared: (CGSize, CGSize?) -> Void
     let changed: (Result<CanvasFrame, Error>) -> Void
     #if TIMING
     let input = WindowTiming.input
@@ -24,7 +27,26 @@ struct PhotoCanvas: NSViewRepresentable {
 package final class PhotoSurface: NSView {
     private let surface = CAMetalLayer()
     private var ready: (frame: CanvasFrame, request: PhotoCanvas)?
-    package var frameToDraw: CanvasFrame? { ready?.frame }
+    // Offscreen checks exercise the same viewport and sampler as a drawable.
+    package func captureTexture() throws -> MTLTexture? {
+        guard let ready else { return nil }
+        guard let view, view.zoom != 0 else { return ready.frame.texture }
+        guard let detail, detail.edits == ready.request.picture.edits, detail.rect.contains(view.viewport) else { return nil }
+        let pixels = convertToBacking(bounds)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,
+            width: Int(pixels.width.rounded()), height: Int(pixels.height.rounded()), mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        guard let texture = ready.frame.texture.device.makeTexture(descriptor: descriptor),
+              let command = draw(ready.frame, to: texture) else { throw Failure("Could not capture the photo.") }
+        command.commit()
+        command.waitUntilCompleted()
+        guard command.status == .completed else { throw Failure("Could not draw the photo.") }
+        return texture
+    }
+    private var view: PhotoCanvas?
+    private var detail: (frame: CanvasFrame, rect: CGRect, edits: Edits)?
+    private var requested: (rect: CGRect, edits: Edits)?
+    private var refining: Task<Void, Never>?
     private let generation = OSAllocatedUnfairLock(initialState: 0)
     private var submission = 0
     private var presented = 0
@@ -53,16 +75,21 @@ package final class PhotoSurface: NSView {
         generation.withLock { $0 += 1 }
         ready = nil
         rendering?.cancel()
+        refining?.cancel()
+        view = nil
+        detail = nil
         pending = nil
     }
 
     // One request in flight. Keep only the newest edit while it renders.
     // SwiftUI replaces this view when the source or revision changes.
     func request(_ request: PhotoCanvas) {
-        let changed = clipping != request.clipping
+        let changed = clipping != request.clipping || view?.viewport != request.viewport ||
+            view?.canvas != request.canvas || view?.zoom != request.zoom || view?.scrubbing != request.scrubbing
+        view = request
         clipping = request.clipping
         guard edits != request.picture.edits else {
-            if changed { redraw() }
+            if changed { refine(); redraw() }
             return
         }
         // An Undo, paste or reset supersedes even work already on the GPU.
@@ -94,7 +121,10 @@ package final class PhotoSurface: NSView {
                     }
                     #endif
                     ready = (frame, next)
-                    next.prepared(CGSize(width: frame.width, height: frame.height))
+                    let dimensions = await next.engine.nativeSize(next.picture)
+                    guard !Task.isCancelled, generation.withLock({ $0 == batch }) else { continue }
+                    next.prepared(CGSize(width: frame.width, height: frame.height), dimensions)
+                    refine()
                     if surface.device == nil { surface.device = frame.texture.device }
                     redraw()
                 } catch {
@@ -102,6 +132,45 @@ package final class PhotoSurface: NSView {
                 }
             }
         }
+    }
+
+    private func refine() {
+        guard let view, view.zoom > 0, view.canvas.width > 1, let ready,
+              ready.request.picture.edits == view.picture.edits else {
+            refining?.cancel()
+            requested = nil
+            detail = nil
+            return
+        }
+        let photo = view.picture
+        let bounds = CGRect(origin: .zero, size: view.canvas)
+        let pixels = view.viewport
+        let rect = pixels.insetBy(dx: -96, dy: -96).intersection(bounds)
+        if let detail, detail.edits == photo.edits, detail.rect.contains(pixels) { return }
+        if let requested, requested.edits == photo.edits, requested.rect.contains(pixels) { return }
+        refining?.cancel()
+        requested = (rect, photo.edits)
+        refining = Task(priority: .userInitiated) { [weak self] in
+            do {
+                let frame = try await view.engine.detail(photo, rect: rect)
+                guard let self, !Task.isCancelled else { return }
+                requested = nil
+                guard let frame else { return }
+                detail = (frame, rect, photo.edits)
+                redraw()
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                requested = nil
+                view.changed(.failure(error))
+            }
+        }
+    }
+
+    private func draw(_ frame: CanvasFrame, to target: MTLTexture) -> MTLCommandBuffer? {
+        guard let view, view.zoom > 0 else { return frame.draw(to: target, clipping: clipping) }
+        let tile = detail?.edits == ready?.request.picture.edits ? detail : nil
+        return frame.draw(to: target, clipping: clipping, viewport: view.viewport, canvas: view.canvas,
+                          detail: tile?.frame, region: tile?.rect ?? .zero)
     }
 
     package override func viewDidMoveToWindow() {
@@ -129,14 +198,13 @@ package final class PhotoSurface: NSView {
         submission += 1
         let draw = submission, batch = generation.withLock { $0 }
         let size = convertToBacking(bounds).size
-        // Pan moves this layer in the scroll view. Cap its backing at the
-        // source resolution even at 2× on a Retina display. No edit or new
-        // drawable is needed for a scroll offset change.
-        let pixels = CGSize(width: min(CGFloat(frame.width), max(1, size.width.rounded())),
-                            height: min(CGFloat(frame.height), max(1, size.height.rounded())))
+        // A zoomed drawable covers the viewport, never the whole original.
+        let fit = view?.zoom == 0
+        let pixels = CGSize(width: min(fit ? CGFloat(frame.width) : .infinity, max(1, size.width.rounded())),
+                            height: min(fit ? CGFloat(frame.height) : .infinity, max(1, size.height.rounded())))
         if surface.drawableSize != pixels { surface.drawableSize = pixels }
         guard let drawable = surface.nextDrawable(),
-              let command = frame.draw(to: drawable.texture, clipping: clipping) else { retry(draw); return }
+              let command = self.draw(frame, to: drawable.texture) else { retry(draw); return }
         #if TIMING
         if let answer {
             WindowTiming.submitted(answer, drawable)

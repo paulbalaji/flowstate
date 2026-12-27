@@ -31,7 +31,9 @@ extension Edits {
 // that uses it, including on eviction, cancellation and project close.
 package final class EngineFrame: @unchecked Sendable {
     let handle: OpaquePointer
-    let width, height, nativeEdge: Int
+    let width, height: Int
+    let originalSize: CGSize
+    var nativeEdge: Int { Int(max(originalSize.width, originalSize.height)) }
     private let asShot: sg_raw_settings
 
     init(_ raw: Data) throws {
@@ -52,12 +54,12 @@ package final class EngineFrame: @unchecked Sendable {
             sg_raw_release(frame)
             throw Failure("Could not read this photo’s white balance.")
         }
-        nativeEdge = max(w, h)
+        originalSize = CGSize(width: w, height: h)
         (handle, width, height, asShot) = (frame, w, h, settings)
     }
 
     private init(_ source: EngineFrame, handle: OpaquePointer, width: Int, height: Int) {
-        nativeEdge = source.nativeEdge
+        originalSize = source.originalSize
         (self.handle, self.width, self.height, asShot) = (handle, width, height, source.asShot)
     }
 
@@ -132,8 +134,24 @@ package actor EngineQueue {
         var unsupported = Set<String>()
     }
     private nonisolated let cache = OSAllocatedUnfairLock(initialState: Cache())
-    // A reduced 60 MP frame holds about 136 MB once it has edits. The full one
-    // holds about 600 MB and is dropped as soon as it has been reduced.
+    // Keep only the current decoded original alongside the reduced neighbours.
+    private var original: (digest: String, frame: EngineFrame)?
+    private var finished: (digest: String, size: CGSize, samples: [UInt16])?
+
+    package func retainOnly(_ digest: String?) {
+        if original?.digest != digest { original = nil }
+        if finished?.digest != digest { finished = nil }
+    }
+
+    private func native(_ photo: Photo) throws -> EngineFrame {
+        retainOnly(photo.digest)
+        if let original { return original.frame }
+        let frame = try EngineFrame(Imaging.verifiedOriginal(photo, for: "Preview"))
+        try Task.checkCancellation()
+        if frame.width * frame.height <= 65_000_000 { original = (photo.digest, frame) }
+        return frame
+    }
+
     package static let limit = 6
 
     package nonisolated func frame(_ digest: String) -> EngineFrame? {
@@ -155,7 +173,7 @@ package actor EngineQueue {
         guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return .offline }
         do {
             let frame = try autoreleasepool {
-                try EngineFrame(Imaging.verifiedOriginal(photo, for: "Preview")).reduced(edge: 2048)
+                try native(photo).reduced(edge: 2048)
             }
             cache.withLock { cache in
                 // A failure stands until another attempt succeeds.
@@ -293,7 +311,7 @@ extension Imaging {
         }
     }
 
-    private func convert(_ picture: CGImage, format: CIFormat, space: CGColorSpace) throws -> CGImage {
+    func convert(_ picture: CGImage, format: CIFormat, space: CGColorSpace) throws -> CGImage {
         let image = CIImage(cgImage: picture)
         guard let result = context.createCGImage(image, from: image.extent, format: format, colorSpace: space) else {
             throw Failure("Could not create the image.")
@@ -344,5 +362,60 @@ extension Imaging {
         edits.tint = nil
         edits.colour?.grayMixer = nil
         return try develop(CIImage(cgImage: proxy), edits: edits, edge: edge, nativeEdge: max(photo.width, photo.height), geometryOnly: geometryOnly)
+    }
+}
+
+extension EngineQueue {
+    // Serial with decode, separate from the preview actor. New pointer
+    // samples can keep moving the last drawable while a region is in flight.
+    func region(_ photo: Photo, rect: CGRect, imaging: Imaging) async throws -> CGImage? {
+        try Task.checkCancellation()
+        retainOnly(photo.digest)
+        let camera: EngineFrame?
+        let size: CGSize
+        if photo.isRaw {
+            let source = try native(photo)
+            camera = source
+            size = source.originalSize
+        } else {
+            camera = nil
+            if finished == nil {
+                guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
+                guard try stamp.verifiedDigest(photo.url) == photo.digest else { throw Failure("Original changed since import.") }
+                let decoded = try await imaging.decodePicture(photo.url, edge: 0)
+                let dimensions = decoded.extent.size
+                let samples = try await imaging.proPhoto(decoded, Int(dimensions.width), Int(dimensions.height))
+                try Task.checkCancellation()
+                guard try FileStamp(photo.url) == stamp else { throw Failure("Original changed since import.") }
+                retainOnly(photo.digest)
+                finished = (photo.digest, dimensions, samples)
+            }
+            guard let finished else { return nil }
+            size = finished.size
+        }
+        let w = Int(size.width), h = Int(size.height)
+        let box = sg_region(x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
+        var pixels = Data(count: box.width * box.height * 8)
+        let result = photo.edits.withEngineSettings(edge: 0) { develop in
+            pixels.withUnsafeMutableBytes { buffer in
+                let target = buffer.bindMemory(to: UInt16.self).baseAddress
+                if let camera {
+                    var raw = camera.settings(photo.edits)
+                    raw.develop = develop
+                    return sg_native_region(camera.handle, &raw, nil, nil, w, h, box, target)
+                }
+                guard let finished else { return Int32(1) }
+                return photo.edits.withPictureSettings(develop) { settings in
+                    settings.cancelled = Imaging.cancelled(w, h)
+                    return finished.samples.withUnsafeBufferPointer {
+                        sg_native_region(nil, nil, $0.baseAddress, &settings, w, h, box, target)
+                    }
+                }
+            }
+        }
+        try Task.checkCancellation()
+        if result == 3 { return nil }
+        guard result == 0 else { throw Failure("Could not draw the full-size detail (\(result)).") }
+        return try Imaging.wrapCameraRGB16(pixels, width: box.width, height: box.height, proPhoto: true)
     }
 }

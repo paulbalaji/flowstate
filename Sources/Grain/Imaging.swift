@@ -516,3 +516,43 @@ package actor Imaging {
         try Self.publish(to: destination) { try data.write(to: $0, options: .withoutOverwriting) }
     }
 }
+
+extension Imaging {
+    package func nativeSize(_ photo: Photo) -> CGSize? {
+        let size: CGSize
+        if photo.isRaw {
+            guard let camera = engine.frame(photo.digest) else { return nil }
+            size = camera.originalSize
+        } else {
+            guard let activePicture, activePicture.digest == photo.digest else { return nil }
+            let preview = activePicture.frame.extent
+            let turned = (preview.width > preview.height) != (photo.width > photo.height)
+            size = turned ? CGSize(width: photo.height, height: photo.width) : CGSize(width: photo.width, height: photo.height)
+        }
+        return photo.edits.withEngineSettings(edge: 0, geometryOnly: true) { edits in
+            var w = 0, h = 0
+            guard sg_develop_size(Int(size.width), Int(size.height), edits, &w, &h) == 0 else { return nil }
+            return CGSize(width: w, height: h)
+        }
+    }
+
+    package func nativeImage(_ photo: Photo, rect: CGRect) async throws -> CGImage? {
+        // Budget for the decoded original, global guides and filter scratch.
+        let pixels = Double(photo.width) * Double(photo.height)
+        let needed = pixels * 48 + rect.width * rect.height * 80
+        guard needed <= Double(memory) * 0.60 else { throw Failure("Not enough memory for this view.") }
+        guard let image = try await engine.region(photo, rect: rect, imaging: self),
+              let space = Self.proPhotoSpace() else { return nil }
+        try Task.checkCancellation()
+        // Use the same final conversion as a 16-bit ProPhoto TIFF. Core Image
+        // rounds the working values even when both colour spaces are identical.
+        return try convert(image, format: .RGBA16, space: space)
+    }
+
+    package func detail(_ photo: Photo, rect: CGRect) async throws -> CanvasFrame? {
+        guard let image = try await nativeImage(photo, rect: rect) else { return nil }
+        let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
+        canvasRenderer = renderer
+        return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: image), outdated: false)
+    }
+}
