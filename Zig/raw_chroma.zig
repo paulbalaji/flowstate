@@ -231,3 +231,19 @@ test "native colour noise reduction keeps luminance grain and a one-pixel colour
         }
     }
 }
+
+test "adjacent Auto ISO values preserve the colour of a dark patch across gain changes" {
+    const original: [32 * 32]Pixel = @splat(.{ 256, 480, 192 });
+    inline for (.{ .{ .q3, 25000 }, .{ .gr3, 25600 }, .{ .gr3, 51200 } }) |pair| {
+        var previous: ?Pixel = null;
+        for (pair[1] - 1..pair[1] + 1) |iso| {
+            const model = noise.measured(pair[0], @intCast(iso)).?;
+            const pixels = (try filter(std.testing.allocator, &original, 32, model, .{ 0.25, 0.5, 0.25 }, .{ 0.5, 1, 0.75 }, &.{ .chroma = 25 })).?;
+            defer std.testing.allocator.free(pixels);
+            if (previous) |before| {
+                for (before, pixels[0]) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 2);
+            }
+            previous = pixels[0];
+        }
+    }
+}
