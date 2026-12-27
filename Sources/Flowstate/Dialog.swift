@@ -464,7 +464,7 @@ private struct ExportPanel: View {
                     Toggle("Include credit, copyright and keywords", isOn: $options.includeCredit)
                 }
                 row("") {
-                    Text("Location, camera serial numbers and Develop settings stay private.")
+                    Text("Includes the capture time if known. Location, camera details and Develop settings stay private.")
                         .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
                 }
             }

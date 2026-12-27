@@ -13,7 +13,13 @@ extension Checks {
         let metadata: [CFString: Any] = [
             kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 45, kCGImagePropertyGPSLatitudeRef: "N",
                                             kCGImagePropertyGPSLongitude: 30, kCGImagePropertyGPSLongitudeRef: "E"],
-            kCGImagePropertyExifDictionary: [kCGImagePropertyExifBodySerialNumber: "Secret123"],
+            kCGImagePropertyExifDictionary: [
+                kCGImagePropertyExifBodySerialNumber: "Secret123",
+                kCGImagePropertyExifDateTimeOriginal: "2024:02:29 23:59:59",
+                kCGImagePropertyExifDateTimeDigitized: "2024:02:29 23:59:59",
+                kCGImagePropertyExifOffsetTimeOriginal: "+05:45", kCGImagePropertyExifOffsetTimeDigitized: "+05:45",
+                kCGImagePropertyExifSubsecTimeOriginal: "071", kCGImagePropertyExifSubsecTimeDigitized: "071"
+            ],
             kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Test Camera"]
         ]
         CGImageDestinationAddImage(writer, pixels, metadata as CFDictionary)
@@ -23,6 +29,7 @@ extension Checks {
               (props[kCGImagePropertyExifDictionary] as? [CFString: Any])?[kCGImagePropertyExifBodySerialNumber] as? String == "Secret123"
         else { throw Failure("Missing GPS or serial number in the test original.") }
         var photo = try await engine.ingest(tagged)
+        TimeCorrection.shift(seconds: 7200).apply(to: &photo)
         photo.edits = source.edits
         photo.photographer = "François"
         photo.copyright = "© North Press"
@@ -84,6 +91,14 @@ extension Checks {
                 let iptc = properties[kCGImagePropertyIPTCDictionary] as? [CFString: Any]
                 let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
                 let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+                try expect(exif?[kCGImagePropertyExifDateTimeOriginal] as? String == "2024:03:01 01:59:59"
+                           && exif?[kCGImagePropertyExifDateTimeDigitized] as? String == "2024:03:01 01:59:59"
+                           && exif?[kCGImagePropertyExifOffsetTimeOriginal] as? String == "+05:45"
+                           && exif?[kCGImagePropertyExifOffsetTimeDigitized] as? String == "+05:45"
+                           && exif?[kCGImagePropertyExifSubsecTimeOriginal] as? String == "071"
+                           && exif?[kCGImagePropertyExifSubsecTimeDigitized] as? String == "071"
+                           && tiff?[kCGImagePropertyTIFFDateTime] == nil,
+                           "\(format) carries the shifted clock, zone and fractions regardless of credit")
                 let tags = CGImageSourceCopyMetadataAtIndex(image, 0, nil)
                 let packet = tags.flatMap { CGImageMetadataCreateXMPData($0, nil) }
                     .map { String(decoding: $0 as Data, as: UTF8.self) } ?? ""

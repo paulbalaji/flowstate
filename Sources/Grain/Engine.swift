@@ -348,7 +348,7 @@ package actor EngineQueue {
                 crop = try imaging.develop(picture, edits: photo.edits, edge: 2048, nativeEdge: 0, format: .RGBA16, outputSpace: space)
                 guard try FileStamp(photo.url) == stamp else { throw Failure.changedOriginal }
             } else {
-                crop = try imaging.exportFrame(photo, edge: 2048, format: .RGBA16, outputSpace: space)
+                crop = try imaging.exportFrame(photo, edge: 2048, format: .RGBA16, outputSpace: space).image
             }
             image = try photo.mayHaveAlpha
                 ? Imaging.onWhite(imaging.context.convert(crop, format: .RGBA8, space: Imaging.rgb)) : crop

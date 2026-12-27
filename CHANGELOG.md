@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- JPEGs and TIFFs now include the capture time shown in Library, including any correction. Photos without a capture time stay undated.
 - The website roadmap now shows one change from each release, from flagging a pick to opening a portrait the right way up.
 
 - The crop menu lists each shape once: Original, 1:1, 4:5, 2:3, 16:9 and Custom. Press X to switch between landscape and portrait.

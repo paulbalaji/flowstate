@@ -19,6 +19,14 @@ typedef struct {
     uint8_t timestamp[19]; // valid only for SG_CAPTURE_SHIFT
 } sg_capture_result;
 
+bool sg_capture_valid(const uint8_t *text, size_t len);
+
+// Optional ASCII strings borrowed from the supplied RAW bytes.
+typedef struct {
+    const char *original, *digitised, *offset, *digitised_offset, *fraction, *digitised_fraction;
+} sg_raw_time;
+sg_raw_time sg_capture_raw_time(const uint8_t *data, size_t len);
+
 bool sg_capture_align(const uint8_t *reference, size_t reference_len,
                       const uint8_t *target, size_t target_len, int64_t *seconds);
 

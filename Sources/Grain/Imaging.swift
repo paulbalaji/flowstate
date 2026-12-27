@@ -579,21 +579,21 @@ package actor Imaging {
         return flat
     }
 
-    func jpeg(_ image: CGImage, quality: Double, credit: Photo? = nil) throws -> Data {
+    func jpeg(_ image: CGImage, quality: Double, metadata: [CFString: Any] = [:]) throws -> Data {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else {
             throw Failure("Cannot write the image.")
         }
         // Encode rendered pixels only. Never pass through source EXIF or Develop XMP.
-        var properties = credit?.deliveryProperties ?? [:]
+        var properties = metadata
         properties[kCGImageDestinationLossyCompressionQuality] = quality
         CGImageDestinationAddImage(destination, image, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { throw Failure("Cannot save the image.") }
         return data as Data
     }
 
-    func exportJPEG(_ image: CGImage, options: ExportOptions, credit: Photo?) throws -> Data {
-        guard let limit = options.maxJPEGBytes else { return try jpeg(image, quality: options.quality, credit: credit) }
+    func exportJPEG(_ image: CGImage, options: ExportOptions, metadata: [CFString: Any] = [:]) throws -> Data {
+        guard let limit = options.maxJPEGBytes else { return try jpeg(image, quality: options.quality, metadata: metadata) }
         var search = sg_jpeg_search()
         var quality = sg_jpeg_begin(&search, options.quality)
         guard limit > 0, quality > 0 else { throw Failure("Invalid JPEG size or quality.") }
@@ -601,7 +601,7 @@ package actor Imaging {
         // Reuse the rendered pixels. Drain ImageIO temporaries between attempts on large frames.
         while quality > 0 {
             try Task.checkCancellation()
-            let candidate = try autoreleasepool { try jpeg(image, quality: quality, credit: credit) }
+            let candidate = try autoreleasepool { try jpeg(image, quality: quality, metadata: metadata) }
             let fits = candidate.count <= limit
             if fits { best = candidate }
             quality = sg_jpeg_next(&search, fits)
@@ -801,7 +801,7 @@ package actor Imaging {
             // A brush is rasterised on the original, including its guide.
             // Reduce after applying edits, never paint on a JPEG proxy.
             if edits.masks?.book != nil, !geometryOnly {
-                return try exportFrame(photo, edge: edge, format: .RGBA8)
+                return try exportFrame(photo, edge: edge, format: .RGBA8).image
             }
             if photo.isRaw {
                 if photo.needsRawPreview(edge: edge), let frame = engine.frame(photo) {
@@ -920,12 +920,15 @@ package actor Imaging {
         return try develop(CIImage(cgImage: source), edits: edits, edge: edge, nativeEdge: native, geometryOnly: geometryOnly)
     }
 
-    nonisolated func exportFrame(_ photo: Photo, edge: Int, format: CIFormat, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
+    nonisolated func exportFrame(_ photo: Photo, edge: Int, format: CIFormat, outputSpace: CGColorSpace = Imaging.rgb,
+                                 includeCredit: Bool? = nil) throws -> (image: CGImage, metadata: [CFString: Any]) {
         try Task.checkCancellation()
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
         if photo.isRaw {
-            let frame = try EngineFrame(Self.verifiedOriginal(photo)).applying(photo.edits)
-            return try develop(frame, edits: photo.edits, edge: edge, format: format, outputSpace: outputSpace)
+            let data = try Self.verifiedOriginal(photo)
+            let metadata = includeCredit.map { photo.deliveryProperties(includeCredit: $0, raw: data) } ?? [:]
+            let frame = try EngineFrame(data).applying(photo.edits)
+            return (try develop(frame, edits: photo.edits, edge: edge, format: format, outputSpace: outputSpace), metadata)
         }
         let original = try FileStamp(photo.url)
         guard try Self.digest(photo.url) == photo.digest, let stamp = original else {
@@ -933,8 +936,9 @@ package actor Imaging {
         }
         let full = try decodePicture(photo.url)
         let image = try develop(full, edits: photo.edits, edge: edge, nativeEdge: 0, format: format, outputSpace: outputSpace)
+        let metadata = includeCredit.map { photo.deliveryProperties(includeCredit: $0) } ?? [:]
         guard try stamp.refreshed(photo.url, digest: photo.digest) != nil else { throw Failure.changedOriginal }
-        return image
+        return (image, metadata)
     }
 
     // Use the reference only for its embedded output profile. Keep the original
@@ -957,28 +961,28 @@ package actor Imaging {
         try autoreleasepool {
             let space = try proPhotoReference.map(Self.referenceSpace) ?? Self.rgb
             let result = try exportFrame(photo, edge: 0, format: .RGBA16, outputSpace: space)
-            try writeRenderedTIFF(result, to: destination)
+            try writeRenderedTIFF(result.image, to: destination)
         }
     }
 
-    func exportTIFF(_ image: CGImage, credit: Photo?) throws -> Data {
+    func exportTIFF(_ image: CGImage, metadata: [CFString: Any] = [:]) throws -> Data {
         let data = NSMutableData()
         guard let writer = CGImageDestinationCreateWithData(data, UTType.tiff.identifier as CFString, 1, nil) else {
             throw Failure("Cannot write the image.")
         }
-        CGImageDestinationAddImage(writer, image, credit?.deliveryProperties as CFDictionary?)
+        CGImageDestinationAddImage(writer, image, metadata as CFDictionary)
         guard CGImageDestinationFinalize(writer) else { throw Failure("Cannot save the image.") }
         return data as Data
     }
 
     package func writeRenderedTIFF(_ image: CGImage, to destination: URL) throws {
-        let data = try exportTIFF(image, credit: nil)
+        let data = try exportTIFF(image)
         try Self.publish(to: destination) { try data.write(to: $0, options: .withoutOverwriting) }
     }
 
-    package func writeRenderedJPEG(_ image: CGImage, to destination: URL, options: ExportOptions, credit: Photo? = nil) throws {
+    package func writeRenderedJPEG(_ image: CGImage, to destination: URL, options: ExportOptions) throws {
         try Task.checkCancellation()
-        let data = try exportJPEG(image, options: options, credit: options.includeCredit ? credit : nil)
+        let data = try exportJPEG(image, options: options)
         try Self.publish(to: destination) { try data.write(to: $0, options: .withoutOverwriting) }
     }
 }
@@ -1025,7 +1029,7 @@ extension Imaging {
     package func nativeImage(_ photo: Photo, rect: CGRect) async throws -> CGImage? {
         try checkDetailMemory(photo, rect: rect)
         if photo.edits.masks?.book != nil {
-            return try exportFrame(photo, edge: 0, format: .RGBA16, outputSpace: Self.proPhotoSpace() ?? Self.rgb).cropping(to: rect)
+            return try exportFrame(photo, edge: 0, format: .RGBA16, outputSpace: Self.proPhotoSpace() ?? Self.rgb).image.cropping(to: rect)
         }
         let image = try await engine.region(photo, rect: rect, imaging: self, picture: activeOriginal(photo))
         try Task.checkCancellation()

@@ -714,17 +714,17 @@ extension Imaging {
 
     private func render(_ output: Delivery.Output, options: ExportOptions) throws -> (Data, Data?) {
         let photo = output.source
-        let credit = options.includeCredit ? photo : nil
         if output.kind == .original { return (try Data(contentsOf: photo.url), nil) }
         return try autoreleasepool {
             if output.kind == .jpeg {
-                let image = try exportFrame(photo, edge: options.longEdge, format: .RGBA8)
-                return (try exportJPEG(image, options: options, credit: credit), Picture(image)?.signature)
+                let (image, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA8, includeCredit: options.includeCredit)
+                return (try exportJPEG(image, options: options, metadata: metadata), Picture(image)?.signature)
             }
             guard let space = options.space.space else { throw Failure("\(options.space.rawValue) is unavailable on this Mac.") }
-            let image = try exportFrame(photo, edge: options.longEdge, format: .RGBA16, outputSpace: space)
+            let (image, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16, outputSpace: space,
+                                                    includeCredit: options.includeCredit)
             try Task.checkCancellation()
-            return (try exportTIFF(image, credit: credit), Picture(image)?.signature)
+            return (try exportTIFF(image, metadata: metadata), Picture(image)?.signature)
         }
     }
 }
