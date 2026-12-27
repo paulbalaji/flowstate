@@ -121,7 +121,7 @@ extension Checks {
             let plan = try await primary.plan([a], second: backup, wanted: wanted)
             var failures = plan.failures, opened = 0, safety = CardSafety([], plan: plan)
             for item in plan.items {
-                let result = try await primary.copy(item, second: backup)
+                let result = try await CardImport.$testDrives.withValue([main, spare]) { try await primary.copy(item, second: backup) }
                 failures += result.failures
                 if result.failures.isEmpty { safety.copied(item) }
                 if result.item != nil, !item.sidecar { opened += 1 }
