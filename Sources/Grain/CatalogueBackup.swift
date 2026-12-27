@@ -21,9 +21,22 @@ extension Catalogue {
     func backupBeforeUpdate(to version: Int) throws -> URL {
         guard let identity = try FileStamp(file)?.identity, atOriginalPath else { throw Self.moved }
         let base = file.deletingPathExtension().lastPathComponent
+        let directory = file.deletingLastPathComponent()
+        let prefix = "\(base) before v\(version) "
+        let candidates = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for name in candidates where name.hasPrefix(prefix) && name.hasSuffix(".flowstate") {
+            let prior = directory.appending(path: name)
+            var info = stat()
+            guard lstat(prior.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+                  let stamp = try? FileStamp(prior), !stamp.placeholder, stamp.identity != identity,
+                  sg_catalogue_matches_backup(file.path, prior.path),
+                  (try? FileStamp(prior)) == stamp else { continue }
+            guard try FileStamp(file)?.identity == identity, atOriginalPath else { throw Self.moved }
+            return prior
+        }
         let date = Date.now.ISO8601Format().replacingOccurrences(of: ":", with: "-")
-        let name = "\(base) before v\(version) \(date) \(UUID().uuidString.prefix(8)).flowstate"
-        let destination = file.deletingLastPathComponent().appending(path: name)
+        let name = "\(prefix)\(date) \(UUID().uuidString.prefix(8)).flowstate"
+        let destination = directory.appending(path: name)
         try Self.snapshot(from: file, project: projectURL != nil, to: destination, identity: identity, verified: true)
         return destination
     }

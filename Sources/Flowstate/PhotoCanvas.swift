@@ -32,7 +32,7 @@ struct PhotoCanvas: NSViewRepresentable {
 
 package final class PhotoSurface: NSView {
     private let surface = CAMetalLayer()
-    private typealias Picture = (frame: CanvasFrame, request: PhotoCanvas)
+    private typealias Picture = (frame: CanvasFrame, request: PhotoCanvas, settled: Bool)
     private typealias Tile = (frame: CanvasFrame, rect: CGRect, edits: Edits, exact: Bool)
     private var ready: Picture?
     private var saved: (picture: Picture, tile: Tile?)?
@@ -64,6 +64,7 @@ package final class PhotoSurface: NSView {
     private var clipping = false
     private var edits: Edits?
     private var pending: (request: PhotoCanvas, fade: Bool)?
+    private var fadingFit: CanvasFrame?
     private var detailOpacity: Float = 1
     private var rendering: Task<Void, Never>?
     #if TIMING
@@ -174,7 +175,7 @@ package final class PhotoSurface: NSView {
                     if next.scrubbing || native == next.canvas, next.zoom > 0, let base = ready,
                        let live = try await next.engine.engine.dragDetail(next.picture, rect: next.viewport, over: base.frame) {
                         guard !Task.isCancelled, generation.withLock({ $0 == batch }) else { continue }
-                        ready = (base.frame, next)
+                        ready = (base.frame, next, false)
                         detail = (live, next.viewport, next.picture.edits, false)
                         #if TIMING
                         if next.main {
@@ -194,7 +195,7 @@ package final class PhotoSurface: NSView {
                                                      requested: start, complete: true)
                     }
                     #endif
-                    ready = (frame, next)
+                    ready = (frame, next, false)
                     next.prepared(CGSize(width: frame.width, height: frame.height), next.picture.needsDetails ? nil : frame.nativeSize)
                     refine(fade: fade)
                     if surface.device == nil { surface.device = frame.texture.device }
@@ -208,15 +209,38 @@ package final class PhotoSurface: NSView {
 
     private func cancelRefinement() {
         refining?.cancel()
+        fadingFit = nil
         detailOpacity = 1
         requested = nil
     }
 
     private func refine(fade: Bool = false) {
-        guard let view, view.zoom > 0, !view.scrubbing, view.canvas.width > 1, let ready,
+        guard let view, !view.scrubbing, view.canvas.width > 1, let ready,
               ready.request.picture.edits == view.picture.edits else {
             cancelRefinement()
             detail = nil
+            return
+        }
+        if view.zoom == 0 {
+            cancelRefinement()
+            detail = nil
+            guard !view.previewing, !ready.settled, ready.frame.source == .rendered,
+                  view.engine.hasEngineFrame(view.picture), view.engine.needsFit(view.picture) else { return }
+            refining = Task(priority: view.main ? .userInitiated : .utility) { [weak self] in
+                do {
+                    // Let navigation pass and give the main picture priority.
+                    try await Task.sleep(for: .milliseconds(view.main ? (ready.request.scrubbing ? 40 : 120) : 600))
+                    guard let frame = try await view.engine.settledCanvas(view.picture, over: ready.frame, main: view.main),
+                          let self, !Task.isCancelled else { return }
+                    fadingFit = frame
+                    try await blend()
+                    fadingFit = nil
+                    self.ready = (frame, view, true)
+                    redraw()
+                } catch {
+                    if !Task.isCancelled { view.changed(.failure(error)) }
+                }
+            }
             return
         }
         // The new crop can be smaller than the old viewport.
@@ -248,16 +272,7 @@ package final class PhotoSurface: NSView {
                 detail = (frame, rect, photo.edits, true)
                 // Only blend a Fit drag into native detail. Pans and
                 // replacement of a live native frame stay immediate.
-                if fade && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                    let start = CACurrentMediaTime()
-                    repeat {
-                        detailOpacity = min(1, Float((CACurrentMediaTime() - start) / 0.120))
-                        redraw()
-                        if detailOpacity == 1 { return }
-                        try await Task.sleep(for: .milliseconds(8))
-                        guard !Task.isCancelled else { return }
-                    } while true
-                }
+                if fade { try await blend() }
                 redraw()
             } catch {
                 guard let self, !Task.isCancelled else { return }
@@ -267,8 +282,22 @@ package final class PhotoSurface: NSView {
         }
     }
 
+    private func blend() async throws {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let start = CACurrentMediaTime()
+        repeat {
+            detailOpacity = min(1, Float((CACurrentMediaTime() - start) / 0.120))
+            if detailOpacity == 1 { return }
+            redraw()
+            try await Task.sleep(for: .milliseconds(8))
+            try Task.checkCancellation()
+        } while true
+    }
+
     private func draw(_ frame: CanvasFrame, to target: MTLTexture) -> MTLCommandBuffer? {
-        guard let view, view.zoom > 0 else { return frame.draw(to: target, clipping: clipping) }
+        guard let view, view.zoom > 0 else {
+            return frame.draw(to: target, clipping: clipping, detail: fadingFit, detailOpacity: detailOpacity)
+        }
         let tile = detail?.edits == ready?.request.picture.edits ? detail : nil
         return frame.draw(to: target, clipping: clipping, viewport: view.viewport, canvas: view.canvas,
                           detail: tile?.frame, region: tile?.rect ?? .zero, detailOpacity: detailOpacity)
@@ -295,7 +324,7 @@ package final class PhotoSurface: NSView {
     // Offscreen capture reads the prepared texture directly. There is no
     // display to present a drawable on until the window becomes visible.
     private func redraw() {
-        guard let (frame, request) = ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
+        guard let (frame, request, _) = ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
         submission += 1
         let draw = submission, batch = generation.withLock { $0 }
         let size = convertToBacking(bounds).size

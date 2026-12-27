@@ -98,7 +98,7 @@ pub fn gr3EdgeGreen(raw: []const u16, width: usize, height: usize, output: [][3]
 }
 
 /// The 5D IV probe subtracts plane differences before interpolation.
-pub fn canon5d4(comptime black: comptime_int, comptime relative: bool, raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {
+pub fn canon5d4(black: u16, relative: bool, raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {
     return interpolate(.{ .black = black, .relative = relative }, raw, width, height, output, neutral, .{});
 }
 
@@ -220,34 +220,25 @@ const Frame = struct {
 const Pass = enum { green, colour };
 
 fn runPass(comptime pass: Pass, frame: *const Frame, parallel: bool) void {
-    const Worker = struct {
-        fn strip(image: *const Frame, begin: usize, end: usize) void {
-            const gap: usize = @intFromBool(pass == .colour and end < image.height);
-            run(image, begin, end - gap);
-        }
+    const strips = @import("develop.zig").strips;
+    const serial = @import("builtin").single_threaded or !parallel;
+    const count = if (serial) 1 else 1 + (frame.height - 1) / 64;
+    if (pass == .green) return strips(frame, frame.height, count, greenRows);
 
-        fn run(image: *const Frame, begin: usize, end: usize) void {
-            if (pass == .green)
-                greenRows(image.levels, image, begin, end)
-            else
-                colourRows(image.levels, image, begin, end);
-        }
-    };
-    if (@import("builtin").single_threaded or !parallel) return Worker.run(frame, 0, frame.height);
-
-    // Green reads the mosaic. Colour reads adjacent RGB rows, so leave
-    // one read-only row at each internal boundary until the workers join.
-    const count = 1 + (frame.height - 1) / 64;
-    @import("develop.zig").strips(frame, frame.height, count, Worker.strip);
-    if (pass == .colour) {
-        for (1..count) |i| {
-            const boundary = i * frame.height / count;
-            Worker.run(frame, boundary - 1, boundary);
-        }
+    // Each colour row reads its neighbours. Finish one Bayer phase at
+    // a time so all adjacent rows stay read-only, including strip seams.
+    inline for (0..2) |phase| {
+        const Worker = struct {
+            fn rows(image: *const Frame, begin: usize, end: usize) void {
+                colourRows(phase, image, begin, end);
+            }
+        };
+        strips(frame, (frame.height + 1 - phase) / 2, count, Worker.rows);
     }
 }
 
-fn greenRows(levels: Levels, frame: *const Frame, begin: usize, end: usize) void {
+fn greenRows(frame: *const Frame, begin: usize, end: usize) void {
+    const levels = frame.levels;
     if (levels.relative and frame.directions == .shared and frame.width >= 9 and frame.height >= 9) {
         var start: usize = 0;
         while (start < frame.width) : (start += Directions.span)
@@ -315,7 +306,8 @@ fn greenStrip(levels: Levels, frame: *const Frame, begin: usize, end: usize, sta
     }
 }
 
-fn colourRows(levels: Levels, frame: *const Frame, begin: usize, end: usize) void {
+fn colourRows(comptime phase: usize, frame: *const Frame, begin: usize, end: usize) void {
+    const levels = frame.levels;
     const width = frame.width;
     const height = frame.height;
     const output = frame.output;
@@ -324,12 +316,13 @@ fn colourRows(levels: Levels, frame: *const Frame, begin: usize, end: usize) voi
 
     // Fill only missing red and blue. Keep the additive estimate at
     // the border and at clipped centres.
-    for (begin..end) |y| {
+    for (begin..end) |pair| {
+        const y = 2 * pair + phase;
         const ys = neighbors(y, height);
         const above = ys[1] * width;
         const below = ys[3] * width;
         const mid = y * width;
-        const row: usize = if (y & 1 == 0) 0 else 2;
+        const row = 2 * phase;
         for (0..width) |x| {
             const xs = neighbors(x, width);
             const l = xs[1];
@@ -479,7 +472,7 @@ const Chroma = struct {
     strength: f64,
 };
 
-fn relativePair(levels: Levels, chroma: Chroma, rgb: []const [3]u16, n: [3]f64, g: u16, c: usize, i: usize, j: usize) u16 {
+fn relativePair(levels: Levels, chroma: Chroma, rgb: []const [3]u16, n: [3]f64, g: u16, comptime c: usize, i: usize, j: usize) u16 {
     const a = rgb[i];
     const b = rgb[j];
     const s: f64 = @floatFromInt(@as(u32, a[1]) + b[1]);
@@ -503,7 +496,7 @@ fn relativePair(levels: Levels, chroma: Chroma, rgb: []const [3]u16, n: [3]f64, 
     return quantize(base + support * (ratio - base));
 }
 
-fn relativeDiagonal(levels: Levels, chroma: Chroma, rgb: []const [3]u16, n: [3]f64, g: u16, c: usize, indices: [4]usize) u16 {
+fn relativeDiagonal(levels: Levels, chroma: Chroma, rgb: []const [3]u16, n: [3]f64, g: u16, comptime c: usize, indices: [4]usize) u16 {
     const nw, const ne, const sw, const se = indices;
     const ac = relativePair(levels, chroma, rgb, n, g, c, nw, se);
     const bc = relativePair(levels, chroma, rgb, n, g, c, ne, sw);
@@ -586,7 +579,7 @@ fn jump(a: [3]u16, b: [3]u16, c: usize, scale_g: f64) f64 {
 
 // At a red or blue site, prefer the diagonal with the smaller change in
 // white-balanced chroma. Leave clipped centres and low-contrast pairs alone.
-fn diagonal(levels: Levels, rgb: []const [3]u16, neutral: [3]f64, centre: [3]u16, c: usize, indices: [4]usize) u16 {
+fn diagonal(levels: Levels, rgb: []const [3]u16, neutral: [3]f64, centre: [3]u16, comptime c: usize, indices: [4]usize) u16 {
     const nw, const ne, const sw, const se = indices;
     const a = jump(rgb[nw], rgb[se], c, neutral[c]);
     const b = jump(rgb[ne], rgb[sw], c, neutral[c]);

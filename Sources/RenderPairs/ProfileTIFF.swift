@@ -133,7 +133,6 @@ extension Imaging {
             case 9 where camera == .a7iv: throw Failure("Expected a lossless α7 IV ARW at ISO 12800.")
             case 9 where camera == .q3 && detail: throw Failure("Q3 import detail requires ISO 100 to 500 or 3200 to 12500.")
             case 9 where detail: throw Failure("GR III detail requires a supported ISO 500 DNG.")
-            case 9: throw Failure("This \(camera.title) photo needs a valid ISO in its EXIF data.")
             case 10: throw Failure("The Sony lens profile is invalid or does not match this photo.")
             default: throw Failure("Could not export this \(camera.title) photo (code \(status)).")
             }

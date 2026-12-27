@@ -38,16 +38,14 @@ pub const Levels = struct {
     }
 
     fn init(iso: u32, black: u16, white: u16, normal: u16) !Levels {
-        if (iso == 0 or iso == 65535 or iso == 0xffffffff) return error.UnsupportedCamera;
-        if (black < 256 or black > 4096 or white > 16383 or white < black + 10000 or
-            (iso <= 100 and black >= 1024)) return error.UnsupportedLevels;
+        if (black < 256 or black > 4096 or white > 16383 or white < black + 10000) return error.UnsupportedLevels;
         // Meter diffuse tones against normal white after removing the pedestal.
         const headroom = @log2(@as(f64, @floatFromInt(white - black)) / @as(f64, @floatFromInt(normal - black)));
         return .{ .iso = iso, .black = black, .white = white, .headroom_ev = headroom };
     }
 
     pub fn baseline(self: Levels) f64 {
-        if (self.iso <= 100) return 0.26;
+        if (self.black == 512 and self.white == 13995) return 0.26;
         return if (self.black < 1024) 0.30 else 0.28;
     }
 };
@@ -118,12 +116,12 @@ pub fn read(boxes: cr3.Container) !Identity {
     const root = boxes.cmt1;
     const exif = boxes.cmt2;
     const maker = boxes.cmt3;
-    const iso = try long(exif, 34866);
+    const dng = @import("dng_warp.zig");
+    const iso = if (dng.Ifd.init(exif, .little, 8)) |directory| dng.exifSensitivity(directory) catch 0 else |_| 0;
     const model = "Canon EOS R6 Mark III\x00";
     if (!std.mem.eql(u8, try cr3.field(root, 271, 2, 6), "Canon\x00") or
         !std.mem.eql(u8, try cr3.field(root, 272, 2, model.len), model) or
-        try long(maker, 0x10) != model_id or
-        try scalar(exif, 34855) != @min(iso, 65535)) return error.UnsupportedCamera;
+        try long(maker, 0x10) != model_id) return error.UnsupportedCamera;
 
     // CameraSettings quality must agree with the sensor track.
     const settings = try cr3.field(maker, 1, 3, 73);
@@ -165,14 +163,11 @@ test "R6 version 66 retains As Shot integer gain precision and requires all four
     for (656..660) |i| bytes[i * 2 + 1] = 8;
     std.mem.writeInt(u16, bytes[1320..1322], 13535, .little);
     std.mem.writeInt(u16, bytes[1322..1324], 14351, .little);
-    try std.testing.expectError(error.UnsupportedLevels, sensorLevels(&bytes, 100));
-    for ([_]u32{ 640, 8000, 12800, 102400 }) |iso| {
+    for ([_]u32{ 0, 50, 100, 640, 8000, 12800, 102400 }) |iso| {
         const levels = try sensorLevels(&bytes, iso);
         try std.testing.expectEqual(iso, levels.iso);
         try std.testing.expectEqual(0.28, levels.baseline());
     }
-    for ([_]u32{ 0, 65535, 0xffffffff }) |iso|
-        try std.testing.expectError(error.UnsupportedCamera, sensorLevels(&bytes, iso));
 }
 
 test "R6 lossless conversions meter diffuse white like the original CR3" {

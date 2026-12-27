@@ -369,7 +369,7 @@ final class Library {
         return item
     }
     var originalSearch: OriginalSearch?
-    var presenting: Bool { upgrade != nil || originalSearch != nil || sheet != nil || error != nil || exportSummary != nil }
+    var presenting: Bool { upgrade != nil || originalSearch != nil || sheet != nil || error != nil || exportSummary != nil || replacement != nil }
 
     func cancelPresentation() {
         if error != nil {
@@ -377,7 +377,8 @@ final class Library {
             // UndoManager has finished moving each failed group to the other stack.
             while undo?.redoActionName == "Retry Undo" { undo?.redo() }
             while undo?.undoActionName == "Retry Redo" { undo?.undo() }
-        } else if exportSummary != nil { exportSummary = nil }
+        } else if replacement != nil { replacement = nil }
+        else if exportSummary != nil { exportSummary = nil }
         else if originalSearch != nil { originalSearch = nil }
         else if subsetAction != nil { subsetAction = nil }
         else if upgrade != nil { upgrade = nil }
@@ -406,6 +407,7 @@ final class Library {
                 sheetSource = nil
             }
             if sheet == nil { editingPreset = nil }
+            if sheet != .export { exportNotice = nil }
             if sheet != .ingest { reviewAdditions = [] }
             if sheet != .findOriginals { reviewingMoves = false; locatingFolder = nil }
         }
@@ -423,7 +425,7 @@ final class Library {
     var lastCardDestination: URL?
     /// The photos of the last export that have no file yet.
     private(set) var exporting = [Photo.ID: ExportMark]()
-    var status = "Ready"
+    var status = "Ready" { didSet { exportedFolder = nil } }
     private(set) var upgrade: Catalogue.Upgrade?
     private var pendingBalances = [String: [Int]]()
 
@@ -1179,18 +1181,20 @@ final class Library {
     /// What the import under way has finished so far.
     @ObservationIgnored private(set) var incoming: (added: [URL], copied: Bool)?
 
-    private func addReferences(_ files: [URL], batch: ImportBatch, discovery: FolderDiscovery?) async throws {
+    private func addReferences(_ files: [URL], batch: ImportBatch, discovery: FolderDiscovery?,
+                               follow: () -> Bool) async throws {
         var queue = JobQueue(count: files.count)
         let start = photos.count
         let listed = try await batch.list(files)
         photos.append(contentsOf: listed)
         if let first = listed.first {
-            if filter.search.isEmpty {
+            let show = follow()
+            if show {
                 clearFilters()
                 scope = .all
             }
             index()
-            if filter.search.isEmpty { select(first) }
+            if show { select(first) }
         }
         var changed = [Int]()
         var receipts = OriginalAudit.Receipts()
@@ -1247,6 +1251,11 @@ final class Library {
                 photographer: String, reviewing: Bool = false) {
         let discovery = reviewing ? monitor?.discovery : nil
         guard !reviewing || discovery != nil else { error = "Rescan tracked folders before importing."; return }
+        // A photographer can keep culling while the card copies or Add lists files.
+        let anchor = current, selection = selected, place = scope, filters = filter
+        func follow() -> Bool {
+            filters.search.isEmpty && current == anchor && selected == selection && scope == place && filter == filters
+        }
         run { [self] in
             status = "Preparing import…"
             guard !files.isEmpty else { throw Failure("No supported photographs found.") }
@@ -1260,7 +1269,7 @@ final class Library {
             incoming = ([], destination != nil)
             defer { incoming = nil }
             guard let destination else {
-                try await addReferences(files, batch: batch, discovery: discovery)
+                try await addReferences(files, batch: batch, discovery: discovery, follow: follow)
                 return
             }
             let backup: ImportBatch?
@@ -1279,7 +1288,7 @@ final class Library {
             defer {
                 index()
                 if let first {
-                    if filter.search.isEmpty {
+                    if follow() {
                         clearFilters()
                         scope = .all
                         select(first)
@@ -1362,14 +1371,51 @@ final class Library {
         let groups: [(reason: String, items: [DeliveryReport.Missing])]
         let details: [String]
         let retry: DeliveryBatch?
-        let openInJPEGmini: Bool
     }
     var exportSummary: ExportSummary?
+    var exportedFolder: URL?
+    var exportNotice: String?
+    var replacement: DeliveryBatch?
+
+    var previousExport: DeliveryBatch.Previous? {
+        guard let data = UserDefaults.standard.data(forKey: "previousExport") else { return nil }
+        return try? JSONDecoder().decode(DeliveryBatch.Previous.self, from: data)
+    }
+
+    func exportAgain() {
+        guard job == nil, !presenting, !selected.isEmpty, WorkspaceKeys.finishEntry(), draft == nil else { return }
+        guard let previous = previousExport else {
+            exportNotice = "No previous export. Choose a folder."
+            sheet = .export
+            return
+        }
+        let targets = selection
+        run { [self] in
+            status = "Checking export folder…"
+            let prepared = try await worker.prepareExport(targets, catalogue: photos, repeating: previous)
+            try Task.checkCancellation()
+            status = "Ready"
+            guard let batch = prepared else {
+                exportNotice = "Previous folder unavailable. Choose another folder."
+                sheet = .export
+                return
+            }
+            if batch.replacements.isEmpty { try await deliver(batch) }
+            else { replacement = batch }
+        }
+    }
+
+    func confirmReplacement() {
+        guard let batch = replacement, job == nil else { return }
+        replacement = nil
+        sheet = nil
+        run { [self] in try await deliver(batch) }
+    }
 
     func retryExport() {
         guard job == nil, let summary = exportSummary, let retry = summary.retry else { return }
         exportSummary = nil
-        export(retry, openInJPEGmini: summary.openInJPEGmini)
+        export(retry)
     }
 
     func showMissingExports() {
@@ -1387,44 +1433,64 @@ final class Library {
         selected = Set(slots.map { visible[$0].id })
     }
 
-    func export(_ batch: DeliveryBatch, openInJPEGmini: Bool) {
-        run { [self] in
-            exporting = Dictionary(batch.photoIDs.map { ($0, .waiting) }) { first, _ in first }
-            defer { exporting = exporting.mapValues { _ in .unfinished } }
-            status = "Exporting 0 of \(batch.count)"
-            let results = try await worker.export(batch, journal: Catalogue.Journal(catalogue)) { [self] finished, ids, failed in
-                if !Task.isCancelled {
-                    for id in ids { exporting[id] = failed.contains(id) ? .unfinished : nil }
-                }
-                status = "Exporting \(finished) of \(batch.count)"
-            }
-            let written = results.reduce(0) { $0 + $1.written.count }
-            let skipped = results.flatMap(\.skipped)
-            let missing = results.flatMap(\.missing)
-            let stopped = missing.count { $0.reason == nil }
-            let groups = Dictionary(grouping: missing) { $0.reason ?? "Cancelled before export finished." }
-            var details = skipped
-            status = "\(written) exported  ·  \(skipped.count) skipped  ·  \(missing.count - stopped) failed"
-            if stopped > 0 { status += "  ·  \(stopped) unfinished" }
-            let rendered = results.compactMap(\.renderedJPEG)
-            if openInJPEGmini && !rendered.isEmpty && !Task.isCancelled {
-                do {
-                    try await JPEGmini.open(rendered)
-                    status += "  ·  Sent \(rendered.count) to JPEGmini"
-                } catch is CancellationError { }
-                catch { details.insert("JPEGmini handoff failed. \(error.localizedDescription)", at: 0) }
-            }
-            if Task.isCancelled { status = "Cancelled  ·  " + status }
-            for report in results {
-                for url in report.written {
-                    if let previous = report.replaced[url] { details.append("Replaced · " + url.lastPathComponent + " · " + previous) }
-                    else if Task.isCancelled { details.append("Exported · " + url.lastPathComponent) }
-                }
-            }
-            exportSummary = ExportSummary(cancelled: Task.isCancelled, folder: batch.folder, counts: status,
-                                          groups: groups.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
-                                          details: details, retry: batch.retry(results), openInJPEGmini: openInJPEGmini)
+    func export(_ batch: DeliveryBatch) {
+        guard job == nil else { return }
+        if !batch.replacements.isEmpty {
+            replacement = batch
+            return
         }
+        sheet = nil
+        run { [self] in try await deliver(batch) }
+    }
+
+    private func deliver(_ batch: DeliveryBatch) async throws {
+        UserDefaults.standard.set(try JSONEncoder().encode(batch.previous), forKey: "previousExport")
+        if batch.options.format.includesJPEG && JPEGmini.application != nil {
+            UserDefaults.standard.set(batch.options.jpegmini, forKey: "openExportsInJPEGmini")
+        }
+        exporting = Dictionary(batch.photoIDs.map { ($0, .waiting) }) { first, _ in first }
+        defer { exporting = exporting.mapValues { _ in .unfinished } }
+        status = "Exporting 0 of \(batch.count)"
+        let results = try await worker.export(batch, journal: Catalogue.Journal(catalogue)) { [self] finished, ids, failed in
+            if !Task.isCancelled {
+                for id in ids { exporting[id] = failed.contains(id) ? .unfinished : nil }
+            }
+            status = "Exporting \(finished) of \(batch.count)"
+        }
+        let written = results.reduce(0) { $0 + $1.written.count }
+        let skipped = results.flatMap(\.skipped)
+        let missing = results.flatMap(\.missing)
+        let stopped = missing.count { $0.reason == nil }
+        let groups = Dictionary(grouping: missing) { $0.reason ?? "Cancelled before export finished." }
+        var details = skipped
+        status = "\(written) exported  ·  \(skipped.count) skipped  ·  \(missing.count - stopped) failed"
+        if stopped > 0 { status += "  ·  \(stopped) unfinished" }
+        let rendered = results.compactMap(\.renderedJPEG)
+        var handoffFailed = false
+        if batch.options.jpegmini && !rendered.isEmpty && !Task.isCancelled {
+            do {
+                try await JPEGmini.open(rendered)
+                status += "  ·  Sent \(rendered.count) to JPEGmini"
+            } catch is CancellationError { }
+            catch {
+                handoffFailed = true
+                details.insert("JPEGmini handoff failed. \(error.localizedDescription)", at: 0)
+            }
+        }
+        if Task.isCancelled { status = "Cancelled  ·  " + status }
+        for report in results {
+            for url in report.written {
+                if let previous = report.replaced[url] { details.append("Replaced · " + url.lastPathComponent + " · " + previous) }
+                else if Task.isCancelled { details.append("Exported · " + url.lastPathComponent) }
+            }
+        }
+        if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, !handoffFailed, written > 0 {
+            exportedFolder = batch.folder
+            return
+        }
+        exportSummary = ExportSummary(cancelled: Task.isCancelled, folder: batch.folder, counts: status,
+                                      groups: groups.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
+                                      details: details, retry: batch.retry(results))
     }
 
     func addToCollection(_ name: String, dropped: [CollectionItem]) -> Bool {

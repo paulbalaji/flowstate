@@ -105,11 +105,10 @@ pub const Tables = struct {
     has_contrast: bool = false,
     has_ends: bool = false,
 
-    pub fn init(self: *Tables, settings: *@import("develop.zig").Settings, ev: f64, curve: ?@import("dcp_curve.zig").Curve) !void {
+    pub fn init(self: *Tables, settings: *@import("develop.zig").Settings, camera: tone.Camera) !void {
         if (!(@abs(settings.contrast) <= 100 and @abs(settings.whites) <= 100 and @abs(settings.blacks) <= 100)) return error.InvalidAmount;
         self.has_contrast = settings.contrast != 0;
         self.has_ends = settings.whites != 0 or settings.blacks != 0;
-        const camera = tone.Camera{ .curve = curve, .pivot_ev = ev };
         if (self.has_contrast) tone.build(&self.contrast, camera, settings.*, true);
         if (self.has_ends) tone.build(&self.ends, camera, settings.*, false);
         settings.contrast = 0;

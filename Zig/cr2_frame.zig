@@ -94,14 +94,8 @@ pub fn develop(raw: []u16, stride: usize, left: usize, rgb: []Camera, neutral: [
 /// The primary mosaic is already compacted and aligned to a common pedestal.
 /// A second reconstruction can reuse those samples without decoding again.
 pub fn interpolate(active: []const u16, width: usize, height: usize, rgb: []Camera, neutral: [3]f64, black: [4]u16, relative: bool) !void {
-    const common = std.mem.min(u16, &black);
-    switch (common) {
-        inline 510, 511, 2047, 2048 => |level| if (relative)
-            try bayer.canon5d4(level, true, active, width, height, rgb, neutral)
-        else
-            try bayer.canon5d4(level, false, active, width, height, rgb, neutral),
-        else => unreachable,
-    }
+    const common = try noise.commonBlack(black);
+    try bayer.canon5d4(common, relative, active, width, height, rgb, neutral);
     bayer.restore(active, rgb, width, .{ black[0], black[1], black[3], black[2] }, white, null);
 }
 
@@ -202,7 +196,7 @@ test "the high pedestal rescales all channels and preserves clipped blue" {
         }
     }
     var bad = fixture;
-    bad[15] += 2;
+    bad[15] += 4;
     try std.testing.expectError(error.UnsupportedBlack, blackLevels(&bad, 12, 8));
 }
 
@@ -246,7 +240,7 @@ test "uniform 2048 pedestal uses the measured range on each plane" {
             try std.testing.expectEqual(code, pixel[(i % 2) + (i / 4)]);
     }
     var bad = fixture;
-    bad[2] += 2;
+    bad[2] += 4;
     try std.testing.expectError(error.UnsupportedBlack, blackLevels(&bad, 12, 8));
 }
 

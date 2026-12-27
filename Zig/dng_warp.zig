@@ -307,8 +307,8 @@ pub fn q3Strip(data: []const u8) ![]const u8 {
     return region(data, offset, count);
 }
 
-// Import requires ISO for noise reduction. Controlled Q3 SDR uses it for
-// interpolation when available.
+// Q3 interpolation uses ISO when available. Only reference comparisons
+// require a particular sensitivity.
 pub fn q3ImportIso(data: []const u8) !u32 {
     return sensitivity((try q3Layout(data)).root);
 }
@@ -325,29 +325,33 @@ pub export fn sg_q3_profile_supported(bytes: [*]const u8, len: usize, imported: 
 
 pub fn sensitivity(root: Ifd) !u32 {
     const offset = word(try root.read(34665, 4, 1), root.order);
-    const exif = try Ifd.init(root.data, root.order, offset);
-    const iso = short(try exif.read(34855, 3, 1), root.order);
-    if (iso == 0) return error.UnsupportedDng;
+    return exifSensitivity(try Ifd.init(root.data, root.order, offset));
+}
+
+// Some files retain only the wider sensitivity field. Keep zero for
+// unknown sensitivity at the call site, never as a measured gain.
+pub fn exifSensitivity(exif: Ifd) !u32 {
+    const iso = if (exif.find(34855) != null) short(try exif.read(34855, 3, 1), exif.order) else 0;
     // A single declared sensitivity has an unambiguous LONG counterpart.
     // Check both representations even when the SHORT did not overflow.
     if (exif.find(34864) != null) {
-        const kind = short(try exif.read(34864, 3, 1), root.order);
+        const kind = short(try exif.read(34864, 3, 1), exif.order);
         if (kind >= 1 and kind <= 3) {
             const tag = 34864 + kind;
             if (exif.find(tag) != null) {
-                const value = word(try exif.read(tag, 4, 1), root.order);
-                if (value == 65535 or value == 0xffffffff or @min(value, 65535) != iso) return error.UnsupportedDng;
+                const value = word(try exif.read(tag, 4, 1), exif.order);
+                if (value == 0 or value == 65535 or value == 0xffffffff or (iso != 0 and @min(value, 65535) != iso)) return error.UnsupportedDng;
                 return value;
             }
             if (iso == 65535) return error.UnsupportedDng;
         }
     }
-    if (iso != 65535) return iso;
+    if (iso != 0 and iso != 65535) return iso;
     // PhotographicSensitivity overflow. Prefer ISOSpeed, then RecommendedExposureIndex.
     for ([_]u16{ 34867, 34866, 34865 }) |tag| {
         if (exif.find(tag) == null) continue;
-        const value = word(try exif.read(tag, 4, 1), root.order);
-        if (value > 65535 and value != 0xffffffff) return value;
+        const value = word(try exif.read(tag, 4, 1), exif.order);
+        if (value != 0 and value != 65535 and value != 0xffffffff and (iso == 0 or value > 65535)) return value;
     }
     return error.UnsupportedDng;
 }
@@ -1237,6 +1241,11 @@ test "extended EXIF uses the declared LONG and rejects mismatched or truncated v
         for ([_]u32{ 0, 100, 65535, 0xffffffff }) |value| {
             field(&bytes, 52, .little, 34864 + kind, 4, 1, value);
             try std.testing.expectError(error.UnsupportedDng, sensitivity(root));
+        }
+        field(&bytes, 52, .little, 34864 + kind, 4, 1, 102400);
+        for ([_]u16{ 34854, 34855 }) |tag| {
+            field(&bytes, 28, .little, tag, 3, 1, 0);
+            try std.testing.expectEqual(102400, try sensitivity(root));
         }
         field(&bytes, 28, .little, 34855, 3, 1, 800);
         field(&bytes, 52, .little, 34864 + kind, 4, 1, 100000);

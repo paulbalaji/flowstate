@@ -19,13 +19,23 @@ corrections originally measured in encoded units still use integer guides.
 At the endpoints of the measured SDR curves, carry signed scene values
 through the edits. Encode the result after the last stage. Reduced frames
 keep the original calibration and scale the radius of colour noise reduction.
-Develop draws every photo from the reduced frame. On very noisy Q3 photos
-the [export differs slightly](raw-profiles.md#profile-tiffs-across-the-supported-iso-ranges).
+During a drag, Develop draws the reduced frame. On noisy photos, averaging
+the sensor values before the profile can [change shadow colour and brightness](raw-profiles.md#profile-tiffs-across-the-supported-iso-ranges).
+Once the photo is still, Fit uses the native frame from the first tested
+high ISO where either profile differed by more than one 8-bit sRGB code
+on average. That was ISO 800 on the iPhone, 3200 on the Q3, 4000 on the
+ZR, 6400 on both Canons and the α7 IV, and 12800 on the GR III. ISO is
+only a guide. Fine detail and small crops can also cause differences at
+lower sensitivities, where the preview stays unchanged.
+Compare Fit with an export at a long edge of 2048. Both use
+`sg_raw_profile` to apply the profile at native resolution, then the same
+edits and resize. Metal handles the native profile and output conversion
+when available. Compare the moving preview separately.
 For 60 MP Q3 files with a centred DefaultUserCrop, apply the lens correction
 in full sensor coordinates and sample the requested rectangle. Its edges
 must fall on pixel boundaries. The app uses the built-in profiles below.
 For the built-in Colour and Monochrome comparisons, use
-[`sg_raw_profile`](camera-profiles.md) after `sg_raw_prepare` and optional `sg_raw_reduce`. This reduction retains only camera averages and calibration. Release the original after reduction.
+[`sg_raw_profile`](camera-profiles.md) after `sg_raw_prepare` and optional `sg_raw_reduce`. This reduction retains only camera averages and calibration. Keep the native frame for the active high ISO photo until the next original is needed.
 These profiles use the photograph or the built-in camera measurements.
 They need no local Adobe files. Colour is the app default.
 

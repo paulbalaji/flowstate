@@ -197,8 +197,7 @@ struct GradeWheel: View {
                 updated.saturation = min(100, hypot(x, y) / radius * 100).rounded()
                 updated.hue = (atan2(y, x) * 180 / .pi + 360).rounded().truncatingRemainder(dividingBy: 360)
                 control = updated
-            }
-            .simultaneousGesture(TapGesture(count: 2).onEnded { control = ColourControl(); finishEdit() })
+            } doubleClick: { control = ColourControl() }
             .pointer(.crosshair, dragging: pressed ? .closedHand : nil, round: true)
             .help("\(label) · Hue \(Int(control.hue))° · Saturation \(Int(control.saturation)) · Double-click to reset")
             .padding(.vertical, 8)

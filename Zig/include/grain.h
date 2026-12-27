@@ -36,8 +36,8 @@ bool sg_zr_rectilinear(const uint8_t *bytes, size_t len, double values[17]);
 // embedded Apple profile without decoding tiles. 1 means unsupported layout,
 // 3 means a recognised file has an invalid embedded profile.
 int32_t sg_iphone_import_check(const uint8_t *raw, size_t len);
-// Desktop Q3 profile TIFFs require the 60 MP layout at ISO 100 to 50000 (import detail to 500)
-// and a matching Adobe Standard v2 DCP. RenderPairs accepts a wider range.
+// Q3 reference TIFFs require the 60 MP layout at ISO 100 to 50000 (import detail to 500)
+// and a matching Adobe Standard v2 DCP. The built-in profiles have no ISO limit.
 bool sg_q3_profile_supported(const uint8_t *bytes, size_t len, bool imported);
 bool sg_q3_profile_v2(const uint8_t *dcp, size_t len);
 
@@ -45,7 +45,7 @@ bool sg_q3_profile_v2(const uint8_t *dcp, size_t len);
 // and, when another interpolation is needed, a copy of the compressed RAW.
 // ProRAW may also retain its embedded profile. The caller may release
 // the input bytes when preparation returns.
-// 1 means another camera or layout, 5 a damaged file, 9 a missing or unusable ISO,
+// 1 means another camera or layout, 5 a damaged file, 9 an unsupported reference detail setting,
 // 11 a multiple exposure, 12 a High Efficiency NEF and 13 an unsupported required correction.
 // On success (0) the caller owns *out. Release each handle once, after
 // outstanding reads finish. On failure *out is unchanged.
@@ -151,6 +151,8 @@ enum { SG_COLOUR = 1, SG_MONOCHROME = 2 };
 int32_t sg_raw_profile(const sg_raw_frame *frame, int32_t selection,
                        uint16_t *rgba, size_t width, size_t height,
                        const sg_raw_settings *settings);
+// Check potential candidates again with the decoded frame.
+bool sg_raw_needs_fit(const sg_raw_frame *frame, double iso);
 // Same render before delivery with dimension-preserving settings.
 // Supply width * height * 3 floats for
 // upright linear ProPhoto RGB. Call sg_deliver once after the last edit.

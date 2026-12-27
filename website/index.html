@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Import a shoot, flag your picks and export JPEGs or the original RAWs. Edits stay in your catalogue on your Mac. The originals never change.">
+  <meta name="description" content="Import a shoot, flag your picks and export JPEGs, 16-bit TIFFs or the original RAWs. Edits stay in your catalogue on your Mac. The originals never change.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/">
   <meta property="og:title" content="flowstate · Sort and edit RAW photos on your Mac">
-  <meta property="og:description" content="Import a shoot, flag your picks and export JPEGs or the original RAWs. Edits stay in your catalogue on your Mac. The originals never change.">
+  <meta property="og:description" content="Import a shoot, flag your picks and export JPEGs, 16-bit TIFFs or the original RAWs. Edits stay in your catalogue on your Mac. The originals never change.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -42,13 +42,15 @@
     <section class="intro" aria-labelledby="title">
       <h1 id="title">Sort and edit RAW photos on your Mac</h1>
       <div>
-        <p>Import a shoot, flag your picks and export JPEGs or the original RAWs. Edits stay in your catalogue on your Mac. The originals never change.</p>
-        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.2.0/flowstate-0.2.0.zip">Download 0.2.0</a> <span>Early preview, free and open source. <br>Apple Silicon, macOS 14 or later.</span></p>
+        <p>Import a shoot, flag your picks and export JPEGs, 16-bit TIFFs or the original RAWs. Edits stay in your catalogue on your Mac. The originals never change.</p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.3.0/flowstate-0.3.0.zip">Download 0.3.0</a> <span>Early preview, free and open source. <br>Apple Silicon, macOS 14 or later.</span></p>
       </div>
     </section>
 
     <fieldset class="pick app">
       <legend>Workspace</legend>
+      <h2>A new look for Library and Develop</h2>
+      <p>Both workspaces use darker, neutral greys. In Develop, changed sliders stand out. A mark under each slider shows its default. Hold the eye on a panel to see the photo without those adjustments.</p>
       <input id="develop" name="workspace" type="radio" checked>
       <input id="library" name="workspace" type="radio">
       <p class="bar">
@@ -86,6 +88,7 @@
           <div style="--x:42;--y:2"><dt><kbd>P</kbd></dt><dd>Pick</dd></div>
           <div style="--x:13;--y:4"><dt><kbd>X</kbd></dt><dd>Reject</dd></div>
           <div style="--x:19;--y:3"><dt><kbd>F</kbd></dt><dd>Full view</dd></div>
+          <div class="tab" style="--x:0;--y:2"><dt><kbd>Tab</kbd></dt><dd>Hide side panels</dd></div>
         </dl>
         <dl>
           <div style="--x:15;--y:3"><dt><kbd>D</kbd></dt><dd>Develop</dd></div>
@@ -112,9 +115,9 @@
       <input id="edited" name="version" type="radio" checked>
       <input id="mono" name="version" type="radio">
       <div class="view">
-        <picture class="one"><source type="image/avif" srcset="photos/grinnell-original.avif"><img src="photos/grinnell-original.jpg" loading="lazy" width="2000" height="1333" alt="Ice at Grinnell Glacier, before any edits"></picture>
-        <picture class="two"><source type="image/avif" srcset="photos/grinnell-edited.avif"><img src="photos/grinnell-edited.jpg" loading="lazy" width="2000" height="1333" alt="The same photograph with bluer ice, warmer light and more depth"></picture>
-        <picture class="three"><source type="image/avif" srcset="photos/grinnell-mono.avif"><img src="photos/grinnell-mono.jpg" loading="lazy" width="2000" height="1333" alt="The same photograph in black and white with the blue ice darkened"></picture>
+        <picture class="one"><source type="image/avif" srcset="photos/grinnell-original.avif"><img src="photos/grinnell-original.jpg" loading="lazy" width="1800" height="1200" alt="Ice at Grinnell Glacier, before any edits"></picture>
+        <picture class="two"><source type="image/avif" srcset="photos/grinnell-edited.avif"><img src="photos/grinnell-edited.jpg" loading="lazy" width="1800" height="1200" alt="The same photograph with bluer ice, warmer light and more depth"></picture>
+        <picture class="three"><source type="image/avif" srcset="photos/grinnell-mono.avif"><img src="photos/grinnell-mono.jpg" loading="lazy" width="1800" height="1200" alt="The same photograph in black and white with the blue ice darkened"></picture>
       </div>
       <div class="panel">
         <h2 id="photo-title">One photograph, three versions</h2>
@@ -123,10 +126,10 @@
           <label for="edited">Edited</label>
           <label for="mono">Monochrome</label>
         </p>
-        <!-- --a, --b and --c place the handle for each version, from 0 to 1. --zero marks where it starts. -->
+        <!-- --a, --b and --c place the handle for each version, from 0 to 1. The original value also marks the default. -->
         <dl>
-          <div class="profile"><dt>Profile</dt><dd><span class="one">Standard</span><span class="two">Standard</span><span class="three set">Monochrome</span></dd></div>
-          <div style="--a:0.5625;--b:0.6125;--c:0.5625;--zero:56.25%"><dt>Temp</dt><dd><i></i><span class="one">6,500</span><span class="two set">6,900</span><span class="three">6,500</span></dd></div>
+          <div class="profile"><dt>Profile</dt><dd><span class="one">Colour</span><span class="two">Colour</span><span class="three set">Monochrome</span></dd></div>
+          <div style="--a:0.5625;--b:0.6125;--c:0.5625"><dt>Temp</dt><dd><i></i><span class="one">6,500</span><span class="two set">6,900</span><span class="three">6,500</span></dd></div>
           <div style="--a:0.5;--b:0.51;--c:0.5"><dt>Exposure</dt><dd><i></i><span class="one">0.00</span><span class="two set">+ 0.10</span><span class="three">0.00</span></dd></div>
           <div style="--a:0.5;--b:0.35;--c:0.375"><dt>Highlights</dt><dd><i></i><span class="one">0</span><span class="two set">− 30</span><span class="three set">− 25</span></dd></div>
           <div style="--a:0.5;--b:0.6;--c:0.575"><dt>Shadows</dt><dd><i></i><span class="one">0</span><span class="two set">+ 20</span><span class="three set">+ 15</span></dd></div>
@@ -136,7 +139,7 @@
           <div class="mix" style="--a:0.5;--b:0.5;--c:0.325"><dt>Aqua mix</dt><dd><i></i><span class="three set">− 35</span></dd></div>
           <div class="mix" style="--a:0.5;--b:0.5;--c:0.275"><dt>Blue mix</dt><dd><i></i><span class="three set">− 45</span></dd></div>
         </dl>
-        <p class="note"><span class="one">As imported. </span>Grinnell Glacier, exported in 0.1.0</p>
+        <p class="note"><span class="one">As imported. </span>Grinnell Glacier, exported in 0.3.0</p>
       </div>
     </section>
 
@@ -149,20 +152,20 @@
         <p class="more"><a href="https://github.com/paulbalaji/flowstate/blob/main/CHANGELOG.md">What changed</a> <a href="https://github.com/paulbalaji/flowstate/issues">All issues</a></p>
       </div>
       <ol class="strip">
-        <li class="released" style="--from:0; --span:7">
+        <li style="--from:0; --span:7">
           <div class="band"><picture><source type="image/avif" srcset="photos/strip-0.avif"><img src="photos/strip-0.jpg" loading="lazy" width="2400" height="1011" alt="Mountains, a valley and a sunlit meadow near Fifty Mountain, normally exposed"></picture></div>
           <p class="ev">Exposure 0.00</p>
-          <h3>0.2.0 <span class="when">Released 27 December 2026</span></h3>
+          <h3>0.2.0 <span class="when">Previous release</span></h3>
           <ul>
             <li class="wide">
               <div class="frame"><picture><source type="image/avif" srcset="photos/sun-road.avif"><img src="photos/sun-road.jpg" loading="lazy" width="1080" height="422" alt=""></picture></div>
               <strong>Adobe Color and Adobe Monochrome</strong>
-              <p>Choose a profile in Develop. Previews and JPEGs keep it with your edits.</p>
+              <p>Previews and JPEGs kept the Adobe profile you chose in Develop.</p>
             </li>
             <li>
               <div class="frame"><picture><source type="image/avif" srcset="photos/apgar.avif"><img src="photos/apgar.jpg" loading="lazy" width="540" height="360" alt="Sunrise over Lake McDonald"></picture></div>
               <strong>White balance</strong>
-              <p>Use Lightroom’s Temp and Tint values with either Adobe profile.</p>
+              <p>Both profiles used Lightroom’s Temp and Tint values.</p>
             </li>
             <li>
               <div class="frame"><picture><source type="image/avif" srcset="photos/clements.avif"><img src="photos/clements.jpg" loading="lazy" width="540" height="360" alt=""></picture></div>
@@ -171,25 +174,25 @@
             </li>
           </ul>
         </li>
-        <li class="building" style="--from:7; --span:6">
+        <li class="released" style="--from:7; --span:6">
           <div class="band"><picture><source type="image/avif" srcset="photos/strip-1.avif"><img src="photos/strip-1.jpg" loading="lazy" width="2400" height="1011" alt="The same photograph, one and a half stops darker"></picture></div>
           <p class="ev">Exposure − 1.50</p>
-          <h3>0.3.0 <span class="when">Planned</span></h3>
+          <h3>0.3.0 <span class="when">Released 27 December 2026</span></h3>
           <ul>
             <li class="wide">
               <div class="frame"><picture><source type="image/avif" srcset="photos/many-glacier.avif"><img src="photos/many-glacier.jpg" loading="lazy" width="1080" height="422" alt=""></picture></div>
               <strong><a href="https://github.com/paulbalaji/flowstate/issues/122">New interface</a></strong>
-              <p>Neutral greys and quieter panels, so you look at the photo first.</p>
+              <p>Grain has its own panel. Click Sharpening or Noise Reduction to see the settings behind Amount.</p>
             </li>
             <li>
               <div class="frame"><picture><source type="image/avif" srcset="photos/milky-way.avif"><img src="photos/milky-way.jpg" loading="lazy" width="540" height="360" alt=""></picture></div>
               <strong>High ISO</strong>
-              <p>Bring JPEGs closer to what you see in Develop, especially in noisy shadows.</p>
+              <p>Shadows in Develop are closer in brightness to exports on both Canons, the Q3, GR III and α7 IV. Strong edits can still differ.</p>
             </li>
             <li>
               <div class="frame"><picture><source type="image/avif" srcset="photos/howe-ridge.avif"><img src="photos/howe-ridge.jpg" loading="lazy" width="540" height="360" alt=""></picture></div>
               <strong><a href="https://github.com/paulbalaji/flowstate/issues/74">Colour and Monochrome</a></strong>
-              <p>Two profiles you can use without Lightroom Classic.</p>
+              <p>Edit and export JPEGs and 16-bit TIFFs without Lightroom Classic.</p>
             </li>
           </ul>
         </li>
@@ -201,17 +204,17 @@
             <li class="wide">
               <div class="frame"><picture><source type="image/avif" srcset="photos/oldman-lake.avif"><img src="photos/oldman-lake.jpg" loading="lazy" width="1080" height="422" alt=""></picture></div>
               <strong>New tools</strong>
-              <p><a href="https://github.com/paulbalaji/flowstate/issues/51">Free crop</a>, <a href="https://github.com/paulbalaji/flowstate/issues/22">healing</a>, <a href="https://github.com/paulbalaji/flowstate/issues/52">gradient masks</a> and <a href="https://github.com/paulbalaji/flowstate/issues/128">five grain types</a>. Check a second copy on import. <a href="https://github.com/paulbalaji/flowstate/issues/46">Compare up to six photos</a> at 100%. Save snapshots, virtual copies and your own Develop and export presets. Preview presets, profiles and grain types before you click. <a href="https://github.com/paulbalaji/flowstate/issues/124">Find the edit behind an exported photo</a>.</p>
+              <p><a href="https://github.com/paulbalaji/flowstate/issues/51">Free crop and straighten</a>, <a href="https://github.com/paulbalaji/flowstate/issues/22">healing</a>, <a href="https://github.com/paulbalaji/flowstate/issues/52">gradient masks</a> and <a href="https://github.com/paulbalaji/flowstate/issues/128">five grain types</a>. Check a second copy on import. <a href="https://github.com/paulbalaji/flowstate/issues/46">Compare up to six photos</a> at 100%. Save snapshots, virtual copies and <a href="https://github.com/paulbalaji/flowstate/issues/25">your own Develop and export presets</a>. Create a collection with ⌘N in Library, save a preset with ⇧⌘N in Develop or repeat an export with ⌥⇧⌘E. Preview presets, profiles and grain types before you click. <a href="https://github.com/paulbalaji/flowstate/issues/124">Find the edit behind an exported photo</a>.</p>
             </li>
             <li>
               <div class="frame"><picture><source type="image/avif" srcset="photos/mount-wilbur.avif"><img src="photos/mount-wilbur.jpg" loading="lazy" width="540" height="360" alt=""></picture></div>
               <strong><a href="https://github.com/paulbalaji/flowstate/issues/126">Every ISO</a></strong>
-              <p>Support the full ISO range of all seven cameras.</p>
+              <p>Check noise and colour in Develop and exports across the ISO range of all seven cameras.</p>
             </li>
             <li>
               <div class="frame"><picture><source type="image/avif" srcset="photos/golden-valley.avif"><img src="photos/golden-valley.jpg" loading="lazy" width="540" height="360" alt=""></picture></div>
               <strong>Faster edits</strong>
-              <p>Check focus at <a href="https://github.com/paulbalaji/flowstate/issues/46">100% or 200%</a>. See changes faster as you drag a slider.</p>
+              <p>Check focus at <a href="https://github.com/paulbalaji/flowstate/issues/46">100% or 200%</a>. See changes faster as you drag a slider. Match noisy shadows to the export when you let go.</p>
             </li>
           </ul>
         </li>
@@ -227,32 +230,35 @@
       </ol>
     </section>
 
-    <section class="limits" aria-labelledby="limits-title">
+    <section id="limits" class="limits" aria-labelledby="limits-title">
       <h2 id="limits-title">Before you rely on it</h2>
       <ul>
-        <li><strong>Keep a separate backup of your originals.</strong> This is an early preview and the catalogue format can still change.</li>
-        <li><strong>In 0.2.0, Adobe profiles need Lightroom Classic installed.</strong> They work with <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras">certain RAW files</a>. With other profiles, colours can differ from Lightroom’s.</li>
-        <li><strong>Lightroom presets are approximate.</strong> Settings that can’t be applied are listed before you use one. <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#try-a-classic-catalogue-locally">Importing a Lightroom catalogue</a> is experimental.</li>
-        <li><strong>RAW support is for seven cameras.</strong> Leica Q3, Canon EOS R6 Mark III and 5D Mark IV, Nikon ZR, Sony α7 IV, Ricoh GR III and iPhone 18 Pro. Nikon ZR High Efficiency★ and 5D Mark IV multiple exposures <a href="https://github.com/paulbalaji/flowstate/issues/3">do not open yet</a>.</li>
+        <li><strong>Back up before you update.</strong> Keep a separate copy of your originals. Older edits can look different. To go back, open the <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#projects-and-backups">dated catalogue backup</a> in 0.2.0.</li>
+        <li><strong>RAWs from other cameras no longer open.</strong> flowstate supports <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras">specific file types from seven cameras</a>. Nikon ZR High Efficiency and 5D Mark IV multiple exposures still won’t open.</li>
+        <li><strong>High ISO photos can look different from Lightroom.</strong> Of 13 photos we set aside to check, none matched it closely in both profiles, in Develop and in the export. <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras">See what we found on each camera</a>.</li>
+        <li><strong>Previews can differ from exports.</strong> Both use the same profile. Exports start from the original, so colour and highlights can change.</li>
+        <li><strong>Presets are approximate.</strong> Each preset shows what it adapts or skips. <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#try-a-classic-catalogue-locally">Importing a Lightroom catalogue</a> is experimental.</li>
       </ul>
     </section>
+
 
     <section id="install" aria-labelledby="install-title">
       <h2 id="install-title">Install</h2>
       <div>
         <ol>
-          <li><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.2.0">Download flowstate-0.2.0.zip</a>, open the zip and move flowstate to Applications.</li>
+          <li><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.3.0">Download flowstate-0.3.0.zip</a>, open the zip and move flowstate to Applications.</li>
           <li>Open it. macOS blocks it the first time, because it isn’t notarised by Apple yet.</li>
           <li>In System Settings, go to Privacy &amp; Security, scroll down to Security and click Open Anyway. <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#install">More on this</a></li>
         </ol>
       </div>
       <div>
-        <p>Or <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#build">build it</a> with Swift 6, the macOS SDK, Git and Python 3. <span class="mac">These commands install Zig 0.17.1 in the project folder.</span></p>
-        <pre tabindex="0" aria-label="Build commands"><code>git clone --branch v0.2.0 \
+        <p>Or <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#build">build it</a> with Swift 6.2 or later, the macOS SDK, Git and Python 3. <span class="mac">These commands install Zig 0.17.1 in the project folder.</span></p>
+        <pre tabindex="0" aria-label="Build commands"><code>git clone --branch v0.3.0 \
   https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
-.build/toolchain/bin/python -m pip install ziglang==0.17.1
+.build/toolchain/bin/python -m pip install \
+  ziglang==0.17.1
 Scripts/package.sh
 open .build/flowstate.app</code></pre>
       </div>

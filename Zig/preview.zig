@@ -105,10 +105,10 @@ const Plan = struct {
 
     // Keep the pyramid packed into one temporary allocation. Offset zero
     // belongs to the first half-resolution plane.
-    fn local(self: *Plan, w: usize, h: usize, s: d.Settings) !void {
-        const gain = try local_tone.strengths(s);
+    fn local(self: *Plan, w: usize, h: usize, s: d.Settings, meter: ?tone.Meter) !void {
+        const gain = try local_tone.strengths(s, meter);
         const Level = extern struct { width: u32, height: u32, offset: u32 };
-        const Pair = extern struct { fine: Level, coarse: Level, highlights: f32, shadows: f32, x: u32 = 0, y: u32 = 0, mean: f32 = 0, shadow: f32 = 0 };
+        const Pair = extern struct { fine: Level, coarse: Level, highlights: f32, shadows: f32, x: u32 = 0, y: u32 = 0, mean: f32 = 0, shadow: f32 = 0, floor: f32 = 0 };
         var levels: [10]Level = undefined;
         levels[0] = .{ .width = @intCast(w), .height = @intCast(h), .offset = 0 };
         if (self.section) |tile| {
@@ -122,6 +122,7 @@ const Plan = struct {
                 .y = @intCast(tile.source.y),
                 .mean = g.scene.mean,
                 .shadow = g.scene.shadow,
+                .floor = g.scene.floor,
             });
             self.bind(g.tone.values);
             return;
@@ -131,7 +132,7 @@ const Plan = struct {
         const scene = [4]u32{ @intCast(w), @intCast(h), @intCast(step), @intCast(rows) };
         self.sizes[8] = (rows + 1) * 16;
         self.add("sceneRows", 0, rows, 1, .{ 3, 8, 0, 0 }, scene);
-        self.add("sceneKey", 0, 1, 1, .{ 8, 0, 0, 0 }, scene);
+        self.add("sceneKey", @intFromBool(meter != null), 1, 1, .{ 8, 0, 0, 0 }, scene);
         var count: usize = 0;
         var offset: u32 = 0;
         while (true) {
@@ -440,7 +441,7 @@ pub const Preview = struct {
             // A cached section starts after Contrast, Whites and Blacks.
             if (!cached) {
                 flags |= 2;
-                sensor = .{ .pivot_ev = frame.pivot_ev };
+                sensor = .{ .meter = frame.meter };
                 if (frame.reduced and frame.rotation == .half) flags |= 1 << 26;
                 try camera(t, frame, options);
             }
@@ -528,7 +529,7 @@ pub const Preview = struct {
             const early = 2 | 4 | 16 | (1 << 26) | (3 << 29);
             plan.sizes[3] = self.width * self.height * 12;
             plan.add("colour", flags & early, self.width, self.height, .{ src, 3, 0, 0 }, data);
-            try plan.local(self.width, self.height, s);
+            try plan.local(self.width, self.height, s, if (self.frame) |frame| frame.meter else null);
             flags &= ~@as(u32, early);
             data.exposure = 1;
             data.contrast = 0;

@@ -5,6 +5,15 @@ import UniformTypeIdentifiers
 
 extension Checks {
     static func importChecks(root: URL, engine: Imaging) async throws {
+        for ext in Imaging.raw {
+            let file = root.appending(path: "camera." + ext.uppercased())
+            let options = Imaging.referenceOptions(file) as? [CFString: String]
+            guard let hint = options?[kCGImageSourceTypeIdentifierHint], let type = UTType(hint),
+                  type.conforms(to: .rawImage), type.tags[.filenameExtension]?.contains(ext) == true else {
+                throw Failure("Add could mistake a .\(ext) for a TIFF.")
+            }
+        }
+        print("PASS Add identifies all \(Imaging.raw.count) RAW file types from the camera extension")
         let manager = FileManager.default
         let shoot = root.appending(path: ".shoot")
         let cardA = shoot.appending(path: "Card A")

@@ -26,6 +26,9 @@ int32_t sg_catalogue_open(const char *path, bool project, bool create, int64_t n
 // Rolls back any active write and releases the connection. NULL is allowed.
 void sg_catalogue_close(sg_catalogue *catalogue);
 
+// Compare a previously published upgrade backup with the committed source.
+bool sg_catalogue_matches_backup(const char *source, const char *backup);
+
 // SQLite checks that the open database still owns its pathname.
 bool sg_catalogue_at_path(sg_catalogue *catalogue);
 

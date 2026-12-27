@@ -2,6 +2,7 @@
 //! Keep the entire sensor, including the margins outside ActiveArea.
 const std = @import("std");
 const dng = @import("dng_warp.zig");
+const raw_noise = @import("raw_noise.zig");
 const tile = @import("r6_tile.zig");
 const Ifd = dng.Ifd;
 const identity = @import("r6_identity.zig");
@@ -74,8 +75,14 @@ fn canonIfd(data: []const u8, comptime five: bool) !Ifd {
     return raw;
 }
 
+// Older Canon conversions store NoiseProfile only in IFD0. Prefer the
+// sensor's own coefficients when the converter writes both.
+fn noiseProfile(root: Ifd, raw: Ifd) ?raw_noise.Model {
+    return (raw_noise.fromDng(raw) catch null) orelse (raw_noise.fromDng(root) catch null);
+}
+
 pub const Calibration = struct {
-    noise: ?@import("raw_noise.zig").Model = null,
+    noise: ?raw_noise.Model = null,
     levels: Levels,
     rotation: @import("raw_rotation.zig").Rotation = .none,
     neutral: [3]f64,
@@ -102,13 +109,13 @@ pub fn calibration(data: []const u8) !Calibration {
     const root = try Ifd.init(data, .little, 8);
     const raw = try Ifd.init(data, .little, dng.word(try root.subIfds(), .little));
     var cal = try readCalibration(root, try sensorLevels(root, raw));
-    cal.noise = @import("raw_noise.zig").fromDng(raw) catch null;
+    cal.noise = noiseProfile(root, raw);
     cal.rotation = try @import("raw_rotation.zig").Rotation.fromRoot(root);
     return cal;
 }
 
 fn sensorLevels(root: Ifd, raw: Ifd) !Levels {
-    return Levels.parse(try dng.sensitivity(root), try pedestal(raw), dng.short(try raw.read(50717, 3, 1), .little));
+    return Levels.parse(dng.sensitivity(root) catch 0, try pedestal(raw), dng.short(try raw.read(50717, 3, 1), .little));
 }
 
 fn pedestal(raw: Ifd) !u16 {
@@ -211,6 +218,7 @@ fn decodeTiles(allocator: std.mem.Allocator, raw: Ifd, comptime width: usize, co
 
 pub const Five = struct {
     raw: Ifd,
+    noise: ?raw_noise.Model,
     iso: u32,
     rotation: @import("raw_rotation.zig").Rotation,
     black: u16,
@@ -228,7 +236,7 @@ pub const Five = struct {
         if (black < 256 or black > 4096 or white > cr2.white or white < black + 8192 or
             neutral[1] != 1 or @abs(baseline) > 2 or !try root.unit(50727, &.{ 1, 1, 1 })) return error.UnsupportedDng;
         for (neutral) |v| if (v < 0.05 or v > 2) return error.UnsupportedDng;
-        return .{ .raw = raw, .iso = try dng.sensitivity(root), .rotation = try @import("raw_rotation.zig").Rotation.fromRoot(root), .black = black, .white = white, .neutral = neutral, .baseline = baseline };
+        return .{ .raw = raw, .noise = noiseProfile(root, raw), .iso = dng.sensitivity(root) catch 0, .rotation = try @import("raw_rotation.zig").Rotation.fromRoot(root), .black = black, .white = white, .neutral = neutral, .baseline = baseline };
     }
 
     pub fn cameraFrame(self: Five, allocator: std.mem.Allocator) ![][3]u16 {
@@ -309,6 +317,21 @@ test "R6 mosaic copies interleaved rows and drops right and bottom tile padding"
     try std.testing.expectEqualSlices(u16, &.{ 0, 1, 2, 3 }, pixels[side * w + side ..][0..4]);
     try std.testing.expectEqual(0, pixels[(h - 1) * w + side - 1]);
     try std.testing.expectEqual(151 * side + 231, pixels[pixels.len - 1]);
+}
+
+test "Canon DNG variance uses the sensor profile before the older file-wide profile" {
+    var data: [76]u8 = @splat(0);
+    for ([_]usize{ 8, 42 }, [_]f64{ 0.125, 0.25 }) |offset, shot| {
+        data[offset] = 1;
+        dng.field(&data, offset + 2, .little, 51041, 12, 2, @intCast(offset + 18));
+        std.mem.writeInt(u64, data[offset + 18 ..][0..8], @bitCast(shot), .little);
+    }
+    const root = try Ifd.init(&data, .little, 8);
+    const raw = try Ifd.init(&data, .little, 42);
+    try std.testing.expectEqual(@as(f64, 0.125), noiseProfile(root, raw).?.variance(@splat(0.5))[1]);
+    data[42] = 0;
+    const unprofiled = try Ifd.init(&data, .little, 42);
+    try std.testing.expectEqual(@as(f64, 0.0625), noiseProfile(root, unprofiled).?.variance(@splat(0.5))[1]);
 }
 
 test "R6 crop requires exact rational coordinates and rejects a missing tag" {

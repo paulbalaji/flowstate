@@ -6,6 +6,7 @@ const Ifd = dng.Ifd;
 const models = @import("dcp_neutral.zig").iphone_models;
 
 pub const Input = struct {
+    iso: u32 = 0,
     rotation: Rotation,
     model: [:0]const u8,
     first: [9]f64,
@@ -133,6 +134,7 @@ pub fn parse(data: []const u8) !Input {
     };
 
     var input: Input = undefined;
+    input.iso = dng.sensitivity(root) catch 0;
     input.rotation = rotation.afterClockwise();
     input.model = try module(root);
     // iphoneNeutral validates both matrices before interpolating the white.

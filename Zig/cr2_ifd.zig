@@ -188,7 +188,7 @@ pub fn parse(data: []const u8) !Input {
     var input = Input{
         .payload = primary.bytes,
         .neutral = undefined,
-        .iso = try tiff.sensitivity(root),
+        .iso = tiff.exifSensitivity(exif) catch 0,
         .orientation = orientation,
         .dual = dual,
     };

@@ -120,8 +120,8 @@ pub fn resolve(scalar: u32, input: Input) Command {
         if (!input.single and !input.option) return .{ .action = .resize, .value = direction };
         return .{};
     }
-    // Leave Tab and Backtab to the native focus loop.
-    if (input.option and (key == '\t' or key == 0x19)) return .{ .action = .panels, .shift = shift };
+    // The host moves focus instead when a control has the keyboard.
+    if (key == '\t' or key == 0x19) return .{ .action = .panels, .shift = shift };
     if (input.option) return .{};
     switch (key) {
         '0'...'5' => return .{ .action = .rate, .value = @intCast(key - '0'), .shift = shift },
@@ -231,8 +231,9 @@ test "ratings, flags, selection, panels and lighting direction" {
             try expectKey(key, input, .{ .action = .navigate, .value = value, .shift = shift });
         }
         for ([_]u8{ '\t', 0x19 }) |key| {
-            try expectKey(key, input, .{});
-            try expectKey(key, .{ .option = true, .shift = shift }, .{ .action = .panels, .shift = shift });
+            for ([_]bool{ false, true }) |option| {
+                try expectKey(key, .{ .option = option, .shift = shift }, .{ .action = .panels, .shift = shift });
+            }
         }
     }
 }

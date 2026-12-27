@@ -79,10 +79,9 @@ extension Checks {
         try expect(files.fileExists(atPath: shared.path) && files.fileExists(atPath: own.path),
                    "a virtual copy in a closed project keeps its saved preview")
 
-        for (file, header, reason) in [
-            ("missing-iso.dng", try missingISO(), "This photo needs a valid ISO in its EXIF data."),
-            ("empty-strip.dng", try acceptedDNG, "Could not develop this RAW. The file may be damaged.")
-        ] {
+        // Both strips are broken. The missing ISO must not mask that damage.
+        for (file, header) in [("missing-iso.dng", try missingISO()), ("empty-strip.dng", try acceptedDNG)] {
+            let reason = "Could not develop this RAW. The file may be damaged."
             let broken = folder.appending(path: file)
             try header.write(to: broken)
             var record = fields
@@ -378,6 +377,15 @@ extension Checks {
 
         try await sharedPictures(photo, engine: engine)
         try await checkDamaged(photo, engine: engine, folder: folder)
+
+        // Add writes the embedded preview, so exercise it after the developed thumbnail checks.
+        let batch = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: [])
+        guard let listed = try await batch.list([url]).first else { throw Failure("Missing RAW reference") }
+        let referencedPhoto = try await engine.reference(listed)
+        await engine.finishAdding()
+        try expect(referencedPhoto.digest == photo.digest && referencedPhoto.camera == photo.camera &&
+                   referencedPhoto.width == photo.width && referencedPhoto.height == photo.height,
+                   "\(photo.name) adds by reference with the same camera and dimensions")
         return engine.engine.frame(photo.digest)
     }
 

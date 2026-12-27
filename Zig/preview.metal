@@ -473,7 +473,11 @@ kernel void sceneKey(device float4 *rows [[buffer(0)]], constant uint4 &p [[buff
         total = next;
     }
     float mean = total.x / total.w, dark = total.y / (.15f * total.w), bright = total.z / (.2f * total.w);
-    rows[0] = float4(clamp(mean, .22f, .68f), clamp(mean + .7f * bright - 4 * dark * dark, .18f, .58f), 0, 0);
+    float h = features ? clamp(mean - .38f * dark - .015f, -.035f, .68f) : clamp(mean, .22f, .68f);
+    float s = features ? clamp(.88f * mean + .065f + .6f * bright, .215f, .65f)
+                       : clamp(mean + .7f * bright - 4 * dark * dark, .18f, .58f);
+    float k = s / .42f;
+    rows[0] = float4(h, s, features ? .035f + .02f * k * k : .04f * k * k, 0);
 }
 struct Level {
     uint width, height, offset;
@@ -482,7 +486,7 @@ struct Pair {
     Level fine, coarse;
     float highlights, shadows;
     uint x, y;
-    float mean, shadow;
+    float mean, shadow, floor;
 };
 float binomial(device const float *src, uint x, uint last) {
     return (src[max(0, int(x) - 1)] + 3 * (src[x] + src[min(x + 1, last)]) + src[min(x + 2, last)]) * .125f;
@@ -536,12 +540,11 @@ kernel void expandGuide(device RGB *src [[buffer(0)]], device float *levels [[bu
     }
     float weight = min(.85f, min(2 * y, max(0.f, 3 - 4 * y)));
     float guide = y + weight * (remap - y);
-    float2 key;
-    if (features == 2) key = float2(p.mean, p.shadow);
-    else key = scene[0].xy;
+    float3 key;
+    if (features == 2) key = float3(p.mean, p.shadow, p.floor);
+    else key = scene[0].xyz;
     float highlight = p.highlights * (.012f + .077f * y + 1.14f * max(0.f, guide - key.x - .06f));
-    float k = key.y / .42f;
-    float shadow = p.shadows * (.04f * k * k + 1.08f * max(0.f, key.y - guide));
+    float shadow = p.shadows * (key.z + 1.08f * max(0.f, key.y - guide));
     float amount = clamp(highlight + shadow, -.7f, .7f);
     float3 rgb = src[i];
     float lo = low(rgb), hi = high(rgb), dark = moveTone(lo, amount), bright = moveTone(hi, amount);
@@ -1245,7 +1248,12 @@ fragment float4 photoFragment(PhotoVertex point [[stage_in]], texture2d<float> p
     if (native) {
         pixel = detail.read(uint2(tile));
         if (coords[2].z < 1) pixel = mix(photo.sample(smooth, uv), pixel, coords[2].z);
-    } else pixel = photo.sample(smooth, uv);
+    } else {
+        pixel = photo.sample(smooth, uv);
+        // Fit covers the same photograph, even when the two crops round
+        // to different pixel dimensions. Sample both at the same position.
+        if (coords[2].x == 0 && coords[2].z < 1) pixel = mix(pixel, detail.sample(smooth, uv), coords[2].z);
+    }
     if (clipping) {
         float4 code = pixel;
         if (!native) code = photo.sample(exact, uv);

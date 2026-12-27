@@ -3,6 +3,7 @@ import CryptoKit
 import Darwin
 import GrainZig
 import ImageIO
+import UniformTypeIdentifiers
 
 extension Photo {
     // Older imports recorded false for every NEF without inspecting its metadata.
@@ -188,9 +189,17 @@ extension Imaging {
         }
     }
 
+    // A buffer has no filename. Without its RAW type ImageIO can
+    // mistake a NEF or ARW for a TIFF and miss the camera preview.
+    package static func referenceOptions(_ input: URL) -> CFDictionary? {
+        let ext = input.pathExtension.lowercased()
+        guard raw.contains(ext), let type = UTType(filenameExtension: ext) else { return nil }
+        return [kCGImageSourceTypeIdentifierHint: type.identifier] as CFDictionary
+    }
+
     private func readSource(_ input: URL, digest: String, photographer: String, bytes: Data? = nil) throws -> Photo {
         try Task.checkCancellation()
-        let imageSource = if let bytes { CGImageSourceCreateWithData(bytes as CFData, nil) }
+        let imageSource = if let bytes { CGImageSourceCreateWithData(bytes as CFData, Self.referenceOptions(input)) }
                           else { CGImageSourceCreateWithURL(input as CFURL, nil) }
         guard let source = imageSource,
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
@@ -212,7 +221,8 @@ extension Imaging {
                 guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest else {
                     throw Failure("Original changed during import.")
                 }
-                let frame = try EngineFrame(data).reduced(edge: 2048)
+                let camera = try EngineFrame(data)
+                let frame = try camera.needsFit ? camera : camera.reduced(edge: 2048)
                 image = try develop(frame, edits: Edits(), edge: 2048)
             } else {
                 guard let frame = Self.thumbnail(source, edge: 2048) else { throw Failure("Cannot decode \(input.lastPathComponent) on this Mac.") }
@@ -260,7 +270,7 @@ extension Imaging {
         }
         // EXIF caps PhotographicSensitivity at 65535. The wider tags can retain the actual value.
         func sensitivity(_ raw: Any?) -> Double? {
-            guard let value = positive(raw), value != 65_535 else { return nil }
+            guard let value = positive(raw), value != 65_535, value < Double(UInt32.max) else { return nil }
             return value
         }
         let metadata = CameraSettings(

@@ -240,14 +240,6 @@ struct TabRow<T: Hashable>: View {
     }
 }
 
-/// The end of a scrolling panel fades, so the buttons below never slice a word in half.
-struct ScrollFade: View {
-    var body: some View {
-        LinearGradient(colors: [Color.panel.opacity(0), .panel], startPoint: .top, endPoint: .bottom)
-            .frame(height: 16).allowsHitTesting(false)
-    }
-}
-
 /// Says why there is nothing here and what to do next.
 struct EmptyMessage<Actions: View>: View {
     let title: String

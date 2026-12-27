@@ -4,7 +4,7 @@ import os
 
 // Remember the volume while it is mounted. After ejection even the same
 // path may refer to a folder on the startup disk.
-struct WriteLocation: Sendable {
+struct WriteLocation: Codable, Sendable {
     let folder: URL
     private let volume: URL?
     private let name: String

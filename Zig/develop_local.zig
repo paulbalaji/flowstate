@@ -3,6 +3,7 @@
 const std = @import("std");
 const develop = @import("develop.zig");
 const local = @import("neighbourhood.zig");
+const Meter = @import("develop_tone.zig").Meter;
 const pyramid = @import("local_tone_pyramid.zig");
 
 const Tone = struct {
@@ -23,8 +24,7 @@ const Tone = struct {
     }
 
     fn shadow(self: Tone, guide: f32) f32 {
-        const t = self.key.shadow / 0.42;
-        return self.shadows * (0.04 * t * t + 1.08 * @max(0, self.key.shadow - guide));
+        return self.shadows * (self.key.floor + 1.08 * @max(0, self.key.shadow - guide));
     }
 
     // A bounded change in the odds of square-root lightness fixes both
@@ -50,7 +50,7 @@ const Tone = struct {
     }
 };
 
-pub const Scene = struct { mean: f32, shadow: f32 };
+pub const Scene = struct { mean: f32, shadow: f32, floor: f32 };
 
 // Estimate occupancy of both ends with soft thresholds. A bright tail
 // broadens Shadows, while a large near-black field narrows it.
@@ -76,23 +76,42 @@ fn sceneKey(pic: *develop.Picture) Scene {
     const mean = total / n;
     const low = dark / (0.15 * n);
     const high = bright / (0.2 * n);
+    // On a dark RAW the unlit field brings the highlight transition down.
+    // Penalising Shadows for that field as well leaves little lift at night.
+    const raw = pic.camera != null;
+    const highlight = if (raw)
+        std.math.clamp(mean - 0.38 * low - 0.015, -0.035, 0.68)
+    else
+        std.math.clamp(mean, 0.22, 0.68);
+    const shadow: f32 = @floatCast(if (raw)
+        std.math.clamp(0.88 * mean + 0.065 + 0.6 * high, 0.215, 0.65)
+    else
+        std.math.clamp(mean + 0.7 * high - 4 * low * low, 0.18, 0.58));
+    const t = shadow / 0.42;
     return .{
-        .mean = @floatCast(std.math.clamp(mean, 0.22, 0.68)),
-        .shadow = @floatCast(std.math.clamp(mean + 0.7 * high - 4 * low * low, 0.18, 0.58)),
+        .mean = @floatCast(highlight),
+        .shadow = shadow,
+        .floor = if (raw) 0.035 + 0.02 * t * t else 0.04 * t * t,
     };
 }
 
 pub const Strengths = struct { highlights: f32, shadows: f32 };
 
-pub fn strengths(s: develop.Settings) !Strengths {
+pub fn strengths(s: develop.Settings, meter: ?Meter) !Strengths {
     if (!(@abs(s.highlights) <= 100 and @abs(s.shadows) <= 100)) return error.InvalidAmount;
     // A large lift can turn a backlit silhouette grey. Ease the last
     // half of positive Shadows while keeping the slope continuous.
     const extra = @max(0, s.shadows - 50);
-    const shadows = s.shadows - extra * extra / (50 + extra);
+    const easing: f32 = if (meter != null) 0.4 else 1;
+    const shadows = s.shadows - easing * extra * extra / (50 + extra);
+    // A short tonal range needs less compression. Use the full photo's
+    // span in stops so zooming or cropping cannot change the gain.
+    const span: f32 = if (meter) |m| @floatCast(@log2(m.bright / @max(m.dark, 1.0 / 65535.0))) else 8;
+    const highlight_gain = std.math.clamp(0.1 * span + 0.3, 0.65, 1);
+    const shadow_gain = std.math.clamp(0.13 * span + 0.05, 0.5, 1);
     return .{
-        .highlights = s.highlights * (if (s.highlights > 0) @as(f32, 0.0105) else 0.0095),
-        .shadows = shadows * (if (shadows > 0) @as(f32, 0.0106) else 0.0093),
+        .highlights = highlight_gain * s.highlights * (if (s.highlights > 0) @as(f32, 0.0105) else 0.0095),
+        .shadows = shadow_gain * shadows * (if (shadows > 0) @as(f32, 0.0106) else 0.0093),
     };
 }
 
@@ -103,7 +122,7 @@ pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Alloca
         if (build) g.scene = sceneKey(pic);
         break :blk g.scene;
     } else sceneKey(pic);
-    const gain = try strengths(s);
+    const gain = try strengths(s, if (pic.camera) |c| c.meter else null);
     try pyramid.filter(pic, scratch, Tone{
         .key = key,
         .highlights = gain.highlights,

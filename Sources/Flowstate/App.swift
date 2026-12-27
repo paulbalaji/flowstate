@@ -94,9 +94,13 @@ struct Flowstate: App {
                     .disabled(projects.busy || library == nil)
                 Button("Export…") { library?.sheet = .export }.keyboardShortcut("e")
                     .disabled(projects.busy || library?.current == nil)
+                Button("Export Again") { library?.exportAgain() }
+                    .keyboardShortcut("e", modifiers: [.option, .shift, .command])
+                    .disabled(projects.busy || library?.current == nil)
             }
             CommandMenu("Library") {
                 Button("New Collection from Selection…") { library?.sheet = .album }
+                    .keyboardShortcut(library?.develop == false ? KeyboardShortcut("n") : nil)
                     .disabled(projects.busy || library?.current == nil || library?.presenting == true)
                 Button("New Smart Collection from Filters…") { library?.sheet = .smart }
                     .disabled(projects.busy || library?.presenting != false || library?.filter == SavedFilter(name: ""))
@@ -126,6 +130,7 @@ struct Flowstate: App {
             }
             CommandMenu("Settings") {
                 Button("Save Preset…") { library?.beginPreset() }
+                    .keyboardShortcut(library?.develop == true ? KeyboardShortcut("n", modifiers: [.shift, .command]) : nil)
                     .disabled(projects.busy || library?.current == nil)
                 Button("Add Presets…") { library?.choosePresets() }.disabled(library?.scanning != false)
                 Button("Read Presets Again") { library?.loadPresets() }.disabled(library?.scanning != false)
@@ -321,6 +326,23 @@ struct Workspace: View {
                     default: Dialog(lib: lib, sheet: sheet)
                     }
                 }.id(sheet)
+            }
+        }
+        .studioOverlay(presented: lib.replacement != nil, cancel: lib.cancelPresentation) {
+            if let batch = lib.replacement {
+                let names = batch.replacements
+                VStack(alignment: .leading, spacing: Style.margin) {
+                    Text("Replace existing files?").font(.system(size: Style.title, weight: .medium))
+                    StudioForm {
+                        Text("\(names.count) in \(batch.folder.path)\n" + names.prefix(5).joined(separator: "\n") +
+                             (names.count > 5 ? "\n… and \(names.count - 5) more" : ""))
+                    }
+                    HStack {
+                        Spacer()
+                        Button("Cancel") { lib.replacement = nil }.keyboardShortcut(.cancelAction)
+                        Button("Replace", role: .destructive) { lib.confirmReplacement() }
+                    }
+                }.padding(Style.margin).frame(maxWidth: 400).dialogueSurface()
             }
         }
         .studioOverlay(presented: lib.exportSummary != nil, cancel: lib.cancelPresentation) {
@@ -557,6 +579,9 @@ struct Workspace: View {
                 }.help("Stop checking originals").accessibilityLabel("Stop checking originals")
             }
             if lib.status != "Ready", !lib.checkingOriginals || lib.job != nil { Text(lib.status).lineLimit(1).help(lib.status) }
+            if let folder = lib.exportedFolder {
+                Button("Show in Finder") { NSWorkspace.shared.open(folder) }
+            }
             if lib.develop, let adjustment {
                 Text("±  " + adjustment.name.replacingOccurrences(of: "/", with: " › "))
                     .lineLimit(1).truncationMode(.middle)
@@ -785,11 +810,11 @@ struct Workspace: View {
         }
         if presetFocused == true, [125, 126, 36, 53].contains(event.keyCode),
            event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) { return false }
-        // SwiftUI can keep Tab on the canvas. Use AppKit's key loop, which
-        // skips hidden and disabled controls and honours Keyboard navigation.
+        // On the photo Tab hides panels, as in Lightroom Classic. From a control, or with Keyboard navigation on, it moves focus.
         if event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
-           let window = event.window {
+           owner != .photo || lib.keyboard.reachesAll(), let window = event.window {
             tabbing = true
+            // On macOS 15 SwiftUI gives its focus views to other controls on every update, so Tab may not reach the sliders.
             if event.modifierFlags.contains(.shift) { window.selectPreviousKeyView(nil) }
             else { window.selectNextKeyView(nil) }
             return true
@@ -809,6 +834,8 @@ struct Workspace: View {
             if lib.job == nil { lib.sheet = .ingest }
             return true
         }
+        // A hidden panel can take the focused control with it.
+        if case .panels = key { focusPhoto() }
         guard let photo = lib.active else { return false }
         if lib.send(key) || lib.cull(key) { return true }
         switch key {
