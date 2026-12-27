@@ -598,9 +598,14 @@ struct Workspace: View {
             if !event.isARepeat { lib.cancelPresentation() }
             return true
         }
-        if event.keyCode == 48, !event.modifierFlags.contains(.option) {
+        // SwiftUI can keep Tab on the canvas. Use AppKit's key loop, which
+        // skips hidden and disabled controls and honours Keyboard navigation.
+        if event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+           let window = event.window {
             tabbing = true
-            return false
+            if event.modifierFlags.contains(.shift) { window.selectPreviousKeyView(nil) }
+            else { window.selectNextKeyView(nil) }
+            return true
         }
         guard !lib.presenting, let input = WorkspaceShortcut.input(event),
               let key = WorkspaceShortcut.resolve(input, modifiers: event.modifierFlags,
