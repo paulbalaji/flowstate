@@ -33,6 +33,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A single click in the filmstrip or grid selects the photo immediately. Double-clicking in the grid still opens Loupe.
+- VoiceOver in Compare skips photos and loading messages outside the visible selection.
+
 - Lightroom catalogue imports no longer report a skipped correction when Upright was off.
 - Lightroom import counts edits without a photo and photos without a matching original. It warns about damaged catalogues and skips mismatched and duplicate files.
 - Lightroom presets and catalogue imports keep the original tone curve between the first and last points.

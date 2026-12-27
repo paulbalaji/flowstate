@@ -870,8 +870,11 @@ struct Workspace: View {
 
     private func interactiveTile(_ item: Photo, @ViewBuilder content: () -> some View) -> some View {
         content().contentShape(Rectangle())
-        .onTapGesture(count: 2) { lib.select(item); if !lib.develop { lib.send(.loupe) } }
+        // Select immediately, without waiting for the double-click interval.
         .onTapGesture { lib.select(item, modifiers: NSEvent.modifierFlags) }
+        .simultaneousGesture(TapGesture(count: 2).onEnded {
+            if !lib.develop && lib.current == item.id { lib.send(.loupe) }
+        })
         .draggable(CollectionItem(id: item.id, url: item.url))
         .contextMenu {
             Button("Create Virtual Copy") { lib.select(item); lib.createCopy() }.disabled(!lib.canVersion)

@@ -36,6 +36,8 @@ struct CompareView: View {
                                   y: (CGFloat(i / columns) + 0.5) * height)
                         .opacity(slot == nil ? 0 : 1)
                         .allowsHitTesting(slot != nil)
+                        // A preloaded pane has no accessible photo, caption or loading status.
+                        .accessibilityElement(children: slot == nil ? .ignore : .contain)
                         .accessibilityHidden(slot == nil)
                     }
                 }
