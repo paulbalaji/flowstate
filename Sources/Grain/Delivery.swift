@@ -230,14 +230,13 @@ extension Photo {
     // Saved settings can be dormant on this photo. Only rendering changes affect pairing.
     var hasDeliveryEdits: Bool {
         let finish = edits.finishing ?? FinishingEdits()
-        return edits.modifiedGroups.contains { group in
+        return modifiedGroups.contains { group in
             switch group {
             case .parametricCurve: edits.curves?.hasParametricAdjustments == true
             case .grading: edits.colour?.hasGrading == true
             case .sharpening: finish.sharpen > 0
             case .luminanceNoise: finish.luminance > 0
-            case .colorNoise:
-                finish.chroma > 0 && (!isRaw || edits.rawColour != Edits.rawDefaults.rawColour)
+            case .colorNoise: finish.chroma > 0
             case .lensVignette: finish.lensAmount != 0
             case .vignette: finish.amount != 0
             case .grain: finish.grain > 0

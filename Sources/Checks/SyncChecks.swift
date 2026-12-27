@@ -2,7 +2,7 @@ import Foundation
 import Grain
 
 extension Checks {
-    private static func groupChecks() throws {
+    private static func groupChecks(_ photo: Photo) throws {
         let all = Set(EditGroup.allCases)
         try expect(EditGroup.standard == all.subtracting([.distortion, .lensVignette, .transform, .rotation, .crop]),
                    "default sync keeps each frame's lens corrections, perspective and framing")
@@ -81,7 +81,9 @@ extension Checks {
         }
 
         let source = fixture(all)
-        try expect(source.presetGroups == all.subtracting([.whiteBalance, .exposure, .crop, .rotation]), "preset defaults protect photo-specific settings")
+        var edited = photo
+        edited.edits = source
+        try expect(edited.presetGroups == all.subtracting([.whiteBalance, .exposure, .crop, .rotation]), "preset defaults protect photo-specific settings")
         try savedPresetChecks(source)
         for groups in EditGroup.allCases.map({ Set([$0]) }) + [EditGroup.standard, [], all] {
             var target = Edits()
@@ -188,8 +190,8 @@ extension Checks {
                    "a damaged preset does not hide 500 readable files")
     }
 
-    static func syncChecks() throws {
-        try groupChecks()
+    static func syncChecks(_ photo: Photo) throws {
+        try groupChecks(photo)
         var framed = Edits(), targetCrop = Edits()
         framed.framing = CropFraming(rect: [0.1, 0.2, 0.8, 0.9], angle: 0)
         targetCrop.sync(from: Edits(), to: framed)

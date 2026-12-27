@@ -132,7 +132,9 @@ extension Checks {
         var imported = offline
         imported.edits = imported.initialEdits
         try read(#"c:Sharpness="40""#).apply(to: &imported)
-        try expect(imported.edits.finishing?.chroma == 25, "sharpening alone preserves the RAW noise setting")
+        try expect(imported.edits.finishing?.chroma == 25 && imported.presetGroups == [.sharpening], "sharpening alone preserves the RAW noise setting")
+        zero.apply(to: &imported)
+        try expect(imported.presetGroups == [.colorNoise], "a preset can explicitly turn RAW colour noise reduction off")
         for var target in [photo, offline] {
             detail.apply(to: &target)
             let manual = target.edits

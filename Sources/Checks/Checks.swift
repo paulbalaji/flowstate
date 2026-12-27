@@ -85,7 +85,7 @@ import UniformTypeIdentifiers
         try await colourChecks(engine: engine)
         try await grayMixerPixelChecks(engine: engine)
         try await finishingChecks(engine: engine)
-        try syncChecks()
+        try syncChecks(photo)
         try sliderChecks()
         try layoutChecks()
         try await shortcutChecks()

@@ -64,13 +64,24 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
     }()
 }
 
-extension Edits {
+extension Photo {
+    package var modifiedGroups: Set<EditGroup> {
+        var groups = edits.modifiedGroups
+        if isRaw {
+            if edits.rawColour == Edits.rawDefaults.rawColour { groups.remove(.colorNoise) }
+            else { groups.insert(.colorNoise) }
+        }
+        return groups
+    }
+
     // Photo-specific groups such as gradients belong here only by explicit
     // selection. Heal belongs to the original and stays out of the picker.
     package var presetGroups: Set<EditGroup> {
         modifiedGroups.subtracting([.whiteBalance, .exposure, .crop, .rotation])
     }
+}
 
+extension Edits {
     package var modifiedGroups: Set<EditGroup> {
         // Imported presets can store explicit zeros in otherwise neutral settings.
         var source = self

@@ -306,7 +306,7 @@ struct Workspace: View {
                     switch sheet {
                     case .savePreset, .renamePreset:
                         SettingsPicker(lib: lib, syncing: false,
-                                       groups: lib.editingPreset?.saved?.groups ?? lib.sheetSource?.edits.presetGroups ?? [],
+                                       groups: lib.editingPreset?.saved?.groups ?? lib.sheetSource?.presetGroups ?? [],
                                        presetName: lib.editingPreset?.name ?? "", folder: lib.editingPreset?.group ?? "My Presets")
                     case .copySettings, .syncSettings:
                         SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.copyGroups)

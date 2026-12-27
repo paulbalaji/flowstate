@@ -1232,7 +1232,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     let xml = """
     <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
       <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/"
-        c:Sharpness="40" c:LuminanceSmoothing="10" c:ColorNoiseReduction="25"/>
+        c:Sharpness="40" c:LuminanceSmoothing="10" c:ColorNoiseReduction="60"/>
     </r:RDF>
     """
     try Data(xml.utf8).write(to: file)
@@ -1262,7 +1262,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         (\.sharpen, .sharpening), (\.luminance, .luminanceNoise), (\.chroma, .colorNoise)
     ]
     var remaining = Set(controls.map { $0.1 })
-    guard first.edits.modifiedGroups == remaining else { throw Failure("Missing RAW detail settings") }
+    guard first.modifiedGroups == remaining else { throw Failure("Missing RAW detail settings") }
     for (key, group) in controls {
         func slider() -> DevelopSlider {
             DetailPanel(value: binding, lib: lib, photo: first).amount(group.title, key)
@@ -1274,9 +1274,10 @@ func checkMixedDeliveries(_ root: URL) throws {
         undo.endUndoGrouping()
         remaining.remove(group)
         let after = lib.photos.map(\.edits)
-        guard changed, lib.active?.edits.modifiedGroups == remaining,
-              lib.photos.first(where: { $0.id == second.id })?.edits.modifiedGroups == remaining.union([.exposure]),
-              lib.photos.first(where: { $0.id == jpeg.id })?.edits == jpeg.edits else {
+        let expectedJPEG = group == .colorNoise ? first.initialEdits : jpeg.edits
+        guard changed, lib.active?.modifiedGroups == remaining,
+              lib.photos.first(where: { $0.id == second.id })?.modifiedGroups == remaining.union([.exposure]),
+              lib.photos.first(where: { $0.id == jpeg.id })?.edits == expectedJPEG else {
             throw Failure("Auto Sync reset of \(group.title)")
         }
         undo.groupsByEvent = true
