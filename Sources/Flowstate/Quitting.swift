@@ -31,6 +31,16 @@ struct UnfinishedWork {
     var limit = Duration.seconds(10)
     private var busy = false
 
+    /// macOS can remember that the window was closed and start the app without one. Open it as a click in the Dock does.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        DispatchQueue.main.async {
+            guard !NSApp.windows.contains(where: \.canBecomeMain) else { return }
+            let click = NSAppleEventDescriptor(eventClass: kCoreEventClass, eventID: kAEReopenApplication, targetDescriptor: .currentProcess(),
+                                               returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+            _ = try? click.sendEvent(options: .noReply, timeout: 1)
+        }
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !busy else { return .terminateCancel }
         guard let library = projects?.library, let job = library.job, let work = library.unfinished, work.left > 0 else { return .terminateNow }

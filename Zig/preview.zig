@@ -1453,6 +1453,80 @@ test "reduced RAW keeps fractional camera colours and reverses the crop across p
     }
 }
 
+// Colour matrices of the seven supported cameras. Leica, Ricoh and Apple
+// write theirs into every DNG. Leica's and Ricoh's are rounded, since only the
+// lamps matter here. A public iPhone 15 Pro file stands in for the 18 Pro,
+// formats/raw/Apple/iPhone_15_Pro/Apple_iPhone15_pro_jpegxl_linear_no_opcodes.dng
+// in github.com/immich-app/test-assets at ee92ed3e.
+const lamp_cameras = blk: {
+    const Profile = @import("dcp.zig").Profile;
+    const p = @import("camera_profiles.zig");
+    const q3 = Profile{ .illuminant1 = 17, .illuminant2 = 21, .matrix1 = .{ 1.54, -0.69, -0.02, -0.39, 1.38, 0.23, -0.05, 0.14, 0.65 }, .matrix2 = .{ 1.04, -0.36, -0.10, -0.35, 1.14, 0.17, -0.09, 0.18, 0.44 } };
+    const gr3 = Profile{ .illuminant1 = 17, .illuminant2 = 21, .matrix1 = .{ 0.65, -0.27, -0.03, -0.38, 1.00, 0.45, -0.01, 0.04, 0.72 }, .matrix2 = .{ 0.60, -0.14, -0.08, -0.46, 1.27, 0.21, -0.07, 0.15, 0.58 } };
+    const phone = Profile{ .illuminant1 = 17, .illuminant2 = 21, .matrix1 = .{ 1.3125, -0.6664, -0.2369, -0.4401, 1.4986, -0.0341, -0.0448, 0.1467, 0.6391 }, .matrix2 = .{ 0.9663, -0.3877, -0.1342, -0.4061, 1.2983, 0.0852, -0.1001, 0.2105, 0.4738 } };
+    break :blk [7]Profile{ p.eos5d4, p.a7iv, p.cameras.get(.r6).matrices.?, p.cameras.get(.zr).matrices.?, q3, gr3, phone };
+};
+
+test "blue and violet lamps keep their light on all seven cameras, in Metal as on the CPU" {
+    const luminance = @import("import_scene.zig").luminance;
+    const w = 256;
+    const reds = [_]f32{ 0, 0.05, 0.2, 0.45 };
+    const levels = [_]f32{ 1, 0.2, 0.03 };
+    const h = reds.len * levels.len;
+    const neutral = [3]f64{ 0.5, 1, 0.625 };
+    // Each row fades the green of a lamp out, so it starts as an ordinary
+    // blue and ends beyond every real colour.
+    const samples = try allocator.alloc(sdr.Linear, w * h);
+    defer allocator.free(samples);
+    for (samples, 0..) |*sample, i| {
+        const row = i / w;
+        const green = 0.7 * (1 - @as(f32, @floatFromInt(i % w)) / (w - 1));
+        for (sample, [3]f32{ reds[row % reds.len], green, 1 }, neutral) |*v, c, n| v.* = 65535 * 0.6 * levels[row / reds.len] * c * @as(f32, @floatCast(n));
+    }
+    for (lamp_cameras) |profile| {
+        const frame = raw.Prepared{
+            .model = .{ .a7iv = .compressed },
+            .camera_profile = profile,
+            .colour = .{ .averages = samples },
+            .width = w,
+            .height = h,
+            .neutral = neutral,
+            .baseline = 0,
+            .reduced = true,
+        };
+        var input: [*]f32 = undefined;
+        const canvas = sg_preview_prepare(w, h, w, &.{ .frame = &frame }, &input) orelse return unavailable();
+        defer sg_preview_release(canvas);
+        var strong = d.Settings{ .shadows = -60, .highlights = -60, .contrast = 40, .vibrance = 40, .saturation = 40 };
+        strong.glow.count = 1;
+        strong.glow.entries[0].amount = 60;
+        var local = d.Settings{ .clarity = 60, .dehaze = 40, .texture = 40, .luminance = 40, .chroma = 40, .sharpen = 60 };
+        local.mixer[5].luminance = -60;
+        for ([_]d.Settings{ .{}, strong, local }, 0..) |edits, k| for ([_]bool{ false, true }) |mono| {
+            const options = raw.Settings{ .monochrome = mono, .develop = &edits };
+            const expected = try allocator.alloc(Pixel, w * h);
+            defer allocator.free(expected);
+            try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, if (mono) 2 else 1, expected.ptr, w, h, &options));
+            var seconds: f64 = undefined;
+            const actual = sg_preview_render(canvas, &options, &seconds) orelse return error.Metal;
+            var least: [levels.len]u16 = @splat(65535);
+            var before: f64 = 0;
+            for (expected, actual[0 .. w * h], 0..) |a, b, i| {
+                for (a, b) |x, y| try std.testing.expect(@max(x, y) - @min(x, y) <= @as(u16, if (k == 0) 1 else 8));
+                const level = &least[i / w / reds.len];
+                // Dehaze may clear the darkest blue that has no red at all.
+                if (k != 2 or i / w % reds.len > 1) level.* = @min(level.*, @max(a[0], a[1], a[2]));
+                // Fading a lamp's green out must not show an edge.
+                const now = luminance(.{ @floatFromInt(a[0]), @floatFromInt(a[1]), @floatFromInt(a[2]) });
+                if (k == 0 and i % w != 0) try std.testing.expect(now < 1.06 * before + 4 and now > 0.85 * before - 4);
+                before = now;
+            }
+            // No lamp may go out.
+            try std.testing.expect(least[0] > 5000 and least[1] > 1500 and least[2] > 200);
+        };
+    }
+}
+
 test "live RAW sections rotate the sensor once and keep the same pixels across exposure changes" {
     var samples: [8][3]u16 = .{
         @splat(0),                .{ 335, 690, 432 },       .{ 5111, 12456, 16789 }, @splat(1256),

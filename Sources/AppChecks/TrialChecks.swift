@@ -1,4 +1,5 @@
 import AppKit
+@testable import Flowstate
 import Foundation
 import Grain
 import GrainZig

@@ -1,4 +1,5 @@
 import AppKit
+@testable import Flowstate
 import Grain
 import SQLite3
 
