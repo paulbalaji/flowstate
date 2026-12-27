@@ -1867,6 +1867,14 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
             undo.redo()
             guard lib.inUse(preset) else { throw Failure("The row stays dark after Redo") }
             undo.undo()
+            guard let photo = lib.active else { throw Failure("No photo") }
+            var edits = photo.edits
+            edits.exposure = 0.3
+            undo.beginUndoGrouping()
+            lib.commit(photo, edits)
+            undo.endUndoGrouping()
+            guard !lib.inUse(preset) else { throw Failure("A slider lights the row of an undone preset") }
+            undo.undo()
         }
         try apply([photos[0].id], [1, 0, 0], "Apply to This Photo")
         try apply(lib.selected, [1, 1, 0], "Apply to 2 Photos")
@@ -1901,8 +1909,12 @@ private func checkImportSafety() throws -> Bool {
          "Cancelled. 5 photos copied to Harbour. 1 photo already in the catalogue. 2 photos failed."),
         (ImportReceipt(folder: nil, cancelled: true), "Cancelled. No photos added.")
     ] where receipt.text != text { throw Failure("Import says \(receipt.text)") }
-    guard ImportReceipt.disconnected((3, false)).contains("still on the card"), ImportReceipt.disconnected((3, true)).contains("3 photos copied"),
-          !ImportReceipt.disconnected(nil).contains("so far") else { throw Failure("What a disconnected card says") }
+    let card = URL(filePath: "/Volumes/EOS", directoryHint: .isDirectory)
+    let files = ["/Volumes/EOS/DCIM/1.jpg", "/Volumes/EOS/DCIM/2.jpg", "/Volumes/EOS 2/3.jpg", "/Pictures/4.jpg"].map { URL(filePath: $0) }
+    let added = ImportReceipt.disconnected(card, (files, false)), copied = ImportReceipt.disconnected(card, (files, true))
+    guard added.contains("2 photos added so far. The files are still on the card") else { throw Failure("After a card and a disk it says \(added)") }
+    guard copied.contains("4 photos copied"), !ImportReceipt.disconnected(card, ([files[3]], false)).contains("so far"),
+          !ImportReceipt.disconnected(card, nil).contains("so far") else { throw Failure("What a disconnected card says") }
     return true
 }
 
@@ -1925,8 +1937,19 @@ private func checkImportSafety() throws -> Bool {
     lib.includeSubfolders = false
     guard lib.current == top.id else { throw Failure("The selection did not move") }
     guard lib.sheetSelection.map(\.id) == [below.id], lib.sheetSource?.id == below.id else { throw Failure("The dialogue took over another photo") }
+    if let dialogue, !dialogue.texts.contains("1 photo") { throw Failure("The dialogue does not count its photos: \(dialogue.texts)") }
     if let dialogue { try dialogue.press("Save") } else { lib.sheet = nil }
     guard lib.sheet == nil, lib.photos.map(\.photographer) == ["Sam", "Alex"] else { throw Failure("The credit went to \(lib.photos.map(\.photographer))") }
+    // Renaming touches the collection, not the selection.
+    if hasSession {
+        lib.scope = .album("Set")
+        lib.sheet = .rename
+        let rename = try SpokenView(Dialog(lib: lib, sheet: .rename), size: CGSize(width: 700, height: 500))
+        defer { rename.close() }
+        guard rename.contains("Save"), !rename.texts.contains(where: { $0.hasSuffix(" photos") }) else { throw Failure("Rename counts photos: \(rename.texts)") }
+        lib.sheet = nil
+        lib.scope = .folder(place)
+    }
     lib.showSubfolders(true)
     guard lib.includeSubfolders, lib.sheetSelection.isEmpty else { throw Failure("Show Photos in Subfolders after the dialogue") }
     return true
@@ -1973,6 +1996,19 @@ private func checkImportSafety() throws -> Bool {
     lib.job?.cancel()
     try finish()
     guard !lib.exporting.isEmpty, lib.exporting.values.allSatisfy({ $0 == .unfinished }) else { throw Failure("After Cancel \(lib.exporting)") }
+
+    // One photo, two files. The RAW copy succeeds and the JPEG cannot be rendered.
+    let raw = try workspacePhoto(originals.appending(path: "three.dng"), bytes: Data([1, 2, 3]))
+    try Data([1, 2, 3]).write(to: raw.url)
+    let both = try Library(catalogue: { let store = try Catalogue(at: root.appending(path: "Both")); try store.save([raw]); return store }())
+    both.selected = [raw.id]
+    var options = ExportOptions()
+    options.format = .both
+    both.export(to: folder, options: options)
+    for _ in 0..<200 where both.job != nil { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+    guard FileManager.default.fileExists(atPath: folder.appending(path: "three.dng").path), both.exporting == [raw.id: .unfinished] else {
+        throw Failure("A RAW copy hides the JPEG that failed: \(both.exporting) \(both.status)")
+    }
 
     // Waiting and rejected are both dim. They must not look the same.
     func draw(_ flag: Flag, _ mark: ExportMark?) throws -> [UInt8] {
@@ -2086,6 +2122,8 @@ private struct PanelHost: View {
     private func label(_ element: NSObject) -> String { read(element, "accessibilityLabel") as? String ?? "" }
 
     var labels: [String] { all().map(label).filter { !$0.isEmpty } }
+    /// Plain text is a value, not a label.
+    var texts: [String] { all().compactMap { read($0, "accessibilityValue") as? String } }
     func contains(_ name: String) -> Bool { all().contains { label($0) == name } }
     func frame(_ name: String) -> CGRect { all().first { label($0) == name }.flatMap { read($0, "accessibilityFrame") as? NSValue }?.rectValue ?? .zero }
     func isSelected(_ name: String) -> Bool {

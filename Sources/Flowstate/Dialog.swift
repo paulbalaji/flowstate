@@ -96,7 +96,7 @@ struct Dialog: View {
 
     private func actions(_ plan: TimePlan?) -> some View {
         HStack {
-            if sheet != .smart, sheet != .time { Text(photoCountLabel(lib.sheetSelection.count)).foregroundStyle(Color.quietInk) }
+            if sheet == .album || sheet == .credit { Text(photoCountLabel(lib.sheetSelection.count)).foregroundStyle(Color.quietInk) }
             Spacer()
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
             Button("Save") {

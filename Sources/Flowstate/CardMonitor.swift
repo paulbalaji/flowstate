@@ -42,7 +42,7 @@ struct CardMonitor: ViewModifier {
                 guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
                 offers.removeAll { $0.path == volume.path }
                 guard lib.importCards.contains(where: { $0.path == volume.path }) || lib.offeredCard?.path == volume.path else { return }
-                let notice = ImportReceipt.disconnected(lib.incoming)
+                let notice = ImportReceipt.disconnected(volume, lib.incoming)
                 lib.job?.cancel()
                 if lib.sheet == .ingest { lib.sheet = nil }
                 lib.offeredCard = nil

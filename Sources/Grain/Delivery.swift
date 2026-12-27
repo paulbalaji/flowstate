@@ -42,6 +42,8 @@ package struct RenderedJPEG: Sendable {
 package struct DeliveryReport: Sendable {
     package fileprivate(set) var renderedJPEG: RenderedJPEG?
     package fileprivate(set) var writtenIDs = [String]()
+    /// One photo can write two files, so it can be here and in `writtenIDs`.
+    package fileprivate(set) var failedIDs = Set<String>()
     package fileprivate(set) var written = [URL]()
     package fileprivate(set) var skipped = [String]()
     package fileprivate(set) var failed = [String]()
@@ -186,7 +188,10 @@ extension Imaging {
                 report.written.append(destination)
                 report.writtenIDs.append(output.source.id)
             } catch is CancellationError { throw CancellationError() }
-            catch { report.failed.append("\(output.name) · \(error.localizedDescription)") }
+            catch {
+                report.failed.append("\(output.name) · \(error.localizedDescription)")
+                report.failedIDs.insert(output.source.id)
+            }
         }
         return report
     }

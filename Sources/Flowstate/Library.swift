@@ -52,7 +52,7 @@ final class Library {
     private(set) var photos: [Photo]
     private(set) var visible = [Photo]()
     var selected = Set<String>() { willSet { if newValue != selected { finishTyping() } } }
-    @ObservationIgnored var appliedPreset: (preset: URL, photo: String, before: Edits)?
+    @ObservationIgnored var appliedPreset: AppliedPreset?
     var current: String? {
         willSet { if newValue != current { finishTyping() } }
         didSet {
@@ -880,6 +880,7 @@ final class Library {
                     }
                     history[p.id] = Array(([photos[i].edits] + (history[p.id] ?? [])).prefix(20))
                 }
+                if appliedPreset?.photo == p.id { appliedPreset?.follow(p.edits) }
                 photos[i] = p
             }
             if case .album(let title) = scope, !photos.contains(where: { $0.albums.contains(title) }) { scope = .all }
@@ -972,7 +973,7 @@ final class Library {
     }
 
     /// What the import under way has finished so far.
-    @ObservationIgnored private(set) var incoming: (added: Int, copied: Bool)?
+    @ObservationIgnored private(set) var incoming: (added: [URL], copied: Bool)?
 
     func ingest(_ files: [URL], destination: URL?, photographer: String, reviewing: Bool = false) {
         let discovery = reviewing ? monitor?.discovery : nil
@@ -987,7 +988,7 @@ final class Library {
                 status = ImportReceipt(folder: destination, cancelled: true).text
                 return
             }
-            incoming = (0, destination != nil)
+            incoming = ([], destination != nil)
             var added = 0, skipped = 0
             var failures = [String]()
             var first: Photo?
@@ -1013,7 +1014,7 @@ final class Library {
                     photos.append(photo)
                     if first == nil { first = photo }
                     added += 1
-                    incoming?.added = added
+                    incoming?.added.append(file)
                     if added == 1 || added % 25 == 0 { index() }
                 } catch is CancellationError { break }
                 catch { failures.append("\(file.path) · \(error.localizedDescription)") }
@@ -1102,9 +1103,7 @@ final class Library {
                 try Task.checkCancellation()
                 status = "Exporting \(i+1) of \(plans.count)"
                 let report = try await worker.deliver(plan, folder: folder, options: options)
-                for id in plan.photoIDs {
-                    exporting[id] = report.failed.isEmpty || report.writtenIDs.contains(id) ? nil : .unfinished
-                }
+                for id in plan.photoIDs { exporting[id] = report.failedIDs.contains(id) ? .unfinished : nil }
                 if openInJPEGmini, let jpeg = report.renderedJPEG { rendered.append(jpeg) }
                 written += report.written.count
                 skipped += report.skipped
@@ -1162,10 +1161,14 @@ struct ImportReceipt {
     }
 
     /// A card pulled out part of the way.
-    static func disconnected(_ progress: (added: Int, copied: Bool)?) -> String {
-        let label = "Card disconnected."
-        guard let progress, progress.added > 0 else { return label + " Reconnect the card to import from it." }
-        let photos = photoCountLabel(progress.added)
+    static func disconnected(_ card: URL, _ progress: (added: [URL], copied: Bool)?) -> String {
+        let label = "Card disconnected.", root = card.standardizedFileURL.pathComponents
+        // Photos added from a disk in the same import still open.
+        let count = progress.map { progress in
+            progress.copied ? progress.added.count : progress.added.filter { $0.standardizedFileURL.pathComponents.starts(with: root) }.count
+        } ?? 0
+        guard let progress, count > 0 else { return label + " Reconnect the card to import from it." }
+        let photos = photoCountLabel(count)
         return label + (progress.copied ? " \(photos) copied so far. Reconnect the card to copy the rest."
             : " \(photos) added so far. The files are still on the card, so flowstate can’t open them until you reconnect it.")
     }

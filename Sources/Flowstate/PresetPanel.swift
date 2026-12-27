@@ -98,6 +98,23 @@ private struct PresetEffect: View {
     }
 }
 
+/// Follows a preset through Undo and Redo. Once undone it stays dark, whatever is changed next.
+struct AppliedPreset {
+    let preset: URL, photo: String
+    let before: Edits
+    private var after: Edits?
+    private(set) var lit = false
+
+    init(preset: URL, photo: String, before: Edits) {
+        (self.preset, self.photo, self.before) = (preset, photo, before)
+    }
+
+    mutating func follow(_ edits: Edits) {
+        if edits == before { (after, lit) = (after ?? before, false) }
+        else if after == nil || edits == after { (after, lit) = (edits, true) }
+    }
+}
+
 extension Library {
     /// Without targets it reaches the same photos as a slider, so this one, or the selection while Auto Sync is on.
     func apply(_ preset: Preset, to targets: Set<String>? = nil) {
@@ -105,14 +122,14 @@ extension Library {
         draft = nil
         before = false
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))
-        if !inUse(preset) { appliedPreset = (preset.id, photo.id, photo.edits) }
+        if !inUse(preset) { appliedPreset = AppliedPreset(preset: preset.id, photo: photo.id, before: photo.edits) }
         change(targets ?? (sync ? selected : [photo.id])) { preset.apply(to: &$0) }
     }
 
     /// The last preset used on this photo, until Undo takes it back.
     func inUse(_ preset: Preset) -> Bool {
-        guard let appliedPreset, let active else { return false }
-        return appliedPreset.preset == preset.id && appliedPreset.photo == active.id && appliedPreset.before != active.edits
+        guard let active, let appliedPreset else { return false }
+        return appliedPreset.preset == preset.id && appliedPreset.photo == active.id && appliedPreset.lit
     }
 
     func choosePresets() {
