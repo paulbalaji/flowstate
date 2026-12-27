@@ -32,6 +32,8 @@ func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoC
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let bundle = CFBundleGetMainBundle(), path = folder.appending(path: "Settings").path
     (CFBundleGetInfoDictionary(bundle) as NSDictionary as? NSMutableDictionary)?["CFBundleIdentifier"] = path
+    // macOS keeps which windows were open for all copies of the app together. After a run without one, the next opened none.
+    CFPreferencesSetAppValue("ApplePersistence" as CFString, false as CFBoolean, path as CFString)
     // Too late if anything has read a setting. Prove it by reading, because a write could land in the user's file.
     CFPreferencesSetAppValue("testRun" as CFString, true as CFBoolean, path as CFString)
     return UserDefaults.standard.bool(forKey: "testRun")
