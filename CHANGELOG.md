@@ -50,6 +50,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Rating photos during export no longer stalls replacement of existing files in large catalogues.
 - Remove and Find Originals ask you to check again if the catalogue changes before you confirm. You can remove a virtual copy left without its original.
 - Find Exported Edit updates **Now** when you undo or redo an edit.
 - Trying an export again protects originals added, restored or reconnected since the first attempt, even when their filenames differ in case or accents.

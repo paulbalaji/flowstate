@@ -101,9 +101,9 @@ extension Checks {
     }
 
     @MainActor static func retryOriginalChecks(_ source: Photo, engine: Imaging, folder: URL, sensitive: Bool = false) async throws {
-        enum Change { case added, hardLink, symbolicFolder, relinked, moved, distinctCase }
+        enum Change { case added, hardLink, symbolicFile, symbolicFolder, relinked, moved, distinctCase }
         let files = FileManager.default
-        let changes: [Change] = sensitive ? [.distinctCase] : [.added, .hardLink, .symbolicFolder, .relinked, .moved]
+        let changes: [Change] = sensitive ? [.distinctCase] : [.added, .hardLink, .symbolicFile, .symbolicFolder, .relinked, .moved]
         for change in changes {
             let root = folder.appending(path: "Retry-\(change)")
             let db = try Catalogue(at: root)
@@ -137,6 +137,9 @@ extension Checks {
             case .hardLink:
                 camera = previous
                 try files.linkItem(at: target, to: camera)
+            case .symbolicFile:
+                camera = previous
+                try files.createSymbolicLink(at: camera, withDestinationURL: target)
             case .symbolicFolder:
                 let alias = folder.appending(path: "Alias")
                 try files.createSymbolicLink(at: alias, withDestinationURL: root)
@@ -166,9 +169,50 @@ extension Checks {
         }
     }
 
+    @MainActor static func liveOriginalChecks(_ source: Photo, engine: Imaging, folder: URL) async throws {
+        let root = folder.appending(path: "Live")
+        let db = try Catalogue(at: root)
+        let photos = [source] + (1...3).map { _ in source.copyVersion() }
+        try db.save(photos)
+        var options = ExportOptions()
+        options.prefix = "Proof"
+        options.conflict = .replace
+        let files = FileManager.default
+        let targets = try options.filenames(photos).map { root.appending(path: $0) }
+        for url in targets { try fixture(at: url, stripes: true) }
+        let original = try Data(contentsOf: targets[1])
+        var camera = try await engine.ingest(targets[1])
+        // Confirmed replacements run in order, one file per progress callback.
+        let batch = try await engine.prepareExport(photos, catalogue: photos, folder: root, options: options) { _ in
+            throw POSIXError(.ENOTSUP)
+        }
+        var errorDuringChange: Error?
+        let reports = try await engine.export(batch, journal: Catalogue.Journal(db)) { count, _, _ in
+            do {
+                switch count {
+                case 1: try db.save([camera])
+                case 2:
+                    try files.removeItem(at: camera.url)
+                    camera = try db.relink(camera, to: targets[2])[0]
+                case 3:
+                    try files.removeItem(at: targets[3])
+                    try files.moveItem(at: camera.url, to: targets[3])
+                    camera = try db.relink(camera, to: targets[3])[0]
+                default: break
+                }
+            } catch { errorDuringChange = error }
+        }
+        if let errorDuringChange { throw errorDuringChange }
+        try expect(try reports.flatMap(\.written) == [targets[0]] &&
+                   reports.flatMap(\.failed) == targets.dropFirst().map { $0.lastPathComponent + " · Original photo protected." } &&
+                   Data(contentsOf: camera.url) == original,
+                   "Replace protects the same original through Add, relink and move during one export")
+    }
+
     static func conflictChecks(_ source: Photo, engine: Imaging, folder: URL) async throws {
         let files = FileManager.default
         try await retryOriginalChecks(source, engine: engine, folder: folder)
+        try await liveOriginalChecks(source, engine: engine, folder: folder)
         let root = folder.appending(path: "conflicts")
         try files.createDirectory(at: root, withIntermediateDirectories: false)
         let existing = root.appending(path: "Job-0001.jpg")
