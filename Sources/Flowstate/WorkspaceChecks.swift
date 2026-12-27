@@ -697,9 +697,9 @@ final class PointerWindow: NSWindow {
     }
 
     /// `count` is what the system says about a click: two for the second one at the same place in quick succession.
-    func send(_ type: NSEvent.EventType, at point: CGPoint, count: Int = 1) throws {
+    func send(_ type: NSEvent.EventType, at point: CGPoint, count: Int = 1, modifiers: NSEvent.ModifierFlags = []) throws {
         mouse = point
-        guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+        guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
         // The app's own queue makes it the current event, as in the app. On macOS 26 the queue can turn
         // the place in the window into the one on the screen, so the window gets the original.
@@ -712,9 +712,9 @@ final class PointerWindow: NSWindow {
         if type == .leftMouseDown { (buttonDown, dropsKeys) = (true, Self.appKitDropsKeys()) } else if type == .leftMouseUp { loseRelease() }
     }
 
-    func click(_ point: CGPoint, count: Int = 1) throws {
+    func click(_ point: CGPoint, count: Int = 1, modifiers: NSEvent.ModifierFlags = []) throws {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            try send(type, at: point, count: count)
+            try send(type, at: point, count: count, modifiers: modifiers)
             try nextTurn("The window did not process the click")
             contentView?.layoutSubtreeIfNeeded()
         }
@@ -1318,10 +1318,10 @@ let menuCheck = "--check-menu"
 
     func close() { lib.stopMonitoring(); spoken.close() }
 
-    func click(_ name: String) throws {
+    func click(_ name: String, modifiers: NSEvent.ModifierFlags = []) throws {
         let frame = window.convertFromScreen(spoken.frame(name))
         guard frame.width > 0 else { throw Failure("Nothing on screen is called \(name)") }
-        try window.click(CGPoint(x: frame.midX, y: frame.midY))
+        try window.click(CGPoint(x: frame.midX, y: frame.midY), modifiers: modifiers)
     }
 
     /// Before macOS 26 a text field follows the mouse in a loop of its own, which ends only with a release that is already waiting.
@@ -1459,6 +1459,12 @@ let menuCheck = "--check-menu"
     guard spoken.contains("Import 3 photos"), spoken.isSelected("1.jpg") else { throw Failure("Photos in the catalogue cannot be ticked") }
     try click("Deselect photos already in the catalogue")
     guard !spoken.isSelected("1.jpg") else { throw Failure("Photos in the catalogue cannot be unticked again") }
+    try click("3.jpg")
+    try stage.click("1.jpg", modifiers: .shift)
+    guard spoken.contains("Import 3 photos") else { throw Failure("Shift-click does not tick a range") }
+    try click("2.jpg")
+    try stage.click("3.jpg", modifiers: .shift)
+    guard spoken.contains("Import 1 photo"), spoken.isSelected("1.jpg") else { throw Failure("Shift-click does not untick a range") }
     try click("Cancel")
 
     // Closing the window in the middle of a review stops the folder watch, not the import.

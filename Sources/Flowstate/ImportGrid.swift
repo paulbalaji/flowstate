@@ -51,7 +51,15 @@ final class ImportSelection {
 
     func isSelected(_ url: URL) -> Bool { included != exceptions.contains(url) }
 
-    func toggle(_ url: URL) { select([url], !isSelected(url)) }
+    /// The photo clicked last. With Shift, everything from there to the next click gets the same tick.
+    @ObservationIgnored private var anchor: URL?
+
+    func click(_ url: URL, range: Bool) {
+        if range, let anchor, let from = files.firstIndex(of: anchor), let to = files.firstIndex(of: url) {
+            select(files[min(from, to)...max(from, to)], isSelected(anchor))
+        } else { select([url], !isSelected(url)) }
+        anchor = url
+    }
 
     private func select(_ urls: some Sequence<URL>, _ enabled: Bool) {
         var changed = exceptions, bytes = exceptionBytes
@@ -71,6 +79,7 @@ final class ImportSelection {
         included = enabled
         knownSelected = enabled
         exceptions.removeAll()
+        anchor = nil
         exceptionBytes = 0
     }
 
@@ -235,7 +244,7 @@ private struct ImportTile: View {
 
     var body: some View {
         let checked = selection.isSelected(url), known = selection.known.contains(url)
-        Button { selection.toggle(url) } label: {
+        Button { selection.click(url, range: NSApp.currentEvent?.modifierFlags.contains(.shift) == true) } label: {
             VStack(spacing: 0) {
                 Color.clear.aspectRatio(1.5, contentMode: .fit)
                     .overlay {
