@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Supported RAWs open at any ISO in flowstate, but noisy photos can still show coloured speckles. What works, what doesn’t and what we’re working on.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://flowstate.rocks/features/high-iso/">
+  <meta property="og:title" content="Photos at high ISO · flowstate">
+  <meta property="og:description" content="Supported RAWs open at any ISO in flowstate, but noisy photos can still show coloured speckles. What works, what doesn’t and what we’re working on.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A mountain in Glacier National Park at sunrise above the flowstate name and mark">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Photos at high ISO · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/features/high-iso/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/" aria-current="true">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when"><a href="/roadmap/">Being worked on</a></p>
+        <h1 id="title">Photos at high ISO</h1>
+      </div>
+      <div>
+        <p>Supported RAWs open at any ISO. That doesn’t mean they look right. Photos of people taken in little light can still show coloured speckles on the skin.</p>
+      </div>
+    </section>
+
+    <figure>
+      <img src="/photos/iso-sketch.svg" width="824" height="240" alt="Two drawings of a person with a red scarf. In the first, coloured dots cover the face. In the second the dots are fine and grey, and the scarf is still red">
+      <figcaption>A sketch, not a result. On the left the problem, on the right what we’re after: the speckles lose their colour and the scarf keeps its own.</figcaption>
+    </figure>
+
+    <section class="prose" aria-labelledby="see-title">
+      <h2 id="see-title">What you may see</h2>
+      <div>
+        <p>The speckles show at 100%, most of all on skin. On the EOS 5D Mark IV there’s also a jump at ISO 2000, where they suddenly change from one setting to the next.</p>
+        <p>In 0.5.0, deep blue and violet stage light can turn black. That’s fixed in development and waits for 0.6.0.</p>
+        <p>With a noisy photo, the shadows can shift while you drag a slider, or differ a little between Develop and the export.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="why-title">
+      <h2 id="why-title">Why we don’t just smooth more</h2>
+      <div>
+        <p>Stronger noise reduction removes the speckles, but it can also take the colour out of fine edges. We want both, clean skin and edges that keep their colour.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="done-title">
+      <h2 id="done-title">What has improved</h2>
+      <div>
+        <p>New RAWs start with colour noise reduction at 25 since 0.4.0. Before that it was 0. On the Leica Q3 and Ricoh GR III it also changes gradually from one ISO to the next. Photos you imported earlier keep their settings.</p>
+        <p>0.5.0 opens the few files from the Leica Q3 and EOS R6 Mark III that 0.4.0 refused by mistake.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="far-title">
+      <h2 id="far-title">How far from Lightroom</h2>
+      <div>
+        <p>For 0.3.0 we set 13 photos aside to compare. None matched Lightroom closely in both Colour and Monochrome, in Develop and in the export. Monochrome exports came closest. That was before the changes above.</p>
+        <p>Which ISO settings we’ve checked depends on the camera. <a href="/features/raw/">See the list</a></p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="next-title">
+      <h2 id="next-title">What we’re working on</h2>
+      <div>
+        <p>Clean skin at 100%, while coloured edges stay. We don’t have a version of this that’s good enough yet, so we can’t say when it will be ready.</p>
+        <p>Develop and the export should also show the same picture, and sliders should react as fast as on a clean photo.</p>
+        <p>Each camera needs checking at low, middle and high ISO on separate shoots.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="now-title">
+      <h2 id="now-title">Until then</h2>
+      <div>
+        <p>Look at noisy photos at 100% before you send them out. If you see speckles, raise Colour under Noise Reduction in Develop.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

@@ -216,6 +216,8 @@ figcaption { max-width: 44rem; margin-top: .875rem; font-size: .875rem }
 .beside h2 { margin-bottom: 1.25rem }
 .beside p + p { margin-top: 1rem }
 .beside div { max-width: 32rem }
+/* A picture under 1,000 pixels wide would look soft any larger. */
+.beside.small picture { max-width: 30rem }
 /* The same part of one photo in several versions. */
 .strip ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 1.5rem .5rem }
 .strip p { max-width: 40rem; margin: 1.25rem 0 1.75rem }

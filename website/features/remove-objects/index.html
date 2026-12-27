@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Planned for flowstate 0.6.0: paint over a person, a sign or a bin and fill the gap from the rest of the photo. What’s decided and what’s still open.">
+  <meta name="description" content="Planned for flowstate 0.6.0: paint over a person, a sign or a bin and fill the gap from the rest of the photo. What’s decided and what’s open.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/features/remove-objects/">
   <meta property="og:title" content="Remove larger objects · flowstate">
-  <meta property="og:description" content="Planned for flowstate 0.6.0: paint over a person, a sign or a bin and fill the gap from the rest of the photo. What’s decided and what’s still open.">
+  <meta property="og:description" content="Planned for flowstate 0.6.0: paint over a person, a sign or a bin and fill the gap from the rest of the photo. What’s decided and what’s open.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -38,18 +38,20 @@
   <main>
     <section class="topic" aria-labelledby="title">
       <div>
-        <p class="when"><a href="/roadmap/">Planned for 0.6.0</a></p>
+        <p class="when"><a href="/roadmap/">Planned for 0.6.0</a>, begun</p>
         <h1 id="title">Remove larger objects</h1>
       </div>
-      <p>Paint over a person, a sign or a bin, and flowstate fills the gap from the rest of the photo. This isn’t in the app yet, and the plan can change.</p>
+      <div>
+        <p>Paint over a person, a sign or a bin, and flowstate fills the gap from the rest of the photo. We’ve begun work on it. It isn’t in the app yet, and the plan can change.</p>
+      </div>
     </section>
 
-    <section class="facts" aria-labelledby="problem-title">
+    <section class="prose" aria-labelledby="problem-title">
       <h2 id="problem-title">Why Heal isn’t enough</h2>
-      <ul>
-        <li><strong>It covers small marks.</strong> A repair in <a href="/features/heal/">Heal</a> has to fit inside 1% of the photo. A person or a sign is usually larger.</li>
-        <li><strong>It copies one place.</strong> A person in front of a brick wall leaves a gap where the rows have to carry on. One copied patch rarely lines up on every side.</li>
-      </ul>
+      <div>
+        <p><a href="/features/heal/">Heal</a> covers a mark with one clean place from the same photo. That works for dust. A person in front of a brick wall leaves a gap where the rows have to carry on, and one copied patch rarely lines up on every side.</p>
+        <p>A repair also has to fit inside 1% of the photo. A person or a sign usually doesn’t.</p>
+      </div>
     </section>
 
     <figure>
@@ -57,41 +59,29 @@
       <figcaption>A sketch, not a result. On the left, a patch from one place covers a sign. On the right, the rows carry on.</figcaption>
     </figure>
 
-    <section class="facts" aria-labelledby="plan-title">
-      <h2 id="plan-title">What we plan</h2>
-      <ul>
-        <li><strong>Fill larger gaps.</strong> Sky, grass, sand, brick and water, with the lines that cross them.</li>
-        <li><strong>Blend in.</strong> The fill should match the brightness, sharpness and grain around its edge.</li>
-        <li><strong>Try another.</strong> If the first fill looks wrong, ask for a different one.</li>
-        <li><strong>Change your mind.</strong> You can come back to a repair later, like a spot in Heal.</li>
-        <li><strong>See what you get.</strong> The result has to look the same at Fit, at 100% and in the export.</li>
-        <li><strong>Say no.</strong> If a gap is too difficult, flowstate should tell you instead of leaving a mess.</li>
-      </ul>
+    <section class="prose" aria-labelledby="good-title">
+      <h2 id="good-title">What a good fill needs</h2>
+      <div>
+        <p>It has to work on sky, grass, sand, brick and water, and on lines that cross the gap. Brightness, sharpness and grain have to match around the edge. And it has to look the same at Fit, at 100% and in the export.</p>
+        <p>If the first fill looks wrong, you should be able to ask for another, or come back later and change it. If a gap is too difficult, flowstate should say so instead of leaving a mess.</p>
+      </div>
     </section>
 
     <section class="facts" aria-labelledby="decided-title">
       <h2 id="decided-title">Decided</h2>
       <ul>
-        <li><strong>Part of Heal.</strong> Both jobs start with painting over something, so there won’t be a second tool.</li>
-        <li><strong>On your Mac.</strong> No account and no upload. The original stays as it is.</li>
-        <li><strong>One photo at a time.</strong> Presets leave repairs out. Copying them to another photo stays off unless you choose it.</li>
+        <li><strong>Part of Heal.</strong> There’s no separate button for large objects.</li>
+        <li><strong>On your Mac.</strong> The photo isn’t uploaded, and the original stays as it is.</li>
+        <li><strong>One photo at a time.</strong> Presets leave repairs out. Copying them to another photo is off unless you choose it.</li>
       </ul>
     </section>
 
-    <section class="facts" aria-labelledby="open-title">
+    <section class="prose" aria-labelledby="open-title">
       <h2 id="open-title">Still open</h2>
-      <ul>
-        <li><strong>Is the photo itself enough?</strong> We start with pieces of the same photo. If that isn’t good enough, we’ll try a small model that runs on the Mac and has a licence that lets us ship it.</li>
-        <li><strong>When is it good enough?</strong> A fill can have perfect edges and still look wrong. We’ll judge it on photos where we know what was behind the object.</li>
-      </ul>
-    </section>
-
-    <section class="facts" aria-labelledby="more-title">
-      <h2 id="more-title">Until then</h2>
-      <ul>
-        <li><strong><a href="/features/heal/">Heal small spots</a></strong> Covers dust, stones and other small marks today.</li>
-        <li><strong><a href="/roadmap/">Roadmap</a></strong> What else is planned for 0.6.0 and later.</li>
-      </ul>
+      <div>
+        <p>Is the photo itself enough? We start with pieces of the same photo. If that isn’t good enough, we’ll try a small model that runs on the Mac and has a licence that lets us ship it.</p>
+        <p>When is it good enough? A fill can have perfect edges and still look wrong. So we’ll judge it on photos where we know what was behind the object.</p>
+      </div>
     </section>
   </main>
 

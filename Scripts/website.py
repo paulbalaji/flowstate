@@ -177,6 +177,9 @@ def problems(pages):
             yield f"{page.path} has two full stops in a row"
         for word in FILLER.findall(re.sub("<[^>]+>", " ", text)):
             yield f"{page.path} says “{word}”. Say what it does instead"
+        for section in re.findall(r'<section class="beside".*?</section>', text, re.S):
+            if any(int(width) < 1000 for width in re.findall(r'<img[^>]* width="(\d+)"', section)):
+                yield f"{page.path} stretches a small picture. Use class=\"beside small\""
         if FEEDBACK.search(re.sub("<[^>]+>", " ", text)):
             yield f"{page.path} mentions someone’s feedback. Give the reason itself"
         if not jpeg_size(ROOT / page.image[0].lstrip("/")):

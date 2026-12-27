@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="flowstate 0.4.0 compares up to six photos at 100%, crops freely and finds the edit behind an exported JPEG. What changed and what to know before you update.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-27T12:06:37Z">
+  <meta property="og:url" content="https://flowstate.rocks/blog/0-4-0/">
+  <meta property="og:title" content="flowstate 0.4.0: compare, crop and find an old edit · flowstate">
+  <meta property="og:description" content="flowstate 0.4.0 compares up to six photos at 100%, crops freely and finds the edit behind an exported JPEG. What changed and what to know before you update.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/photos/crop.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1320">
+  <meta property="og:image:height" content="550">
+  <meta property="og:image:alt" content="The shoreline of Lake McDonald runs level across the crop grid in flowstate">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>flowstate 0.4.0: compare, crop and find an old edit · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/0-4-0/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when">flowstate 0.4.0, 27 December 2026</p>
+        <h1 id="title">Compare, crop and find an old edit</h1>
+      </div>
+      <div>
+        <p>0.4.0 is about choosing between similar photos, straightening a horizon and getting back to the edit behind a file you’ve already sent out.</p>
+        <p class="get"><a href="#before">Before you update</a></p>
+      </div>
+    </section>
+
+    <figure>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/compare-tall.avif"><source type="image/avif" srcset="/photos/compare.avif"><img src="/photos/compare.jpg" fetchpriority="high" width="2160" height="1440" alt="Compare: four mountain photographs in two rows, with stars and flags under each and the second one selected"></picture>
+      <figcaption>Compare, shown in 0.5.0.</figcaption>
+    </figure>
+
+    <section class="prose" aria-labelledby="compare-title">
+      <h2 id="compare-title">Which one is sharp?</h2>
+      <div>
+        <p>Until now you had to switch back and forth between two photos and remember what the last one looked like. Select two to six in Library and press C to see them together. Zoom to 100% and they pan together, so you check the same detail in all of them.</p>
+        <p>Sometimes the subject has moved between frames. Press K to shift one photo on its own, then K again, and they pan together from there. Stars and flags only go to the highlighted photo.</p>
+        <p>There’s one view for a pair and for a larger group, so there’s no separate mode for that. <a href="/features/compare/">More about Compare</a></p>
+      </div>
+    </section>
+
+    <section class="beside" aria-labelledby="crop-title">
+      <div>
+        <h2 id="crop-title">A crop that isn’t a fixed shape</h2>
+        <p>Crop only offered fixed shapes, and levelling a photo meant going to Transform. Now you press R and drag any edge or corner. Turn the photo by dragging outside the frame, or draw a line along the horizon.</p>
+        <p>Moving on to another photo used to throw an unfinished crop away. It’s kept now, and Esc cancels it. <a href="/features/crop/">More about cropping</a></p>
+      </div>
+      <picture><source type="image/avif" srcset="/photos/crop.avif"><img src="/photos/crop.jpg" loading="lazy" width="1320" height="550" alt="The shoreline of Lake McDonald runs level across the crop grid at sunrise, with the tilted photo dimmed around it"></picture>
+    </section>
+
+    <section class="prose" aria-labelledby="find-title">
+      <h2 id="find-title">The edit behind a file</h2>
+      <div>
+        <p>Say a client sends back a JPEG with a new name and asks for a print. You’ve changed the photo since. Which edit was it?</p>
+        <p>Drop the file on the window. If it came from this catalogue, flowstate opens the photo, shows the exported edit next to the current one and lets you save the old one as a snapshot or a virtual copy. Your current edit stays as it is.</p>
+        <p>This works because the catalogue now keeps a record of every export. Nothing is added to the file you send. Exports from before 0.4.0 have no record, so for those you only get photos that look like the file. <a href="/features/find-exported-edit/">How the search works</a></p>
+      </div>
+    </section>
+
+    <figure>
+      <picture><source type="image/avif" srcset="/photos/post-find-edit.avif"><img src="/photos/post-find-edit.jpg" loading="lazy" width="1992" height="926" alt="Two versions of Oldman Lake side by side, the exported edit on the left and the current black and white one on the right, with buttons to save a snapshot or a virtual copy"></picture>
+      <figcaption>The exported edit on the left, the current one on the right. Shown in 0.5.0.</figcaption>
+    </figure>
+
+    <section class="prose" aria-labelledby="versions-title">
+      <h2 id="versions-title">Keep more than one version</h2>
+      <div>
+        <p>Press ⌘' for a virtual copy. It has its own edits and shares the original, so there’s no second file on the drive. In Develop, ⌘N saves a named snapshot.</p>
+        <p>You can also save your own presets with just the settings you tick. Rest the pointer on a preset, a profile or a type of grain and the photo shows it before you click.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="grain-title">
+      <h2 id="grain-title">Grain that stays the same size</h2>
+      <div>
+        <p>In 0.3.0, a tighter crop could make the grain look larger. Now it stays the same size and strength at a given export size, however you crop. There are four types to choose from: Standard, Speckled, Coarse and Night Colour. <a href="/features/grain/">More about grain</a></p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="iso-title">
+      <h2 id="iso-title">Any ISO, and what that doesn’t mean</h2>
+      <div>
+        <p>Supported files from the seven cameras are no longer refused because of their ISO, even when the camera didn’t record it. A few from the Leica Q3 and EOS R6 Mark III still were, by mistake, until 0.5.0.</p>
+        <p>In 0.3.0, noisy RAWs also showed a lot of coloured speckles at 100%, because colour noise reduction started at 0. New RAWs start at 25. Photos you’ve already imported keep their settings.</p>
+        <p>It isn’t finished. <a href="/features/high-iso/">What’s still wrong at high ISO</a></p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="gone-title">
+      <h2 id="gone-title">Also different</h2>
+      <div>
+        <p>Import can check a second copy against the card. A project opens where you left it, with the same photo, filters and place in the grid. New Project moved to ⌥⌘N, because ⌘N now makes a collection in Library. Import no longer adds subject labels.</p>
+      </div>
+    </section>
+
+    <section class="facts" id="before" aria-labelledby="before-title">
+      <h2 id="before-title">Before you update</h2>
+      <ul>
+        <li><strong>Back up first.</strong> In 0.3.1, choose File → Back Up Catalogue… and back up your originals separately. Export any versions you want to keep.</li>
+        <li><strong>Some RAWs change.</strong> Grain, changes to Highlights, Shadows, Whites or Blacks, and a crop together with Transform can look different. Choose After update to see which photos.</li>
+        <li><strong>Some other photos do too.</strong> Edited JPEGs, HEICs, PNGs and TIFFs with a crop and Transform can change.</li>
+        <li><strong>There’s a way back.</strong> Open a copy of the dated backup in 0.3.1. Edits made after the update aren’t in it.</li>
+      </ul>
+    </section>
+
+    <section class="prose" aria-labelledby="all-title">
+      <h2 id="all-title">Every change</h2>
+      <div>
+        <p>The <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.4.0">release notes for 0.4.0</a> list everything, with the download.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

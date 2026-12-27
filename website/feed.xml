@@ -13,4 +13,39 @@
     <updated>2026-12-27T16:55:34Z</updated>
     <summary>flowstate 0.5.0 adds masks, Heal, Glow and Transform, and imports Lightroom Classic catalogues. What changed, why, and what to know before you update.</summary>
   </entry>
+  <entry>
+    <title>flowstate 0.4.0: compare, crop and find an old edit</title>
+    <link href="https://flowstate.rocks/blog/0-4-0/"/>
+    <id>https://flowstate.rocks/blog/0-4-0/</id>
+    <updated>2026-12-27T12:06:37Z</updated>
+    <summary>flowstate 0.4.0 compares up to six photos at 100%, crops freely and finds the edit behind an exported JPEG. What changed and what to know before you update.</summary>
+  </entry>
+  <entry>
+    <title>flowstate 0.3.1: RAWs that other apps have changed</title>
+    <link href="https://flowstate.rocks/blog/0-3-1/"/>
+    <id>https://flowstate.rocks/blog/0-3-1/</id>
+    <updated>2026-12-27T08:11:06Z</updated>
+    <summary>flowstate 0.3.1 opens RAWs after another app has saved ratings or keywords in them, and turns Nikon ZR portraits the right way up.</summary>
+  </entry>
+  <entry>
+    <title>flowstate 0.3.0: edit without Lightroom</title>
+    <link href="https://flowstate.rocks/blog/0-3-0/"/>
+    <id>https://flowstate.rocks/blog/0-3-0/</id>
+    <updated>2026-12-27T06:13:42Z</updated>
+    <summary>flowstate 0.3.0 has its own Colour and Monochrome profiles and exports edited 16-bit TIFFs. RAWs from cameras outside our list of seven no longer open.</summary>
+  </entry>
+  <entry>
+    <title>flowstate 0.2.0: a new name</title>
+    <link href="https://flowstate.rocks/blog/0-2-0/"/>
+    <id>https://flowstate.rocks/blog/0-2-0/</id>
+    <updated>2026-12-27T02:48:00Z</updated>
+    <summary>Silvergrain became flowstate in 0.2.0. You can also choose a profile in Develop and see it before you export, with Temp in Kelvin.</summary>
+  </entry>
+  <entry>
+    <title>flowstate 0.1.0: the first version</title>
+    <link href="https://flowstate.rocks/blog/0-1-0/"/>
+    <id>https://flowstate.rocks/blog/0-1-0/</id>
+    <updated>2026-12-26T22:25:45Z</updated>
+    <summary>The first version of flowstate imports a shoot, sorts it, edits it and exports JPEGs. What it could do, and what was still missing.</summary>
+  </entry>
 </feed>

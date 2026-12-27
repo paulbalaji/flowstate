@@ -43,7 +43,7 @@
         <h1 id="title">Edit part of a photo</h1>
       </div>
       <div>
-        <p>Until now, every slider changed the whole photo. 0.5.0 adds masks for one part of it, Heal for small spots and Glow for bright light. It can also bring your photos and supported edits from Lightroom Classic.</p>
+        <p>Until now, every slider changed the whole photo. 0.5.0 has masks for one part of it, Heal for small spots and Glow for bright light. It can also bring your photos from Lightroom Classic, with the edits it supports.</p>
         <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.5.0/flowstate-0.5.0.zip">Download 0.5.0</a> <span>Free and open source. <a href="#before">Before you update</a></span></p>
       </div>
     </section>
@@ -52,7 +52,7 @@
       <input id="masks-before" name="masks" type="radio">
       <input id="masks-after" name="masks" type="radio" checked>
       <div class="view">
-        <picture class="one"><source type="image/avif" srcset="/photos/masks-before.avif"><img src="/photos/masks-before.jpg" width="1800" height="1200" alt="Snowy mountains under a bright sky, with dark hills in front"></picture>
+        <picture class="one"><source type="image/avif" srcset="/photos/masks-before.avif"><img src="/photos/masks-before.jpg" loading="lazy" width="1800" height="1200" alt="Snowy mountains under a bright sky, with dark hills in front"></picture>
         <picture class="two"><source type="image/avif" srcset="/photos/masks-after.avif"><img src="/photos/masks-after.jpg" fetchpriority="high" width="1800" height="1200" alt="The same mountains with a darker sky and detail in the hills"></picture>
       </div>
       <div class="panel">
@@ -62,28 +62,25 @@
           <label for="masks-after">After</label>
         </p>
         <p>This sky needs less light and the hills need more. One Exposure slider can’t do both. Two gradients can, each with its own sliders.</p>
-        <p>You can also paint a mask with Brush, or click Subject to select the foreground. That runs on your Mac.</p>
         <p class="note">Chief Mountain, exported in 0.5.0</p>
       </div>
     </section>
 
-    <section class="pick photo" role="radiogroup" aria-labelledby="heal-title">
-      <input id="heal-before" name="heal" type="radio">
-      <input id="heal-after" name="heal" type="radio" checked>
-      <div class="view">
-        <picture class="one"><source type="image/avif" srcset="/photos/heal-before.avif"><img src="/photos/heal-before.jpg" loading="lazy" width="1500" height="1000" alt="Glacier ice with dark stones scattered on it"></picture>
-        <picture class="two"><source type="image/avif" srcset="/photos/heal-after.avif"><img src="/photos/heal-after.jpg" loading="lazy" width="1500" height="1000" alt="The same ice without the larger stones"></picture>
+    <section class="prose" aria-labelledby="masks-more-title">
+      <h2 id="masks-more-title">Draw it, paint it or click Subject</h2>
+      <div>
+        <p>Press M and drag for a gradient that runs across the photo, or ⇧M for a round one. Brush paints a mask by hand and can follow a clear edge such as a skyline. Subject selects the foreground in one click, and your photo doesn’t leave the Mac for that.</p>
+        <p>Gradients in Lightroom presets now apply too. If a preset has a mask flowstate can’t draw yet, it tells you which. Masks for sky, people, brightness or colour aren’t there yet. <a href="/features/masks/">More about masks</a></p>
       </div>
-      <div class="panel">
-        <h2 id="heal-title">Heal</h2>
-        <p class="bar">
-          <label for="heal-before">Before</label>
-          <label for="heal-after">After</label>
-        </p>
-        <p>Press Q and click a spot to cover it from a clean part of the photo. It’s for dust and small marks. A person or a sign is too large for now.</p>
-        <p><a href="/features/heal/">How Heal works</a></p>
-        <p class="note">Grinnell Glacier, exported in 0.5.0</p>
+    </section>
+
+    <section class="beside" aria-labelledby="heal-title">
+      <div>
+        <h2 id="heal-title">Heal small spots</h2>
+        <p>Dust on the sensor sits in the same place in every photo of a shoot. Press Q and click it, and flowstate covers it from a clean part of the same photo. If you tick Heal, Copy and Sync take the repair to the other photos.</p>
+        <p>Eleven stones are gone from this ice. A repair can cover at most 1% of the photo, so a person or a sign is too large. <a href="/features/heal/">How Heal works</a></p>
       </div>
+      <picture><source type="image/avif" srcset="/photos/heal-after.avif"><img src="/photos/heal-after.jpg" loading="lazy" width="1500" height="1000" alt="Glacier ice after eleven stones were removed"></picture>
     </section>
 
     <section class="pick photo" role="radiogroup" aria-labelledby="glow-title">
@@ -99,57 +96,76 @@
           <label for="glow-before">Before</label>
           <label for="glow-after">After</label>
         </p>
-        <p>There are five styles, from Diffusion to Streak. Here Halation puts a red edge on the sun.</p>
-        <p>You can combine all five, but only one of each. With two of the same style, Auto Sync couldn’t tell which one you’d changed.</p>
+        <p>Halation puts a red edge on the sun here. The other four styles are Diffusion, Bloom, Motion and Streak.</p>
+        <p>You can combine all five, but only one of each.</p>
+        <p><a href="/features/glow/">More about Glow</a></p>
         <p class="note">Sun Point, exported in 0.5.0</p>
       </div>
     </section>
 
-    <section class="facts" aria-labelledby="lightroom-title">
+    <section class="prose" aria-labelledby="lightroom-title">
       <h2 id="lightroom-title">Bring your Lightroom Classic catalogue</h2>
-      <ul>
-        <li><strong>What comes across</strong> Folders, stars, flags, ordinary collections, virtual copies and the edits flowstate supports, including crops. You see the numbers before you import.</li>
-        <li><strong>What stays behind</strong> Masks, healing, history, snapshots, smart collections, keywords and more. Keep your Lightroom catalogue for those.</li>
-        <li><strong>Nothing moves.</strong> flowstate leaves the Lightroom catalogue and your originals alone. One Undo takes the whole import back.</li>
-        <li><strong>Tested with one version.</strong> We’ve only checked catalogues from Lightroom Classic 16.1.</li>
-      </ul>
+      <div>
+        <p>Moving used to mean starting again, or running an experimental tool from the command line. Now you choose File → Import Lightroom Catalogue… and see what will come across before anything happens: folders, stars, flags, ordinary collections, virtual copies and the edits flowstate supports, including crops.</p>
+        <p>Masks, healing, history, snapshots, smart collections and keywords stay behind, so keep your Lightroom catalogue. flowstate doesn’t change it, and it doesn’t move your originals. One Undo takes the whole import back.</p>
+        <p>We’ve only checked catalogues from Lightroom Classic 16.1. <a href="/features/lightroom-import/">What comes across</a></p>
+      </div>
     </section>
 
     <figure>
-      <picture>
-        <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/lightroom-tall.avif">
-        <source type="image/avif" srcset="/photos/lightroom.avif">
-        <img src="/photos/lightroom.jpg" loading="lazy" width="2160" height="1440" alt="Library after an import: twelve photographs with stars and flags, their folders and a collection on the left">
-      </picture>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/lightroom-tall.avif"><source type="image/avif" srcset="/photos/lightroom.avif"><img src="/photos/lightroom.jpg" loading="lazy" width="2160" height="1440" alt="Library after an import: twelve photographs with stars and flags, their folders and a collection on the left"></picture>
       <figcaption>Library after importing a made-up catalogue with public photos.</figcaption>
     </figure>
 
-    <section class="facts" aria-labelledby="also-title">
-      <h2 id="also-title">Also new</h2>
-      <ul>
-        <li><strong>Straight buildings</strong> Try Auto in Transform, or draw two to four guides along walls and windows. The crop trims the empty corners.</li>
-        <li><strong>Less waiting while you cull</strong> Loupe prepares nearby photos as you browse, and one click in the filmstrip selects a photo at once.</li>
-        <li><strong>The right time on exports</strong> JPEGs and TIFFs carry the capture time shown in Library, including your corrections. 0.4.0 left it out.</li>
-        <li><strong>Files that wouldn’t open</strong> Some Leica Q3 photos taken at high ISO and a few from the EOS R6 Mark III were refused by mistake. They open now.</li>
-      </ul>
+    <section class="beside small" aria-labelledby="transform-title">
+      <div>
+        <h2 id="transform-title">Straight buildings</h2>
+        <p>Point the camera up at a building and its walls lean in. Transform → Auto looks for the lines and straightens them. If it can’t find clear ones, the photo stays as it was.</p>
+        <p>Then draw two to four guides yourself, as on this lodge. The crop trims the empty corners. Auto needs the upright edges of a building and won’t level a horizon. <a href="/features/transform/">More about Transform</a></p>
+      </div>
+      <picture><source type="image/avif" srcset="/photos/post-guides.avif"><img src="/photos/post-guides.jpg" loading="lazy" width="744" height="608" alt="A timber lodge with one yellow guide along a lamp post and another along the edge of the building behind it"></picture>
+    </section>
+
+    <section class="prose" aria-labelledby="culling-title">
+      <h2 id="culling-title">Less waiting while you sort</h2>
+      <div>
+        <p>Loupe now prepares nearby photos as you browse. Stars, flags, presets and Sync take less time on large selections, and large catalogues open faster.</p>
+        <p>A single click in the grid or filmstrip selects a photo at once.</p>
+      </div>
+    </section>
+
+    <section class="beside small" aria-labelledby="time-title">
+      <div>
+        <h2 id="time-title">The right time on exports</h2>
+        <p>You could already correct a wrong camera clock in Library, but 0.4.0 left the time out of the files you exported. JPEGs and TIFFs now carry it, with your correction. The originals keep the time the camera wrote.</p>
+      </div>
+      <picture><source type="image/avif" srcset="/photos/post-capture-time.avif"><img src="/photos/post-capture-time.jpg" loading="lazy" width="985" height="409" alt="Adjust capture time with an offset of 60 minutes. Three photos will change, and the original files stay as they are"></picture>
+    </section>
+
+    <section class="prose" aria-labelledby="smaller-title">
+      <h2 id="smaller-title">Smaller things</h2>
+      <div>
+        <p>If photos are still exporting or copying from a card, flowstate now asks before it quits and says how many are left. Closing the window no longer stops them.</p>
+        <p>Some Leica Q3 photos at high ISO and a few from the EOS R6 Mark III were refused by mistake in 0.4.0. They open now.</p>
+      </div>
     </section>
 
     <section class="facts" id="before" aria-labelledby="before-title">
       <h2 id="before-title">Before you update</h2>
       <ul>
-        <li><strong>The catalogue changes.</strong> 0.4.0 can’t open it once 0.5.0 has updated it. flowstate saves a dated backup first, so you can go back, but without the edits you make afterwards.</li>
-        <li><strong>Some crops change.</strong> Photos with Distortion above 0, or with Rotate, offsets or Scale below 100 in Transform, can crop differently. Check them, and export any versions you want to keep first.</li>
-        <li><strong>Keys while you drag</strong> On macOS 27, Esc and ⌘Z do nothing until you let go of a slider. ⌘Z then takes back the whole drag.</li>
+        <li><strong>Back up first.</strong> In 0.4.0, choose File → Back Up Catalogue… and back up your originals separately. Export any versions you want to keep.</li>
+        <li><strong>The catalogue changes.</strong> 0.4.0 can’t open it once 0.5.0 has updated it. flowstate saves a dated backup first. To go back, open a copy of that in 0.4.0, without the edits you’ve made since.</li>
+        <li><strong>Some crops change.</strong> Photos with Distortion above 0, or with Rotate, offsets or Scale below 100 in Transform, can crop differently. Check them yourself, because After update doesn’t list RAWs for this.</li>
+        <li><strong>Keys while you drag.</strong> On macOS 27, Esc and ⌘Z do nothing until you let go of a slider. ⌘Z then takes back the whole drag.</li>
+        <li><strong>Coming from 0.3.1?</strong> Read <a href="/blog/0-4-0/#before">the notes for 0.4.0</a> too.</li>
       </ul>
     </section>
 
-    <section class="facts" aria-labelledby="more-title">
-      <h2 id="more-title">Every change</h2>
-      <ul>
-        <li><strong><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.5.0">0.5.0 on GitHub</a></strong> The release notes and the download.</li>
-        <li><strong><a href="https://github.com/paulbalaji/flowstate/blob/main/CHANGELOG.md">Changelog</a></strong> Every change in every version.</li>
-        <li><strong><a href="/roadmap/">What’s next</a></strong> Plans for 0.6.0 and later.</li>
-      </ul>
+    <section class="prose" aria-labelledby="all-title">
+      <h2 id="all-title">Every change</h2>
+      <div>
+        <p>The <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.5.0">release notes for 0.5.0</a> list everything. For what comes next, see <a href="/roadmap/">the roadmap</a>.</p>
+      </div>
     </section>
   </main>
 

@@ -117,7 +117,15 @@ These show the workspace, captured offscreen like the pictures above.
 | `capture-time` | Adjust capture time on three photos in Library | 1500 × 1000 at (100, 300). Phone 1040 × 640 at (560, 470) |
 | `lightroom-review` | The review for the made-up Lightroom catalogue, before Import | 1560 × 900 at (300, 270) |
 
-`remove-sketch.svg` and `projects-sketch.svg` are drawings. Say so under any picture of something that isn’t in the app yet.
+Three posts use tighter crops of the same captures, with only the dialogue left.
+
+| File | From | Crop |
+|---|---|---|
+| `post-find-edit` | The capture for `recall` | 1992 × 926 at (84, 258) |
+| `post-guides` | The capture for `guides`, with Lodge open | 744 × 608 at (708, 186) |
+| `post-capture-time` | The capture for `capture-time` | 985 × 409 at (588, 516) |
+
+The files ending in `-sketch.svg` are drawings. Say so under any picture of something that isn’t in the app yet.
 
 ## Roadmap pictures
 
@@ -158,11 +166,12 @@ CI runs it with `--check`. It fails if:
 - a feature page has no picture of its own, or an AVIF has an odd width or height, which some browsers leave blank
 - a page sends readers to a GitHub issue or the README instead of a page here
 - the roadmap skips a version
-- the text has a dash as punctuation, two full stops in a row or a word that says nothing
+- a small picture would be stretched
+- the text has a dash as punctuation, two full stops in a row, a word that says nothing or a mention of who asked for something
 
 The check can’t tell whether a sentence is true. Start with what the reader gets, give the reason and say where it stops. Check every claim against the app, the changelog or a test, and leave out what you can’t back. Say about Lightroom only what [the coverage list](lightroom-coverage.md) or our own measurements show.
 
-Inside `<main>`, use the layout that fits the text: `steps` for things done in order, `prose` for reasons and limits, `beside` for one point next to a picture, `facts` only for a list of equal things, `strip` for the same photo in several versions and `shortcuts` for keys. Leave out any part a page doesn’t need. A page that would say less than half of [Heal](../website/features/heal/index.html) belongs on the page next to it.
+Inside `<main>`, use the layout that fits the text: `steps` for things done in order, `prose` for reasons and limits, `beside` for one point next to a picture (`beside small` if the picture is under 1,000 pixels wide), `facts` only for a list of equal things, `strip` for the same photo in several versions and `shortcuts` for keys. Leave out any part a page doesn’t need. A page that would say less than half of [Heal](../website/features/heal/index.html) belongs on the page next to it.
 
 A page for a feature or a plan goes in `website/features/NAME/` and keeps that address when the feature ships. Put the state on top: **Since 0.5.0** or **Planned for 0.6.0**. A planned page says what is decided and what is open, with a sketch at most.
 
