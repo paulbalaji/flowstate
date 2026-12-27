@@ -30,50 +30,22 @@ pub const Area = struct {
 
 // Nikon F0, 14-bit lossless. Each row gives the signed difference
 // categories for canonical prefixes of the same length, from 2 to 8 bits.
-const Code = struct { prefix: u4, category: u4 };
+const jpeg = @import("lossless_jpeg.zig");
 const codes = blk: {
     const groups = [_][]const u4{
         &.{7}, &.{ 6, 8, 5, 9 }, &.{ 4, 10 }, &.{ 3, 11 }, &.{ 12, 2, 0 }, &.{1}, &.{ 13, 14 },
     };
-    var table: [256]Code = undefined;
+    var table: [256]jpeg.Code = undefined;
     var start: usize = 0;
     for (groups, 2..) |group, bits| {
         for (group) |category| {
             const end = start + (table.len >> bits);
-            @memset(table[start..end], .{ .prefix = @intCast(bits), .category = category });
+            @memset(table[start..end], jpeg.Code.init(bits, category));
             start = end;
         }
     }
     std.debug.assert(start == table.len);
     break :blk table;
-};
-
-// One MSB-first strip. Unlike a JPEG scan, 0xff is a literal data byte.
-const Strip = struct {
-    rest: []const u8,
-    buffer: u32 = 0,
-    available: u5 = 0,
-
-    fn difference(self: *Strip) !i32 {
-        while (self.available < 8 + 14 and self.rest.len != 0) {
-            self.buffer = (self.buffer << 8) | self.rest[0];
-            self.rest = self.rest[1..];
-            self.available += 8;
-        }
-        // The final short code can end with fewer than eight bits to peek.
-        const prefix = if (self.available >= 8)
-            self.buffer >> (self.available - 8)
-        else
-            self.buffer << (8 - self.available);
-        const code = codes[prefix & 255];
-        const total = @as(u5, code.prefix) + code.category;
-        if (self.available < total) return error.Truncated;
-        self.available -= total;
-        const mask = (@as(u32, 1) << code.category) - 1;
-        const bits = (self.buffer >> self.available) & mask;
-        const delta: i32 = @intCast(bits);
-        return if (bits <= mask / 2) delta - @as(i32, @intCast(mask)) else delta;
-    }
 };
 
 // NEFInfo record 14 carries the same F0 data as MakerNote 0x96.
@@ -84,17 +56,7 @@ pub fn supported(compression: []const u8) bool {
 
 fn unpack(payload: []const u8, compression: []const u8, w: usize, raw: []u16) !void {
     if (!supported(compression)) return error.UnsupportedNef;
-    var strip = Strip{ .rest = payload };
-    for (raw, 0..) |*sample, i| {
-        // Predict from the previous site in this Bayer phase. At the
-        // left edge use the start of the previous row of the same phase.
-        const prior: i32 = if (i % w >= 2) raw[i - 2] else if (i >= 2 * w) raw[i - 2 * w] else 2048;
-        const value = prior + try strip.difference();
-        if (value <= 0 or value > 16383) return error.InvalidSample;
-        sample.* = @intCast(value);
-    }
-    const mask = (@as(u32, 1) << strip.available) - 1;
-    if (strip.rest.len != 0 or strip.available > 7 or strip.buffer & mask != mask) return error.InvalidPadding;
+    try jpeg.decodeF0(&codes, payload, w, raw);
 }
 
 pub fn decode(area: Area, payload: []const u8, compression: []const u8, raw: []u16) !void {
@@ -107,18 +69,7 @@ fn reconstruct(allocator: std.mem.Allocator, raw: []const u16, w: usize, pixels:
     const relative = try allocator.alloc(Camera, raw.len);
     defer allocator.free(relative);
     try bayer.zrRelativeWithDirections(raw, w, raw.len / w, relative, neutral, directions);
-    // Only missing channels use the two estimates.
-    // Preserve LibRaw's single-precision truncation at measured sites.
-    const scale: f32 = 65535.0 / (16383.0 - 1008.0);
-    for (raw, pixels, relative, 0..) |sample, *pixel, other, i| {
-        const measured = (i & 1) + ((i / w) & 1);
-        inline for (0..3) |c| {
-            pixel[c] = if (c == measured)
-                @intFromFloat(@as(f32, @floatFromInt(sample -| 1008)) * scale)
-            else
-                @intCast((@as(u32, pixel[c]) + other[c] + 1) / 2);
-        }
-    }
+    bayer.restore(raw, pixels, w, @splat(1008), 16383, relative);
 }
 
 pub fn cameraFrame(allocator: std.mem.Allocator, area: Area, payload: []const u8, compression: []const u8, neutral: [3]f64, directions: DirectionMode) ![]Camera {

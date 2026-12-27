@@ -54,14 +54,24 @@ pub fn decode(payload: []const u8, tiles: *const [140]u32, out: []u16) !void {
     };
     const count = rows * (pitch / side);
     if (tiles[0] != 0) return error.InvalidTiles;
-    const allocator = std.heap.page_allocator;
-    const scratch = try allocator.alloc(u16, side * side);
-    defer allocator.free(scratch);
-    for (tiles[0..count], 0..) |start, i| {
-        const end: usize = if (i + 1 < count) tiles[i + 1] else payload.len;
-        if (start >= end or end > payload.len) return error.InvalidTiles;
-        try decodeTile(pitch, payload[start..end], scratch, out[tileOrigin(i, pitch, rows)..]);
-    }
+    const Jobs = struct {
+        bytes: []const u8,
+        offsets: []const u32,
+        pitch: usize,
+        rows: usize,
+        pixels: []u16,
+
+        fn group(self: *const @This(), scratch: []u16, first: usize, stop: usize) !void {
+            for (first..stop) |i| {
+                const start = self.offsets[i];
+                const end: usize = if (i + 1 < self.offsets.len) self.offsets[i + 1] else self.bytes.len;
+                if (start >= end or end > self.bytes.len) return error.InvalidTiles;
+                try decodeTile(self.pitch, self.bytes[start..end], scratch, self.pixels[tileOrigin(i, self.pitch, self.rows)..]);
+            }
+        }
+    };
+    const jobs = Jobs{ .bytes = payload, .offsets = tiles[0..count], .pitch = pitch, .rows = rows, .pixels = out };
+    try @import("raw_blocks.zig").run(u16, std.heap.page_allocator, side * side, count, &jobs, Jobs.group);
 }
 
 test "Sony lossless physical tiles run down columns" {

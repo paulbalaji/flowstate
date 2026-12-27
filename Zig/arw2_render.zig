@@ -25,14 +25,7 @@ fn reconstruct(raw: []u16, pitch: usize, w: usize, pixels: []Camera, neutral: [3
     const active = try compact(raw, pitch, w, white);
     const h = active.len / w;
     try bayer.sony(active, w, h, pixels, neutral, white, tiled, relative);
-    // Restore the RGGB samples in their own channels, with the same
-    // single-precision truncation as the independent directional probe.
-    const scale: f32 = 65535.0 / @as(f32, @floatFromInt(white - arw.black[0]));
-    for (active, pixels, 0..) |sample, *pixel, i| {
-        const channel = (i & 1) + ((i / w) & 1);
-        const value = @as(f32, @floatFromInt(sample -| arw.black[0])) * scale;
-        pixel[channel] = @intFromFloat(@min(65535, value));
-    }
+    bayer.restore(active, pixels, w, arw.black, white, null);
 }
 
 pub const Mode = enum { directional, relative, signed, colour };

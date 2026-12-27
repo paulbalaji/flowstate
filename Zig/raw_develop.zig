@@ -4,7 +4,6 @@ const std = @import("std");
 const zr = @import("zr_correct.zig");
 const profile = @import("profile_render.zig");
 const Profile = @import("dcp.zig").Profile;
-const gamut = @import("gamut.zig");
 const sdr = @import("sdr_profile.zig");
 const dng = @import("dng_warp.zig");
 const gr3 = @import("gr3_dng.zig");
@@ -437,17 +436,16 @@ fn Reduction(comptime Sample: type) type {
         src: *const Prepared,
         dst: *const Prepared,
 
-        fn apply(src: *const Prepared, dst: *const Prepared, input: []const Sample, output: []Linear) !void {
+        fn apply(src: *const Prepared, dst: *const Prepared, input: []const Sample, output: []Linear) void {
             const reduction = Self{ .src = src, .dst = dst, .input = input, .output = output };
-            try sdr.parallel(&reduction, run);
+            stages.strips(&reduction, dst.height, @min(64, dst.height), Self.rows);
         }
 
-        fn run(self: *const Self, index: usize, ok: *bool) void {
+        fn rows(self: *const Self, first: usize, end: usize) void {
             const src = self.src;
             const dst = self.dst;
             const area = src.width * src.height;
-            var y = index;
-            while (y < dst.height) : (y += sdr.workers) {
+            for (first..end) |y| {
                 const top = y * src.height;
                 const bottom = top + src.height;
                 for (0..dst.width) |x| {
@@ -471,7 +469,6 @@ fn Reduction(comptime Sample: type) type {
                     inline for (0..3) |c| out[c] = @floatCast(sum[c] / @as(f64, @floatFromInt(area)));
                 }
             }
-            ok.* = true;
         }
     };
 }
@@ -524,14 +521,10 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
         dst.cache = allocator.create(PreviewCache) catch null;
         if (dst.cache) |cache| cache.* = .{};
     }
-    const result = if (src.colour.averages.len != 0)
+    if (src.colour.averages.len != 0)
         Reduction(Linear).apply(src, dst, src.colour.averages, dst.colour.averages)
     else
         Reduction(Camera).apply(src, dst, src.pixels(src.colour), dst.colour.averages);
-    result catch {
-        sg_raw_release(dst);
-        return 5;
-    };
     out.?.* = dst;
     return 0;
 }
@@ -560,7 +553,10 @@ pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]
         if (stages.sg_develop_size(frame.width, frame.height, d, &width, &height) != 0) return 8;
     }
     if (w != width or h != height) return 2;
-    const output = allocator.alloc(Linear, frame.width * frame.height) catch return 5;
+    // Straight Colour can deliver each strip immediately. Monochrome
+    // and Develop adjustments still need a linear working picture.
+    const direct = selection == @backingInt(Selection.colour) and edits.develop == null;
+    const output: []Linear = if (direct) &.{} else allocator.alloc(Linear, frame.width * frame.height) catch return 5;
     defer allocator.free(output);
     const target = Destination{ .data = @ptrCast(rgba), .stride = 4 * w, .width = w, .height = h, .built_in = true, .cancelled = edits.cancelled };
     return renderProfile(frame, selection, output, target, edits.*);
@@ -579,9 +575,13 @@ fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, tar
     if (!edits.valid()) return 8;
     const choice = std.enums.fromInt(Selection, selection) orelse return 8;
     var response: profile.Response = undefined;
-    const job = profileJob(frame, edits, &response, output) catch return 4;
+    var job = profileJob(frame, edits, &response, output) catch return 4;
+    if (output.len == 0) {
+        job.rgba = @as([*]Pixel, @ptrCast(target.data.?))[0 .. frame.width * frame.height];
+    }
     const status = render(frame, job, false, job.ramp);
     if (status != 0) return status;
+    if (output.len == 0) return frame.rotation.finish(job.rgba, frame.sensorWidth());
     var develop_settings = if (edits.develop) |d| d.* else stages.Settings{};
     develop_settings.black_and_white = choice == .monochrome;
     return target.finish(frame, output, null, null, develop_settings, null, .texture);
@@ -824,7 +824,8 @@ pub export fn sg_raw_render(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len
         defer if (!tight) allocator.free(codes);
         const status = applyProfile(frame, &.{}, p.?, null, edits, codes);
         if (status != 0) return status;
-        if (frame.rotation == .half) std.mem.reverse(Pixel, codes);
+        const rotated = frame.rotation.finish(codes, frame.sensorWidth());
+        if (rotated != 0) return rotated;
         if (!tight) for (0..h) |y| {
             const row = @as([*]u16, @ptrCast(rgba.?)) + y * (row_bytes / 2);
             @memcpy(row[0 .. 4 * w], std.mem.bytesAsSlice(u16, std.mem.sliceAsBytes(codes[y * w ..][0..w])));
@@ -948,9 +949,7 @@ const Destination = struct {
             for (0..picture.width) |x| {
                 const i = 3 * (y * picture.width + x);
                 const pixel = picture.pixels[i..][0..3].*;
-                const rgb = if (self.built_in) gamut.deliver(gamut.prophoto, pixel) else pixel;
-                inline for (0..3) |c| row[4 * x + c] = sdr.proPhoto(rgb[c]);
-                row[4 * x + 3] = 65535;
+                row[4 * x ..][0..4].* = sdr.deliveryCodes(pixel, self.built_in);
             }
         }
     }
@@ -1202,6 +1201,20 @@ test "RAW reduction shares fractional footprints and preserves full-size calibra
         const x: u16 = @intCast(3 * (i % 3));
         const y: u16 = @intCast(5 * (i / 3));
         pixel.* = .{ x, y, x + y };
+    }
+    // Reduce portrait frames in display coordinates. Rotating the
+    // fractional footprints must give the same corners as a full export.
+    for ([_]@import("raw_rotation.zig").Rotation{ .right, .left }, [_][2]Linear{
+        .{ .{ 1, 18, 19 }, .{ 5, 2, 7 } },
+        .{ .{ 5, 2, 7 }, .{ 1, 18, 19 } },
+    }) |rotation, corners| {
+        var portrait = testFrame(.gr3, &pixels, 5);
+        portrait.rotation = rotation;
+        var reduced: ?*Prepared = null;
+        defer sg_raw_release(reduced);
+        try std.testing.expectEqual(0, sg_raw_reduce(&portrait, 3, 2, &reduced));
+        try std.testing.expectEqual(corners[0], reduced.?.colour.averages[0]);
+        try std.testing.expectEqual(corners[1], reduced.?.colour.averages[5]);
     }
     var src = testFrame(.gr3, &pixels, 3);
     src.rotation = .half;

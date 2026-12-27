@@ -165,8 +165,18 @@ pub fn decode(allocator: std.mem.Allocator, data: []const u8) ![]u16 {
     const counts = try raw.read(325, 4, columns * rows);
     const pixels = try allocator.alloc(u16, sensor_width * sensor_height);
     errdefer allocator.free(pixels);
-    const scratch = try allocator.alloc(u16, side * side);
-    defer allocator.free(scratch);
+    const Jobs = struct {
+        payloads: [columns * rows][]const u8 = undefined,
+        out: []u16,
+
+        fn group(self: *const @This(), scratch: []u16, first: usize, stop: usize) !void {
+            for (first..stop) |i| {
+                try tile.decode(self.payloads[i], scratch);
+                copyTile(self.out, sensor_width, i % columns * side, i / columns * side, scratch);
+            }
+        }
+    };
+    var jobs = Jobs{ .out = pixels };
     var end: usize = 0;
     for (0..columns * rows) |i| {
         const start: usize = dng.word(offsets[i * 4 ..], .little);
@@ -176,9 +186,9 @@ pub fn decode(allocator: std.mem.Allocator, data: []const u8) ![]u16 {
         if (start < end or count == 0) return error.InvalidTiles;
         const jpeg = try dng.region(data, start, count);
         end = start + count;
-        try tile.decode(jpeg, scratch);
-        copyTile(pixels, sensor_width, i % columns * side, i / columns * side, scratch);
+        jobs.payloads[i] = jpeg;
     }
+    try @import("raw_blocks.zig").run(u16, allocator, side * side, jobs.payloads.len, &jobs, Jobs.group);
     return pixels;
 }
 

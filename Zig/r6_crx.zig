@@ -51,8 +51,19 @@ pub fn decode(allocator: std.mem.Allocator, planes: Planes) ![]u16 {
 pub fn decodeSensor(allocator: std.mem.Allocator, planes: Planes, comptime width: usize, comptime height: usize) ![]u16 {
     const pixels = try allocator.alloc(u16, width * height);
     errdefer allocator.free(pixels);
+    const Jobs = struct {
+        data: Lossless,
+        out: []u16,
+
+        fn phases(self: *const @This(), _: []void, first: usize, end: usize) !void {
+            for (first..end) |i| try plane(width, height, self.data[i], self.out, i);
+        }
+    };
     switch (planes) {
-        .lossless => |parts| for (parts, 0..) |data, i| try plane(width, height, data, pixels, i),
+        .lossless => |parts| {
+            const jobs = Jobs{ .data = parts, .out = pixels };
+            try @import("raw_blocks.zig").run(void, allocator, 0, parts.len, &jobs, Jobs.phases);
+        },
         .compressed => |tile| try tile.decode(allocator, pixels),
     }
     return pixels;

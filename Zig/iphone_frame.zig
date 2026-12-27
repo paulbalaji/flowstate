@@ -25,19 +25,27 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: *const dng.Input) ![]Cam
 
 pub fn decode(comptime channels: usize, allocator: std.mem.Allocator, input: *const dng.Input, dst: [][channels]u16) !void {
     comptime std.debug.assert(channels == 3 or channels == 4);
-    const width = input.tiles.height;
     const tile_side = input.tiles.tw;
-    const columns = input.tiles.width / tile_side;
-    if (dst.len != width * input.tiles.width) return error.InvalidDimensions;
-    const tile = try allocator.alloc(Camera, tile_side * tile_side);
-    defer allocator.free(tile);
-    for (0..input.tiles.count) |index| {
-        const payload = input.tiles.get(index);
-        if (input.jxl) try @import("iphone_jxl.zig").decode(payload, tile_side, tile) else try jpeg.unpack(payload, tile_side, tile);
-        const col = width - tile_side * (1 + index / columns);
-        const row = tile_side * (index % columns);
-        place(channels, dst[row * width + col ..], width, tile, tile_side, &input.lut);
-    }
+    if (dst.len != input.tiles.height * input.tiles.width) return error.InvalidDimensions;
+    const Jobs = struct {
+        source: *const dng.Input,
+        pixels: [][channels]u16,
+
+        fn tiles(self: *const @This(), tile: []Camera, first: usize, end: usize) !void {
+            const width = self.source.tiles.height;
+            const side = self.source.tiles.tw;
+            const columns = self.source.tiles.width / side;
+            for (first..end) |index| {
+                const payload = self.source.tiles.get(index);
+                if (self.source.jxl) try @import("iphone_jxl.zig").decode(payload, side, tile) else try jpeg.unpack(payload, side, tile);
+                const col = width - side * (1 + index / columns);
+                const row = side * (index % columns);
+                place(channels, self.pixels[row * width + col ..], width, tile, side, &self.source.lut);
+            }
+        }
+    };
+    const jobs = Jobs{ .source = input, .pixels = dst };
+    try @import("raw_blocks.zig").run(Camera, allocator, tile_side * tile_side, input.tiles.count, &jobs, Jobs.tiles);
 }
 
 test "iPhone orientation 6 turns each tile clockwise without touching neighbours" {

@@ -9,14 +9,10 @@ const shadow = @import("canon_shadow.zig");
 const Camera = [3]u16;
 
 fn crop(active: []const Camera, stride: usize, out: []Camera, width: usize, height: usize, orientation: u16) void {
+    const source = active[cr2.crop_y * stride + cr2.crop_x ..];
+    if (orientation == 8) return @import("raw_blocks.zig").rotateLeft(source, out, stride, width, height);
     for (0..height) |y| {
-        const start = (cr2.crop_y + y) * stride + cr2.crop_x;
-        const row = active[start..][0..width];
-        if (orientation == 8) {
-            for (row, 0..) |pixel, x| out[(width - 1 - x) * height + y] = pixel;
-        } else {
-            @memcpy(out[y * width ..][0..width], row);
-        }
+        std.mem.copyForwards(Camera, out[y * width ..][0..width], source[y * stride ..][0..width]);
     }
 }
 

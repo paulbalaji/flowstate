@@ -96,17 +96,19 @@ pub fn corrected(allocator: std.mem.Allocator, data: []const u8, geometry: [17]f
     defer allocator.free(frame);
     const camera = try allocator.alloc(Camera, w * h);
     errdefer allocator.free(camera);
-    const rows = 128;
-    const temp = try allocator.alloc([3]f32, w * rows);
-    defer allocator.free(temp);
-    var y: usize = 0;
-    while (y < h) : (y += rows) {
-        const n = @min(rows, h - y);
-        try q3.warpRows(frame, temp.ptr, w, h, geometry, y, n, true);
-        for (camera[y * w ..][0 .. n * w], temp[0 .. n * w]) |*pixel, v| {
-            inline for (0..3) |c| pixel[c] = quantize(std.math.clamp(v[c], 0, 65535));
+    const warp = @import("warp_probe.zig");
+    const Projection = struct {
+        source: []const Camera,
+        grid: [17]f64,
+        width: usize,
+        height: usize,
+
+        fn rows(self: *const @This(), dest: [*][3]f32, y: usize, n: usize) !void {
+            try q3.warpRows(self.source, dest, self.width, self.height, self.grid, y, n, true);
         }
-    }
+    };
+    const projection = Projection{ .source = frame, .grid = geometry, .width = w, .height = h };
+    try warp.correct(allocator, camera, w, &projection, Projection.rows, warp.clipped);
     return camera;
 }
 
@@ -644,17 +646,16 @@ pub const Render = struct {
     }
 
     // Workers never read one another's output.
-    fn run(self: *const Render, index: usize, ok: *bool) void {
-        const strip = self.width * @as(usize, if (self.treatment == .imported) 64 else 32);
+    fn run(self: *const Render, strip: usize, begin: usize, stop: usize, ok: *bool) void {
         const allocator = std.heap.page_allocator;
         const workspace = allocator.alloc(RGB, if (self.treatment == .prophoto and self.decode != null) 2 * strip + 2 * self.width else 0) catch return;
         defer allocator.free(workspace);
         const r6_mono = self.treatment == .monochrome and self.sensor == .r6 and self.sensor.r6.extended;
         var plain = self.*;
         if (r6_mono) plain.sensor.r6.extended = false;
-        var start = index * strip;
-        const count = if (self.sensor == .matrix_only) self.pixels.len else self.camera.len;
-        while (start < count) : (start += workers * strip) {
+        const count = self.sampleCount();
+        for (begin..stop) |index| {
+            const start = index * strip;
             const end = @min(count, start + strip);
             if (self.treatment == .imported) {
                 // Preview omits native-scale sharpening, but the colour
@@ -663,6 +664,11 @@ pub const Render = struct {
                     self.importCodes(allocator, start, end, null, null) catch return
                 else
                     self.importStrip(allocator, start, end) catch return;
+            } else if (self.sensor == .matrix_only and self.pixels.len == 0) {
+                for (self.rgba[start..end], start..) |*out, i| {
+                    const pixel = self.extended(i, self.develop(i) catch return) catch return;
+                    out.* = deliveryCodes(pixel, true);
+                }
             } else if (self.pixels.len != 0 and self.treatment == .prophoto and self.decode == null) {
                 for (self.pixels[start..end], start..) |*out, i| {
                     out.* = self.extended(i, self.develop(i) catch return) catch return;
@@ -758,8 +764,31 @@ pub const Render = struct {
         ok.* = true;
     }
 
+    fn sampleCount(self: *const Render) usize {
+        return if (self.sensor == .matrix_only) @max(self.pixels.len, self.rgba.len) else self.camera.len;
+    }
+
     pub fn render(self: *const Render) !void {
-        try parallel(self, run);
+        if (self.sampleCount() == 0) return;
+        const Batch = struct {
+            job: *const Render,
+            strip: usize,
+            count: usize,
+            jobs: usize,
+            success: [64]bool = @splat(false),
+
+            fn rows(batch: *@This(), first: usize, end: usize) void {
+                batch.job.run(batch.strip, first * batch.count / batch.jobs, end * batch.count / batch.jobs, &batch.success[first]);
+            }
+        };
+        const strip = self.width * @as(usize, if (self.treatment == .imported) 64 else 32);
+        const count = 1 + (self.sampleCount() - 1) / strip;
+        // Keep the existing scratch bound for spatial filters. The point
+        // transform can distribute many more independent ranges.
+        const jobs = @min(count, if (self.decode == null) @as(usize, 64) else workers);
+        var batch = Batch{ .job = self, .strip = strip, .count = count, .jobs = jobs };
+        @import("develop.zig").strips(&batch, jobs, jobs, Batch.rows);
+        for (batch.success[0..jobs]) |ok| if (!ok) return error.InvalidSample;
     }
 };
 
@@ -1352,6 +1381,11 @@ fn runCanon(settings: Render) c_int {
 }
 
 // The prepared Develop path has already measured black at sensor resolution.
+pub fn deliveryCodes(pixel: Linear, built_in: bool) [4]u16 {
+    const rgb = if (built_in) gamut.deliver(gamut.prophoto, pixel) else pixel;
+    return .{ proPhoto(rgb[0]), proPhoto(rgb[1]), proPhoto(rgb[2]), 65535 };
+}
+
 pub fn finishProfile(settings: Render) c_int {
     var job = settings;
     if (job.treatment == .imported or ((job.sensor == .q3 or job.sensor == .zr or job.sensor == .gr3_shoulder) and job.treatment == .prophoto)) {

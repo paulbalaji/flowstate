@@ -155,21 +155,25 @@ pub fn heCameraFrame(allocator: std.mem.Allocator, raw: []const u16, neutral: [3
 
 fn corrected(allocator: std.mem.Allocator, area: frame.Area, camera: []const Camera, lens: Lens, vignette: ?[5]f64, compression: warp.Compression) ![]Camera {
     if (camera.len != area.w * area.h) return error.InvalidDimensions;
-    const left, const top, const width, const height = area.active();
+    _, _, const width, const height = area.active();
     const crop = try allocator.alloc(Camera, width * height);
     errdefer allocator.free(crop);
-    const rows = 128;
-    const temp = try allocator.alloc([3]f32, rows * width);
-    defer allocator.free(temp);
-    var y: usize = 0;
-    while (y < height) : (y += rows) {
-        const n = @min(rows, height - y);
-        if (warp.warpRows(camera.ptr, area.w, area.h, left, top, temp.ptr, y, n, &lens, if (vignette) |*v| v else null, compression) != 0)
-            return error.InvalidLensCorrection;
-        for (crop[y * width ..][0 .. n * width], temp[0 .. n * width]) |*pixel, value| {
-            inline for (0..3) |c| pixel[c] = scaleWhite(value[c]);
+    const Projection = struct {
+        source: [*]const Camera,
+        sensor: frame.Area,
+        optics: Lens,
+        shading: ?*const [5]f64,
+        mode: warp.Compression,
+
+        fn rows(self: *const @This(), dst: [*][3]f32, y: usize, n: usize) !void {
+            const x, const first, _, _ = self.sensor.active();
+            if (warp.warpRows(self.source, self.sensor.w, self.sensor.h, x, first, dst, y, n, &self.optics, self.shading, self.mode) != 0)
+                return error.InvalidLensCorrection;
         }
-    }
+    };
+    const shading = if (vignette) |*v| v else null;
+    const projection = Projection{ .source = camera.ptr, .sensor = area, .optics = lens, .shading = shading, .mode = compression };
+    try @import("warp_probe.zig").correct(allocator, crop, width, &projection, Projection.rows, scaleWhite);
     return crop;
 }
 

@@ -58,6 +58,7 @@ pub const Rotation = enum(u2) {
 
     pub fn turn(self: Rotation, comptime T: type, src: []const T, dst: []T, width: usize) void {
         const height = src.len / width;
+        if (self == .left) return @import("raw_blocks.zig").rotateLeft(src, dst, width, width, height);
         std.debug.assert(src.len == dst.len and src.len % width == 0);
         for (0..height) |y| {
             for (src[y * width ..][0..width], 0..) |pixel, x| {
@@ -65,7 +66,7 @@ pub const Rotation = enum(u2) {
                     .none => y * width + x,
                     .right => x * height + height - 1 - y,
                     .half => (height - 1 - y) * width + width - 1 - x,
-                    .left => (width - 1 - x) * height + y,
+                    .left => unreachable,
                 };
                 dst[i] = pixel;
             }
