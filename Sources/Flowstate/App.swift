@@ -720,6 +720,7 @@ struct Workspace: View {
                                               preview: lib.previewEdits(for: photo),
                                               crop: lib.cropTool ? lib.crop : nil,
                                               masks: lib.masking ? lib.masks : nil,
+                                              heal: lib.healing ? lib : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil,
                                               zoom: lib.cropTool ? 0 : Int(state.zoom), centre: $centre,
                                               toggleZoom: { lib.send(.zoom) })
@@ -947,7 +948,7 @@ struct Workspace: View {
                                                         repeating: event.isARepeat, in: lib) { return true }
         guard let key = WorkspaceShortcut.resolve(input, modifiers: event.modifierFlags, develop: lib.develop,
                                                   single: single || lib.comparison != nil, cropping: lib.cropTool, masking: lib.masking,
-                                                  brushing: lib.masking && lib.masks.brush.armed)
+                                                  brushing: lib.masking && lib.masks.brush.armed, healing: lib.healing)
         else { return false }
         // The local monitor sees key events before SwiftUI controls.
         if case .navigate = key, owner == .slider { return false }
@@ -984,7 +985,7 @@ struct Workspace: View {
         case .rate, .flag, .star, .comparePhotos: return false
         // Consumed above by Zig or the import handler. Enumerate them so
         // adding a command always requires an explicit routing decision.
-        case .swapCropAspect, .finishTool, .mask, .gradient, .maskOverlay, .invertMask, .deleteMask, .stepMask, .renameMask, .brushSize, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,
+        case .heal, .hideSpots, .deleteSpot, .swapCropAspect, .finishTool, .mask, .gradient, .maskOverlay, .invertMask, .deleteMask, .stepMask, .renameMask, .brushSize, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,
              .compare, .zoom, .before, .space, .panels, .escape, .header, .strip, .sidebar, .inspector,
              .toolbar, .resize, .magnify, .ingest: return false
         }

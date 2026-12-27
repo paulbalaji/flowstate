@@ -210,7 +210,12 @@ import SQLite3
               lib.status == skipped else { throw Failure("Auto Sync with a silent drive: \(lib.status)") }
         let synced = lib.photos.map(\.edits)
         lib.autoSync = false
+        lib.beginPreset()
+        _ = lib.savePreset(name: "Bright", folder: "Studio", groups: [.crop, .contrast], replacing: nil)
         lib.select(slow)
+        if let preset = lib.personal.presets.first { lib.preview(.preset(preset)) }
+        guard let shown = lib.previewEdits(for: lib.photos[1]), shown.framing == nil else { throw Failure("A preset shows its crop on a photo it would skip") }
+        lib.endPreview()
         lib.status = "Ready"
         lib.paste()
         turn()
@@ -350,11 +355,11 @@ import SQLite3
         defer { sqlite3_close(writer) }
         guard undo.canRedo, sqlite3_open(root.appending(path: "Walk failed/Catalogue/Catalogue.sqlite").path, &writer) == SQLITE_OK,
               sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock the catalogue") }
-        let saved = lib.keepCrop()
+        let saved = lib.keepTool()
         guard sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot unlock the catalogue") }
         guard !saved, undo.canRedo, lib.cropEdits == expected else { throw Failure("A crop that could not be saved takes Redo away") }
         lib.cancelPresentation()
-        guard lib.keepCrop(), lib.photos[0].edits == expected else { throw Failure("Save the crop again") }
+        guard lib.keepTool(), lib.photos[0].edits == expected else { throw Failure("Save the crop again") }
         turn()
         undo.undo()
         guard lib.photos[0].edits == photos[0].edits else { throw Failure("Undo the crop after saving it again") }

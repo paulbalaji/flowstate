@@ -198,7 +198,8 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
     lib.commit(photo, photo.edits, reset: true)
     lib.applySnapshot(snapshot)
     lib.send(.crop)
-    guard !lib.cropTool else { throw Failure("Offline crop opened") }
+    lib.send(.heal)
+    guard !lib.toolOpen else { throw Failure("An editing tool opened offline") }
     guard lib.active?.edits == edits else { throw Failure("Saved preview accepted an invisible edit") }
 
     lib.select(source)

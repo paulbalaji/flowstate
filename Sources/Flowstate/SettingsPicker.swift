@@ -131,6 +131,7 @@ struct SettingsPicker: View {
                 field(.rotation)
                 field(.vignette)
                 field(.crop)
+                if !saving { field(.heal) }
                 field(.masks)
                 if groups.contains(.masks) { Text("Replaces existing masks").foregroundStyle(.secondary) }
             }
@@ -176,7 +177,7 @@ struct SettingsPicker: View {
     }
 
     @ViewBuilder private var selectionButtons: some View {
-        Button("Check all") { groups = Set(EditGroup.allCases) }
+        Button("Check all") { groups = Set(EditGroup.allCases).subtracting(saving ? [.heal] : []) }
         Button("Check none") { groups.removeAll() }
         Button("Modified") { groups = lib.sheetSource?.copyGroups ?? [] }
             .help("Select changed settings except crop and 90° turns")

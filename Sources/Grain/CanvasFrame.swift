@@ -145,6 +145,8 @@ final class PicturePreview {
     // owner even if the frame is evicted while this preview is current.
     let camera: EngineFrame?
     let source: CIImage?
+    // Only a finished picture is repaired on the way in.
+    let repairs: RepairRecord?
     private let handle: OpaquePointer
     let width, height: Int
     private var brushTarget: MTLTexture?
@@ -153,6 +155,7 @@ final class PicturePreview {
     init(_ camera: EngineFrame, region: CGRect) throws {
         self.camera = camera
         source = nil
+        repairs = nil
         (width, height) = (Int(region.width), Int(region.height))
         let rect = sg_region(x: Int(region.minX), y: Int(region.minY), width: width, height: height)
         guard let prepared = sg_preview_region(camera.handle, rect) else {
@@ -165,6 +168,7 @@ final class PicturePreview {
     init(_ camera: EngineFrame) throws {
         self.camera = camera
         source = nil
+        repairs = nil
         (width, height) = (camera.width, camera.height)
         var input: UnsafeMutablePointer<Float>?
         var info = sg_preview_source(frame: camera.handle, matrix: nil)
@@ -175,8 +179,9 @@ final class PicturePreview {
         opaque = true
     }
 
-    init(_ source: CIImage, samples: [UInt16], nativeEdge: Int) throws {
+    init(_ source: CIImage, samples: [UInt16], nativeEdge: Int, repairs: RepairRecord? = nil) throws {
         camera = nil
+        self.repairs = repairs
         self.source = source
         width = Int(source.extent.width)
         height = Int(source.extent.height)

@@ -128,7 +128,9 @@ package struct PresetStore: Sendable {
 
     package func save(name: String, folder: String, edits: Edits? = nil, raw: Bool = false,
                       groups: Set<EditGroup> = [], cropSize: CGSize? = nil, original: Preset? = nil, replacing: Preset? = nil) throws -> Preset {
-        try writing {
+        // A repair belongs to one original.
+        let groups = groups.subtracting([.heal])
+        return try writing {
             if let original { try verify(original) }
             if let replacing { try verify(replacing) }
             let name = name.trimmingCharacters(in: .whitespacesAndNewlines)

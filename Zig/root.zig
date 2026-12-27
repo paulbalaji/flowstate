@@ -8,6 +8,9 @@ comptime {
     _ = @import("sdr_profile.zig");
     _ = @import("raw_develop.zig");
     _ = @import("rgb_develop.zig");
+    _ = @import("pages.zig");
+    _ = @import("spots.zig");
+    _ = @import("spot_edit.zig");
     _ = @import("raw_support.zig");
     _ = @import("dng_digest.zig");
     _ = @import("lens_corrections.zig");
