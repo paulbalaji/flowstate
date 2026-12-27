@@ -65,7 +65,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Keep editing and exporting supported DNGs after another app saves metadata, when flowstate can verify the picture is unchanged.
 - Develop waits for the original before accepting edits you can’t see on a saved preview. Presets, Paste and Sync skip offline photos and show how many they skipped.
 - VoiceOver can adjust Develop sliders, colour wheels and tone curve values. Focus rings, warnings over bright photos, fields and small photo captions are easier to see.
-- Transparent areas in PNG and TIFF photos stay white in previews, including after exposure changes. When the original is offline, flowstate marks previews that cannot show the edits. TIFF exports keep their transparency.
+- Transparent areas in HEIC, PNG and TIFF photos stay white in previews, including after exposure changes. When the original is offline, flowstate marks previews that cannot show the edits. TIFF exports keep their transparency.
 - Fine detail in JPEG, HEIC, PNG and TIFF photos keeps its brightness when a large photo fits the window. Before, Compare and saved previews use the same resizing as export.
 - JPEG photos up to 2048 pixels on the long edge keep their colours in Develop and saved previews.
 - Photos smaller than 64 pixels on both sides now open at 100% with noise reduction applied.
