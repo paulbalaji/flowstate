@@ -165,6 +165,9 @@ typedef struct {
     bool (*cancelled)(void); // As in sg_raw_settings
 } sg_rgb_settings;
 
+// Auto on a finished picture, given the metered linear light. Returns EV in [-3, 3].
+double sg_rgb_auto_exposure(double light);
+
 // Same Develop stages for a finished RGB picture. Source and output are
 // tightly packed ProPhoto RGBA16 with premultiplied alpha and must not
 // overlap. Geometry moves the alpha too, no other edit changes it. Query

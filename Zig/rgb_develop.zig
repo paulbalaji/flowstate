@@ -1,6 +1,7 @@
 //! Finished RGB pictures through the same Develop stages as RAW files.
 const std = @import("std");
 const stages = @import("develop.zig");
+const tone = @import("develop_tone.zig");
 const sdr = @import("sdr_profile.zig");
 const wb = @import("dcp_neutral.zig");
 const Pixel = [4]u16;
@@ -30,14 +31,16 @@ pub export fn sg_rgb_look(source: ?[*]const Pixel, w: usize, h: usize, full_long
     const input = source.?[0..area];
     const output = out.?[0 .. width * height];
     const light = lighting(edits) catch return 8;
-    if (light == null and edits.profile == null and std.meta.eql(develop, stages.Settings{})) {
+    if (edits.exposure_ev == 0 and light == null and edits.profile == null and std.meta.eql(develop, stages.Settings{})) {
         @memcpy(output, input);
         return 0;
     }
     const pixels = allocator.alloc(f32, area * 3) catch return 5;
     defer allocator.free(pixels);
     var picture = stages.Picture{ .pixels = pixels, .width = w, .height = h, .full_long_edge = full_long_edge, .cancelled = edits.cancelled };
-    const job = Source{ .pixels = input, .light = light };
+    var response: tone.Table = undefined;
+    if (edits.exposure_ev > 0) buildExposure(&response, edits.exposure_ev);
+    const job = Source{ .pixels = input, .light = light, .response = if (edits.exposure_ev > 0) &response else null };
     stages.parallel(&picture, &job, Source.rows) catch return 7;
     render(&picture, input, output, edits.profile, develop) catch |err| return switch (err) {
         error.Cancelled => 9,
@@ -97,11 +100,44 @@ const to_xyz = [9]f64{
     0,           0,           0.8249,
 };
 
-// Exposure and white balance as one matrix, or null when neither moved. The
+// A finished picture already has a white point. Increase the ratio of
+// light to remaining headroom, keeping both endpoints fixed. The toe,
+// midtone gain and breadth of the shoulder follow the grey wedge.
+fn brighten(x: f64, ev: f64) f64 {
+    // Start at the nominal gain near black, then lift the shadows
+    // smoothly towards the measured strength at middle grey.
+    const toe = x * (165 + 55 * ev);
+    const shadows = 1 + 0.48 * toe * toe / (1 + toe * toe);
+    const t = @min(1, x * (4 + 2 * ev * ev));
+    const middle = ev * (shadows + (0.19 - 0.032 * ev) * t * t * (3 - 2 * t));
+    const shoulder = ev / (ev + 0.1) * std.math.pow(f64, x, 5.5 / (1 + 0.25 * ev * ev));
+    return x / (x + (1 - x) * @exp2(-middle - shoulder));
+}
+
+pub fn buildExposure(table: *tone.Table, ev: f64) void {
+    for (table, 0..) |*value, i| {
+        const root = @as(f64, @floatFromInt(i)) / (table.len - 1);
+        value.* = @floatCast(brighten(root * root, ev));
+    }
+}
+
+// Invert the same response for a metered neutral patch.
+pub export fn sg_rgb_auto_exposure(light: f64) f64 {
+    if (light >= 0.18) return @max(-3, @log2(0.18 / light));
+    var lo: f64 = 0;
+    var hi: f64 = 3;
+    for (0..16) |_| {
+        const mid = (lo + hi) / 2;
+        if (brighten(light, mid) < 0.18) lo = mid else hi = mid;
+    }
+    return (lo + hi) / 2;
+}
+
+// Combine negative exposure and white balance in one matrix. The
 // picture is already balanced, so 6500 K and 0 mean as it is. Scaling the
 // Bradford cones moves the chosen white to that point.
 fn lighting(edits: Settings) !?[3]@Vector(3, f32) {
-    const gain = @exp2(edits.exposure_ev);
+    const gain = @exp2(@min(0, edits.exposure_ev));
     if (gain == 1 and edits.temperature == 6500 and edits.tint == 0) return null;
     const from = try wb.sliderCones(edits.temperature, edits.tint);
     const to = try wb.sliderCones(6500, 0);
@@ -127,6 +163,7 @@ fn encodeRows(output: []Pixel, picture: *stages.Picture, first: usize, end: usiz
 const Source = struct {
     pixels: []const Pixel,
     light: ?[3]@Vector(3, f32),
+    response: ?*const tone.Table,
 
     fn rows(self: *const Source, picture: *stages.Picture, first: usize, end: usize) void {
         const table = &sdr.tables().decode;
@@ -139,26 +176,37 @@ const Source = struct {
             const gain = std.math.pow(f32, 65535 / @as(f32, @floatFromInt(pixel[3])), 461.0 / 256.0);
             for (rgb) |*v| v.* = @min(1, v.* * gain);
         }
-        const light = self.light orelse return;
-        for (picture.rows(first, end)) |*rgb| {
-            var sum: @Vector(3, f32) = @splat(0);
-            for (light, rgb.*) |column, v| sum += column * @as(@Vector(3, f32), @splat(v));
-            rgb.* = sum;
+        if (self.light) |light| {
+            for (picture.rows(first, end)) |*rgb| {
+                var sum: @Vector(3, f32) = @splat(0);
+                for (light, rgb.*) |column, v| sum += column * @as(@Vector(3, f32), @splat(v));
+                rgb.* = sum;
+            }
         }
+        if (self.response) |response| tone.endpointRows(response, picture, first, end);
     }
 };
 
-test "RGB pictures keep every code without edits, and exposure scales light before the stages" {
-    const source = [_]Pixel{ .{ 1, 20000, 65535, 65535 }, .{ 9000, 9000, 9000, 65535 } };
+test "RGB pictures keep every code without edits and brighten middle grey before cropping" {
+    const grey = sdr.proPhoto(0.18);
+    const source = [_]Pixel{ .{ 1, 20000, 65535, 65535 }, .{ grey, grey, grey, 65535 } };
     var out: [2]Pixel = undefined;
     try std.testing.expectEqual(0, sg_rgb_look(&source, 2, 1, 2, &.{}, &out, 2, 1));
     try std.testing.expectEqual(source, out);
-    // The matrix must give grey back as grey. Two stops of exposure, then a crop to the right pixel.
+    // Measured on the 18% patch of the finished grey wedge in Classic 16.1.
     var settings = stages.Settings{ .crop = .{ 0.5, 0, 1, 1 } };
     var one: [1]Pixel = undefined;
     try std.testing.expectEqual(2, sg_rgb_look(&source, 2, 1, 2, &.{ .develop = &settings }, &out, 2, 1));
-    try std.testing.expectEqual(0, sg_rgb_look(&source, 2, 1, 2, &.{ .exposure_ev = 2, .develop = &settings }, &one, 1, 1));
-    try std.testing.expectApproxEqAbs(9000 * std.math.pow(f64, 4, 256.0 / 461.0), @as(f64, @floatFromInt(one[0][0])), 1);
+    for ([_]f64{ -1, 0.33, 0.68, 1, 2 }, [_]f64{ 0.09, 0.243, 0.323, 0.406, 0.673 }) |ev, target| {
+        try std.testing.expectEqual(0, sg_rgb_look(&source, 2, 1, 2, &.{ .exposure_ev = ev, .develop = &settings }, &one, 1, 1));
+        for (one[0][0..3]) |v| try std.testing.expectApproxEqAbs(target, sdr.tables().decode[v], 0.003);
+    }
+    for ([_]f64{ 0.02, 0.09, 0.18, 0.36 }) |light| {
+        const code = sdr.proPhoto(light);
+        const patch = [_]Pixel{.{ code, code, code, 65535 }};
+        try std.testing.expectEqual(0, sg_rgb_look(&patch, 1, 1, 1, &.{ .exposure_ev = sg_rgb_auto_exposure(light) }, &one, 1, 1));
+        try std.testing.expectApproxEqAbs(@as(f64, 0.18), sdr.tables().decode[one[0][0]], 0.0002);
+    }
     try std.testing.expectEqual(8, sg_rgb_look(&source, 2, 1, 2, &.{ .exposure_ev = 5.1 }, &out, 2, 1));
 }
 

@@ -289,7 +289,7 @@ const Tables = extern struct {
     camera_matrix: [3]sdr.Linear,
     neutral: sdr.Linear,
     warm_cast: f32,
-    camera_tone: tone.Table,
+    source_tone: tone.Table,
     contrast: tone.Table,
     ends: tone.Table,
     point: [4]curves.Table,
@@ -347,7 +347,7 @@ const Preview = struct {
         var response: @import("profile_render.zig").Response = undefined;
         const job = try raw.profileJob(frame, if (options.monochrome) .monochrome else .colour, options, &response, &.{});
         const t = self.tables;
-        for (&t.camera_tone, response) |*v, x| v.* = @floatCast(x);
+        for (&t.source_tone, response) |*v, x| v.* = @floatCast(x);
         t.warm_cast = switch (job.sensor.matrix_only) {
             .soften_white => |cast| @floatCast(cast),
             else => -1,
@@ -373,6 +373,8 @@ const Preview = struct {
             if (options.monochrome) flags |= 1 << 25;
             if (frame.reverse) flags |= 1 << 26;
             try self.camera(frame, options);
+        } else if (options.exposure_ev > 0) {
+            @import("rgb_develop.zig").buildExposure(&t.source_tone, options.exposure_ev);
         }
         if (!std.meta.eql(s.calibration, @TypeOf(s.calibration){})) {
             try s.calibration.validate();
@@ -758,5 +760,34 @@ test "preview maps signed and above-white primaries once into the selected linea
                 try std.testing.expectApproxEqAbs(value, @as(f32, @floatFromInt(code)) / 65535, 0.0001);
             }
         }
+    }
+}
+
+test "finished exposure keeps sky and skin hues in preview and export through zero" {
+    const rgb = @import("rgb_develop.zig");
+    const source = [_]Pixel{ .{ 50704, 57089, 61044, 65535 }, .{ 46544, 32956, 26059, 65535 } };
+    var input: [*]f32 = undefined;
+    const preview = sg_preview_prepare(2, 1, 2, null, &input) orelse return unavailable();
+    defer sg_preview_release(preview);
+    const linear = &sdr.tables().decode;
+    for (source, 0..) |pixel, i| {
+        for (pixel[0..3], 0..) |v, j| input[i * 3 + j] = @floatCast(linear[v]);
+    }
+    var previous: [2]Pixel = @splat(@splat(0));
+    for ([_]f64{ -0.01, -0.000001, 0, 0.000001, 0.01, 0.68, 1, 2 }) |ev| {
+        var expected: [2]Pixel = undefined;
+        try std.testing.expectEqual(0, rgb.sg_rgb_look(&source, 2, 1, 2, &.{ .exposure_ev = ev }, &expected, 2, 1));
+        var seconds: f64 = undefined;
+        const output = sg_preview_render(preview, &.{ .exposure_ev = ev }, &seconds) orelse return error.Metal;
+        for (source, expected, output[0..2], previous) |original, pixel, actual, last| {
+            for (original[0..3], pixel[0..3], actual[0..3], last[0..3]) |start, a, b, prior| {
+                try std.testing.expect(a >= prior and @max(a, b) - @min(a, b) <= 2);
+                if (@abs(ev) <= 0.000001) try std.testing.expect(@max(a, start) - @min(a, start) <= 1);
+            }
+            const position = (linear[original[1]] - linear[original[0]]) / (linear[original[2]] - linear[original[0]]);
+            const result = (linear[pixel[1]] - linear[pixel[0]]) / (linear[pixel[2]] - linear[pixel[0]]);
+            try std.testing.expectApproxEqAbs(position, result, 0.003);
+        }
+        previous = expected;
     }
 }

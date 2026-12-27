@@ -11,7 +11,7 @@ struct Span {
 struct Tables {
     float delivery[4097];
     RGB destination[3], cameraMatrix[3], neutral;
-    float warmCast, cameraTone[4097];
+    float warmCast, sourceTone[4097];
     float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
     float profilePoint[4][4097], encodeRGB[4097], decodeRGB[4097];
@@ -371,7 +371,7 @@ float3 camera(float3 codes, device const Tables &t, bool mono) {
     }
     float3 v = saturate(scene);
     float a = low(v), b = high(v);
-    float l = linear(t.cameraTone, a * 4096), h = linear(t.cameraTone, b * 4096);
+    float l = linear(t.sourceTone, a * 4096), h = linear(t.sourceTone, b * 4096);
     float3 toned = b == a ? float3(l) : select(l + (h - l) * ((v - a) / (b - a)), float3(h), v == b);
     if (mono) {
         float value = .46f * toned.r + .44f * toned.g + .1f * toned.b;
@@ -401,6 +401,8 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
     float3 v = src[(features & (1 << 26)) ? p.count - i - 1 : i];
     if (features & 2)
         v = camera(v, t, (features & (1 << 25)) != 0);
+    else if (p.exposure > 1)
+        v = composite(t.sourceTone, v, false);
     else
         v *= p.exposure;
     if (features & 4) v = calibrate(v, p);

@@ -174,7 +174,7 @@ extension Imaging {
             return (light, log((b + 0.01) / (r + 0.01)), (g - (r+b)/2) / light)
         }
         var cast = try measure()
-        let ev = min(3, max(-3, log2(0.18 / cast.light)))
+        let ev = photo.isRaw ? min(3, max(-3, log2(0.18 / cast.light))) : sg_rgb_auto_exposure(cast.light)
         guard whiteBalance, photo.edits.profile.usesEngine else {
             return (ev, min(3500, max(-4500, 1900 * cast.blue)).rounded(), min(150, max(-150, 75 * cast.green)).rounded(), nil)
         }

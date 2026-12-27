@@ -244,3 +244,17 @@ The split used file names before measuring, with 24 development photos and 12 re
 The target for this comparison was at least 80% of settings within 25%, with none beyond 50%. Dehaze rose from 54/72 at `44a09d8` to 58/72, with three misses beyond half reduced to zero. Positive settings held at 30/36. Negative settings rose from 24/36 to 28/36. The ZR lost one setting, the Q3 gained two and the α7 IV gained three. On the development photo of Q3 trees, +100 dropped from 1.69 to 1.26 times Classic’s change.
 
 Clarity reached 56/72, including a ZR night frame at 0.44 times Classic at +100. Texture reached 72/72, Luminance 35/36 and Colour noise reduction 32/36. All measured series increased in strength. This measures one adjustment at a time. It does not establish a match for combined presets.
+
+### Raising Exposure on finished pictures
+
+For JPEG, HEIC, PNG and TIFF, positive Exposure maps the darkest and brightest channels through the same curve. The middle channel keeps its relative position. Both ends stay fixed so later adjustments can still reach the bright sky. Auto inverts this curve for the metered light level. Match Total Exposures still transfers the difference in capture stops. RAW exposure and negative settings are unchanged.
+
+Fit the response on a linear grey wedge. Check it on colour ramps and six public JPEGs with bright skies. Use the Lightroom Classic 16.1 reset twice, then raise Exposure by 0.33, 0.68, 1 and 2 stops, alone and with both Whites and Highlights at −30. Feed the same unedited ProPhoto RGB16 pixels to the finished picture path. A colour pass requires mean ΔE00 below 1, p95 below 3 and linear Y SSIM above 0.99. Also compare the share of pixels with **all** channels at least 250 in sRGB8, allowing 20% relative error. Count each setting separately.
+
+| Photos and edits | Colour | Near white | Both |
+|---|---:|---:|---:|
+| Wedges and sky JPEGs, Exposure | 32/32 | 29/32 | 29/32 |
+| Same, plus Whites and Highlights | 25/32 | 20/32 | 15/32 |
+| Six further JPEGs, Exposure +0.5, +1 and +2 | 18/18 | 17/18 | 17/18 |
+
+The 14 reset pairs matched exactly. On the six further JPEGs the one miss had 39 near-white pixels against 32 out of 425,600. The previous straight gain missed all 18 comparisons. Combined adjustments remain less reliable, especially on coloured highlights. These checks isolate the adjustment from file decoding and JPEG compression.
