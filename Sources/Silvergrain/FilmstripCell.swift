@@ -65,13 +65,11 @@ struct FilmstripCell: View {
         let text = (margin * 0.6).rounded()
         let inset = max(3, (side * 0.06).rounded())
         let rating = min(5, max(0, photo.rating))
-        let imported = photo.edits.framing != nil
-        let cropped = imported || photo.edits.crop != .original
+        let cropped = photo.edits.cropped
         let adjusted = photo.developed
         let flag = photo.flag == .pick ? "Picked" : photo.flag == .reject ? "Rejected" : ""
-        let crop = imported ? "Imported crop" : cropped ? "Cropped" : ""
         let details = [photo.name, issue?.badgeTitle ?? "", photo.virtualCopy == nil ? "" : "Virtual copy", flag,
-                       rating > 0 ? "\(rating) of 5 stars" : "", crop, adjusted ? "Developed" : ""]
+                       rating > 0 ? "\(rating) of 5 stars" : "", cropped ? "Cropped" : "", adjusted ? "Developed" : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
 
         VStack(spacing: 0) {

@@ -42,7 +42,7 @@ import SwiftUI
         try checkSettings(root)
         print("PASS named subsets, selective Copy, Paste, Sync and Previous across cameras, Undo and Redo")
         try checkCrop(root)
-        print("PASS staged Crop, aspect swap, Cancel, Enter, selection, Auto Sync and Undo")
+        print("PASS Crop opens without a change, Undo per drag, Cancel, Return, selection, Auto Sync and Undo")
         try checkExposureMatch(root)
         print("PASS Match Total Exposures in Library and Develop, mixed cameras, skips and one-step Undo")
         try checkRelink(library.catalogue, root: root)
@@ -62,7 +62,7 @@ import SwiftUI
         try checkPanelPreview()
         print("PASS panel eyes that always change the photo, and none where nothing would")
         print(try checkHeldPanel(root) ? "PASS held panel eyes through edits, Undo, view changes, other photos, windows and release" : "SKIP held panel eyes · no macOS GUI session")
-        print(try checkMarkLabels() ? "PASS spoken labels for picks, rejects, imported crops and edits" : "SKIP spoken labels · no macOS GUI session")
+        print(try checkMarkLabels() ? "PASS spoken labels for picks, rejects, crops and edits" : "SKIP spoken labels · no macOS GUI session")
         return 0
     } catch {
         print("FAIL \(error.localizedDescription)")
@@ -237,7 +237,7 @@ import SwiftUI
     let host = NSHostingView(rootView: HStack {
         FlagMark(flag: .pick)
         FlagMark(flag: .reject)
-        Glyph(.crop, label: "Imported crop")
+        Glyph(.crop, label: "Cropped")
         Glyph(.adjust, label: "Developed")
         Glyph(.grid)
     })
@@ -258,7 +258,7 @@ import SwiftUI
         children?.forEach(collect)
     }
     collect(host)
-    guard labels == ["Picked", "Rejected", "Imported crop", "Developed"] else { throw Failure("Labels on photo marks: \(labels)") }
+    guard labels == ["Picked", "Rejected", "Cropped", "Developed"] else { throw Failure("Labels on photo marks: \(labels)") }
     return true
 }
 
@@ -376,92 +376,137 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
 
 @MainActor private func checkCrop(_ root: URL) throws {
     let catalogue = try Catalogue(at: root.appending(path: "Crop"))
-    var first = try workspacePhoto(root.appending(path: "crop-a.jpg"), bytes: Data([1]))
+    var first = try workspacePhoto(root.appending(path: "crop-a.jpg"), bytes: Data([1]), width: 900, height: 600)
     first.edits.crop = .classic
-    var second = try workspacePhoto(root.appending(path: "crop-b.jpg"), bytes: Data([2]))
+    var second = try workspacePhoto(root.appending(path: "crop-b.jpg"), bytes: Data([2]), width: 900, height: 600)
     second.edits.crop = .portrait
     second.edits.centerY = 0.3
     second.edits.turns = 2
     second.edits.exposure = -1
-    var imported = try workspacePhoto(root.appending(path: "crop-c.jpg"), bytes: Data([3]))
+    var imported = try workspacePhoto(root.appending(path: "crop-c.jpg"), bytes: Data([3]), width: 900, height: 600)
     imported.edits.framing = CropFraming(rect: [0.1, 0.1, 0.9, 0.9], angle: 5)
     let original = [first, second, imported].map(\.edits)
     try catalogue.save([first, second, imported])
     let lib = try Library(catalogue: catalogue)
     let undo = UndoManager()
     lib.undo = undo
-    lib.select(first)
     lib.send(.develop)
     func key(_ input: String) throws {
         guard let action = WorkspaceShortcut.resolve(input, develop: lib.develop, single: true, cropping: lib.cropTool),
               lib.send(action) else { throw Failure("Unhandled crop key \(input)") }
     }
+    func step(_ change: () throws -> Void) rethrows {
+        try change()
+        // As in the app, a step ends with its event.
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+    }
+    /// One drag from press to release.
+    func drag(_ kind: CropSession.Drag, _ x: Double, _ y: Double, swept: Double = 0) {
+        step {
+            lib.crop.press(kind)
+            for i in 1...3 {
+                lib.crop.pull(by: CGSize(width: x * Double(i) / 3, height: y * Double(i) / 3), swept: swept * Double(i) / 3, shift: false, minimum: 20)
+            }
+            lib.crop.release()
+        }
+    }
 
+    // Opening and closing, with every way out, leaves all crops as they were.
+    for photo in lib.photos {
+        lib.select(photo)
+        for end in ["\r", "r", "\u{1b}", "g"] {
+            lib.send(.develop)
+            try key("r")
+            guard lib.cropTool, lib.crop.frame != nil else { throw Failure("Crop did not open") }
+            try key(end)
+        }
+        guard !undo.canUndo, lib.photos.map(\.edits) == original else { throw Failure("Opening Crop changed \(photo.name)") }
+    }
+    lib.send(.develop)
+
+    // Each drag is a step while the tool is open, and the crop one step afterwards.
+    lib.select(imported)
     try key("r")
-    try key("x")
-    guard lib.cropTool, lib.cropPreview(first).edits.crop == .classicPortrait, lib.active?.flag == Flag.none,
-          lib.photos.map(\.edits) == original else { throw Failure("Crop swap escaped staging") }
+    let opened = lib.crop.frame
+    drag(.move, 30, 10)
+    let moved = lib.crop.frame
+    drag(.turn, 0, 0, swept: 3)
+    guard let turned = lib.crop.frame, let moved, let opened, moved != opened, abs(turned.degrees - 2) < 1e-9 else { throw Failure("Crop drags") }
+    undo.undo()
+    guard lib.crop.frame == moved, lib.cropTool else { throw Failure("Undo a crop drag") }
+    undo.redo()
+    guard lib.crop.frame == turned else { throw Failure("Redo a crop drag") }
+    undo.undo()
+    undo.undo()
+    guard lib.crop.frame == opened, lib.photos.map(\.edits) == original else { throw Failure("Undo to the opened crop") }
+    drag(.resize([.right, .bottom]), -40, -30)
     try key("\u{1b}")
-    guard !lib.cropTool, lib.cropEdits == first.edits, !undo.canUndo else { throw Failure("Cancel changed crop") }
-
+    guard !lib.cropTool, !undo.canUndo, !undo.canRedo, lib.photos.map(\.edits) == original else { throw Failure("Cancel crop") }
     try key("r")
-    try key("x")
+    drag(.move, 30, 10)
+    // Escape during a drag calls off that drag only.
+    lib.crop.press(.move)
+    lib.crop.pull(by: CGSize(width: 9, height: 9), swept: 0, shift: false, minimum: 20)
+    try key("\u{1b}")
+    guard lib.cropTool, lib.crop.frame == moved else { throw Failure("Cancel one drag") }
+    try step { try key("\r") }
+    guard !lib.cropTool, lib.active?.edits.framing?.angle == 5, lib.active?.edits != original[2],
+          try catalogue.load().map(\.edits) == lib.photos.map(\.edits) else { throw Failure("Save a changed import") }
+    undo.undo()
+    guard !undo.canUndo, lib.photos.map(\.edits) == original else { throw Failure("Undo the whole crop") }
+
+    // A crop never lands on another photo or on top of a newer edit.
+    lib.select(first)
+    try key("r")
+    step { lib.crop.swap() }
+    guard lib.photos.map(\.edits) == original, lib.active?.flag == Flag.none else { throw Failure("Crop swap escaped staging") }
     lib.select(second)
     try key("\r")
     guard !lib.cropTool, lib.photos.map(\.edits) == original, !undo.canUndo else { throw Failure("Redirected pending crop") }
-    lib.select(imported)
+    lib.select(first)
     try key("r")
-    try key("x")
-    guard !lib.canSwapCropAspect, lib.cropEdits == imported.edits, lib.cropEdits.framing != nil else {
-        throw Failure("Swap replaced imported framing")
-    }
-    try key("\r")
-    guard !undo.canUndo, try catalogue.load().map(\.edits) == original else { throw Failure("Unchanged crop committed") }
+    step { lib.crop.swap() }
+    var tone = lib.photos[0].edits
+    tone.exposure = 1
+    step { lib.commit(lib.photos[0], tone) }
+    guard lib.cropPreview(lib.photos[0]).edits.exposure == 1 else { throw Failure("Stale crop preview") }
+    try step { try key("\r") }
+    guard let saved = lib.active?.edits, saved.exposure == 1, saved.framing != nil, saved.crop == .original else { throw Failure("Crop overwrote a tone edit") }
+    undo.undo()
+    guard lib.active?.edits == tone else { throw Failure("Undo crop after a tone edit") }
+    undo.undo()
+    undo.removeAllActions()
+
+    // Undo of another edit can take the crop away from under the tool.
+    let plain = lib.photos[1]
+    lib.select(plain)
+    var recropped = plain.edits
+    recropped.setCrop(CropFrame(photo: CGSize(width: plain.width, height: plain.height)).shaped(1))
+    step { lib.commit(plain, recropped) }
+    try key("r")
+    drag(.move, 30, 10)
+    undo.undo()
+    undo.undo()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    guard lib.photos.map(\.edits) == original, lib.cropEdits == plain.edits else { throw Failure("Stale crop after Undo") }
+    try key("\u{1b}")
+    undo.removeAllActions()
 
     lib.select(first)
-    undo.groupsByEvent = false
-    for accept in [false, true] {
-        try key("r")
-        try key("x")
-        let active = lib.photos[0]
-        var tone = active.edits
-        tone.exposure = accept ? 1 : 0.5
-        undo.beginUndoGrouping()
-        lib.commit(active, tone)
-        undo.endUndoGrouping()
-        guard lib.cropPreview(lib.photos[0]).edits.exposure == tone.exposure else { throw Failure("Stale crop preview") }
-        if accept {
-            undo.beginUndoGrouping()
-            try key("\r")
-            undo.endUndoGrouping()
-            tone.crop = .classicPortrait
-        } else {
-            try key("\u{1b}")
-        }
-        guard !lib.cropTool, lib.active?.edits == tone else { throw Failure("Crop overwrote a tone edit") }
-    }
-    undo.undo()
-    guard lib.active?.edits.exposure == 1, lib.active?.edits.crop == .classic else { throw Failure("Enter crop Undo") }
-    undo.removeAllActions()
     lib.selected = [first.id, second.id]
     lib.autoSync = true
-    let prior = lib.photos.map(\.edits)
     try key("r")
-    try key("x")
-    lib.cropEdits.centerX = 0.8
-    undo.beginUndoGrouping()
-    try key("r")
-    undo.endUndoGrouping()
-    var expected = prior
-    for i in 0...1 {
-        expected[i].crop = .classicPortrait
-        expected[i].centerX = 0.8
-    }
-    guard !lib.cropTool, lib.photos.map(\.edits) == expected, try catalogue.load().map(\.edits) == expected else {
+    step { lib.crop.swap() }
+    try step { try key("r") }
+    let framing = lib.photos[0].edits.framing
+    var expected = original
+    for i in 0...1 { (expected[i].crop, expected[i].framing) = (.original, framing) }
+    expected[1].centerY = 0.3
+    guard !lib.cropTool, framing != nil, lib.photos.map(\.edits) == expected, try catalogue.load().map(\.edits) == expected else {
         throw Failure("Crop Auto Sync changed unrelated fields")
     }
     undo.undo()
-    guard !undo.canUndo, try catalogue.load().map(\.edits) == prior else { throw Failure("Crop Auto Sync Undo") }
+    guard !undo.canUndo, try catalogue.load().map(\.edits) == original else { throw Failure("Crop Auto Sync Undo") }
 }
 
 @MainActor private func checkExposureMatch(_ root: URL) throws {

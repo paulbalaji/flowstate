@@ -86,10 +86,6 @@ sg_render_rect sg_render_framed_size(double width, double height);
 int32_t sg_render_crop(const sg_render_rect *extent, double ratio, double center_x,
                        double center_y, sg_render_rect *result);
 
-// Normalised position from a drag translation in display points. Travel is
-// image length minus guide length on the same axis, positive right or down.
-double sg_crop_position(double start, double delta, double travel);
-
 // Long edges in pixels before decode, after decode and after cropping, before final fit.
 typedef struct {
     double smooth;

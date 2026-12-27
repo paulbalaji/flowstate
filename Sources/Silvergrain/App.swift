@@ -405,10 +405,10 @@ struct Workspace: View {
                         let frame = FrameView(engine: lib.viewer, photo: lib.cropPreview(photo, showFullFrame: true), edge: 2048,
                                               originalRevision: lib.revision(for: photo), before: lib.before && !lib.compare,
                                               clipping: lib.clipping,
-                                              cropEditor: lib.cropTool ? lib : nil,
+                                              crop: lib.cropTool ? lib.crop : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil)
                         Group {
-                            if state.zoom {
+                            if state.zoom && !lib.cropTool {
                                 GeometryReader { geo in
                                     let enlarged = WorkspaceLayout.zoomed(geo.size)
                                     ScrollView([.horizontal, .vertical]) {
@@ -419,7 +419,7 @@ struct Workspace: View {
                                 frame.frame(maxWidth: .infinity, maxHeight: .infinity)
                             }
                         }
-                        .onTapGesture(count: 2) { lib.send(.zoom) }
+                        .onTapGesture(count: 2) { if !lib.cropTool { lib.send(.zoom) } }
                     }
                     .frame(width: area.size.width, height: area.size.height)
                     .overlay(alignment: .topLeading) {
@@ -485,9 +485,9 @@ struct Workspace: View {
                 .accessibilityLabel("\(item.name), \(issue.badgeTitle) original")
                 .help(issue.badgeTitle + " · " + issue.badgeHelp)
             }
-            if item.edits.framing != nil {
-                Glyph(.crop, size: 12, label: "Imported crop").foregroundStyle(Color.active).photoPlate()
-                    .help("Imported crop · Press R to replace or reset")
+            if item.edits.cropped {
+                Glyph(.crop, size: 12, label: "Cropped").foregroundStyle(Color.active).photoPlate()
+                    .help("Cropped · Press R to change")
             }
         }.padding(3)
     }

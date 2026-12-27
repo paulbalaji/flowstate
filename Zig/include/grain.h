@@ -15,6 +15,7 @@
 #include "delivery.h"
 #include "histogram.h"
 #include "render.h"
+#include "crop.h"
 #include "curve.h"
 #include "catalogue.h"
 

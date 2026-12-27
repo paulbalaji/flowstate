@@ -95,18 +95,18 @@ final class Library {
     func send(_ action: WorkspaceShortcut) -> Bool {
         if cropTool {
             switch action {
-            case .escape: cancelCrop(); return true
+            case .escape: if !crop.escape() { cancelCrop() }; return true
             case .crop, .acceptCrop: acceptCrop(); return true
-            case .swapCropAspect: swapCropAspect(); return true
+            case .swapCropAspect: crop.swap(); return true
             case .rotate(let turns):
-                cropEdits.turns = Int(sg_rotate(Int32(clamping: cropEdits.turns), Int32(turns)))
+                rotateCrop(turns)
                 return true
             default: break
             }
         }
         var next = workspace
         guard sg_workspace_send(&next, action.command) else { return false }
-        if !next.crop { pendingCrop = nil }
+        if !next.crop { pendingCrop = nil; crop.close() }
         if next.develop && !develop { recordDevelopPhoto() }
         workspace = next
         return true
@@ -114,27 +114,50 @@ final class Library {
 
     func endTools() {
         pendingCrop = nil
+        crop.close()
         sg_end_tools(&workspace)
     }
 
     // A tonal slider can be dragged while Crop is open. Keep its transient
     // preview separate and merge just the framing into the latest edits.
-    private var pendingCrop: Edits?
+    private var pendingCrop: Edits? { didSet { if pendingCrop == nil, oldValue != nil { forgetCropSteps() } } }
+    @ObservationIgnored private(set) lazy var crop = CropSession(library: self)
     var cropEdits: Edits {
         get { pendingCrop ?? active?.edits ?? Edits() }
         set {
-            guard cropTool, current != nil else { return }
-            pendingCrop = newValue
-            before = false
+            guard cropTool, current != nil, newValue != cropEdits else { return }
+            stepCrop(to: newValue)
         }
     }
 
-    var canSwapCropAspect: Bool {
-        cropTool && cropEdits.framing == nil && cropEdits.crop.swapped != cropEdits.crop
+    // Until Return, Undo goes back one drag at a time. Afterwards the whole crop is one step.
+    @ObservationIgnored private var cropSteps = NSObject()
+
+    private func stepCrop(to edits: Edits) {
+        let prior = cropEdits, steps = cropSteps
+        pendingCrop = edits
+        before = false
+        undo?.registerUndo(withTarget: steps) { [weak self] steps in
+            MainActor.assumeIsolated {
+                guard let self, self.cropSteps === steps, self.cropTool else { return }
+                self.crop.cancelDrag()
+                self.stepCrop(to: prior)
+            }
+        }
     }
 
-    func swapCropAspect() {
-        if canSwapCropAspect { cropEdits.crop = cropEdits.crop.swapped }
+    private func forgetCropSteps() {
+        let old = cropSteps
+        cropSteps = NSObject()
+        guard let undo else { return }
+        // Undo of another edit can end the crop. Leave its list alone until it is done.
+        if undo.isUndoing || undo.isRedoing { DispatchQueue.main.async { undo.removeAllActions(withTarget: old) } }
+        else { undo.removeAllActions(withTarget: old) }
+    }
+
+    func rotateCrop(_ turns: Int) {
+        crop.cancelDrag()
+        cropEdits.turns = Int(sg_rotate(Int32(clamping: cropEdits.turns), Int32(turns)))
     }
 
     func cancelCrop() {
@@ -143,11 +166,15 @@ final class Library {
 
     func acceptCrop() {
         guard cropTool, !presenting, WorkspaceKeys.finishEntry(), draft == nil else { return }
-        if let pendingCrop, let photo = active {
+        crop.release()
+        crop.finish()
+        if let pending = pendingCrop, let photo = active {
             var updated = photo.edits
-            updated.apply(pendingCrop, groups: [.crop])
+            updated.apply(pending, groups: [.crop])
+            // The steps go before the saved crop takes their place in Undo.
+            pendingCrop = nil
             if updated != photo.edits { commit(photo, updated) }
-            if error != nil { return }
+            if error != nil { pendingCrop = pending; return }
         }
         endTools()
     }
@@ -159,17 +186,13 @@ final class Library {
         }
         guard cropTool, photo.id == current else { return item }
         if let pendingCrop { item.edits.apply(pendingCrop, groups: [.crop]) }
-        if showFullFrame, item.edits.framing == nil {
-            item.edits.crop = .original
-            item.edits.centerX = 0.5
-            item.edits.centerY = 0.5
-        }
+        if showFullFrame { item.edits.showWholePhoto() }
         return item
     }
 
     var subsetAction: SettingsSubsets.Action?
     private(set) var copyGroups = EditGroup.standard
-    private(set) var copied: (edits: Edits, groups: Set<EditGroup>)?
+    private(set) var copied: (source: Photo, groups: Set<EditGroup>)?
     private var pendingSettings: (source: String, edits: Edits, selection: Set<String>)?
     var history = [String: [Edits]]()
     var draft: Photo?
@@ -469,7 +492,11 @@ final class Library {
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))
         change(sync ? selected : [photo.id]) { item in
             if item.id == photo.id || reset { item.edits = edits }
-            else { item.edits.sync(from: photo.edits, to: edits) }
+            else {
+                let framing = item.edits.framing
+                item.edits.sync(from: photo.edits, to: edits)
+                if item.edits.framing != framing { item.adoptCrop(from: photo) }
+            }
         }
     }
 
@@ -577,7 +604,7 @@ final class Library {
     }
 
     private func syncSettings(from source: Photo, groups: Set<EditGroup>) {
-        updateEdits(selected.subtracting([source.id])) { $0.edits.apply(source.edits, groups: groups) }
+        updateEdits(selected.subtracting([source.id])) { $0.take(groups, from: source) }
     }
 
     func beginSettings(_ action: Sheet) {
@@ -596,7 +623,7 @@ final class Library {
             return
         }
         if sheet == .copySettings {
-            copied = (active.edits, groups)
+            copied = (active, groups)
         } else {
             syncSettings(from: active, groups: groups)
             guard error == nil else { return }
@@ -608,13 +635,13 @@ final class Library {
     func paste() {
         guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, let copied, let current else { return }
         let batch = sg_mark_selection(workspace) || sg_sync_selection(workspace, selected.contains(current))
-        updateEdits(batch ? selected : [current]) { $0.edits.apply(copied.edits, groups: copied.groups) }
+        updateEdits(batch ? selected : [current]) { $0.take(copied.groups, from: copied.source) }
     }
 
     func applyPrevious() {
         guard develop, !presenting, WorkspaceKeys.finishEntry(), draft == nil, let current, selected == [current],
               let previousPhoto else { return }
-        updateEdits([current]) { $0.edits = previousPhoto.edits }
+        updateEdits([current]) { $0.edits = previousPhoto.edits; $0.adoptCrop(from: previousPhoto) }
     }
 
     func neighbor(_ amount: Int) -> Photo? {
