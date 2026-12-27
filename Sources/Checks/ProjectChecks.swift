@@ -5,11 +5,11 @@ extension Checks {
     static func projectChecks(_ sample: Photo, root: URL) async throws {
         let manager = FileManager.default
         let cache = root.appending(path: "Local Cache")
-        let a = root.appending(path: "A.silvergrain")
-        let b = root.appending(path: "B.silvergrain")
-        let moved = root.appending(path: "Moved.silvergrain")
+        let a = root.appending(path: "A.flowstate")
+        let b = root.appending(path: "B.flowstate")
+        let moved = root.appending(path: "Moved.flowstate")
         let bytes = try Data(contentsOf: sample.url)
-        let bad = root.appending(path: "Other.silvergrain")
+        let bad = root.appending(path: "Other.flowstate")
         try bytes.write(to: bad)
         try await expectError("reject unrelated file") { _ = try Catalogue.project(bad, cache: cache) }
         try await expectError("new project cannot overwrite") { _ = try Catalogue.project(bad, cache: cache, create: true) }

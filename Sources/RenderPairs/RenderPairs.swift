@@ -26,7 +26,7 @@ import Grain
 
     private static func locate(_ arguments: [String], commit: Bool) async throws {
         guard arguments.count == 3 else {
-            throw Failure("Supply a .silvergrain project, the old path and a search folder or chosen replacement.")
+            throw Failure("Supply a .flowstate project, the old path and a search folder or chosen replacement.")
         }
         let files = FileManager.default
         let scratch = files.temporaryDirectory.appending(path: UUID().uuidString)

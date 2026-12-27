@@ -1,5 +1,5 @@
-#ifndef SILVERGRAIN_DEVELOP_H
-#define SILVERGRAIN_DEVELOP_H
+#ifndef FLOWSTATE_DEVELOP_H
+#define FLOWSTATE_DEVELOP_H
 
 #include "curve.h"
 #include <stdbool.h>

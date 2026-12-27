@@ -1,10 +1,10 @@
-# Apple silicon for Silvergrain
+# Apple silicon for flowstate
 
 **Try smaller Bayer jobs first. Keep the picture in shared memory when using Metal.** Both changes can speed up the existing stages without touching their maths. Delivery is the next candidate. Use one implementation for each stage and keep the same pixels on every Mac.
 
-This study addresses [#119](https://github.com/paulbalaji/silvergrain/issues/119). The [chip table](apple-silicon-chips.md) lists every Mac chip from M1 to M6 with sources.
+This study addresses [#119](https://github.com/paulbalaji/flowstate/issues/119). The [chip table](apple-silicon-chips.md) lists every Mac chip from M1 to M6 with sources.
 
-## Decisions for [#74](https://github.com/paulbalaji/silvergrain/issues/74)
+## Decisions for [#74](https://github.com/paulbalaji/flowstate/issues/74)
 
 | Rank | Change | M5 Pro evidence | Extra storage avoided | Upkeep and pixel risk |
 |---|---|---|---|---|
@@ -17,7 +17,7 @@ These gains overlap. Choose one way to do delivery. Faster JPEG encoding lost qu
 
 ## What ran
 
-Silvergrain `ee210ec`, Zig 0.17.1 safe, macOS 27.3, Apple M5 Pro, 48 GiB. Local `sysctl hw` reported 5 Super cores and 10 Performance cores. The Metal device reported unified memory. Only this Mac was timed, in exclusive benchmark slots with other queued builds paused. Times are wall-clock medians after warm-up unless marked GPU. MB and GB are decimal.
+flowstate `ee210ec`, Zig 0.17.1 safe, macOS 27.3, Apple M5 Pro, 48 GiB. Local `sysctl hw` reported 5 Super cores and 10 Performance cores. The Metal device reported unified memory. Only this Mac was timed, in exclusive benchmark slots with other queued builds paused. Times are wall-clock medians after warm-up unless marked GPU. MB and GB are decimal.
 
 Two previously studied [Photography Blog GR III samples](https://www.photographyblog.com/reviews/ricoh_gr_iii_review), 29 and 43. The DNG tests used the original 14-bit lossless strip (6,112 × 4,064 sites) and active area (6,020 × 4,024). Later stages used fixed ProPhoto RGB16 TIFFs from those scenes, delivered at 6,000 × 4,000 or resized to 2,048 × 1,366. The timings isolate each stage. No Lightroom parity or model-wide camera check was run. No tuning, exclusions or unseen frames. The full core sweep and the Display P3 tag check used scene 29. Other bodies, modes, worst-case edits and an actual display were outside this test.
 

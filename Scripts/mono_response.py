@@ -14,14 +14,14 @@ if __package__:
 else:
     import prophoto
 
-PROFILE = "Silvergrain Linear Hue"
+PROFILE = "flowstate Linear Hue"
 WIDTH = 2880
 HEIGHT = 512
 
 
 def chart():
     """One hue cycle at eight samples per degree. Leave a two-pixel crop margin."""
-    model = "Silvergrain Synthetic Linear RGB"
+    model = "flowstate Synthetic Linear RGB"
     ramp = np.array([colorsys.hsv_to_rgb(i / WIDTH, 1, 1) for i in range(WIDTH)])
     # Keep the calibration band away from the shadow toe and highlight clipping.
     bands = [(0.14, 0.78), (0.2, 0.3), (0.01, 0.15), (0.01, 0.99)]
@@ -32,7 +32,7 @@ def chart():
     forward = tuple(n for v in prophoto._XYZ.ravel() for n in (round(float(v) * 10000000), 10000000))
     matrix = (32405, -15371, -4985, -9693, 18760, 415, 556, -2040, 10572)
     tags = [
-        (271, "s", 0, "Silvergrain", False), (272, "s", 0, model, False), (274, "H", 1, 1, False),
+        (271, "s", 0, "flowstate", False), (272, "s", 0, model, False), (274, "H", 1, 1, False),
         (50706, "B", 4, (1, 4, 0, 0), False), (50707, "B", 4, (1, 1, 0, 0), False),
         (50708, "s", 0, model, False), (50714, "H", 3, (512,) * 3, False),
         (50717, "I", 3, (65535,) * 3, False), (50719, "I", 2, (2, 2), False),

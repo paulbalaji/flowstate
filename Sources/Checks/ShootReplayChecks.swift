@@ -128,9 +128,9 @@ extension Checks {
         let folder = root.resolvingSymlinksInPath().appending(path: "Shoot")
         defer { try? files.removeItem(at: folder) }
         let cache = folder.appending(path: "Cache")
-        let studio = folder.appending(path: "Studio.silvergrain")
-        let proof = folder.appending(path: "Proof.silvergrain")
-        let archived = folder.appending(path: "Archived.silvergrain")
+        let studio = folder.appending(path: "Studio.flowstate")
+        let proof = folder.appending(path: "Proof.flowstate")
+        let archived = folder.appending(path: "Archived.flowstate")
         let disk = folder.appending(path: "Disk")
         let shoot = disk.appending(path: "Shoot")
         let card = folder.appending(path: "Card")

@@ -1,6 +1,6 @@
 # Lightroom baseline audit and rendering specification
 
-[Rendering parity milestone](https://github.com/paulbalaji/silvergrain/milestone/1) · Audited against Silvergrain `616a201`, Lightroom Classic 16.1 build 202612111216, process 15.4. This document separates measured behaviour from proposed engine changes.
+[Rendering parity milestone](https://github.com/paulbalaji/flowstate/milestone/1) · Audited against flowstate `616a201`, Lightroom Classic 16.1 build 202612111216, process 15.4. This document separates measured behaviour from proposed engine changes.
 
 **First match the RAW import.** Use two independent comparisons. Import shows what the photographer sees with the actual defaults. Neutral isolates the requested camera profile and a recorded subset of controls. A neutral match can still miss the selected profile, sharpening, noise reduction and optional lens corrections present on import. Keep Develop feature expansion and slider fitting behind the baseline work.
 
@@ -81,9 +81,9 @@ For full verification, record firmware, macOS, capture mode, lens and orientatio
 
 All seven bodies passed the delivery check on at least one sample. The iPhone 18 Pro passed with both mosaic and linear RGB DNGs. Its full-size RGB16 diagnostic TIFFs also responded to exposure. The [three desktop linear DNG comparisons](#compare-iphone-18-pro-linear-dngs) below missed the Lightroom targets. Mosaic colour and tone remain unverified.
 
-In a separate exposure test, RenderPairs exported full-size 16-bit sRGB TIFFs at 0, −1, +1 and 0 EV in that order. Sixteen originals covering all seven bodies and two [rescue DNGs](raw-profiles.md#recover-an-unsupported-mosaic) passed. This includes Dual Pixel, mRAW and sRAW on the 5D Mark IV. For each input, mean encoded luma sampled every 31 pixels on both axes increased from −1 through 0 to +1 EV. All 18 repeats at 0 EV matched pixel for pixel. On the initial 11 inputs, applying a 0 EV preset also matched untouched Silvergrain output pixel for pixel in both JPEG and TIFF. Every input retained its original bytes. This checks the direction and repeatability of the edit. Comparing the amount of the change to Lightroom requires separate Develop exports.
+In a separate exposure test, RenderPairs exported full-size 16-bit sRGB TIFFs at 0, −1, +1 and 0 EV in that order. Sixteen originals covering all seven bodies and two [rescue DNGs](raw-profiles.md#recover-an-unsupported-mosaic) passed. This includes Dual Pixel, mRAW and sRAW on the 5D Mark IV. For each input, mean encoded luma sampled every 31 pixels on both axes increased from −1 through 0 to +1 EV. All 18 repeats at 0 EV matched pixel for pixel. On the initial 11 inputs, applying a 0 EV preset also matched untouched flowstate output pixel for pixel in both JPEG and TIFF. Every input retained its original bytes. This checks the direction and repeatability of the edit. Comparing the amount of the change to Lightroom requires separate Develop exports.
 
-Lightroom Classic 16.1 build 202612111216, process 15.4, macOS 27.3. Each row uses one original and the app renderer at full size. Neutral uses Adobe Standard in Lightroom with As Shot white balance. Silvergrain uses the Apple camera profile and applies the supported controls, including zero decoder sharpening, luminance noise reduction and colour noise reduction. [Public samples](https://raw.pixls.us/) 983, 3115 and 6932 are the standard 5D IV CR2, GR III DNG and α7 IV ARW respectively. The ZR lossless NEF came from [dkamera](https://www.dkamera.de/testbericht/nikon-zr/beispielaufnahmen.html).
+Lightroom Classic 16.1 build 202612111216, process 15.4, macOS 27.3. Each row uses one original and the app renderer at full size. Neutral uses Adobe Standard in Lightroom with As Shot white balance. flowstate uses the Apple camera profile and applies the supported controls, including zero decoder sharpening, luminance noise reduction and colour noise reduction. [Public samples](https://raw.pixls.us/) 983, 3115 and 6932 are the standard 5D IV CR2, GR III DNG and α7 IV ARW respectively. The ZR lossless NEF came from [dkamera](https://www.dkamera.de/testbericht/nikon-zr/beispielaufnahmen.html).
 
 | Camera | Pixels | Import mean ΔE00 | Neutral mean ΔE00 | Result |
 |---|---:|---:|---:|---|
@@ -144,7 +144,7 @@ Adobe Standard and supplied both `--color` and `--monochrome`. Two
 matched an earlier run without the two controlled Looks. These are
 three exposures from one review.
 
-Silvergrain `004670c` used Apple RAW. For the neutral request,
+flowstate `004670c` used Apple RAW. For the neutral request,
 RenderPairs reported CameraProfile, ProcessVersion, LensProfileEnable
 and AutoLateralCA as unsupported. The Monochrome request used the
 app’s native treatment. All nine app outputs repeated exactly and
@@ -358,7 +358,7 @@ in the Monochrome readback. The profile, gray mix and other settings
 stayed fixed. All 16 trial and repeat exports matched the corresponding
 Monochrome baseline exactly.
 
-For Silvergrain, apply the same settings with `ConvertToGrayscale="True"`
+For flowstate, apply the same settings with `ConvertToGrayscale="True"`
 and compare each full-size RGB16 TIFF with the app’s zero-slider output.
 Count a pixel once if any channel changes. Every output repeated exactly.
 
@@ -524,14 +524,14 @@ For Lightroom, use Adobe Color over Adobe Standard at zero exposure with
 lens, detail and other Basic adjustments off. Set temperature and tint to
 the numeric As Shot readings. Move one control at a time to −50 and +50,
 or −1000 and +1000 K for Temperature. Repeat the numeric reset last.
-Silvergrain uses Apple RAW and Standard. Move Temperature by the same
+flowstate uses Apple RAW and Standard. Move Temperature by the same
 amount from its 6500 K neutral, leaving tint at zero. This compares slider
 travel. Absolute Kelvin calibration remains untested. Each engine
 repeated its own reset pixel for pixel. The five numeric Lightroom resets matched their
 separate As Shot exports. One earlier Sony run was discarded because
 setting As Shot by name left the warmer pixels in the final export.
 
-For each native ProPhoto RGB16 pixel, add the Silvergrain edit minus its
+For each native ProPhoto RGB16 pixel, add the flowstate edit minus its
 reset in D50 Lab to the Lightroom reset. Measure ΔE00 from that prediction
 to the Lightroom edit. Average the six individual means and six individual
 95th percentiles with equal weight. Count opposite directions where the
@@ -566,7 +566,7 @@ visible reversals on the ZR from 4,560 to 5,372. The second trial reduced
 the correction near black and clipping and gave blue more weight in its
 own curve. It followed inspection of reversal counts by clipping group
 on the validation frames. All five resets remained identical to the
-original Silvergrain pixels. Mean change error fell by more than half
+original flowstate pixels. Mean change error fell by more than half
 on all four photos, but the 5D Mark IV gained 3,742 visible reversals
 at +1000 K. Develop keeps its existing Temperature response.
 
@@ -871,7 +871,7 @@ tolerance for comparing identical steps across charts.
 We also reviewed 1440 px previews of sky, skin, backlight, night,
 foliage and an interior. Each had Highlights, Shadows, Whites and
 Blacks applied separately at ±50 and ±100. These 96 edits used
-Silvergrain Colour. They are separate from the Adobe Color scores.
+flowstate Colour. They are separate from the Adobe Color scores.
 
 Shadows +100 washed out the roof in the backlit scene and flattened
 faces and foliage. Above +50 the lift now increases more slowly,
@@ -1331,7 +1331,7 @@ than 1 L\* and the prediction moves less than 0.25 L\*.
 
 At `a7474c2`, moving from −0.01 to 0 to +0.01 EV briefly replaced the RAW preview with a JPEG. The 512 px ZR Navigator also changed height from 342 to 341 pixels and back. Keep the 2048 px decoder active at zero, including for Before. A cold preview can take longer because it checks the digest and decodes the RAW. Grid and filmstrip keep the JPEG. Offline fallback frames retry the original on reconnect.
 
-The table counts pixels that darkened by more than 2 encoded luminance levels out of 255 on either increasing step. Each denominator is the full 2048 px long-edge preview. This checks continuity inside Silvergrain. It does not measure Lightroom exposure agreement.
+The table counts pixels that darkened by more than 2 encoded luminance levels out of 255 on either increasing step. Each denominator is the full 2048 px long-edge preview. This checks continuity inside flowstate. It does not measure Lightroom exposure agreement.
 
 | Frame | Reversals before | Reversals after | Mean ΔE00 from −0.01 to 0 EV before | Mean ΔE00 from −0.01 to 0 EV after |
 |---|---:|---:|---:|---:|
@@ -1343,7 +1343,7 @@ Compare sRGB previews with D65 Lab. Both nonzero previews were unchanged on each
 
 ### Check the preview border
 
-A 3:2 RAW decoded with a 2048 px long edge covers 1365⅓ rows. In a 1366-row image the final sample centre lies beyond the source. Some Apple RAW decoders darken that partial row even when they report opaque alpha. Silvergrain extends the last complete row across the padding after orientation. This applies to the scaled RAW preview before caching. The embedded lens kernel samples inward at the boundary and returns its own result. Full-size decoding and exports are unchanged.
+A 3:2 RAW decoded with a 2048 px long edge covers 1365⅓ rows. In a 1366-row image the final sample centre lies beyond the source. Some Apple RAW decoders darken that partial row even when they report opaque alpha. flowstate extends the last complete row across the padding after orientation. This applies to the scaled RAW preview before caching. The embedded lens kernel samples inward at the boundary and returns its own result. Full-size decoding and exports are unchanged.
 
 Compare the first sensor row against a full decode resized to 2048 px using the export path. Each value averages absolute differences across 2048 pixels and three RGB8 channels. The three public originals were also checked with all eight decoder orientation overrides. Only the affected edge changed in each of the 24 cases.
 
@@ -1353,11 +1353,11 @@ Compare the first sensor row against a full decode resized to 2048 px using the 
 | GR III | 72.64 | 0.76 |
 | α7 IV | 60.36 | 16.95 |
 
-This fills the rounded edge with adjacent pixels. The α7 IV shows the remaining difference from full-resolution resampling. A separate 2049 px decode and resize reduced its edge error further but raised error across the rest of the image. To include reduced 5D Mark IV coverage, point `SILVERGRAIN_TEST_REDUCED_CR2` at a directory containing the 982 mRAW sample as `medium.CR2` and the 981 sRAW sample as `small.CR2` when running `Scripts/zig.sh test`. The check compares both previews with a full decode at the same output size.
+This fills the rounded edge with adjacent pixels. The α7 IV shows the remaining difference from full-resolution resampling. A separate 2049 px decode and resize reduced its edge error further but raised error across the rest of the image. To include reduced 5D Mark IV coverage, point `FLOWSTATE_TEST_REDUCED_CR2` at a directory containing the 982 mRAW sample as `medium.CR2` and the 981 sRAW sample as `small.CR2` when running `Scripts/zig.sh test`. The check compares both previews with a full decode at the same output size.
 
 ### Check grain in cropped previews
 
-Silvergrain anchors grain to the finished crop. A reduced decode uses the
+flowstate anchors grain to the finished crop. A reduced decode uses the
 ratio of decoded to native long edges as the minimum grain scale. The full
 export keeps its original scale. The preview reduces the strength of grain
 finer than a pixel to approximate the averaging that happens during export.
@@ -1374,7 +1374,7 @@ Report the mean of the seven frame RMSEs in 8-bit levels.
 | 25 | 50 | 6.37 | 2.57 |
 | 0 | 0 | 10.21 | 5.62 |
 
-This checks consistency between Silvergrain previews and exports. Lightroom
+This checks consistency between flowstate previews and exports. Lightroom
 grain and Adobe profile accuracy need separate reference tests.
 
 ### Additional capture modes
@@ -1397,7 +1397,7 @@ The [offline lens experiment](raw-profiles.md#compare-the-additional-cameras) re
 
 We captured 27 full-size exports in Lightroom Classic 16.1, build
 202612111216, process 15.4. Samples 980, 982 and 981 are different
-exposures from one shoot. We used Silvergrain `cc97cfd` and kept
+exposures from one shoot. We used flowstate `cc97cfd` and kept
 untouched import, Adobe Standard with controls at zero and Monochrome
 with B&W Mix at zero separate. Every pair of app renders and each
 corresponding Lightroom repeat matched in RGB16. All nine required
@@ -1416,8 +1416,8 @@ registration tiles aligned in every comparison.
 | sRAW | Monochrome | 1.81441 | 3.69732 | 0.979099 |
 
 On mRAW and sRAW the neutral requests and untouched exports were
-identical within Silvergrain. Lightroom changed pixels between those
-stages. Setting Saturation to −8 in Silvergrain reduced the neutral
+identical within flowstate. Lightroom changed pixels between those
+stages. Setting Saturation to −8 in flowstate reduced the neutral
 mean to 1.03847 and 0.91602 respectively, but raised p95 against
 both untouched references. We rejected the adjustment.
 
@@ -1484,8 +1484,8 @@ lab="$HOME/Pictures/SilvergrainTests/batch-01"
 
 | Lightroom folder | Treatment | Validation |
 | --- | --- | --- |
-| imported, imported_repeat | Fresh import without applying settings | Same readback and identical pixels. Compare with Silvergrain's unedited import. |
-| neutral | Specified camera profile, no named Look, As Shot WB, zeroed controls below | Compare with Silvergrain after importing the equivalent XMP. Report unsupported fields. |
+| imported, imported_repeat | Fresh import without applying settings | Same readback and identical pixels. Compare with flowstate's unedited import. |
+| neutral | Specified camera profile, no named Look, As Shot WB, zeroed controls below | Compare with flowstate after importing the equivalent XMP. Report unsupported fields. |
 | perturbed | Same controls with +1 EV | Require increased linear luminance over the common midrange. This tests the capture sequence. |
 | repeat | Back to neutral | Require unchanged readback and exact neutral pixels. |
 | look, look_repeat (optional) | Neutral controls retaining the imported Look or applying explicit Adobe Color with `--color` | Require matching controls, distinct output from neutral and two exact repeats. See [isolated Look replay](raw-profiles.md#isolate-an-enhanced-look). |
@@ -1600,7 +1600,7 @@ and 36 exclusions. Several mode variants share a scene. No eligible
 Q3 or iPhone 18 Pro original was available in this set.
 
 - The rotated ISO 2000 Dual Pixel CR2 missed all five comparisons. At +1 EV
-  Silvergrain rendered 514,054 of 30,105,600 pixels pure white where
+  flowstate rendered 514,054 of 30,105,600 pixels pure white where
   Lightroom retained at least one channel below the limit. The median
   Lightroom L* of those pixels was 99.62.
 - Both R6 Mark III C-RAW files passed all controlled comparisons. The
@@ -2123,7 +2123,7 @@ the cause of either error or predict results on other scenes.
 
 On 18 public exposures from six required bodies, plain luminance passed 0/18 and Monochrome replay passed 18/18. These are offline profile measurements. Keep them separate from app, import and Adobe Color scores. No public iPhone 18 Pro pair was available.
 
-Lightroom Classic 16.1 build 202612111216, process 15.4. We compared grayscale placement on the GR III, ZR 5 and Q3 B, then kept it fixed for the other 15 frames. We regenerated the Silvergrain neutral TIFFs with `f292fb4` and matched the 18 earlier [profile experiment](raw-profiles.md) RGB16 pixel digests. We used those neutral renders for both methods with the replay from `e847afe`. The renderer used a measured Lightroom chart response and the reference ICC profile. The EOS 5D Mark IV retains its same-frame +0.35 EV estimate. These are calibrated comparisons. Each Monochrome pair repeated exactly within its batch. Every comparison passed all nine registration checks. The table covers 719,980,032 pixels per method, with one score per exposure.
+Lightroom Classic 16.1 build 202612111216, process 15.4. We compared grayscale placement on the GR III, ZR 5 and Q3 B, then kept it fixed for the other 15 frames. We regenerated the flowstate neutral TIFFs with `f292fb4` and matched the 18 earlier [profile experiment](raw-profiles.md) RGB16 pixel digests. We used those neutral renders for both methods with the replay from `e847afe`. The renderer used a measured Lightroom chart response and the reference ICC profile. The EOS 5D Mark IV retains its same-frame +0.35 EV estimate. These are calibrated comparisons. Each Monochrome pair repeated exactly within its batch. Every comparison passed all nine registration checks. The table covers 719,980,032 pixels per method, with one score per exposure.
 
 | Frame | Pixels | Plain Y mean ΔE00 | Replay mean ΔE00 | Replay p95 ΔE00 | Replay Y SSIM | Result |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
@@ -2150,13 +2150,13 @@ Lightroom Classic 16.1 build 202612111216, process 15.4. We compared grayscale p
 
 Across two batches the GR III changed at 4,436,313 of 24,000,000 Monochrome pixels by up to 36 RGB16 codes despite matching recorded controls and ICC bytes. Mean ΔE00 moved from 0.404 to 0.406. ZR 5 and Q3 B Monochrome exports matched across those batches. Only the untouched R6 Mark III imports failed their repeats in the three scored batches. They changed at 244 and 136 pixels respectively and remain excluded from import scoring.
 
-**Clipping and detail.** Q3 E passed the numerical thresholds, yet Lightroom clipped 1,782,609 pixels to white (2.96%) and the replay clipped none. On 1,779,978 of those pixels Silvergrain neutral clipped exactly one channel. Lightroom neutral clipped all three channels on 1,683,401 of the target whites. Sampling every eighth target-white pixel, the same replay on Lightroom neutral reached white on 95.25% of the sample. This points to a difference in the upstream neutral render. In a separate native patch check, the Q3 D replay increased strong gradient reversals from 5,838 to 6,025 of 585,655 strong reference pairs compared with plain luminance. The numerical pass leaves clipping and local detail unresolved.
+**Clipping and detail.** Q3 E passed the numerical thresholds, yet Lightroom clipped 1,782,609 pixels to white (2.96%) and the replay clipped none. On 1,779,978 of those pixels flowstate neutral clipped exactly one channel. Lightroom neutral clipped all three channels on 1,683,401 of the target whites. Sampling every eighth target-white pixel, the same replay on Lightroom neutral reached white on 95.25% of the sample. This points to a difference in the upstream neutral render. In a separate native patch check, the Q3 D replay increased strong gradient reversals from 5,838 to 6,025 of 585,655 strong reference pairs compared with plain luminance. The numerical pass leaves clipping and local detail unresolved.
 
 **Local contrast.** We screened a 4% lightness boost relative to a 48-pixel radius box mean on 409,600 native pixels per frame in the first six scenes. It improved mean ΔE00 but increased 5D Mark IV p95 from 1.634 to 1.665. Tapering the adjustment at endpoints and strong edges still increased that frame’s mean absolute gradient error by 1.06%. We rejected all three variants. The replay still omits Clarity +8.
 
 ### Check Q3 detail before Monochrome replay
 
-Use the [colour detail filter](raw-profiles.md#check-colour-detail-on-controlled-q3-renders) once on each unsharpened Silvergrain Q3 neutral. Keep the original TIFF. For a single-frame capture, compare these two reports with the same installed profile and measured response.
+Use the [colour detail filter](raw-profiles.md#check-colour-detail-on-controlled-q3-renders) once on each unsharpened flowstate Q3 neutral. Keep the original TIFF. For a single-frame capture, compare these two reports with the same installed profile and measured response.
 
 ```sh
 "$py" Scripts/colour_detail.py "$sg_neutral" "$filtered"
@@ -2228,13 +2228,13 @@ and both Monochrome pairs from the +1 EV run. Check the settings of
 standalone TIFFs manually.
 
 Compare each renderer’s Monochrome change from its own neutral in L\*.
-Let E be Silvergrain’s change minus Lightroom’s cancelled change, and D
+Let E be flowstate’s change minus Lightroom’s cancelled change, and D
 be Lightroom’s normal minus cancelled lightness. The normal error is
 E − D. The `clarity` fields satisfy
 `residual_rms² = base_rms² + change_rms² + cross_term`, where
 `cross_term` is the mean of −2ED. Negative values indicate cancellation.
 `reversed_with_reference_change` counts reversals after adding D to
-Silvergrain’s change on the original strong reference mask. This uses
+flowstate’s change on the original strong reference mask. This uses
 Lightroom pixels for diagnosis only.
 
 On three public iPhone 18 Pro linear DNGs, each row covers 48,771,072
@@ -2474,7 +2474,7 @@ chart. Keep the chart at 0 EV even when the subject is at +1 EV.
 ```sh
 "$py" Scripts/mono_response.py "$chart_dng"
 "$py" Scripts/reference_capture.py "$chart" --reuse-catalogue "$base" \
-  --lightroom 16.1 --process 15.4 --frame "$chart_dng" 'Silvergrain Linear Hue' \
+  --lightroom 16.1 --process 15.4 --frame "$chart_dng" 'flowstate Linear Hue' \
   --look-pair 'Adobe Color' --color "$color_xmp" --monochrome "$mono_xmp" --isolate-clarity
 ```
 
@@ -2539,10 +2539,10 @@ endpoint masks. A hard cutoff produced false edges near clipped Q3
 highlights. The filter approximates local contrast. It does not implement
 Lightroom’s Clarity slider.
 
-Use one `--neutral` per subject in capture order for Silvergrain inputs.
+Use one `--neutral` per subject in capture order for flowstate inputs.
 For +1 EV add `--look-plus-one` and supply matching +1 EV neutrals.
 These are offline SDR comparisons on previously studied scenes. The
-iPhone rows use six fixed-shoulder Silvergrain neutrals from three public
+iPhone rows use six fixed-shoulder flowstate neutrals from three public
 linear DNGs. See [the iPhone calibration input](#check-the-native-iphone-monochrome-baseline).
 The other nine use Lightroom neutrals from the Q3, GR III, ZR, α7 IV,
 EOS R6 Mark III and EOS 5D Mark IV. All nine registration tiles aligned
@@ -2550,7 +2550,7 @@ on each comparison. Each mean weights its frames equally.
 
 | Neutral source | Frames | Mean ΔE00 before | Mean ΔE00 after | Strong Y pairs | Reversals before | Reversals after |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Silvergrain iPhone at 0 and +1 EV | 6 | 0.78330 | 0.54014 | 332,466,212 | 260,175 | 2,507 |
+| flowstate iPhone at 0 and +1 EV | 6 | 0.78330 | 0.54014 | 332,466,212 | 260,175 | 2,507 |
 | Lightroom on six other bodies at 0 EV | 9 | 0.47556 | 0.35006 | 425,935,306 | 655,803 | 14,300 |
 
 Mean and p95 ΔE00 fell on every frame, with fewer missed, spurious and
@@ -2575,7 +2575,7 @@ still come from the neutral. For a single +1 EV capture, run
   --neutral "$native_neutral" --mono-baseline "$native_mono"
 ```
 
-Use separate Silvergrain renders. The comparison rejects linked files
+Use separate flowstate renders. The comparison rejects linked files
 from the reference set and recognised Lightroom capture paths. Detached
 copies carry no reliable exposure or provenance information. Verify
 their sources independently.
@@ -2600,7 +2600,7 @@ Mean and p95 ΔE00 fell and Y SSIM rose on all five frames. Each also
 had fewer spurious, missed and reversed Y gradients. The other two
 originals differed between Lightroom runs. Both improved on these
 measures against each version separately. Keep them out of the table.
-This offline test uses two Silvergrain renders, a measured neutral ramp
+This offline test uses two flowstate renders, a measured neutral ramp
 and a separate synthetic hue calibration. It omits the profile’s +8
 Clarity and leaves the native renderer and desktop app unchanged.
 
@@ -3038,7 +3038,7 @@ We chose the settings on six frames and froze them before testing ZR 2, Q3 E and
 
 All five scores improved on every frame. Both versions already passed the score thresholds. All 81 registration tiles stayed at zero displacement and endpoint masks were unchanged across 320,844,288 pixels. Of 425,935,306 strong reference pairs, reversals fell from 11,664 to 10,333 and misses from 55,643 to 48,499. Of 79,309,716 flat pairs, spurious edges fell from 48,709 to 43,220. Some luminance bands regressed. Gradient MAE rose in 10 of 54 bands, all below Y = 1/32. Reversals rose in one band and spurious edges in two.
 
-Keep this experiment separate from profile replay. Applying it after replay from the corresponding Lightroom neutrals increased reversals in eight of nine frames. After replay from six unsharpened Silvergrain neutrals, mean ΔE00 fell from 0.52975 to 0.44722 but reversals rose on every frame. The same trial increased reversals on Q3 E and F with the newer relative reconstruction, with and without the colour detail filter. It also raised mean ΔE00 on Q3 E. Only the standalone diagnostic applies this adjustment. These repeated exposures add no new camera passes.
+Keep this experiment separate from profile replay. Applying it after replay from the corresponding Lightroom neutrals increased reversals in eight of nine frames. After replay from six unsharpened flowstate neutrals, mean ΔE00 fell from 0.52975 to 0.44722 but reversals rose on every frame. The same trial increased reversals on Q3 E and F with the newer relative reconstruction, with and without the colour detail filter. It also raised mean ΔE00 on Q3 E. Only the standalone diagnostic applies this adjustment. These repeated exposures add no new camera passes.
 
 #### Why the replay trial failed
 
@@ -3050,7 +3050,7 @@ To test whether the measured spatial response could help, we added the exact per
 
 #### Limit fine detail on Monochrome replays
 
-Use `--replay` on a full-size, unsharpened [Silvergrain Monochrome replay](#controlled-monochrome-measurements) before adding Clarity. For each exposure use the normal Lightroom Monochrome export and repeat from the same Clarity comparison. Renders of the same original from another capture can differ even when the recorded settings match.
+Use `--replay` on a full-size, unsharpened [flowstate Monochrome replay](#controlled-monochrome-measurements) before adding Clarity. For each exposure use the normal Lightroom Monochrome export and repeat from the same Clarity comparison. Renders of the same original from another capture can differ even when the recorded settings match.
 
 ```sh
 "$py" Scripts/mono_detail.py "$replay" "$trial" --replay
@@ -3168,16 +3168,16 @@ both ΔE00 limits, but all six missed SSIM. Even matching the local
 mean and optimising the gain independently in each 8×8 window
 would leave all six below 0.99.
 
-To check for shared detail errors, subtract the Silvergrain linear Y
+To check for shared detail errors, subtract the flowstate linear Y
 from Lightroom linear Y for each Look. Subtract each error map’s own
 mean within each 8×8 window. Cosine similarity between the two
 centred maps ranged from 0.79748 to 0.91326 over all six exposures.
 On Q6 it was 0.86124. Adding the centred Adobe Color error to
-Silvergrain Monochrome and clipping to [0, 1] raised SSIM from 0.982768
+flowstate Monochrome and clipping to [0, 1] raised SSIM from 0.982768
 to 0.994254. This calculation needs a Lightroom export of the same
 exposure. It cannot count as a passing render.
-Keeping the Silvergrain Monochrome mean and substituting the centred
-Silvergrain Color detail in each window reduced SSIM to 0.979985.
+Keeping the flowstate Monochrome mean and substituting the centred
+flowstate Color detail in each window reduced SSIM to 0.979985.
 
 To locate the errors, use the renderer’s green-channel lens correction
 to map each output pixel to sensor coordinates. In each 8×8 window, divide
@@ -3288,7 +3288,7 @@ down from 152,796,550.
 On each exposure, absolute gradient error and counts of missed,
 reversed and spurious transitions fell for both luminance and colour.
 Of 723,729,504 adjacent pairs, Lightroom had 686,331,805 colour
-changes above the threshold. Silvergrain missed 1,074,268, down
+changes above the threshold. flowstate missed 1,074,268, down
 from 1,163,298. Ten of the 36 brightness bands had more misses,
 adding 2,847 in those bands.
 
@@ -3299,7 +3299,7 @@ Grouping these edges by the brighter reference pixel showed fewer
 misses in all 36 bands. On the separate 4×4 block test, misses fell
 from 35,634 to 13,410 across 35,097,379 reference edges.
 
-Shadow clipping remains a large error. Silvergrain missed 45,771,244
+Shadow clipping remains a large error. flowstate missed 45,771,244
 pixels with at least one zero channel in Lightroom, down from
 45,981,757. False detections rose from 37 to 102. In a separate
 patch test using the Monochrome curvature exponent, we warped the
@@ -3512,21 +3512,21 @@ f=Frame001
 
 The [probe](../Scripts/warp_probe.py) accepts a narrow DNG subset with orientations 1 or 8, a unit-scale integral crop and one mandatory three-plane radial WarpRectilinear. It disables Apple lens correction and uses the reference ICC and dimensions to produce upright linear ProPhoto Float32. The [Zig kernel](../Zig/warp_probe.zig) uses the distance from the optical centre to the farthest active corner as radius, subtracts the default crop origin from the optical centre and rotates integer sample indices before mapping each RGB channel independently. Bilinear sampling retains extended values until TIFF encoding. Out-of-frame samples fail the run.
 
-Only after rendering does the command use reference pixels to report 77 displacement checks on 320-pixel squares. Keep unreliable tiles in the denominator. Test `--no-sharpening` separately with a different output filename to isolate Apple RAW sharpness. Compare grid quality as well as colour. This experiment warps already rendered colour channels. The [camera-space probe](raw-profiles.md#check-green-recovery-and-dark-surrounds) tests bilinear and cubic correction before colour mixing, with access to active pixels outside the final crop. Subpixel accuracy and preview/export equivalence remain open under [#113](https://github.com/paulbalaji/silvergrain/issues/113).
+Only after rendering does the command use reference pixels to report 77 displacement checks on 320-pixel squares. Keep unreliable tiles in the denominator. Test `--no-sharpening` separately with a different output filename to isolate Apple RAW sharpness. Compare grid quality as well as colour. This experiment warps already rendered colour channels. The [camera-space probe](raw-profiles.md#check-green-recovery-and-dark-surrounds) tests bilinear and cubic correction before colour mixing, with access to active pixels outside the final crop. Subpixel accuracy and preview/export equivalence remain open under [#113](https://github.com/paulbalaji/flowstate/issues/113).
 
 ## Differences to resolve in order
 
 | Stage | Observed path and reference evidence | Next test and decision |
 | --- | --- | --- |
-| Sensor and geometry | [Imaging.swift](../Sources/Grain/Imaging.swift) obtains rendered colour from CIRAWFilter. The [camera-space probe](raw-profiles.md) starts with LibRaw. The SDK applies required plane warps before the colour stages. | Compare native active area, black and white levels, orientation, crop and warp centres. Use patterned edges with independent red, green and blue displacement. Check Q3 first, then the R6 Mark III with optional lens and CA switches varied independently. [#113](https://github.com/paulbalaji/silvergrain/issues/113) |
-| WB and camera colour | The offline [Zig profile renderer](../Zig/profile_render.zig) supports a subset of illuminant interpolation, forward matrices, HueSatMap, LookTable and profile tone. The app reports unsupported CameraProfile and Look requests. | Use identical camera samples, compare daylight and tungsten, then isolate WB, profile matrix, each map and each enhanced Look. Never apply a second camera transform to already rendered RGB. Use local profiles only. [#85](https://github.com/paulbalaji/silvergrain/issues/85) |
-| Tone and clipping | [Zig tone interpolation](../Zig/dcp_curve.zig) already preserves the relative middle channel. Missing curves default to identity in the offline path. The measured chart response includes black treatment. SDK-style SDR clipping can destroy blue detail before exposure compensation. | Isolate black handling and tone separately. Carry floating-point headroom through candidate stages. Track endpoints before and after each operation. Compare colour gradients and near-white texture with the matched ramp and a second negative-baseline shoot. [#112](https://github.com/paulbalaji/silvergrain/issues/112) |
-| Preview and export | Develop and Before use the available RAW at all exposures. The grid, filmstrip and offline previews use a JPEG proxy. The histogram is sampled. Export reopens the original. [Curves](../Sources/Grain/Curves.swift) and [colour](../Sources/Grain/Colour.swift) use bounded lookup tables. | Compare −0.01, 0 and +0.01 EV across preview, reconnect and export. Separate display ICC, diagnostic ProPhoto and final JPEG. Inspect highlights before restricting working values to an output gamut. [#115](https://github.com/paulbalaji/silvergrain/issues/115) |
-| Persistence | [Catalogue.swift](../Sources/Grain/Catalogue.swift) stores edits and their [rendering version](zig.md#rendering-versions). Preview names include the version and macOS build. They have a place for the profile, which stays empty until a renderer uses one. macOS updates can still change Apple RAW output, which a version cannot reproduce. | Give the Zig pipeline the next version before it becomes the default. [#116](https://github.com/paulbalaji/silvergrain/issues/116) |
+| Sensor and geometry | [Imaging.swift](../Sources/Grain/Imaging.swift) obtains rendered colour from CIRAWFilter. The [camera-space probe](raw-profiles.md) starts with LibRaw. The SDK applies required plane warps before the colour stages. | Compare native active area, black and white levels, orientation, crop and warp centres. Use patterned edges with independent red, green and blue displacement. Check Q3 first, then the R6 Mark III with optional lens and CA switches varied independently. [#113](https://github.com/paulbalaji/flowstate/issues/113) |
+| WB and camera colour | The offline [Zig profile renderer](../Zig/profile_render.zig) supports a subset of illuminant interpolation, forward matrices, HueSatMap, LookTable and profile tone. The app reports unsupported CameraProfile and Look requests. | Use identical camera samples, compare daylight and tungsten, then isolate WB, profile matrix, each map and each enhanced Look. Never apply a second camera transform to already rendered RGB. Use local profiles only. [#85](https://github.com/paulbalaji/flowstate/issues/85) |
+| Tone and clipping | [Zig tone interpolation](../Zig/dcp_curve.zig) already preserves the relative middle channel. Missing curves default to identity in the offline path. The measured chart response includes black treatment. SDK-style SDR clipping can destroy blue detail before exposure compensation. | Isolate black handling and tone separately. Carry floating-point headroom through candidate stages. Track endpoints before and after each operation. Compare colour gradients and near-white texture with the matched ramp and a second negative-baseline shoot. [#112](https://github.com/paulbalaji/flowstate/issues/112) |
+| Preview and export | Develop and Before use the available RAW at all exposures. The grid, filmstrip and offline previews use a JPEG proxy. The histogram is sampled. Export reopens the original. [Curves](../Sources/Grain/Curves.swift) and [colour](../Sources/Grain/Colour.swift) use bounded lookup tables. | Compare −0.01, 0 and +0.01 EV across preview, reconnect and export. Separate display ICC, diagnostic ProPhoto and final JPEG. Inspect highlights before restricting working values to an output gamut. [#115](https://github.com/paulbalaji/flowstate/issues/115) |
+| Persistence | [Catalogue.swift](../Sources/Grain/Catalogue.swift) stores edits and their [rendering version](zig.md#rendering-versions). Preview names include the version and macOS build. They have a place for the profile, which stays empty until a renderer uses one. macOS updates can still change Apple RAW output, which a version cannot reproduce. | Give the Zig pipeline the next version before it becomes the default. [#116](https://github.com/paulbalaji/flowstate/issues/116) |
 
 ## References for every rendering loop
 
-Start each loop with one failing stage and one prediction. Keep an unchanged control, record the relevant reference version and vary one factor. Repeat on a second frame before changing a default. Post the counts, exclusions and next decision on the [milestone](https://github.com/paulbalaji/silvergrain/milestone/1) issue. Lightroom exports set the target. Use these projects to design independent checks and review licences before reusing implementation code.
+Start each loop with one failing stage and one prediction. Keep an unchanged control, record the relevant reference version and vary one factor. Repeat on a second frame before changing a default. Post the counts, exclusions and next decision on the [milestone](https://github.com/paulbalaji/flowstate/milestone/1) issue. Lightroom exports set the target. Use these projects to design independent checks and review licences before reusing implementation code.
 
 | Reference | What to check |
 | --- | --- |

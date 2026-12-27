@@ -1,5 +1,5 @@
-#ifndef SILVERGRAIN_RECOVERY_H
-#define SILVERGRAIN_RECOVERY_H
+#ifndef FLOWSTATE_RECOVERY_H
+#define FLOWSTATE_RECOVERY_H
 
 #include <stdbool.h>
 #include <stddef.h>

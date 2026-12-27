@@ -1,10 +1,10 @@
-# Silvergrain
+# flowstate
 
 A photo workspace for the Mac, for people who know Lightroom. Import a shoot, cull it, make reversible edits and deliver JPEGs or the original RAWs. The layout, most shortcuts and slider names follow Lightroom Classic. Your catalogue, edits and originals stay on your Mac.
 
 **This is an early preview.** The catalogue format can still change. Keep a separate backup of your originals.
 
-**[Download the latest version](https://github.com/paulbalaji/silvergrain/releases/latest)** or [build it yourself](#build). [What changed](CHANGELOG.md)
+**[Download the latest version](https://github.com/paulbalaji/flowstate/releases/latest)** or [build it yourself](#build). [What changed](CHANGELOG.md)
 
 [![Develop workspace with the histogram, tone controls and filmstrip around a Glacier National Park landscape](website/screenshots/develop.jpg)](website/screenshots/develop.jpg)
 
@@ -62,9 +62,9 @@ In **Basic**, set **Profile** to **Adobe Color** or **Adobe Monochrome** to edit
 - **Lens Corrections** says which corrections the file carries and which are applied.
 - Temp and Tint work as in Lightroom. A photo stores As Shot or its own Kelvin and Tint, and the WB menu uses Lightroom’s numbers. Other profiles keep separate values, where 6500 and 0 mean As Shot.
 - JPEG and [TIFF](#export-tiffs) export use the same profile with your edits, at full size.
-- Lightroom adds some sharpening and colour noise reduction to every RAW. Silvergrain starts without them. For a similar start, set **Sharpening → Amount** to 40 and **Manual Noise Reduction → Colour** to 25.
+- Lightroom adds some sharpening and colour noise reduction to every RAW. flowstate starts without them. For a similar start, set **Sharpening → Amount** to 40 and **Manual Noise Reduction → Colour** to 25.
 - You can’t turn lens corrections on or off with an Adobe profile yet. The other controls work, but we have not compared all of them with Lightroom across their whole range.
-- Copy, Sync and Paste carry the profile. Silvergrain checks each original first. A photo that cannot use the profile, or whose original is offline, keeps its own profile and white balance, and the status bar counts it.
+- Copy, Sync and Paste carry the profile. flowstate checks each original first. A photo that cannot use the profile, or whose original is offline, keeps its own profile and white balance, and the status bar counts it.
 - If a file does not work with the profile, or Lightroom’s profiles are missing, you see the reason in place of the photo and cannot export a JPEG or TIFF. Choose another profile to see the photo.
 - When the original is offline, Develop shows the last saved preview and labels it.
 
@@ -72,14 +72,14 @@ In **Basic**, set **Profile** to **Adobe Color** or **Adobe Monochrome** to edit
 
 Choose **TIFF** in **Export** to continue in another editor. You get a full-size 16-bit file with your edits and crop, and you can export a batch. Set the **Colour space** to ProPhoto RGB, Display P3 or sRGB, and a long edge if you want smaller files.
 
-RAW files need an [Adobe profile](#use-an-adobe-profile-in-develop) in Develop. JPEG, HEIC, PNG and TIFF originals work with any profile. A photo that can’t be exported is listed with the reason, and the rest of the batch continues. For a RAW and JPEG pair, Silvergrain exports the RAW.
+RAW files need an [Adobe profile](#use-an-adobe-profile-in-develop) in Develop. JPEG, HEIC, PNG and TIFF originals work with any profile. A photo that can’t be exported is listed with the reason, and the rest of the batch continues. For a RAW and JPEG pair, flowstate exports the RAW.
 
 ## Install
 
 You need an Apple Silicon Mac with macOS 14 or later.
 
-1. Download `Silvergrain-<version>.zip` from the [latest release](https://github.com/paulbalaji/silvergrain/releases/latest), open it and move Silvergrain to Applications.
-2. Open Silvergrain. macOS blocks it the first time, because the app isn't notarised by Apple yet.
+1. Download `flowstate-<version>.zip` from the [latest release](https://github.com/paulbalaji/flowstate/releases/latest), open it and move flowstate to Applications.
+2. Open flowstate. macOS blocks it the first time, because the app isn't notarised by Apple yet.
 3. Go to **System Settings → Privacy & Security**, scroll down to **Security** and click **Open Anyway**. You only do this once per download. [Apple's guide](https://support.apple.com/en-gb/102445)
 
 Apple can't vouch for an app that isn't notarised, so only use downloads from this repository. Each one has a SHA-256 checksum next to it.
@@ -89,19 +89,19 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 To build it yourself you also need Swift 6, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
-git clone https://github.com/paulbalaji/silvergrain.git
-cd silvergrain
+git clone https://github.com/paulbalaji/flowstate.git
+cd flowstate
 python3 -m venv .build/toolchain
 .build/toolchain/bin/python -m pip install ziglang==0.17.1
 Scripts/package.sh
-open .build/Silvergrain.app
+open .build/flowstate.app
 ```
 
 Run `Scripts/install.sh` to install or update the copy in `/Applications`.
 
 ## First shoot
 
-1. **Import** with ⇧⌘I. **Add** leaves files where they are. **Copy** puts them in one folder, checks each copy and skips exact duplicates. Silvergrain also offers to import when you insert a card.
+1. **Import** with ⇧⌘I. **Add** leaves files where they are. **Copy** puts them in one folder, checks each copy and skips exact duplicates. flowstate also offers to import when you insert a card.
 2. **Cull** in Grid (G) or Loupe (E). Press 1 to 5 to rate, 0 to clear, P to pick, X to reject and U to unflag. Hold Shift to move to the next photo. Filter by rating, camera, lens, exposure or time, then drag photos into collections or save the search as a smart collection.
 3. **Develop** with D. Press R to crop, W for white balance, V for Monochrome, J for clipping, `\` for the original and Y for before and after. Click a slider’s name, then use `+` and `−` to change it. Double-click the name to reset it.
 4. **Export** with ⇧⌘E. Choose JPEGs, TIFFs, original RAWs or JPEGs with RAWs. Only selected photos are exported.
@@ -121,16 +121,16 @@ Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You ch
 - Exports render from the original, so highlights and colour can differ from the preview.
 - Set a prefix and starting number, or keep the original names. Existing files are skipped.
 - Set the long edge. Smaller photos are not enlarged.
-- Set a size limit in KB. Silvergrain lowers quality to as little as 10% to fit. If that is not enough, the photo fails and its dimensions stay the same.
+- Set a size limit in KB. flowstate lowers quality to as little as 10% to fit. If that is not enough, the photo fails and its dimensions stay the same.
 - JPEGs are sRGB. JPEGs and TIFFs leave out the camera’s EXIF and your Develop settings. RAWs are exact copies, including any location or edits already inside them.
-- For a selected RAW and JPEG pair, Silvergrain develops the JPEG unless only the RAW has edits.
-- With JPEGmini Pro installed, you can open finished JPEGs there. Silvergrain remembers this choice and cannot confirm the compression. **Check JPEGmini’s save settings first**, because it may replace your exports.
+- For a selected RAW and JPEG pair, flowstate develops the JPEG unless only the RAW has edits.
+- With JPEGmini Pro installed, you can open finished JPEGs there. flowstate remembers this choice and cannot confirm the compression. **Check JPEGmini’s save settings first**, because it may replace your exports.
 
 ## Projects and backups
 
-Work in the default catalogue or make a separate `.silvergrain` project with ⌘N. Edits save as you work, only in the catalogue. If something else changes an open project, saving stops until you reopen it. Silvergrain never writes sidecars or changes your originals.
+Work in the default catalogue or make a separate `.flowstate` project with ⌘N. Edits save as you work, only in the catalogue. If something else changes an open project, saving stops until you reopen it. flowstate never writes sidecars or changes your originals.
 
-**File → Back Up Catalogue…** saves edits, ratings and collections, **not your photographs**. **File → Restore Catalogue…** opens a backup as a new project. Opening the backup with ⌘O edits the backup itself. Close a project before moving its file. **Export Catalogue Metadata** writes every photo’s details, even those hidden by filters, and cannot be restored. Keep both files private. They contain file paths and can include camera serial numbers. A catalogue that a newer Silvergrain has updated won’t open in this version, so back up before you update.
+**File → Back Up Catalogue…** saves edits, ratings and collections, **not your photographs**. **File → Restore Catalogue…** opens a backup as a new project. Opening the backup with ⌘O edits the backup itself. Close a project before moving its file. **Export Catalogue Metadata** writes every photo’s details, even those hidden by filters, and cannot be restored. Keep both files private. They contain file paths and can include camera serial numbers. A catalogue that a newer flowstate has updated won’t open in this version, so back up before you update.
 
 ### Track a shoot folder
 
@@ -138,11 +138,11 @@ Expand **Folders** in the sidebar to browse by folder, even when a drive is offl
 
 ### Locate a moved original
 
-You can browse offline photos from saved previews, but exporting needs the original. When only an older preview is left, it is marked **Preview out of date**. The **Unavailable** filter shows files that are missing, changed or unreadable. Right-click one and choose **Locate Original…**, or select several and choose **File → Find Originals…**. Silvergrain compares file contents, so names can change. Your edits stay attached.
+You can browse offline photos from saved previews, but exporting needs the original. When only an older preview is left, it is marked **Preview out of date**. The **Unavailable** filter shows files that are missing, changed or unreadable. Right-click one and choose **Locate Original…**, or select several and choose **File → Find Originals…**. flowstate compares file contents, so names can change. Your edits stay attached.
 
 ## Bring presets and catalogues from Lightroom
 
-Silvergrain finds your installed Lightroom presets, both XMP and older `.lrtemplate` files. Use + under **Presets** to add others. It lists settings it cannot apply before you use them. Masks, Adobe profiles and automatic B&W mixes are not supported. [How settings are mapped](docs/lightroom-coverage.md#preset-mapping).
+flowstate finds your installed Lightroom presets, both XMP and older `.lrtemplate` files. Use + under **Presets** to add others. It lists settings it cannot apply before you use them. Masks, Adobe profiles and automatic B&W mixes are not supported. [How settings are mapped](docs/lightroom-coverage.md#preset-mapping).
 
 ### Try a Classic catalogue locally
 
@@ -151,7 +151,7 @@ An experimental command-line tool copies collections, ratings, flags, virtual co
 ```sh
 catalogue=~/Pictures/Lightroom/Shoot.lrcat
 originals=~/Pictures/Shoot
-project=~/Documents/Silvergrain/Shoot.silvergrain
+project=~/Documents/flowstate/Shoot.flowstate
 python3 Scripts/mirror.py "$catalogue" "$originals" "$project" --inspect
 python3 Scripts/mirror.py "$catalogue" "$originals" "$project"
 ```
@@ -160,14 +160,14 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 ## Not done yet
 
-**In progress** [One renderer for Develop, previews and export](https://github.com/paulbalaji/silvergrain/issues/74). JPEG, HEIC, PNG and TIFF photos and RAW files with an Adobe profile use it. Other RAW files still use Apple RAW. Our own colour profiles will eventually remove the need for Lightroom Classic.
+**In progress** [One renderer for Develop, previews and export](https://github.com/paulbalaji/flowstate/issues/74). JPEG, HEIC, PNG and TIFF photos and RAW files with an Adobe profile use it. Other RAW files still use Apple RAW. Our own colour profiles will eventually remove the need for Lightroom Classic.
 
 Also open:
 
 - Wider ISO, compression and lens coverage on the seven cameras.
-- [Masks](https://github.com/paulbalaji/silvergrain/issues/52), [healing](https://github.com/paulbalaji/silvergrain/issues/22), and [free crop and a straighten tool](https://github.com/paulbalaji/silvergrain/issues/51).
-- [Compare](https://github.com/paulbalaji/silvergrain/issues/46), [colour labels](https://github.com/paulbalaji/silvergrain/issues/47) and [snapshots and virtual copies](https://github.com/paulbalaji/silvergrain/issues/50).
-- [Export presets, output sharpening and watermarks](https://github.com/paulbalaji/silvergrain/issues/55).
+- [Masks](https://github.com/paulbalaji/flowstate/issues/52), [healing](https://github.com/paulbalaji/flowstate/issues/22), and [free crop and a straighten tool](https://github.com/paulbalaji/flowstate/issues/51).
+- [Compare](https://github.com/paulbalaji/flowstate/issues/46), [colour labels](https://github.com/paulbalaji/flowstate/issues/47) and [snapshots and virtual copies](https://github.com/paulbalaji/flowstate/issues/50).
+- [Export presets, output sharpening and watermarks](https://github.com/paulbalaji/flowstate/issues/55).
 
 Not planned: tethering, merging HDR and panoramas, face search, maps, print, books, slideshows and web galleries. The [north star](docs/north-star.md) says why.
 
@@ -177,4 +177,4 @@ There is no video support. The [Lightroom comparison](docs/lightroom-coverage.md
 
 [App structure, data and tests](docs/zig.md) · [Compare with Lightroom](docs/lightroom-rendering.md#compare-with-lightroom-locally) · [Reference tests](docs/reference-rendering.md) · [RAW renderers](docs/raw-profiles.md) · [Apple silicon](docs/apple-silicon.md) · [Screenshots and website](docs/screenshots.md)
 
-[Issues](https://github.com/paulbalaji/silvergrain/issues) · [MIT licence](LICENSE)
+[Issues](https://github.com/paulbalaji/flowstate/issues) · [MIT licence](LICENSE)

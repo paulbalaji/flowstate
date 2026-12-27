@@ -1,5 +1,5 @@
-#ifndef SILVERGRAIN_LENS_H
-#define SILVERGRAIN_LENS_H
+#ifndef FLOWSTATE_LENS_H
+#define FLOWSTATE_LENS_H
 
 #include <stdbool.h>
 #include <stddef.h>

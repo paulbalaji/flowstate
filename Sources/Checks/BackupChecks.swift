@@ -42,7 +42,7 @@ extension Checks {
         newer.rating = 1
         invalid.edits.exposure = .nan
         try await expectError("interrupted multi-photo save rolls back") { try library.save([newer, invalid]) }
-        let snapshot = folder.appending(path: "Default.silvergrain")
+        let snapshot = folder.appending(path: "Default.flowstate")
         try await library.backup(to: snapshot)
         try library.save([newer])
         try library.saveFilters([])
@@ -53,12 +53,12 @@ extension Checks {
         try expect(try project.load().first?.rating == 5 && project.savedFilters() == filters,
                    "default backup opens independently and contains only committed changes")
 
-        let backup = folder.appending(path: "Backup.silvergrain")
+        let backup = folder.appending(path: "Backup.flowstate")
         try await project.backup(to: backup)
         try project.saveTrackedFolders([originals])
         try project.save([newer])
         let bytes = try Data(contentsOf: backup)
-        let restored = folder.appending(path: "Recovered.silvergrain")
+        let restored = folder.appending(path: "Recovered.flowstate")
         try await Catalogue.restore(from: backup, to: restored)
         let recovered = try Catalogue.project(restored, cache: cache)
         try expect(try recovered.trackedFolders() == tracked &&
@@ -81,7 +81,7 @@ extension Checks {
             try await Catalogue.restore(from: snapshot, to: backup)
         }
         try expect(try Data(contentsOf: backup) == bytes, "collisions preserve the existing backup")
-        let target = folder.appending(path: "New.silvergrain")
+        let target = folder.appending(path: "New.flowstate")
         let wal = URL(fileURLWithPath: target.path + "-wal")
         let sentinel = Data("unrelated".utf8)
         try sentinel.write(to: wal)
@@ -103,7 +103,7 @@ extension Checks {
         try expect(try Set(manager.contentsOfDirectory(atPath: folder.path)) == before,
                    "cancelled backup publishes no file or temporary catalogue")
 
-        let damaged = folder.appending(path: "Damaged.silvergrain")
+        let damaged = folder.appending(path: "Damaged.flowstate")
         try bytes.prefix(bytes.count / 2).write(to: damaged)
         try await expectError("restore rejects truncated database") {
             try await Catalogue.restore(from: damaged, to: target)
@@ -124,7 +124,7 @@ extension Checks {
                        "failed restore leaves source untouched and destination vacant")
         }
 
-        let old = folder.appending(path: "Older.silvergrain")
+        let old = folder.appending(path: "Older.flowstate")
         try bytes.write(to: old)
         try modifyBackup(old, "DROP TABLE saved_filters; DROP TABLE catalogue_metadata")
         let legacy = try Data(contentsOf: old)
