@@ -334,6 +334,16 @@ extension Checks {
             defer { try? FileManager.default.removeItem(at: url) }
             var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photo)) as? [String: Any] ?? [:]
             record["url"] = url.absoluteString
+            if index == 0 {
+                // The original changed after Develop prepared the full frame.
+                let changed = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+                for format in [ExportFormat.jpeg, .tiff] {
+                    let report = try await deliver(changed, engine: engine, folder: folder, format: format)
+                    try expect(report.written.isEmpty && report.failed.count == 1 &&
+                               report.failed[0].hasSuffix("Original changed since import. Export skipped."),
+                               "\(photo.camera) verifies a prepared original before \(format.rawValue) export")
+                }
+            }
             record["digest"] = SHA256.hash(data: cut).map { String(format: "%02x", $0) }.joined()
             let damaged = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
             let state = try await engine.prepareEngine(damaged)

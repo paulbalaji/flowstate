@@ -101,7 +101,7 @@ package actor Imaging {
     let previews: URL
     // Lightroom Classic's resources folder holds the Adobe profiles. flowstate bundles none.
     package nonisolated let lightroom: URL?
-    package nonisolated let engine = EngineQueue()
+    package nonisolated let engine: EngineQueue
     // Bytes of memory in this Mac. Tests make it small.
     nonisolated let memory: UInt64
     // Measured at the peak of a full-size export with every control set.
@@ -157,9 +157,11 @@ package actor Imaging {
     static let raw = ["dng", "cr3", "cr2", "nef", "arw", "raf", "orf", "rw2"]
     static let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
-    package init(previews: URL, lightroom: URL? = nil, rawDecoder: String = PreviewKey.macOSBuild,
+    package init(previews: URL, lightroom: URL? = nil, sharing engine: EngineQueue? = nil,
+                 rawDecoder: String = PreviewKey.macOSBuild,
                  memory: UInt64 = ProcessInfo.processInfo.physicalMemory,
                  profile: (@Sendable (Photo) -> ProfileIdentity?)? = nil) {
+        self.engine = engine ?? EngineQueue()
         self.previews = previews
         self.lightroom = lightroom
         self.rawDecoder = rawDecoder
@@ -175,6 +177,7 @@ package actor Imaging {
     // Workers have independent decoders. Share the thread-safe context
     // and its pool of render buffers for the duration of a batch.
     init(exportingWith worker: Imaging) {
+        engine = worker.engine
         context = worker.context
         previews = worker.previews
         lightroom = worker.lightroom

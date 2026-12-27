@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Small JPEGs export faster in batches. Export groups fold away, and the button now shows what still needs attention.
+- Small JPEGs export faster in batches. Export can reuse the last RAW prepared in Develop. Export groups fold away, and the button now shows what still needs attention.
 - **Your existing edits can look different.** flowstate now draws Develop edits with its own engine on JPEG, HEIC, PNG and TIFF photos, and on RAW files with an Adobe profile. RAW files with other profiles still use Apple's decoder and look the same. Your edits, ratings and albums are kept.
 - All previews are drawn again after the update. While an original is offline, its photo shows the old preview, marked as out of date.
 - **Enable Profile Corrections** has no effect with the new Adobe profiles, so it is greyed out there. It still works for RAW files with other profiles.

@@ -183,7 +183,9 @@ extension Imaging {
     // Every edit at full size, from the engine that drew the preview.
     func engineExport(_ photo: Photo, edge: Int, format: CIFormat, outputSpace: CGColorSpace) throws -> CGImage {
         try Task.checkCancellation()
-        let frame = try EngineFrame(Self.verifiedOriginal(photo), lightroom: lightroom)
+        // A retained frame never substitutes for a missing or changed original.
+        let bytes = try Self.verifiedOriginal(photo)
+        let frame = try engine.fullFrame(photo.digest) ?? EngineFrame(bytes, lightroom: lightroom)
         return try develop(frame, edits: photo.edits, edge: edge, format: format, outputSpace: outputSpace)
     }
 

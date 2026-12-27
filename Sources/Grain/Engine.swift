@@ -165,12 +165,13 @@ package final class EngineFrame: @unchecked Sendable {
 package actor EngineQueue {
     private struct Cache {
         var frames = [(digest: String, frame: EngineFrame)]()
+        var full: (digest: String, frame: EngineFrame)?
         var failures = [String: String]()
         var unsupported = Set<String>()
     }
     private nonisolated let cache = OSAllocatedUnfairLock(initialState: Cache())
-    // A reduced 60 MP frame holds about 136 MB once it has edits. The full one
-    // holds about 600 MB and is dropped as soon as it has been reduced.
+    // Six reduced previews, but at most one full original for export.
+    // A 60 MP frame takes about 136 MB reduced and 600 MB at full size.
     package static let limit = 6
 
     package nonisolated func frame(_ digest: String) -> EngineFrame? {
@@ -182,6 +183,10 @@ package actor EngineQueue {
         }
     }
 
+    nonisolated func fullFrame(_ digest: String) -> EngineFrame? {
+        cache.withLock { $0.full?.digest == digest ? $0.full?.frame : nil }
+    }
+
     nonisolated func failure(_ digest: String) -> String? { cache.withLock { $0.failures[digest] } }
     nonisolated func unsupported(_ digest: String) -> Bool { cache.withLock { $0.unsupported.contains(digest) } }
 
@@ -191,14 +196,17 @@ package actor EngineQueue {
         if unsupported(photo.digest), let reason = failure(photo.digest) { return .failed(reason) }
         guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return .offline }
         do {
-            let frame = try autoreleasepool {
-                try EngineFrame(Imaging.verifiedOriginal(photo, for: "Preview"), lightroom: lightroom).reduced(edge: 2048)
+            cache.withLock { $0.full = nil }
+            let full = try autoreleasepool {
+                try EngineFrame(Imaging.verifiedOriginal(photo, for: "Preview"), lightroom: lightroom)
             }
+            let frame = try full.reduced(edge: 2048)
             cache.withLock { cache in
                 // A failure stands until another attempt succeeds.
                 cache.failures[photo.digest] = nil
                 if cache.frames.count == Self.limit { cache.frames.removeFirst() }
                 cache.frames.append((photo.digest, frame))
+                cache.full = (photo.digest, full)
             }
             return .ready
         } catch is CancellationError { throw CancellationError() }

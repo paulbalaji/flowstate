@@ -361,8 +361,7 @@ extension Imaging {
                                            : "Choose Adobe Color or Adobe Monochrome in Develop, then export again.")
         }
         try autoreleasepool {
-            let frame = try EngineFrame(Self.verifiedOriginal(photo), lightroom: lightroom)
-            let image = try develop(frame, edits: photo.edits, edge: options.longEdge, format: .RGBA16, outputSpace: space)
+            let image = try engineExport(photo, edge: options.longEdge, format: .RGBA16, outputSpace: space)
             try Task.checkCancellation()
             try writeRenderedTIFF(image, to: destination, credit: options.includeCredit ? photo : nil)
         }

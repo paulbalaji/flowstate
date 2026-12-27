@@ -374,7 +374,7 @@ final class Library {
         self.catalogue = catalogue
         let lightroom = Self.lightroomResources
         viewer = Imaging(previews: catalogue.previews, lightroom: lightroom)
-        worker = Imaging(previews: catalogue.previews, lightroom: lightroom)
+        worker = Imaging(previews: catalogue.previews, lightroom: lightroom, sharing: viewer.engine)
         photos = try catalogue.loadUpdated()
         trackedFolders = try catalogue.trackedFolders()
         savedFilters = try catalogue.savedFilters()
