@@ -134,7 +134,7 @@ You can browse offline photos from saved previews, but exporting needs the origi
 
 ## Bring presets and catalogues from Lightroom
 
-The app finds your installed Lightroom presets, both XMP and older `.lrtemplate` files. Use + under **Presets** to add others. Choose a preset to see its settings. Black and white profiles become Monochrome and other profiles become Colour. Masks and automatic B&W mixes are skipped. [How settings are mapped](docs/lightroom-coverage.md#preset-mapping).
+The app finds your installed Lightroom presets, both XMP and older `.lrtemplate` files. Use + under **Presets** to add others. Choose a preset to see its settings. Black and white profiles become Monochrome and other profiles become Colour. Presets that use Modern 01 adjust Saturation. Those that use B&W 03 adjust Contrast and the Aqua and Blue sliders in B&W Mix. You can change these settings after applying the preset. Masks and automatic B&W mixes are skipped. [How settings are mapped](docs/lightroom-coverage.md#preset-mapping).
 
 ### Try a Classic catalogue locally
 

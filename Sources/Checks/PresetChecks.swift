@@ -241,6 +241,22 @@ extension Checks {
             try expect(preset.adaptedProfile != nil && preset.unsupported.isEmpty && candidate.edits == fixed.edits && output == baseline,
                        "colour profiles restore Colour without losing the current white balance")
         }
+        let translated = try read(#"c:Saturation="4""#, #"<c:Look><r:Description c:Name="Modern 01" c:Amount="0.5"/></c:Look>"#)
+        var adjusted = fixed
+        translated.apply(to: &adjusted)
+        var manualColour = fixed
+        manualColour.edits.saturation = 1 + 12.0 / 100
+        let translatedJPEG = try await jpeg(adjusted, "translated")
+        let manualJPEG = try await jpeg(manualColour, "manual")
+        try expect(adjusted.edits == manualColour.edits && translatedJPEG == manualJPEG && translatedJPEG != baseline,
+                   "profile strength is fully editable with Saturation")
+        let bw = try read(#"c:GrayMixerBlue="15" c:GrayMixerAqua="-16""#, #"<c:Look><r:Description c:Name="B&amp;W 03"/></c:Look>"#)
+        var mixed = fixed
+        mixed.edits.colour = ColourEdits()
+        mixed.edits.colour?.setGrayMixer("Blue", value: 20)
+        bw.apply(to: &mixed)
+        try expect(mixed.edits.profile == .mono && mixed.edits.contrast == 1.2 && mixed.edits.colour?.grayMixer == ["Aqua": -66],
+                   "a profile and an explicit blue mix can cancel an earlier adjustment")
         let ambiguous = try read(#"c:CameraProfile="First""#, "<c:CameraProfile>Second</c:CameraProfile>")
         ambiguous.apply(to: &edited)
         try expect(edited.edits.profile == .mono, "conflicting profile names cannot change treatment")

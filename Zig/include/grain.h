@@ -121,6 +121,9 @@ const sg_raw_settings *sg_preset_settings(const sg_preset *preset);
 typedef struct { int32_t selection; bool replaced; } sg_profile_mapping;
 sg_profile_mapping sg_map_profile(const char *profile, const char *name, const char *group,
                                   const char *camera, bool grayscale, bool table_monochrome);
+// Final editable sliders when creative profile strength was translated.
+// Colour adjusts Saturation. Monochrome adjusts Contrast and the Aqua and Blue bands.
+const sg_develop_settings *sg_preset_adapted(const sg_preset *preset);
 int32_t sg_preset_profile(const sg_preset *preset);
 // Borrowed original name when replaced, otherwise NULL.
 const char *sg_preset_unavailable_profile(const sg_preset *preset);

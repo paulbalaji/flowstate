@@ -17,6 +17,7 @@ package struct Preset: Identifiable, Sendable {
     package let unsupported: [String]
     // Local UI only. Never include imported profile names or digests in diagnostics.
     package let adaptedProfile: String?
+    package let adaptedControls: [String: Double]
     private let requestedProfiles: [String]
     private let asShot: Bool
     private let controls: [String: Double]
@@ -151,6 +152,7 @@ package struct Preset: Identifiable, Sendable {
     private struct Treatment {
         let mono: Bool
         let name: String?
+        let controls: [String: Double]
 
         init?(_ data: Data) {
             var preset: OpaquePointer?
@@ -159,6 +161,11 @@ package struct Preset: Identifiable, Sendable {
             defer { sg_preset_release(preset) }
             mono = sg_preset_profile(preset) == SG_MONOCHROME
             name = sg_preset_unavailable_profile(preset).map { String(cString: $0) }
+            guard let edits = sg_preset_adapted(preset)?.pointee else { controls = [:]; return }
+            controls = mono ? ["Contrast2012": 1 + Double(edits.contrast) / 200,
+                               "GrayMixerAqua": Double(edits.grey_mix.4),
+                               "GrayMixerBlue": Double(edits.grey_mix.5)]
+                            : ["Saturation": 1 + Double(edits.saturation) / 100]
         }
     }
 
@@ -264,9 +271,12 @@ package struct Preset: Identifiable, Sendable {
             settings[Self.grayscale] = treatment.mono ? 1 : 0
             ignored.subtract(requestedProfiles)
             let source = treatment.name?.prefix(120).split(whereSeparator: \.isWhitespace).joined(separator: " ") ?? "Profile"
-            adaptedProfile = "\(source) → \(treatment.mono ? Profile.mono.title : Profile.colour.title)"
+            adaptedControls = treatment.controls
+            let sliders = treatment.controls.isEmpty ? "" : treatment.mono ? ", Contrast, B&W Mix (Aqua, Blue)" : ", Saturation"
+            adaptedProfile = "\(source) → \(treatment.mono ? Profile.mono.title : Profile.colour.title)\(sliders)"
         } else {
             adaptedProfile = nil
+            adaptedControls = [:]
         }
         // In an As Shot recipe the numeric pair describes the source camera’s
         // neutral. The RAW decoder already uses the target frame’s neutral.
@@ -311,6 +321,7 @@ package struct Preset: Identifiable, Sendable {
         id = url
         name = title.flatMap { $0.isEmpty ? nil : $0 } ?? url.deletingPathExtension().lastPathComponent
         self.asShot = asShot
+        settings.merge(adaptedControls) { _, adapted in adapted }
         controls = settings
         pointCurves = curves
         supported = (Array(settings.keys) + curves.keys.map(\.rawValue) + (asShot ? ["WhiteBalance"] : [])).sorted()
