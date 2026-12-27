@@ -152,7 +152,8 @@ import Grain
     }
     lib.targetCollection = "Delivery"
     try perform { lib.send(.addTarget) }
-    try perform { lib.send(.addTarget) }
+    // A repeated B has no work. An explicit empty group would consume the next Undo.
+    lib.send(.addTarget)
     guard try catalogue.load().filter({ $0.albums.contains("Delivery") }).map(\.id) == [frames[0].id, frames[7].id]
     else { throw Failure("Target collection included hidden files") }
     undo.undo()
