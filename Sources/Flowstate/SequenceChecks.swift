@@ -70,9 +70,9 @@ private enum Action: CaseIterable {
         try db.save(photos)
         try db.saveTrackedFolders([drive])
     }
-    UserDefaults.standard.removeObject(forKey: "previousExport")
-    defer { UserDefaults.standard.removeObject(forKey: "previousExport") }
     var lib = try Library(catalogue: Catalogue(at: project))
+    lib.previousExport = nil
+    defer { lib.previousExport = nil }
     let undo = UndoManager()
     undo.groupsByEvent = false
     lib.undo = undo

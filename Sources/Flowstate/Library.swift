@@ -2116,9 +2116,20 @@ final class Library {
     var exportNotice: String?
     var replacement: DeliveryBatch?
 
+    // Read once. macOS may still return the old setting right after a change.
+    private static var savedExport: DeliveryBatch.Previous??
     var previousExport: DeliveryBatch.Previous? {
-        guard let data = UserDefaults.standard.data(forKey: "previousExport") else { return nil }
-        return try? JSONDecoder().decode(DeliveryBatch.Previous.self, from: data)
+        get {
+            if let known = Self.savedExport { return known }
+            let saved = UserDefaults.standard.data(forKey: "previousExport")
+                .flatMap { try? JSONDecoder().decode(DeliveryBatch.Previous.self, from: $0) }
+            Self.savedExport = .some(saved)
+            return saved
+        }
+        set {
+            Self.savedExport = .some(newValue)
+            UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "previousExport")
+        }
     }
 
     func exportAgain() {
@@ -2186,7 +2197,7 @@ final class Library {
     }
 
     private func deliver(_ batch: DeliveryBatch) async throws {
-        UserDefaults.standard.set(try JSONEncoder().encode(batch.previous), forKey: "previousExport")
+        previousExport = batch.previous
         if batch.options.format.includesJPEG, await JPEGmini.application() != nil {
             UserDefaults.standard.set(batch.options.jpegmini, forKey: "openExportsInJPEGmini")
         }
