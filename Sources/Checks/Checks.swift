@@ -236,6 +236,30 @@ import UniformTypeIdentifiers
         var options = ExportOptions()
         options.format = .raw
         let rawPlan = try options.plan([plain, dng, cr3])
+        for format in ExportFormat.allCases {
+            for selected in [[jpeg, plain, cr3, dng], [plain, jpeg, dng, cr3, dng.copyVersion()], [plain]] {
+                var settings = ExportOptions()
+                settings.format = format
+                let sample = try await settings.example(selected)
+                for prefix in ["", "Cafe\u{301}"] {
+                    settings.prefix = prefix
+                    settings.startNumber = 9999
+                    let actual = try settings.plan(selected).flatMap(\.filenames)
+                    guard try sample.filenames(settings) == Array(actual.prefix(2)), sample.count == actual.count else {
+                        throw Failure("Wrong export example or file count for \(format.rawValue)")
+                    }
+                }
+            }
+        }
+        print("PASS filename examples match complete deliveries across formats, pairs and copies")
+        var last = ExportOptions()
+        last.prefix = "Proof"
+        last.startNumber = .max - 1
+        let sample = try await last.example([plain, jpeg, cr3])
+        do {
+            _ = try sample.filenames(last)
+            throw Failure("Example missed an overflow after the second file")
+        } catch let error as Failure where error.errorDescription == "Choose a positive start number that fits the whole sequence." {}
         try expect(rawPlan.map(\.filenames) == [[], ["sample.DNG"], ["sample-2.CR3"]], "duplicate stems on two cards")
         let numbered = try standIn(plain, at: other.appending(path: "Sample-2.DNG"))
         let repeatedStem = try standIn(plain, at: other.appending(path: "sample.NEF"))

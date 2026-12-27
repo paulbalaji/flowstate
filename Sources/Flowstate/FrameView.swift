@@ -275,7 +275,7 @@ private struct Thumbnail: View {
     let photoOpacity: Double
     private let edge = 640
     @ViewState private var rendered: (request: Request, preview: Imaging.Preview, revision: Int)?
-    @ViewState private var failure: (request: Request, revision: Int, reason: String)?
+    @ViewState private var failure: (request: Request, reason: String)?
     @ViewState private var loading: Request?
 
     private struct Work: Equatable {
@@ -306,13 +306,12 @@ private struct Thumbnail: View {
         let retained = rendered?.request.sameSource(as: request) == true ? rendered?.preview : nil
         let current = ready ?? retained
         let failed = failure?.request == request ? failure : nil
-        let retry = photo.retryFailedThumbnail(edge: edge, failedAt: failed?.revision, revision: originalRevision)
         // Let upgraded photos ask for their earlier preview even if the new
         // decoder has already refused the original. Keep the refusal visible.
         let broken = photo.rendering?.earlier == nil ? engine.engineFailure(photo) : nil
-        let error = broken ?? (retry ? nil : failed?.reason)
+        let error = broken ?? failed?.reason
         let image = error != nil && photo.isRaw ? nil : current?.image
-        let task = Work(request: request, retry: retry || outdated ? originalRevision : nil)
+        let task = Work(request: request, retry: outdated ? originalRevision : nil)
 
         #if TIMING
         let input = WindowTiming.input
@@ -380,7 +379,7 @@ private struct Thumbnail: View {
                     }
                 }
             } catch {
-                if !Task.isCancelled { failure = (request, originalRevision, error.localizedDescription) }
+                if !Task.isCancelled { failure = (request, error.localizedDescription) }
             }
         }
     }

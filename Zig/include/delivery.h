@@ -13,6 +13,7 @@ extern "C" {
 enum { SG_CREATE, SG_NUMBER, SG_ORIGINAL, SG_SKIP, SG_REPLACE, SG_LINK };
 int sg_delivery_conflict(bool number, bool replace, bool exists, bool original, bool single_file);
 size_t sg_delivery_workers(uint64_t memory, size_t pixels, size_t bytes_per_pixel);
+size_t sg_delivery_sequence(int64_t start, size_t index, size_t groups, bool padded, uint8_t *out, size_t capacity);
 size_t sg_delivery_number(const char *stem, size_t number, uint8_t *out, size_t capacity);
 
 // Comma-separated lists. Output capacity must be strlen(existing) + strlen(edited) + 1.

@@ -1,10 +1,9 @@
-import CryptoKit
 import Foundation
 import Grain
 import ImageIO
 
 extension Checks {
-    static func deliveryCredit(_ source: Photo, engine: Imaging, folder: URL) async throws {
+    @MainActor static func deliveryCredit(_ source: Photo, engine: Imaging, folder: URL) async throws {
         let tagged = folder.appending(path: "location.jpg")
         guard let input = CGImageSourceCreateWithURL(source.url as CFURL, nil),
               let pixels = CGImageSourceCreateImageAtIndex(input, 0, nil),
@@ -27,11 +26,13 @@ extension Checks {
         photo.edits = source.edits
         photo.photographer = "François"
         photo.copyright = "© North Press"
-        photo.editKeywords("Coast, Water, coast", replacing: [])
+        photo.editKeywords("Coast, Water, coast, Cafe\u{301}, Café, Musée", replacing: [])
+        photo.editKeywords("", replacing: ["Muse\u{301}e"])
         let catalogue = try Catalogue(at: folder.appending(path: "Credits"))
         try catalogue.save([photo])
         guard let saved = try catalogue.load().first else { throw Failure("Lost credited photo.") }
-        try expect(saved.matches("press François water") && saved.keywords == ["Coast", "Water"],
+        try expect(saved.matches("press François water Cafe\u{301}") && !saved.matches("Musée") &&
+                   saved.keywords == ["Coast", "Water", "Café"] && saved.keywords.last?.utf8.elementsEqual("Café".utf8) == true,
                    "catalogue preserves searchable credit, copyright and keywords")
         var settings = ExportOptions()
         settings.includeCredit = true
@@ -68,21 +69,20 @@ extension Checks {
         try expect(loaded.count == 4 && loaded.first { $0.name == "CAFÉ 3" }?.settings.includeCredit == true &&
                    remaining.map(\.name) == ["Café", "Café 2", "Café 4"] && remaining.allSatisfy { !$0.settings.includeCredit },
                    "numbering equivalent preset names preserves each privacy choice")
+        let journal = Catalogue.Journal(catalogue)
         for format in [ExportFormat.jpeg, .tiff] {
             for include in [false, true] {
-                var options = ExportOptions()
+                var options = include ? reloaded[0].settings : privateSet[0].settings
                 options.format = format
-                options.includeCredit = include
                 options.prefix = include ? "credited" : "private"
-                options.maxJPEGBytes = 200_000
-                let report = try await engine.deliver(options.plan([saved])[0], folder: folder, options: options)
+                let report = try await engine.deliver(options.plan([saved])[0], folder: folder, options: options, journal: journal)
                 guard let file = report.written.first,
                       let image = CGImageSourceCreateWithURL(file as CFURL, nil),
                       let properties = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any] else {
                     throw Failure("Missing \(format) export. \(report.failed)")
                 }
-                let digest = SHA256.hash(data: try Data(contentsOf: file))
-                try expect(report.fingerprints[file] == Data(digest), "fingerprint matches the finished \(format) file")
+                let hit = try await journal.findOriginal(file, in: [saved], engine: engine).matches.first
+                try expect(hit?.exact == true && hit?.record?.settings == options, "receipt matches the finished \(format) file")
                 let iptc = properties[kCGImagePropertyIPTCDictionary] as? [CFString: Any]
                 let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
                 let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]

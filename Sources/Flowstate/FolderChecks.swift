@@ -58,6 +58,11 @@ import Grain
         throw Failure("Tracking dropped a folder with an equivalent name")
     }
 
+    guard let target = watches.trackedFolder(at: roots[1].path) else { throw Failure("Missing tracked twin") }
+    watches.stopTracking(target)
+    watches.stopMonitoring()
+    guard try catalogue.trackedFolders() == [prior] else { throw Failure("Stopped tracking the wrong folder") }
+
     try catalogue.save([direct, master, proof, sibling] + volumes)
     try catalogue.saveTrackedFolders([shoot])
     let tracked = try Library(catalogue: catalogue)

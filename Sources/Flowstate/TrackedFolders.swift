@@ -2,6 +2,10 @@ import Foundation
 import Grain
 
 extension Library {
+    func trackedFolder(at path: String) -> URL? {
+        trackedFolders.first { $0.path.utf8.elementsEqual(path.utf8) }
+    }
+
     func trackFolder(_ url: URL) {
         guard canUpdateOriginals, url.isFileURL else { return }
         run { [self] in
@@ -9,7 +13,7 @@ extension Library {
             let root = try await Self.checkedFolder(url)
             try Task.checkCancellation()
             status = "Ready"
-            if trackedFolders.contains(where: { $0.path.utf8.elementsEqual(root.path.utf8) }) { scanFolders(); return }
+            if trackedFolder(at: root.path) != nil { scanFolders(); return }
             setTrackedFolders(trackedFolders + [root])
         }
     }

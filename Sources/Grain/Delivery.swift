@@ -220,7 +220,6 @@ package struct DeliveryReport: Sendable {
     package var failed: [String] {
         missing.compactMap { item in item.reason.map { "\(item.filename) · \($0)" } }
     }
-    package fileprivate(set) var fingerprints = [URL: Data]()
 
     fileprivate mutating func finish(_ data: Data, picture: Data?, at url: URL, output: Delivery.Output, options: ExportOptions,
                                         parent: DestinationDirectory,
@@ -286,7 +285,6 @@ package struct DeliveryReport: Sendable {
         if case .kept = previous { retainedPrevious = true }
         replaced[url] = previous?.note
         if output.kind == .jpeg { renderedJPEG = RenderedJPEG(url, stamp: published) }
-        fingerprints[url] = digest
         written.append(url)
     }
 }
@@ -352,15 +350,47 @@ extension ExportOptions {
         let name: String
     }
 
-    package func filenames(_ selection: [Photo]) throws -> [String] {
-        try plan(selection, namesOnly: true).flatMap(\.filenames)
+    package struct Example: Sendable {
+        package let format: ExportFormat
+        package let count: Int
+        fileprivate let groups: Int
+        fileprivate let files: [(index: Int, name: String)]
+
+        package func filenames(_ options: ExportOptions) throws -> [String] {
+            let prefix = try options.validPrefix()
+            guard !prefix.isEmpty else { return files.map(\.name) }
+            var digits = [UInt8](repeating: 0, count: 19)
+            return try files.map { index, name in
+                let n = sg_delivery_sequence(Int64(options.startNumber), index, groups, options.padSequence, &digits, digits.count)
+                guard n > 0 else { throw Failure("Choose a positive start number that fits the whole sequence.") }
+                return prefix + "-" + String(decoding: digits.prefix(n), as: UTF8.self) + "." + (name as NSString).pathExtension
+            }
+        }
     }
 
-    package func plan(_ selection: [Photo], namesOnly: Bool = false) throws -> [Delivery] {
+    @concurrent package func example(_ selection: [Photo]) async throws -> Example {
+        var options = ExportOptions()
+        options.format = format
+        var totals = sg_delivery_counts()
+        let plans = try options.plan(selection, example: &totals)
+        let files = plans.enumerated().flatMap { index, plan in plan.filenames.map { (index, $0) } }
+        return Example(format: format, count: totals.files, groups: totals.groups, files: files)
+    }
+
+    private func validPrefix() throws -> String {
         let prefix = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prefix.contains("/"), !prefix.contains(":"), !prefix.utf8.contains(0) else {
             throw Failure("Choose a prefix without path separators.")
         }
+        return prefix.catalogueText
+    }
+
+    package func plan(_ selection: [Photo]) throws -> [Delivery] {
+        try plan(selection, example: nil)
+    }
+
+    private func plan(_ selection: [Photo], example: UnsafeMutablePointer<sg_delivery_counts>?) throws -> [Delivery] {
+        let prefix = try validPrefix()
         var fields = Fields()
         let inputs = selection.map { photo in
             let root = photo.url.deletingPathExtension()
@@ -374,10 +404,10 @@ extension ExportOptions {
         }
         // Only Original RAW skips numbering for JPEG-only photos. TIFF also
         // needs a name for these, but prefers the RAW in a selected pair.
-        let batch = sg_delivery_batch(prefix: fields.put(prefix), first: Int64(startNumber),
-                                      padded: padSequence, jpeg: format != .raw)
+        let batch = sg_delivery_batch(prefix: fields.raw(prefix), first: Int64(startNumber),
+                                      padded: padSequence, jpeg: format != .raw, both: format == .both)
         var size = 0
-        guard let result = sg_delivery_plan(fields.bytes, inputs, inputs.count, batch, &size) else {
+        guard let result = sg_delivery_plan(fields.bytes, inputs, inputs.count, batch, example, &size) else {
             if size == 1 { throw Failure("Choose a positive start number that fits the whole sequence.") }
             throw Failure("Could not prepare the export.")
         }
@@ -389,7 +419,7 @@ extension ExportOptions {
             let raw = plan.raw.map { selection[$0] }
             if format.includesJPEG, let slot = plan.jpeg {
                 var jpeg = selection[slot]
-                if !namesOnly, slot != plan.raw, let raw, raw.hasDeliveryEdits, !jpeg.hasDeliveryEdits { jpeg = raw }
+                if example == nil, slot != plan.raw, let raw, raw.hasDeliveryEdits, !jpeg.hasDeliveryEdits { jpeg = raw }
                 item.outputs.append(.init(source: jpeg, name: plan.name + ".jpg", kind: .jpeg))
             }
             if format == .tiff {

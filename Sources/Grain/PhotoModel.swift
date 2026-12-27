@@ -32,6 +32,13 @@ package struct PhotoSearch: Sendable {
     }
 }
 
+extension String {
+    // Catalogue text crosses into byte comparisons in Zig. File identities stay exact.
+    var catalogueText: String {
+        utf8.allSatisfy { $0 < 128 } ? self : precomposedStringWithCanonicalMapping
+    }
+}
+
 struct Fields {
     var bytes = [UInt8]()
     mutating func raw(_ value: String) -> sg_span {
@@ -41,7 +48,7 @@ struct Fields {
     }
 
     mutating func put(_ value: String) -> sg_span {
-        raw(value.utf8.allSatisfy { $0 < 128 } ? value : value.precomposedStringWithCanonicalMapping)
+        raw(value.catalogueText)
     }
 
     mutating func search(_ p: Photo) -> sg_span {

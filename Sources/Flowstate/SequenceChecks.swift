@@ -226,7 +226,7 @@ private enum Action: CaseIterable {
                     selection.append(raw)
                     options.format = .both
                 }
-                let name = try options.filenames(selection)[0]
+                guard let name = try options.plan(selection).first?.filenames.first else { throw Failure("Missing export name") }
                 let existing = output.appending(path: name)
                 if pick(3) != 0 && !fm.fileExists(atPath: existing.path) {
                     try jpeg.write(to: existing)

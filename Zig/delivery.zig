@@ -18,6 +18,12 @@ pub fn sequence(start: i64, index: usize, padded: bool, output: ?[*]u8, capacity
     return digits.len;
 }
 
+// The example shows at most two files, but the last number must also fit.
+pub export fn sg_delivery_sequence(start: i64, index: usize, groups: usize, padded: bool, out: [*]u8, capacity: usize) usize {
+    if (index >= groups or sequence(start, groups - 1, padded, out, capacity) == 0) return 0;
+    return sequence(start, index, padded, out, capacity);
+}
+
 pub export fn sg_delivery_bytes(kilobytes: i64) i64 {
     if (kilobytes < 1 or kilobytes > std.math.maxInt(i64) / 1000) return 0;
     return kilobytes * 1000;

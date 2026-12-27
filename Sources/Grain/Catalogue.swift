@@ -220,7 +220,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     package var rating = 0
     package var photographer = ""
     package var copyright: String?
-    var creditKeywords: [String]?
+    var creditKeywords: Keywords?
     package var albums = Set<String>()
     package var name: String { url.lastPathComponent }
     package var displayCamera: String {
@@ -862,13 +862,6 @@ extension Catalogue {
             // Recording an export cannot change any original path.
             if revision == current { revision = sg_catalogue_changes(db) }
         }
-    }
-
-    package func exports(of url: URL) throws -> [ExportRecord] {
-        guard let stamp = try FileStamp(url) else { throw Failure("Cannot find this file.") }
-        let results = try records(digest: stamp.verifiedDigest(url))
-        guard !results.isEmpty else { throw Failure("This file is not from this catalogue.") }
-        return results
     }
 
     func records(digest: String? = nil, picture: Picture? = nil) throws -> [ExportRecord] {

@@ -1,4 +1,4 @@
-import CryptoKit
+import ImageIO
 import Foundation
 import Grain
 
@@ -76,8 +76,9 @@ extension Checks {
         }
         let fresh = try await deliver(.skip)
         let bytes = try Data(contentsOf: first)
-        try expect(try fresh.renderedJPEG?.verifiedURL() == first && bytes.count > 500 &&
-                   fresh.fingerprints[first] == Data(SHA256.hash(data: bytes)), "\(format) delivers a complete JPEG")
+        let image = CGImageSourceCreateWithData(bytes as CFData, nil)
+        try expect(try fresh.renderedJPEG?.verifiedURL() == first && image.map { CGImageSourceGetStatus($0) } == .statusComplete,
+                   "\(format) delivers a complete JPEG")
         let previous = Data("previous export".utf8)
         try previous.write(to: first)
         let skipped = try await deliver(.skip)
