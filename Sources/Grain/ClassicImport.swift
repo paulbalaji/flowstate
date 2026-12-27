@@ -16,20 +16,21 @@ package struct ClassicImport: Sendable {
         var paths: Set<PathKey>
         var files = Set<FileStamp.Identity>()
         var photos = [Photo](), updates = [Photo]()
-        var eligible = [String: Photo]()
+        let existing: [Photo]
+        var imported = [String: Int]()
+        var original: Photo?
         var partial = 0, left = 0
         var offline = [String: Int]()
         let decoder = JSONDecoder()
 
         init(known: [String: Bool], existing: [Photo]) {
             self.known = known
+            self.existing = existing
             paths = Set(existing.map(\.id))
-            for photo in existing {
+            for (slot, photo) in existing.enumerated() {
                 if Task.isCancelled { break }
                 if photo.virtualCopy == nil, let stamp = try? FileStamp(photo.url) { files.insert(stamp.identity) }
-                if let id = photo.classicID, known[id] == false, photo.edits == photo.initialEdits {
-                    eligible[id] = photo
-                }
+                if let id = photo.classicID { imported[id] = slot }
             }
         }
 
@@ -65,40 +66,64 @@ package struct ClassicImport: Sendable {
             if !skipped.isEmpty { partial += 1 }
         }
 
+        // Rows arrive in reverse order, each original followed by its copies.
+        // Save the new original last so it leads its family after reversal.
+        func finishOriginal() {
+            if let original, let id = original.classicID, known[id] == nil { photos.append(original) }
+            original = nil
+        }
+
         func append(_ item: sg_classic_item) -> Int32 {
             let source = String(cString: item.id)
-            if known[source] != nil {
-                guard item.settings != nil, var photo = eligible[source] else { return -2 }
+            if let master = item.master {
+                guard original?.classicID == String(cString: master), original?.virtualCopy == nil else { return -3 }
+            } else {
+                finishOriginal()
+                if known[source] != nil, let slot = imported[source] { original = existing[slot] }
+            }
+            if let edited = known[source] {
+                guard !edited, item.settings != nil, let slot = imported[source] else { return -2 }
+                var photo = existing[slot]
+                guard photo.edits == photo.initialEdits else { return -2 }
                 do { try transfer(item, to: &photo) } catch { return -1 }
                 guard photo.classicNote?.applied == true else { return -2 }
                 updates.append(photo)
                 return -4
             }
-            let path = String(cString: item.path)
-            let url = URL(fileURLWithPath: path, isDirectory: false)
-            guard url.path == path,
-                  Imaging.extensions.contains(url.pathExtension.lowercased()) else { return -3 }
-            guard !paths.contains(PathKey(url.path)) else { return -2 }
             let data = Data(bytes: item.albums, count: strlen(item.albums))
             guard let names = try? decoder.decode(Set<String>.self, from: data),
                   names.allSatisfy({ !$0.utf8.contains(0) }) else { return -1 }
-            let stamp = try? FileStamp(url)
-            let available = stamp?.placeholder == false
-            if let stamp, files.contains(stamp.identity) { return -6 }
+            var photo: Photo
+            let available: Bool
+            if item.master != nil, let original {
+                photo = original.copyVersion()
+                photo.copyName = item.name.map { String(cString: $0) }
+                photo.classicID = source
+                photo.classicNote = nil
+                available = (try? FileStamp(photo.url))?.placeholder == false
+            } else {
+                let path = String(cString: item.path)
+                let url = URL(fileURLWithPath: path, isDirectory: false)
+                guard url.path == path, Imaging.extensions.contains(url.pathExtension.lowercased()) else { return -3 }
+                guard !paths.contains(PathKey(url.path)) else { return -2 }
+                let stamp = try? FileStamp(url)
+                if let stamp, files.contains(stamp.identity) { return -6 }
+                available = stamp?.placeholder == false
+                let capture = String(cString: item.capture)
+                photo = Photo(url: url, digest: UUID().uuidString, width: max(1, Int(item.width)),
+                              height: max(1, Int(item.height)), camera: "", lens: "", capture: capture,
+                              settings: "", correctable: false)
+                photo.classicID = source
+                photo.pending = Photo.Pending(stamp: available ? stamp : nil, credit: "", capture: capture)
+                if let stamp, available, !photo.pendingMatch(url, stamp) { return -5 }
+                paths.insert(photo.id)
+                if let stamp { files.insert(stamp.identity) }
+            }
             if !available {
-                let parts = url.pathComponents
+                let parts = photo.url.pathComponents
                 let volume = parts.count > 2 && parts[1] == "Volumes" ? parts[2] : "This Mac"
                 offline[volume, default: 0] += 1
             }
-            let capture = String(cString: item.capture)
-            var photo = Photo(url: url, digest: UUID().uuidString, width: max(1, Int(item.width)),
-                              height: max(1, Int(item.height)), camera: "", lens: "", capture: capture,
-                              settings: "", correctable: false)
-            photo.classicID = source
-            photo.pending = Photo.Pending(stamp: available ? stamp : nil, credit: "", capture: capture)
-            if let stamp, available, !photo.pendingMatch(url, stamp) { return -5 }
-            paths.insert(photo.id)
-            if let stamp { files.insert(stamp.identity) }
             photo.flag = item.pick == 1 ? .pick : item.pick == -1 ? .reject : .none
             photo.rating = Int(item.rating)
             photo.albums = names
@@ -106,7 +131,7 @@ package struct ClassicImport: Sendable {
             photo.rendering = Rendering()
             do { try transfer(item, to: &photo) } catch { return -1 }
             if photo.classicNote?.applied == false { left += 1 }
-            photos.append(photo)
+            if item.master == nil { original = photo } else { photos.append(photo) }
             return Int32(names.count * 2 + (available ? 0 : 1))
         }
     }
@@ -123,6 +148,7 @@ package struct ClassicImport: Sendable {
         if let reason { throw Failure(String(cString: reason)) }
         // Visit later catalogue entries first so the last version of an
         // online file wins, then present them in the original order.
+        builder.finishOriginal()
         builder.photos.reverse()
         builder.updates.reverse()
         return Self(name: url.lastPathComponent, photos: builder.photos, updates: builder.updates,

@@ -150,6 +150,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     // Versions share source bytes and preview storage, but edit independently.
     // An absolute path always starts with /, so a version cannot shadow a master.
     package var virtualCopy: String?
+    package var copyName: String?
     // Independent of file paths, including after Locate Original.
     var classicID: String?
     package var classicNote: Preset.Effect?
@@ -170,6 +171,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     package func copyVersion() -> Photo {
         var copy = self
         copy.virtualCopy = UUID().uuidString
+        copy.copyName = nil
         copy.snapshots = nil
         copy.classicID = nil
         return copy
@@ -238,6 +240,8 @@ package struct Photo: Identifiable, Codable, Sendable {
     package func restoringChanges(from snapshot: Photo) -> Photo {
         if let pending = snapshot.pending {
             var photo = self
+            photo.virtualCopy = snapshot.virtualCopy
+            photo.copyName = snapshot.copyName
             photo.classicID = snapshot.classicID
             photo.classicNote = snapshot.classicNote
             photo.edits = snapshot.edits
@@ -553,8 +557,8 @@ package final class Catalogue {
 
     package func finishAdding() { importOrder.removeAll() }
 
-    package func admit(_ photo: Photo, completing pending: Photo? = nil) throws {
-        try save([photo], admission: pending?.digest ?? "")
+    package func admit(_ photo: Photo) throws {
+        try save([photo], admission: "")
     }
 
     package func save(_ photos: [Photo], admission pending: String? = nil) throws {
@@ -668,9 +672,7 @@ package final class Catalogue {
                 family[i].url = move.destination
                 var completed = ""
                 if let details = move.details {
-                    let version = family[i].virtualCopy
                     family[i] = details.restoringChanges(from: family[i])
-                    family[i].virtualCopy = version
                     completed = String(decoding: try JSONEncoder().encode(family[i]), as: UTF8.self)
                 }
                 try check(sg_catalogue_relink_photo(db, oldID, family[i].catalogueKey, move.destination.absoluteString, completed))

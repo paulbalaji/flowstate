@@ -34,7 +34,7 @@ extension Photo {
     func frameDescription(issue: OriginalIssue?, export: ExportMark?) -> String {
         let mark = flag == .pick ? "Picked" : flag == .reject ? "Rejected" : ""
         let crop = edits.framing != nil ? "Imported crop" : edits.crop != .original ? "Cropped" : ""
-        return [name, issue?.badgeTitle ?? "", export?.title ?? "", virtualCopy == nil ? "" : "Virtual copy", mark,
+        return [name, issue?.badgeTitle ?? "", export?.title ?? "", virtualCopy == nil ? "" : "Virtual copy", copyName ?? "", mark,
                 rating > 0 ? "\(min(5, rating)) of 5 stars" : "", crop, developed ? "Developed" : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }

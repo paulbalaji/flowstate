@@ -206,6 +206,7 @@ const Report = extern struct {
     edits: usize = 0,
     updated: usize = 0,
     copies: usize = 0,
+    added_copies: usize = 0,
     labels: usize = 0,
     sets: usize = 0,
     rules: usize = 0,
@@ -236,6 +237,8 @@ const Item = extern struct {
     orientation: i32,
     settings: ?[*:0]const u8,
     length: usize,
+    master: ?[*:0]const u8,
+    name: ?[*:0]const u8,
 };
 
 const Visit = *const fn (?*anyopaque, *const Item) callconv(.c) c_int;
@@ -266,9 +269,6 @@ const summary =
     \\ count(DISTINCT id_global),
     \\ count(CASE WHEN rating NOT IN (0,1,2,3,4,5) OR pick NOT IN (-1,0,1) THEN 1 END)
     \\ ,(SELECT count(*) FROM Adobe_imageDevelopSettings d LEFT JOIN Adobe_images i ON d.image=i.id_local WHERE i.id_local IS NULL)
-    \\ ,count(CASE WHEN masterImage IS NOT NULL AND NOT EXISTS (
-    \\   SELECT 1 FROM Adobe_images m WHERE m.id_local=i.masterImage AND m.masterImage IS NULL AND m.rootFile=i.rootFile
-    \\ ) THEN 1 END)
     \\ FROM Adobe_images i
 ;
 
@@ -287,11 +287,14 @@ const rows =
     \\ coalesce(i.captureTime,''),i.rating,i.pick,i.fileWidth,i.fileHeight,a.memberships,
     \\ CASE i.orientation WHEN 'AB' THEN 1 WHEN 'BC' THEN 6 WHEN 'CD' THEN 3 WHEN 'DA' THEN 8 ELSE 0 END,
     \\ CASE WHEN d.image IS NOT NULL AND (coalesce(d.hasDevelopAdjustmentsEx,d.hasDevelopAdjustments,1) NOT IN (-1,0)
-    \\   OR d.hasMasks OR d.hasBigData OR d.hasRetouch IS NOT NULL) THEN coalesce(d.text,'') END
+    \\   OR d.hasMasks OR d.hasBigData OR d.hasRetouch IS NOT NULL) THEN coalesce(d.text,'') END,
+    \\ i.masterImage,m.id_global,i.copyName
     \\ FROM Adobe_images i LEFT JOIN AgLibraryFile f ON i.rootFile=f.id_local
     \\ LEFT JOIN AgLibraryFolder g ON f.folder=g.id_local LEFT JOIN AgLibraryRootFolder r ON g.rootFolder=r.id_local
     \\ LEFT JOIN Adobe_imageDevelopSettings d ON d.image=i.id_local
-    \\ LEFT JOIN albums a ON a.image=i.id_local WHERE i.masterImage IS NULL ORDER BY i.id_local DESC
+    \\ LEFT JOIN albums a ON a.image=i.id_local
+    \\ LEFT JOIN Adobe_images m ON i.masterImage=m.id_local AND m.masterImage IS NULL AND m.rootFile=i.rootFile
+    \\ ORDER BY coalesce(i.masterImage,i.id_local) DESC, i.masterImage IS NOT NULL, i.id_local DESC
 ;
 
 fn safePath(root: []const u8, folder: []const u8, base: []const u8, ext: []const u8) bool {
@@ -344,7 +347,7 @@ const Plan = struct {
         if (!try next(counts)) return error.InvalidCatalogue;
         const report = self.report;
         report.originals = total(counts, 0);
-        report.copies = total(counts, 1);
+        const copies = total(counts, 1);
         report.labels = total(counts, 2);
         report.sets = total(counts, 3);
         report.rules = total(counts, 4);
@@ -354,16 +357,35 @@ const Plan = struct {
         report.keywords = total(counts, 8);
         report.captions = total(counts, 9);
         if (total(counts, 10) != 0) return error.InvalidCatalogue;
-        if (total(counts, 11) != report.originals + report.copies or total(counts, 12) != 0) return error.InvalidCatalogue;
+        if (total(counts, 11) != report.originals + copies or total(counts, 12) != 0) return error.InvalidCatalogue;
         report.orphan_edits = total(counts, 13);
-        report.broken_links = total(counts, 14);
-        report.copies -= report.broken_links;
         try metadata(db, report);
 
         const items = try prepare(db, rows);
         defer _ = c.sqlite3_finalize(items);
         while (try next(items)) {
             if (self.cancel(self.context) != 0) return error.Cancelled;
+            // Require both the original's identity and the shared file. A
+            // dangling link, chain of copies or guessed name stays behind.
+            const is_copy = c.sqlite3_column_type(items, 14) != c.SQLITE_NULL;
+            var master: ?[*:0]const u8 = null;
+            var name: ?[*:0]const u8 = null;
+            if (is_copy) {
+                if (c.sqlite3_column_type(items, 15) != c.SQLITE_TEXT) {
+                    report.broken_links += 1;
+                    continue;
+                }
+                report.copies += 1;
+                master = (try text(items, 15)).ptr;
+                switch (c.sqlite3_column_type(items, 16)) {
+                    c.SQLITE_NULL => {},
+                    c.SQLITE_TEXT => {
+                        const label = text(items, 16) catch continue;
+                        if (label.len > 0) name = label.ptr;
+                    },
+                    else => continue,
+                }
+            }
             const id = try text(items, 0);
             if (id.len == 0 or id.len > 128) return error.InvalidCatalogue;
             const root = try text(items, 1);
@@ -372,13 +394,15 @@ const Plan = struct {
             const ext = try text(items, 4);
             var buf: [4096]u8 = undefined;
             if (!safePath(root, folder, base, ext)) {
-                report.unsupported += 1;
+                if (!is_copy) report.unsupported += 1;
                 continue;
             }
             const absolute = std.fmt.bufPrintSentinel(&buf, "{s}{s}{s}.{s}", .{ root, folder, base, ext }, 0) catch return error.InvalidCatalogue;
             const settings = if (c.sqlite3_column_type(items, 13) == c.SQLITE_NULL) null else try text(items, 13);
             const item = Item{
                 .id = id.ptr,
+                .master = master,
+                .name = name,
                 .path = absolute.ptr,
                 .albums = (try text(items, 5)).ptr,
                 .capture = (try text(items, 6)).ptr,
@@ -391,6 +415,11 @@ const Plan = struct {
                 .length = if (settings) |s| s.len else 0,
             };
             const accepted = self.visit(self.context, &item);
+            if (is_copy) {
+                if (accepted == -3) continue;
+                report.copies -= 1;
+                if (accepted >= 0) report.added_copies += 1;
+            }
             if (settings != null and (accepted >= 0 or accepted == -4)) report.edits += 1;
             switch (accepted) {
                 -6 => {
@@ -426,7 +455,7 @@ const Plan = struct {
             if (item.rating != 0) report.ratings += 1;
             if (item.pick != 0) report.flags += 1;
         }
-        if (report.originals != report.added + report.updated + report.skipped + report.unsupported + report.mismatched + report.duplicates) return error.InvalidCatalogue;
+        if (report.originals + copies != report.added + report.updated + report.skipped + report.unsupported + report.mismatched + report.duplicates + report.copies + report.broken_links) return error.InvalidCatalogue;
     }
 };
 

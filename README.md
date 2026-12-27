@@ -197,13 +197,13 @@ The app finds your installed Lightroom presets, both XMP and older `.lrtemplate`
 
 **In development for 0.5.0. Only Lightroom Classic 16.1 has been verified.** Back up your catalogue and close Lightroom Classic. In the project where you want the photos, choose **File → Import Lightroom Catalogue…** and select the catalogue. Review what will come across before you click Import. flowstate leaves the Lightroom catalogue and original photos alone.
 
-Folders, stars, picks, rejects and ordinary collection memberships come across. Photos with the same name in different folders stay separate. Offline photos keep their place. Reconnect the drive to see them and export.
+Folders, stars, picks, rejects and ordinary collection memberships come across. Virtual copies keep their names, ratings and edits while sharing the original file. Copies that can’t be matched to an original stay in Lightroom. Photos with the same name in different folders stay separate. Offline photos keep their place. Reconnect the drive to see them and export.
 
 The review counts edits without a photo, photos without a matching original and files whose dimensions or capture time conflict with the catalogue. These stay out. If two entries point to the same file on a connected drive, flowstate keeps the later entry. An original already in the project stays in place.
 
 New photos join existing collections with the same name. If several collections in Lightroom share a name, their memberships stay in Lightroom. Supported Develop settings come across, including crop and straighten. Photos may look different with flowstate’s Colour and Monochrome profiles. Unedited photos start as they do with Add. In Develop, open **Presets** to see what was imported, adapted or skipped for the current photo.
 
-Keep your Lightroom catalogue for masks, healing, Lens Blur, Glow, unrecognised edits, virtual copies, snapshots, history, stacks, smart collections, collection sets, colour labels, titles, captions, keywords and credits.
+Keep your Lightroom catalogue for masks, healing, Lens Blur, Glow, unrecognised edits, snapshots, history, stacks, smart collections, collection sets, colour labels, titles, captions, keywords and credits.
 
 Cancel leaves your project unchanged. **Undo Import** removes the new photos and restores earlier settings in one step. Import again to add new photos and bring edits to photos previously imported without them. Photos you’ve edited in flowstate stay as they are, even after Reset.
 
@@ -226,7 +226,7 @@ Use your own three paths. Keep the project outside the originals and the catalog
 **[0.3.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.3.0) is out.** Library and Develop have a [new layout](https://github.com/paulbalaji/flowstate/issues/122) in neutral greys. Edit in [Colour or Monochrome](https://github.com/paulbalaji/flowstate/issues/74) without Lightroom Classic and export [16-bit TIFFs](#export-tiffs). [High ISO comparisons](#required-raw-cameras) show where photos still differ from Lightroom.
 
 - **0.4.0 planned** · Check focus at 100% or 200%. [Compare up to six photos](https://github.com/paulbalaji/flowstate/issues/46). Save snapshots, virtual copies and [your own Develop and export presets](https://github.com/paulbalaji/flowstate/issues/25). Create a collection with ⌘N in Library, save a preset with ⇧⌘N in Develop or repeat an export with ⌥⇧⌘E. Preview presets, profiles and grain types before applying them. [Find the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124). Check [noise and colour across the full ISO range](https://github.com/paulbalaji/flowstate/issues/126) on all seven cameras. Update the photo faster as you drag a slider and match noisy shadows to the export when you let go. Add [free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [healing](https://github.com/paulbalaji/flowstate/issues/22), [gradient masks](https://github.com/paulbalaji/flowstate/issues/52) and [five grain types](https://github.com/paulbalaji/flowstate/issues/128).
-- **0.5.0 planned** · [Bring a Lightroom Classic library into the app](https://github.com/paulbalaji/flowstate/issues/53). Review which photos and edits will transfer and undo the import in one step.
+- **0.5.0 planned** · [Bring a Lightroom Classic library into the app](https://github.com/paulbalaji/flowstate/issues/53). Review which photos, virtual copies and edits will transfer and undo the import in one step.
 - **Later** · Once every ISO works, [try reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127). [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) is also planned.
 
 Not planned: tethering, merging HDR and panoramas, face search, maps, print, books, slideshows and web galleries. The [north star](docs/north-star.md) says why.

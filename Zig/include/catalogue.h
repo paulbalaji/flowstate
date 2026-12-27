@@ -16,10 +16,12 @@ typedef struct sg_catalogue_rows sg_catalogue_rows;
 
 // Lightroom Classic. The visitor consumes borrowed strings synchronously.
 // It returns twice the number of accepted memberships plus one when offline,
-// or -1 for invalid data, -2 for an existing photo, -3 for unsupported media, -4 for edits only.
+// or -1 for invalid data, -2 for an existing photo, -3 for unsupported media
+// or an unmatched copy, -4 for edits only, -5 for conflicting metadata,
+// -6 for another reference to the same file.
 typedef struct {
     size_t originals, added, offline, skipped, unsupported, ratings, flags, memberships;
-    size_t edits, updated, copies, labels, sets, rules, snapshots, history, stacks, keywords;
+    size_t edits, updated, copies, added_copies, labels, sets, rules, snapshots, history, stacks, keywords;
     size_t captions, titles, credits, unread, ambiguous, mismatched, duplicates, orphan_edits, broken_links;
 } sg_classic_report;
 typedef struct {
@@ -27,6 +29,7 @@ typedef struct {
     int32_t rating, pick, width, height, orientation;
     const char *settings;
     size_t length;
+    const char *master, *name;
 } sg_classic_item;
 bool sg_classic_match(int64_t width, int64_t height, const char *capture,
                       int64_t w, int64_t h, const char *exif, bool same_path);

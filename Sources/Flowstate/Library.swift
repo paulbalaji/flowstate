@@ -1209,7 +1209,7 @@ final class Library {
 
     func resumeAdding(from volume: URL? = nil) {
         let unfinished = photos.filter { photo in
-            guard photo.needsDetails else { return false }
+            guard photo.needsDetails, photo.virtualCopy == nil else { return false }
             guard let volume else { return true }
             return photo.url.standardizedFileURL.pathComponents.starts(with: volume.standardizedFileURL.pathComponents)
         }.map(\.url)
@@ -1236,6 +1236,12 @@ final class Library {
             index()
             if show { select(first) }
         }
+        // Resolve one original once, then replace every provisional digest
+        // in its family in the same transaction, keeping each version's edits.
+        var copies = [Photo.ID: [Photo.ID]]()
+        for photo in photos where photo.needsDetails && photo.virtualCopy != nil {
+            copies[PathKey(photo.url.path), default: []].append(photo.id)
+        }
         var changed = [Photo.ID]()
         var receipts = OriginalAudit.Receipts()
         var failures = [String]()
@@ -1261,14 +1267,23 @@ final class Library {
                       pending.pendingStamp != nil || (try? FileStamp(file)) == stamp else {
                     throw Failure("The photo changed during import.")
                 }
-                let photo = details.restoringChanges(from: photos[i])
-                try catalogue.admit(photo, completing: pending)
-                if current == photo.id { endPreview() }
-                photos[i] = photo
-                if draft?.id == photo.id, let pending = draft { draft = details.restoringChanges(from: pending) }
+                var slots = [i]
+                for id in copies[pending.id] ?? [] {
+                    guard let slot = model.find(id), photos[slot].digest == pending.digest else {
+                        throw Failure("The photo changed during import.")
+                    }
+                    slots.append(slot)
+                }
+                let family = slots.map { details.restoringChanges(from: photos[$0]) }
+                try catalogue.save(family, admission: pending.digest)
+                for (slot, photo) in zip(slots, family) {
+                    if current == photo.id { endPreview() }
+                    photos[slot] = photo
+                    if let pending = draft, pending.id == photo.id { draft = details.restoringChanges(from: pending) }
+                    changed.append(photo.id)
+                }
                 incoming?.added.append(file)
-                receipts[file] = (stamp, photo.digest)
-                changed.append(photo.id)
+                receipts[file] = (stamp, details.digest)
                 queue.finish(written: 1)
                 if queue.progress.refresh { index(changed: changed.compactMap { model.find($0) }); changed.removeAll() }
             } catch is CancellationError { break }

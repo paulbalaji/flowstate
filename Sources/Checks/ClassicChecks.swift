@@ -26,9 +26,9 @@ extension Checks {
           INSERT INTO AgLibraryFolder VALUES(1,1,'DCIM/'),(2,1,'Away/');
           CREATE TABLE AgLibraryFile(id_local,folder,baseName,extension);
           INSERT INTO AgLibraryFile VALUES(1,1,'sample','JPG'),(2,2,'sample','JPG');
-          CREATE TABLE Adobe_images(id_local,id_global,rootFile,masterImage,rating,pick,colorLabels,captureTime,fileWidth,fileHeight,orientation);
-          INSERT INTO Adobe_images VALUES(1,'A',1,NULL,NULL,1,'Red','2026-04-20T05:12:09',900,600,'AB'),
-            (2,'B',2,NULL,0,-1,NULL,'2026-04-20T05:12:09',900,600,'BC'),(3,'C',1,1,3,0,NULL,'',900,600,'AB');
+          CREATE TABLE Adobe_images(id_local,id_global,rootFile,masterImage,rating,pick,colorLabels,captureTime,fileWidth,fileHeight,orientation,copyName);
+          INSERT INTO Adobe_images VALUES(1,'A',1,NULL,NULL,1,'Red','2026-04-20T05:12:09',900,600,'AB',NULL),
+            (2,'B',2,NULL,0,-1,NULL,'2026-04-20T05:12:09',900,600,'BC',NULL),(3,'C',1,2,3,0,NULL,'',900,600,'AB','Wrong file');
           CREATE TABLE AgLibraryCollection(id_local,name,creationId,systemOnly);
           INSERT INTO AgLibraryCollection VALUES(1,'Coast','com.adobe.ag.library.collection',0),
             (2,'Private','com.adobe.ag.library.collection',1),(3,'Five','com.adobe.ag.library.smart_collection',0);
@@ -55,7 +55,7 @@ extension Checks {
         let report = plan.report
         try expect(try files.map { try Data(contentsOf: $0) } == before && plan.photos.count == 2 &&
                    plan.photos.map(\.rating) == [5, 0] && plan.photos.map(\.flag) == [.pick, .reject] &&
-                   plan.photos.map(\.albums) == [["Coast"], []] && report.offline == 1 && report.broken_links == 0 && report.copies == 1 &&
+                   plan.photos.map(\.albums) == [["Coast"], []] && report.offline == 1 && report.broken_links == 1 && report.copies == 0 &&
                    report.labels == 1 && report.edits == 1 && report.rules == 1 && plan.left == 1 &&
                    plan.photos.allSatisfy { $0.edits == Edits() } && plan.photos[0].classicNote?.skipped.isEmpty == false,
                    "Classic reads committed WAL ratings and separates folders, copies and unsupported edits without touching source files")
@@ -217,7 +217,7 @@ extension Checks {
                      CropRight=0.541, CropBottom=0.742, CropAngle=-4.25, PostCropVignetteStyle=0,
                      MaskGroupBasedCorrections={{Exposure2012=4}}}';
           INSERT INTO AgLibraryFile VALUES(4,2,'extra','jpg');
-          INSERT INTO Adobe_images VALUES(4,'D',4,NULL,3,0,NULL,'',50,50,'AB');
+          INSERT INTO Adobe_images VALUES(4,'D',4,NULL,3,0,NULL,'',50,50,'AB',NULL);
           """)
         let output = root.appending(path: ".classic-export")
         let fresh = try Catalogue(at: output)
@@ -282,6 +282,36 @@ extension Checks {
             try expect(try error.errorDescription == "The imported photos changed. Try again." &&
                        destination.load()[2].edits == Edits(), "The commit rechecks eligibility after an edit and reset")
         }
+        try sql("""
+          UPDATE Adobe_imageDevelopSettings SET hasDevelopAdjustmentsEx=0 WHERE image=4;
+          INSERT INTO Adobe_images VALUES
+            (5,'E',1,1,4,-1,NULL,'',900,600,'AB','Evening'),
+            (6,'F',1,1,2,0,NULL,'',900,600,'AB','Evening'),
+            (7,'G',1,5,3,0,NULL,'',900,600,'AB','Nested'),
+            (8,'H',1,10,3,0,NULL,'',900,600,'AB','Missing');
+          INSERT INTO Adobe_imageDevelopSettings VALUES
+            (1,NULL,0,0,NULL,5,'s={ProcessVersion="15.4", Exposure2012=1.5}');
+          INSERT INTO AgLibraryCollectionImage VALUES(5,1);
+          """)
+        let copies = try await fresh.reviewClassic(source, existing: fresh.load())
+        try await fresh.importClassic(copies) { _ in }
+        let family = try fresh.load().filter { $0.url == online.url }
+        try expect(copies.report.broken_links == 3 && copies.report.copies == 0 && copies.report.added_copies == 2 && family.count == 3 &&
+                   Set(family.map(\.id)).count == 3 && family.allSatisfy { $0.digest == online.digest } &&
+                   family.map(\.copyName) == [nil, "Evening", "Evening"] && family.map(\.rating) == [1, 4, 2] &&
+                   family.map(\.flag) == [.pick, .reject, .none] && family.map(\.albums) == [["Coast"], ["Coast"], []] &&
+                   family[0].edits.exposure == -1 && family[1].edits.exposure == 1.5 && family[2].edits == Edits(),
+                   "Classic imports independent same-named copies only for the matching original and file")
+        let removedCopies = try fresh.remove(copies.photos, undoClassic: true)
+        let retryCopies = try await fresh.reviewClassic(source, existing: fresh.load())
+        try expect(retryCopies.photos.count == 2 && retryCopies.photos.allSatisfy { $0.virtualCopy != nil },
+                   "Undo of a later import releases only the copies")
+        try fresh.restore(removedCopies, as: copies.photos)
+        let restored = try fresh.load()
+        let repeatCopies = try await fresh.reviewClassic(source, existing: restored)
+        try expect(repeatCopies.count == 0 && restored.suffix(2).map(\.id) == copies.photos.map(\.id) &&
+                   restored.suffix(2).map(\.edits) == copies.photos.map(\.edits),
+                   "Redo restores copy identities and edits without duplicating them on repeat import")
         try sql("INSERT INTO Adobe_imageDevelopSettings SELECT * FROM Adobe_imageDevelopSettings WHERE image=4")
         do {
             _ = try await destination.reviewClassic(source, existing: updated)

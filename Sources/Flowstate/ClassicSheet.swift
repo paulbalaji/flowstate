@@ -34,7 +34,8 @@ struct ClassicSheet: View {
         let summary = list([added, updated])
         let heading = plan.count == 0 ? "No new photos or edits for \(project)" :
             lib.classicDone ? "Added \(summary) to \(project)" : "\(summary.prefix(1).uppercased())\(summary.dropFirst()) for \(project)"
-        let included = list([r.added > 0 ? "Original folders" : "", count(r.ratings, "rating"),
+        let included = list([r.added > r.added_copies ? "Original folders" : "",
+                             count(r.added_copies, "virtual copy", plural: "virtual copies"), count(r.ratings, "rating"),
                              count(r.flags, "flag"), count(r.memberships, "collection membership")])
         let left = list([
             count(r.copies, "virtual copy", plural: "virtual copies"), count(r.snapshots, "snapshot"),

@@ -587,7 +587,7 @@ struct Workspace: View {
                 Text(photo.name).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.ink)
                     .help(photo.name)
                 if photo.virtualCopy != nil {
-                    Text("Virtual copy").font(.system(size: Style.small)).layoutPriority(1)
+                    Text(photo.copyName ?? "Virtual copy").font(.system(size: Style.small)).lineLimit(1).layoutPriority(1)
                         .help("Independent edits of the same original file")
                 }
                 if let issue = lib.issue(for: photo) {
@@ -777,7 +777,7 @@ struct Workspace: View {
                 .overlay(alignment: .top) { gridBadges(item) }
                 .overlay(alignment: .bottomLeading) {
                     if item.virtualCopy != nil {
-                        Text("Virtual copy").font(.system(size: Style.caption, weight: .medium)).lineLimit(1)
+                        Text(item.copyName ?? "Virtual copy").font(.system(size: Style.caption, weight: .medium)).lineLimit(1)
                             .foregroundStyle(Color.active).photoPlate(3).padding(4)
                             .help("Virtual copy of \(item.name)")
                     }
