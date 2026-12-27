@@ -33,7 +33,7 @@ pub const Input = struct {
     payload: []const u8,
     layout: Layout,
     neutral: [3]f64,
-    iso: u16,
+    iso: u32,
     white_level: u16 = white,
     aps: bool = false,
     rotation: Rotation = .none,
@@ -210,7 +210,7 @@ pub fn parse(bytes: []const u8) !Input {
     if (bytes.len < 8 or !std.mem.eql(u8, bytes[0..4], "II*\x00")) return error.InvalidHeader;
     const first: usize = tiff.word(bytes[4..], .little);
     var root = try Ifd.init(bytes, .little, first);
-    const sub: usize = try long(root, 330);
+    const sub: usize = tiff.word(try root.subIfds(), .little);
     var raw = try mosaic(bytes, sub);
 
     // Bound all indirect metadata reads to the prefix preceding the strip.
@@ -269,7 +269,7 @@ pub fn parse(bytes: []const u8) !Input {
         for (&curve, 0..) |*v, i| v.* = tiff.short(words[i * 2 ..], .little);
         break :blk .{ .compressed = curve };
     };
-    return .{ .root = root, .raw = raw, .payload = payload, .layout = layout, .white_level = level, .aps = aps, .rotation = rotation, .neutral = try asShot(raw), .iso = tiff.importIso(root) catch return error.InvalidIso };
+    return .{ .root = root, .raw = raw, .payload = payload, .layout = layout, .white_level = level, .aps = aps, .rotation = rotation, .neutral = try asShot(raw), .iso = tiff.sensitivity(root) catch return error.InvalidIso };
 }
 
 pub fn fixture() [416]u8 {

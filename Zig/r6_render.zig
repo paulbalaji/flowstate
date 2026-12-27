@@ -41,7 +41,7 @@ pub export fn sg_r6_dimensions(bytes: [*]const u8, len: usize, width: *usize, he
 
 // The lens fit covers original CR3 files with three RF lenses.
 fn correctionLens(file: cr3.Frame) !@import("r6_lens.zig").Lens {
-    if (file.cal.levels != .base or file.cal.rotation != .none) return error.UnsupportedLens;
+    if (file.cal.levels.iso != 100 or file.cal.rotation != .none) return error.UnsupportedLens;
     return @import("r6_lens.zig").fit(file.calibrated_lens);
 }
 
@@ -51,16 +51,16 @@ fn reconstruct(allocator: std.mem.Allocator, raw: []u16, cal: mosaic.Calibration
     defer allocator.free(raw);
     const w = mosaic.sensor_width - 158;
     const h = mosaic.sensor_height - 96;
+    const levels = cal.levels;
+    try mosaic.checkBlack(raw, mosaic.sensor_width, 96, levels.black);
     const active = raw[0 .. w * h];
     for (0..h) |y| {
         const row = raw[(y + 96) * mosaic.sensor_width + 158 ..][0..w];
-        for (row, active[y * w ..][0..w]) |sample, *dst| dst.* = @min(sample, cal.levels.white());
+        for (row, active[y * w ..][0..w]) |sample, *dst| dst.* = @min(sample, levels.white);
     }
     const rgb = try allocator.alloc(Pixel, active.len);
     errdefer allocator.free(rgb);
-    switch (cal.levels) {
-        inline else => |s| try @import("bayer.zig").r6(s.black(), s.white(), active, w, h, rgb, cal.neutral),
-    }
+    try @import("bayer.zig").r6(levels.black, levels.white, active, w, h, rgb, cal.neutral);
     return rgb;
 }
 

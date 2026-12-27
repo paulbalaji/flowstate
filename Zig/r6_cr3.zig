@@ -22,12 +22,11 @@ pub fn fromContainer(boxes: container.Container) !Frame {
     if (boxes.layout.width != container.Layout.full.width) return error.UnsupportedCrop;
     const camera = try identity.read(boxes);
     var cal = try calibration(camera.levels, camera.neutral, std.mem.bytesAsSlice(u16, boxes.color));
-    cal.iso = camera.iso;
     cal.rotation = camera.rotation;
     const lens = std.mem.bytesAsSlice(u16, boxes.lens);
     return .{
         .cal = cal,
-        .geometry = try optics(camera.prime, lens, std.mem.bytesAsSlice(u16, boxes.corrections)),
+        .geometry = optics(camera.prime, lens, std.mem.bytesAsSlice(u16, boxes.corrections)) catch geometry.uncorrected,
         .planes = try crx.parse(boxes.raw, boxes.compressed),
         .calibrated_lens = if (camera.prime != null) lens else &.{},
     };
@@ -136,11 +135,11 @@ test "R6 calibrates from the daylight gains independently of As Shot" {
     const neutral = [3]f64{ 0.5, 1, 2.0 / 3.0 };
     color[110] = 2000;
     color[113] = 1800;
-    const cal = try calibration(.base, neutral, &color);
+    const cal = try calibration(try identity.Levels.parse(100, 512, 13995), neutral, &color);
     try std.testing.expectEqual([3]f64{ 0.5, 1, 2.0 / 3.0 }, cal.neutral);
     try std.testing.expectEqual([3]f64{ 0.969, 1, 0.9644 }, cal.diagonal);
     color[113] = 0;
-    try std.testing.expectError(error.InvalidColor, calibration(.base, neutral, &color));
+    try std.testing.expectError(error.InvalidColor, calibration(try identity.Levels.parse(100, 512, 13995), neutral, &color));
 }
 
 test "R6 CR3 fits signed lateral displacement and rejects inconsistent tables" {

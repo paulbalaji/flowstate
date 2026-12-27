@@ -1,0 +1,37 @@
+import Darwin
+import Foundation
+
+extension Imaging {
+    // A card copy can use names relative to its open folder. Projects may
+    // instead move from a private staging folder on the same volume.
+    static func publishExclusive(_ staged: String, to destination: String, in directory: Int32 = AT_FDCWD) throws {
+        if renameatx_np(directory, staged, directory, destination, UInt32(RENAME_EXCL)) == 0 { return }
+        let code = errno
+        guard code == ENOTSUP || code == EOPNOTSUPP else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
+
+        // Without exclusive rename, claim the name before using plain rename.
+        // Never reclaim an empty file found there, even after a crash.
+        let fd = openat(directory, destination, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        func ownsReservation() -> Bool {
+            var opened = stat(), named = stat()
+            return fstat(fd, &opened) == 0 && fstatat(directory, destination, &named, AT_SYMLINK_NOFOLLOW) == 0 &&
+                opened.st_dev == named.st_dev && opened.st_ino == named.st_ino &&
+                named.st_size == 0 && named.st_nlink == 1 && named.st_mode & S_IFMT == S_IFREG
+        }
+        var published = false
+        defer {
+            if !published && ownsReservation() { unlinkat(directory, destination, 0) }
+            close(fd)
+        }
+        // The marker belongs to the empty reservation and goes away with it.
+        guard fsetxattr(fd, "com.paulbalaji.flowstate.reservation", "1", 1, 0, XATTR_CREATE) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        guard ownsReservation() else { throw POSIXError(.EEXIST) }
+        guard renameat(directory, staged, directory, destination) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        published = true
+    }
+}

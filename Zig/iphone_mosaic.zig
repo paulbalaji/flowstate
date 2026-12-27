@@ -77,7 +77,7 @@ pub fn parse(data: []const u8) !Input {
     if (!std.mem.eql(u8, try root.read(272, 2, 14), "iPhone 18 Pro\x00") or
         !std.mem.eql(u8, try root.read(271, 2, 6), "Apple\x00") or
         (try root.read(50706, 1, 4))[0] != 1 or !try root.matches(50778, &.{17}) or !try root.matches(50779, &.{21})) return error.UnsupportedDng;
-    const raw = if (root.find(330) != null) try dng.Ifd.init(data, .big, dng.word(try root.read(330, 4, 1), .big)) else root;
+    const raw = if (root.find(330) != null) try dng.Ifd.init(data, .big, dng.word(try root.subIfds(), .big)) else root;
     if (dng.word(try raw.read(254, 4, 1), .big) != 0 or !try raw.matches(258, &.{16}) or !try raw.matches(259, &.{7}) or
         !try raw.matches(262, &.{32803}) or !try raw.matches(277, &.{1}) or !try raw.matches(284, &.{1}) or
         !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(50710, 1, 3), "\x00\x01\x02") or
@@ -106,9 +106,16 @@ pub fn parse(data: []const u8) !Input {
     for (neutral) |v| if (v < 0.001 or v > 1) return error.InvalidNeutral;
     const profile = @import("dcp.zig").Profile{ .matrix1 = try phone.rationals(root, 50721, i32, 9), .matrix2 = try phone.rationals(root, 50722, i32, 9), .illuminant1 = 17, .illuminant2 = 21 };
     _ = try @import("dcp_neutral.zig").adaptedForward(profile, neutral);
-    const corrections = if (raw.find(51022)) |entry| try raw.read(51022, 7, dng.word(entry[4..], .big)) else &.{};
-    try opcodes(corrections, width, height, null);
-    return .{ .model = try phone.module(root), .profile = profile, .rotation = try Rotation.fromRoot(root), .neutral = neutral, .baseline = baseline, .black = black, .white = white, .bggr = bggr, .noise = try @import("raw_noise.zig").fromDng(raw), .left = left, .top = top, .width = width, .height = height, .tiles = tiles, .corrections = corrections };
+    // Never run a partial list when an optical operation is unknown.
+    const corrections = opticalCorrections(raw, width, height) catch &.{};
+    return .{ .model = try phone.module(root), .profile = profile, .rotation = try Rotation.fromRoot(root), .neutral = neutral, .baseline = baseline, .black = black, .white = white, .bggr = bggr, .noise = @import("raw_noise.zig").fromDng(raw) catch null, .left = left, .top = top, .width = width, .height = height, .tiles = tiles, .corrections = corrections };
+}
+
+fn opticalCorrections(raw: dng.Ifd, width: usize, height: usize) ![]const u8 {
+    const entry = raw.find(51022) orelse return &.{};
+    const list = try raw.read(51022, 7, dng.word(entry[4..], .big));
+    try opcodes(list, width, height, null);
+    return list;
 }
 
 const Job = struct { pixels: []Camera, allocator: Allocator };

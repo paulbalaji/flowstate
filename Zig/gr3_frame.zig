@@ -11,26 +11,36 @@ fn reconstruct(active: []u16, width: usize, height: usize, out: []Camera, neutra
         if (code.* > 16383) return error.InvalidSample;
         code.* = @min(code.*, white);
     }
-    // Specialise the Bayer kernel for the same pairs accepted by the parser.
-    demosaic: {
-        inline for (dng.levels) |pair| {
-            if (black == pair[0] and white == pair[1]) {
-                switch (interpolation) {
-                    .directional => try bayer.rggb(active, width, height, out, neutral, pair[0], pair[1]),
-                    inline else => |mode| try bayer.gr3EdgeGreen(active, width, height, out, neutral, pair[0], pair[1], mode == .profile),
-                }
-                break :demosaic;
-            }
-        }
-        return error.UnsupportedDng;
+    switch (interpolation) {
+        .directional => try bayer.rggb(active, width, height, out, neutral, black, white),
+        inline else => |mode| try bayer.gr3EdgeGreen(active, width, height, out, neutral, black, white, mode == .profile),
     }
     bayer.restore(active, out, width, @splat(black), white, null);
+}
+
+// The right masked strip precedes digital gain. Its pedestal stops
+// rising at 1024, even when BlackLevel is higher in the active area.
+// Stay clear of the edge and count inliers so hot sites cannot skew it.
+fn checkBlack(raw: []const u16, stride: usize, black: u16) !void {
+    const base = @min(black, 1024);
+    const tolerance = 12 + base / 16;
+    var near: usize = 0;
+    var below: usize = 0;
+    const rows = raw.len / stride;
+    for (0..rows) |y| {
+        const row = raw[y * stride ..][0..stride];
+        for (row[stride - 24 .. stride - 4]) |v| near += @intFromBool(@abs(@as(i32, v) - base) <= tolerance);
+        // The active image must not sit substantially below its own black.
+        for (1..9) |i| below += @intFromBool(row[i * stride / 10] < black -| tolerance * 4);
+    }
+    if (near < rows * 15 or below > rows) return error.InvalidBlack;
 }
 
 fn activeFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation: Interpolation) ![]Camera {
     const raw = try allocator.alloc(u16, dng.sensor_width * dng.sensor_height);
     defer allocator.free(raw);
     try jpeg.decode(input.payload, raw);
+    try checkBlack(raw[dng.top * dng.sensor_width .. (dng.top + dng.active_height) * dng.sensor_width], dng.sensor_width, input.black);
 
     // Compact the active area in place. Release the sensor buffer before
     // allocating a rotated RGB frame.
@@ -86,22 +96,29 @@ test "GR III preserves measured channels and uses clipped neighbours" {
 test "GR III measured sites use the declared levels and truncate after scaling" {
     const neutral = [3]f64{ 0.37, 1, 0.58 };
     var rgb: [4]Camera = undefined;
-    for (dng.levels) |pair| {
+    for ([_][2]u16{ .{ 64, 16314 }, .{ 128, 16253 }, .{ 512, 15351 }, .{ 1024, 14322 }, .{ 4032, 12065 } }) |pair| {
         const black, const white = pair;
         var raw = [_]u16{ black - 1, black + 1000, white - 1, 16383 };
         try reconstruct(&raw, 2, 2, &rgb, neutral, black, white, .directional);
         try std.testing.expectEqual(white, raw[3]);
         try std.testing.expectEqual(0, rgb[0][0]);
         try std.testing.expectEqual(65535000 / @as(u32, white - black), rgb[1][1]);
-        const span: u32 = white - black;
-        try std.testing.expectEqual(65535 * (span - 1) / span, rgb[2][1]);
+        try std.testing.expectEqual(@as(u16, @intFromFloat(65535.0 * @as(f64, @floatFromInt(white - black - 1)) / @as(f64, @floatFromInt(white - black)))), rgb[2][1]);
         try std.testing.expectEqual(65535, rgb[3][2]);
     }
     // Float32 scaling rounds up to 3866 before truncation. Integer division gives 3865.
     var raw = [_]u16{ 128, 1079, 128, 128 };
     try reconstruct(&raw, 2, 2, &rgb, neutral, 128, 16249, .directional);
     try std.testing.expectEqual(3866, rgb[1][1]);
-    try std.testing.expectError(error.UnsupportedDng, reconstruct(&raw, 2, 2, &rgb, neutral, 64, 15355, .directional));
+}
+
+test "GR III separates the optical pedestal from digital gain and ignores isolated hot sites" {
+    var row: [256]u16 = @splat(2100);
+    @memset(row[232..252], 1024);
+    row[239] = 16383;
+    try checkBlack(&row, row.len, 2048);
+    try std.testing.expectError(error.InvalidBlack, checkBlack(&row, row.len, 512));
+    try std.testing.expectError(error.InvalidBlack, checkBlack(&row, row.len, 4032));
 }
 
 test "GR III crops in active coordinates before turning orientation 8 anticlockwise" {
@@ -152,7 +169,7 @@ test "GR III edge interpolation blends missing green and retains measured sites"
 
 test "GR III edge interpolation keeps measured channels and directional green at clipped red and blue sites" {
     const neutral = [3]f64{ 0.5, 1, 0.625 };
-    for (dng.levels) |pair| {
+    for ([_][2]u16{ .{ 64, 16314 }, .{ 128, 16253 }, .{ 512, 15351 }, .{ 1024, 14322 }, .{ 4032, 12065 } }) |pair| {
         const black, const white = pair;
         var raw: [100]u16 = undefined;
         for (&raw, 0..) |*sample, i| sample.* = black + @as(u16, @intCast((i * 359) % 8000));

@@ -9,7 +9,7 @@ pub fn mosaicDng(q3: bool) ![]u8 {
     const mosaic = @import("q3_mosaic.zig");
     const count: usize = if (q3) mosaic.sensor_width * mosaic.sensor_height else gr3.sensor_width * gr3.sensor_height;
     const offset: usize = if (q3) 1376 else 680;
-    const payload = count / 8 + 2 * 1200 + @as(usize, if (q3) 66 else 72) + 2;
+    const payload = count / 8 + (if (q3) @as(usize, 0) else 8 * gr3.sensor_height) + 2 * 1200 + @as(usize, if (q3) 66 else 72) + 2;
     const data = try std.testing.allocator.alloc(u8, offset + payload);
     errdefer std.testing.allocator.free(data);
     @memset(data, 0);
@@ -56,9 +56,20 @@ pub fn mosaicDng(q3: bool) ![]u8 {
     const width: usize = if (q3) mosaic.sensor_width else gr3.sensor_width;
     const scan = jpeg[if (q3) @as(usize, 66) else 72..];
     for (0..1200) |i| {
-        const pos = (600 + i) * (width / 8) + 128 + i / 8 + 2 * i;
+        const pos = (600 + i) * (width / 8 + (if (q3) @as(usize, 0) else 8)) + 128 + i / 8 + 2 * i;
         // Prefix 11011 followed by 12 bits for -3500, then zero codes.
         @memcpy(scan[pos..][0..3], "\xd9\x29\x80");
+    }
+    if (!q3) {
+        // Two category-12 drops per phase bring the masked right
+        // strip to 64. The dark band already lowered one phase.
+        for (0..gr3.sensor_height) |y| {
+            const pos = y * (width / 8 + 8) + width / 8 - 4 + 2 * @as(usize, @min(1200, (y + 1) -| 600));
+            @memcpy(scan[pos..][0..9], if (y >= 600 and y < 1800)
+                "\xdb\x7a\xec\x07\xf6\xde\xbb\x01\xf0"
+            else
+                "\xd8\x0f\xec\x07\xf6\x03\xfb\x01\xf0");
+        }
     }
     @memcpy(jpeg[payload - 2 ..], "\xff\xd9");
     return data;
