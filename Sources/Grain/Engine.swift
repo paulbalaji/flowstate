@@ -383,14 +383,14 @@ package actor EngineQueue {
     nonisolated func failure(_ digest: String) -> String? { cache.withLock { $0.failures[digest] } }
     nonisolated func unsupported(_ digest: String) -> Bool { cache.withLock { $0.unsupported.contains(digest) } }
 
-    func prepare(_ photo: Photo) throws -> EngineState {
+    func prepare(_ photo: Photo, keep: Bool = true) throws -> EngineState {
         try Task.checkCancellation()
         if frame(photo) != nil { return .ready }
         if unsupported(photo.digest), let reason = failure(photo.digest) { return .failed(reason) }
         guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return .offline }
         do {
             let frame = try autoreleasepool {
-                try native(photo).reduced(edge: 2048)
+                try native(photo, keep: keep).reduced(edge: 2048)
             }
             try Task.checkCancellation()
             cache.withLock { cache in
@@ -520,8 +520,12 @@ extension Imaging {
     package func settledThumbnail(_ photo: Photo) async throws -> CGImage? {
         guard let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo)) else { return nil }
         try Task.checkCancellation()
-        return try develop(CIImage(cgImage: image), edits: Edits(), edge: 640,
-                           nativeEdge: max(image.width, image.height), geometryOnly: true)
+        return try gridImage(image)
+    }
+
+    func gridImage(_ image: CGImage) throws -> CGImage {
+        try develop(CIImage(cgImage: image), edits: Edits(), edge: 640,
+                    nativeEdge: max(image.width, image.height), geometryOnly: true)
     }
 
     nonisolated func develop(_ frame: EngineFrame, edits: Edits, edge: Int, geometryOnly: Bool = false,
@@ -590,13 +594,19 @@ extension Imaging {
                 frame = try EngineFrame(Self.verifiedOriginal(photo)).applying(photo.edits).reduced(edge: 2048)
             }
             let neutral = Self.baked(edits)
-            let data = try jpeg(develop(frame, edits: neutral, edge: 2048), quality: 0.94)
+            let rendered = try develop(frame, edits: neutral, edge: 2048)
+            let data = try jpeg(rendered, quality: 0.94)
             // Another project, including one on an offline drive, can still
             // reference a previous picture. Only replace this exact key.
             try? data.write(to: file, options: .atomic)
+            if edge == 640, !geometryOnly, edits == photo.initialEdits,
+               let small = try? saveThumbnail(rendered, for: photo),
+               let image = saved(CGImageSourceCreateWithData(small as CFData, nil)) { return image }
             proxy = saved(CGImageSourceCreateWithData(data as CFData, nil))
         }
         guard let proxy else { return nil }
+        // Add and Copy have already rendered the default picture for Grid.
+        if edge == 640, !geometryOnly, edits == photo.initialEdits { return proxy }
         return try developProxy(proxy, photo: photo, edge: edge, geometryOnly: geometryOnly)
     }
 

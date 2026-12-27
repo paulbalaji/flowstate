@@ -47,7 +47,6 @@ enum Sheet: String, Identifiable {
 @MainActor @Observable
 final class Library {
     let catalogue: Catalogue
-    private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
     let viewer: Imaging
     private(set) var worker: Imaging
     private let model: PhotoModel
@@ -60,6 +59,7 @@ final class Library {
         willSet { if newValue != current { finishTyping() } }
         didSet {
             if oldValue != current {
+                if !develop { delayBuild() }
                 if develop || loupe || workspace.full || comparison != nil { gridPosition = nil }
                 if let current, incoming?.copied == false { capturePriority.insert(current) }
                 keepingCandidate = false
@@ -567,7 +567,7 @@ final class Library {
         let colour: RawColour
     }
     var engineRequest: EngineRequest? {
-        guard comparison == nil, develop || loupe, let photo = active, photo.isRaw, !photo.needsDetails else { return nil }
+        guard comparison == nil, develop || (loupe && !stepping), let photo = active, photo.isRaw, !photo.needsDetails else { return nil }
         return EngineRequest(photo: photo.id, digest: photo.digest, issue: issue(for: photo), colour: photo.edits.rawColour)
     }
     // Nil while preparing.
@@ -733,20 +733,15 @@ final class Library {
             filter = position.filter
         }
         photos = loaded
+        pressure.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.memoryChanged() }
+        }
+        pressure.activate()
         index(initial: true)
         if let position { resume(position) }
         // Only edited, unfinished references survive an interrupted Add.
         // Resume their checked read before the original audit starts.
         resumeAdding()
-        pressure.setEventHandler { [weak self] in
-            guard let self else { return }
-            let photo = active
-            Task { [viewer, worker] in
-                await viewer.trimCaches(keeping: photo)
-                await worker.trimCaches(keeping: nil)
-            }
-        }
-        pressure.activate()
         #if TIMING
         WindowTiming.current = { [unowned self] in current?.value }
         #endif
@@ -1267,6 +1262,96 @@ final class Library {
         apply(previousPhoto.edits, raw: previousPhoto.isRaw, to: [current], groups: Set(EditGroup.allCases))
     }
 
+    private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.normal, .warning, .critical], queue: .main)
+    @ObservationIgnored private var conserveMemory = false
+    @ObservationIgnored private var direction = 1
+    @ObservationIgnored private var pause: Task<Void, Never>?
+    private(set) var stepping = false
+
+    private func memoryChanged() {
+        conserveMemory = !pressure.data.contains(.normal)
+        guard conserveMemory else { return }
+        for job in preparing.values { job.cancel() }
+        preparing.removeAll()
+        let photo = active
+        Task { [viewer, worker] in
+            await viewer.trimCaches(keeping: photo)
+            await worker.trimCaches(keeping: nil)
+        }
+    }
+
+    private func delayBuild(after preview: Task<Void, Never>? = nil) {
+        pause?.cancel()
+        stepping = true
+        pause = Task { [weak self] in
+            await preview?.value
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled, let self else { return }
+            // A started ImageIO decode cannot be interrupted. Drain it before
+            // the full draw starts allocating the original and its guides.
+            for (key, job) in preparing where key.native {
+                job.cancel()
+                preparing[key] = nil
+                await job.value
+            }
+            guard !Task.isCancelled else { return }
+            stepping = false
+            if !develop, loupe || workspace.full, let photo = active { try? await worker.renewThumbnail(photo) }
+        }
+    }
+
+    private struct Request: Hashable {
+        let digest: String
+        let version: Int
+        let edits: Edits
+        let native: Bool
+    }
+    @ObservationIgnored private var preparing = [Request: Task<Void, Never>]()
+
+    private func request(_ p: Photo, native: Bool) -> Request {
+        Request(digest: p.digest, version: p.renderingVersion, edits: p.edits, native: native)
+    }
+
+    private func prepare(_ photo: Photo, native: Bool) {
+        let key = request(photo, native: native)
+        guard preparing[key] == nil, viewer.loupePreview(photo, native: native) == nil else { return }
+        preparing[key] = Task(priority: photo.id == current ? .userInitiated : .utility) { [weak self, viewer] in
+            await viewer.prepareLoupe(photo, native: native)
+            if !Task.isCancelled { self?.preparing[key] = nil }
+        }
+    }
+
+    // Only the visible focus picture can start the next full-size read.
+    func focusVisible(_ photo: Photo) {
+        guard current == photo.id, stepping, !develop else { return }
+        delayBuild()
+        if !conserveMemory, let next = neighbor(direction) { prepare(next, native: true) }
+    }
+
+    // Keep a neighbour's in-flight read when it becomes the selected photo.
+    func prepareLoupe(_ photo: Photo, native: Bool) async -> Imaging.Preview? {
+        guard current == photo.id, !develop, !Task.isCancelled else { return nil }
+        var candidates = [photo]
+        if !native && !conserveMemory {
+            candidates += [neighbor(direction), neighbor(2 * direction), neighbor(-direction)].compactMap { $0 }
+        }
+        let selected = request(photo, native: native)
+        let wanted = candidates.map { request($0, native: native) }
+        for (key, job) in preparing {
+            if key.native {
+                if key == request(photo, native: true) { continue }
+            } else if native || wanted.contains(key) { continue }
+            job.cancel()
+            preparing[key] = nil
+        }
+        viewer.discardFocus(except: photo)
+        for candidate in candidates { prepare(candidate, native: native) }
+        let job = preparing[selected]
+        if native || stepping { delayBuild(after: job) }
+        await job?.value
+        return viewer.loupePreview(photo, native: native)
+    }
+
     func neighbor(_ amount: Int) -> Photo? {
         guard let index = model.find(current, visible: true) else {
             guard keepingCandidate else { return nil }
@@ -1278,6 +1363,7 @@ final class Library {
 
     func step(_ amount: Int, extend: Bool = false) {
         guard let next = neighbor(amount) else { return }
+        direction = amount < 0 ? -1 : 1
         select(next, extending: extend)
     }
 
@@ -1627,6 +1713,19 @@ final class Library {
         }
         if issues != originalIssues { showOriginalIssues(issues) }
         if !receipts.isEmpty || !issues.isEmpty { startMonitoring(receipts: receipts) }
+        if !receipts.isEmpty {
+            // Finish visible references first. Read the current edit just
+            // before each write, and let a closed project release its worker.
+            Task(priority: .background) { [weak self] in
+                for file in files where receipts[file] != nil {
+                    guard let self else { return }
+                    guard let i = model.find(PathKey(file.path)) else { continue }
+                    let photo = photos[i]
+                    try? await worker.saveLoupe(photo)
+                    viewer.discardLoupe(photo)
+                }
+            }
+        }
         status = ImportReceipt(added: queue.progress.written, skipped: queue.progress.skipped,
                                failed: failures.count, folder: nil, cancelled: Task.isCancelled).text
         if !failures.isEmpty || error != nil {

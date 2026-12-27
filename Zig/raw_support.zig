@@ -12,3 +12,15 @@ pub export fn sg_raw_damaged(bytes: ?[*]const u8, len: usize) bool {
     }
     return false;
 }
+
+/// Byte range of a full-size camera JPEG that ImageIO would miss or resize.
+pub export fn sg_camera_preview(bytes: [*]const u8, len: usize, start: *usize) isize {
+    const data = bytes[0..len];
+    const jpeg = @import("dng_warp.zig").q3Preview(data) catch |err| switch (err) {
+        error.CroppedPreview => return -1,
+        else => @import("arw2_input.zig").fullPreview(data) catch return 0,
+    };
+    if (!@import("std").mem.startsWith(u8, jpeg, "\xff\xd8\xff")) return 0;
+    start.* = @intFromPtr(jpeg.ptr) - @intFromPtr(bytes);
+    return @intCast(jpeg.len);
+}

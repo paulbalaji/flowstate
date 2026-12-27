@@ -38,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Save Preset lists changes left out of your preset. Include them in one click. Saving your first preset keeps the presets you were browsing in view.
 - Import and Export make it clearer how to use the current folder. An empty catalogue shows an Import button without blank thumbnails. After export, the status line only lists skips and failures when they happen.
 - New RAW photos start with **Noise Reduction → Colour** at 25 to reduce coloured speckle while keeping fine grain. Reset restores 25. Existing photos keep their noise settings.
+- Add saves thumbnails and larger previews in the background so Grid scrolls faster. Loupe uses less memory at 100%, prepares nearby photos as you browse and says **Camera preview** when it shows the camera’s colours.
 - Develop shows the full saved preview if it already includes all your edits. At Fit, it fades into the finished photo in one step. Moving a slider updates the saved preview straight away when it matches your profile and settings. At 100%, fine detail follows.
 - On RAW photos, Highlights and Shadows adapt to the range of light in the scene. Whites and Blacks use the full photo, even after cropping.
 - Grid and the filmstrip mark camera previews until your RAW colours are ready. Loupe, Compare and Develop can show a saved preview when a drive is offline.

@@ -46,6 +46,7 @@ struct FrameView: View {
     var photoOpacity = 1.0
     var before = false
     var clipping = false
+    var stepping = false
     var openingIn: Library?
     /// A word on the photo itself, not on the space around it.
     var plate: String?
@@ -67,12 +68,14 @@ struct FrameView: View {
         let digest: String
         let before: Bool
         let profile: Profile
+        let loupeEdits: Edits?
         let revision: Int
     }
 
     var body: some View {
         let source = Source(engine: ObjectIdentifier(engine), path: photo.id, digest: photo.digest, before: before,
-                            profile: before ? .colour : photo.edits.profile, revision: originalRevision)
+                            profile: before ? .colour : photo.edits.profile,
+                            loupeEdits: openingIn?.develop == false ? photo.edits : nil, revision: originalRevision)
         if edge == 640 {
             Thumbnail(engine: engine, photo: photo, originalRevision: originalRevision, photoOpacity: photoOpacity)
         } else {
@@ -84,7 +87,7 @@ struct FrameView: View {
             }
             DevelopPhoto(engine: engine, photo: picture, revision: originalRevision, clipping: clipping,
                          cropEditor: before ? nil : cropEditor, masks: before ? nil : masks, sampling: sampling, main: edge == 2048, scrubbing: scrubbing, previewing: preview != nil,
-                         zoom: zoom, centre: centre, toggleZoom: toggleZoom, openingIn: openingIn, plate: plate)
+                         zoom: zoom, centre: centre, toggleZoom: toggleZoom, stepping: stepping, openingIn: openingIn, plate: plate)
                 .id(source)
         }
     }
@@ -104,6 +107,7 @@ private struct DevelopPhoto: View {
     let zoom: Int
     let centre: Binding<CGPoint>
     let toggleZoom: (() -> Void)?
+    let stepping: Bool
     let openingIn: Library?
     let plate: String?
     @Environment(\.displayScale) private var scale
@@ -124,14 +128,37 @@ private struct DevelopPhoto: View {
     @ViewState private var source = Imaging.Preview.Source.rendered
     @ViewState private var failure: String?
     @ViewState private var loading = false
+    @ViewState private var provisional: Imaging.Preview?
+
+    // A camera JPEG can be smaller than the original. Keep the same centre
+    // and magnification while the full-size tile replaces it.
+    private func fullSize(_ image: CGImage) -> CGSize {
+        let turned = (image.width > image.height) != (photo.width > photo.height)
+        return turned ? CGSize(width: photo.height, height: photo.width) : CGSize(width: photo.width, height: photo.height)
+    }
+
+    private func loupeImage(_ image: CGImage, dimensions: CGSize, pixels: CGRect) -> some View {
+        let crop = pixels.applying(CGAffineTransform(scaleX: CGFloat(image.width) / dimensions.width,
+                                                     y: CGFloat(image.height) / dimensions.height))
+        let shown = zoom == 0 ? image : image.cropping(to: crop) ?? image
+        return Image(decorative: shown, scale: 1).resizable().scaledToFit()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
 
     private var developing: Bool { main && openingIn?.develop == true }
 
     var body: some View {
         let broken = photo.rendering?.earlier == nil ? engine.engineFailure(photo) : nil
+        let culling = openingIn?.develop == false && !previewing && !clipping
+        let waiting = culling && !shown && broken == nil && failure == nil
+        let fit = waiting ? engine.loupePreview(photo, native: false) : nil
+        let pending = provisional
+        let preview = !waiting ? nil : zoom == 0 ? fit ?? pending
+            : engine.loupePreview(photo, native: true) ?? (fit?.source == .camera ? nil : fit)
+        let quick = preview?.image
         ZStack {
             // Hold the saved picture above the canvas until the exact Fit is visible.
-            if broken == nil, failure == nil, !shown, zoom == 0 {
+            if broken == nil, failure == nil, !shown, zoom == 0, quick == nil {
                 if let thumbnail = opening?.image ?? engine.cachedPreview(photo, edge: 640) {
                     Image(decorative: thumbnail, scale: 1).resizable().scaledToFit().accessibilityHidden(true)
                         .allowsHitTesting(false)
@@ -149,7 +176,7 @@ private struct DevelopPhoto: View {
             }
             if broken == nil {
                 GeometryReader { area in
-                    let dimensions = native ?? opening?.size ?? size ?? CGSize(width: 1, height: 1)
+                    let dimensions = native ?? opening?.size ?? size ?? quick.map { fullSize($0) } ?? CGSize(width: 1, height: 1)
                     let factor = zoom == 0 ? min(area.size.width / dimensions.width, area.size.height / dimensions.height)
                                            : CGFloat(zoom) / scale
                     let visible = CGSize(width: min(area.size.width, dimensions.width * factor),
@@ -157,7 +184,7 @@ private struct DevelopPhoto: View {
                     let pixels = WorkspaceLayout.viewport(photo: dimensions,
                         backing: CGSize(width: (visible.width * scale).rounded(), height: (visible.height * scale).rounded()),
                         centre: centre.wrappedValue, zoom: zoom)
-                    canvas(dimensions, pixels)
+                    canvas(dimensions, pixels, quick: quick)
                         .frame(width: visible.width, height: visible.height)
                         .background(alignment: .topLeading) {
                             if zoom > 0, let opening, !shown, failure == nil {
@@ -171,7 +198,10 @@ private struct DevelopPhoto: View {
                         .overlay(alignment: .topLeading) { if let plate { Text(plate).photoPlate().padding(4) } }
                         .frame(width: area.size.width, height: area.size.height)
                         .overlay(alignment: .bottomLeading) {
-                            if zoom > 0, failure == nil, native == nil || sharp != pixels || display.edits != photo.edits {
+                            if preview?.source == .camera {
+                                Text("Camera preview").font(.system(size: Style.small)).photoPlate().padding(6)
+                                    .allowsHitTesting(false)
+                            } else if zoom > 0, failure == nil, native == nil || sharp != pixels || display.edits != photo.edits {
                                 Text(size != nil && native == nil ? "Preview only" : "Loading \(zoom * 100)%…")
                                     .font(.system(size: Style.small)).photoPlate().padding(6)
                                     .allowsHitTesting(false)
@@ -179,8 +209,20 @@ private struct DevelopPhoto: View {
                         }
                 }
             }
+            if waiting, let library = openingIn {
+                Color.clear.allowsHitTesting(false)
+                    .task(id: zoom != 0) {
+                        if let image = await library.prepareLoupe(photo, native: false), !Task.isCancelled {
+                            provisional = image
+                        }
+                        if zoom != 0, !Task.isCancelled,
+                           let image = await library.prepareLoupe(photo, native: true), !Task.isCancelled {
+                            provisional = image
+                        }
+                    }
+            }
             if main, openingIn?.compare == false, openingIn?.before == false, !shown, !previewing, broken == nil, failure == nil,
-               developing || !photo.isRaw {
+               developing || (!photo.isRaw && !stepping && quick == nil) {
                 Color.clear.allowsHitTesting(false)
                     .onChange(of: photo.edits) { drafts?.yield(photo) }
                     .task {
@@ -219,26 +261,12 @@ private struct DevelopPhoto: View {
         }
     }
 
-    private func canvas(_ dimensions: CGSize, _ pixels: CGRect) -> some View {
-        PhotoCanvas(engine: engine, picture: photo, revision: revision, clipping: clipping, main: main,
-                    developing: developing, scrubbing: scrubbing, previewing: previewing, covered: opening != nil, viewport: pixels, canvas: dimensions,
-                    zoom: native == nil && opening == nil ? 0 : zoom,
-                    live: masks?.brush.frame, prepared: { preview, full in
-            if size != preview { size = preview }
-            if native != full { native = full }
-        }) { result in
-            switch result {
-            case .success(let result):
-                let (frame, area) = result
-                if sharp != area { sharp = area }
-                display.edits = photo.edits
-                if !shown {
-                    let fade = opening != nil && zoom == 0 && !reduceMotion && !scrubbing
-                    withAnimation(fade ? .linear(duration: 0.12) : nil) { shown = true }
-                }
-                if source != frame.source { source = frame.source }
-                if failure != nil { failure = nil }
-            case .failure(let error): failure = error.localizedDescription
+    private func canvas(_ dimensions: CGSize, _ pixels: CGRect, quick: CGImage?) -> some View {
+        Group {
+            if stepping && !shown {
+                Color.clear
+            } else {
+                surface(pixels, dimensions)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -246,7 +274,17 @@ private struct DevelopPhoto: View {
         .opacity(failure == nil ? 1 : 0)
         .modifier(FirstOpening(library: openingIn, id: photo.id))
         .overlay {
-            if let size, failure == nil {
+            if let quick {
+                loupeImage(quick, dimensions: dimensions, pixels: pixels).allowsHitTesting(false)
+                    .task(id: ObjectIdentifier(quick)) {
+                        if zoom != 0, engine.loupePreview(photo, native: true)?.image === quick {
+                            openingIn?.focusVisible(photo)
+                        }
+                    }
+            }
+        }
+        .overlay {
+            if let size = size ?? quick.map({ fullSize($0) }), failure == nil {
                 if let masks {
                     GeometryReader { area in
                         let factor = area.size.width / pixels.width
@@ -288,6 +326,32 @@ private struct DevelopPhoto: View {
         }
     }
 
+    private func surface(_ pixels: CGRect, _ dimensions: CGSize) -> some View {
+        PhotoCanvas(engine: engine, picture: photo, revision: revision, clipping: clipping, main: main,
+                    developing: developing, scrubbing: scrubbing, previewing: previewing, covered: opening != nil, viewport: pixels, canvas: dimensions,
+                    zoom: native == nil && opening == nil ? 0 : zoom,
+                    live: masks?.brush.frame, prepared: { preview, full in
+            if size != preview { size = preview }
+            if native != full { native = full }
+        }) { result in
+            switch result {
+            case .success(let result):
+                let (frame, area) = result
+                if sharp != area { sharp = area }
+                display.edits = photo.edits
+                if !shown, zoom == 0 || area != nil || frame.nativeSize == nil || openingIn?.develop != false {
+                    let fade = opening != nil && zoom == 0 && !reduceMotion && !scrubbing
+                    withAnimation(fade ? .linear(duration: 0.12) : nil) { shown = true }
+                    provisional = nil
+                    if zoom != 0, openingIn?.current == photo.id { engine.discardFocus() }
+                }
+                if source != frame.source { source = frame.source }
+                if failure != nil { failure = nil }
+            case .failure(let error): failure = error.localizedDescription
+            }
+        }
+    }
+
     private func point(_ pt: CGPoint, _ size: CGSize, _ pixels: CGRect, _ photo: CGSize) -> CGPoint {
         CGPoint(x: (pixels.minX + pt.x * pixels.width / size.width) / photo.width,
                 y: (pixels.minY + pt.y * pixels.height / size.height) / photo.height)
@@ -316,7 +380,7 @@ private struct Thumbnail: View {
         let edits: Edits
 
         func sameSource(as other: Request) -> Bool {
-            path == other.path && digest == other.digest
+            path == other.path && digest == other.digest && edits == other.edits
         }
     }
 
@@ -327,10 +391,8 @@ private struct Thumbnail: View {
         let outdated = rendered?.request == request && rendered?.preview.outdated == true && rendered?.revision != originalRevision
         let ready = outdated ? nil : rendered?.request == request ? rendered?.preview
             : engine.cachedPreview(photo, edge: edge).map { Imaging.Preview($0) }
-        // Keep the last complete edit until its replacement arrives. Across
-        // selections, use only the new photograph's matching filmstrip pixels.
-        let retained = rendered?.request.sameSource(as: request) == true ? rendered?.preview : nil
-        let current = ready ?? retained
+        // A refreshed original may keep its last matching edit during an audit.
+        let current = ready ?? (rendered?.request.sameSource(as: request) == true ? rendered?.preview : nil)
         let failed = failure?.request == request ? failure : nil
         // Let upgraded photos ask for their earlier preview even if the new
         // decoder has already refused the original. Keep the refusal visible.

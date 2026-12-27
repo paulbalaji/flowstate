@@ -72,9 +72,9 @@ struct Histogram: View {
         .overlay(alignment: .topTrailing) { if warnings { warning("highlights", plot?.highlights ?? []) } }
         .overlay { if failed == key { Text("Preview unavailable").foregroundStyle(Color.quietInk) } }
         .help(plot?.summary ?? "sRGB preview")
-        .task(id: key, priority: .utility) {
+        .task(id: lib.stepping && !lib.develop ? nil : key, priority: .utility) {
             failed = nil
-            if plotted?.key == key { return }
+            if lib.stepping && !lib.develop || plotted?.key == key { return }
             #if TIMING
             let requested = CACurrentMediaTime()
             defer { WindowTiming.waited(.histogram, requested, CACurrentMediaTime()) }

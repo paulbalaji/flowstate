@@ -485,7 +485,7 @@ struct Workspace: View {
                 SidebarGroup("Navigator") {
                     DraftContent {
                         FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
-                                  originalRevision: lib.revision(for: photo), before: lib.before, scrubbing: lib.drafting,
+                                  originalRevision: lib.revision(for: photo), before: lib.before, stepping: lib.stepping && !lib.develop, scrubbing: lib.drafting,
                                   preview: lib.previewEdits(for: photo))
                     }
                         .frame(maxWidth: .infinity).frame(height: layout.navigator)
@@ -699,7 +699,7 @@ struct Workspace: View {
                         }
                         FrameView(engine: lib.viewer, photo: lib.cropPreview(photo, showFullFrame: true), edge: 2048,
                                               originalRevision: lib.revision(for: photo), before: lib.before && !lib.compare,
-                                              clipping: lib.clipping, openingIn: lib, plate: lib.compare ? "After" : nil, scrubbing: lib.drafting,
+                                              clipping: lib.clipping, stepping: lib.stepping && !lib.develop, openingIn: lib, plate: lib.compare ? "After" : nil, scrubbing: lib.drafting,
                                               preview: lib.previewEdits(for: photo),
                                               cropEditor: lib.cropTool ? lib : nil,
                                               masks: lib.masking ? lib.masks : nil,
