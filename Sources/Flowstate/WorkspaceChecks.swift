@@ -259,6 +259,7 @@ import os
         check("File → Import… and ⌘I open Import in the running app") { try checkAppMenu(root) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
         check("Import waits for its button, Escape leaves nothing behind, and a review outlives its window") { try checkImportScreen(root) }
+        check("Bursts from Add, Copy, a later import and one after Stop become a stack only on request") { try checkBurstImport(root) }
         check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
         check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
         check("a changed folder cannot redirect an export or retry") { try checkExportDestination(root, replace: false) }
@@ -1299,7 +1300,7 @@ let menuCheck = "--check-menu"
 }
 
 /// The import screen in the real workspace, with the mouse and the keyboard.
-@MainActor private final class ImportStage {
+@MainActor final class ImportStage {
     let lib: Library
     let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
     let spoken: SpokenView
@@ -1339,8 +1340,8 @@ let menuCheck = "--check-menu"
         try waitFor("A click on \(name) does not let you type") { self.window.firstResponder is NSTextView }
     }
 
-    func key(_ code: UInt16, _ text: String) throws {
-        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+    func key(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)
         else { throw Failure("No key event") }
         // Like the key monitor: a field keeps its keys, except for Escape in a dialogue.
@@ -3979,7 +3980,7 @@ private func checkImportSafety() throws -> Bool {
     return true
 }
 
-@MainActor private func workspaceJPEG() throws -> Data {
+@MainActor func workspaceJPEG() throws -> Data {
     guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 24, pixelsHigh: 16, bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false,
                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
           let jpeg = bitmap.representation(using: .jpeg, properties: [:]) else { throw Failure("No JPEG") }

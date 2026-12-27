@@ -23,6 +23,9 @@ typedef struct {
     sg_span source, stem, date, fraction;
     size_t slot;
     uint8_t kind;
+    uint8_t stack[16];
+    uint32_t rank, last;
+    bool fresh;
     int64_t time;
     size_t group, shot;
 } sg_burst_frame;

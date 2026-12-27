@@ -676,9 +676,7 @@ struct Workspace: View {
                 }.help("Stop checking originals").accessibilityLabel("Stop checking originals")
             }
             if let offer = lib.burstOffer, lib.canStack {
-                Button("Stack " + (offer.count == 1 ? "1 burst" : "\(offer.count) bursts") + " (\(offer.shots) shots)") {
-                    lib.acceptBursts()
-                }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
+                Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
             if let warning = lib.active?.edits.masks?.maskWarning { Text(warning) }
             else if lib.status != "Ready", !lib.checkingOriginals || lib.job != nil { Text(lib.status).lineLimit(1).help(lib.status) }
@@ -865,7 +863,7 @@ struct Workspace: View {
                 .foregroundStyle(Color.active).fixedSize().photoPlate(compact ? 2 : 4)
             }
             .buttonStyle(.plain).disabled(info.partial || !lib.canStack)
-            .help("\(action) · \(info.shots) shots · \(photoCountLabel(info.files))")
+            .help("\(action) · \(info.size)")
             .accessibilityLabel("\(action), shot \(info.number) of \(info.shots)")
         }
     }

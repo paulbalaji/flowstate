@@ -13,6 +13,7 @@ private struct Version: Equatable {
     let flag: Flag
     let albums: Set<String>
     let snapshots: Data
+    let stack: Photo.Stack?
 
     init(_ photo: Photo) throws {
         digest = photo.digest
@@ -21,6 +22,7 @@ private struct Version: Equatable {
         rating = photo.rating
         flag = photo.flag
         albums = photo.albums
+        stack = photo.stack
         if let list = photo.snapshots {
             let encoder = JSONEncoder()
             encoder.outputFormatting = .sortedKeys
@@ -31,7 +33,7 @@ private struct Version: Equatable {
 
 private enum Action: CaseIterable {
     case rate, flag, edit, preset, sync, paste, version, snapshot, collection, undo, redo
-    case add, copy, cancel, skip, number, replace, again, move, reopen, offline
+    case add, copy, cancel, skip, number, replace, again, move, reopen, offline, stack
 }
 
 @MainActor func checkSequence(_ directory: URL, seed: UInt64, jpeg: Data) throws {
@@ -138,7 +140,8 @@ private enum Action: CaseIterable {
     do {
         for step in 1...40 {
             let before = try state()
-            let all = lib.photos
+            // Nobody can choose a photo that a closed stack hides.
+            let all = Array(lib.visible)
             let images = all.filter { !$0.isRaw }
             var action = Action.allCases[pick(Action.allCases.count)]
             let candidates = [Action.rate, .flag, .version, .snapshot, .collection, .move].contains(action) ? all : images
@@ -207,6 +210,20 @@ private enum Action: CaseIterable {
                 future.removeAll()
             case .undo, .redo:
                 try travel(action == .redo)
+            case .stack:
+                undo.beginUndoGrouping()
+                if let stack = lib.activeStack {
+                    if stack.number > 1 && pick(3) > 0 { lib.send(.promote) } else { lib.send(.unstack) }
+                } else if photo.virtualCopy == nil {
+                    let loose = all.filter { $0.virtualCopy == nil && $0.id != photo.id && lib.stack($0.id) == nil }
+                    lib.selected = Set([photo.id] + (0..<3).map { _ in loose[pick(loose.count)].id })
+                    lib.send(.stack)
+                } else { lib.mark { $0.rating = ($0.rating + 1) % 6 } }
+                undo.endUndoGrouping()
+                guard try state() != before else { throw Failure("No change") }
+                past.append(before)
+                future.removeAll()
+                if lib.activeStack != nil, pick(2) > 0 { lib.send(.toggleStack) }
             case .add, .copy, .cancel:
                 let source = inputs.removeLast()
                 let destination = action == .add ? nil : copies
@@ -292,7 +309,7 @@ private enum Action: CaseIterable {
             case .offline:
                 let offline = root.appending(path: "Offline")
                 try fm.moveItem(at: drive, to: offline)
-                let missing = all.filter { $0.url.deletingLastPathComponent().path == drive.path }
+                let missing = lib.photos.filter { $0.url.deletingLastPathComponent().path == drive.path }
                 func scan() throws {
                     lib.startMonitoring()
                     try waitFor("\(context) did not check the originals") { !lib.checkingOriginals }
@@ -313,6 +330,8 @@ private enum Action: CaseIterable {
                 guard try state() == before else { throw Failure("Reopen") }
             }
             if let message = lib.error { throw Failure(message) }
+            // What nobody sees must not be selected, or the next action would reach it.
+            guard lib.selected.allSatisfy({ lib.visibleIndex($0) != nil }) else { throw Failure("A hidden photo is selected") }
             if step % 10 == 0 { try verify() }
         }
     } catch {

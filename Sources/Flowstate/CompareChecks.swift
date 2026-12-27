@@ -1,5 +1,6 @@
 import AppKit
 import Grain
+import ImageIO
 
 @MainActor func checkCompare(_ root: URL) throws {
     try checkStacks(root)
@@ -186,4 +187,135 @@ import Grain
     guard lib.visible.count == 9, try catalogue.load().allSatisfy({ $0.stack == nil }) else {
         throw Failure("Unstack left a photo hidden")
     }
+}
+
+/// Imports a burst in every way through the workspace, and works with the stack by click and key.
+@MainActor func checkBurstImport(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Bursts", directoryHint: .isDirectory)
+    let shoot = base.appending(path: "Shoot"), card = base.appending(path: "Card"), copies = base.appending(path: "Copies", directoryHint: .isDirectory)
+    for folder in [shoot.appending(path: "DCIM"), card.appending(path: "DCIM"), copies] {
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+    guard let source = CGImageSourceCreateWithData(try workspaceJPEG() as CFData, nil) else { throw Failure("No picture") }
+    /// Ten shots a second, starting at `minute`.
+    func fire(_ numbers: ClosedRange<Int>, minute: Int, in folder: URL) throws -> [URL] {
+        try numbers.map { i in
+            let file = folder.appending(path: String(format: "DCIM/%d-%02d.jpg", minute, i))
+            guard let destination = CGImageDestinationCreateWithURL(file as CFURL, "public.jpeg" as CFString, 1, nil) else { throw Failure("No burst") }
+            CGImageDestinationAddImageFromSource(destination, source, 0, [
+                kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Test Body"],
+                kCGImagePropertyExifDictionary: [
+                    kCGImagePropertyExifDateTimeOriginal: String(format: "2026:04:20 05:%02d:%02d", minute, i / 10),
+                    kCGImagePropertyExifSubsecTimeOriginal: String(format: "%d0", i % 10)
+                ]
+            ] as CFDictionary)
+            guard CGImageDestinationFinalize(destination) else { throw Failure("No burst") }
+            return file
+        }
+    }
+    let first = base.appending(path: "first.jpg")
+    try workspaceJPEG().write(to: first)
+    let stage = try ImportStage(base.appending(path: "Project"), photo: first)
+    defer { stage.close() }
+    let lib = stage.lib, spoken = stage.spoken
+    func stacked() throws -> [String: Photo.Stack] {
+        let saved = try lib.catalogue.load()
+        guard saved.map(\.stack) == lib.photos.map(\.stack) else { throw Failure("The catalogue has other stacks than the grid") }
+        return Dictionary(uniqueKeysWithValues: saved.compactMap { photo in photo.stack.map { (photo.url.lastPathComponent, $0) } })
+    }
+    func offered(_ label: String?, _ step: String) throws {
+        try waitFor("\(step) did not finish") { lib.job == nil }
+        // What follows an import in the background must not take the offer away.
+        try waitFor("\(step) did not check the originals") { !lib.checkingOriginals }
+        lib.index()
+        guard lib.error == nil, lib.burstOffer?.label == label, label.map({ spoken.contains($0) }) ?? true else {
+            throw Failure("\(step): \(lib.error ?? lib.burstOffer?.label ?? "no offer"), expected \(label ?? "none")")
+        }
+    }
+
+    // Add leaves every photo visible until the click.
+    _ = try fire(1...3, minute: 10, in: shoot)
+    try stage.open(shoot, "Import 3 photos")
+    try stage.click("Import 3 photos")
+    try offered("Stack 1 burst (3 shots)", "Add")
+    guard lib.visible.count == 4, try stacked().isEmpty else { throw Failure("Add stacks without asking") }
+    try stage.click("Stack 1 burst (3 shots)")
+    guard try stacked().count == 3, lib.visible.count == 2, lib.burstOffer == nil,
+          lib.selectionSummary == "2 shown · 2 hidden in stacks · 1 selected" else { throw Failure("The offer does not stack the burst: \(lib.selectionSummary)") }
+
+    // Another top by key, then two more frames of the same burst. They go behind it.
+    guard let top = lib.visible.first(where: { $0.stack != nil }) else { throw Failure("The burst has no top") }
+    lib.select(top)
+    try stage.key(1, "s")
+    try stage.key(124, "\u{F703}")
+    try stage.key(1, "S", .shift)
+    try stage.key(1, "s")
+    guard lib.active?.name == "10-02.jpg", lib.visible.count == 2, try stacked()["10-02.jpg"]?.shot == 1 else {
+        throw Failure("S, → and ⇧S do not choose another top: \(lib.active?.name ?? "")")
+    }
+    // A closed stack is one photo for a mark and for an export.
+    try stage.key(35, "p")
+    guard lib.photos.filter({ $0.flag == .pick }).map(\.name) == ["10-02.jpg"], lib.selection.count == 1, spoken.contains("Export 1 photo…") else {
+        throw Failure("A mark on a closed stack reaches hidden photos")
+    }
+    let before = try stacked()
+    let later = try fire(4...5, minute: 10, in: shoot)
+    lib.ingest(later, destination: nil, photographer: "")
+    try offered("Add 2 photos to 1 stack", "A second Add")
+    guard lib.visible.count == 4 else { throw Failure("A second Add hides its photos") }
+    try stage.click("Add 2 photos to 1 stack")
+    var after = try stacked()
+    guard lib.visible.count == 2, Set(after.values.map(\.id)).count == 1, after["10-04.jpg"]?.shot == 4, after["10-05.jpg"]?.shot == 5,
+          before.allSatisfy({ after[$0] == $1 }), lib.photos.count(where: { $0.flag == .pick }) == 1 else {
+        throw Failure("New frames change the stack they join: \(after)")
+    }
+    guard let undo = lib.undo else { throw Failure("The window has no Undo") }
+    undo.undo()
+    guard try stacked() == before, lib.visible.count == 4 else { throw Failure("Undo does not take just the new frames out") }
+    undo.redo()
+    after = try stacked()
+
+    // Stop says nothing. The next import sees the frames that were left.
+    let rest = try fire(1...40, minute: 20, in: shoot)
+    lib.ingest(rest, destination: nil, photographer: "")
+    try waitFor("Add did not start") { lib.photos.count(where: { !$0.needsDetails }) >= 9 || lib.job == nil }
+    lib.job?.cancel()
+    try waitFor("Add did not stop") { lib.job == nil }
+    let known = Set(lib.photos.map(\.url)), missing = rest.filter { !known.contains($0) }
+    guard !missing.isEmpty, missing.count < 40, lib.burstOffer == nil else { throw Failure("A stopped Add offers part of a burst, or it was not stopped") }
+    lib.ingest(missing, destination: nil, photographer: "")
+    try offered("Stack 1 burst (40 shots)", "Add after Stop")
+    // The next action is an answer too. The menu still knows the burst.
+    try stage.key(124, "\u{F703}")
+    guard lib.burstOffer == nil, !spoken.contains("Stack 1 burst (40 shots)"), try stacked() == after else { throw Failure("The offer outlives the next key") }
+    lib.stackBursts()
+    guard try stacked().count == 45, lib.visible.count == 3 else { throw Failure("Stack Bursts misses the burst: \(lib.status)") }
+
+    // Copy from a card, then the same card again with two more frames.
+    lib.ingest([first], destination: copies, photographer: "")
+    try offered(nil, "Copy of one photo")
+    for (range, label) in [(1...3, "Stack 1 burst (3 shots)"), (4...5, "Add 2 photos to 1 stack")] {
+        _ = try fire(range, minute: 30, in: card)
+        let button = "Import \(range.upperBound) photos"
+        try stage.open(card, button)
+        try stage.click("Copy")
+        try waitFor("Copy does not start in the last folder") { spoken.texts.contains { $0.hasPrefix("Copies,") } }
+        try stage.click(button)
+        try offered(label, "Copy")
+        try stage.click(label)
+    }
+    let copied = try lib.catalogue.load().filter { $0.name.hasPrefix("30-") }
+    guard copied.count == 5, copied.allSatisfy({ $0.url.deletingLastPathComponent().path == copies.path }), Set(copied.map(\.stack?.id)).count == 1,
+          copied.map(\.stack?.shot) == [1, 2, 3, 4, 5], lib.visible.count == 5 else { throw Failure("Copy splits a burst: \(copied.map(\.stack))") }
+
+    // ⇧⌘G and ⌘G.
+    guard let last = lib.visible.first(where: { $0.name == "30-01.jpg" }) else { throw Failure("The copied stack has no top") }
+    lib.select(last)
+    try stage.key(5, "G", [.command, .shift])
+    guard lib.visible.count == 9, try stacked().count == 45 else { throw Failure("⇧⌘G does not open the stack for good") }
+    lib.selected = Set(copied.map(\.id))
+    try stage.key(5, "g", .command)
+    guard lib.visible.count == 5, try stacked().count == 50, lib.active?.name == "30-01.jpg" else { throw Failure("⌘G does not stack the selection") }
+    return true
 }
