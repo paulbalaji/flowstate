@@ -2223,7 +2223,6 @@ func checkMixedDeliveries(_ root: URL) throws {
     try press(29, "0")
 
     try waitFor("The photo never took the keyboard") { window.firstResponder is NSView }
-    let canvas = window.firstResponder
     let slider = window.convertFromScreen(spoken.frame("Exposure"))
     let number = CGPoint(x: slider.maxX - 18, y: slider.midY)
     window.mouse = number
@@ -2253,9 +2252,8 @@ func checkMixedDeliveries(_ root: URL) throws {
     for zoomed in [true, false] {
         try open()
         window.makeFirstResponder(nil)
-        try waitFor("The photo did not regain the keyboard after closing Exposure") {
-            window.firstResponder === canvas
-        }
+        // The next key belongs to the photo, even while neither the slider nor the photo reports the focus yet.
+        guard lib.keyboard.owner(slider: false, browsing: false) == .photo else { throw Failure("A closed number leaves the keys to nobody") }
         try press(49, " ")
         guard (lib.workspace.zoom != 0) == zoomed else { throw Failure("Space does not zoom after a number closes") }
     }

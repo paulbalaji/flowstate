@@ -29,7 +29,7 @@ struct WorkspaceKeys: NSViewRepresentable {
         /// Every slider on screen. macOS versions disagree about the next one, so Tab follows this list.
         let rows = NSHashTable<SliderRow.Place>.weakObjects()
 
-        /// Where Tab sent the keyboard, until SwiftUI has moved it there. No row means the photo.
+        /// Where the keyboard goes next, until SwiftUI has moved it there. No row means the photo.
         private(set) var asked: (row: SliderRow.Place?, until: Date)?
         func ask(_ row: SliderRow.Place?) { asked = (row, Date(timeIntervalSinceNow: 1)) }
         func arrived() { asked = nil }
@@ -126,7 +126,8 @@ struct SliderRow: NSViewRepresentable {
     }
 
     func updateNSView(_ view: Place, context: Context) {
+        // The slider asked for has it, or another one was clicked meanwhile.
+        if focused, !view.focused || keyboard.asked?.row === view { keyboard.arrived() }
         (view.enabled, view.focused, view.focus, view.step) = (enabled, focused, focus, step)
-        if focused, keyboard.asked?.row === view { keyboard.arrived() }
     }
 }

@@ -389,11 +389,11 @@ struct Workspace: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             guard lib.keyboard.drag != nil else { return }
             lib.cancelSlider()
-            if sliderFocused == true, !lib.presenting { browsing = true }
+            if sliderFocused == true, !lib.presenting { photoTakesKeys() }
         }
         .onChange(of: lib.presenting) {
             lib.cancelSlider()
-            browsing = !lib.presenting
+            if lib.presenting { browsing = false } else { photoTakesKeys() }
         }
         .onChange(of: lib.current) {
             if keyOwner == .slider { focusPhoto() }
@@ -406,8 +406,13 @@ struct Workspace: View {
 
     private func focusPhoto() {
         guard !lib.presenting, keyOwner != .external else { return }
-        lib.keyboard.arrived()
         tabbing = false
+        photoTakesKeys()
+    }
+
+    /// From the next key on, although SwiftUI moves its focus later.
+    private func photoTakesKeys() {
+        if browsing { lib.keyboard.arrived() } else { lib.keyboard.ask(nil) }
         browsing = true
     }
 
@@ -436,7 +441,7 @@ struct Workspace: View {
                             }
                         }
                         .simultaneousGesture(TapGesture().onEnded { focusPhoto() })
-                        .onAppear { browsing = true }
+                        .onAppear { photoTakesKeys() }
                         .onChange(of: browsing) { if browsing { lib.keyboard.arrived() } }
                         .onChange(of: lib.develop) { focusPhoto() }
                         .onChange(of: lib.scope) { browsing = true }
@@ -885,8 +890,7 @@ struct Workspace: View {
                     lib.keyboard.ask(rows[next])
                     rows[next].focus()
                 } else {
-                    lib.keyboard.ask(nil)
-                    browsing = true
+                    photoTakesKeys()
                 }
                 return true
             }
