@@ -76,7 +76,7 @@ const Original = union(enum) {
         switch (self) {
             .camera => |src| {
                 const frame = src.frame;
-                pic.camera = .{ .pivot_ev = frame.pivot_ev };
+                pic.camera = .{ .meter = frame.meter };
                 pic.cancelled = src.settings.cancelled;
                 if (preview.nativeAvailable(frame)) return preview.profileSection(frame, src.settings, pic, grid);
                 var response: @import("profile_render.zig").Response = undefined;
@@ -182,6 +182,7 @@ const Original = union(enum) {
 };
 
 fn extract(whole: d.Picture, src: *d.Picture) void {
+    src.camera = whole.camera;
     for (0..src.height) |j| {
         const row = whole.rows(j + src.origin[1], j + src.origin[1] + 1);
         @memcpy(src.rows(j, j + 1), row[src.origin[0]..][0..src.width]);
@@ -244,7 +245,7 @@ const Native = struct {
         defer allocator.free(whole.pixels);
         const camera = original.camera;
         whole.cancelled = camera.settings.cancelled;
-        whole.camera = .{ .pivot_ev = camera.frame.pivot_ev };
+        whole.camera = .{ .meter = camera.frame.meter };
         try preview.profileNative(camera.frame, camera.settings, whole.rows(0, whole.height));
         try d.applyRange(&whole, s, allocator, null, .calibration, .calibration, .contrast);
         if (visible) |src| extract(whole, src);
@@ -345,6 +346,7 @@ const Native = struct {
         var src = d.Picture{ .origin = .{ r.x, r.y }, .canvas = n.view.size, .width = r.width, .height = r.height, .full_long_edge = @max(n.view.size[0], n.view.size[1]), .pixels = n.saved.work };
         src.guides = &n.guides;
         src.noise_floor = n.floor;
+        src.camera = .{ .meter = n.original.camera.frame.meter };
         src.cancelled = edits.cancelled;
         @memcpy(src.pixels, n.base);
         try d.applyRange(&src, s, allocator, null, .highlights, .calibration, .distortion);
@@ -442,14 +444,14 @@ test "native sections match export across seams, the noise grid and the corners 
         const l = 2000 + (i * 37 % 30500);
         pixel.* = .{ @intCast(l / 2), @intCast(l), @intCast(l / 2 + i % 271) };
     }
-    const frame = raw.Prepared{ .iso = 51200, .model = .{ .a7iv = .compressed }, .camera_profile = @import("camera_profiles.zig").a7iv, .colour = .{ .storage = codes }, .width = w, .height = h, .rotation = .right, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
+    const frame = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .iso = 51200, .model = .{ .a7iv = .compressed }, .camera_profile = @import("camera_profiles.zig").a7iv, .colour = .{ .storage = codes }, .width = w, .height = h, .rotation = .right, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
     const full = try std.testing.allocator.alloc(Pixel, w * h);
     defer std.testing.allocator.free(full);
     const patch = try std.testing.allocator.alloc(Pixel, 47 * 53);
     defer std.testing.allocator.free(patch);
     const cases = [_]d.Settings{
         .{ .sharpen = 85, .chroma = 45, .luminance = 30, .lens_amount = 40, .vignette = -30, .grain = 55, .size = 80 },
-        .{ .contrast = 28, .texture = 25, .turns = 1, .crop_ratio = 1.3, .centre_x = 0.2, .grain = 33 },
+        .{ .contrast = 28, .whites = 60, .blacks = -40, .texture = 25, .turns = 1, .crop_ratio = 1.3, .centre_x = 0.2, .grain = 33 },
         .{ .highlights = -45, .shadows = 32, .dehaze = 20, .clarity = 43, .sharpen = 80, .distortion = 28, .rotation = 5, .chroma = 45, .grain = 25 },
     };
     for (0..cases.len + 10) |index| {

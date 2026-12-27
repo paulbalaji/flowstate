@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- On RAW photos, Highlights and Shadows adapt to the range of light in the scene. Whites and Blacks use the full photo, even after cropping.
 - **Add** lists photos straight away. You can rate and edit while the details load, without copying originals. Reopening the catalogue resumes interrupted imports for photos you edited.
 - When two card folders use the same name, Copy adds a number and keeps the RAW, JPEG and XMP sidecar together. Retrying skips identical copies and clears unfinished transfers.
 - Copy verifies every selected original before opening the photos. Even a photo that cannot be opened is copied. The report distinguishes missing files from photos that could not be opened.

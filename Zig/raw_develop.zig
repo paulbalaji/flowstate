@@ -70,7 +70,7 @@ pub const Prepared = struct {
     white: u16 = 0,
     rotation: @import("raw_rotation.zig").Rotation = .none,
     reduced: bool = false,
-    pivot_ev: f64 = tone.middle,
+    meter: tone.Meter = .{},
     he_iso: u16 = 0,
     sony_detail: bool = false,
     sony_mono: bool = true,
@@ -452,7 +452,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
 }
 
 fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize) c_int {
-    frame.pivot_ev = tone.estimate(allocator, frame.pixels(frame.colour), frame.sensorWidth()) catch {
+    frame.meter = tone.estimate(allocator, frame.pixels(frame.colour), frame.sensorWidth()) catch {
         sg_raw_release(frame);
         return 6;
     };
@@ -697,7 +697,7 @@ fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, tar
     }
     var develop_settings = if (edits.develop) |d| d.* else stages.Settings{};
     develop_settings.black_and_white = choice == .monochrome;
-    return target.finish(frame, output, null, null, develop_settings, null, .texture);
+    return target.finish(frame, output, null, .{ .meter = frame.meter }, develop_settings, null, .texture);
 }
 
 pub fn profileJob(frame: *const Prepared, edits: Settings, response: *profile.Response, output: []Linear, matrix: ?*[3]Linear) !sdr.Render {
@@ -973,13 +973,14 @@ pub export fn sg_raw_render(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len
     defer if (guide) |buf| allocator.free(buf);
     const selected = if (embedded) null else sdr.readLook(table, table_len, points, points_len, edits.monochrome) catch return 8;
     defer if (selected) |l| l.deinit();
+    const sensor = tone.Camera{ .meter = frame.meter, .curve = if (selected) |l| l.curve else null };
     var tables = preview.Tables{};
     var tone_key: [3]f32 = @splat(0);
     if (frame.spread != null) {
         // These point controls now run inside the sampled camera transform.
         // Changing one invalidates its cached output, just like exposure.
         tone_key = .{ remaining.contrast, remaining.whites, remaining.blacks };
-        tables.init(&remaining, frame.pivot_ev, if (selected) |l| l.curve else null) catch return 8;
+        tables.init(&remaining, sensor) catch return 8;
         frame.tables = &tables;
     }
     const active = !std.meta.eql(remaining, stages.Settings{});
@@ -1029,7 +1030,7 @@ pub export fn sg_raw_render(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len
         if (status != 0) return status;
     }
     const target = Destination{ .data = @ptrCast(rgba.?), .stride = row_bytes / 2, .width = width, .height = height, .cancelled = edits.cancelled };
-    return target.finish(frame, output, guide, selected, remaining, if (cache) |c| &c.edits else null, save);
+    return target.finish(frame, output, guide, sensor, remaining, if (cache) |c| &c.edits else null, save);
 }
 
 fn orient(frame: *const Prepared, output: []Linear) !void {
@@ -1057,13 +1058,13 @@ const Destination = struct {
         return if (err == error.Cancelled) 9 else 7;
     }
 
-    fn finish(self: Destination, frame: *const Prepared, output: []Linear, guide: ?[]Linear, selected: ?@import("enhanced_profile.zig").Look, remaining: stages.Settings, cache: ?*restart.Cache, save: restart.Stage) c_int {
+    fn finish(self: Destination, frame: *const Prepared, output: []Linear, guide: ?[]Linear, sensor: tone.Camera, remaining: stages.Settings, cache: ?*restart.Cache, save: restart.Stage) c_int {
         const w = frame.width;
         const h = frame.height;
         if (!self.native and (cache == null or cache.?.stage == null)) orient(frame, output) catch return 5;
         var picture = stages.Picture{
             .colour_guide = guide,
-            .camera = .{ .pivot_ev = frame.pivot_ev, .curve = if (selected) |l| l.curve else null },
+            .camera = sensor,
             .pixels = @as([*]f32, @ptrCast(output.ptr))[0 .. w * h * 3],
             .width = w,
             .height = h,
@@ -1395,7 +1396,7 @@ test "RAW reduction shares fractional footprints and preserves full-size calibra
     src.rotation = .half;
     src.neutral = .{ 0.5, 1, 0.75 };
     src.colour.floor = 0.001;
-    src.pivot_ev = 2.1;
+    src.meter = .{ .pivot_ev = 2.1, .bright = 0.65, .dark = 0.01 };
     var out: ?*Prepared = null;
     defer sg_raw_release(out);
     try std.testing.expectEqual(2, sg_raw_reduce(&src, 0, 1, &out));
@@ -1407,7 +1408,7 @@ test "RAW reduction shares fractional footprints and preserves full-size calibra
     try std.testing.expectEqualSlices(Linear, &.{ .{ 1, 2, 3 }, .{ 5, 2, 7 }, .{ 1, 10, 11 }, .{ 5, 10, 15 }, .{ 1, 18, 19 }, .{ 5, 18, 23 } }, out.?.colour.averages);
     try std.testing.expectEqual(src.colour.floor, out.?.colour.floor);
     try std.testing.expectEqual(src.neutral, out.?.neutral);
-    try std.testing.expectEqual(src.pivot_ev, out.?.pivot_ev);
+    try std.testing.expectEqual(src.meter, out.?.meter);
     try std.testing.expect(out.?.reduced and out.?.rotation == .half);
 }
 

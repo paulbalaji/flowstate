@@ -82,7 +82,7 @@ bool sg_metal_warm(void) {
         const uint32_t canvas = 1u << 28;
         const Pass passes[] = {
             {"nativeProfile"}, {"colour", canvas | 3}, {"colour", canvas | 1}, {"colour", 2}, {"colour"},
-            {"sceneRows"}, {"sceneKey"}, {"reduceGuide"}, {"reduceGuide", 1},
+            {"sceneRows"}, {"sceneKey"}, {"sceneKey", 1}, {"reduceGuide"}, {"reduceGuide", 1},
             {"expandGuide"}, {"expandGuide", 1}, {"expandGuide", 2}, {"deliver", canvas},
             {"measureMap"}, {"measureMap", 1}, {"measureMap", 2}, {"clarityDetail"},
             {"blurMap"}, {"blurMap", 1}, {"erode"}, {"erode", 1},
