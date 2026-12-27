@@ -194,9 +194,12 @@ extension Checks {
 
         let monochrome = try await bytes(engine.preview(mono, edge: 2048))
         try expect(try bytes(colour) != monochrome, "\(name) profiles differ")
-        try expect(stride(from: 0, to: monochrome.count, by: 997 * 4).allSatisfy {
-            abs(Int(monochrome[$0]) - Int(monochrome[$0 + 1])) < 2 && abs(Int(monochrome[$0]) - Int(monochrome[$0 + 2])) < 2
-        }, "\(name) Adobe Monochrome is grey")
+        var tinted = 0
+        for i in stride(from: 0, to: monochrome.count, by: 997 * 4) {
+            let red = Int(monochrome[i]), green = Int(monochrome[i + 1]), blue = Int(monochrome[i + 2])
+            if abs(red - green) > 1 || abs(red - blue) > 1 { tinted += 1 }
+        }
+        try expect(tinted == 0, "\(name) Adobe Monochrome is grey")
         for photo in [photo, mono] { _ = try await engine.preview(photo, edge: 640) }
         guard let first = engine.engineProxy(photo), let second = engine.engineProxy(mono) else { throw Failure("FAIL \(name) preview names") }
         try expect(try Data(contentsOf: first) != Data(contentsOf: second),
@@ -229,11 +232,12 @@ extension Checks {
         try expect(end || (cast.max() ?? 255) - (cast.min() ?? 0) <= 4, "\(name) eyedropper makes its area neutral or stops at the end")
 
         // Export and preview take the same route at different sizes.
-        for (profile, exposure, white, stack) in [
-            (Profile.adobeColor, 0.0, nil, 0), (.adobeColor, 1, nil, 0), (.adobeColor, 0.5, WhiteBalance(4000, 20), 0),
+        let cases: [(Profile, Double, WhiteBalance?, Int)] = [
+            (.adobeColor, 0, nil, 0), (.adobeColor, 1, nil, 0), (.adobeColor, 0.5, WhiteBalance(4000, 20), 0),
             (.adobeColor, 0, WhiteBalance(2000, 150), 0), (.adobeColor, 0.3, nil, 1), (.adobeColor, 0.3, nil, 2),
             (.adobeColor, 0.3, nil, 3), (.adobeMonochrome, 0, nil, 0), (.adobeMonochrome, 1, nil, 0)
-        ] {
+        ]
+        for (profile, exposure, white, stack) in cases {
             photo.edits = Edits()
             photo.edits.profile = profile
             if stack > 0 { edited(&photo.edits) }
