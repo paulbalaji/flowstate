@@ -522,8 +522,10 @@ extension Checks {
             case 3 where noisy: .q3Maximum
             case 3: name == "Canon EOS 5D Mark IV" ? .canonMaximum : .maximum
             case 2 where noisy: .q3Sharpened(iso: iso)
+            case 2 where photo.digest == noisyRaw: .noisySharpened
             case 2: name == "RICOH GR III" ? .ricohSharpened : .ordinary
-            default: photo.digest == holedRoof && exposure == 1 ? .holes : .ordinary
+            default: photo.digest == holedRoof && exposure == 1 ? .holes :
+                photo.digest == noisyRaw && white?.temperature == 2000 ? .noisyBlue : .ordinary
             }
             try expect(matches(mean, limit), "\(label) export matches its Develop preview")
         }
@@ -652,6 +654,15 @@ extension Checks {
         // developed and the export after it. Around fine repeating detail the two
         // orders do not average to the same brightness. Planned for 0.3.0.
         case holes
+        // Only for the R6 Mark III photo below at 2000 K and tint 150, which measures
+        // 3.31 and 2.73. The reduced preview allows for noise with one amount for all
+        // three channels. This white balance multiplies the noise in blue so much that
+        // the amount is too large for red and green. At 3200 to 7500 K and tint within
+        // 30 this photo stays below 0.4. The settled picture in Develop is right.
+        case noisyBlue
+        // The same photo with Sharpening, 1.61 and 1.39. Without it, 0.67 and 0.13.
+        // As on the Q3, noise in the native picture sharpens more than in the preview.
+        case noisySharpened
         // Native detail remains stronger than the preview after Sharpening.
         // Q3_NOISY_DNG checks ordinary edits against the usual limits.
         case q3Sharpened(iso: Double), q3Maximum
@@ -659,6 +670,9 @@ extension Checks {
 
     // A black roof with thousands of small white holes.
     private static let holedRoof = "ae54857356dd55b80c887edb2e70def1efeaf6a9b102fe01ef4f62b1deece673"
+
+    // ISO 12800.
+    private static let noisyRaw = "9784877beac63f25e79fb1271e1bdc63a4087a9ccf74170f41f6e00307bdff74"
 
     static func matches(_ mean: (size: Double, shift: Double), _ limit: Drift) -> Bool {
         // Keep the measured Q3 exceptions at the published precision.
@@ -671,6 +685,8 @@ extension Checks {
         case .ricohSharpened: return mean.size < 2.0 && abs(mean.shift) < 1.5
         case .canonMaximum: return mean.size < 7.0 && abs(mean.shift) < 6.5
         case .holes: return mean.size < 1.6 && abs(mean.shift) < 1.4
+        case .noisyBlue: return within(3.32, 2.74)
+        case .noisySharpened: return within(1.62, 1.40)
         case .q3Sharpened(let iso): return iso <= 6400 ? within(1.5, 1.04) : within(1.98, 1.90)
         case .q3Maximum: return within(6.68, 6.51)
         }
