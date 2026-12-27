@@ -16,7 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Skip, number or confirm replacement of existing exports. Check the results for the whole batch and open the folder in Finder.
 - Set and search credit, copyright and keywords for a selection. Suggestions keep finished keywords. JPEGs and TIFFs include these details by default if a selected photo has a credit or copyright.
 
-- Choose Standard, Speckled, Coarse, Soft Colour or Night Colour in Grain.
+- Choose Standard, Speckled, Coarse, Soft Colour or Night Colour in Grain. The two colour types stay neutral in Monochrome.
 - Check focus at 100% or 200% in Loupe and Develop. Click to zoom, drag to pan and keep the same area in view as you step through photos.
 - Support for full-size Canon EOS R6 Mark III C-RAW, uncompressed Sony α7 IV and iPhone 18 Pro ProRAW with JPEG XL compression.
 - **Colour** and **Monochrome** for supported RAW files and JPEG, HEIC, PNG and TIFF photos, with no Lightroom installation needed. Imported presets show the adapted profile and skipped settings.

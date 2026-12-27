@@ -212,7 +212,9 @@ struct Inspector: View {
                 MixerPanel(value: colourEdits, monochrome: monochrome, tab: $lib.panels.mixer)
             }
             section("Colour Grading") { GradingPanel(value: colourEdits, selected: $lib.panels.grading) }
-            section("Grain", open: true) { GrainPanel(value: staged(\.finishing, FinishingEdits())) }
+            section("Grain", open: true) {
+                GrainPanel(type: grainType, value: staged(\.finishing, FinishingEdits())).id(photo.id)
+            }
             section("Detail") {
                 DetailPanel(value: staged(\.finishing, FinishingEdits()), lib: lib, photo: displayed)
             }
@@ -232,6 +234,8 @@ struct Inspector: View {
             content().adjustmentGroup(label)
         }
     }
+
+    var grainType: Binding<GrainType> { setting(\.grainType) }
 
     private var basic: some View {
         let values = staged(\.basic, BasicEdits())
