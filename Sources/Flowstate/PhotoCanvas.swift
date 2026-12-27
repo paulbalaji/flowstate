@@ -1,0 +1,109 @@
+import Grain
+import GrainZig
+import Metal
+import SwiftUI
+
+struct PhotoCanvas: NSViewRepresentable {
+    let engine: Imaging
+    let picture: Photo
+    let revision: Int
+    let clipping: Bool
+    let main: Bool
+    let changed: (Result<CanvasFrame, Error>) -> Void
+    #if TIMING
+    let input = WindowTiming.input
+    #endif
+
+    func makeNSView(context: Context) -> PhotoSurface { PhotoSurface() }
+    func updateNSView(_ view: PhotoSurface, context: Context) { view.request(self) }
+    static func dismantleNSView(_ view: PhotoSurface, coordinator: ()) { view.stop() }
+}
+
+final class PhotoSurface: NSView {
+    private let surface = CAMetalLayer()
+    private var frameToDraw: CanvasFrame?
+    private var clipping = false
+    private var edits: Edits?
+    private var pending: PhotoCanvas?
+    private var rendering: Task<Void, Never>?
+    #if TIMING
+    private var answer: WindowTiming.Update?
+    #endif
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        surface.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        surface.pixelFormat = .bgra8Unorm
+        surface.isOpaque = false
+        layer = surface
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func stop() {
+        rendering?.cancel()
+        pending = nil
+    }
+
+    // One request in flight. Keep only the newest edit while it renders.
+    // SwiftUI replaces this view when the source or revision changes.
+    func request(_ request: PhotoCanvas) {
+        if clipping != request.clipping {
+            clipping = request.clipping
+            redraw()
+        }
+        guard edits != request.picture.edits else { return }
+        edits = request.picture.edits
+        pending = request
+        guard rendering == nil else { return }
+        rendering = Task(priority: .userInitiated) {
+            defer { rendering = nil }
+            while let next = pending, !Task.isCancelled {
+                pending = nil
+                #if TIMING
+                let start = CACurrentMediaTime()
+                defer { if next.main { WindowTiming.waited(.canvas, start, CACurrentMediaTime()) } }
+                #endif
+                do {
+                    let frame = try await next.engine.canvas(next.picture, revision: next.revision)
+                    try Task.checkCancellation()
+                    #if TIMING
+                    if next.main {
+                        answer = WindowTiming.Update(area: .canvas, photo: next.picture.id, input: next.input,
+                                                     requested: start, complete: true)
+                    }
+                    #endif
+                    frameToDraw = frame
+                    next.changed(.success(frame))
+                    if surface.device == nil { surface.device = frame.texture.device }
+                    redraw()
+                } catch {
+                    if !Task.isCancelled && pending == nil { next.changed(.failure(error)) }
+                }
+            }
+        }
+    }
+
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); redraw() }
+    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); redraw() }
+    override func setFrameSize(_ newSize: NSSize) { super.setFrameSize(newSize); redraw() }
+
+    private func redraw() {
+        guard let frame = frameToDraw, window != nil, !bounds.isEmpty else { return }
+        let size = convertToBacking(bounds).size
+        surface.drawableSize = CGSize(width: max(1, size.width.rounded()), height: max(1, size.height.rounded()))
+        guard let drawable = surface.nextDrawable(),
+              let command = frame.draw(to: drawable.texture, clipping: clipping) else { return }
+        #if TIMING
+        if let answer {
+            WindowTiming.submitted(answer, drawable)
+            self.answer = nil
+        }
+        #endif
+        command.present(drawable)
+        command.commit()
+    }
+}

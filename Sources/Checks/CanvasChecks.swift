@@ -1,0 +1,72 @@
+import CoreGraphics
+import Foundation
+import Grain
+import ImageIO
+import Metal
+import UniformTypeIdentifiers
+
+extension Checks {
+    static func canvasChecks(_ root: URL) async throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { print("SKIP no Metal device"); return }
+        let file = root.appending(path: "canvas.png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let colour = CGColorSpace(name: CGColorSpace.sRGB)!
+        let layout = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        let source = CGContext(data: nil, width: 93, height: 65, bitsPerComponent: 8, bytesPerRow: 0,
+                               space: colour, bitmapInfo: layout)!
+        for (i, rgb) in [(0.0, 0.0, 0.0), (1, 1, 0.5), (0.2, 0.3, 0.6), (0.8, 0.2, 0.1)].enumerated() {
+            source.setFillColor(red: rgb.0, green: rgb.1, blue: rgb.2, alpha: 1)
+            source.fill(CGRect(x: i % 2 * 47, y: i / 2 * 33, width: 47, height: 33))
+        }
+        let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(destination, source.makeImage()!, nil)
+        guard CGImageDestinationFinalize(destination) else { throw Failure("Cannot create the canvas chart.") }
+
+        let viewer = Imaging(previews: root)
+        var photo = try await viewer.ingest(file)
+        var frames = [(CanvasFrame, CGImage)]()
+        for turn in 0...2 {
+            photo.edits.turns = turn
+            photo.edits.exposure = -Double(turn) / 3
+            photo.edits.contrast = 1 + Double(turn) / 10
+            if turn == 2 { photo.edits.crop = .square }
+            let frame = try await viewer.canvas(photo, revision: 0)
+            let reference = try await viewer.preview(photo, edge: 2048)
+            frames.append((frame, reference))
+        }
+        // Read the first frame last to catch reuse of a published destination.
+        for (frame, reference) in frames.reversed() {
+            let w = reference.width, h = reference.height
+            guard frame.width == w, frame.height == h else { throw Failure("Canvas crop size") }
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+            descriptor.storageMode = .shared
+            descriptor.usage = .renderTarget
+            let target = device.makeTexture(descriptor: descriptor)!
+            var expected = [UInt8](repeating: 0, count: w * h * 4)
+            expected.withUnsafeMutableBytes { bytes in
+                let context = CGContext(data: bytes.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                        bytesPerRow: w * 4, space: colour, bitmapInfo: layout)!
+                context.draw(reference, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+            for clipping in [false, true] {
+                guard let command = frame.draw(to: target, clipping: clipping) else { throw Failure("Canvas draw failed") }
+                command.commit()
+                await command.completed()
+                guard command.status == .completed else { throw Failure("Canvas command failed") }
+                var bytes = [UInt8](repeating: 0, count: expected.count)
+                target.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+                for i in stride(from: 0, to: bytes.count, by: 4) {
+                    var pixel = Array(expected[i..<(i + 4)])
+                    if clipping {
+                        if pixel.prefix(3).allSatisfy({ $0 == 0 }) { pixel = [255, 0, 0, 255] }
+                        else if pixel.prefix(3).contains(255) { pixel = [0, 0, 255, 255] }
+                    }
+                    for j in 0..<4 where abs(Int(bytes[i + j]) - Int(pixel[j])) > 1 {
+                        throw Failure("Canvas at \(i / 4) expected \(pixel), got \(bytes[i..<(i + 4)])")
+                    }
+                }
+            }
+        }
+        print("PASS Metal canvas colour, orientation, crop, clipping and retained frames")
+    }
+}

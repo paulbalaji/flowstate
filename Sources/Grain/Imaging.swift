@@ -92,6 +92,22 @@ extension Edits {
 }
 
 package actor Imaging {
+    private var canvasRenderer: CanvasFrame.Renderer?
+    private var lastCanvas: (id: String, digest: String, revision: Int, edits: Edits, frame: CanvasFrame)?
+
+    package func canvas(_ photo: Photo, revision: Int) throws -> CanvasFrame {
+        try Task.checkCancellation()
+        if let lastCanvas, lastCanvas.id == photo.id, lastCanvas.digest == photo.digest,
+           lastCanvas.revision == revision, lastCanvas.edits == photo.edits { return lastCanvas.frame }
+        let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
+        canvasRenderer = renderer
+        let picture = try load(photo, edge: 2048)
+        let frame = try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
+                                    outdated: picture.outdated)
+        lastCanvas = (photo.id, photo.digest, revision, photo.edits, frame)
+        return frame
+    }
+
     let context: CIContext
     let previews: URL
     // Lightroom Classic's resources folder holds the Adobe profiles. flowstate bundles none.

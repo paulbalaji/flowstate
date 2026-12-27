@@ -160,6 +160,7 @@ private final class Inbox: NSObject, NSMachPortDelegate, @unchecked Sendable {
         let stages: [Stage], frames: [Frame], waits: [Wait], passes: [Pass], refresh: Double
     }
     private var frames = [Frame]()
+    private var photos = [Frame]()
     private var waits = [Wait]()
     private var passes = [Pass]()
     private var committed = 0
@@ -205,6 +206,16 @@ private final class Inbox: NSObject, NSMachPortDelegate, @unchecked Sendable {
         // Metal reports no display time for a layer inside SwiftUI's own hosting view.
         frame.addSubview(marker)
 
+        // Independent Metal submissions have no corresponding transaction marker.
+        WindowTiming.submitted = { [unowned self] update, drawable in
+            let index = photos.count
+            photos.append(Frame(area: "canvas", photo: update.photo, input: update.input,
+                                requested: update.requested, complete: true, committed: CACurrentMediaTime()))
+            drawable.addPresentedHandler { [weak self] frame in
+                let time = frame.presentedTime
+                DispatchQueue.main.async { self?.photos[index].presented = time }
+            }
+        }
         WindowTiming.shown = { [unowned self] in
             add(String(describing: $0.area), photo: $0.photo, input: $0.input, requested: $0.requested, complete: $0.complete)
         }
@@ -371,7 +382,7 @@ private final class Inbox: NSObject, NSMachPortDelegate, @unchecked Sendable {
     /// The pause between looks does not affect its timestamps.
     private func arrival(_ area: String, after time: Double) async -> Bool {
         for _ in 0..<300 {
-            if frames.contains(where: { $0.area == area && $0.photo == WindowTiming.current() && $0.input >= time && $0.complete && $0.committed > 0 }) { return true }
+            if (area == "canvas" ? photos : frames).contains(where: { $0.area == area && $0.photo == WindowTiming.current() && $0.input >= time && $0.complete && $0.committed > 0 }) { return true }
             await pause(0.01)
         }
         return false
@@ -460,7 +471,6 @@ private final class Inbox: NSObject, NSMachPortDelegate, @unchecked Sendable {
     /// Send the key, then wait for the full preview.
     private func open(_ send: () -> Double) async throws -> Gesture {
         try await focus()
-        WindowTiming.forgetCanvas()
         let time = send()
         // Look twice, because the first look can come before the selection moves.
         for _ in 0..<2 {
@@ -514,13 +524,14 @@ private final class Inbox: NSObject, NSMachPortDelegate, @unchecked Sendable {
 
     func writeRaw() throws {
         guard let path = ProcessInfo.processInfo.environment["FLOWSTATE_TIMING_RAW"] else { return }
-        try JSONEncoder().encode(Raw(stages: stages, frames: frames, waits: waits, passes: passes, refresh: refresh))
+        try JSONEncoder().encode(Raw(stages: stages, frames: (frames + photos).sorted { $0.committed < $1.committed }, waits: waits, passes: passes, refresh: refresh))
             .write(to: URL(fileURLWithPath: "\(path)-\(part).json"))
     }
 
     private func report() throws {
         waits.sort { $0.start < $1.start }
         try writeRaw()
+        let frames = (self.frames + photos).sorted { $0.committed < $1.committed }
         func pick(_ values: [Double], _ part: Double) -> String {
             guard !values.isEmpty else { return "-" }
             return String(format: "%.1f", values.sorted()[max(0, Int((part * Double(values.count)).rounded(.up)) - 1)] * 1000)

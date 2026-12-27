@@ -81,6 +81,9 @@ typedef struct {
     bool (*cancelled)(void);
 } sg_raw_settings;
 
+// Borrowed id<MTLLibrary> shared by preview and presentation.
+void *sg_metal_library(void);
+
 // Use one preview per picture and one render at a time. For RAW, lend
 // a reduced frame until release. Leave *input untouched. For RGB, pass
 // NULL for frame and fill *input once with linear ProPhoto f32 triples.

@@ -56,7 +56,7 @@ fn pair(v: @Vector(2, f64)) [2]f32 {
 
 const Metal = opaque {};
 extern fn sg_metal_available() bool;
-extern fn sg_metal_prepare([*:0]const u8, usize, usize, ?[*]sdr.Linear, *[*]f32, *[*]Pixel, **Tables) ?*Metal;
+extern fn sg_metal_prepare(usize, usize, ?[*]sdr.Linear, *[*]f32, *[*]Pixel, **Tables) ?*Metal;
 extern fn sg_metal_render(*Metal, *const [11]usize, [*]const Pass, usize, *f64) bool;
 extern fn sg_metal_release(*Metal) void;
 
@@ -619,7 +619,7 @@ pub export fn sg_preview_prepare(w: usize, h: usize, edge: usize, source: ?*cons
     var output: [*]Pixel = undefined;
     var tables: *Tables = undefined;
     const samples = if (src.frame) |frame| frame.colour.averages.ptr else null;
-    const metal = sg_metal_prepare(@embedFile("preview.metal"), w * h * 12, @sizeOf(Tables), samples, input, &output, &tables) orelse {
+    const metal = sg_metal_prepare(w * h * 12, @sizeOf(Tables), samples, input, &output, &tables) orelse {
         allocator.destroy(p);
         return null;
     };

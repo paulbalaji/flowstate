@@ -41,92 +41,149 @@ struct FrameView: View {
     var clipping = false
     var cropEditor: Library?
     var sampling: ((CGPoint) -> Void)?
+    private struct Source: Hashable {
+        let engine: ObjectIdentifier
+        let path, digest: String
+        let before: Bool
+        let profile: Profile
+        let revision: Int
+    }
+
+    var body: some View {
+        let source = Source(engine: ObjectIdentifier(engine), path: photo.id, digest: photo.digest, before: before,
+                            profile: before ? .standard : photo.edits.profile, revision: originalRevision)
+        if edge == 640 {
+            Thumbnail(engine: engine, photo: photo, originalRevision: originalRevision)
+        } else {
+            var picture: Photo {
+                var copy = photo
+                if before { copy.edits = Edits() }
+                return copy
+            }
+            DevelopPhoto(engine: engine, photo: picture, revision: originalRevision, clipping: clipping,
+                         cropEditor: before ? nil : cropEditor, sampling: sampling, main: edge == 2048)
+                .id(source)
+        }
+    }
+}
+
+private struct DevelopPhoto: View {
+    let engine: Imaging
+    let photo: Photo
+    let revision: Int
+    let clipping: Bool
+    let cropEditor: Library?
+    let sampling: ((CGPoint) -> Void)?
+    let main: Bool
+    @ViewState private var size: CGSize?
+    @ViewState private var outdated = false
+    @ViewState private var failure: String?
+    @ViewState private var loading = false
+
+    var body: some View {
+        let broken = engine.engineFailure(photo)
+        ZStack {
+            if broken == nil {
+                PhotoCanvas(engine: engine, picture: photo, revision: revision, clipping: clipping, main: main) { result in
+                    switch result {
+                    case .success(let frame):
+                        let dimensions = CGSize(width: frame.width, height: frame.height)
+                        if size != dimensions { size = dimensions }
+                        if outdated != frame.outdated { outdated = frame.outdated }
+                        if failure != nil { failure = nil }
+                    case .failure(let error): failure = error.localizedDescription
+                    }
+                }
+                .aspectRatio(size.map { $0.width / $0.height } ?? 1, contentMode: .fit)
+                .opacity(failure == nil ? 1 : 0)
+                .overlay {
+                    if let size, failure == nil {
+                        if let cropEditor, cropEditor.cropEdits.framing == nil {
+                            CropGuide(lib: cropEditor, image: size, id: photo.id)
+                        } else if let sampling {
+                            GeometryReader { geo in
+                                Color.clear.contentShape(Rectangle()).onTapGesture { pt in
+                                    sampling(CGPoint(x: pt.x / geo.size.width, y: pt.y / geo.size.height))
+                                }.pointer(.crosshair)
+                            }
+                        }
+                    }
+                }
+            }
+            if let reason = broken ?? failure {
+                Label("Preview unavailable", systemImage: "exclamationmark.triangle")
+                    .padding(4).background(.black.opacity(0.65)).help(reason)
+            } else if size == nil {
+                Color.clear.overlay { if loading { ProgressView().controlSize(.small) } }
+                    .task {
+                        do {
+                            try await Task.sleep(for: .milliseconds(180))
+                            loading = true
+                        } catch { }
+                    }
+            } else if outdated {
+                Label("Preview out of date", systemImage: "clock.arrow.circlepath")
+                    .font(.system(size: 11)).foregroundStyle(.orange)
+                    .padding(4).background(.black.opacity(0.65))
+                    .help("flowstate can’t read the original, so this preview may differ from your export. Reconnect the original to update it.")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(4)
+            }
+        }
+    }
+}
+
+private struct Thumbnail: View {
+    let engine: Imaging
+    let photo: Photo
+    let originalRevision: Int
+    private let edge = 640
     @ViewState private var rendered: (request: Request, image: CGImage, outdated: Bool, revision: Int, profiled: Bool)?
     @ViewState private var failure: (request: Request, revision: Int, reason: String)?
     @ViewState private var loading: Request?
 
+    private struct Work: Equatable {
+        let request: Request
+        let retry: Int?
+    }
+
     private struct Request: Equatable {
         let path, digest: String
-        let edge: Int
         let originalRevision: Int
-        let before: Bool
-        var edits: Edits
+        let edits: Edits
 
         func sameSource(as other: Request) -> Bool {
-            path == other.path && digest == other.digest && before == other.before && edge == other.edge
+            path == other.path && digest == other.digest
         }
     }
 
-    // A RAW exposure decode may take longer than the interval between
-    // pointer events. Keep that task alive until it publishes a frame.
-    // Its completion starts only the latest pending exposure. All other
-    // changes (including switching photographs) still cancel immediately.
-    private enum Work: Equatable {
-        case frame(Request)
-        case retry(Request, Int)
-        case exposure(Request, completed: Request?, failed: Request?)
-    }
-
-    private func work(_ request: Request, ready: Bool) -> Work {
-        // Temp and Tint also act on the RAW with an Adobe profile.
-        let adobe = request.edits.profile.usesEngine
-        guard !ready, photo.isRaw, edge == 2048, adobe || request.edits.exposure != 0 else { return .frame(request) }
-        var base = request
-        base.edits.exposure = 0
-        if adobe { base.edits.white = nil }
-        return .exposure(base, completed: rendered?.request, failed: failure?.request)
-    }
-
     var body: some View {
-        let request = Request(path: photo.id, digest: photo.digest, edge: edge,
-                              originalRevision: photo.retryPreviewOnReconnect(edge: edge, original: before) ? originalRevision : 0,
-                              before: before, edits: before ? Edits() : photo.edits)
+        let request = Request(path: photo.id, digest: photo.digest,
+                              originalRevision: photo.retryPreviewOnReconnect(edge: edge) ? originalRevision : 0,
+                              edits: photo.edits)
         let outdated = rendered?.request == request && rendered?.outdated == true && rendered?.revision != originalRevision
         let ready = outdated ? nil : rendered?.request == request ? rendered?.image
-            : engine.cachedPreview(photo, edge: edge, original: before)
+            : engine.cachedPreview(photo, edge: edge)
         // Keep the last complete edit until its replacement arrives. Across
         // selections, use only the new photograph's matching filmstrip pixels.
         let retained = rendered?.request.sameSource(as: request) == true ? rendered?.image : nil
-        let current = ready ?? retained ?? (edge == 640 ? nil : engine.cachedPreview(photo, edge: 640, original: before))
+        let current = ready ?? retained
         let failed = failure?.request == request ? failure : nil
         let retry = photo.retryFailedThumbnail(edge: edge, failedAt: failed?.revision, revision: originalRevision)
         // A photo whose Adobe profile failed has no picture. Never go back to the
         // temporary one, whichever edit or retry comes next.
-        let broken = before ? nil : engine.engineFailure(photo)
+        let broken = engine.engineFailure(photo)
         let error = broken ?? (retry ? nil : failed?.reason)
         let image = error != nil && request.edits.profile.usesEngine ? nil : current
-        let task = retry || outdated ? Work.retry(request, originalRevision) : work(request, ready: ready != nil)
+        let task = Work(request: request, retry: retry || outdated ? originalRevision : nil)
 
         #if TIMING
         let input = WindowTiming.input
-        let _ = WindowTiming.frame(image, edge: edge, photo: photo.id, current: ready != nil,
-                                   complete: ready != nil || retained != nil, input: input)
+        let _ = WindowTiming.thumbnail(image, photo: photo.id)
         #endif
         // Attach the render task to a stable parent, not the changing children.
         ZStack {
             if let image {
                 Image(decorative: image, scale: 1).resizable().scaledToFit()
-                    .overlay { if clipping { ClippingOverlay(image: image) } }
-                    .overlay {
-                        if let cropEditor, !before, error == nil,
-                           ready != nil || (retained != nil && rendered?.request.edits.turns == request.edits.turns &&
-                                           rendered?.request.edits.framing == request.edits.framing &&
-                                           rendered?.request.edits.crop == request.edits.crop),
-                           cropEditor.cropEdits.framing == nil {
-                            CropGuide(lib: cropEditor, image: image, id: photo.id)
-                                .id(photo.id)
-                        }
-                    }
-                    .overlay {
-                        if let sampling, ready != nil, error == nil {
-                            GeometryReader { geo in
-                                Color.clear.contentShape(Rectangle()).onTapGesture { pt in
-                                    sampling(CGPoint(x: pt.x / geo.size.width, y: pt.y / geo.size.height))
-                                }
-                                .pointer(.crosshair)
-                            }
-                        }
-                    }
             } else if error == nil || request.edits.profile.usesEngine {
                 Color.clear
                     .overlay { if error == nil, loading == request { ProgressView().controlSize(.small) } }
@@ -137,7 +194,7 @@ struct FrameView: View {
                         } catch { /* The frame arrived or the request changed. */ }
                     }
             }
-            if edge == 640, error == nil, rendered?.request == request, rendered?.profiled == false {
+            if error == nil, rendered?.request == request, rendered?.profiled == false {
                 Image(systemName: "camera.filters").font(.system(size: 9)).foregroundStyle(.orange)
                     .padding(3).background(.black.opacity(0.65))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -155,33 +212,27 @@ struct FrameView: View {
                     .padding(4).background(.black.opacity(0.65)).help(error)
             }
         }
-        .task(id: task, priority: edge == 2048 ? .userInitiated : .medium) {
+        .task(id: task, priority: .medium) {
             guard error == nil, outdated || rendered?.request != request else { return }
             loading = nil
             #if TIMING
             let requested = CACurrentMediaTime()
             defer {
-                if ready == nil, let area = WindowTiming.area(edge) {
-                    WindowTiming.waited(area, requested, CACurrentMediaTime())
-                }
+                if ready == nil { WindowTiming.waited(.thumbnail, requested, CACurrentMediaTime()) }
             }
             #endif
             do {
                 let result: Imaging.Preview
                 if let ready { result = (ready, false) }
                 else {
-                    // Keep Navigator from starting a second RAW decode during a drag.
-                    if edge == 512, photo.isRaw, request.edits.exposure != 0 || request.edits.profile.usesEngine, retained != nil {
-                        try await Task.sleep(for: .milliseconds(100))
-                    }
-                    result = try await engine.load(photo, edge: edge, original: before)
+                    result = try await engine.load(photo, edge: edge)
                 }
                 try Task.checkCancellation()
                 #if TIMING
-                if ready == nil { WindowTiming.rendered(result.image, edge: edge, input: input, requested: requested) }
+                if ready == nil { WindowTiming.rendered(result.image, input: input, requested: requested) }
                 #endif
                 failure = nil
-                rendered = (request, result.image, result.outdated, originalRevision, before || engine.showsProfile(photo))
+                rendered = (request, result.image, result.outdated, originalRevision, engine.showsProfile(photo))
                 // A picture from the cache never went through `load`.
                 if ready != nil { await engine.shareProxy(photo) }
             } catch {
@@ -195,7 +246,7 @@ struct FrameView: View {
 // so the main preview can keep its uncropped pixels.
 private struct CropGuide: View {
     let lib: Library
-    let image: CGImage
+    let image: CGSize
     let id: String
     @GestureState private var dragging = false
     @ViewState private var origin: CGPoint?

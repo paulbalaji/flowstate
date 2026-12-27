@@ -1,4 +1,5 @@
 #import <Metal/Metal.h>
+#include "preview.h"
 
 // Zig plans the passes and owns the lifetime of the picture. All offsets,
 // dimensions and byte counts are for tightly packed buffers.
@@ -42,13 +43,14 @@ bool sg_metal_available(void) {
     @autoreleasepool { return MTLCreateSystemDefaultDevice() != nil; }
 }
 
-void *sg_metal_prepare(const char *source, size_t bytes, size_t tables, void *samples,
-                       void **pixels, void **output, void **data) {
+void *sg_metal_library(void) {
     @autoreleasepool {
         static dispatch_once_t once;
         dispatch_once(&once, ^{
             id<MTLDevice> device = MTLCreateSystemDefaultDevice();
             if (!device) return;
+            NSError *error = nil;
+#ifdef METAL_SOURCE
             MTLCompileOptions *options = [MTLCompileOptions new];
             // The language of macOS 14, so every Mac compiles the same shader.
             options.languageVersion = MTLLanguageVersion3_1;
@@ -58,13 +60,30 @@ void *sg_metal_prepare(const char *source, size_t bytes, size_t tables, void *sa
             } else {
                 options.fastMathEnabled = NO;
             }
-            NSError *error = nil;
-            library = [device newLibraryWithSource:[NSString stringWithUTF8String:source] options:options error:&error];
+            NSString *text = [[NSString alloc] initWithBytes:shader length:shader_len encoding:NSUTF8StringEncoding];
+            library = [device newLibraryWithSource:text options:options error:&error];
+#else
+            dispatch_data_t data = dispatch_data_create(shader, shader_len, NULL, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+            library = [device newLibraryWithData:data error:&error];
+#endif
             if (!library) NSLog(@"Develop preview failed: %@", error);
             pipelines = [NSCache new];
             pipelines.countLimit = 128;
         });
-        if (!library) return NULL;
+        return (__bridge void *)library;
+    }
+}
+
+#ifdef CHECK_METAL
+int main(void) {
+    return sg_metal_available() && !sg_metal_library();
+}
+#endif
+
+void *sg_metal_prepare(size_t bytes, size_t tables, void *samples,
+                       void **pixels, void **output, void **data) {
+    @autoreleasepool {
+        if (!sg_metal_library()) return NULL;
         SGPreview *picture = [SGPreview new];
         picture->queue = [library.device newCommandQueue];
         const size_t sizes[] = {bytes, bytes / 3 * 2, tables};

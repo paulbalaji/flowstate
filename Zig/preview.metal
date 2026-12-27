@@ -1172,3 +1172,28 @@ kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[b
     }
     dst[i] = encode(v, t);
 }
+
+// The source texture holds sRGB codes in photo order, top row first.
+struct PhotoVertex {
+    float4 position [[position]];
+    float2 uv;
+};
+
+vertex PhotoVertex photoVertex(uint index [[vertex_id]]) {
+    float2 p = float2((index << 1) & 2, index & 2);
+    return {float4(2 * p.x - 1, 1 - 2 * p.y, 0, 1), p};
+}
+
+fragment float4 photoFragment(PhotoVertex point [[stage_in]], texture2d<float> photo [[texture(0)]],
+                              constant uint &clipping [[buffer(0)]]) {
+    constexpr sampler smooth(filter::linear, address::clamp_to_edge);
+    constexpr sampler exact(filter::nearest, address::clamp_to_edge);
+    if (clipping) {
+        float4 pixel = photo.sample(exact, point.uv);
+        if (pixel.a > 0) {
+            if (all(pixel.rgb == 0)) return float4(0, 0, 1, 1);
+            if (any(pixel.rgb == pixel.a)) return float4(1, 0, 0, 1);
+        }
+    }
+    return photo.sample(smooth, point.uv);
+}

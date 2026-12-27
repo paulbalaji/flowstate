@@ -1,5 +1,6 @@
 #if TIMING
 import AppKit
+import QuartzCore
 import Grain
 
 /// Hooks for WindowBench. The app is built without the TIMING flag, so none of this ships.
@@ -29,32 +30,16 @@ import Grain
     package static var current: () -> String? = { nil }
 
     private static var answers = [ObjectIdentifier: (input: Double, requested: Double)]()
-    private static var canvas: (image: CGImage, photo: String, complete: Bool)?
+    package static var submitted: (Update, CAMetalDrawable) -> Void = { _, _ in }
     private static var plot: (input: Double, requested: Double, photo: String)?
 
-    package static func forgetCanvas() { canvas = nil }
-
-    static func area(_ edge: Int) -> Area? { edge == 2048 ? .canvas : edge == 640 ? .thumbnail : nil }
-
-    static func rendered(_ image: CGImage, edge: Int, input: Double, requested: Double) {
-        if area(edge) != nil { answers[ObjectIdentifier(image)] = (input, requested) }
+    static func rendered(_ image: CGImage, input: Double, requested: Double) {
+        answers[ObjectIdentifier(image)] = (input, requested)
     }
 
-    /// Called while SwiftUI evaluates the view that is about to draw `image`.
-    static func frame(_ image: CGImage?, edge: Int, photo: String, current: Bool, complete: Bool, input: Double) {
-        guard let image, let area = area(edge) else { return }
-        let answer = answers[ObjectIdentifier(image)]
-        if area == .thumbnail {
-            guard let answer else { return }
-            answers[ObjectIdentifier(image)] = nil
-            shown(Update(area: area, photo: photo, input: answer.input, requested: answer.requested, complete: true))
-            return
-        }
-        if let canvas, canvas.image === image, canvas.photo == photo, canvas.complete == complete { return }
-        canvas = (image, photo, complete)
-        // A retained frame answers the older input it was rendered for, not the current one.
-        shown(Update(area: area, photo: photo, input: current ? input : answer?.input ?? input,
-                     requested: answer?.requested, complete: complete))
+    static func thumbnail(_ image: CGImage?, photo: String) {
+        guard let image, let answer = answers.removeValue(forKey: ObjectIdentifier(image)) else { return }
+        shown(Update(area: .thumbnail, photo: photo, input: answer.input, requested: answer.requested, complete: true))
     }
 
     static func plotted(photo: String, input: Double, requested: Double) { plot = (input, requested, photo) }

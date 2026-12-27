@@ -10,9 +10,10 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
     });
     if (std.mem.eql(u8, name, "preview")) {
-        const metal = b.addSystemCommand(&.{ "xcrun", "clang", "-target", "arm64-apple-macos14", "-fobjc-arc", "-O2", "-c" });
+        const metal = b.addSystemCommand(&.{"bash"});
+        metal.addFileArg(b.path("metal.sh"));
+        metal.addFileArg(b.path("preview.metal"));
         metal.addFileArg(b.path("preview.m"));
-        metal.addArg("-o");
         module.addObjectFile(metal.addOutputFileArg("preview.o"));
         module.linkFramework("Metal", .{});
         module.linkFramework("Foundation", .{});
