@@ -65,7 +65,7 @@ package struct DeliveryReport: Sendable {
 extension Photo {
     package var isRaw: Bool { Imaging.raw.contains(url.pathExtension.lowercased()) }
     // Saved settings can be dormant on this photo. Only rendering changes affect pairing.
-    fileprivate var hasDeliveryEdits: Bool {
+    var hasDeliveryEdits: Bool {
         let finish = edits.finishing ?? FinishingEdits()
         return edits.modifiedGroups.contains { group in
             switch group {
@@ -78,7 +78,7 @@ extension Photo {
             case .vignette: finish.amount != 0
             case .grain: finish.grain > 0
             case .crop: hasDeliveryCrop
-            case .whiteBalance: isRaw ? edits.white != nil : edits.warmth != 0 || (edits.tint ?? 0) != 0
+            case .whiteBalance: isRaw ? edits.white != nil || pendingBalance : edits.warmth != 0 || (edits.tint ?? 0) != 0
             case .grayMixer: edits.profile.isMonochrome
             default: true
             }

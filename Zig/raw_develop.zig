@@ -464,12 +464,12 @@ fn Reduction(comptime Sample: type) type {
             const calibration = measured.cameras.get(src.model);
             const noisy = Sample == Camera and native != null and !src.input.imported;
             const adjust = calibration.noise_curve and src.iso >= raw_noise.minimum_measured_iso;
-            const covariance: [][6]f32 = if (noisy and (adjust or calibration.sample_noise)) try allocator.alloc([6]f32, output.len) else &.{};
+            const covariance: [][6]f32 = if (noisy and (adjust or (calibration.sample_noise and dst.cube != null))) try allocator.alloc([6]f32, output.len) else &.{};
             defer allocator.free(covariance);
             const reduction = Self{ .covariance = covariance, .model = native, .src = src, .dst = dst, .input = input, .output = output };
             stages.strips(&reduction, dst.height, @min(64, dst.height), Self.rows);
             if (covariance.len == 0) return;
-            if (calibration.sample_noise) dst.spread = try preview.Spread.create(output, covariance);
+            if (calibration.sample_noise and dst.cube != null) dst.spread = try preview.Spread.create(output, covariance);
             if (adjust) {
                 const curve = try allocator.create(preview.Curve);
                 curve.* = .{};
@@ -2313,7 +2313,7 @@ test "only Q3 previews average noisy colours in linear light after the point cur
             // Give even uncalibrated cameras a model to catch accidental use.
             full.noise = if (i == 0) null else raw_noise.measured(.q3, 12500);
             var reduced: ?*Prepared = null;
-            try t.expectEqual(0, sg_raw_reduce(&full, 1, 1, &reduced));
+            try t.expectEqual(0, sg_raw_reference_reduce(&full, 1, 1, &reduced));
             defer sg_raw_release(reduced);
             try t.expectEqual(0, sg_raw_render(reduced, &p, p.len, @ptrCast(result), 1, 1, 8, 8, &table, table.len, points, points.len, &settings));
         }

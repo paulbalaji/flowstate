@@ -22,7 +22,7 @@ For Nikon ZR, check the full-resolution NEF subdirectory for [NEFInfo distortion
 
 Across 198 full-size exports, the average frame mean ΔE00 from Lightroom Classic was **0.644**, down from 0.677. The average frame p95 was 1.689 and average linear Y SSIM was 0.99669. **177 of 198 passed**, including all 173 previous passes. Each pass requires nine aligned tiles, mean ΔE00 below 1, p95 below 3 and linear Y SSIM above 0.99. Six exports with ambiguous alignment remain in the denominator. We measured the whole frame without shifting or resizing.
 
-Above ISO 1600, results match Lightroom Classic less closely. Adobe Color passed 0 of 11, with frame means averaging 2.006 ΔE00. Adobe Monochrome passed 7 of 11. At ISO 1600 and below, 170 of 176 exports passed. The worst frame mean was 3.048 on an R6 Mark III Adobe Color export at ISO 6400. Individual results vary. On the Sony α7 IV at ISO 3200 and 6400, shadow brightness improved but Adobe Color mean ΔE00 increased from 1.174 to 1.359 and from 1.863 to 1.935 respectively.
+Above ISO 1600, results match Lightroom Classic less closely. Adobe Color passed 0 of 11, with frame means averaging 2.006 ΔE00. Adobe Monochrome passed 7 of 11. At ISO 1600 and below, 170 of 176 exports passed. The worst frame mean was 3.048 on an R6 Mark III Adobe Color export at ISO 6400. On very noisy Leica Q3 photos, the exported JPEG is slightly brighter than Develop, mostly with lighter, greyer shadows. On one photo at ISO 12500 the export is on average up to 3.4 codes of 255 brighter with ordinary edits, 4.2 with Sharpening and 8.5 with every control near its maximum. This is [planned for a fix](lightroom-coverage.md#develop-and-batch-edit). Individual results vary. On the Sony α7 IV at ISO 3200 and 6400, shadow brightness improved but Adobe Color mean ΔE00 increased from 1.174 to 1.359 and from 1.863 to 1.935 respectively.
 
 | Original format | Exports | Previous passes | Current passes | Previous mean ΔE00 | Current mean ΔE00 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -32,8 +32,6 @@ Above ISO 1600, results match Lightroom Classic less closely. Adobe Color passed
 | α7 IV compressed | 4 | 4 | 4 | 0.569 | 0.567 |
 | α7 IV lossless | 22 | 19 | 20 | 0.660 | 0.642 |
 | ZR lossless | 14 | 14 | 14 | 0.620 | 0.610 |
-
-**Develop and JPEG export.** On noisy Leica Q3 photos, the preview now averages four sample colours after the profile and tone adjustments. The full-size export is unchanged. At +1 EV and Contrast +20, the mean absolute difference fell from 1.25 to 0.34 at ISO 3200, 2.20 to 0.47 at ISO 6400 and 3.68 to 0.59 at ISO 12500, in levels out of 255. These are [preview comparisons](lightroom-coverage.md#develop-and-batch-edit), separate from the Lightroom scores above.
 
 The comparison uses the same 99 public originals as the earlier range check at `68198db`. Each has paired Adobe Color and Adobe Monochrome exports from Lightroom Classic 16.1, process 15.4, with As Shot white balance, 0 EV, reset sliders, sharpening, noise reduction and optional lens corrections off. Repeated target pixels agreed. Untouched imports, Develop edits, duplicates, conversions of the same exposure and out-of-range diagnostics are separate.
 

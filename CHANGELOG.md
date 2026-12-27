@@ -16,7 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The website now shows both workspaces, three versions of a Glacier National Park photograph and the roadmap.
-- Opening an older catalogue saves a backup beside it before updating your edits. Open the updated catalogue with this version or later.
+- Opening an older catalogue saves a backup beside it. If edited photos may look different, you can review them together in the grid. Open the updated catalogue with this version or later.
 - Large catalogues open faster. The first search prepares results in the background.
 - Presets that use Modern 01 now adjust Saturation. B&W 03 adjusts Contrast and B&W Mix. You can change those sliders after applying the preset.
 - Develop, previews and export use the same profiles. Older edits can look different. RAW support is limited to [these cameras and file types](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras).
@@ -40,15 +40,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Develop more closely matches the brightness of exported high ISO photos from both Canons, the Leica Q3, Ricoh GR III and Sony α7 IV. Differences can remain with strong edits.
-- Better identification of truncated Canon CR3 files and Ricoh GR III photos above ISO 65535.
-- Lossless Nikon ZR photos up to ISO 4000 are no longer excluded by ISO alone. Some lens corrections still prevent them from opening.
-- More high ISO photos open from the Ricoh GR III and Canon EOS R6 Mark III, including GR III DNGs at ISO 51200 and R6 Mark III RAW files at ISO 12800.
 - Sync and Paste keep each photo’s white balance when copying between RAW and finished photos. Other settings still transfer.
 - A black and white profile imported on its own can now switch a photo to Monochrome.
-- Older RAW edits keep the white balance you were using, including on virtual copies.
-- Grid and filmstrip previews now brighten RAW highlights the same way as Develop.
-- Editing a photo preserves the saved preview of a virtual copy you haven’t opened yet.
+- Older RAW Temp and Tint adjustments now start from each photo’s As Shot values. Offline photos wait until the original is back.
+- Develop more closely matches the brightness of exported photos from both Canons, the Leica Q3, Ricoh GR III and Sony α7 IV in noisy shadows. Differences can remain with strong edits.
+- Grid and filmstrip previews use the same Exposure and Whites adjustments for RAW photos as Develop.
+- Offline photos keep their earlier previews, marked out of date. Editing one photo keeps the saved previews of copies in other projects.
+- Batch edits skip RAW photos that can’t be shown. You can still flag, rate and tag them.
 - Retrying a copy after a failed save now adds the photo even if the drive changed the spelling of its filename.
 - Select All is unavailable until the first search finishes. Importing photos keeps the search active.
 - You can track two folders whose names use different spellings of the same Unicode character.

@@ -737,46 +737,6 @@ test "preview maps signed and above-white primaries once into the selected linea
     }
 }
 
-test "changing noise reduction on a noisy RAW refreshes the camera response before spatial edits" {
-    const w = 32;
-    const samples = try allocator.alloc(sdr.Linear, w * w);
-    defer allocator.free(samples);
-    var curve = @import("raw_preview.zig").Curve{};
-    for (samples, 0..) |*pixel, i| {
-        const green: f32 = @floatFromInt(800 + i);
-        pixel.* = .{ green / 2, green, green * 0.625 };
-        curve.add(pixel.*, .{ 120000, 140000, 180000, 40000, 50000, 60000 });
-    }
-    const frame = raw.Prepared{
-        .model = .{ .a7iv = .compressed },
-        .camera_profile = @import("camera_profiles.zig").a7iv,
-        .colour = .{ .averages = samples },
-        .width = w,
-        .height = w,
-        .neutral = .{ 0.5, 1, 0.625 },
-        .baseline = 0,
-        .reduced = true,
-        .noise_curve = &curve,
-    };
-    var input: [*]f32 = undefined;
-    const source = Source{ .frame = &frame };
-    const cached = sg_preview_prepare(w, w, 2048, &source, &input) orelse return unavailable();
-    defer sg_preview_release(cached);
-    var seconds: f64 = undefined;
-    var edits = d.Settings{ .sharpen = 40 };
-    const options = raw.Settings{ .develop = &edits };
-    _ = sg_preview_render(cached, &options, &seconds) orelse return error.Metal;
-    for ([_][2]f32{ .{ 50, 0 }, .{ 50, 75 }, .{ 100, 100 }, .{ 0, 75 }, .{ 0, 0 } }) |amounts| {
-        edits.luminance = amounts[0];
-        edits.chroma = amounts[1];
-        const fresh = sg_preview_prepare(w, w, 2048, &source, &input) orelse return error.Metal;
-        defer sg_preview_release(fresh);
-        const expected = sg_preview_render(fresh, &options, &seconds) orelse return error.Metal;
-        const actual = sg_preview_render(cached, &options, &seconds) orelse return error.Metal;
-        try std.testing.expectEqualSlices(Pixel, expected[0..samples.len], actual[0..samples.len]);
-    }
-}
-
 test "finished exposure keeps sky and skin hues in preview and export through zero" {
     const rgb = @import("rgb_develop.zig");
     const source = [_]Pixel{ .{ 50704, 57089, 61044, 65535 }, .{ 46544, 32956, 26059, 65535 } };
@@ -824,5 +784,45 @@ test "finished Whites follow the bright end of the grey wedge before and after e
         var seconds: f64 = undefined;
         const view = sg_preview_render(preview, &.{ .exposure_ev = ev, .develop = &edits }, &seconds) orelse return error.Metal;
         for (view[0][0..3]) |v| try std.testing.expectApproxEqAbs(linear[exported[0][0]], linear[v], 0.00015);
+    }
+}
+
+test "changing noise reduction on a noisy RAW refreshes the camera response before spatial edits" {
+    const w = 32;
+    const samples = try allocator.alloc(sdr.Linear, w * w);
+    defer allocator.free(samples);
+    var curve = @import("raw_preview.zig").Curve{};
+    for (samples, 0..) |*pixel, i| {
+        const green: f32 = @floatFromInt(800 + i);
+        pixel.* = .{ green / 2, green, green * 0.625 };
+        curve.add(pixel.*, .{ 120000, 140000, 180000, 40000, 50000, 60000 });
+    }
+    const frame = raw.Prepared{
+        .model = .{ .a7iv = .compressed },
+        .camera_profile = @import("camera_profiles.zig").a7iv,
+        .colour = .{ .averages = samples },
+        .width = w,
+        .height = w,
+        .neutral = .{ 0.5, 1, 0.625 },
+        .baseline = 0,
+        .reduced = true,
+        .noise_curve = &curve,
+    };
+    var input: [*]f32 = undefined;
+    const source = Source{ .frame = &frame };
+    const cached = sg_preview_prepare(w, w, 2048, &source, &input) orelse return unavailable();
+    defer sg_preview_release(cached);
+    var seconds: f64 = undefined;
+    var edits = d.Settings{ .sharpen = 40 };
+    const options = raw.Settings{ .develop = &edits };
+    _ = sg_preview_render(cached, &options, &seconds) orelse return error.Metal;
+    for ([_][2]f32{ .{ 50, 0 }, .{ 50, 75 }, .{ 100, 100 }, .{ 0, 75 }, .{ 0, 0 } }) |amounts| {
+        edits.luminance = amounts[0];
+        edits.chroma = amounts[1];
+        const fresh = sg_preview_prepare(w, w, 2048, &source, &input) orelse return error.Metal;
+        defer sg_preview_release(fresh);
+        const expected = sg_preview_render(fresh, &options, &seconds) orelse return error.Metal;
+        const actual = sg_preview_render(cached, &options, &seconds) orelse return error.Metal;
+        try std.testing.expectEqualSlices(Pixel, expected[0..samples.len], actual[0..samples.len]);
     }
 }

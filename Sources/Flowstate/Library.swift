@@ -17,7 +17,7 @@ struct CollectionItem: Codable, Transferable {
 }
 
 enum Scope: Hashable {
-    case all, picks, rejects, duplicates, unavailable, folder(String), album(String)
+    case all, picks, rejects, duplicates, unavailable, updated, folder(String), album(String)
 
     var title: String {
         switch self {
@@ -26,6 +26,7 @@ enum Scope: Hashable {
         case .rejects: "Rejected"
         case .duplicates: "Duplicates"
         case .unavailable: "Unavailable"
+        case .updated: "Updated edits"
         case .folder(let path): FolderRow.label(path)
         case .album(let name): name
         }
@@ -209,6 +210,36 @@ final class Library {
     var importCards = Set<URL>()
     var lastCardDestination: URL?
     var status = "Ready"
+    private(set) var upgrade: (count: Int, backup: URL)?
+    private var pendingBalances = [String: [Int]]()
+
+    func showUpdated() {
+        upgrade = nil
+        send(.grid)
+        clearFilters()
+        scope = .updated
+    }
+
+    private func resolveBalances(for digest: String) throws {
+        guard let slots = pendingBalances[digest], let frame = viewer.engine.frame(digest) else { return }
+        let changes = updated(slots) { $0.resolveBalance(frame.asShotWhite) }
+        try catalogue.save(changes)
+        for (i, photo) in zip(slots, changes) { photos[i] = photo }
+        pendingBalances[digest] = nil
+        index(changed: slots)
+    }
+
+    // The original audit runs at open and when drives return. Never decode on the UI thread.
+    func resolveBalances() async throws {
+        for (digest, slots) in pendingBalances {
+            try Task.checkCancellation()
+            guard let slot = slots.first(where: { issue(for: photos[$0]) == nil }) else { continue }
+            if try await viewer.prepareEngine(photos[slot]) == .ready {
+                try Task.checkCancellation()
+                try resolveBalances(for: digest)
+            }
+        }
+    }
     var error: String?
     @ObservationIgnored var monitor: OriginalMonitor?
     private(set) var originalIssues = [URL: OriginalIssue]()
@@ -255,19 +286,26 @@ final class Library {
     private(set) var engineState: (request: EngineRequest, state: EngineState?)?
 
     func prepareEngine() async {
-        guard let request = engineRequest, let photo = active, !viewer.hasEngineFrame(photo) else {
+        guard let request = engineRequest, let photo = active else {
             engineState = nil
             return
         }
         engineState = (request, nil)
         do {
+            if viewer.hasEngineFrame(photo) {
+                try resolveBalances(for: photo.digest)
+                engineState = nil
+                return
+            }
             // Let quick steps through the filmstrip pass without starting work.
             try await Task.sleep(for: .milliseconds(200))
             let state = try await viewer.prepareEngine(photo)
+            if state == .ready { try resolveBalances(for: photo.digest) }
             if engineState?.request == request { engineState = (request, state) }
             // Replace provisional frames, even if another photo is on the stage now.
             originalRevision &+= 1
-        } catch { /* Another photo or profile replaced this one. */ }
+        } catch is CancellationError { return }
+        catch { self.error = error.localizedDescription }
     }
 
     var job: Task<Void, Never>?
@@ -341,7 +379,12 @@ final class Library {
     init(catalogue: Catalogue) throws {
         self.catalogue = catalogue
         let loaded = try catalogue.loadUpdated()
-        viewer = Imaging(previews: catalogue.previews, photos: loaded)
+        viewer = Imaging(previews: catalogue.previews)
+        if let change = catalogue.upgrade {
+            model.updated = change.slots
+            upgrade = (change.slots.count, change.backup)
+        }
+        pendingBalances = Dictionary(grouping: loaded.indices.filter { loaded[$0].pendingBalance }) { loaded[$0].digest }
         worker = Imaging(previews: catalogue.previews)
         trackedFolders = try catalogue.trackedFolders()
         savedFilters = try catalogue.savedFilters()
@@ -426,6 +469,7 @@ final class Library {
         case .rejects: (SG_REJECTS, "")
         case .duplicates: (SG_DUPLICATES, "")
         case .unavailable: (SG_UNAVAILABLE, "")
+        case .updated: (SG_UPDATED, "")
         case .album(let name): (SG_ALBUM, name)
         case .folder(let path): (SG_FOLDER, path)
         }
@@ -502,6 +546,13 @@ final class Library {
         before = false
     }
 
+    private func reportSkipped(_ count: Int, after message: String = "") {
+        guard error == nil else { return }
+        if count > 0 {
+            status = (message.isEmpty ? "" : message + " ") + "Skipped \(photoCountLabel(count)) that flowstate couldn’t display."
+        } else if !message.isEmpty { status = message }
+    }
+
     func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false) {
         draft = nil
         before = false
@@ -509,26 +560,27 @@ final class Library {
         if sync && !reset {
             apply(edits, raw: photo.isRaw, to: selected, from: photo)
         } else {
-            change(sync ? selected : [photo.id]) { $0.edits = edits }
+            updateEdits(sync ? selected : [photo.id]) { $0.edits = edits }
         }
     }
 
     private func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [], from source: Photo? = nil) {
-        let slots = model.positions(targets)
-        guard !slots.isEmpty else { return }
+        if let source, !viewer.canEdit(source) { reportSkipped(1); return }
+        let all = model.positions(targets)
+        let slots = all.filter { viewer.canEdit(photos[$0]) }
+        guard !slots.isEmpty else { reportSkipped(all.count); return }
         do {
             let recipients = slots.filter { photos[$0].id != source?.id }
             let (values, skipped) = try edits.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
                                                        groups: groups, previous: source?.edits)
             var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
             if let source { replacements[source.id] = edits }
-            updateEdits(targets) { photo in
+            updateEdits(Set(replacements.keys)) { photo in
                 if let value = replacements[photo.id] { photo.edits = value }
             }
-            if skipped > 0 && error == nil {
-                let kind = raw ? "finished" : "RAW"
-                status = "White Balance skipped for \(skipped) \(kind) photo\(skipped == 1 ? "" : "s")."
-            }
+            let kind = raw ? "finished" : "RAW"
+            let message = skipped == 0 ? "" : "White Balance skipped for \(skipped) \(kind) photo\(skipped == 1 ? "" : "s")."
+            reportSkipped(all.count - slots.count, after: message)
         } catch { self.error = error.localizedDescription }
     }
 
@@ -576,6 +628,7 @@ final class Library {
     }
 
     func autoAdjust(_ photo: Photo, whiteBalance: Bool, point: CGPoint? = nil) {
+        guard viewer.canEdit(photo) else { reportSkipped(1); return }
         endTools()
         run { [self] in
             let reading = try await viewer.meter(photo, point: point, whiteBalance: whiteBalance)
@@ -592,9 +645,9 @@ final class Library {
         }
     }
 
-    func mark(_ update: @escaping (inout Photo) -> Void) {
+    func mark(editsOnly: Bool = false, _ update: @escaping (inout Photo) -> Void) {
         guard let current else { return }
-        change(sg_mark_selection(workspace) ? selected : [current], update)
+        change(sg_mark_selection(workspace) ? selected : [current], editsOnly: editsOnly, update)
     }
 
     var hasRecipients: Bool { selected.count > 1 && current.map(selected.contains) == true }
@@ -609,6 +662,7 @@ final class Library {
                   WorkspaceKeys.finishEntry() else { return }
         }
         guard let source = active else { return }
+        guard viewer.canEdit(source) else { reportSkipped(1); return }
         switch source.matchedExposure(to: source) {
         case .missingMetadata:
             status = "Active photo needs aperture, shutter speed and ISO"
@@ -618,6 +672,7 @@ final class Library {
             return
         case .matched: break
         }
+        let unavailable = selection.filter { $0.id != source.id && !viewer.canEdit($0) }.count
         var changed = 0, missing = 0, outside = 0
         updateEdits(selected.subtracting([source.id])) { photo in
             switch photo.matchedExposure(to: source) {
@@ -634,6 +689,7 @@ final class Library {
         status = "Exposure · \(changed) changed"
         if missing > 0 { status += " · \(missing) missing EXIF" }
         if outside > 0 { status += " · \(outside) outside ±5 EV" }
+        reportSkipped(unavailable, after: status)
     }
 
     func syncImmediately() {
@@ -696,9 +752,11 @@ final class Library {
     func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, _ update: @escaping (inout Photo) -> Void) {
         guard !searchPending else { return }
         let ids = targets ?? selected
-        let indices = model.positions(ids)
+        let all = model.positions(ids)
+        let indices = editsOnly ? all.filter { viewer.canEdit(photos[$0]) } : all
         let changed = updated(indices, update)
         if editsOnly {
+            reportSkipped(all.count - indices.count)
             let edited = zip(indices, changed).filter { photos[$0].edits != $1.edits }
             if !edited.isEmpty {
                 before = false

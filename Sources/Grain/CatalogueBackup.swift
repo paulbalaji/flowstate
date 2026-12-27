@@ -18,12 +18,13 @@ extension Catalogue {
         try snapshot(from: source, project: true, to: destination)
     }
 
-    func backupBeforeUpdate(to version: Int) throws {
+    func backupBeforeUpdate(to version: Int) throws -> URL {
         guard let identity = try FileStamp(file)?.identity, atOriginalPath else { throw Self.moved }
         let base = file.deletingPathExtension().lastPathComponent
         let name = "\(base) before v\(version) \(UUID().uuidString).flowstate"
         let destination = file.deletingLastPathComponent().appending(path: name)
         try Self.snapshot(from: file, project: projectURL != nil, to: destination, identity: identity)
+        return destination
     }
 
     // Use a separate SQLite reader. The open catalogue stays on its own actor.

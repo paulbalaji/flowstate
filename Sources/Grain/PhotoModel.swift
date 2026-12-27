@@ -93,11 +93,16 @@ package final class PhotoModel {
     deinit { sg_model_destroy(model) }
 
     package var search: PhotoSearch?
+    package var updated = Set<Int>()
     package func update(_ photos: [Photo], at slots: [Int], searchable: Bool = false,
                         folder: (Int) -> String = { _ in "" }) {
         guard !slots.isEmpty else { return }
         var fields = Fields()
-        let rows = slots.map { fields.record(photos[$0], folder: folder($0), searchable: searchable) }
+        let rows = slots.map {
+            var row = fields.record(photos[$0], folder: folder($0), searchable: searchable)
+            row.updated = updated.contains($0)
+            return row
+        }
         sg_model_update(model, fields.bytes, rows, slots, rows.count)
         count = max(count, (slots.max() ?? -1) + 1)
     }

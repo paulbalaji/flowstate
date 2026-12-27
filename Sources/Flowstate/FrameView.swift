@@ -165,8 +165,6 @@ struct FrameView: View {
                 try Task.checkCancellation()
                 failure = nil
                 rendered = (request, result.image, result.outdated, originalRevision, before || engine.showsProfile(photo))
-                // A picture from the cache never went through `load`.
-                if ready != nil { await engine.shareProxy(photo) }
             } catch {
                 if !Task.isCancelled { failure = (request, originalRevision, error.localizedDescription) }
             }
