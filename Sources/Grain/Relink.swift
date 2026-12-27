@@ -14,13 +14,43 @@ package struct FileStamp: Hashable, Codable {
     let seconds, nanos, changeSeconds, changeNanos: Int
     let placeholder: Bool
 
+    // A card may expose a precise write time until it rereads the directory
+    // entry. Only the same file with the same bytes can adopt the new times.
+    func refreshed(_ url: URL, digest: String, file: FileHandle? = nil,
+                   afterRename: Bool = false, requireDigest: Bool = false) throws -> FileStamp? {
+        guard !placeholder, let current = try FileStamp(url), !current.placeholder, size == current.size else { return nil }
+        if let file {
+            var info = stat()
+            guard fstat(file.fileDescriptor, &info) == 0, current.identity == Identity(device: info.st_dev, inode: info.st_ino),
+                  info.st_size == size, !afterRename || info.st_nlink == 1 else { return nil }
+        }
+        // FAT numbers empty files by directory entry, and macOS 15 numbers any new
+        // file on FAT32 provisionally until its rename. Only a descriptor held
+        // across the rename can identify one after its number changes.
+        let renumbered = current.identity != identity
+        guard !renumbered || (afterRename && file != nil && current.identity.device == identity.device) else { return nil }
+        if !requireDigest && !renumbered && (current == self || (afterRename && current.seconds == seconds && current.nanos == nanos)) {
+            return current
+        }
+        let handle = try file ?? FolderDiscovery.openLocal(url)
+        defer { if file == nil { try? handle.close() } }
+        let opened = try FileStamp(descriptor: handle.fileDescriptor)
+        guard opened.identity == current.identity, opened.size == size, !opened.placeholder else { return nil }
+        try handle.seek(toOffset: 0)
+        guard try Imaging.digest(handle) == digest, try FileStamp(descriptor: handle.fileDescriptor) == opened,
+              try FileStamp(url) == current else { return nil }
+        return current
+    }
+
     func verifiedDigest(_ url: URL) throws -> String {
         guard !placeholder else { throw Failure("The file is not available locally.") }
         let handle = try FolderDiscovery.openLocal(url)
         defer { try? handle.close() }
-        guard try FileStamp(descriptor: handle.fileDescriptor) == self else { throw Failure("A file changed during verification. Search again.") }
+        let opened = try FileStamp(descriptor: handle.fileDescriptor)
+        let changed = Failure("A file changed during verification. Search again.")
+        guard opened.identity == identity, opened.size == size, !opened.placeholder else { throw changed }
         let digest = try Imaging.digest(handle)
-        guard try FileStamp(url) == self else { throw Failure("A file changed during verification. Search again.") }
+        guard try opened.refreshed(url, digest: digest, file: handle) != nil else { throw changed }
         return digest
     }
 
@@ -78,7 +108,7 @@ package struct VerifiedMove: Sendable {
     let details: Photo?
     let photo: Photo
     let destination: URL
-    private let before: FileStamp?
+    private let before: (stamp: FileStamp, digest: String)?
     private let after: FileStamp
 
     package static func verify(_ requests: [(Photo, URL)], requireDirect: Bool = false) throws -> [VerifiedMove] {
@@ -106,9 +136,13 @@ package struct VerifiedMove: Sendable {
             guard sources.insert(photo.url).inserted, destinations.insert(after.identity).inserted else {
                 throw Failure("Each original needs a different file.")
             }
-            let before = try FileStamp(photo.url)
-            if let before, try before == photo.pendingStamp || before.verifiedDigest(photo.url) == photo.digest {
-                throw Failure("The original is already available.")
+            var before: (FileStamp, String)?
+            if let stamp = try FileStamp(photo.url) {
+                let available = Failure("The original is already available.")
+                if stamp == photo.pendingStamp { throw available }
+                let actual = try stamp.verifiedDigest(photo.url)
+                guard actual != photo.digest else { throw available }
+                before = (stamp, actual)
             }
             moves.append(VerifiedMove(details: details, photo: photo, destination: url, before: before, after: after))
         }
@@ -117,8 +151,10 @@ package struct VerifiedMove: Sendable {
 
     func checkUnchanged() throws {
         try Task.checkCancellation()
-        guard try FileStamp(photo.url) == before, try FileStamp(destination) == after else {
-            throw Failure("A file changed during verification. Search again.")
-        }
+        let changed = Failure("A file changed during verification. Search again.")
+        if let before {
+            guard try before.stamp.refreshed(photo.url, digest: before.digest) != nil else { throw changed }
+        } else if try FileStamp(photo.url) != nil { throw changed }
+        guard try after.refreshed(destination, digest: details?.digest ?? photo.digest) != nil else { throw changed }
     }
 }

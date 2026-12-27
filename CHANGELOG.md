@@ -65,6 +65,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The grid toolbar fits the smallest window. In narrow windows, open Shooting Statistics from the Library menu.
 - When every file is skipped, Export says nothing was exported.
 - VoiceOver identifies selected grid photos, star ratings and snapshot actions. Saving a snapshot shows when you are editing a virtual copy.
+- Import, export, post-processing and reconnecting originals now recognise unchanged files when a card or drive rounds the modification time.
 - Export stops if its folder is moved or replaced. If the previous file cannot go to the Trash, the result shows its new name.
 - You can stop opening a project on an unresponsive drive. Moving a preset to the Trash no longer holds up editing.
 - A slow card or drive no longer stops you editing or cancelling during import, export or reconnection.

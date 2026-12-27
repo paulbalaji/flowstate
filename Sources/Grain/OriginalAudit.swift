@@ -101,7 +101,11 @@ package actor OriginalAudit {
                     let canCompare = actual != expected && photo.dngDigest != nil
                     if needsBaseline || canCompare, let picture = Imaging.dngDigest(url, data),
                        actual == expected || picture == photo.dngDigest {
-                        updates[url] = Update(photo, actual, picture, key.stamp)
+                        guard let current = try key.stamp.refreshed(url, digest: actual, file: file) else {
+                            results[url] = .unreadable
+                            continue
+                        }
+                        updates[url] = Update(photo, actual, picture, current)
                         // Until the catalogue commits this change, a cancelled or deferred
                         // batch must be able to propose it again on the next pass.
                         continue
@@ -109,8 +113,8 @@ package actor OriginalAudit {
                 } else {
                     actual = try verified[key] ?? Imaging.digest(url)
                 }
-                guard try FileStamp(url) == key.stamp else { results[url] = .unreadable; continue }
-                verified[key] = actual
+                guard let current = try key.stamp.refreshed(url, digest: actual) else { results[url] = .unreadable; continue }
+                verified[CacheKey(stamp: current, volume: key.volume)] = actual
                 if actual != expected { results[url] = .changed }
             } catch {
                 try Task.checkCancellation()

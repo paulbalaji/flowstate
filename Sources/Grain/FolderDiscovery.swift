@@ -46,10 +46,11 @@ package actor FolderDiscovery {
 
     // Darwin's no-follow flag covers every component, including directories
     // replaced with links since enumeration. Expand the system aliases only.
-    static func openLocal(_ url: URL, directory: Bool = false) throws -> FileHandle {
+    static func openLocal(_ url: URL, directory: Bool = false, ejectable: Bool = false) throws -> FileHandle {
         let path = url.path
         let physical = path.hasPrefix("/var/") || path.hasPrefix("/tmp/") ? "/private" + path : path
-        let fd = open(physical, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW_ANY | (directory ? O_DIRECTORY : 0))
+        let fd = open(physical, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW_ANY | (directory ? O_DIRECTORY : 0) |
+                      (ejectable ? O_EVTONLY : 0))
         guard fd >= 0 else { throw Failure("Cannot open \(url.lastPathComponent) directly.") }
         return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }

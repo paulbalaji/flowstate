@@ -133,17 +133,13 @@ extension Imaging {
         try file.seek(toOffset: 0)
         guard try digest(file) == expected else { throw Failure("Source changed. Copy discarded.") }
         let changed = Failure("The destination changed during import.")
-        guard try FileStamp(descriptor: fd) == verified, try FileStamp(temporary) == verified else { throw changed }
+        guard let ready = try verified.refreshed(temporary, digest: expected, file: file) else { throw changed }
         try Task.checkCancellation()
         try beforePublish()
         try publishExclusive(temporary.lastPathComponent, to: destination.lastPathComponent, in: directory)
         published = true
         try flush(directory)
-        // Rename can advance ctime. Only take the new ctime from the same open file.
-        let stamp = try FileStamp(descriptor: fd)
-        guard stamp.size == verified.size,
-              stamp.seconds == verified.seconds, stamp.nanos == verified.nanos,
-              try FileStamp(destination) == stamp else { throw changed }
+        guard let stamp = try ready.refreshed(destination, digest: expected, file: file, afterRename: true) else { throw changed }
         return stamp
     }
 
@@ -322,7 +318,7 @@ package actor ImportBatch {
     let destination: URL?
     let photographer: String
     private var unavailable: String?
-    private var receipts = [URL: FileStamp]()
+    private var receipts = OriginalAudit.Receipts()
 
     private var directory: DestinationDirectory?
     private var queued = Set<FileStamp.Identity>()
@@ -340,14 +336,21 @@ package actor ImportBatch {
     }
 
     package var copiedPhotos: Int {
-        Set(receipts.compactMap { url, stamp in url.pathExtension.lowercased() == "xmp" ? nil : stamp.identity }).count
+        Set(receipts.compactMap { url, receipt in url.pathExtension.lowercased() == "xmp" ? nil : receipt.stamp.identity }).count
     }
 
     package func recheck() -> [URL] {
         let device = try? destination.map(checkFolder)
-        return receipts.compactMap { url, stamp in
-            device == stamp.identity.device && (try? FileStamp(url)) == stamp ? nil : url
-        }.sorted { $0.path < $1.path }
+        var failures = [URL]()
+        for (url, receipt) in receipts {
+            guard device == receipt.stamp.identity.device,
+                  let current = try? receipt.stamp.refreshed(url, digest: receipt.hash) else {
+                failures.append(url)
+                continue
+            }
+            if current != receipt.stamp { receipts[url] = (current, receipt.hash) }
+        }
+        return failures.sorted { $0.path < $1.path }
     }
     var known = [Photo.ID: String]()
     var candidates = [Int: [URL]]()
@@ -602,13 +605,6 @@ package actor ImportBatch {
             if destination == nil { return nil }
         }
         let target = destination?.appending(component: name) ?? url
-        // Recheck the bytes if a drive rounded the time while flushing.
-        func recheck(_ url: URL, _ stamp: FileStamp) throws -> FileStamp? {
-            guard let current = try FileStamp(url), current.identity == stamp.identity,
-                  current.size == stamp.size, !current.placeholder else { return nil }
-            if current != stamp, try current.verifiedDigest(url) != digest { return nil }
-            return current
-        }
         var recovered = false
         if let destination {
             let device = try checkFolder(destination)
@@ -631,7 +627,7 @@ package actor ImportBatch {
             let matches = try verified[digest]?.compactMap { match -> (url: URL, stamp: FileStamp)? in
                 guard match.stamp.identity.device == device, match.stamp.identity != source.identity,
                       !exact || match.stamp.identity == targetStamp?.identity,
-                      let current = try recheck(match.url, match.stamp) else { return nil }
+                      let current = try match.stamp.refreshed(match.url, digest: digest) else { return nil }
                 var relation = FileManager.URLRelationship.other
                 try FileManager.default.getRelationship(&relation, ofDirectoryAt: destination, toItemAt: match.url)
                 return relation == .contains ? (match.url, current) : nil
@@ -645,20 +641,25 @@ package actor ImportBatch {
                 defer { try? folder.close() }
                 try flush(file.fileDescriptor)
                 try flush(folder.fileDescriptor)
-                guard let current = try recheck(match.url, match.stamp) else {
+                guard let checked = try match.stamp.refreshed(match.url, digest: digest, file: file) else {
                     throw Failure("The destination changed during import.")
                 }
-                guard try FileStamp(url) == source else { throw Failure("The original changed during import.") }
-                if let index = verified[digest]?.firstIndex(where: { $0.url == match.url }) {
-                    verified[digest]?[index].stamp = current
+                guard try source.refreshed(url, digest: digest) != nil else { throw Failure("The original changed during import.") }
+                if checked != match.stamp {
+                    hashes[checked] = digest
+                    if let index = verified[digest]?.firstIndex(where: { $0.url == match.url }) {
+                        verified[digest]?[index].stamp = checked
+                    }
                 }
-                receipts[match.url] = current
-                let registered = known[PathKey(match.url.path)]
-                if registered == digest || current.identity != targetStamp?.identity { return nil }
-                guard let checked = try recheck(target, current) else { throw Failure("The destination changed during import.") }
-                receipts[target] = checked
+                receipts[match.url] = (checked, digest)
+                // Recover only an uncatalogued copy at the exact destination.
+                if known[PathKey(match.url.path)] == digest || checked.identity != targetStamp?.identity { return nil }
+                guard try checked.refreshed(target, digest: digest, file: file) != nil else {
+                    throw Failure("The destination changed during import.")
+                }
                 if known[PathKey(target.path)] == digest { return nil }
-                guard registered == nil else { throw Failure("Another catalogue entry already uses this destination.") }
+                guard known[PathKey(match.url.path)] == nil else { throw Failure("Another catalogue entry already uses this destination.") }
+                receipts[target] = (checked, digest)
                 recovered = true
             }
             if known[PathKey(target.path)] != nil {
@@ -671,26 +672,29 @@ package actor ImportBatch {
                 // competing RAW with the same stem, even on a successful retry.
                 for ext in companions {
                     let original = target.deletingPathExtension().appendingPathExtension(ext)
-                    guard let checked = receipts[original], try FileStamp(original) == checked else {
+                    guard let checked = receipts[original], try checked.stamp.refreshed(original, digest: checked.hash) != nil else {
                         throw Failure("The matching original was not verified.")
                     }
                 }
             })
-            receipts[target] = stamp
+            receipts[target] = (stamp, digest)
             verified[digest, default: []].append((target, stamp))
         }
-        guard try FileStamp(url) == source else { throw Failure("The original changed during import.") }
-        let stamp = receipts[target] ?? source
-        guard try FileStamp(target) == stamp else {
+        guard try source.refreshed(url, digest: digest) != nil else { throw Failure("The original changed during import.") }
+        guard let stamp = try (receipts[target]?.stamp ?? source).refreshed(target, digest: digest) else {
             throw Failure("The destination changed during import.")
         }
+        if destination != nil { receipts[target] = (stamp, digest) }
         return Original(source: url, url: target, digest: digest, stamp: stamp)
     }
 
     package func open(_ item: Original, publish: @MainActor @Sendable (Photo) async throws -> Bool) async throws -> Photo? {
         try Task.checkCancellation()
         let photo = try await engine.read(item.url, digest: item.digest, photographer: photographer)
-        guard try FileStamp(item.url) == item.stamp else { throw Failure("The file changed during import.") }
+        guard let current = try item.stamp.refreshed(item.url, digest: item.digest) else {
+            throw Failure("The file changed during import.")
+        }
+        if destination != nil { receipts[item.url] = (current, item.digest) }
         try Task.checkCancellation()
         let added = try await publish(photo)
         known[photo.id] = photo.digest
