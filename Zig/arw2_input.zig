@@ -137,24 +137,12 @@ fn long(ifd: Ifd, tag: u16) !u32 {
 }
 
 fn mosaic(data: []const u8, offset: usize) !Ifd {
-    // Sony places the strip descriptors after its curve and BitsPerSample
-    // last. Accept unsorted rows here only, still rejecting duplicate tags.
-    const count: usize = tiff.short(try tiff.region(data, offset, 2), .little);
+    const count = tiff.short(try tiff.region(data, offset, 2), .little);
     if (count == 0 or count > 128) return error.InvalidDirectory;
-    const dir = try tiff.region(data, offset, 6 + 12 * count);
-    if (tiff.word(dir[dir.len - 4 ..], .little) != 0) return error.InvalidDirectory;
-    const rows = std.mem.bytesAsSlice([12]u8, dir[2 .. dir.len - 4]);
-    for (rows, 0..) |*row, i| {
-        const tag = tiff.short(row, .little);
-        for (rows[0..i]) |*prior| {
-            if (tiff.short(prior, .little) == tag) return error.InvalidDirectory;
-        }
-        switch (tag) {
-            0, 274, 330 => return error.UnsupportedArw,
-            else => {},
-        }
-    }
-    return .{ .data = data, .order = .little, .rows = rows };
+    const raw = try Ifd.init(data, .little, offset);
+    if (tiff.word(data[offset + 2 + 12 * raw.rows.len ..], .little) != 0) return error.InvalidDirectory;
+    if (raw.find(274) != null or raw.find(330) != null) return error.UnsupportedArw;
+    return raw;
 }
 
 fn asShot(raw: Ifd) ![3]f64 {
@@ -216,7 +204,7 @@ pub fn parse(bytes: []const u8) !Input {
     const start: usize = try long(raw, 273);
     const length = try long(raw, 279);
     if (start < sub + 6 + 12 * raw.rows.len or
-        start < first + 6 + 12 * root.rows.len) return error.UnsupportedArw;
+        (start < first + 6 + 12 * root.rows.len and first < start + length)) return error.UnsupportedArw;
     root.data = bytes[0..@min(start, bytes.len)];
     raw.data = root.data;
 
@@ -355,6 +343,9 @@ test "ARW2 borrows one full strip and reads unsorted curve, white balance and IS
         if (parse(data)) |_| return error.ExpectedRejection else |_| {}
         data[i] ^= 1;
     }
+    tiff.field(data, 58, .little, 330, 4, 1, 8);
+    try std.testing.expectError(error.InvalidOffset, parse(data));
+    @memcpy(data[0..header.len], &header);
     // Duplicate tag, too many rows, wrong channel type, and an out-of-prefix curve.
     tiff.field(data, 358, .little, 256, 3, 1, 14);
     try std.testing.expectError(error.InvalidDirectory, parse(data));

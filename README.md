@@ -17,8 +17,6 @@ A photo workspace for the Mac, for people who know Lightroom. Import a shoot, cu
 
 Photos from Glacier National Park, National Park Service. [Credits](docs/screenshots.md)
 
-Sort the Library by import order, capture time or highest rating.
-
 ## Before you rely on it
 
 - **Colour and Monochrome** are built in. You can edit and export without Lightroom. Colours may differ from Lightroom, and older edits can look different.
@@ -34,7 +32,7 @@ On all seven cameras, flowstate opens supported RAW files at any ISO, even if th
 | Leica Q3 | Tested from 100 to 100000 | 60 MP DNG, including centred digital zoom crops. Excludes the Q3 43 | Landscape or portrait |
 | Canon EOS R6 Mark III | Tested from 100 to 12800 in RAW, 100 in C-RAW | Full-size RAW or C-RAW CR3, or a supported lossless DNG conversion | Landscape or portrait |
 | Canon EOS 5D Mark IV | Tested from 100 to 8000 in full-size CR2, 100 in mRAW and sRAW, 1600 to 102400 in converted DNG | Full-size CR2, including Dual Pixel, or a supported lossless DNG conversion. One mRAW and one sRAW opened. No multiple exposures | Landscape or portrait |
-| Nikon ZR | Tested from 100 to 4000 | Lossless 14-bit NEF. Unknown lens corrections are skipped. No High Efficiency | Landscape |
+| Nikon ZR | Tested from 100 to 4000 | Lossless 14-bit NEF. Unknown lens corrections are skipped. No High Efficiency | Landscape. Portrait checked only on rotated copies |
 | Sony α7 IV | Tested from 100 to 12800 lossless and 100 to 25600 uncompressed | Full-size lossless or uncompressed ARW | Landscape or portrait |
 | Sony α7 IV | Tested from 100 to 2500 in 14-bit and 100 to 6400 in 12-bit | Full-size compressed ARW | Landscape or portrait |
 | Ricoh GR III | Tested from 100 to 51200 | Original DNG. Not the GR IIIx | Landscape or portrait |
@@ -54,7 +52,7 @@ On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW.
 
 The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 when present.
 
-We have [few examples](docs/raw-profiles.md#profile-tiffs-across-the-supported-iso-ranges) of standard 5D Mark IV RAW at ISO 200 to 5000, Nikon ZR with a NIKKOR lens above ISO 100 and lossless α7 IV at ISO 101 to 399.
+We have few examples of standard 5D Mark IV RAW at ISO 200 to 5000, Nikon ZR with a NIKKOR lens above ISO 100 and lossless α7 IV at ISO 101 to 399.
 
 ## Choose a profile in Develop
 
@@ -66,7 +64,7 @@ In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos 
 - **Lens Corrections** says which corrections the file carries and which are applied.
 - RAW photos use As Shot or your own Temp in Kelvin and Tint. For JPEG, HEIC, PNG and TIFF photos, 6500 and 0 mean As Shot.
 - JPEG and [TIFF](#export-tiffs) export use the same profile with your edits, at full size.
-- In 0.3.0, RAW photos start without sharpening or colour noise reduction. Lightroom starts with **Sharpening → Amount** at 40 and **Noise Reduction → Colour** at 25.
+- In 0.3.1, RAW photos start without sharpening or colour noise reduction. Lightroom starts with **Sharpening → Amount** at 40 and **Noise Reduction → Colour** at 25.
 - Lens corrections are automatic. You can still adjust distortion and vignetting manually.
 - Copy, Sync and Paste carry the profile.
 - When the original is offline, Loupe, Compare and Develop can show the preview saved by Add. Grid and the filmstrip mark camera previews until your RAW colours are ready.
@@ -75,7 +73,7 @@ In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos 
 
 Choose **TIFF** in **Export** to continue in another editor. You get a full-size 16-bit file with your edits and crop, and you can export a batch. Set the **Colour space** to ProPhoto RGB, Display P3 or sRGB, and a long edge if you want smaller files.
 
-A photo that can’t be exported is listed with the reason, and the rest of the batch continues. For a RAW and JPEG pair, flowstate exports the RAW.
+A photo that can’t be exported is listed with the reason, and the rest of the batch continues. Select both files in a RAW and JPEG pair to make the TIFF from the RAW.
 
 ## Install
 
@@ -105,7 +103,7 @@ Run `Scripts/install.sh` to install or update the copy in `/Applications`.
 ## First shoot
 
 1. **Import** with ⇧⌘I. **Add** is the default for folders, even after a card, unless you choose **Copy** for folders. It leaves originals in place and lets you start editing while photo details load. **Copy** checks every selected original before opening photos, even if a RAW cannot be opened. Exact duplicates already copied to that folder are skipped. Cards and USB sticks default to **Copy**, including when reviewing a tracked folder. Choose a drive separate from the card. Choose **Second copy…** for another checked copy on a different drive. If flowstate cannot tell whether the drives are separate, it tells you. Names already in the folder get a number, keeping RAW, JPEG and XMP files together.
-2. **Cull** in Grid (G), Loupe (E) or Compare (C). Press 1 to 5 to rate, 0 to clear, P to pick, X to reject and U to unflag. Hold Shift to move to the next photo. Filter by rating, camera, lens, exposure or time, then drag photos into collections or save the search as a smart collection. In the unreleased build, press ⌘N in Library to create a collection from the selection.
+2. **Cull** in Grid (G), Loupe (E) or Compare (C). Sort by import order, capture time or highest rating. Press 1 to 5 to rate, 0 to clear, P to pick, X to reject and U to unflag. Hold Shift to move to the next photo. Filter by rating, camera, lens, exposure or time, then drag photos into collections or save the search as a smart collection. In the unreleased build, press ⌘N in Library to create a collection from the selection.
 3. **Develop** with D. Press R to crop, W for white balance, V for Monochrome, J for clipping, `\` for the original and Y for before and after. Click a slider’s name, then use `+` and `−` to change it. Double-click the name to reset it.
 4. **Export** with ⇧⌘E. Choose JPEGs, TIFFs, original RAWs or JPEGs with RAWs. Only selected photos are exported.
 
@@ -167,7 +165,7 @@ Work in the default catalogue or choose **File → New Project** for a separate 
 
 In the unreleased build, reopening a project or the default catalogue on this Mac brings back your photo, folder or collection, filters, sort order and place in the grid. Develop reopens only on the same photo or virtual copy. If it’s gone or hidden, you return to the grid at a nearby photo. Click **Filtered** to clear a search or filter. Restored backups start in the grid.
 
-**File → Back Up Catalogue…** saves edits, ratings and collections, **not your photographs**. **File → Restore Catalogue…** opens a backup as a new project. Opening the backup with ⌘O edits the backup itself. Close a project before moving its file. **Export Catalogue Metadata** writes every photo’s details, even those hidden by filters, and cannot be restored. Keep both files private. They contain file paths and can include camera serial numbers. When an older catalogue needs an update, flowstate first saves a backup beside it. Earlier versions can open that backup. Use the current version for the updated catalogue.
+**File → Back Up Catalogue…** saves edits, ratings and collections, **not your photographs**. **File → Restore Catalogue…** opens a backup as a new project. Opening the backup with ⌘O edits the backup itself. Close a project before moving its file. **Export Catalogue Metadata** writes every photo’s details, even those hidden by filters, and cannot be restored. Keep both files private. They contain file paths and can include camera serial numbers.
 
 ### Track a shoot folder
 
@@ -191,9 +189,11 @@ Your folders appear above Lightroom’s. Click the arrow to see what will change
 
 If you replace a preset, press ⌘Z to restore the previous settings. All catalogues share your presets. To take them to another Mac, copy the contents of `~/Library/Application Support/flowstate/Presets` to the same folder there and choose **Settings → Read Presets Again**.
 
+flowstate doesn’t apply Lightroom edits from XMP files or from XMP saved inside a RAW. If another app writes metadata into a photo after import, flowstate treats it as a changed original and won’t export it. Restore the original from a backup, or import the changed file under a new name. To keep your flowstate edits, select the old photo, copy the settings you want with ⇧⌘C, then select the new photo and paste with ⇧⌘V.
+
 ## Bring presets and catalogues from Lightroom
 
-The app finds your installed Lightroom presets, both XMP and older `.lrtemplate` files. Use + under **Presets** to add others. Click the arrow beside a preset to see its settings. Black and white profiles become Monochrome and other profiles become Colour. Presets that use Modern 01 adjust Saturation. Those that use B&W 03 adjust Contrast and the Aqua and Blue sliders in B&W Mix. You can change these settings after applying the preset. Masks and automatic B&W mixes are skipped. [How settings are mapped](docs/lightroom-coverage.md#preset-mapping).
+The app finds your installed Lightroom presets, both XMP and older `.lrtemplate` files. Use + under **Presets** to add others. Click the arrow beside a preset to see its settings. Clicking the preset applies it. Black and white profiles become Monochrome and other profiles become Colour. Presets that use Modern 01 adjust Saturation. Those that use B&W 03 adjust Contrast and the Aqua and Blue sliders in B&W Mix. You can change these settings after applying the preset. Masks and automatic B&W mixes are skipped. [How settings are mapped](docs/lightroom-coverage.md#preset-mapping).
 
 ### Try a Classic catalogue locally
 
@@ -211,7 +211,7 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 ## Roadmap
 
-**[0.3.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.3.0) is out.** Library and Develop have a [new layout](https://github.com/paulbalaji/flowstate/issues/122) in neutral greys. Edit in [Colour or Monochrome](https://github.com/paulbalaji/flowstate/issues/74) without Lightroom Classic and export [16-bit TIFFs](#export-tiffs). [High ISO comparisons](#required-raw-cameras) show where photos still differ from Lightroom.
+**[0.3.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.3.1) is out.** It opens Nikon ZR photos marked as portrait, and more RAWs that other apps changed before you imported them. In 0.3.0, Library and Develop got a [new layout](https://github.com/paulbalaji/flowstate/issues/122) in neutral greys. Edit in [Colour or Monochrome](https://github.com/paulbalaji/flowstate/issues/74) without Lightroom Classic and export [16-bit TIFFs](#export-tiffs). [High ISO comparisons](#required-raw-cameras) show where photos still differ from Lightroom.
 
 - **0.4.0 planned** · Check focus at 100% or 200%. [Compare up to six photos](https://github.com/paulbalaji/flowstate/issues/46). Save snapshots, virtual copies and [your own Develop and export presets](https://github.com/paulbalaji/flowstate/issues/25). Create a collection with ⌘N in Library, save a preset with ⇧⌘N in Develop or repeat an export with ⌥⇧⌘E. Preview presets, profiles and grain types before applying them. [Find the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124). Reduce coloured speckle on new RAW photos with **Noise Reduction → Colour** at 25. Reset returns to 25 on RAW photos and 0 on finished pictures. Existing photos keep their noise settings. Check [noise and colour across the full ISO range](https://github.com/paulbalaji/flowstate/issues/126) on all seven cameras. Update the photo faster as you drag a slider and match noisy shadows to the export when you let go. Add [free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [healing](https://github.com/paulbalaji/flowstate/issues/22), [gradient masks](https://github.com/paulbalaji/flowstate/issues/52) and [five grain types](https://github.com/paulbalaji/flowstate/issues/128).
 - **Later** · Once every ISO works, [try reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127). [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) is also planned.

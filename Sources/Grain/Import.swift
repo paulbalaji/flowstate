@@ -596,7 +596,14 @@ package actor ImportBatch {
             if destination == nil { return nil }
         }
         let target = destination?.appending(component: name) ?? url
-        var recovery: (url: URL, stamp: FileStamp)?
+        // Recheck the bytes if a drive rounded the time while flushing.
+        func recheck(_ url: URL, _ stamp: FileStamp) throws -> FileStamp? {
+            guard let current = try FileStamp(url), current.identity == stamp.identity,
+                  current.size == stamp.size, !current.placeholder else { return nil }
+            if current != stamp, try current.verifiedDigest(url) != digest { return nil }
+            return current
+        }
+        var recovered = false
         if let destination {
             let device = try checkFolder(destination)
             let size = Int(source.size)
@@ -615,15 +622,16 @@ package actor ImportBatch {
             }
             // A prior lookup may have hashed this file for another same-size original.
             // Stale matches cannot justify skipping a transfer.
-            let matches = try verified[digest]?.filter { match in
-                if match.stamp.identity.device != device || (exact && match.stamp != targetStamp) { return false }
-                guard match.stamp.identity != source.identity, try FileStamp(match.url) == match.stamp else { return false }
+            let matches = try verified[digest]?.compactMap { match -> (url: URL, stamp: FileStamp)? in
+                guard match.stamp.identity.device == device, match.stamp.identity != source.identity,
+                      !exact || match.stamp.identity == targetStamp?.identity,
+                      let current = try recheck(match.url, match.stamp) else { return nil }
                 var relation = FileManager.URLRelationship.other
                 try FileManager.default.getRelationship(&relation, ofDirectoryAt: destination, toItemAt: match.url)
-                return relation == .contains
+                return relation == .contains ? (match.url, current) : nil
             } ?? []
             if let match = matches.first(where: { known[PathKey($0.url.path)] == digest })
-                ?? matches.first(where: { $0.stamp == targetStamp }) ?? matches.first {
+                ?? matches.first(where: { $0.stamp.identity == targetStamp?.identity }) ?? matches.first {
                 // A failed directory flush can leave a complete file behind.
                 let file = try FolderDiscovery.openLocal(match.url)
                 defer { try? file.close() }
@@ -631,22 +639,27 @@ package actor ImportBatch {
                 defer { try? folder.close() }
                 try flush(file.fileDescriptor)
                 try flush(folder.fileDescriptor)
-                guard try FileStamp(match.url) == match.stamp else { throw Failure("The destination changed during import.") }
+                guard let current = try recheck(match.url, match.stamp) else {
+                    throw Failure("The destination changed during import.")
+                }
                 guard try FileStamp(url) == source else { throw Failure("The original changed during import.") }
-                receipts[match.url] = match.stamp
-                // Recover only an uncatalogued copy at the exact destination.
-                if known[PathKey(match.url.path)] == digest || match.stamp != targetStamp { return nil }
-                guard try FileStamp(target) == match.stamp else { throw Failure("The destination changed during import.") }
+                if let index = verified[digest]?.firstIndex(where: { $0.url == match.url }) {
+                    verified[digest]?[index].stamp = current
+                }
+                receipts[match.url] = current
+                let registered = known[PathKey(match.url.path)]
+                if registered == digest || current.identity != targetStamp?.identity { return nil }
+                guard let checked = try recheck(target, current) else { throw Failure("The destination changed during import.") }
+                receipts[target] = checked
                 if known[PathKey(target.path)] == digest { return nil }
-                guard known[PathKey(match.url.path)] == nil else { throw Failure("Another catalogue entry already uses this destination.") }
-                receipts[target] = match.stamp
-                recovery = match
+                guard registered == nil else { throw Failure("Another catalogue entry already uses this destination.") }
+                recovered = true
             }
             if known[PathKey(target.path)] != nil {
                 throw Failure("Another catalogue entry already uses this destination.")
             }
         }
-        if destination != nil, recovery == nil {
+        if destination != nil, !recovered {
             let stamp = try Imaging.copyVerified(url, to: target, expected: digest, in: directory?.handle, flush: flush, beforePublish: {
                 // Each drive has its own receipts. A JPEG cannot vouch for a
                 // competing RAW with the same stem, even on a successful retry.

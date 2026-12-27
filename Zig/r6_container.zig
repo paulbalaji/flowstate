@@ -203,8 +203,9 @@ pub fn parse(file: Bytes) !Container {
     // A cut exactly at the box boundary leaves no partial length to check.
     if (rest.len == 0) return error.DamagedFile;
     const data = try box(&rest, "mdat");
-    if (rest.len != 0) return invalid;
-    var lower = file.len - data.len;
+    const media_end = file.len - rest.len;
+    while (rest.len != 0) _ = try box(&rest, "free");
+    var lower = media_end - data.len;
 
     const uuid = try box(&movie, "uuid");
     try words(try slice(uuid, 0, 16), &.{ 0x85c0b687, 0x820f11e0, 0x8111f4ce, 0x462b6a48 });
@@ -225,7 +226,7 @@ pub fn parse(file: Bytes) !Container {
     _ = try track(&movie, 2, file, &lower);
     const raw = try track(&movie, 3, file, &lower);
     const tables = try makers(try track(&movie, 4, file, &lower));
-    if (movie.len != 0 or lower != file.len) return invalid;
+    if (movie.len != 0 or lower != media_end) return invalid;
     if (raw.entry.len < 82 or be32(raw.entry[78..]) != 0x10001) return invalid;
     const layout: Layout = switch (be32(raw.entry[24..])) {
         6960 << 16 | 4640 => Layout.full,

@@ -258,6 +258,26 @@ struct DevelopSlider: View {
     }
 }
 
+/// Takes the keyboard once it is in the window. SwiftUI may put it there later than the next update on macOS 15.
+final class EntryField: NSTextField {
+    weak var keyboard: WorkspaceKeys.Focus?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { release() }
+        else { DispatchQueue.main.async { [weak self] in self?.takeKeyboard() } }
+    }
+
+    /// Only while the number is still open, so a late call never opens it again.
+    @discardableResult func takeKeyboard() -> Bool {
+        guard window != nil, keyboard?.entry === self else { return false }
+        if currentEditor() == nil { selectText(nil) }
+        return currentEditor() != nil
+    }
+
+    func release() { if keyboard?.entry === self { keyboard?.entry = nil } }
+}
+
 /// AppKit provides explicit select-all on first activation on macOS 14.
 private struct SliderEntry: NSViewRepresentable {
     let label: String
@@ -266,7 +286,7 @@ private struct SliderEntry: NSViewRepresentable {
     let end: (Double?) -> Void
 
     func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField(string: label)
+        let field = EntryField(string: label)
         field.delegate = context.coordinator
         field.font = .figures(Style.body)
         field.alignment = .right
@@ -274,8 +294,8 @@ private struct SliderEntry: NSViewRepresentable {
         field.backgroundColor = NSColor(Color.well)
         field.textColor = NSColor(Color.ink)
         field.focusRingType = .none
+        field.keyboard = keyboard
         keyboard.entry = field
-        DispatchQueue.main.async { field.selectText(nil) }
         return field
     }
 
@@ -288,7 +308,8 @@ private struct SliderEntry: NSViewRepresentable {
         init(_ entry: SliderEntry) { self.entry = entry }
 
         func controlTextDidEndEditing(_ notification: Notification) {
-            guard let field = notification.object as? NSTextField else { return }
+            guard let field = notification.object as? EntryField else { return }
+            field.release()
             entry.end(cancelled ? nil : entry.scale.parse(field.stringValue))
         }
 

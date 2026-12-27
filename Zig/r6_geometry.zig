@@ -22,11 +22,15 @@ pub const uncorrected = Geometry{
 pub fn read(data: []const u8) !Geometry {
     // rawIfd checks the model, orientation, active area and default crop.
     const raw = try mosaic.rawIfd(data);
-    const root = try dng.Ifd.init(data, .little, 8);
-    const exif = try dng.Ifd.init(data, .little, dng.word(try root.read(34665, 4, 1), .little));
+    const root = try dng.Ifd.root(data);
+    const exif = try dng.Ifd.init(data, root.order, dng.word(try root.read(34665, 4, 1), root.order));
     const wide = wideLens(exif, maker(root)) catch false;
-    const op = raw.read(51022, 7, 184) catch return uncorrected;
-    return geometry(op, wide) catch uncorrected;
+    const entry = raw.find(51022) orelse return uncorrected;
+    const op = try raw.read(51022, 7, dng.word(entry[4..], raw.order));
+    if (op.len == 184 and dng.word(op[12..], .big) == 0)
+        return geometry(op, wide);
+    try raw.optionalOpcodes(51022);
+    return uncorrected;
 }
 
 // Only interpret the observed Adobe MakN wrapper, little-endian with original
@@ -52,8 +56,8 @@ fn wideLens(exif: dng.Ifd, note: ?[]const u8) !bool {
     if (note) |tiff| try checkMaker(tiff, wide);
     if (wide) {
         const focal = try exif.read(37386, 5, 1);
-        const den: u64 = dng.word(focal[4..], .little);
-        if (den == 0 or dng.word(focal, .little) != identity.rf20.mm * den) return error.UnsupportedLens;
+        const den: u64 = dng.word(focal[4..], exif.order);
+        if (den == 0 or dng.word(focal, exif.order) != identity.rf20.mm * den) return error.UnsupportedLens;
     }
     return wide;
 }

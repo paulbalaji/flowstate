@@ -333,13 +333,14 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         return 0;
     } else |_| if (zr.parse(data)) |input| {
         if (options.detail) return 8;
-        if (input.rotation != .none) return 1;
         const crop = input.area.active();
+        const w, const h = input.rotation.size(crop[2], crop[3]);
         const iso = dng.sensitivity(input.root) catch 0;
         frame.* = .{
             .model = .zr,
-            .width = crop[2],
-            .height = crop[3],
+            .rotation = input.rotation,
+            .width = w,
+            .height = h,
             .neutral = input.neutral,
             .baseline = sdr.zr_baseline,
             .iso = iso,
@@ -347,7 +348,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         const directions = sdr.zrLosslessDirections(iso, true);
         frame.colour.storage = zr.cameraFrame(allocator, input, directions, &frame.noise) catch return 5;
         if (options.imported) {
-            frame.colour.floor = 0.5 * (sdr.estimateBlack(allocator, frame.pixels(frame.colour), frame.width, input.neutral) catch return 6);
+            frame.colour.floor = 0.5 * (sdr.estimateBlack(allocator, frame.pixels(frame.colour), frame.sensorWidth(), input.neutral) catch return 6);
             return 0;
         }
     } else |err| {
