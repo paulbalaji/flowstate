@@ -112,25 +112,36 @@ pub export fn sg_iphone_profile_model(bytes: [*]const u8, len: usize) ?[*:0]cons
     return (@import("iphone_mosaic.zig").parse(bytes[0..len]) catch return null).model.ptr;
 }
 
-pub fn parse(data: []const u8) !Input {
-    const root = try Ifd.root(data);
-    const rotation = Rotation.fromRoot(root) catch return error.UnsupportedDng;
-    const offset: usize = dng.word(data[4..], root.order);
-    if (dng.word(data[offset + 2 + root.rows.len * 12 ..], root.order) != 0 or
-        try long(root, 254) != 1 or
-        (try root.read(50706, 1, 4))[0] != 1 or
-        !std.mem.eql(u8, try root.read(271, 2, 6), "Apple\x00") or
-        !std.mem.eql(u8, try root.read(272, 2, 14), "iPhone 18 Pro\x00") or
-        !try root.matches(50778, &.{17}) or !try root.matches(50779, &.{21}))
-        return error.UnsupportedDng;
+// A Bayer image may store its tiles directly in IFD0 instead of a SubIFD.
+pub fn checkRoot(root: Ifd, inline_bayer: bool) !void {
     for (root.rows) |*row| switch (dng.short(row, root.order)) {
         50707 => {
             const version = dng.word(try root.read(50707, 1, 4), .big);
             if (version < 0x01000000 or version > 0x01070000) return error.UnsupportedDng;
         },
         50706, 50708, 50721, 50722, 50727, 50728, 50730, 50732, 50778, 50779, 50935, 50936, 50940 => {},
-        else => |tag| if (!dng.previewTag(tag)) return error.UnsupportedDng,
+        else => |tag| if (!dng.previewTag(tag) and !(inline_bayer and bayerTag(tag))) return error.UnsupportedDng,
     };
+}
+
+pub fn bayerTag(tag: u16) bool {
+    return switch (tag) {
+        254, 256...259, 262, 277, 284, 322...325, 33421, 33422, 50710, 50711, 50713, 50714, 50717...50720, 50733, 50738, 50780, 50829, 51022, 51041, 51125 => true,
+        else => dng.descriptive(tag),
+    };
+}
+
+pub fn parse(data: []const u8) !Input {
+    const root = try Ifd.root(data);
+    const rotation = Rotation.fromRoot(root) catch return error.UnsupportedDng;
+    if (dng.word(data[root.offset + 2 + root.rows.len * 12 ..], root.order) != 0 or
+        try long(root, 254) != 1 or
+        (try root.read(50706, 1, 4))[0] != 1 or
+        !std.mem.eql(u8, try root.read(271, 2, 6), "Apple\x00") or
+        !std.mem.eql(u8, try root.read(272, 2, 14), "iPhone 18 Pro\x00") or
+        !try root.matches(50778, &.{17}) or !try root.matches(50779, &.{21}))
+        return error.UnsupportedDng;
+    try checkRoot(root, false);
 
     var input: Input = undefined;
     input.rotation = rotation.afterClockwise();

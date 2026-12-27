@@ -123,10 +123,13 @@ const Strip = struct {
 };
 
 fn strip(data: []const u8, preview_start: usize, offset: usize, auxiliary: bool) !Strip {
-    const raw = try Ifd.init(data[0..preview_start], .little, offset);
+    var raw = try Ifd.init(data[0..preview_start], .little, offset);
     if (raw.rows.len != @as(usize, 9) + @intFromBool(auxiliary) or
         !try raw.matches(259, &.{6}) or try long(raw, 0xc5d8) != 1 or try long(raw, 0xc5e0) != 1)
         return error.UnsupportedCr2;
+    const start: usize = try long(raw, 273);
+    if (start < offset + 6 + raw.rows.len * 12) return error.InvalidOffset;
+    raw.data = data[0..@min(start, preview_start)];
     const size: ?reduced_raw.Size = switch (try long(raw, 0xc6c5)) {
         1 => if (try raw.matches(256, &.{sensor_width}) and try raw.matches(257, &.{sensor_height}) and
             try raw.matches(0xc640, &.{ 1, slice_width, slice_width })) null else return error.UnsupportedCr2,
@@ -141,8 +144,6 @@ fn strip(data: []const u8, preview_start: usize, offset: usize, auxiliary: bool)
         else => return error.UnsupportedCr2,
     };
     if (auxiliary) _ = try raw.read(0xc6dd, 3, 256);
-    const start: usize = try long(raw, 273);
-    if (start <= preview_start) return error.InvalidOffset;
     const bytes = tiff.region(data, start, try long(raw, 279)) catch return error.DamagedFile;
     if (!std.mem.startsWith(u8, bytes, "\xff\xd8") or !std.mem.endsWith(u8, bytes, "\xff\xd9"))
         return error.DamagedFile;
@@ -151,40 +152,82 @@ fn strip(data: []const u8, preview_start: usize, offset: usize, auxiliary: bool)
 
 const header = "II*\x00\x10\x00\x00\x00CR\x02\x00";
 
+// ExifTool word-aligns JPEGs, including odd-length mRAW strips.
+fn adjacent(data: []const u8, end: usize, start: usize) bool {
+    return end == start or (end % 2 == 1 and end + 1 == start and data[end] == 0);
+}
+
 pub fn parse(data: []const u8) !Input {
-    if (data.len < 16 or !std.mem.startsWith(u8, data, header)) return error.InvalidHeader;
-    const offset: usize = tiff.word(data[12..], .little);
-    if (offset > data.len) return error.InvalidOffset;
-    const records = data[0..offset];
-    const root = try Ifd.init(records, .little, 16);
+    if (data.len < 16 or !std.mem.eql(u8, data[0..4], header[0..4]) or
+        !std.mem.eql(u8, data[8..12], header[8..12])) return error.InvalidHeader;
+    const first: usize = tiff.word(data[4..], .little);
+    const sensor: usize = tiff.word(data[12..], .little);
+    if (first < 16 or sensor > data.len) return error.InvalidOffset;
+    const records = data[0..sensor];
+    var root = try Ifd.init(data, .little, first);
+    // IFD3 is always the primary. ExifTool can store the payloads in
+    // reverse order and then the CR2 header points to IFD4 (Dual Pixel).
+    const thumb = next(root, first);
+    if (thumb == first) return error.InvalidOffset;
+    const thumbnail = try Ifd.init(records, .little, thumb);
+    const link = next(thumbnail, thumb);
+    if (link < thumb + 6 + 12 * thumbnail.rows.len) return error.InvalidOffset;
+    const preview = try Ifd.init(records, .little, link);
+    const offset = next(preview, link);
+    if (offset > sensor or offset < link + 6 + 12 * preview.rows.len) return error.UnsupportedCr2;
+    // Moving the directory must not let indirect fields read sensor bytes.
+    root.data = data[0..offset];
     const orientation = tiff.short(try root.read(274, 3, 1), .little);
     if (!try root.matches(256, &.{width}) or !try root.matches(257, &.{height}) or
         !std.mem.eql(u8, try root.read(271, 2, 6), "Canon\x00") or
         !std.mem.eql(u8, try root.read(272, 2, 21), "Canon EOS 5D Mark IV\x00") or
         (orientation != 1 and orientation != 3 and orientation != 6 and orientation != 8)) return error.UnsupportedCr2;
 
-    // Require the TIFF chain and CR2 header to agree on the primary.
-    const thumb = next(root, 16);
-    const link = next(try Ifd.init(records, .little, thumb), thumb);
-    const preview = try Ifd.init(records, .little, link);
-    if (next(preview, link) != offset) return error.UnsupportedCr2;
-
-    // Both RAW JPEGs can have matching headers. The primary must start
-    // immediately after the IFD2 preview even if the IFD3 link is zero.
     const preview_start: usize = try long(preview, 273);
     const pixels = tiff.region(data, preview_start, try long(preview, 279)) catch return error.DamagedFile;
+    if (pixels.len == 0) return error.InvalidOffset;
     const primary = try strip(data, preview_start, offset, false);
-    if (primary.start != preview_start + pixels.len) return error.InvalidOffset;
     const end = primary.start + primary.bytes.len;
     const dual = primary.following != 0;
+    const reversed = primary.start < preview_start;
+    if (sensor != (if (reversed and dual) primary.following else offset)) return error.UnsupportedCr2;
+    if (reversed) {
+        if (!adjacent(data, end, preview_start)) return error.InvalidOffset;
+    } else if (primary.start != preview_start + pixels.len) return error.InvalidOffset;
+    var earliest = primary.start;
+    var last = if (reversed) preview_start + pixels.len else end;
     if (dual) {
-        if (primary.following <= offset or primary.following >= primary.start) return error.InvalidOffset;
-        const aux = try strip(data, preview_start, primary.following, true);
-        if (aux.following != 0 or aux.start != end or aux.start + aux.bytes.len != data.len)
-            return error.UnsupportedCr2;
-    } else if (end != data.len) return error.UnsupportedCr2;
+        if (primary.following < offset + 6 + 9 * 12 or primary.following >= primary.start) return error.InvalidOffset;
+        const aux = try strip(data, @min(primary.start, preview_start), primary.following, true);
+        const aux_end = aux.start + aux.bytes.len;
+        if (aux.following != 0) return error.UnsupportedCr2;
+        if (reversed) {
+            earliest = aux.start;
+            if (!adjacent(data, aux_end, primary.start)) return error.InvalidOffset;
+        } else {
+            if (aux.start != end) return error.UnsupportedCr2;
+            last = aux_end;
+        }
+    }
+    // Replacing the full-size preview can move it ahead of the RAWs.
+    if (reversed and root.find(273) != null) {
+        const start: usize = try long(root, 273);
+        const jpeg = tiff.region(data, start, try long(root, 279)) catch return error.DamagedFile;
+        if (start < earliest) {
+            if (!adjacent(data, start + jpeg.len, earliest)) return error.InvalidOffset;
+        } else {
+            if (!adjacent(data, last, start)) return error.InvalidOffset;
+            last = start + jpeg.len;
+        }
+    }
+    // Never accept an unlinked second RAW JPEG as padding.
+    if (first >= sensor) {
+        if (first < last) return error.InvalidOffset;
+    } else if (first + 6 + 12 * root.rows.len > thumb) return error.InvalidOffset;
+    const tail = if (first >= sensor) first else data.len;
+    if (!std.mem.allEqual(u8, data[last..tail], 0)) return error.UnsupportedCr2;
 
-    const exif = try Ifd.init(records, .little, try long(root, 34665));
+    const exif = try Ifd.init(root.data, .little, try long(root, 34665));
     var input = Input{
         .payload = primary.bytes,
         .neutral = undefined,
@@ -430,4 +473,27 @@ test "5D IV reduced RAW requires matching slices, reduced dimensions and inverse
             data[offset] ^= 1;
         }
     }
+}
+
+test "5D IV follows the primary when a writer reverses the strips or moves IFD0" {
+    const source = fixture();
+    var data = source;
+    @memcpy(data[4298..4303], source[4311..4316]);
+    @memcpy(data[4303..4308], source[4306..4311]);
+    @memset(data[4308..], 0);
+    std.mem.writeInt(u32, data[12..16], 3660, .little);
+    std.mem.writeInt(u32, data[3520..3524], 4308, .little);
+    std.mem.writeInt(u32, data[3586..3590], 4303, .little);
+    std.mem.writeInt(u32, data[3706..3710], 4298, .little);
+    try std.testing.expectEqualSlices(u8, source[4306..4311], (try parse(&data)).payload);
+    data[3706] += 1;
+    try std.testing.expectError(error.DamagedFile, parse(&data));
+
+    var moved = source ++ source[16..94].*;
+    @memset(moved[16..94], 0);
+    std.mem.writeInt(u32, moved[4..8], source.len, .little);
+    try std.testing.expectEqualSlices(u8, source[4306..4311], (try parse(&moved)).payload);
+    try std.testing.expectError(error.InvalidOffset, parse(moved[0 .. moved.len - 1]));
+    std.mem.writeInt(u32, moved[moved.len - 4 ..], source.len, .little);
+    try std.testing.expectError(error.InvalidOffset, parse(&moved));
 }

@@ -78,11 +78,16 @@ pub fn parse(data: []const u8) !Input {
     if (!std.mem.eql(u8, try root.read(272, 2, 14), "iPhone 18 Pro\x00") or
         !std.mem.eql(u8, try root.read(271, 2, 6), "Apple\x00") or
         (try root.read(50706, 1, 4))[0] != 1 or !try root.matches(50778, &.{17}) or !try root.matches(50779, &.{21})) return error.UnsupportedDng;
-    const raw = if (root.find(330) != null) try dng.Ifd.init(data, root.order, dng.word(try root.subIfds(), root.order)) else root;
+    const nested = root.find(330) != null;
+    try phone.checkRoot(root, !nested);
+    const raw = if (nested) try dng.Ifd.init(data, root.order, dng.word(try root.subIfds(), root.order)) else root;
+    if (nested) for (raw.rows) |*row| {
+        if (!phone.bayerTag(dng.short(row, raw.order))) return error.UnsupportedDng;
+    };
     if (dng.word(try raw.read(254, 4, 1), raw.order) != 0 or !try raw.matches(258, &.{16}) or !try raw.matches(259, &.{7}) or
         !try raw.matches(262, &.{32803}) or !try raw.matches(277, &.{1}) or !try raw.matches(284, &.{1}) or
         !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(50710, 1, 3), "\x00\x01\x02") or
-        !try raw.matches(50713, &.{ 1, 1 }) or raw.find(51008) != null or raw.find(51009) != null or raw.find(50712) != null or
+        !try raw.matches(50713, &.{ 1, 1 }) or
         !try raw.unit(51125, &.{ 0, 0, 1, 1 }) or !try raw.unit(50718, &.{ 1, 1 })) return error.UnsupportedDng;
     const tiles = try phone.Tiles.init(raw);
     const rect = try raw.read(50829, 4, 4);

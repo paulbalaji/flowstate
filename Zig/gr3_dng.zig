@@ -140,7 +140,7 @@ pub fn parse(data: []const u8) !Input {
 
     const raw = try Ifd.init(data, root.order, dng.word(try root.subIfds(), root.order));
     if (try long(raw, 254) != 0) return error.UnsupportedDng;
-    // Reject tiles, reordering, linearisation, black deltas and opcodes.
+    // Reject tiles, reordering, linearisation, black deltas and required opcodes.
     for (raw.rows) |*row| switch (dng.short(row, raw.order)) {
         254, 256...259, 262, 273, 277...279, 284, 33421, 33422 => {},
         50711, 50713, 50714, 50717...50720, 50733, 50738, 50829, 51041 => {},
@@ -328,6 +328,7 @@ test "GR III ignores descriptive tags but rejects unknown adjustments and unsupp
     dng.field(&data, 370, .little, 50717, 4, 1, 16312);
     const original = fixture();
     const control = try parse(&original);
+    try std.testing.expectError(error.InvalidOffset, parse(data[0..165]));
     for ([_]u16{ 270, 315, 700, 33723, 34377, 50966, 50973, 51111, 59932 }) |tag| {
         dng.field(&data, 70, .little, tag, 1, 4, 1);
         const input = try parse(&data);

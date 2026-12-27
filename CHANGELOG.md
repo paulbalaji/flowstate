@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Ricoh GR III and iPhone 18 Pro DNGs open after Lightroom or another app saves ratings, keywords or copyright details in the photo.
+- Canon EOS 5D Mark IV CR2s and supported Canon DNG conversions open after another app rewrites their metadata or replaces a preview.
+- Nikon ZR photos open in portrait orientation and respect rotations saved by other apps.
 
 ## [0.3.0] - 2026-12-27
 

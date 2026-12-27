@@ -32,7 +32,7 @@ The same RAW files work in Develop, JPEG export and [TIFF export](#export-tiffs)
 | Leica Q3 | Tested from 100 to 100000 | 60 MP DNG, including centred digital zoom crops. Excludes the Q3 43 | Landscape or portrait |
 | Canon EOS R6 Mark III | Tested from 100 to 12800 in RAW, 100 in C-RAW | Full-size RAW or C-RAW CR3, or a supported lossless DNG conversion | Landscape or portrait |
 | Canon EOS 5D Mark IV | Tested from 100 to 8000 in CR2, 1600 to 102400 in converted DNG | Full-size CR2 at ISO 100 to 8000, including Dual Pixel, or a supported lossless DNG conversion. mRAW opens but hasn’t been compared with Lightroom. No sRAW or multiple exposures | Landscape or portrait |
-| Nikon ZR | Tested from 100 to 4000 | Lossless 14-bit NEF. Unknown lens corrections are skipped. No High Efficiency | Landscape |
+| Nikon ZR | Tested from 100 to 4000 | Lossless 14-bit NEF. Unknown lens corrections are skipped. No High Efficiency | Landscape or portrait |
 | Sony α7 IV | Tested from 100 to 6400, also 25600 uncompressed | Full-size lossless or uncompressed ARW | Landscape or portrait |
 | Sony α7 IV | Tested from 100 to 2500 | Full-size compressed ARW | Landscape or portrait |
 | Ricoh GR III | Any that the file records. Tested from 100 to 51200 | Original DNG. Not the GR IIIx | Landscape or portrait |
@@ -148,6 +148,8 @@ Browse by folder under **Folders** in the Library, even when a drive is offline.
 ### Locate a moved original
 
 You can browse offline photos from saved previews, but exporting needs the original. When only an older preview is left, it is marked **Preview out of date**. The **Unavailable** filter shows files that are missing, changed or unreadable. Right-click one and choose **Locate Original…**, or select several and choose **File → Find Originals…**. The search compares file contents, so names can change. Your edits stay attached.
+
+flowstate doesn’t apply Lightroom edits from XMP files or from XMP saved inside a RAW. If another app writes metadata into a photo after import, flowstate treats it as a changed original and won’t export it. Restore the original from a backup, or import the changed file under a new name. To keep your flowstate edits, select the old photo, copy the settings you want with ⇧⌘C, then select the new photo and paste with ⇧⌘V.
 
 ## Bring presets and catalogues from Lightroom
 
