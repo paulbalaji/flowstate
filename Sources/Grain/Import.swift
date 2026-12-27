@@ -278,7 +278,8 @@ package actor ImportBatch {
     }
 
     package func add(_ url: URL, flush: @Sendable (Int32) throws -> Void = Imaging.flush) async throws -> Photo? {
-        let digest = try Imaging.digest(url)
+        guard let source = try FileStamp(url) else { throw Failure("The original is unavailable.") }
+        let digest = try source.verifiedDigest(url)
         if let expected = known[url.path] {
             guard digest == expected else {
                 throw Failure("The original at this path has changed. Existing edits were preserved.")
@@ -287,7 +288,6 @@ package actor ImportBatch {
         }
         var recovery: (url: URL, stamp: FileStamp)?
         if let destination {
-            guard let source = try FileStamp(url) else { throw Failure("The original is unavailable.") }
             let size = Int(source.size)
             if let files = candidates[size] {
                 for file in files {
@@ -316,6 +316,7 @@ package actor ImportBatch {
                 try flush(file.fileDescriptor)
                 try flush(folder.fileDescriptor)
                 guard try FileStamp(match.url) == match.stamp else { throw Failure("The destination changed during import.") }
+                guard try FileStamp(url) == source else { throw Failure("The original changed during import.") }
                 // Recover only an uncatalogued copy at the exact destination.
                 if known[match.url.path] == digest || match.url.path != target.path { return nil }
                 recovery = match
@@ -326,8 +327,9 @@ package actor ImportBatch {
         }
         let photo = try await engine.read(recovery?.url ?? url, digest: digest,
                                           copyTo: recovery == nil ? destination : nil, photographer: photographer)
-        if let recovery, try FileStamp(recovery.url) != recovery.stamp {
-            throw Failure("The destination changed during import.")
+        if let recovery {
+            guard try FileStamp(recovery.url) == recovery.stamp else { throw Failure("The destination changed during import.") }
+            guard try FileStamp(url) == source else { throw Failure("The original changed during import.") }
         }
         known[photo.id] = digest
         if destination != nil, recovery == nil, let stamp = try FileStamp(photo.url) {

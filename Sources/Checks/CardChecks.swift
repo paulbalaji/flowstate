@@ -81,6 +81,18 @@ extension Checks {
                 } catch POSIXError.EIO {}
             }
         }
+        for batch in [resume, retry] {
+            do {
+                _ = try await batch.add(a) { fd in
+                    try Imaging.flush(fd)
+                    try bytesB.write(to: a, options: .atomic)
+                }
+                throw Failure("Retry accepted a replaced source")
+            } catch let error as Failure {
+                try expect(error.errorDescription == "The original changed during import.", "recheck card before accepting a duplicate")
+            }
+            try bytesA.write(to: a, options: .atomic)
+        }
         guard let missing = try await resume.add(a) else { throw Failure("Retry skipped an uncatalogued card copy.") }
         try expect(try missing.url == photo.url && missing.digest == photo.digest && missing.photographer == "Alex" &&
                    Data(contentsOf: a) == bytesA && Data(contentsOf: missing.url) == bytesA,
