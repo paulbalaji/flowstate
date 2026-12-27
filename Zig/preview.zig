@@ -320,6 +320,7 @@ const Colour = extern struct {
     sat: [3]f32,
     count: u32,
     profile_saturation: f32 = 1,
+    contrast: u32,
 };
 
 const Source = extern struct {
@@ -396,10 +397,8 @@ const Preview = struct {
 
         if (!(@abs(s.contrast) <= 100 and @abs(s.whites) <= 100 and @abs(s.blacks) <= 100 and
             @abs(s.vibrance) <= 100 and @abs(s.saturation) <= 100)) return error.InvalidAmount;
-        if (s.contrast != 0) {
-            tone.build(&t.contrast, sensor, s, true);
-            flags |= 8;
-        }
+        // Exposure and Contrast share the pipeline already on screen.
+        if (s.contrast != 0) tone.build(&t.contrast, sensor, s, true);
         if (s.whites != 0 or s.blacks != 0) {
             tone.build(&t.ends, sensor, s, false);
             flags |= 16;
@@ -423,7 +422,7 @@ const Preview = struct {
         } else if (options.monochrome or s.black_and_white) {
             // Hue and gamut adjustments in the camera step preserve Y.
             // Keep RGB only when another control still needs the channels.
-            const needs_colour = flags & (4 | 8 | 16 | 32 | 64 | 128 | 256 | 512) != 0 or s.highlights != 0 or s.shadows != 0;
+            const needs_colour = s.contrast != 0 or flags & (4 | 16 | 32 | 64 | 128 | 256 | 512) != 0 or s.highlights != 0 or s.shadows != 0;
             flags |= if (self.frame != null and !needs_colour) @as(u32, 1 << 15) else 2048;
         }
         if (s.vibrance != 0 and !grey and !options.monochrome and !s.black_and_white) flags |= 4096;
@@ -440,6 +439,7 @@ const Preview = struct {
             .exposure = @floatCast(@exp2(options.exposure_ev)),
             .count = @intCast(self.width * self.height),
             .vibrance = s.vibrance / 100,
+            .contrast = @intFromBool(s.contrast != 0),
             .saturation = 1 + s.saturation / 100,
             .tint = s.calibration.shadow_tint,
             .hues = s.calibration.hue,
@@ -455,12 +455,13 @@ const Preview = struct {
         var src: u32 = 0;
         if (s.highlights != 0 or s.shadows != 0) {
             // Camera, RGB lighting and profiles, Calibration, Contrast and endpoints.
-            const early = 2 | 4 | 8 | 16 | (1 << 26) | (3 << 29);
+            const early = 2 | 4 | 16 | (1 << 26) | (3 << 29);
             plan.sizes[3] = self.width * self.height * 12;
             plan.add("colour", flags & early, self.width, self.height, .{ 0, 3, 0, 0 }, data);
             try plan.local(self.width, self.height, s);
             flags &= ~@as(u32, early);
             data.exposure = 1;
+            data.contrast = 0;
             src = 3;
         }
         plan.add("colour", flags, self.width, self.height, .{ src, dst, 0, 0 }, data);

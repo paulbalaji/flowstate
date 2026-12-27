@@ -297,7 +297,7 @@ private struct Thumbnail: View {
                 let result: Imaging.Preview
                 if let ready { result = (ready, false) }
                 else {
-                    result = try await engine.load(photo, edge: edge)
+                    result = try await engine.thumbnail(photo)
                 }
                 try Task.checkCancellation()
                 #if TIMING

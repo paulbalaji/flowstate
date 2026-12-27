@@ -171,10 +171,15 @@ package final class PhotoSurface: NSView {
         let photo = view.picture
         let bounds = CGRect(origin: .zero, size: view.canvas)
         let pixels = view.viewport
-        let rect = pixels.insetBy(dx: -96, dy: -96).intersection(bounds)
-        if let detail, detail.edits == photo.edits, detail.rect.contains(pixels) { return }
         if let requested, requested.edits == photo.edits, requested.rect.contains(pixels) { return }
+        // A reversal can return to the current section before the next one arrives.
         refining?.cancel()
+        requested = nil
+        // Start the next section while the current margin still covers
+        // the viewport. Keep drawing it over Fit until the replacement lands.
+        let ahead = pixels.insetBy(dx: -64, dy: -64).intersection(bounds)
+        if let detail, detail.edits == photo.edits, detail.rect.contains(ahead) { return }
+        let rect = pixels.insetBy(dx: -160, dy: -160).intersection(bounds)
         requested = (rect, photo.edits)
         refining = Task(priority: .userInitiated) { [weak self] in
             do {

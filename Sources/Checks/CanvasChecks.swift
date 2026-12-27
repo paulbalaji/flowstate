@@ -58,8 +58,10 @@ extension Checks {
     }
 
     private static func checkViewport(_ base: CanvasFrame, _ tile: CanvasFrame, _ rect: CGRect) async throws {
-        let view = rect.insetBy(dx: 4, dy: 6)
-        func pixels(_ frame: CanvasFrame, scale: Int) async throws -> [UInt8] {
+        // Pan past all four edges. Outside the section the scaled preview
+        // must stay in the same place as it was before the detail arrived.
+        let view = rect.insetBy(dx: -4, dy: -6)
+        func pixels(_ frame: CanvasFrame, scale: Int, detail: CanvasFrame? = nil) async throws -> [UInt8] {
             let w = scale == 0 ? tile.width : Int(view.width) * scale
             let h = scale == 0 ? tile.height : Int(view.height) * scale
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
@@ -67,7 +69,7 @@ extension Checks {
             descriptor.usage = .renderTarget
             guard let target = frame.texture.device.makeTexture(descriptor: descriptor) else { throw Failure("No viewport target") }
             let draw = scale == 0 ? frame.draw(to: target, clipping: false) :
-                frame.draw(to: target, clipping: false, viewport: view, canvas: CGSize(width: 65, height: 65), detail: tile, region: rect)
+                frame.draw(to: target, clipping: false, viewport: view, canvas: CGSize(width: 65, height: 65), detail: detail, region: detail == nil ? .zero : rect)
             guard let draw else { throw Failure("No viewport command") }
             draw.commit()
             await draw.completed()
@@ -78,12 +80,15 @@ extension Checks {
         }
         let original = try await pixels(tile, scale: 0)
         for scale in 1...2 {
-            let shown = try await pixels(base, scale: scale)
+            let preview = try await pixels(base, scale: scale)
+            let shown = try await pixels(base, scale: scale, detail: tile)
             for i in 0..<(shown.count / 4) {
-                let x = i % (Int(view.width) * scale) / scale + 4
-                let y = i / (Int(view.width) * scale) / scale + 6
-                let from = (y * tile.width + x) * 4
-                guard shown[i * 4 ..< i * 4 + 4].elementsEqual(original[from ..< from + 4]) else {
+                let x = i % (Int(view.width) * scale) / scale - 4
+                let y = i / (Int(view.width) * scale) / scale - 6
+                let inside = (0..<tile.width).contains(x) && (0..<tile.height).contains(y)
+                let from = inside ? (y * tile.width + x) * 4 : i * 4
+                let expected = inside ? original : preview
+                guard shown[i * 4 ..< i * 4 + 4].elementsEqual(expected[from ..< from + 4]) else {
                     throw Failure("Wrong photo pixel at \(x), \(y) at \(scale * 100)%")
                 }
             }

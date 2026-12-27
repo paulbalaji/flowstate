@@ -100,7 +100,7 @@ package actor Imaging {
 
     let context: CIContext
     let previews: URL
-    package nonisolated let engine = EngineQueue()
+    package nonisolated let engine: EngineQueue
     // Bytes of memory in this Mac. Tests make it small.
     nonisolated let memory: UInt64
     // Measured at the peak of a full-size export with every control set.
@@ -109,7 +109,7 @@ package actor Imaging {
     private var activePicture: (digest: String, stamp: FileStamp, url: URL, frame: CIImage)?
     private var activePreview: (file: URL, frame: CGImage)?
     private var listing: [String: [String]]?
-    private nonisolated let unreadable = OSAllocatedUnfairLock(initialState: Set<Photo.ID>())
+    private nonisolated let unreadable: OSAllocatedUnfairLock<Set<Photo.ID>>
     // Share finished pixels across SwiftUI views, including when zoom or a
     // workspace switch recreates the view. Never hold the lock during rendering.
     private struct Frame: Sendable {
@@ -117,11 +117,26 @@ package actor Imaging {
         let edits: Edits
         let image: CGImage
     }
-    private nonisolated let frames = OSAllocatedUnfairLock(initialState: [Int: [Frame]]())
+    private nonisolated let frames: OSAllocatedUnfairLock<[Int: [Frame]]>
     static let raw = ["dng", "cr3", "cr2", "nef", "arw", "raf", "orf", "rw2"]
     static let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
     package init(previews: URL, memory: UInt64 = ProcessInfo.processInfo.physicalMemory) {
+        self.init(previews: previews, memory: memory, sharing: nil)
+    }
+
+    // A missing filmstrip thumbnail can require a full RAW decode. Keep
+    // those requests serial, off the actor that serves the visible photo.
+    private lazy var thumbnails = Imaging(previews: previews, memory: memory, sharing: self)
+
+    package func thumbnail(_ photo: Photo) async throws -> Preview {
+        try await thumbnails.load(photo, edge: 640)
+    }
+
+    private init(previews: URL, memory: UInt64, sharing viewer: Imaging?) {
+        engine = viewer?.engine ?? EngineQueue()
+        frames = viewer?.frames ?? OSAllocatedUnfairLock(initialState: [:])
+        unreadable = viewer?.unreadable ?? OSAllocatedUnfairLock(initialState: [])
         self.previews = previews
         self.memory = memory
         if let device = MTLCreateSystemDefaultDevice() {

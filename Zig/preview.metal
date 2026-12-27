@@ -24,6 +24,7 @@ struct Colour {
     RGB hues, sat;
     uint count;
     float profileSaturation;
+    uint contrast;
 };
 
 float low(float3 v) {
@@ -370,7 +371,7 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
         v = y + (v - y) * p.profileSaturation;
     }
     if (features & 4) v = calibrate(v, p);
-    if (features & 8)
+    if (p.contrast)
         for (uint c = 0; c < 3; ++c)
             v[c] = lookup(t.contrast, v[c], false);
     if (features & 16) v = composite(t.ends, v, false);
