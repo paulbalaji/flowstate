@@ -393,6 +393,11 @@ const Preset = struct {
             }
             if (!root.table and (is(key, "tiff:Orientation") or is(key, "EnableMaskGroupBasedCorrections"))) continue;
             if (!root.table and is(key, "MaskGroupBasedCorrections")) {
+                // A bare description is not a list of named corrections.
+                if (!strict and node.child("rdf:Seq") == null) {
+                    if (node.first != null) try self.record(key, false);
+                    continue;
+                }
                 const corrections = try @import("mask_xmp.zig").read(a, root, node);
                 self.edits.masks = corrections;
                 if (strict) {
