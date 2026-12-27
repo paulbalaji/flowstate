@@ -237,7 +237,7 @@ extension Imaging {
                                  width: image.width, height: image.height)
         photo.dngDigest = dngDigest
         photo.picture = Picture(image)?.signature
-        let preview = bytes == nil ? (photo.isRaw ? Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
+        let preview = bytes == nil ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
         if let file = file(preview) {
             try jpeg(image, quality: 0.94).write(to: file, options: .atomic)
         }
