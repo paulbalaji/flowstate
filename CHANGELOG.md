@@ -11,13 +11,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Save, reuse and manage export presets.
 - Skip, number or confirm replacement of existing exports. Check the results for the whole batch and open the folder in Finder.
 - Set and search credit, copyright and keywords for a selection. Choose whether to include them in JPEGs and TIFFs.
-
 - Adobe Color and Adobe Monochrome in Develop, for [certain files](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras) from all seven cameras, both Canons included. They need Lightroom Classic installed. Previews, thumbnails and JPEGs use the profile and your edits.
 - Temp and Tint in Kelvin with Lightroom's numbers, for photos with an Adobe profile.
 - **TIFF** in the Export dialog: 16-bit files with your edits and crop, in ProPhoto RGB, Display P3 or sRGB, one photo or a batch. RAW files need an Adobe profile in Develop. JPEG, HEIC, PNG and TIFF originals work with any profile.
 
 ### Changed
 
+- Small JPEGs export faster in batches. Export groups fold away, and the button now shows what still needs attention.
 - **Your existing edits can look different.** flowstate now draws Develop edits with its own engine on JPEG, HEIC, PNG and TIFF photos, and on RAW files with an Adobe profile. RAW files with other profiles still use Apple's decoder and look the same. Your edits, ratings and albums are kept.
 - All previews are drawn again after the update. While an original is offline, its photo shows the old preview, marked as out of date.
 - **Enable Profile Corrections** has no effect with the new Adobe profiles, so it is greyed out there. It still works for RAW files with other profiles.

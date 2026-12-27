@@ -162,10 +162,11 @@ struct Workspace: View {
         }
         .studioOverlay(presented: lib.exportSummary != nil, cancel: lib.cancelPresentation) {
             if let summary = lib.exportSummary {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Export complete").font(.headline)
-                    Text(summary.counts).monospacedDigit()
-                    Text(summary.folder.path).lineLimit(2).truncationMode(.middle).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: Style.groupGap) {
+                    Text("Export complete").font(.system(size: Style.title, weight: .medium))
+                    Text(summary.counts).font(.figures(Style.body))
+                    Text(summary.folder.path).font(.fileName(Style.body)).lineLimit(1).truncationMode(.head)
+                        .foregroundStyle(Color.quietInk).help(summary.folder.path)
                     if !summary.details.isEmpty {
                         StudioForm { Text(summary.details.joined(separator: "\n")).textSelection(.enabled) }
                             .frame(maxHeight: 240)
@@ -177,7 +178,9 @@ struct Workspace: View {
                             .buttonStyle(StudioButtonStyle(primary: true))
                     }
                 }
-                .buttonStyle(StudioButtonStyle()).padding(20).frame(width: 460).background(Color.panel).border(.black)
+                .font(.system(size: Style.body)).foregroundStyle(Color.ink)
+                .buttonStyle(StudioButtonStyle()).padding(Style.margin).frame(width: 460)
+                .background(Color.panel).border(Color.rule)
             }
         }
         .studioOverlay(presented: lib.error != nil, cancel: lib.cancelPresentation) {

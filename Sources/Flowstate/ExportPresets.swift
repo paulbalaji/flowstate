@@ -14,11 +14,10 @@ struct ExportPresets: View {
     private enum Action: String { case save = "Save", rename = "Rename", delete = "Delete" }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Style.groupGap) {
             if let presets = try? JSONDecoder().decode([ExportPreset].self, from: stored) {
                 let current = presets.first { $0.name == selected }
                 HStack {
-                    Text("Preset").foregroundStyle(.secondary)
                     StudioPicker("Export preset", selection: Binding(get: { selected }, set: { key in
                         selected = key
                         apply(presets.first { $0.name == key }?.settings ?? ExportOptions())
@@ -48,7 +47,7 @@ struct ExportPresets: View {
                     }
                 }
                 if editing == .delete { Text("Delete this preset? Your current settings will stay in place.") }
-                if let problem { Text(problem).foregroundStyle(Color.selectionInk) }
+                if let problem { Text(problem).foregroundStyle(Color.active) }
             } else {
                 Text("Could not read the saved export presets.")
             }

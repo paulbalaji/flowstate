@@ -75,29 +75,29 @@ struct Dialog: View {
                     ExportPanel(lib: lib, destination: destination)
                         .frame(width: min(580, max(1, space.width - 226)))
                 } else {
-                    VStack(alignment: .leading, spacing: 13) {
-                        Text(title).font(.system(size: 16, weight: .medium))
-                        Divider()
+                    VStack(alignment: .leading, spacing: Style.groupGap) {
+                        Text(title).font(.system(size: Style.title, weight: .medium))
+                        Hairline()
                         StudioForm { fields }
-                        Divider()
+                        Hairline()
                         if sheet == .time { timeSummary(plan) }
                         actions(plan)
                     }
-                    .padding(space.height < 400 ? 12 : 20)
+                    .padding(Style.margin)
                     .frame(width: width)
                 }
             }
-            .font(.system(size: 12)).buttonStyle(StudioButtonStyle())
+            .font(.system(size: Style.body)).buttonStyle(StudioButtonStyle())
             .textFieldStyle(StudioFieldStyle()).toggleStyle(StudioToggleStyle())
             .frame(height: sheet == .export ? min(630, space.height) : nil)
-            .background(Color.panel).border(.black).contentShape(Rectangle())
+            .background(Color.panel).border(Color.rule).contentShape(Rectangle())
             .position(x: area.size.width / 2, y: area.size.height / 2)
         }
     }
 
     private func actions(_ plan: TimePlan?) -> some View {
         HStack {
-            Text("\(lib.selected.count) selected").foregroundStyle(.secondary)
+            Text("\(lib.selected.count) selected").font(.figures(Style.body)).foregroundStyle(Color.quietInk)
             Spacer()
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
             Button("Save") {
@@ -129,7 +129,7 @@ struct Dialog: View {
     }
 
     private var fields: some View {
-        VStack(alignment: .leading, spacing: 13) {
+        VStack(alignment: .leading, spacing: Style.groupGap) {
             switch sheet {
             case .ingest, .statistics, .findOriginals, .copySettings, .syncSettings, .export: EmptyView()
             case .album, .rename:
@@ -216,7 +216,7 @@ private struct ExportPanel: View {
         if includesJPEG {
             if limitSize {
                 guard let kb = Int(kilobytes), let bytes = ExportOptions.byteLimit(kilobytes: kb) else {
-                    return ("File Settings · Enter a positive whole number of KB.", nil)
+                    return ("Enter a positive whole number of KB.", nil)
                 }
                 export.maxJPEGBytes = bytes
             }
@@ -226,7 +226,7 @@ private struct ExportPanel: View {
                 export.longEdge = edgePreset
             } else {
                 guard let edge = Int(customEdge), (1...100_000).contains(edge) else {
-                    return ("Image Sizing · Enter a long edge from 1 to 100,000 px.", nil)
+                    return ("Enter a long edge from 1 to 100,000 px.", nil)
                 }
                 export.longEdge = edge
             }
@@ -243,42 +243,46 @@ private struct ExportPanel: View {
 
     var body: some View {
         let plan = preview
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Export selection").font(.system(size: 16, weight: .medium))
-            ExportPresets(settings: plan.options, managing: $managingPresets) { saved in
-                options = saved
-                start = String(saved.startNumber)
-                limitSize = saved.maxJPEGBytes != nil
-                kilobytes = String((saved.maxJPEGBytes ?? 1_000_000) / 1000)
-                edgePreset = Self.edges.contains(saved.longEdge) ? saved.longEdge : nil
-                customEdge = String(saved.longEdge == 0 ? 2048 : saved.longEdge)
+        let reason = managingPresets ? "Finish editing the preset." :
+            (plan.options == nil ? plan.text : destination == nil ? "Choose a folder." : nil)
+        VStack(alignment: .leading, spacing: Style.groupGap) {
+            HStack(spacing: Style.margin) {
+                Text("Export").font(.system(size: Style.title, weight: .medium))
+                ExportPresets(settings: plan.options, managing: $managingPresets) { saved in
+                    options = saved
+                    start = String(saved.startNumber)
+                    limitSize = saved.maxJPEGBytes != nil
+                    kilobytes = String((saved.maxJPEGBytes ?? 1_000_000) / 1000)
+                    edgePreset = Self.edges.contains(saved.longEdge) ? saved.longEdge : nil
+                    customEdge = String(saved.longEdge == 0 ? 2048 : saved.longEdge)
+                }
             }
             ScrollView {
-                VStack(spacing: 1) {
-                    section("Export Location") {
+                VStack(spacing: Style.groupGap) {
+                    section("Export location") {
                         row("Folder") {
-                            Text(destination?.path ?? "Select a destination on the left")
-                                .lineLimit(2).truncationMode(.middle).help(destination?.path ?? "Choose a folder")
+                            Text(destination?.path ?? "None selected")
+                                .font(.fileName(Style.body)).lineLimit(1).truncationMode(.head).help(destination?.path ?? "Choose a folder")
                         }
-                        row("Existing files") {
+                        row("If present") {
                             StudioPicker("Existing files", selection: $options.conflict, options: ExportConflict.allCases) { $0.rawValue }
                         }
                     }
-                    section("File Naming") {
+                    section("File naming") {
                         row("Prefix") {
                             TextField("Leave blank to keep original names", text: $options.prefix)
                                 .accessibilityLabel("Filename prefix")
                         }
                         if renaming {
-                            row("Start number") {
+                            row("Start at") {
                                 TextField("1", text: $start).frame(width: 90)
-                                    .monospacedDigit().accessibilityLabel("Start number")
+                                    .font(.figures(Style.body)).accessibilityLabel("Start number")
                                 Toggle("Pad to four digits", isOn: $options.padSequence)
                             }
                         }
                         row("Example") {
-                            Text(plan.options == nil ? "—" : plan.text).lineLimit(2).truncationMode(.middle)
-                                .foregroundStyle(.secondary).help(plan.text)
+                            Text(plan.options == nil ? "—" : plan.text).font(.fileName(Style.body)).lineLimit(1).truncationMode(.head)
+                                .foregroundStyle(Color.quietInk).help(plan.text)
                         }
                     }
                     fileSettings
@@ -286,18 +290,18 @@ private struct ExportPanel: View {
                 }.fixedSize(horizontal: false, vertical: true)
             }
             .scrollBounceBehavior(.basedOnSize)
-            Divider()
-            if plan.options == nil {
-                Text(plan.text).foregroundStyle(Color.selectionInk).fixedSize(horizontal: false, vertical: true)
-            }
+            Hairline()
             if sendJPEGs {
                 Text("JPEGmini Pro may replace exported JPEGs depending on its settings.")
-                    .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.selectionInk)
+                    .font(.system(size: Style.small, weight: .medium)).foregroundStyle(Color.active)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                Text("\(lib.selected.count) selected").foregroundStyle(.secondary)
+                Text("\(lib.selected.count) selected").font(.figures(Style.body)).foregroundStyle(Color.quietInk)
                 Spacer()
+                if let reason {
+                    Text(reason).foregroundStyle(Color.active).fixedSize(horizontal: false, vertical: true)
+                }
                 Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
                 Button(checking == nil ? "Export" : "Checking…") {
                     guard let destination, let export = plan.options else { return }
@@ -314,10 +318,11 @@ private struct ExportPanel: View {
                     }
                 }
                 .buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
-                .disabled(destination == nil || plan.options == nil || managingPresets)
+                .disabled(reason != nil)
             }
         }
-        .padding(14)
+        .padding(Style.margin)
+        .foregroundStyle(Color.ink)
         .disabled(checking != nil)
         .onDisappear { checking?.cancel() }
         .alert("Replace existing files?", isPresented: Binding(get: { confirmation != nil }, set: {
@@ -345,56 +350,57 @@ private struct ExportPanel: View {
     private static let edges: [Int?] = [0, 1280, 2048, 3000, 4096, 6000, nil]
 
     @ViewBuilder private var fileSettings: some View {
-        section("File Settings") {
+        section("File settings") {
             row("Format") {
                 StudioPicker("Format", selection: $options.format, options: ExportFormat.allCases) { $0.rawValue }
             }
             if options.format == .tiff {
-                row("Colour space") {
+                row("Space") {
                     StudioPicker("Colour space", selection: $options.space, options: ExportSpace.allCases) { $0.rawValue }
-                    Text("16-bit").foregroundStyle(.secondary)
+                    Text("16-bit").foregroundStyle(Color.quietInk)
                 }
                 row("") {
                     Text("RAW photos need an Adobe profile in Develop.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: Style.small)).foregroundStyle(Color.quietInk).fixedSize(horizontal: false, vertical: true)
                 }
             }
             if includesJPEG {
-                row(limitSize ? "Max quality" : "JPEG quality") {
+                row(limitSize ? "Maximum" : "Quality") {
                     DevelopRail(limitSize ? "Maximum quality" : "Quality", value: $options.quality,
                                 range: 0.1...1, neutral: 0.92, digits: 2)
                     Text(options.quality, format: .percent.precision(.fractionLength(0)))
-                        .monospacedDigit().frame(width: 40, alignment: .trailing)
+                        .font(.figures(Style.body)).frame(width: SliderScale.row.field_width, alignment: .trailing)
+                        .foregroundStyle(options.quality == 0.92 ? Color.quietInk : Color.active)
                 }
                 row("File size") {
                     Toggle("Limit to", isOn: $limitSize).accessibilityLabel("Limit JPEG file size")
-                    TextField("1000", text: $kilobytes).frame(width: 90).monospacedDigit()
+                    TextField("1000", text: $kilobytes).frame(width: 90).font(.figures(Style.body))
                         .accessibilityLabel("Maximum KB per JPEG")
                         .disabled(!limitSize).opacity(limitSize ? 1 : 0.5)
-                    Text("KB").foregroundStyle(.secondary).help("1 KB = 1,000 bytes")
+                    Text("KB").foregroundStyle(Color.quietInk).help("1 KB = 1,000 bytes")
                 }
                 if limitSize {
                     row("") {
                         Text("Quality can drop to 10%. JPEGs that still exceed the limit won’t be written.")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                            .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
                     }
                 }
             }
         }
         if resizes {
-            section("Image Sizing") {
+            section("Image sizing") {
                 row("Long edge") {
                     StudioPicker("Long edge", selection: $edgePreset, options: Self.edges) { edge in
                         guard let edge else { return "Custom…" }
                         return edge == 0 ? "Full size" : "\(edge) px"
                     }
                     if edgePreset == nil {
-                        TextField("2048", text: $customEdge).frame(width: 76).monospacedDigit()
+                        TextField("2048", text: $customEdge).frame(width: 76).font(.figures(Style.body))
                             .accessibilityLabel("Long edge in pixels")
-                        Text("px").foregroundStyle(.secondary)
+                        Text("px").foregroundStyle(Color.quietInk)
                     }
                     if edgePreset != 0 {
-                        Text("Don’t enlarge").font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text("Don’t enlarge").font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
                     }
                 }
             }
@@ -406,12 +412,12 @@ private struct ExportPanel: View {
                 }
                 row("") {
                     Text("Location, camera serial numbers and Develop settings stay private.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
                 }
             }
             if options.format.includesOriginal {
-                row("Original RAW") {
-                    Text("Exact copies retain location data and embedded edits.").foregroundStyle(Color.selectionInk)
+                row("Original") {
+                    Text("Exact copies retain location data and embedded edits.").foregroundStyle(Color.active)
                 }
             }
         }
@@ -419,14 +425,14 @@ private struct ExportPanel: View {
 
     private var postProcessing: some View {
         let available = includesJPEG && jpegminiAvailable
-        return section("Post-Processing") {
-            row("After Export") {
-                StudioPicker("After Export", selection: available ? $options.jpegmini : .constant(false),
-                             options: [false, true]) { $0 ? "Open in JPEGmini Pro" : "Do Nothing" }
+        return section("Post-processing") {
+            row("Action") {
+                StudioPicker("After export", selection: available ? $options.jpegmini : .constant(false),
+                             options: [false, true]) { $0 ? "Open in JPEGmini Pro" : "Do nothing" }
                     .disabled(!available).opacity(available ? 1 : 0.6)
                 if !available {
                     Text(includesJPEG ? "JPEGmini Pro was not found." : "JPEGmini Pro requires JPEGs.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize()
+                        .font(.system(size: Style.small)).foregroundStyle(Color.quietInk).fixedSize()
                 }
             }
         }
@@ -438,26 +444,27 @@ private struct ExportPanel: View {
             Button {
                 if open { collapsed.insert(title) } else { collapsed.remove(title) }
             } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: open ? "arrowtriangle.down.fill" : "arrowtriangle.right.fill")
-                        .font(.system(size: 9)).frame(width: 10).accessibilityHidden(true)
-                    Text(title).fontWeight(.semibold)
+                HStack {
+                    Text(title).font(.system(size: Style.heading, weight: .medium))
                     Spacer()
+                    DisclosureMark(open: open)
                 }
-                .padding(.horizontal, 8).frame(height: 23).background(Color(white: 0.29))
-                .overlay(alignment: .top) { Color.white.opacity(0.11).frame(height: 1) }.contentShape(Rectangle())
+                .padding(.horizontal, Style.edge).frame(height: Style.headerHeight)
+                .background(Color.control).contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
-                VStack(alignment: .leading, spacing: 6) { content() }
-                    .padding(.vertical, 7).padding(.horizontal, 10)
+                VStack(alignment: .leading, spacing: Style.groupGap) { content() }
+                    .padding(.top, Style.groupGap).padding(.horizontal, Style.edge)
+                    .padding(.leading, Style.indent)
             }
-        }.background(.black.opacity(0.10))
+        }
     }
 
     private func row<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
-        HStack(spacing: 10) {
-            Text(label).foregroundStyle(.secondary).frame(width: 96, alignment: .trailing)
+        let metrics = SliderScale.row
+        return HStack(spacing: metrics.gap) {
+            Text(label).foregroundStyle(Color.quietInk).lineLimit(1).frame(width: metrics.label_width, alignment: .trailing)
             content()
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

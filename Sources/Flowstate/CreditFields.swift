@@ -32,10 +32,10 @@ struct CreditFields: View {
     var body: some View {
         field("Credit", $edit.photographer)
         field("Copyright", $edit.copyright)
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Style.groupGap) {
             Text(edit.mixed ? "Shared keywords" : "Keywords")
             TextField("Separate with commas", text: $edit.keywords)
-            if edit.mixed { Text("Other keywords stay on each photo.").foregroundStyle(.secondary) }
+            if edit.mixed { Text("Other keywords stay on each photo.").font(.system(size: Style.small)).foregroundStyle(Color.quietInk) }
             let typed = edit.keywords.components(separatedBy: ",").last?.trimmingCharacters(in: .whitespaces) ?? ""
             let current = Set(Photo.keywords(edit.keywords).map { $0.lowercased() })
             let matches = suggestions.filter {
@@ -51,7 +51,7 @@ struct CreditFields: View {
     }
 
     private func field(_ label: String, _ value: Binding<String?>) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Style.groupGap) {
             Text(label)
             HStack {
                 TextField(value.wrappedValue == nil ? "Multiple values · leave unchanged" : "Leave blank to remove",
