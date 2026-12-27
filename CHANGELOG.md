@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Linear and radial gradient masks in Lightroom XMP presets now apply, next to the masks already on the photo. The preset panel names any mask it cannot draw yet.
 - Select the subject in one click on your Mac. The selection follows crops, rotation and export. Sync and Paste skip masks when the source includes Subject.
 - Reopen a project on this Mac at the same photo in Library or Develop, with your folder or collection, filters, sort order and place in the grid. If the photo is gone or hidden, the grid opens at a nearby photo.
+- Import Lightroom virtual copies with their own names, ratings and edits. Reconnecting the original brings its copies back too.
+- Choose **File → Import Lightroom Catalogue…** to review and add folders, stars, flags and ordinary collections from Lightroom Classic 16.1. Originals stay in place. Undo the whole import in one step.
+- Bring supported Lightroom edits across, including crop and straighten. Unedited RAWs start with Colour noise reduction at 25, just as they do with Add. In Develop, open Presets to see what changed or stayed in Lightroom. Import again to pick up missing edits without replacing your own.
 - Choose **Second copy** in Import to check two destinations independently against the card. The report tells you which copy failed.
 - Drop an exported photo on the window or choose File → Find Exported Edit to open the original and save the exported edit as a snapshot or virtual copy. If several exports match, flowstate selects the one with the same filename first. Use the arrow keys to compare possible matches. The catalogue stores export details privately.
 - Create virtual copies with ⌘' and save named snapshots with ⌘N in Develop. In Library, ⌘N creates a collection from the selection. New Project moves to ⌥⌘N.
@@ -92,6 +95,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Develop reports persistent display failures. Transparent PNG and TIFF photos now show full detail at 100% and 200%.
 - Tight crops now show the detail available in the original at Fit once you stop dragging.
 - On the Leica Q3 and Ricoh GR III, colour noise reduction changes more gradually between high ISO settings.
+- Lightroom import counts edits without a photo and photos without a matching original. It warns about damaged catalogues and skips mismatched and duplicate files.
+- Lightroom presets and catalogue imports keep the original tone curve between the first and last points.
+- Develop reports persistent display failures and marks transparent PNG and TIFF photos as previews when full-size detail is unavailable.
 - The grid toolbar fits the smallest window. In narrow windows, open Shooting Statistics from the Library menu.
 - When every file is skipped, Export says nothing was exported.
 - VoiceOver identifies selected grid photos, star ratings and snapshot actions. Saving a snapshot shows when you are editing a virtual copy.

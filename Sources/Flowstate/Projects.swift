@@ -113,6 +113,16 @@ final class Projects {
         if panel.runModal() == .OK, let file = panel.url { open(file, create: create) }
     }
 
+    func chooseClassic() {
+        guard let library, !busy else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Import Lightroom Catalogue"
+        panel.message = "Choose a Lightroom Classic catalogue to review. Originals stay in place."
+        panel.allowedContentTypes = [UTType(filenameExtension: "lrcat") ?? .data]
+        panel.prompt = "Review"
+        if panel.runModal() == .OK, let file = panel.url { library.reviewClassic(file) }
+    }
+
     func backup() {
         guard let library, !busy else { return }
         let panel = NSSavePanel()

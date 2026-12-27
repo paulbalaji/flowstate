@@ -147,27 +147,30 @@ extension Imaging {
     // jump the queue without another read or a second catalogue entry.
     package func reference(_ photo: Photo) throws -> Photo {
         guard let pending = photo.pending else { return photo }
-        if let result = additions[photo.digest] {
-            guard try FileStamp(photo.url) == pending.stamp else { throw Failure("The original changed during import.") }
+        guard let stamp = try FileStamp(photo.url), !stamp.placeholder,
+              stamp == pending.stamp || (pending.stamp == nil && photo.pendingMatch(photo.url, stamp)) else {
+            throw Failure("The original changed during import.")
+        }
+        if pending.stamp != nil, let result = additions[photo.digest] {
             return try result.get()
         }
         try Task.checkCancellation()
         let result = Result<Photo, Error> {
             try autoreleasepool {
-                guard pending.stamp.size <= memory / 4 else { throw Failure("The original is too large to open on this Mac.") }
+                guard stamp.size <= memory / 4 else { throw Failure("The original is too large to open on this Mac.") }
                 let handle = try FolderDiscovery.openLocal(photo.url)
                 defer { try? handle.close() }
                 let bytes = try handle.readToEnd() ?? Data()
-                guard bytes.count == pending.stamp.size, try FileStamp(photo.url) == pending.stamp else {
+                guard bytes.count == stamp.size, try FileStamp(photo.url) == stamp else {
                     throw Failure("The original changed during import.")
                 }
                 let hash = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
                 let details = try readSource(photo.url, digest: hash, photographer: pending.credit, bytes: bytes)
-                guard try FileStamp(photo.url) == pending.stamp else { throw Failure("The original changed during import.") }
+                guard try FileStamp(photo.url) == stamp else { throw Failure("The original changed during import.") }
                 return details
             }
         }
-        if !Task.isCancelled { additions[photo.digest] = result }
+        if !Task.isCancelled, pending.stamp != nil { additions[photo.digest] = result }
         return try result.get()
     }
 
@@ -382,6 +385,12 @@ package actor ImportBatch {
             } catch is CancellationError { throw CancellationError() }
             catch { unavailable = error.localizedDescription }
         }
+    }
+
+    package func referenceStamp(_ photo: Photo) -> FileStamp? {
+        if let stamp = photo.pendingStamp { return stamp }
+        guard let stamp = try? FileStamp(photo.url), photo.pendingMatch(photo.url, stamp) else { return nil }
+        return stamp
     }
 
     package func list(_ urls: [URL]) throws -> [Photo] {

@@ -95,7 +95,12 @@ struct Flowstate: App {
             CommandGroup(replacing: .appInfo) {
                 Button("About flowstate") { openWindow(id: "about") }
             }
-            if let library, let wait = library.catalogueWait, !library.editingText,
+            if library?.sheet == .classicImport {
+                CommandGroup(replacing: .undoRedo) {
+                    Button("Undo") {}.keyboardShortcut("z").disabled(true)
+                    Button("Redo") {}.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(true)
+                }
+            } else if let library, let wait = library.catalogueWait, !library.editingText,
                library.waitsForCatalogue(redo: false) || library.waitsForCatalogue(redo: true) {
                 CommandGroup(replacing: .undoRedo) {
                     ForEach([false, true], id: \.self) { redo in
@@ -113,6 +118,8 @@ struct Flowstate: App {
                 ProjectActions(projects: projects).disabled(projects.busy)
                 Divider()
                 Button("Import…") { library?.sheet = .ingest }.keyboardShortcut("i")
+                    .disabled(projects.busy || library == nil)
+                Button("Import Lightroom Catalogue…") { projects.chooseClassic() }
                     .disabled(projects.busy || library == nil)
                 Button("Export…") { library?.sheet = .export }.keyboardShortcut("e")
                     .disabled(projects.busy || library?.current == nil)
@@ -341,6 +348,7 @@ struct Workspace: View {
                                        presetName: lib.editingPreset?.name ?? "", folder: lib.editingPreset?.group ?? "My Presets")
                     case .copySettings, .syncSettings:
                         SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.sheetSource?.copyGroups ?? [])
+                    case .classicImport: ClassicSheet(lib: lib, project: projects.title)
                     case .ingest: ImportWorkspace(lib: lib).padding(12)
                     case .findOriginals: FindOriginals(lib: lib)
                     case .statistics: StatisticsSheet(photos: Array(lib.visible), scope: lib.scope.title, dismiss: lib.cancelPresentation)
@@ -605,7 +613,7 @@ struct Workspace: View {
                 Text(photo.name).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.ink)
                     .help(photo.name)
                 if photo.virtualCopy != nil {
-                    Text("Virtual copy").font(.system(size: Style.small)).layoutPriority(1)
+                    Text(photo.copyName ?? "Virtual copy").font(.system(size: Style.small)).lineLimit(1).layoutPriority(1)
                         .help("Independent edits of the same original file")
                 }
                 if let issue = lib.issue(for: photo) {
@@ -824,7 +832,7 @@ struct Workspace: View {
                 .overlay(alignment: .top) { gridBadges(item) }
                 .overlay(alignment: .bottomLeading) {
                     if item.virtualCopy != nil {
-                        Text("Virtual copy").font(.system(size: Style.small, weight: .medium)).lineLimit(1)
+                        Text(item.copyName ?? "Virtual copy").font(.system(size: Style.small, weight: .medium)).lineLimit(1)
                             .foregroundStyle(Color.active).photoPlate(3).padding(4)
                             .help("Virtual copy of \(item.name)")
                     }

@@ -30,6 +30,20 @@ Source checks cover [projects](../Sources/Checks/ProjectChecks.swift), [card han
 
 ### Catalogue import
 
+**In development for 0.5.0.** File → Import Lightroom Catalogue… reads a private copy of the selected catalogue with its write-ahead log. Only the layout observed in Classic 16.1 has been checked. A changed source or unrecognised layout stops the import. The app references originals by their recorded Mac paths. Missing originals keep their folder, ratings, flags and ordinary collection membership. Repeated names in different folders are distinct. Virtual copies need a direct link to an original with the same file identifier. Each keeps its own name, rating, flag, collections and edits. A copy without a matching original stays in Lightroom, along with ambiguous collection memberships, other metadata, snapshots and history. Copy import has been checked on synthetic catalogues only.
+
+The reader checks the log header and running frame checksums. A broken frame that would hide a commit stops the import. Online originals are matched by file identity, with the last catalogue entry taking precedence. Review and reconnect compare dimensions in either orientation and allow a second of rounding and differences in time zone. A file with conflicting metadata stays out.
+
+The sheet counts orphaned edits and broken links to originals separately. Unedited RAWs start with Colour noise reduction at 25 and no added sharpening, just as with Add. Lightroom’s own defaults do not count as edits.
+
+For photos marked as edited, flowstate reads the current settings only. Process version 15.4 uses the [preset mapping](#preset-mapping) below. Other versions stay in Lightroom. Crop and straighten use the recorded sensor dimensions and rotations AB, BC, CD and DA. The current settings describe the whole photo. For example, an absent colour noise reduction amount means zero, while an omitted preset slider leaves the target unchanged. In the reference catalogue all 27 steps setting colour noise reduction to zero omitted the amount. All 84 nonzero steps stored it explicitly.
+
+The Edits row counts photos using flowstate profiles, photos with some settings left out and photos whose edits stayed in Lightroom. In Develop, the Lightroom import note under Presets lists changes, substitutions and omissions. These include masks, healing, Lens Blur, Glow, Guided Upright data, lens profiles and a vignette style without an amount. The original profile data does not transfer. Catalogue and preset imports preserve the original knots of composite and individual channel curves. Outside the supplied range the curve holds the nearest endpoint value.
+
+The import records Lightroom image identifiers in the project so a repeat cannot replace edits or resurrect photos you removed. A repeat can bring edits to a previously imported photo without them. A local edit protects it even after Reset. Cancel rolls back the whole transaction. Undo Import removes new photos and restores previous edits, notes and eligibility together.
+
+**Separate command-line experiment.**
+
 The experimental importer builds a new flowstate project from a temporary copy of a Lightroom Classic catalogue. Start with a backed-up project and an originals folder where every source filename is unique. Close Classic for a stable snapshot. The tool reads the current settings table, skips smart collections and stops on missing or ambiguous files. It never runs catalogue code.
 
 Open the new project in flowstate and check the companion `Shoot.report.json` for failures and unsupported fields. Existing projects are never replaced. Keep both files private. They can include local paths, album names, metadata and edit values. The project references your originals and uses the normal local preview cache.

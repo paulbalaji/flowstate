@@ -134,6 +134,19 @@ sg_white_mode sg_preset_white_mode(const char *mode);
 // The file buffer can be released immediately. Errors leave *out null.
 // 1 invalid argument, 2 malformed file, 3 invalid table, 4 allocation failure.
 typedef struct sg_preset sg_preset;
+// The app keeps valid fields and lists omissions. The strict reader below
+// rejects an invalid recipe. Status 5 means an unverified catalogue process.
+typedef enum { SG_STRICT, SG_XMP, SG_TEMPLATE, SG_CATALOGUE } sg_preset_source;
+typedef struct {
+    const char *title, *group;
+    sg_white_mode mode;
+    bool treatment, crop;
+} sg_preset_details;
+typedef struct { const char *key; double value; bool adapted; } sg_preset_slider;
+int32_t sg_preset_translate(sg_preset_source source, const uint8_t *bytes, size_t len, sg_preset **out);
+sg_preset_details sg_preset_info(const sg_preset *preset);
+const sg_preset_slider *sg_preset_control(const sg_preset *preset, size_t index);
+const char *sg_preset_requested(const sg_preset *preset, size_t index);
 int32_t sg_preset_read(const uint8_t *bytes, size_t len, sg_preset **out);
 const sg_raw_settings *sg_preset_settings(const sg_preset *preset);
 // Map catalogue metadata or the profile fields of a preset. Absent strings
