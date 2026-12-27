@@ -23,6 +23,8 @@ struct WorkspaceKeys: NSViewRepresentable {
         var drag: Library.SliderDrag?
         /// The slider number being typed.
         weak var entry: NSTextField?
+        /// Keyboard navigation in System Settings, which Control-F7 also changes.
+        var reachesAll = { NSApp.isFullKeyboardAccessEnabled }
 
         enum Owner { case drag, slider, photo, control, external }
 

@@ -22,7 +22,7 @@ Sort the Library by import order, capture time or highest rating.
 ## Before you rely on it
 
 - **Colour and Monochrome** are built in. You can edit and export without Lightroom. Colours may differ from Lightroom, and older edits can look different.
-- **RAW support** is limited to the cameras and file types below. If a file can’t open, flowstate tells you why.
+- **RAWs from other cameras no longer open.** Check the seven cameras and file types below before you update.
 - **Lightroom presets are approximate.** You can see which profile was adapted and which settings were skipped before you apply a preset.
 
 ## Required RAW cameras
@@ -89,7 +89,7 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 
 ### Build
 
-To build it yourself you also need Swift 6, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
+To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
 git clone https://github.com/paulbalaji/flowstate.git
@@ -113,9 +113,11 @@ In Loupe or Develop, choose **Fit**, **100%** or **200%**. At 100%, one photo pi
 
 In Library, press **C** to compare the selection or one photo and its neighbour. Up to six photos fit on screen. Left and Right step through candidates while the first photo stays put. Press Return to swap the active candidate with the first photo. Up and Down move the highlight. Flags and stars apply only to the highlighted photo. Click a detail or press Z or Space to switch between Fit and 100%. Drag or press Shift with an arrow key to pan. Press K to move one photo independently, then K again to keep that offset as you pan together. Wait for the loading label to clear before judging focus. Press G to return to the selection with your choice active.
 
-Tab moves to the next control and Shift-Tab goes back. Use the arrow keys on a focused slider, with Shift for larger steps or Option for fine adjustments. Press Esc to cancel a drag on a slider, the tone curve or a colour wheel. After a drag or a change of photo, Left and Right move between photos again. Space opens Loupe or toggles zoom, even on a focused slider.
+On the photo or in the grid, Tab hides the side panels and Shift-Tab hides all panels, as in Lightroom Classic. The same key brings them back. When a control has the keyboard, Tab moves to the next one and Shift-Tab goes back. Click a slider’s name to start there. To reach the controls from the photo without a mouse, press Control-F7 to turn on **Keyboard navigation** in macOS. On macOS 14 and 15, Tab does not reach every slider yet. Click a slider’s name there.
 
-F shows the photo full view, Option-Tab hides the side panels, Option-Shift-Tab hides all panels and F5 to F8 toggle each panel. Right-click the photo in Loupe or Develop to change the **Background Colour** from Darker Grey. See the [full shortcut list](docs/lightroom-coverage.md#mac-shortcuts).
+Use the arrow keys on a focused slider, with Shift for larger steps or Option for fine adjustments. Press Esc to cancel a drag on a slider, the tone curve or a colour wheel. After a drag or a change of photo, Left and Right move between photos again. Space opens Loupe or toggles zoom, even on a focused slider.
+
+F shows the photo full view and F5 to F8 toggle each panel. Option-Tab and Option-Shift-Tab hide panels from anywhere except a text field. Right-click the photo in Loupe or Develop to change the **Background Colour** from Darker Grey. See the [full shortcut list](docs/lightroom-coverage.md#mac-shortcuts).
 
 Crops use fixed shapes such as 3:2, 4:5, 16:9 and square. Press X while cropping to swap orientation and **Return** to apply. Changing photo or tool first discards the crop. You cannot resize a crop freely yet, and the crop tool has no straighten control. **Transform → Rotate** can level a photo. Imported crops and angles are kept.
 
@@ -206,10 +208,9 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 ## Roadmap
 
-**[0.2.0](CHANGELOG.md#020---2026-12-27) is out.** In that release, the two Adobe profiles for [supported RAW files](#required-raw-cameras) need Lightroom Classic. Previews and JPEGs keep the profile and your edits. Temp and Tint use Lightroom’s values with either profile. Offline photos show a warning when the saved preview is out of date.
+**[0.3.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.3.0) is out.** Library and Develop have a [new layout](https://github.com/paulbalaji/flowstate/issues/122) in neutral greys. Edit in [Colour or Monochrome](https://github.com/paulbalaji/flowstate/issues/74) without Lightroom Classic and export [16-bit TIFFs](#export-tiffs). [High ISO comparisons](#required-raw-cameras) show where photos still differ from Lightroom.
 
-- **0.3.0 planned** · A [new interface](https://github.com/paulbalaji/flowstate/issues/122) in neutral greys. Bring JPEGs closer to what you see in Develop at high ISO, especially in noisy shadows. Use [Colour and Monochrome](https://github.com/paulbalaji/flowstate/issues/74) without Lightroom Classic.
-- **0.4.0 planned** · Check focus at 100% or 200%. [Compare up to six photos](https://github.com/paulbalaji/flowstate/issues/46). Save snapshots, virtual copies and your own Develop and export presets. Preview presets, profiles and grain types before applying them. [Find the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124). Check [noise and colour across the full ISO range](https://github.com/paulbalaji/flowstate/issues/126) on all seven cameras. Update the photo faster as you drag a slider and match noisy shadows to the export when you let go. Add [free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [healing](https://github.com/paulbalaji/flowstate/issues/22), [gradient masks](https://github.com/paulbalaji/flowstate/issues/52) and [five grain types](https://github.com/paulbalaji/flowstate/issues/128).
+- **0.4.0 planned** · Check focus at 100% or 200%. [Compare up to six photos](https://github.com/paulbalaji/flowstate/issues/46). Save snapshots, virtual copies and [your own Develop and export presets](https://github.com/paulbalaji/flowstate/issues/25). Preview presets, profiles and grain types before applying them. [Find the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124). Check [noise and colour across the full ISO range](https://github.com/paulbalaji/flowstate/issues/126) on all seven cameras. Update the photo faster as you drag a slider and match noisy shadows to the export when you let go. Add [free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [healing](https://github.com/paulbalaji/flowstate/issues/22), [gradient masks](https://github.com/paulbalaji/flowstate/issues/52) and [five grain types](https://github.com/paulbalaji/flowstate/issues/128).
 - **Later** · Once every ISO works, [try reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127). [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) is also planned.
 
 Not planned: tethering, merging HDR and panoramas, face search, maps, print, books, slideshows and web galleries. The [north star](docs/north-star.md) says why.
