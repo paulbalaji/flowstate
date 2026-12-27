@@ -129,9 +129,7 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
 
     // Orientation 8. Rotate after interpolation to retain the Bayer phase.
     const upright = try allocator.alloc(Camera, frame.len);
-    for (0..height) |y| for (0..width) |x| {
-        upright[(width - 1 - x) * height + y] = frame[y * width + x];
-    };
+    @import("raw_blocks.zig").rotateLeft(frame, upright, width, width, height);
     allocator.free(frame);
     return upright;
 }

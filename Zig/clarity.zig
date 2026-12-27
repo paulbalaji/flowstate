@@ -1,5 +1,5 @@
 //! Softening follows a narrow blur in linear light. Positive Clarity
-//! responds over much larger distances, mostly to similar tones.
+//! responds to detail over a larger surround.
 const std = @import("std");
 const develop = @import("develop.zig");
 const local = @import("neighbourhood.zig");
@@ -16,7 +16,7 @@ const Soften = struct {
     pub fn adjust(self: Soften, rgb: local.RGB, base: @Vector(1, f32)) local.RGB {
         const y = local.light(rgb);
         if (y <= 0.06 or y >= 1) return rgb;
-        const gain = @min(0.69, 2.23 * (y - 0.06), 1.48 * (1 - y));
+        const gain = @min(0.77, 2.65 * (y - 0.06), 1.48 * (1 - y));
         const difference = base[0] - y * y;
         const lift = difference / (1 + 0.85 * @max(0, difference));
         return local.relight(rgb, y, self.strength * gain * lift, 1);
@@ -25,24 +25,55 @@ const Soften = struct {
 
 const Enhance = struct {
     amount: f32,
-    pub const measure = local.moments;
+    const Field = @Vector(2, f32);
+    pub const sigma = 0.16;
 
-    pub fn adjust(self: Enhance, rgb: local.RGB, base: @Vector(2, f32)) local.RGB {
+    pub fn measure(_: Enhance, tile: surround.Tile) Field {
+        return .{ @min(1, local.light(tile.average())), 0 };
+    }
+
+    // Opposing differences cancel smooth gradients. Measure them on
+    // averaged patches at the same fraction of the frame at either size.
+    // A lone hard edge contributes less than repeated moderate detail.
+    pub fn prepare(data: []Field, _: []Field, w: usize, h: usize) void {
+        for (0..h) |y| {
+            const j = @min(y + 1, h - 1);
+            for (0..w) |x| {
+                const i = @min(x + 1, w - 1);
+                const top = data[y * w + x][0] - data[y * w + i][0];
+                const bottom = data[j * w + x][0] - data[j * w + i][0];
+                const t = (top - bottom) / 0.032;
+                const weight = 2 * t / (1 + t * t);
+                data[y * w + x][1] = weight * weight;
+            }
+        }
+    }
+
+    pub fn adjust(self: Enhance, rgb: local.RGB, base: Field) local.RGB {
         const y = local.light(rgb);
-        const mean = base[0];
-        const spread = @sqrt(@max(0, base[1] - mean * mean));
-        const fade = std.math.clamp(@min(y, 1 - y) * 8, 0, 1);
-        const lift = (y - mean) * 1.4 / (1 + 10 * spread);
-        return local.relight(rgb, y, self.amount * fade * lift, 1);
+        if (y <= 0 or y >= 1) return rgb;
+        // Increase contrast about the surround without moving either
+        // endpoint. Keep the contribution of isolated steps small.
+        const diff = y - base[0];
+        const t = 4.6 * base[1] * diff;
+        const gain = t / @sqrt(1 + 1.6 * t * t);
+        const contrast = 2 * gain * y * (1 - y) / (1 + gain * (2 * y - 1));
+        const fade = @min(1, 8 * y, 8 * (1 - y));
+        const lift = 0.2 * fade * diff / (1 + 500 * diff * diff);
+        return local.relight(rgb, y, self.amount * (contrast + lift), 1);
     }
 };
+
+pub fn softening(amount: f32) f32 {
+    // A unit blend keeps the response increasing even on a white surround.
+    return -1.68 * amount / (1 - 0.68 * amount);
+}
 
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
     if (s.clarity == 0) return;
     const amount = s.clarity / 100;
-    if (amount < 0) return surround.apply(pic, scratch, Soften{ .strength = -1.4 * amount / (1 - 0.4 * amount) });
-    const native = @min(144, @as(f32, @floatFromInt(pic.full_long_edge)) * 0.025);
-    try local.window(pic, scratch, native, Enhance{ .amount = amount });
+    if (amount < 0) return surround.apply(pic, scratch, Soften{ .strength = softening(amount) });
+    try surround.apply(pic, scratch, Enhance{ .amount = amount });
 }
 
 test "clarity follows the surround and agrees after reducing a step edge" {
@@ -76,5 +107,15 @@ test "maximum clarity keeps adjacent grey steps ordered against a contrasting su
             try std.testing.expect(data[511 * 3] > data[510 * 3]);
             if (background > 1) try std.testing.expectEqual(background, data[0]);
         }
+    }
+}
+
+test "positive clarity leaves plain grey unchanged across the tonal range" {
+    var data: [128 * 3 * 8]f32 = undefined;
+    var pic = develop.Picture{ .pixels = &data, .width = 128, .height = 8, .full_long_edge = 640 };
+    for ([_]f32{ 0.01, 0.25, 0.5, 0.9 }) |grey| {
+        @memset(&data, grey);
+        try apply(&pic, .{ .clarity = 100 }, std.testing.allocator);
+        for (data) |channel| try std.testing.expectApproxEqAbs(grey, channel, 1e-6);
     }
 }

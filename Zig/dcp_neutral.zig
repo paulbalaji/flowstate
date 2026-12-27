@@ -170,6 +170,7 @@ pub const iphone_models = [_][:0]const u8{
     "iPhone19,2 back camera",
     "iPhone19,2 back ultra wide camera",
     "iPhone19,2 back telephoto camera",
+    "iPhone19,2 front ultra wide camera",
 };
 
 pub fn iphoneNeutral(p: dcp.Profile, model: []const u8, a: Matrix, d65: Matrix, analog: Vector) ![4]f64 {

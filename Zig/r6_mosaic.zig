@@ -37,7 +37,7 @@ pub fn rawIfd(data: []const u8) !Ifd {
         !std.mem.eql(u8, try root.read(272, 2, model.len), model) or
         !std.mem.eql(u8, try root.read(50708, 2, model.len), model) or
         !std.mem.eql(u8, try root.read(50706, 1, 4), "\x01\x07\x00\x00")) return error.UnsupportedDng;
-    _ = try identity.rotated(dng.short(try root.read(274, 3, 1), .little));
+    _ = try @import("raw_rotation.zig").Rotation.fromRoot(root);
 
     const children = try root.read(330, 4, 5);
     const raw = try Ifd.init(data, .little, dng.word(children, .little));
@@ -77,7 +77,7 @@ pub fn rawIfd(data: []const u8) !Ifd {
 
 pub const Calibration = struct {
     levels: Levels,
-    rotated: bool = false,
+    rotation: @import("raw_rotation.zig").Rotation = .none,
     neutral: [3]f64,
     diagonal: [3]f64,
     baseline: f64,
@@ -102,7 +102,7 @@ pub fn calibration(data: []const u8) !Calibration {
     const root = try Ifd.init(data, .little, 8);
     const raw = try Ifd.init(data, .little, dng.word(try root.read(330, 4, 5), .little));
     var cal = try readCalibration(root, try sensorLevels(root, raw));
-    cal.rotated = try identity.rotated(dng.short(try root.read(274, 3, 1), .little));
+    cal.rotation = try @import("raw_rotation.zig").Rotation.fromRoot(root);
     return cal;
 }
 
@@ -165,8 +165,18 @@ pub fn decode(allocator: std.mem.Allocator, data: []const u8) ![]u16 {
     const counts = try raw.read(325, 4, columns * rows);
     const pixels = try allocator.alloc(u16, sensor_width * sensor_height);
     errdefer allocator.free(pixels);
-    const scratch = try allocator.alloc(u16, side * side);
-    defer allocator.free(scratch);
+    const Jobs = struct {
+        payloads: [columns * rows][]const u8 = undefined,
+        out: []u16,
+
+        fn group(self: *const @This(), scratch: []u16, first: usize, stop: usize) !void {
+            for (first..stop) |i| {
+                try tile.decode(self.payloads[i], scratch);
+                copyTile(self.out, sensor_width, i % columns * side, i / columns * side, scratch);
+            }
+        }
+    };
+    var jobs = Jobs{ .out = pixels };
     var end: usize = 0;
     for (0..columns * rows) |i| {
         const start: usize = dng.word(offsets[i * 4 ..], .little);
@@ -176,9 +186,9 @@ pub fn decode(allocator: std.mem.Allocator, data: []const u8) ![]u16 {
         if (start < end or count == 0) return error.InvalidTiles;
         const jpeg = try dng.region(data, start, count);
         end = start + count;
-        try tile.decode(jpeg, scratch);
-        copyTile(pixels, sensor_width, i % columns * side, i / columns * side, scratch);
+        jobs.payloads[i] = jpeg;
     }
+    try @import("raw_blocks.zig").run(u16, allocator, side * side, jobs.payloads.len, &jobs, Jobs.group);
     return pixels;
 }
 

@@ -1,0 +1,230 @@
+//! Apple tiled Bayer DNG. Keep the entire stored mosaic until the active
+//! rectangle and the phase of its first site have been established.
+const std = @import("std");
+const dng = @import("dng_warp.zig");
+const phone = @import("iphone_dng.zig");
+const jpeg = @import("lossless_jpeg.zig");
+const Rotation = @import("raw_rotation.zig").Rotation;
+const Camera = [3]u16;
+const Allocator = std.mem.Allocator;
+
+pub const Input = struct {
+    rotation: Rotation,
+    model: [:0]const u8,
+    profile: @import("dcp.zig").Profile,
+    neutral: [3]f64,
+    baseline: f64,
+    noise: ?[2]f64,
+    black: u16,
+    white: u16,
+    bggr: bool,
+    left: usize,
+    top: usize,
+    width: usize,
+    height: usize,
+    tiles: phone.Tiles,
+    corrections: []const u8,
+
+    pub fn samples(self: *const Input, allocator: Allocator, raw: []u16) !void {
+        try unpack(self.tiles, allocator, raw);
+    }
+
+    pub fn cameraFrame(self: *const Input, allocator: Allocator) ![]Camera {
+        const raw = try allocator.alloc(u16, self.tiles.width * self.tiles.height);
+        defer allocator.free(raw);
+        try self.samples(allocator, raw);
+        const camera = try allocator.alloc(Camera, self.width * self.height);
+        errdefer allocator.free(camera);
+        const span: u32 = self.white - self.black;
+        for (0..self.height) |y| {
+            const row = raw[(self.top + y) * self.tiles.width + self.left ..][0..self.width];
+            for (row, 0..) |v, x| raw[y * self.width + x] = @intCast((@as(u32, @min(v, self.white) -| self.black) * 65535 + span / 2) / span);
+        }
+        var white = self.neutral;
+        if (self.bggr) std.mem.swap(f64, &white[0], &white[2]);
+        try @import("bayer.zig").rggb(raw[0..camera.len], self.width, self.height, camera, white, 0, 65535);
+        if (self.bggr) for (camera) |*pixel| {
+            std.mem.swap(u16, &pixel[0], &pixel[2]);
+        };
+        try opcodes(self.corrections, self.width, self.height, .{ .pixels = camera, .allocator = allocator });
+        return camera;
+    }
+};
+
+fn unpack(t: phone.Tiles, allocator: Allocator, raw: []u16) !void {
+    if (raw.len != t.width * t.height) return error.InvalidDimensions;
+    const tile = try allocator.alloc(u16, t.tw * t.th);
+    defer allocator.free(tile);
+    for (0..t.count) |i| {
+        const data = t.get(i);
+        // SOF3, 12-bit, two interleaved components, independent DC
+        // tables, predictor 1 with no point transform (T.81 Annex H).
+        if (data.len < 100 or !std.mem.startsWith(u8, data, "\xff\xd8\xff\xc3\x00\x0e\x0c") or
+            dng.short(data[7..], .big) != t.th or @as(usize, dng.short(data[9..], .big)) * 2 != t.tw or
+            !std.mem.eql(u8, data[11..23], "\x02\x00\x11\x00\x01\x11\x00\xff\xc4\x00\x20\x00") or
+            !std.mem.eql(u8, data[52..57], "\xff\xc4\x00\x20\x01") or
+            !std.mem.eql(u8, data[86..98], "\xff\xda\x00\x0a\x02\x00\x00\x01\x10\x01\x00\x00") or
+            !std.mem.endsWith(u8, data, "\xff\xd9")) return error.UnsupportedJpeg;
+        try jpeg.decodeScan(13, 12, 2, 2, .{ data[23..52], data[57..86] }, data[98 .. data.len - 2], t.tw, t.th, tile);
+        const start = i / (t.width / t.tw) * t.th * t.width + i % (t.width / t.tw) * t.tw;
+        for (0..t.th) |y| @memcpy(raw[start + y * t.width ..][0..t.tw], tile[y * t.tw ..][0..t.tw]);
+    }
+}
+
+pub fn parse(data: []const u8) !Input {
+    if (data.len < 8 or !std.mem.startsWith(u8, data, "MM\x00*")) return error.InvalidHeader;
+    const root = try dng.Ifd.init(data, .big, dng.word(data[4..], .big));
+    if (!std.mem.eql(u8, try root.read(272, 2, 14), "iPhone 18 Pro\x00") or
+        !std.mem.eql(u8, try root.read(271, 2, 6), "Apple\x00") or
+        (try root.read(50706, 1, 4))[0] != 1 or !try root.matches(50778, &.{17}) or !try root.matches(50779, &.{21})) return error.UnsupportedDng;
+    const raw = if (root.find(330) != null) try dng.Ifd.init(data, .big, dng.word(try root.read(330, 4, 1), .big)) else root;
+    if (dng.word(try raw.read(254, 4, 1), .big) != 0 or !try raw.matches(258, &.{16}) or !try raw.matches(259, &.{7}) or
+        !try raw.matches(262, &.{32803}) or !try raw.matches(277, &.{1}) or !try raw.matches(284, &.{1}) or
+        !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(50710, 1, 3), "\x00\x01\x02") or
+        !try raw.matches(50713, &.{ 1, 1 }) or raw.find(51008) != null or raw.find(51009) != null or raw.find(50712) != null or
+        !try raw.unit(51125, &.{ 0, 0, 1, 1 }) or !try raw.unit(50718, &.{ 1, 1 })) return error.UnsupportedDng;
+    const tiles = try phone.Tiles.init(raw);
+    const rect = try raw.read(50829, 4, 4);
+    const top: usize = dng.word(rect, .big);
+    const left: usize = dng.word(rect[4..], .big);
+    const bottom: usize = dng.word(rect[8..], .big);
+    const right: usize = dng.word(rect[12..], .big);
+    const size = try raw.read(50720, 4, 2);
+    const width: usize = dng.word(size, .big);
+    const height: usize = dng.word(size[4..], .big);
+    if (width < 8 or height < 8 or left + width != right or top + height != bottom or right > tiles.width or bottom > tiles.height or
+        !std.mem.allEqual(u8, try raw.read(50719, 4, 2), 0)) return error.UnsupportedCrop;
+    const cfa = try raw.read(33422, 1, 4);
+    const bggr = std.mem.eql(u8, cfa, "\x02\x01\x01\x00");
+    if (!bggr and !std.mem.eql(u8, cfa, "\x00\x01\x01\x02")) return error.UnsupportedCfa;
+    const black = dng.short(try raw.read(50714, 3, 1), .big);
+    const white = dng.short(try raw.read(50717, 3, 1), .big);
+    if (black >= white or white > 4095) return error.InvalidLevels;
+    const neutral = try phone.rationals(root, 50728, u32, 3);
+    const baseline = (try phone.rationals(root, 50730, i32, 1))[0];
+    if (@abs(baseline) > 32 or neutral[1] != 1) return error.InvalidNeutral;
+    for (neutral) |v| if (v < 0.001 or v > 1) return error.InvalidNeutral;
+    const profile = @import("dcp.zig").Profile{ .matrix1 = try phone.rationals(root, 50721, i32, 9), .matrix2 = try phone.rationals(root, 50722, i32, 9), .illuminant1 = 17, .illuminant2 = 21 };
+    _ = try @import("dcp_neutral.zig").adaptedForward(profile, neutral);
+    const corrections = if (raw.find(51022)) |entry| try raw.read(51022, 7, dng.word(entry[4..], .big)) else &.{};
+    try opcodes(corrections, width, height, null);
+    return .{ .model = try phone.module(root), .profile = profile, .rotation = try Rotation.fromRoot(root), .neutral = neutral, .baseline = baseline, .black = black, .white = white, .bggr = bggr, .noise = try phone.noise(raw), .left = left, .top = top, .width = width, .height = height, .tiles = tiles, .corrections = corrections };
+}
+
+const Job = struct { pixels: []Camera, allocator: Allocator };
+fn real(data: []const u8) !f64 {
+    const v: f64 = @bitCast(std.mem.readInt(u64, data[0..8], .big));
+    if (!std.math.isFinite(v)) return error.InvalidOpcode;
+    return v;
+}
+
+// DNG 1.6, OpcodeList3 (p. 56) runs immediately after demosaicing,
+// in list order, before orientation or the camera colour transform.
+fn opcodes(bytes: []const u8, w: usize, h: usize, job: ?Job) !void {
+    if (bytes.len == 0) return;
+    if (bytes.len < 4) return error.InvalidOpcode;
+    var rest = bytes[4..];
+    for (0..dng.word(bytes, .big)) |_| {
+        if (rest.len < 16 or dng.word(rest[4..], .big) > 0x01060000 or dng.word(rest[8..], .big) != 0) return error.InvalidOpcode;
+        const id = dng.word(rest, .big);
+        const data = try dng.region(rest, 16, dng.word(rest[12..], .big));
+        rest = rest[16 + data.len ..];
+        switch (id) {
+            9 => {
+                if (data.len < 76) return error.InvalidOpcode;
+                for ([_]usize{ 0, 0, h, w, 0, 3, 1, 1 }, 0..) |v, i| if (dng.word(data[i * 4 ..], .big) != v) return error.InvalidOpcode;
+                const rows: usize = dng.word(data[32..], .big);
+                const cols: usize = dng.word(data[36..], .big);
+                if (rows == 0 or cols == 0 or rows * cols > (data.len - 76) / 12 or 76 + rows * cols * 12 != data.len or dng.word(data[72..], .big) != 3) return error.InvalidOpcode;
+                const sy = try real(data[40..]);
+                const sx = try real(data[48..]);
+                const oy = try real(data[56..]);
+                const ox = try real(data[64..]);
+                if (sx <= 0 or sy <= 0) return error.InvalidOpcode;
+                if (job) |j| {
+                    const map = try j.allocator.alloc([3]f32, rows * cols);
+                    defer j.allocator.free(map);
+                    for (map, 0..) |*pixel, i| for (pixel, 0..) |*v, c| {
+                        v.* = @bitCast(dng.word(data[76 + i * 12 + c * 4 ..], .big));
+                    };
+                    if (@import("dng_gain_map.zig").sg_dng_gain_map(j.pixels.ptr, w, h, map.ptr, cols, rows, sx, sy, ox, oy) != 0) return error.InvalidGain;
+                }
+            },
+            3, 14 => try radial(id, data, w, h, job),
+            else => return error.UnsupportedOpcode,
+        }
+    }
+    if (rest.len != 0) return error.InvalidOpcode;
+}
+
+fn radial(id: u32, data: []const u8, w: usize, h: usize, job: ?Job) !void {
+    const warp = @import("warp_probe.zig");
+    const geometry = id == 14;
+    // WarpRectilinear2 with one shared even polynomial, no tangential
+    // distortion and unit valid radius. FixVignetteRadial uses r²..r¹⁰.
+    var coefficients: [8]f64 = @splat(0);
+    if (geometry) {
+        if (data.len != 176 or dng.word(data, .big) != 1 or dng.word(data[172..], .big) > 1 or
+            try real(data[124..]) != 0 or try real(data[132..]) != 0 or try real(data[140..]) != 0 or try real(data[148..]) != 1) return error.InvalidOpcode;
+        for (&coefficients, 0..) |*k, i| {
+            k.* = try real(data[4 + 16 * i ..]);
+            if (i < 7 and try real(data[12 + 16 * i ..]) != 0) return error.UnsupportedOpcode;
+        }
+    } else {
+        if (data.len != 56) return error.InvalidOpcode;
+        coefficients[0] = 1;
+        for (coefficients[1..6], 0..) |*k, i| k.* = try real(data[8 * i ..]);
+    }
+    const offset: usize = if (geometry) 156 else 40;
+    const fw: f64 = @floatFromInt(w);
+    const fh: f64 = @floatFromInt(h);
+    const cx = fw * try real(data[offset..]);
+    const cy = fh * try real(data[offset + 8 ..]);
+    if (!(cx >= 0 and cx <= fw and cy >= 0 and cy <= fh)) return error.InvalidOpcode;
+    const dx = @max(cx, fw - cx);
+    const dy = @max(cy, fh - cy);
+    const j = job orelse return;
+    const source = if (geometry) try j.allocator.dupe(Camera, j.pixels) else &.{};
+    defer j.allocator.free(source);
+    for (j.pixels, 0..) |*pixel, i| {
+        const x = @as(f64, @floatFromInt(i % w)) - cx;
+        const y = @as(f64, @floatFromInt(i / w)) - cy;
+        const t = (x * x + y * y) / (dx * dx + dy * dy);
+        var gain = coefficients[7];
+        inline for (0..7) |n| gain = gain * t + coefficients[6 - n];
+        if (geometry and dng.word(data[172..], .big) == 1) gain = 1 / gain;
+        if (!(gain > 0 and gain <= 32)) return error.InvalidOpcode;
+        if (!geometry) {
+            for (pixel) |*v| v.* = warp.quantize(gain * @as(f64, @floatFromInt(v.*)));
+            continue;
+        }
+        const sx = std.math.clamp(cx + x * gain, 0, fw - 1);
+        const sy = std.math.clamp(cy + y * gain, 0, fh - 1);
+        const col: usize = @intFromFloat(sx);
+        const row: usize = @intFromFloat(sy);
+        for (pixel, 0..) |*v, c| {
+            const sample = warp.sampleCubic(source.ptr, w, h, c, col, row, sx - @floor(sx), sy - @floor(sy)) orelse @as(f64, @floatFromInt(source[row * w + col][c]));
+            v.* = warp.quantize(sample);
+        }
+    }
+}
+
+test "Apple lossless Bayer tile predicts each component independently and refuses damaged padding" {
+    var tile: [101]u8 = @splat(0);
+    @memcpy(tile[0..23], "\xff\xd8\xff\xc3\x00\x0e\x0c\x00\x02\x00\x01\x02\x00\x11\x00\x01\x11\x00\xff\xc4\x00\x20\x00");
+    @memcpy(tile[52..57], "\xff\xc4\x00\x20\x01");
+    for ([_]usize{ 23, 57 }) |start| {
+        tile[start] = 1;
+        tile[start + 4] = 12;
+        for (0..13) |i| tile[start + 16 + i] = @intCast(i);
+    }
+    std.mem.swap(u8, &tile[73], &tile[74]);
+    // 0, 01, 0, 01 then two one bits. The second table maps 0 to category one.
+    @memcpy(tile[86..], "\xff\xda\x00\x0a\x02\x00\x00\x01\x10\x01\x00\x00\x27\xff\xd9");
+    const tiles = phone.Tiles{ .width = 2, .height = 2, .tw = 2, .th = 2, .count = 1, .bytes = &tile, .offsets = "\x00\x00\x00\x00", .sizes = "\x00\x00\x00\x65" };
+    var raw: [4]u16 = undefined;
+    try unpack(tiles, std.testing.allocator, &raw);
+    try std.testing.expectEqual([4]u16{ 2048, 2049, 2048, 2050 }, raw);
+    tile[98] &= 0xfe;
+    try std.testing.expectError(error.InvalidPadding, unpack(tiles, std.testing.allocator, &raw));
+}

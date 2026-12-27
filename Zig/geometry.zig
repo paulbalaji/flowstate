@@ -5,7 +5,7 @@ const render = @import("render.zig");
 const develop = @import("develop.zig");
 const Picture = develop.Picture;
 const Settings = develop.Settings;
-const Point = @Vector(2, f64);
+pub const Point = @Vector(2, f64);
 const RGB = @Vector(3, f32);
 
 fn pair(x: f64, y: f64) Point {
@@ -190,17 +190,23 @@ pub const Plan = struct {
         };
     }
 
-    fn colour(self: *const Plan, pic: Picture, x: f64, y: f64) RGB {
-        const projected = self.projection.undo(self.origin + pair(x, y)) orelse return @splat(0);
+    // Where a point of the finished picture lies in the source. Null means an
+    // empty corner.
+    pub fn place(self: *const Plan, x: f64, y: f64) ?Point {
+        const projected = self.projection.undo(self.origin + pair(x, y)) orelse return null;
         var src = self.frame.undo(projected, self.turns);
         if (self.distortion != 0) {
             const delta = src - self.centre;
             const r = @min(1, @sqrt(@reduce(.Add, delta * delta)) * self.inv_radius);
             const k = self.distortion * (1 - r) * (1 - r) * (1 + 2 * r);
             src += delta * pair(k, k);
-            if (@reduce(.Or, @abs(src - self.centre) > self.centre)) return @splat(0);
+            if (@reduce(.Or, @abs(src - self.centre) > self.centre)) return null;
         }
-        return sample(pic, src);
+        return src;
+    }
+
+    fn colour(self: *const Plan, pic: Picture, x: f64, y: f64) RGB {
+        return sample(pic, self.place(x, y) orelse return @splat(0));
     }
 };
 

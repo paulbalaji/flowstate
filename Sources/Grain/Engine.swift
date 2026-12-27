@@ -101,9 +101,22 @@ package final class EngineFrame: @unchecked Sendable {
         guard scale < 1 else { return self }
         let w = Int((Double(width) * scale).rounded()), h = Int((Double(height) * scale).rounded())
         var frame: OpaquePointer?
-        let status = sg_raw_reduce(handle, w, h, &frame)
+        let status = sg_raw_reference_reduce(handle, w, h, &frame)
         guard status == 0, let frame else { throw Failure("Could not develop this RAW (\(status)).") }
         return EngineFrame(self, handle: frame, width: w, height: h)
+    }
+
+    // Only the square under the eyedropper, from the picture with these edits.
+    func area(under point: CGPoint, edits: Edits) throws -> EngineFrame {
+        try edits.withEngineSettings(edge: 0, geometryOnly: true) { settings in
+            var w = 0, h = 0
+            guard sg_develop_size(width, height, settings, &w, &h) == 0 else { throw Failure("Could not apply these settings.") }
+            var frame: OpaquePointer?, size = [0, 0]
+            let status = sg_raw_meter_area(handle, settings, Imaging.square(point, width: w, height: h), &frame, &size)
+            if status == 3 { throw Failure("That area is outside the photo. Choose another one.") }
+            guard status == 0, let frame else { throw Failure("Could not measure this photo (\(status)).") }
+            return EngineFrame(self, handle: frame, width: size[0], height: size[1])
+        }
     }
 
     // Returns 16-bit ProPhoto RGB with every edit, cropped and resized.

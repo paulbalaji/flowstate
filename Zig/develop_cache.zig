@@ -8,7 +8,6 @@ const Point = @import("curve.zig").Point;
 // First setting read by each pass. Group controls that run together.
 pub const Stage = enum {
     calibration,
-    profile,
     contrast,
     highlights,
     mixer,
@@ -33,7 +32,6 @@ pub const Cache = struct {
     saved: []f32 = &.{},
     size: [3]usize = undefined,
     settings: d.Settings = .{},
-    had_profile: bool = false,
     knots: std.ArrayList(Point) = .empty,
     stage: ?Stage = null,
     grain: @import("grain.zig").Field = .{},
@@ -66,8 +64,6 @@ pub const Cache = struct {
 
     pub fn changed(self: *const Cache, settings: d.Settings) Stage {
         if (self.stage == null) return .texture;
-        // A borrowed profile can change in place or be released between calls.
-        if (settings.profile != null or self.had_profile) return .profile;
         // The mixer runs before curves, which precede it in the C struct.
         var earliest: ?Stage = null;
         comptime var stage: Stage = .contrast;
@@ -99,8 +95,6 @@ pub const Cache = struct {
     // mutate or free all four knot arrays as soon as the call returns.
     pub fn remember(self: *Cache, settings: d.Settings) !void {
         self.settings = settings;
-        self.had_profile = settings.profile != null;
-        self.settings.profile = null;
         self.knots.clearRetainingCapacity();
         for (&self.settings.curves) |*curve| {
             if (curve.count != 0) try self.knots.appendSlice(allocator, curve.points.?[0..curve.count]);

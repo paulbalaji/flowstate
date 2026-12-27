@@ -16,7 +16,7 @@ fn reconstruct(active: []u16, width: usize, height: usize, out: []Camera, neutra
         inline for (dng.levels) |pair| {
             if (black == pair[0] and white == pair[1]) {
                 switch (interpolation) {
-                    .directional => try bayer.gr3(active, width, height, out, neutral, pair[0], pair[1]),
+                    .directional => try bayer.rggb(active, width, height, out, neutral, pair[0], pair[1]),
                     inline else => |mode| try bayer.gr3EdgeGreen(active, width, height, out, neutral, pair[0], pair[1], mode == .profile),
                 }
                 break :demosaic;
@@ -24,13 +24,7 @@ fn reconstruct(active: []u16, width: usize, height: usize, out: []Camera, neutra
         }
         return error.UnsupportedDng;
     }
-    // The directional probe fills only missing channels. Match LibRaw's
-    // single-precision scale and truncation for the original RGGB sites.
-    const scale: f32 = 65535.0 / @as(f32, @floatFromInt(white - black));
-    for (active, out, 0..) |code, *pixel, i| {
-        const channel = (i & 1) + ((i / width) & 1);
-        pixel[channel] = @intFromFloat(@as(f32, @floatFromInt(code -| black)) * scale);
-    }
+    bayer.restore(active, out, width, @splat(black), white, null);
 }
 
 fn activeFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation: Interpolation) ![]Camera {
@@ -51,15 +45,13 @@ fn activeFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation: In
     return camera;
 }
 
-fn crop(active: []const Camera, stride: usize, out: []Camera, width: usize, height: usize, orientation: u16) void {
+fn crop(active: []const Camera, stride: usize, out: []Camera, area: dng.Crop, portrait: bool) void {
+    const width = area.w;
+    const height = area.h;
+    const source = active[area.y * stride + area.x ..];
+    if (portrait) return @import("raw_blocks.zig").rotateLeft(source, out, stride, width, height);
     for (0..height) |y| {
-        const src = (y + dng.crop_y) * stride + dng.crop_x;
-        const row = active[src..][0..width];
-        if (orientation == 8) {
-            for (row, 0..) |pixel, x| out[(width - 1 - x) * height + y] = pixel;
-        } else {
-            std.mem.copyForwards(Camera, out[y * width ..][0..width], row);
-        }
+        std.mem.copyForwards(Camera, out[y * width ..][0..width], source[y * stride ..][0..width]);
     }
 }
 
@@ -67,14 +59,14 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation
     const camera = try activeFrame(allocator, input, interpolation);
     // Both portrait tags share the orientation 8 sampling grid and Bayer
     // phase. The caller reverses orientation 6 after all strip filters.
-    if (input.orientation == 8 or input.orientation == 6) {
+    if (input.portrait()) {
         defer allocator.free(camera);
-        const upright = try allocator.alloc(Camera, dng.width * dng.height);
-        crop(camera, dng.active_width, upright, dng.width, dng.height, 8);
+        const upright = try allocator.alloc(Camera, input.crop.w * input.crop.h);
+        crop(camera, dng.active_width, upright, input.crop, true);
         return upright;
     }
     // Preserve the in-place crop. The caller frees the whole allocation.
-    crop(camera, dng.active_width, camera, dng.width, dng.height, input.orientation);
+    crop(camera, dng.active_width, camera, input.crop, false);
     return camera;
 }
 
@@ -84,7 +76,7 @@ test "GR III preserves measured channels and uses clipped neighbours" {
     var rgb: [8]Camera = undefined;
     try reconstruct(&raw, 4, 2, &rgb, neutral, 64, 16314, .directional);
     var expected: [8]Camera = undefined;
-    try bayer.gr3(&.{ 63, 64, 65, 255, 1000, 16314, 16314, 67 }, 4, 2, &expected, neutral, 64, 16314);
+    try bayer.rggb(&.{ 63, 64, 65, 255, 1000, 16314, 16314, 67 }, 4, 2, &expected, neutral, 64, 16314);
     for (&expected, [_]u16{ 0, 0, 4, 770, 3774, 65535, 65535, 12 }, [_]usize{ 0, 1, 0, 1, 1, 2, 1, 2 }) |*pixel, code, c| pixel[c] = code;
     try std.testing.expectEqual(expected, rgb);
     raw[5] = 16384;
@@ -115,10 +107,10 @@ test "GR III crops in active coordinates before turning orientation 8 anticlockw
     var active: [16 * 14]Camera = undefined;
     for (&active, 0..) |*pixel, i| pixel.* = .{ @intCast(i), 1, 2 };
     var upright: [6]Camera = undefined;
-    crop(&active, 16, &upright, 3, 2, 8);
+    crop(&active, 16, &upright, .{ .w = 3, .h = 2 }, true);
     for (upright, [_]u16{ 204, 220, 203, 219, 202, 218 }) |pixel, i|
         try std.testing.expectEqual(Camera{ i, 1, 2 }, pixel);
-    crop(&active, 16, &active, 3, 2, 1);
+    crop(&active, 16, &active, .{ .w = 3, .h = 2 }, false);
     for (active[0..6], [_]u16{ 202, 203, 204, 218, 219, 220 }) |pixel, i|
         try std.testing.expectEqual(Camera{ i, 1, 2 }, pixel);
 }

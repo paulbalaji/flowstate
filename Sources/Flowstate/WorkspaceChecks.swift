@@ -47,8 +47,8 @@ import SQLite3
         print("PASS all import conflicts reported and originals preserved")
         try checkBasicReset(root)
         print("PASS Basic group resets, Auto Sync, Undo and Redo")
-        try checkOriginalTIFFSelection(root)
-        print("PASS single-photo ProRAW, GR III, Leica Q3, Nikon ZR, 5D Mark IV and Sony α7 IV TIFF selection")
+        try checkProfileCameras(root)
+        print("PASS unedited TIFF command for one Canon photo only")
         try checkDetailReset(root)
         print("PASS explicit RAW detail resets, Auto Sync, Undo and Redo")
         try checkMixers(root)
@@ -350,17 +350,16 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     }
 }
 
-@MainActor private func checkOriginalTIFFSelection(_ root: URL) throws {
+@MainActor private func checkProfileCameras(_ root: URL) throws {
     let camera = "iPhone 18 Pro"
     let dng = try workspacePhoto(root.appending(path: "phone.DNG"), bytes: Data([4]), camera: camera)
     var first = try workspacePhoto(dng.url, bytes: Data([4]), camera: camera, width: 8064, height: 6048)
     first.edits.exposure = 1
     let jpeg = try workspacePhoto(root.appending(path: "phone.jpg"), bytes: Data([5]), camera: camera, width: 6048, height: 8064)
-    guard first.proRAWCandidate, !dng.proRAWCandidate, dng.profileCamera == nil,
+    guard first.proRAWCandidate, dng.proRAWCandidate, dng.profileCamera == .iphone,
           !jpeg.proRAWCandidate else {
-        throw Failure("ProRAW camera, dimensions or extension")
+        throw Failure("ProRAW camera or extension")
     }
-    let catalogue = try Catalogue(at: root.appending(path: "ProRAW"))
     let ricoh = try workspacePhoto(root.appending(path: "ricoh.DNG"), bytes: Data([6]), camera: "RICOH GR III       ")
     let other = try workspacePhoto(root.appending(path: "other.DNG"), bytes: Data([7]), camera: "RICOH GR IIIx")
     var nikon = try workspacePhoto(root.appending(path: "nikon.NEF"), bytes: Data([8]), camera: "NIKON ZR")
@@ -431,41 +430,13 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     cr3.exif?.iso = 99
     guard cr3.profileCamera == nil else { throw Failure("Unsupported R6 Mark III CR3 ISO") }
     cr3.exif?.iso = 6400
-    try catalogue.save([first, jpeg, ricoh, other, nikon, leica, canon, sony, r6, cr3])
-    let lib = try Library(catalogue: catalogue)
-    for photo in [cr3, r6] {
-        lib.select(photo)
-        guard lib.profileSelection?.id == photo.id, lib.profileSelection?.profileCamera == .r6,
-              lib.proRAWSelection == nil else { throw Failure("R6 Mark III \(photo.format) selection") }
+    // Every camera with matched exports must also offer an Adobe profile and TIFF.
+    for (photo, camera) in [(cr3, ProfileCamera.r6), (r6, .r6), (canon, .canon5d4), (sony, .a7iv), (leica, .q3), (nikon, .zr), (ricoh, .gr3), (first, .iphone)] {
+        guard photo.profileCamera == camera, photo.offersEngine else { throw Failure("\(camera.title) \(photo.format) selection") }
     }
-    lib.select(sony)
-    guard lib.profileSelection?.id == sony.id, lib.profileSelection?.profileCamera == .a7iv,
-          lib.proRAWSelection == nil else { throw Failure("Sony α7 IV selection at ISO 250") }
-    lib.select(canon)
-    guard lib.profileSelection?.id == canon.id, lib.profileSelection?.profileCamera == .canon5d4,
-          lib.proRAWSelection == nil else { throw Failure("5D Mark IV selection") }
-    lib.select(leica)
-    guard lib.profileSelection?.id == leica.id, lib.profileSelection?.profileCamera == .q3,
-          lib.proRAWSelection == nil else { throw Failure("Leica Q3 selection") }
-    lib.select(nikon)
-    guard lib.profileSelection?.id == nikon.id, lib.profileSelection?.profileCamera == .zr,
-          lib.proRAWSelection == nil else { throw Failure("Nikon ZR selection") }
-    lib.selected.insert(ricoh.id)
-    guard lib.profileSelection == nil else { throw Failure("Mixed camera selection") }
-    lib.select(ricoh)
-    guard lib.profileSelection?.profileCamera == .gr3 else { throw Failure("Ricoh export command") }
-    guard lib.profileSelection?.id == ricoh.id, lib.proRAWSelection == nil else { throw Failure("GR III selection") }
-    lib.selected.insert(other.id)
-    guard lib.profileSelection == nil else { throw Failure("Multiple GR III selection") }
-    lib.select(other)
-    guard lib.profileSelection == nil else { throw Failure("GR IIIx selected for GR III export") }
-    lib.select(first)
-    guard lib.profileSelection?.id == first.id, lib.profileSelection?.profileCamera == .iphone,
-          lib.proRAWSelection?.id == first.id else { throw Failure("iPhone TIFF selection") }
-    lib.selected.insert(jpeg.id)
-    guard lib.profileSelection == nil, lib.proRAWSelection == nil else { throw Failure("Multiple iPhone selection") }
-    lib.select(jpeg)
-    guard lib.profileSelection == nil, lib.proRAWSelection == nil else { throw Failure("JPEG selected for iPhone export") }
+    for photo in [other, jpeg] {
+        guard photo.profileCamera == nil else { throw Failure("\(photo.name) selection") }
+    }
 }
 
 @MainActor private func checkDetailReset(_ root: URL) throws {

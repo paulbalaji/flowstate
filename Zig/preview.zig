@@ -6,6 +6,7 @@ const raw = @import("raw_develop.zig");
 const gamut = @import("gamut.zig");
 const sdr = @import("sdr_profile.zig");
 const tone = @import("develop_tone.zig");
+const local_tone = @import("develop_local.zig");
 const curves = @import("tone_curves.zig");
 const mixer = @import("mixer.zig");
 const grading = @import("colour_grading.zig");
@@ -79,7 +80,7 @@ const Plan = struct {
     // Keep the pyramid packed into one temporary allocation. Offset zero
     // belongs to the first half-resolution plane.
     fn local(self: *Plan, w: usize, h: usize, s: d.Settings) !void {
-        if (!(@abs(s.highlights) <= 100 and @abs(s.shadows) <= 100)) return error.InvalidAmount;
+        const gain = try local_tone.strengths(s);
         const Level = extern struct { width: u32, height: u32, offset: u32 };
         const Pair = extern struct { fine: Level, coarse: Level, highlights: f32, shadows: f32 };
         var levels: [10]Level = undefined;
@@ -108,8 +109,8 @@ const Plan = struct {
             self.add("expandGuide", @intFromBool(count == 0), f.width, f.height, .{ 3, 7, 8, 0 }, Pair{
                 .fine = f,
                 .coarse = levels[count + 1],
-                .highlights = s.highlights * @as(f32, if (s.highlights > 0) 0.0105 else 0.0095),
-                .shadows = s.shadows * @as(f32, if (s.shadows > 0) 0.0106 else 0.0093),
+                .highlights = gain.highlights,
+                .shadows = gain.shadows,
             });
         }
     }
@@ -161,11 +162,17 @@ const Plan = struct {
         self.add("down", kind, w, (h + 7) / 8, .{ src, 6, dst, noise }, data);
     }
 
-    fn surround(self: *Plan, src: u32, w: usize, h: usize, amount: f32, remove: bool) void {
+    const Surround = enum(u32) { soften, dehaze, enhance };
+
+    fn surround(self: *Plan, src: u32, w: usize, h: usize, amount: f32, effect: Surround) void {
         const step = @max(1, (@max(w, h) + 128) / 256);
         const cols = (w + step - 1) / step;
         const rows = (h + step - 1) / step;
-        const sigma: f32 = if (remove) 0.08 else 0.014;
+        const sigma: f32 = switch (effect) {
+            .soften => 0.014,
+            .dehaze => 0.08,
+            .enhance => 0.16,
+        };
         const Map = extern struct { width: u32, height: u32, step: u32, cols: u32, rows: u32, radius: u32, amount: f32 };
         var map = Map{
             .width = @intCast(w),
@@ -176,20 +183,25 @@ const Plan = struct {
             .radius = @intCast((@max(rows, cols) * 3 + 128) / 256),
             .amount = amount,
         };
-        const flag: u32 = @intFromBool(remove);
+        const flag: u32 = @backingInt(effect);
         self.sizes[7] = @max(self.sizes[7], rows * cols * 16);
         self.sizes[8] = @max(self.sizes[8], rows * cols * 16);
         self.add("measureMap", flag, cols, rows, .{ src, 7, 0, 0 }, map);
-        if (remove) {
+        if (effect == .dehaze) {
             self.add("erode", 0, cols, rows, .{ 7, 8, 0, 0 }, map);
             self.add("erode", 1, cols, rows, .{ 8, 7, 0, 0 }, map);
         }
+        if (effect == .enhance) {
+            self.add("clarityDetail", 0, cols, rows, .{ 7, 8, 0, 0 }, map);
+        }
+        const guide: u32 = if (effect == .enhance) 8 else 7;
+        const temp: u32 = if (effect == .enhance) 7 else 8;
         map.radius = @intFromFloat(sigma * @as(f32, @floatFromInt(@max(rows, cols))));
         for (0..3) |_| {
-            self.add("blurMap", 0, rows, 1, .{ 7, 8, 0, 0 }, map);
-            self.add("blurMap", 1, cols, 1, .{ 8, 7, 0, 0 }, map);
+            self.add("blurMap", 0, rows, 1, .{ guide, temp, 0, 0 }, map);
+            self.add("blurMap", 1, cols, 1, .{ temp, guide, 0, 0 }, map);
         }
-        self.add("adjustMap", flag, w, h, .{ src, 7, next(src), 0 }, map);
+        self.add("adjustMap", flag, w, h, .{ src, guide, next(src), 0 }, map);
     }
 
     fn spatial(self: *Plan, w: usize, h: usize, edge: usize, s: d.Settings) !u32 {
@@ -197,18 +209,18 @@ const Plan = struct {
         const scale = @as(f32, @floatFromInt(@max(w, h))) / full;
         var src: u32 = 4;
         if (s.texture != 0) {
-            self.window(src, w, h, 0, 21 * scale, s.texture * @as(f32, if (s.texture > 0) 0.0102 else 0.0084), 0, 0);
+            self.window(src, w, h, 0, 21 * scale, @import("texture.zig").strength(s.texture), 0, 0);
             src = next(src);
             self.sizes[src] = w * h * 12;
         }
         if (s.clarity != 0) {
             const a = s.clarity / 100;
-            if (a < 0) self.surround(src, w, h, -1.4 * a / (1 - 0.4 * a), false) else self.window(src, w, h, 2, @min(144, full * 0.025) * scale, a, 0, 0);
+            if (a < 0) self.surround(src, w, h, @import("clarity.zig").softening(a), .soften) else self.surround(src, w, h, a, .enhance);
             src = next(src);
             self.sizes[src] = w * h * 12;
         }
         if (s.dehaze != 0) {
-            self.surround(src, w, h, s.dehaze / 100, true);
+            self.surround(src, w, h, s.dehaze / 100, .dehaze);
             src = next(src);
             self.sizes[src] = w * h * 12;
         }
@@ -284,14 +296,8 @@ const Tables = extern struct {
     bands: mixer.Wheel,
     grey: mixer.Wheel,
     grade: grading.Table,
-    profile_point: [4]curves.Table,
-    encode_rgb: tone.Table,
-    decode_rgb: tone.Table,
-    matrices: [2][3][3]f32,
-    grid: [32 * 32 * 32][3]f32,
     density: [2049]f32,
     spans: [4096][2]Span,
-    hsv: [4 << 20]u8,
 };
 
 const Colour = extern struct {
@@ -302,10 +308,6 @@ const Colour = extern struct {
     tint: f32,
     hues: [3]f32,
     sat: [3]f32,
-    hues_count: u32 = 0,
-    sats_count: u32 = 0,
-    vals_count: u32 = 0,
-    grid: u32 = 0,
     count: u32,
 };
 
@@ -333,7 +335,7 @@ const Preview = struct {
     fn camera(self: *Preview, frame: *const raw.Prepared, options: raw.Settings) !void {
         if (!options.valid()) return error.InvalidSettings;
         var response: @import("profile_render.zig").Response = undefined;
-        const job = try raw.profileJob(frame, if (options.monochrome) .monochrome else .colour, options, &response, &.{});
+        const job = try raw.profileJob(frame, options, &response, &.{});
         const t = self.tables;
         for (&t.camera_tone, response) |*v, x| v.* = @floatCast(x);
         t.warm_cast = switch (job.sensor.matrix_only) {
@@ -358,8 +360,7 @@ const Preview = struct {
         if (self.frame) |frame| {
             flags |= 2;
             ev = frame.pivot_ev;
-            if (options.monochrome) flags |= 1 << 25;
-            if (frame.reverse) flags |= 1 << 26;
+            if (frame.rotation == .half) flags |= 1 << 26;
             try self.camera(frame, options);
         }
         if (!std.meta.eql(s.calibration, @TypeOf(s.calibration){})) {
@@ -388,11 +389,16 @@ const Preview = struct {
         inline for (point.tables, 0..) |table, i| {
             if (table != null) flags |= 64 << i;
         }
-        if (s.black_and_white or grey) {
+        if (grey) {
             var controls: [8]d.Control = undefined;
             for (&controls, s.grey_mix) |*control, amount| control.* = .{ .hue = 0, .saturation = 0, .luminance = amount };
             t.grey = try mixer.wheel(controls);
             flags |= 1024;
+        } else if (options.monochrome or s.black_and_white) {
+            // Hue and gamut adjustments in the camera step preserve Y.
+            // Keep RGB only when another control still needs the channels.
+            const needs_colour = flags & (4 | 8 | 16 | 32 | 64 | 128 | 256 | 512) != 0 or s.highlights != 0 or s.shadows != 0;
+            flags |= if (self.frame != null and !needs_colour) @as(u32, 1 << 15) else 2048;
         }
         if (s.vibrance != 0) flags |= 4096;
         if (s.saturation != 0) flags |= 8192;
@@ -413,38 +419,10 @@ const Preview = struct {
             .hues = s.calibration.hue,
             .sat = s.calibration.saturation,
         };
-        if (s.profile) |profile| {
-            if (profile.colour) |map| {
-                if (map.bytes.len > t.hsv.len) return error.InvalidProfile;
-                @memcpy(t.hsv[0..map.bytes.len], map.bytes);
-                data.hues_count = @intCast(map.hues);
-                data.sats_count = @intCast(map.sats);
-                data.vals_count = @intCast(map.vals);
-                flags |= 1 << 15;
-                if (map.vals > 1 and map.srgb) flags |= 1 << 16;
-            }
-            const points = try curves.build(&t.profile_point, .{ .curves = profile.curves }, allocator);
-            inline for (points.tables, 0..) |table, i| {
-                if (table != null) flags |= 1 << (17 + i);
-            }
-            if (profile.rgb) |rgb| {
-                flags |= 1 << 21;
-                data.grid = @intCast(rgb.n);
-                if (rgb.grid.len == rgb.n) flags |= 1 << 22;
-                if (rgb.space != 2) {
-                    flags |= 1 << 23;
-                    t.matrices = @import("creative_profile.zig").spaces[rgb.space];
-                }
-                if (rgb.extend or rgb.space == 2) flags |= 1 << 24;
-                t.encode_rgb = rgb.encode;
-                t.decode_rgb = rgb.decode;
-                @memcpy(t.grid[0..rgb.grid.len], rgb.grid);
-            }
-        }
         var src: u32 = 0;
         if (s.highlights != 0 or s.shadows != 0) {
-            // Camera, Calibration, Contrast, endpoints and creative profile.
-            const early = 2 | 4 | 8 | 16 | (0xfff << 15);
+            // Camera, Calibration, Contrast, and endpoints.
+            const early = 2 | 4 | 8 | 16 | (1 << 26);
             plan.sizes[3] = self.width * self.height * 12;
             plan.add("colour", flags & early, self.width, self.height, .{ 0, 3, 0, 0 }, data);
             try plan.local(self.width, self.height, s);
@@ -708,15 +686,16 @@ test "reduced RAW keeps fractional camera colours and reverses the crop across p
         .neutral = .{ 0.5, 1, 0.625 },
         .baseline = 0,
         .reduced = true,
-        .reverse = true,
+        .rotation = .half,
     };
     var input: [*]f32 = undefined;
     const source = Source{ .frame = &frame };
     const preview = sg_preview_prepare(w, 1, w, &source, &input) orelse return unavailable();
     defer sg_preview_release(preview);
     try std.testing.expectEqual(@intFromPtr(samples.ptr), @intFromPtr(input));
-    for ([_]f64{ 0, -1.25, -1.25, 1.5, 0 }, 0..) |ev, i| {
-        const options = raw.Settings{ .monochrome = i == 2, .exposure_ev = ev };
+    for ([_]f64{ 0, -1.25, -1.25, 1.5, 0, 0 }, 0..) |ev, i| {
+        const edits = d.Settings{ .grey_mix = @splat(if (i == 2) 25 else 0) };
+        const options = raw.Settings{ .monochrome = i == 2 or i == 4, .exposure_ev = ev, .develop = &edits };
         var expected: [w]Pixel = undefined;
         try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, if (options.monochrome) 2 else 1, &expected, w, 1, &options));
         var seconds: f64 = undefined;

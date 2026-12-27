@@ -33,9 +33,9 @@ pub export fn sg_raw_profile_name(bytes: ?[*]const u8, len: usize) ?[*:0]const u
     if (@import("zr_correct.zig").sg_zr_profile_supported(data.ptr, len, false)) return "Nikon ZR Adobe Standard";
     if (@import("cr2_ifd.zig").sg_5d4_profile_supported(data.ptr, len, false)) return "Canon EOS 5D Mark IV Adobe Standard";
     if (r6.sg_r6_dimensions(data.ptr, len, &size[0], &size[1])) return "Canon EOS R6 Mark III Adobe Standard";
-    const phone = iphone.parse(data) catch return null;
+    const module = std.mem.span(iphone.sg_iphone_profile_model(data.ptr, data.len) orelse return null);
     inline for (iphone_models) |model| {
-        if (std.mem.eql(u8, phone.model, model)) return "Apple " ++ model ++ " Adobe Standard";
+        if (std.mem.eql(u8, module, model)) return "Apple " ++ model ++ " Adobe Standard";
     }
     return null;
 }
@@ -44,7 +44,7 @@ pub export fn sg_raw_profile_name(bytes: ?[*]const u8, len: usize) ?[*:0]const u
 /// Q3, ZR and converted R6 Mark III files report this once they are developed.
 pub export fn sg_raw_damaged(bytes: ?[*]const u8, len: usize) bool {
     const data = (bytes orelse return false)[0..len];
-    inline for (.{ @import("cr2_ifd.zig").parse, r6.inspect, gr3.parse, iphone.parse, @import("arw2_input.zig").parse }) |parse| {
+    inline for (.{ @import("cr2_ifd.zig").parse, r6.inspect, gr3.parse, iphone.parse, @import("iphone_mosaic.zig").parse, @import("arw2_input.zig").parse }) |parse| {
         if (parse(data)) |_| {} else |err| if (err == error.DamagedFile) return true;
     }
     return false;

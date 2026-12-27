@@ -610,11 +610,12 @@ final class Library {
             let reading = try await viewer.meter(photo, point: point, whiteBalance: whiteBalance)
             try Task.checkCancellation()
             guard let active, photo.id == active.id, active.edits == photo.edits else { return }
-            if let white = reading.white { setBalance(photo, white: white) }
-            else if whiteBalance { setBalance(photo, warmth: reading.warmth, tint: reading.tint) }
-            else {
+            switch reading {
+            case .white(let white): setBalance(photo, white: white)
+            case .shift(let warmth, let tint): setBalance(photo, warmth: warmth, tint: tint)
+            case .exposure(let exposure):
                 var edits = active.edits
-                edits.exposure = (reading.exposure * 100).rounded() / 100
+                edits.exposure = (exposure * 100).rounded() / 100
                 commit(photo, edits)
             }
         }
@@ -903,68 +904,9 @@ final class Library {
         }
     }
 
-    private var selectedOriginal: Photo? {
-        guard selected.count == 1, let photo = active, selected.contains(photo.id) else { return nil }
-        return photo
-    }
-
-    var proRAWSelection: Photo? { selectedOriginal.flatMap { $0.proRAWCandidate ? $0 : nil } }
-    var profileSelection: Photo? { selectedOriginal.flatMap { $0.profileCamera == nil ? nil : $0 } }
-
     static var lightroomResources: URL? {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.adobe.LightroomClassicCC7")
             .flatMap { Bundle(url: $0)?.resourceURL }
-    }
-
-    func exportProfileTIFF(_ profile: ExportProfile) {
-        guard job == nil, !presenting, draft == nil, let photo = profileSelection,
-              photo.exportProfiles.contains(profile) else { return }
-        guard let resources = Self.lightroomResources else {
-            error = "This export needs Lightroom Classic installed on this Mac."
-            return
-        }
-        let panel = NSSavePanel()
-        panel.title = "Export Unedited TIFF"
-        let detail = switch (profile, photo.profileCamera) {
-        case (.importColor, .a7iv): "Applies lens corrections and approximates Lightroom Classic’s default sharpening and colour noise reduction. "
-        case (.importColor, _): "Approximates Lightroom Classic’s default sharpening and colour noise reduction. "
-        case (.monochrome, .q3): "Approximates the profile’s +8 Clarity at ISO 100–500 and omits it otherwise. "
-        case (.monochrome, .gr3): "Approximates the profile’s +8 Clarity at ISO 320–500 and omits it otherwise. "
-        case (.monochrome, .canon5d4) where !photo.exportProfiles.contains(.importColor): ""
-        case (.monochrome, _): "Approximates the profile’s +8 Clarity. "
-        case (.color, _): ""
-        }
-        let accuracy = switch photo.profileCamera {
-        case .canon5d4, .r6, .a7iv:
-            (photo.cameraSettings.iso ?? 0) > 1600 ? "Above ISO 1600, results match Lightroom Classic less closely. " : ""
-        default: ""
-        }
-        panel.message = "Uses the \(profile.profileName) profile from Lightroom Classic with As Shot white balance and no exposure change. " +
-            "Saves a full-size 16-bit ProPhoto RGB TIFF without your edits or crop. " + detail + accuracy + "Choose a new filename."
-        panel.allowedContentTypes = [.tiff]
-        panel.nameFieldStringValue = photo.url.deletingPathExtension().lastPathComponent + " \(profile.fileSuffix).tif"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        run { [self] in
-            status = "Exporting \(profile.profileName) TIFF…"
-            try await worker.exportProfileTIFF(photo, profile: profile, resources: resources, to: url)
-            status = "Exported " + url.lastPathComponent
-        }
-    }
-
-    func exportUneditedProRAW() {
-        guard job == nil, !presenting, draft == nil, let photo = proRAWSelection else { return }
-        let panel = NSSavePanel()
-        panel.title = "Export Unedited ProRAW TIFF"
-        panel.message = "Saves the original iPhone 18 Pro DNG as a 16-bit ProPhoto RGB TIFF " +
-            "without your edits or crop. Choose a new filename."
-        panel.allowedContentTypes = [.tiff]
-        panel.nameFieldStringValue = photo.url.deletingPathExtension().lastPathComponent + "-ProRAW.tif"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        run { [self] in
-            status = "Exporting ProRAW TIFF…"
-            try await worker.exportUneditedProRAW(photo, to: url)
-            status = "Exported " + url.lastPathComponent
-        }
     }
 
     func export(to folder: URL, options: ExportOptions, openInJPEGmini: Bool = false) {
