@@ -199,7 +199,7 @@ extension Imaging {
                      correctable: Self.supportsLensCorrection(input))
         photo.exif = metadata
         photo.rendering = Rendering()
-        if let file = file(photo.isRaw ? engineKey(photo) : neutralKey(photo, lens: true)) {
+        if let file = file(photo.isRaw ? Self.engineKey(photo) : neutralKey(photo, lens: true)) {
             try jpeg(image, quality: 0.94).write(to: file, options: .atomic)
         }
         // Ingest has already verified the original and any destination copy.

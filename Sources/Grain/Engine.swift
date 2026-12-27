@@ -169,12 +169,13 @@ package actor EngineQueue {
 }
 
 extension Imaging {
-    // White balance and B&W Mix need the RAW's colours, so a saved picture has
-    // them already. Its name holds their values in tenths.
+    // Apply exposure before the camera curve, and white balance and B&W Mix
+    // while the RAW colours are still available.
     private static func baked(_ edits: Edits) -> Edits {
         var saved = Edits()
         saved.profile = edits.profile
         saved.white = edits.white
+        saved.exposure = edits.exposure
         if edits.profile.isMonochrome, let mix = edits.colour?.grayMixer {
             var colour = ColourEdits()
             colour.grayMixer = mix
@@ -183,15 +184,20 @@ extension Imaging {
         return saved
     }
 
-    package nonisolated func engineKey(_ photo: Photo) -> PreviewKey {
+    static func hasCustomProxy(_ edits: Edits) -> Bool {
+        edits.exposure != 0 || edits.white != nil || (edits.profile.isMonochrome && edits.colour?.grayMixer != nil)
+    }
+
+    static func engineKey(_ photo: Photo) -> PreviewKey {
         func tenths(_ values: [Double]) -> String { values.map { "_\(Int(($0 * 10).rounded()))" }.joined() }
         let saved = Self.baked(photo.edits)
         let white = saved.white.map { "white" + tenths([$0.temperature, $0.tint]) } ?? "asshot"
         let mix = saved.colour?.grayMixer.map { bands in "_mix" + tenths(ColourEdits.names.map { bands[$0] ?? 0 }) } ?? ""
-        return key(photo, saved.profile.rawValue + "_" + white + mix)
+        let exposure = saved.exposure == 0 ? "" : "_ev\(saved.exposure.bitPattern)"
+        return key(photo, saved.profile.rawValue + "_" + white + mix + exposure)
     }
 
-    package nonisolated func engineProxy(_ photo: Photo) -> URL? { file(engineKey(photo)) }
+    package nonisolated func engineProxy(_ photo: Photo) -> URL? { file(Self.engineKey(photo)) }
 
     package nonisolated func prepareEngine(_ photo: Photo) async throws -> EngineState {
         try await engine.prepare(photo)
@@ -296,13 +302,12 @@ extension Imaging {
 
     // Virtual copies with the same values share a picture written for one of them.
     package func shareProxy(_ photo: Photo) {
-        guard photo.isRaw, !customProxies.isEmpty, let file = engineProxy(photo),
+        guard photo.isRaw, Self.hasCustomProxy(photo.edits), !customProxies.isEmpty, let file = engineProxy(photo),
               customProxies.values.contains(file) else { return }
         claim(file, for: photo)
     }
 
-    // Thumbnails and offline previews start from a saved picture at 0 EV. Nil means neither it nor a prepared frame exists.
-    // Keep only the latest one of this session for each photo.
+    // A batch edit may reach the grid before a photo has opened in Develop.
     func engineProxyPreview(_ photo: Photo, edge: Int, geometryOnly: Bool) throws -> CGImage? {
         guard let file = engineProxy(photo) else { return nil }
         var edits = photo.edits
@@ -310,16 +315,24 @@ extension Imaging {
             source.flatMap { Self.thumbnail($0, edge: edits.needsDetail ? 2048 : edge) }
         }
         var proxy = saved(CGImageSourceCreateWithURL(file as CFURL, nil))
-        if proxy == nil, let frame = engine.frame(photo.digest) {
+        if proxy == nil {
+            let frame: EngineFrame
+            if let prepared = engine.frame(photo.digest) {
+                frame = prepared
+            } else {
+                guard edits.exposure != 0, let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
+                frame = try EngineFrame(Self.verifiedOriginal(photo, for: "Preview")).reduced(edge: 2048)
+            }
             let neutral = Self.baked(edits)
             let data = try jpeg(develop(frame, edits: neutral, edge: 2048), quality: 0.94)
-            if (try? data.write(to: file, options: .atomic)) != nil, neutral.white != nil || neutral.colour != nil {
+            if (try? data.write(to: file, options: .atomic)) != nil, Self.hasCustomProxy(neutral) {
                 claim(file, for: photo)
             }
             proxy = saved(CGImageSourceCreateWithData(data as CFData, nil))
         }
         guard let proxy else { return nil }
-        // The saved picture already contains the treatment and RAW balance.
+        // Do not apply the RAW adjustments a second time.
+        edits.exposure = 0
         edits.warmth = 0
         edits.tint = nil
         edits.colour?.grayMixer = nil

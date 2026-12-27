@@ -31,7 +31,30 @@ extension Checks {
 
         var mono = raw
         mono.edits.profile = .mono
-        try expect(engine.engineKey(raw) != engine.engineKey(mono), "each profile has its own saved preview")
+        try expect(engine.engineProxy(raw) != engine.engineProxy(mono), "each profile has its own saved preview")
+
+        // The originals are offline. One other photo already has the warmer
+        // picture, so the master can switch to it without writing a new file.
+        var master = raw
+        master.edits.white = WhiteBalance(4100, 5)
+        var copy = master, warmer = master
+        copy.virtualCopy = "unseen"
+        warmer.virtualCopy = "warmer"
+        warmer.edits.white = WhiteBalance(5100, 5)
+        let viewer = Imaging(previews: previews, photos: [master, copy, warmer])
+        guard let shared = viewer.engineProxy(copy), let own = viewer.engineProxy(warmer) else {
+            throw Failure("Missing saved picture names")
+        }
+        let picture = try await engine.preview(jpeg, edge: 640)
+        try await engine.writeRenderedJPEG(picture, to: shared, options: ExportOptions())
+        try await engine.writeRenderedJPEG(picture, to: own, options: ExportOptions())
+        master.edits = warmer.edits
+        await viewer.shareProxy(master)
+        try expect(files.fileExists(atPath: shared.path), "an unseen virtual copy keeps its saved preview")
+        copy.edits = warmer.edits
+        await viewer.shareProxy(copy)
+        try expect(!files.fileExists(atPath: shared.path) && files.fileExists(atPath: own.path),
+                   "a shared preview is removed only after its last copy changes")
 
         for (file, header, reason) in [
             ("missing-iso.dng", try missingISO(), "This photo needs a valid ISO in its EXIF data."),
@@ -182,6 +205,12 @@ extension Checks {
                    "\(name) saves each profile separately")
         other.edits = Edits()
         try expect(try await bytes(engine.preview(other, edge: 640)) == initial, "\(name) keeps its Colour preview")
+
+        other.edits.exposure = 1
+        let grid = try await engine.preview(other, edge: 640)
+        let develop = try await engine.preview(other, edge: 2048)
+        try expect(try difference(develop, grid, scaled: true).size < 3, "\(name) grid applies exposure before the RAW curve")
+        other.edits = Edits()
 
         guard let white = engine.engine.frame(photo.digest)?.asShotWhite else { throw Failure("FAIL \(name) frame") }
         print("As Shot \(name): \(white.temperature.rounded()) K, tint \(white.tint.rounded())")

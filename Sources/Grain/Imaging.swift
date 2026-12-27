@@ -57,8 +57,7 @@ package actor Imaging {
     nonisolated let memory: UInt64
     // Measured at the peak of a full-size export with every control set.
     package static let bytesPerPixel = 64.0
-    // Pictures saved in this session with a custom white balance or B&W Mix, by
-    // the photos that show them.
+    // Virtual copies can share a preview with custom RAW adjustments.
     var customProxies = [Photo.ID: URL]()
     // The JPEG, HEIC, PNG or TIFF in Develop, in its own colour space.
     private var activePicture: (digest: String, stamp: FileStamp, url: URL, frame: CIImage)?
@@ -75,9 +74,15 @@ package actor Imaging {
     static let raw = ["dng", "cr3", "cr2", "nef", "arw", "raf", "orf", "rw2"]
     static let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
-    package init(previews: URL, memory: UInt64 = ProcessInfo.processInfo.physicalMemory) {
+    package init(previews: URL, photos: [Photo] = [], memory: UInt64 = ProcessInfo.processInfo.physicalMemory) {
         self.previews = previews
         self.memory = memory
+        // An offline copy still needs its saved picture even if never opened.
+        for photo in photos where photo.isRaw && Self.hasCustomProxy(photo.edits) {
+            if let file = Self.engineKey(photo).file {
+                customProxies[photo.id] = previews.appending(path: file)
+            }
+        }
         if let device = MTLCreateSystemDefaultDevice() {
             context = CIContext(mtlDevice: device, options: [.cacheIntermediates: false])
         } else {
@@ -85,17 +90,17 @@ package actor Imaging {
         }
     }
 
-    nonisolated func key(_ photo: Photo, _ picture: String) -> PreviewKey {
+    static func key(_ photo: Photo, _ picture: String) -> PreviewKey {
         PreviewKey(digest: photo.digest, version: photo.renderingVersion, decoder: photo.isRaw ? "raw" : "image", picture: picture)
     }
 
     // The picture every preview starts from: this photo's version without edits.
-    nonisolated func neutralKey(_ photo: Photo, lens: Bool) -> PreviewKey { key(photo, lens ? "1" : "0") }
+    nonisolated func neutralKey(_ photo: Photo, lens: Bool) -> PreviewKey { Self.key(photo, lens ? "1" : "0") }
 
     nonisolated func file(_ key: PreviewKey) -> URL? { key.file.map { previews.appending(path: $0) } }
 
     private func finishedKey(_ photo: Photo) throws -> PreviewKey {
-        key(photo, try PreviewKey.picture(photo.edits))
+        Self.key(photo, try PreviewKey.picture(photo.edits))
     }
 
     private static func read(_ url: URL, edge: Int) -> CGImage? {
@@ -386,7 +391,10 @@ package actor Imaging {
                 base.edits = Edits()
                 if let file = engineProxy(base), let proxy = Self.read(file, edge: 2048) {
                     outdated = true
-                    return try develop(CIImage(cgImage: proxy), edits: edits, edge: edge,
+                    // An offline stand-in cannot recover the original's highlights.
+                    var remaining = edits
+                    remaining.exposure = 0
+                    return try develop(CIImage(cgImage: proxy), edits: remaining, edge: edge,
                                        nativeEdge: max(photo.width, photo.height), geometryOnly: geometryOnly)
                 }
                 let frame = try EngineFrame(Self.verifiedOriginal(photo, for: "Preview")).reduced(edge: 2048)

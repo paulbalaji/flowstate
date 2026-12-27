@@ -340,11 +340,12 @@ final class Library {
 
     init(catalogue: Catalogue) throws {
         self.catalogue = catalogue
-        viewer = Imaging(previews: catalogue.previews)
+        let loaded = try catalogue.loadUpdated()
+        viewer = Imaging(previews: catalogue.previews, photos: loaded)
         worker = Imaging(previews: catalogue.previews)
         trackedFolders = try catalogue.trackedFolders()
         savedFilters = try catalogue.savedFilters()
-        photos = try catalogue.loadUpdated()
+        photos = loaded
         index()
     }
 
