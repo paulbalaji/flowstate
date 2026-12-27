@@ -368,7 +368,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
             lib.draft = lib.active
             var list = sg_glow_list()
             _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), 1)
-            lib.draft?.edits.glow = try GlowList(list)
+            lib.draft?.edits.glow = GlowList(list)
         }
         switch action {
         case .disconnect:
@@ -444,7 +444,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
                 if tool == .basic { lib.draft?.edits.exposure = 3 } else {
                     var list = sg_glow_list()
                     _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), 1)
-                    lib.draft?.edits.glow = try GlowList(list)
+                    lib.draft?.edits.glow = GlowList(list)
                 }
             }
             guard lib.previewPhoto(lib.photos[0]).edits != before[0] else { throw Failure("No held value: \(name)") }
@@ -473,21 +473,29 @@ private let drawingSize = CGSize(width: 480, height: 320)
     }
 }
 
+/// Auto Sync sets what changed here on the glow of the same style there, in the catalogue, the export and Undo.
 @MainActor func checkSyncedGlow(_ root: URL) throws {
-    func glows(_ items: [(style: UInt32, amount: Float, spread: Float)]) throws -> GlowList {
-        var list = sg_glow_list()
-        for item in items { _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), item.style) }
-        withUnsafeMutableBytes(of: &list.entries) {
-            let entries = $0.bindMemory(to: sg_glow.self)
-            for (i, item) in items.enumerated() { (entries[i].amount, entries[i].spread) = (item.amount, item.spread) }
+    typealias Light = (style: Int, amount: Int, spread: Int)
+    func glows(_ lights: [Light]) throws -> GlowList? {
+        let entries = lights.map {
+            #"{"style":\#($0.style),"amount":\#($0.amount),"range":50,"spread":\#($0.spread),"warmth":0,"direction":0,"softness":50,"enabled":true}"#
         }
-        return try GlowList(list)
+        let record = #"{"version":1,"entries":[\#(entries.joined(separator: ","))]}"#
+        return lights.isEmpty ? nil : try JSONDecoder().decode(GlowList.self, from: Data(record.utf8))
     }
-    let bloom: UInt32 = 1, motion: UInt32 = 3, streak: UInt32 = 4
-    let before = try [glows([(bloom, 40, 50)]), glows([(motion, 60, 70), (bloom, 80, 20)]), glows([(streak, 50, 50)])]
-    let after = try [glows([(bloom, 90, 50)]), glows([(motion, 60, 70), (bloom, 90, 20)]), glows([(streak, 50, 50), (bloom, 90, 50)])]
-    func library(_ name: String, _ lists: [GlowList]) throws -> Library {
-        let lib = try localLibrary(root.appending(path: name), count: 3)
+    let diffusion = 0, bloom = 1, halation = 2, motion = 3, streak = 4
+    let others: [Light] = [(diffusion, 20, 50), (halation, 60, 50), (motion, 25, 50), (streak, 15, 50)]
+    // Every step names the glows of all photos. Only the first photo is edited.
+    let cases: [(name: String, before: [[Light]], steps: [[[Light]]])] = [
+        ("a slider", [[(bloom, 40, 50)], [(motion, 60, 70), (bloom, 80, 20)], [(streak, 50, 50)]],
+         [[[(bloom, 90, 50)], [(bloom, 90, 20), (motion, 60, 70)], [(bloom, 90, 50), (streak, 50, 50)]]]),
+        // A damaged record can hold two of a style. The first one counts.
+        ("two of a style", [[(bloom, 40, 50), (bloom, 40, 50)], [(bloom, 10, 50), (bloom, 90, 50), (motion, 60, 70)]],
+         [[[], [(motion, 60, 70)]]]),
+        ("a full list", [[], others + [(bloom, 77, 20)]], [[[(bloom, 40, 50)], others + [(bloom, 40, 50)]], [[], others]])
+    ]
+    func library(_ name: String, _ lists: [GlowList?]) throws -> Library {
+        let lib = try localLibrary(root.appending(path: name), count: lists.count)
         for (photo, list) in zip(lib.photos, lists) {
             lib.select(photo)
             lib.change { $0.edits.glow = list }
@@ -503,25 +511,41 @@ private let drawingSize = CGSize(width: 480, height: 320)
             return Data(bytes: bytes, count: image.pixelsHigh * image.bytesPerRow)
         }
     }
-    let lib = try library("Synced glow", before), wanted = try library("Wanted glow", after)
-    let undo = UndoManager()
-    undo.groupsByEvent = false
-    lib.undo = undo
-    lib.selected = Set(lib.photos.map(\.id))
-    lib.autoSync = true
-    _ = lib.beginSlider()
-    lib.draft = lib.active
-    lib.draft?.edits.glow = after[0]
-    lib.keyboard.drag = nil
-    undo.beginUndoGrouping()
-    lib.finishAdjustment(on: lib.photos[0].id)
-    undo.endUndoGrouping()
-    guard try lib.catalogue.load().map(\.edits.glow) == after else { throw Failure("Auto Sync replaced the glows of another photo") }
-    lib.autoSync = false
-    let pictures = try exports(lib, "Synced export")
-    guard try pictures == exports(wanted, "Wanted export"), Set(pictures).count == 3 else { throw Failure("Exported another glow") }
-    undo.undo()
-    guard try lib.catalogue.load().map(\.edits.glow) == before, !undo.canUndo else { throw Failure("One Undo did not restore all three") }
+    for (name, start, steps) in cases {
+        let before = try start.map(glows), lib = try library("Synced " + name, before)
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        lib.undo = undo
+        var states = [before]
+        for (i, step) in steps.enumerated() {
+            let after = try step.map(glows)
+            lib.selected = Set(lib.photos.map(\.id))
+            lib.autoSync = true
+            _ = lib.beginSlider()
+            lib.draft = lib.active
+            lib.draft?.edits.glow = after[0]
+            lib.keyboard.drag = nil
+            undo.beginUndoGrouping()
+            lib.finishAdjustment(on: lib.photos[0].id)
+            undo.endUndoGrouping()
+            guard try lib.catalogue.load().map(\.edits.glow) == after else { throw Failure("Auto Sync with \(name), step \(i + 1)") }
+            states.append(after)
+            lib.autoSync = false
+            guard try exports(lib, "Synced \(name) \(i)") == exports(library("Wanted \(name) \(i)", after), "Wanted \(name) \(i)") else {
+                throw Failure("Exported another glow with \(name), step \(i + 1)")
+            }
+            lib.select(lib.photos[0])
+        }
+        for state in states.dropLast().reversed() {
+            undo.undo()
+            guard try lib.catalogue.load().map(\.edits.glow) == state else { throw Failure("One Undo did not restore all photos with \(name)") }
+        }
+        guard !undo.canUndo else { throw Failure("Extra Undo step with \(name)") }
+        for state in states.dropFirst() {
+            undo.redo()
+            guard try lib.catalogue.load().map(\.edits.glow) == state else { throw Failure("Redo with \(name)") }
+        }
+    }
 }
 
 /// Subject can finish behind a dialogue. What the photo shows at the confirmation counts.

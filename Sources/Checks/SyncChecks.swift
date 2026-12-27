@@ -76,7 +76,7 @@ extension Checks {
             if groups.contains(.glow) {
                 var list = sg_glow_list()
                 _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), 2)
-                value.glow = try? GlowList(list)
+                value.glow = GlowList(list)
             }
             if groups.contains(.grain) {
                 finish.grainType = .nightColour; finish.grain = 18; finish.size = 15; finish.roughness = 34

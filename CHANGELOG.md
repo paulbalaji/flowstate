@@ -26,7 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import Lightroom virtual copies with their own names, ratings and edits. Reconnecting the original brings its copies back too.
 - Choose **File → Import Lightroom Catalogue…** to review and add folders, stars, flags and ordinary collections from Lightroom Classic 16.1. Originals stay in place. Undo the whole import in one step.
 - Bring supported Lightroom edits across, including crop and straighten. Unedited RAWs start with Colour noise reduction at 25, just as they do with Add. In Develop, open Presets to see what changed or stayed in Lightroom. Import again to pick up missing edits without replacing your own.
-- Stack up to five glows in Develop: Diffusion, Bloom, Halation, Motion and Streak. Each has its own controls and can be switched off without losing its settings. Presets, Copy and Sync include them. Auto Sync changes only the matching glow on each photo.
+- Combine up to five glows in Develop: Diffusion, Bloom, Halation, Motion and Streak. Each has its own controls and can be switched off without losing its settings. Presets, Copy and Sync include them. Auto Sync changes only the same glow on each photo.
 
 ### Changed
 

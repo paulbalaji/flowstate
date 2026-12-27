@@ -66,7 +66,6 @@ final class Library {
                 endPreview()
                 keyboard.drag = nil
                 if masking { masks.close() }
-                selectedGlow = 0
                 draft = nil
                 // A filter or rating can take the photo away. Its crop is saved once the list has settled.
                 if let oldValue, let pendingCrop, undo?.isUndoing != true, undo?.isRedoing != true {
@@ -241,7 +240,7 @@ final class Library {
         cropEdits.turns = Int(sg_rotate(Int32(clamping: cropEdits.turns), Int32(turns)))
     }
 
-    /// The glow whose sliders Develop shows.
+    /// The style of the glow whose sliders Develop shows.
     var selectedGlow: UInt32 = 0
 
     var holdingDrag: Bool {

@@ -266,7 +266,7 @@ package struct Preset: Identifiable, Sendable {
             if matrix != [1,0,0,0,1,0,0,0,1] { perspective = Perspective(.lightroom, matrix) }
         }
         pointCurves = curves
-        glow = edits.glow.count > 0 ? try? GlowList(edits.glow) : nil
+        glow = edits.glow.count > 0 ? GlowList(edits.glow) : nil
         if info.crop {
             framing = CropFraming.fromSensor(rect: [edits.crop.0, edits.crop.1, edits.crop.2, edits.crop.3],
                                              angle: edits.straighten, width: width, height: height, orientation: orientation)
