@@ -6,8 +6,8 @@ import Metal
 // presentation, even if another edit replaces this frame in the meantime.
 package final class CanvasFrame: @unchecked Sendable {
     package let texture: MTLTexture
-    let queue: MTLCommandQueue
-    private let pipeline: MTLRenderPipelineState
+    private let renderer: Renderer
+    private var queue: MTLCommandQueue { renderer.queue }
     package let outdated: Bool
     package var width: Int { texture.width }
     package var height: Int { texture.height }
@@ -15,12 +15,15 @@ package final class CanvasFrame: @unchecked Sendable {
     final class Renderer {
         let queue: MTLCommandQueue
         let pipeline: MTLRenderPipelineState
+        let histogram: MTLComputePipelineState
 
         init() throws {
             guard let ptr = sg_metal_library(),
                   let library = Unmanaged<AnyObject>.fromOpaque(ptr).takeUnretainedValue() as? MTLLibrary,
+                  let function = library.makeFunction(name: "photoHistogram"),
                   let queue = library.device.makeCommandQueue() else { throw Failure("Metal is unavailable.") }
             self.queue = queue
+            histogram = try library.device.makeComputePipelineState(function: function)
             let descriptor = MTLRenderPipelineDescriptor()
             descriptor.vertexFunction = library.makeFunction(name: "photoVertex")
             descriptor.fragmentFunction = library.makeFunction(name: "photoFragment")
@@ -31,7 +34,8 @@ package final class CanvasFrame: @unchecked Sendable {
 
     init(renderer: Renderer, context: CIContext, image: CIImage, outdated: Bool) throws {
         self.outdated = outdated
-        (queue, pipeline) = (renderer.queue, renderer.pipeline)
+        self.renderer = renderer
+        let queue = renderer.queue
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,
             width: Int(image.extent.width), height: Int(image.extent.height), mipmapped: false)
         descriptor.storageMode = .private
@@ -47,6 +51,26 @@ package final class CanvasFrame: @unchecked Sendable {
         guard command.status == .completed else { throw Failure("Could not draw the preview.") }
     }
 
+    package func histogram() throws -> [UInt32] {
+        let count = 3 * 256
+        guard let bins = queue.device.makeBuffer(length: count * MemoryLayout<UInt32>.stride, options: .storageModeShared),
+              let command = queue.makeCommandBuffer(),
+              let encoder = command.makeComputeCommandEncoder() else { throw Failure("Could not build the histogram.") }
+        let values = bins.contents().bindMemory(to: UInt32.self, capacity: count)
+        values.initialize(repeating: 0, count: count)
+        encoder.setComputePipelineState(renderer.histogram)
+        encoder.setTexture(texture, index: 0)
+        encoder.setBuffer(bins, offset: 0, index: 0)
+        let groups = min(512, (width * height + 255) / 256)
+        encoder.dispatchThreadgroups(MTLSize(width: groups, height: 1, depth: 1),
+                                     threadsPerThreadgroup: MTLSize(width: 256, height: 1, depth: 1))
+        encoder.endEncoding()
+        command.commit()
+        command.waitUntilCompleted()
+        guard command.status == .completed else { throw Failure("Could not build the histogram.") }
+        return withExtendedLifetime(bins) { Array(UnsafeBufferPointer(start: values, count: count)) }
+    }
+
     package func draw(to target: MTLTexture, clipping: Bool) -> MTLCommandBuffer? {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
@@ -55,7 +79,7 @@ package final class CanvasFrame: @unchecked Sendable {
         guard let command = queue.makeCommandBuffer(),
               let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return nil }
         var flag: UInt32 = clipping ? 1 : 0
-        encoder.setRenderPipelineState(pipeline)
+        encoder.setRenderPipelineState(renderer.pipeline)
         encoder.setFragmentTexture(texture, index: 0)
         encoder.setFragmentBytes(&flag, length: MemoryLayout.size(ofValue: flag), index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)

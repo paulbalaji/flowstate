@@ -10,7 +10,7 @@ struct Histogram: View {
     @ViewState private var failed: HistogramKey?
 
     var body: some View {
-        let key = HistogramKey(url: photo.url, originalRevision: photo.retryPreviewOnReconnect(edge: 512) ? lib.revision(for: photo) : 0,
+        let key = HistogramKey(url: photo.url, originalRevision: lib.revision(for: photo),
                                digest: photo.digest, edits: photo.edits)
         let plot = plotted?.key.digest == key.digest ? plotted?.plot : nil
         #if TIMING
@@ -78,7 +78,7 @@ struct Histogram: View {
             defer { WindowTiming.waited(.histogram, requested, CACurrentMediaTime()) }
             #endif
             do {
-                let result = try await HistogramCache.shared.channels(for: photo, key: key, viewer: lib.viewer, editing: plot != nil)
+                let result = try await HistogramRenderer.shared.channels(for: photo, key: key, viewer: lib.viewer, editing: plot != nil)
                 try Task.checkCancellation()
                 #if TIMING
                 if !curveBackground { WindowTiming.plotted(photo: photo.id, input: input, requested: requested) }
@@ -120,42 +120,15 @@ private struct HistogramPlot: Sendable {
     }
 }
 
-private actor HistogramCache {
-    static let shared = HistogramCache()
-    private var entries = [HistogramKey: HistogramPlot]()
+private actor HistogramRenderer {
+    static let shared = HistogramRenderer()
 
     func channels(for photo: Photo, key: HistogramKey, viewer: Imaging, editing: Bool) async throws -> HistogramPlot {
-        if let cached = entries[key] { return cached }
-        // Coalesce scrubbing, but don't delay cached results or a new selection.
-        if editing {
-            try await Task.sleep(for: .milliseconds(80))
-            if let cached = entries[key] { return cached }
-        }
-        let image = try await viewer.preview(photo, edge: 512)
+        // Coalesce scrubbing. Imaging shares the exact unmarked photo with
+        // the canvas, Navigator and curve panel, including offline previews.
+        if editing { try await Task.sleep(for: .milliseconds(80)) }
+        let frame = try await viewer.canvas(photo, revision: key.originalRevision)
         try Task.checkCancellation()
-        let width = image.width, height = image.height
-        let format = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
-        guard let colourSpace = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                                      bytesPerRow: width * 4, space: colourSpace, bitmapInfo: format),
-              let bytes = context.data?.assumingMemoryBound(to: UInt8.self) else {
-            throw Failure("Could not read the preview.")
-        }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        try Task.checkCancellation()
-        let bins = try [UInt32](unsafeUninitializedCapacity: 3 * 256) { output, initialized in
-            let status = withExtendedLifetime(context) {
-                sg_histogram(bytes, width * height * 4, output.baseAddress, output.count)
-            }
-            guard status == 0 else { throw Failure("Could not build the histogram.") }
-            initialized = output.count
-        }
-        let plot = try HistogramPlot(bins: bins, pixels: width * height)
-        // Imaging leaves offline approximations uncached. Their clipping can differ after reconnect.
-        if viewer.cachedPreview(photo, edge: 512) === image {
-            if entries.count >= 64, let victim = entries.keys.first { entries.removeValue(forKey: victim) }
-            entries[key] = plot
-        }
-        return plot
+        return try HistogramPlot(bins: frame.histogram(), pixels: frame.width * frame.height)
     }
 }

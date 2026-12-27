@@ -1211,3 +1211,27 @@ fragment float4 photoFragment(PhotoVertex point [[stage_in]], texture2d<float> p
     }
     return photo.sample(smooth, point.uv);
 }
+
+// Count the unmarked sRGB photo. Each group reduces locally before merging
+// its bins, even for large patches of clipped pixels.
+kernel void photoHistogram(texture2d<float, access::read> photo [[texture(0)]],
+                           device atomic_uint *bins [[buffer(0)]],
+                           uint index [[thread_position_in_grid]],
+                           uint stride [[threads_per_grid]],
+                           uint lane [[thread_index_in_threadgroup]]) {
+    threadgroup atomic_uint partial[768];
+    for (uint c = 0; c < 768; c += 256)
+        atomic_store_explicit(&partial[c + lane], 0u, memory_order_relaxed);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    uint w = photo.get_width();
+    for (uint i = index; i < w * photo.get_height(); i += stride) {
+        uint3 code = uint3(round(photo.read(uint2(i % w, i / w)).rgb * 255.f));
+        for (uint c = 0; c < 3; ++c)
+            atomic_fetch_add_explicit(&partial[c * 256 + code[c]], 1u, memory_order_relaxed);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    for (uint c = 0; c < 768; c += 256) {
+        uint total = atomic_load_explicit(&partial[c + lane], memory_order_relaxed);
+        if (total) atomic_fetch_add_explicit(&bins[c + lane], total, memory_order_relaxed);
+    }
+}

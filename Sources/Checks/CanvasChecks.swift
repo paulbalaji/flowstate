@@ -64,6 +64,13 @@ extension Checks {
                 guard command.status == .completed else { throw Failure("Canvas command failed") }
                 var bytes = [UInt8](repeating: 0, count: expected.count)
                 target.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+                if !clipping {
+                    var bins = [UInt32](repeating: 0, count: 768)
+                    for i in stride(from: 0, to: bytes.count, by: 4) {
+                        for c in 0..<3 { bins[c * 256 + Int(bytes[i + 2 - c])] += 1 }
+                    }
+                    guard try frame.histogram() == bins else { throw Failure("Canvas and histogram differ") }
+                }
                 for i in stride(from: 0, to: bytes.count, by: 4) {
                     var pixel = Array(expected[i..<(i + 4)])
                     if clipping {
@@ -76,6 +83,6 @@ extension Checks {
                 }
             }
         }
-        print("PASS Metal canvas colour, orientation, crop, clipping and retained frames")
+        print("PASS Metal canvas colour, orientation, crop, clipping, histogram and retained frames")
     }
 }
