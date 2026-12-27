@@ -223,3 +223,25 @@ Likely limits from the M1-targeted instructions, without hardware counters:
 - Green rows spend arithmetic on two directional estimates per unclipped interior colour site in relative mode. Each axis has two square roots and several divisions. Additive mode uses a noise threshold and branches on the edge strength.
 - Red and blue rows both load neighbouring RGB triplets, branch on edge and clipping tests and divide for supported colour ratios. Keep the phase barrier to protect those reads. The timings do not isolate waiting.
 - Sample validation competes with either colour pass on the Sony. The serial loop loads a single 16-bit code and branches on its range. It can check several codes together without writing any pixels.
+
+### Two changes to the shared stage
+
+Pair the two horizontal estimates and the two vertical estimates for neighbouring sites of the same colour. Each site keeps its own direction and noise decisions. A final unpaired site repeats in both lanes. The diffused path still includes clipped sites in the vote. Keep [Zig's strict arithmetic](https://ziglang.org/documentation/0.17.1/#setFloatMode) and [nearest rounding with ties away from zero](https://ziglang.org/documentation/0.17.1/#round). The M1 build used paired multiplies and divisions with separate additions, then FRINTA. A [fused multiply-add](https://ziglang.org/documentation/0.17.1/#mulAdd) would round only once. See the [Arm instruction mappings](https://arm-software.github.io/acle/neon_intrinsics/advsimd.html).
+
+Check the sample range before writing RGB. The compiler left a scalar minimum and maximum loop, which made validation slower. Explicit 32-code blocks produced four UMIN and UMAX pairs per block. The last partial block retains the scalar check. Skip validation of code values only when every u16 is legal.
+
+Seven warm runs per build after one warm-up, alternating original, paired green and both changes in one quiet slot. The last two columns give maximum process RSS in decimal MB. Preparation includes reconstruction and lens correction where applicable. Display, file reads and export encoding are outside the timers.
+
+| Input | Bayer before ms | Bayer after ms | Speedup | Prepare before ms | Prepare after ms | Peak before MB | Peak after MB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Q3 | 171.27 | 126.72 | 1.35× | 464.29 | 421.11 | 819.31 | 819.33 |
+| ZR | 102.02 | 81.15 | 1.26× | 217.04 | 194.92 | 380.45 | 380.44 |
+| R6 Mark III | 83.27 | 64.04 | 1.30× | 289.05 | 266.47 | 502.50 | 502.51 |
+| α7 IV | 38.04 | 29.83 | 1.28× | 170.53 | 161.04 | 439.86 | 439.91 |
+| 5D Mark IV | 60.76 | 52.79 | 1.15× | 176.29 | 167.38 | 413.56 | 413.56 |
+| GR III | 55.94 | 39.77 | 1.41× | 121.92 | 104.12 | 232.65 | 232.65 |
+| Synthetic 16-bit | 17.42 | 14.41 | 1.21× | n/a | n/a | 102.73 | 102.74 |
+
+Across one of each real input, the sum of median reconstruction times fell from 511.29 to 446.15 ms with paired green, then to 394.29 ms with the vector check, a combined 1.30× speedup. The 5D IV missed 1.20×. Its additive green bypasses the paired calculation and both colour phases together still take about 63% of reconstruction. A GPU trial would need to preserve those phase dependencies and match the directional estimates.
+
+All 13 full-frame RGB16 Wyhash values matched after each change, including intermediate ZR outputs and restored sites. The synthetic regression covers all four scene offsets on the normalised RGGB grid, mirrored edges, clipped and black samples, two odd heights, a partial direction strip and one, three and five jobs.
