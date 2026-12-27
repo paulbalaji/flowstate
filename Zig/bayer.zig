@@ -183,15 +183,20 @@ fn interpolate(levels: Levels, raw: []const u16, width: usize, height: usize, ou
     else
         src - dst < std.mem.sliceAsBytes(output).len;
     if (overlaps) return error.OverlappingBuffers;
-    // Reduce the range in one vectorisable pass before any output is written.
+    // Check the whole range before writing any pixels. Keep independent
+    // minima and maxima across a block so the scan can use vector loads.
     if (!levels.allow_zero or levels.white < 65535) {
-        var low: u16 = 65535;
-        var high: u16 = 0;
-        for (raw) |sample| {
-            low = @min(low, sample);
-            high = @max(high, sample);
+        const Block = @Vector(32, u16);
+        var low: Block = @splat(65535);
+        var high: Block = @splat(0);
+        var rest = raw;
+        while (rest.len >= 32) : (rest = rest[32..]) {
+            const samples: Block = rest[0..32].*;
+            low = @min(low, samples);
+            high = @max(high, samples);
         }
-        if ((!levels.allow_zero and low == 0) or high > levels.white) return error.InvalidSample;
+        if ((!levels.allow_zero and @reduce(.Min, low) == 0) or @reduce(.Max, high) > levels.white) return error.InvalidSample;
+        for (rest) |sample| if ((!levels.allow_zero and sample == 0) or sample > levels.white) return error.InvalidSample;
     }
 
     const frame = Frame{
