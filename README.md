@@ -120,6 +120,7 @@ Select photos and click the pencil beside **Credit** under **Metadata**. Set the
 ### Name, size and post-process exports
 
 - Exports render from the original, so highlights and colour can differ from the preview.
+- Choose **Save as…** to name your export settings. Pick a preset to reuse, update, rename or delete it. Always choose the destination separately.
 - Set a prefix and starting number, or keep the original names. Existing files are skipped.
 - Set the long edge. Smaller photos are not enlarged.
 - Set a size limit in KB. flowstate lowers quality to as little as 10% to fit. If that is not enough, the photo fails and its dimensions stay the same.
@@ -168,7 +169,7 @@ Also open:
 - Wider ISO, compression and lens coverage on the seven cameras.
 - [Masks](https://github.com/paulbalaji/flowstate/issues/52), [healing](https://github.com/paulbalaji/flowstate/issues/22), and [free crop and a straighten tool](https://github.com/paulbalaji/flowstate/issues/51).
 - [Compare](https://github.com/paulbalaji/flowstate/issues/46), [colour labels](https://github.com/paulbalaji/flowstate/issues/47) and [snapshots and virtual copies](https://github.com/paulbalaji/flowstate/issues/50).
-- [Export presets, output sharpening and watermarks](https://github.com/paulbalaji/flowstate/issues/55).
+- [Output sharpening and watermarks](https://github.com/paulbalaji/flowstate/issues/55).
 
 Not planned: tethering, merging HDR and panoramas, face search, maps, print, books, slideshows and web galleries. The [north star](docs/north-star.md) says why.
 

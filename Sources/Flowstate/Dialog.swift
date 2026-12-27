@@ -197,15 +197,15 @@ private struct ExportPanel: View {
     @ViewState private var collapsed = Set<String>()
     @AppStorage("openExportsInJPEGmini") private var rememberJPEGmini = false
     @ViewState private var jpegminiAvailable = false
-    @ViewState private var openInJPEGmini = false
 
     private var renaming: Bool { !options.prefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var includesJPEG: Bool { options.format.includesJPEG }
     private var resizes: Bool { includesJPEG || options.format == .tiff }
-    private var sendJPEGs: Bool { includesJPEG && jpegminiAvailable && openInJPEGmini }
+    private var sendJPEGs: Bool { includesJPEG && jpegminiAvailable && options.jpegmini }
 
     private var preview: (text: String, options: ExportOptions?) {
         var export = options
+        export.maxJPEGBytes = nil
         if renaming {
             guard let number = Int(start) else { return ("Enter a valid starting number.", nil) }
             export.startNumber = number
@@ -242,6 +242,14 @@ private struct ExportPanel: View {
         let plan = preview
         VStack(alignment: .leading, spacing: 8) {
             Text("Export selection").font(.system(size: 16, weight: .medium))
+            ExportPresets(settings: plan.options) { saved in
+                options = saved
+                start = String(saved.startNumber)
+                limitSize = saved.maxJPEGBytes != nil
+                kilobytes = String((saved.maxJPEGBytes ?? 1_000_000) / 1000)
+                edgePreset = Self.edges.contains(saved.longEdge) ? saved.longEdge : nil
+                customEdge = String(saved.longEdge == 0 ? 2048 : saved.longEdge)
+            }
             ScrollView {
                 VStack(spacing: 1) {
                     section("Export Location") {
@@ -288,7 +296,7 @@ private struct ExportPanel: View {
                 Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
                 Button("Export") {
                     guard let destination, let export = plan.options else { return }
-                    if includesJPEG && jpegminiAvailable { rememberJPEGmini = openInJPEGmini }
+                    if includesJPEG && jpegminiAvailable { rememberJPEGmini = options.jpegmini }
                     lib.sheet = nil
                     lib.export(to: destination, options: export, openInJPEGmini: sendJPEGs)
                 }
@@ -299,9 +307,11 @@ private struct ExportPanel: View {
         .padding(14)
         .onAppear {
             jpegminiAvailable = JPEGmini.application != nil
-            openInJPEGmini = jpegminiAvailable && rememberJPEGmini
+            options.jpegmini = jpegminiAvailable && rememberJPEGmini
         }
     }
+
+    private static let edges: [Int?] = [0, 1280, 2048, 3000, 4096, 6000, nil]
 
     @ViewBuilder private var fileSettings: some View {
         section("File Settings") {
@@ -343,7 +353,7 @@ private struct ExportPanel: View {
         if resizes {
             section("Image Sizing") {
                 row("Long edge") {
-                    StudioPicker("Long edge", selection: $edgePreset, options: [0, 1280, 2048, 3000, 4096, 6000, nil]) { edge in
+                    StudioPicker("Long edge", selection: $edgePreset, options: Self.edges) { edge in
                         guard let edge else { return "Custom…" }
                         return edge == 0 ? "Full size" : "\(edge) px"
                     }
@@ -380,7 +390,7 @@ private struct ExportPanel: View {
         let available = includesJPEG && jpegminiAvailable
         return section("Post-Processing") {
             row("After Export") {
-                StudioPicker("After Export", selection: available ? $openInJPEGmini : .constant(false),
+                StudioPicker("After Export", selection: available ? $options.jpegmini : .constant(false),
                              options: [false, true]) { $0 ? "Open in JPEGmini Pro" : "Do Nothing" }
                     .disabled(!available).opacity(available ? 1 : 0.6)
                 if !available {

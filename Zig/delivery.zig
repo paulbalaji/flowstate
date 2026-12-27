@@ -155,3 +155,78 @@ test "editing shared keywords drops only the removed shared terms" {
     const len = sg_delivery_keywords("Lake,Blue,Sky", "Lake,Sky", " lake, BLUE,,Ice ", &buf);
     try std.testing.expectEqualStrings("Blue,lake,Ice", buf[0..len]);
 }
+
+// The host supplies filesystem facts. Only an ordinary, single-link file
+// outside the catalogue may be replaced, and only after confirmation.
+pub export fn sg_delivery_conflict(number: bool, replace: bool, exists: bool, original: bool, single_file: bool) c_int {
+    if (!exists and !original) return 0;
+    if (number) return 1;
+    if (original) return 2;
+    if (!replace) return 3;
+    return if (single_file) 4 else 5;
+}
+
+pub export fn sg_delivery_number(stem: [*:0]const u8, number: usize, out: [*]u8, capacity: usize) usize {
+    return (std.fmt.bufPrint(out[0..capacity], "{s}-{d}", .{ std.mem.span(stem), number }) catch return 0).len;
+}
+
+const ExportSettings = struct {
+    format: []const u8,
+    space: []const u8,
+    quality: f64,
+    maxJPEGBytes: ?i64 = null,
+    longEdge: i64,
+    prefix: []const u8,
+    startNumber: i64,
+    padSequence: bool,
+    includeCredit: bool,
+    conflict: []const u8,
+    jpegmini: bool,
+};
+
+const ExportPreset = struct { name: []const u8, settings: ExportSettings };
+const PresetChange = struct {
+    presets: []const ExportPreset,
+    original: ?[]const u8 = null,
+    name: ?[]const u8 = null,
+    settings: ?ExportSettings = null,
+};
+
+// A save carries settings, a rename carries just the new name, and a
+// deletion carries only the original name. Reject collisions before writing.
+fn applyPreset(allocator: std.mem.Allocator, change: PresetChange) ![]const ExportPreset {
+    const result = try allocator.alloc(ExportPreset, change.presets.len + 1);
+    var used: usize = 0;
+    var previous: ?ExportSettings = null;
+    const name = if (change.name) |n| std.mem.trim(u8, n, " \r\t\n") else "";
+    for (change.presets) |preset| {
+        if (change.original) |original| {
+            if (std.mem.eql(u8, preset.name, original)) {
+                previous = preset.settings;
+                continue;
+            }
+        }
+        if (std.ascii.eqlIgnoreCase(name, preset.name)) return error.Duplicate;
+        result[used] = preset;
+        used += 1;
+    }
+    if (change.original != null and previous == null) return error.Missing;
+    if (change.name != null) {
+        if (name.len == 0) return error.Missing;
+        result[used] = .{ .name = name, .settings = change.settings orelse previous orelse return error.Missing };
+        used += 1;
+    }
+    return result[0..used];
+}
+
+pub export fn sg_delivery_presets(input: [*]const u8, len: usize, output: [*]u8, capacity: usize) isize {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const change = std.json.parseFromSliceLeaky(PresetChange, a, input[0..len], .{}) catch return 0;
+    const updated = applyPreset(a, change) catch |err| return if (err == error.Duplicate) -1 else 0;
+    const data = std.json.Stringify.valueAlloc(a, updated, .{}) catch return 0;
+    if (data.len > capacity) return 0;
+    @memcpy(output[0..data.len], data);
+    return @intCast(data.len);
+}

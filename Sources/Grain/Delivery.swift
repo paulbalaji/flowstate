@@ -2,14 +2,18 @@ import Foundation
 import GrainZig
 import ImageIO
 
-package enum ExportFormat: String, CaseIterable, Sendable {
+package enum ExportConflict: String, CaseIterable, Codable, Sendable {
+    case skip = "Skip", number = "Add a number", replace = "Replace after asking"
+}
+
+package enum ExportFormat: String, CaseIterable, Codable, Sendable {
     case jpeg = "JPEG", tiff = "TIFF", raw = "Original RAW", both = "JPEG + RAW"
 
     package var includesJPEG: Bool { self == .jpeg || self == .both }
     package var includesOriginal: Bool { self == .raw || self == .both }
 }
 
-package enum ExportSpace: String, CaseIterable, Sendable {
+package enum ExportSpace: String, CaseIterable, Codable, Sendable {
     case proPhoto = "ProPhoto RGB", displayP3 = "Display P3", sRGB = "sRGB"
 
     var space: CGColorSpace? {

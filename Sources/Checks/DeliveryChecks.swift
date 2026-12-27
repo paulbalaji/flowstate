@@ -13,6 +13,25 @@ extension Checks {
         guard let saved = try catalogue.load().first else { throw Failure("Lost credited photo.") }
         try expect(saved.matches("press François water") && saved.keywords == ["Coast", "Water"],
                    "catalogue preserves searchable credit, copyright and keywords")
+        var settings = ExportOptions()
+        settings.includeCredit = true
+        settings.maxJPEGBytes = 200_000
+        settings.longEdge = 777
+        settings.conflict = .number
+        settings.prefix = "Proof"
+        let presets = try ExportPreset.change([], name: "Proofs", settings: settings)
+        let renamed = try ExportPreset.change(presets, original: "Proofs", name: "Web")
+        let reloaded = try JSONDecoder().decode([ExportPreset].self, from: JSONEncoder().encode(renamed))
+        try expect(reloaded.first?.settings == settings, "rename and reload keep size, naming and privacy choices")
+        settings.includeCredit = false
+        let privateSet = try ExportPreset.change(reloaded, original: "Web", name: "Web", settings: settings)
+        try expect(privateSet.first?.settings == settings, "update a saved preset to omit attribution")
+        do {
+            _ = try ExportPreset.change(privateSet, name: "web", settings: presets[0].settings)
+            throw Failure("Overwrote a saved preset.")
+        } catch let failure as Failure where failure.errorDescription == "An export preset already has that name." {
+            try expect(try ExportPreset.change(privateSet, original: "Web").isEmpty, "delete just the chosen preset")
+        }
         for format in [ExportFormat.jpeg, .tiff] {
             for include in [false, true] {
                 var options = ExportOptions()

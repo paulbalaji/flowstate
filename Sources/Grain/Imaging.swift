@@ -6,7 +6,9 @@ import Metal
 import os
 import UniformTypeIdentifiers
 
-package struct ExportOptions: Sendable {
+package struct ExportOptions: Sendable, Codable, Equatable {
+    package var conflict = ExportConflict.skip
+    package var jpegmini = false
     package var format = ExportFormat.jpeg
     package var includeCredit = false
     package var longEdge = 0
