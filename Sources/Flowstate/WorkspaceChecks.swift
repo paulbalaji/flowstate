@@ -73,8 +73,11 @@ import SQLite3
         contrast.increased = false
         try checkSliderRail()
         print("PASS slider drawing for untouched, slightly moved, coloured and disabled sliders")
-        try checkContrast()
-        print("PASS text contrast on every surface, also with Increase Contrast")
+        try checkContrast(root)
+        print("PASS text contrast on every surface, including the filmstrip during export, also with Increase Contrast")
+        try checkProfilePlates(root)
+        print("PASS profile notice and badge use the photo plate")
+        print(try checkSliderKeys(root) ? "PASS slider focus, Space and culling without stray edits" : "SKIP slider keys · no macOS GUI session")
         try checkPanelPreview()
         print("PASS panel eyes that always change the photo, and none where nothing would")
         print(try checkHeldPanel(root) ? "PASS held panel eyes through edits, Undo, view changes, other photos, windows and release" : "SKIP held panel eyes · no macOS GUI session")
@@ -285,7 +288,7 @@ import SQLite3
     return true
 }
 
-@MainActor private func checkContrast() throws {
+@MainActor private func checkContrast(_ root: URL) throws {
     func luminance(_ colour: Color) -> Double {
         let resolved = colour.resolve(in: EnvironmentValues())
         return 0.2126 * Double(resolved.linearRed) + 0.7152 * Double(resolved.linearGreen) + 0.0722 * Double(resolved.linearBlue)
@@ -300,6 +303,7 @@ import SQLite3
     guard ratio(.active, .panel) < 13, luminance(.activeFill) < luminance(.active) else { throw Failure("Interface greys too bright") }
     for increased in [false, true] {
         contrast.increased = increased
+        try checkFilmstrip(root, ratio: ratio)
         let pairs: [(Color, [Color])] = [
             (.quietInk, [.well, .panel, .control]),
             (.restInk, [.well, .panel, .control, .controlHover, .selected]),
@@ -1429,5 +1433,108 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     }
     guard next.scope == .all, next.includeSubfolders, next.folderRows.isEmpty, next.selected.isEmpty else {
         throw Failure("Folder browser state escaped the project")
+    }
+}
+
+/// Use the real workspace key monitor and key loop. This window never takes focus from another app.
+@MainActor private func checkSliderKeys(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    _ = NSApplication.shared
+    let catalogue = try Catalogue(at: root.appending(path: "SliderKeys"))
+    let photos = try (0...2).map { try workspacePhoto(root.appending(path: "slider-\($0).jpg"), bytes: Data([UInt8($0)])) }
+    try catalogue.save(photos)
+    let lib = try Library(catalogue: catalogue)
+    lib.send(.develop)
+    let host = NSHostingView(rootView: Workspace(lib: lib, projects: Projects(library: lib), canvasShade: .constant(Style.canvasShade)))
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless,
+                               backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderBack(nil)
+    defer { window.close() }
+    host.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.25))
+    window.recalculateKeyViewLoop()
+    func monitor(_ view: NSView) -> WorkspaceKeys.KeyView? {
+        if let keys = view as? WorkspaceKeys.KeyView { return keys }
+        for child in view.subviews {
+            if let keys = monitor(child) { return keys }
+        }
+        return nil
+    }
+    guard let keys = monitor(host) else { throw Failure("No workspace key monitor") }
+    func press(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { throw Failure("No key event") }
+        if window.firstResponder is NSTextView || keys.handle?(event) != true { window.sendEvent(event) }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    }
+    let arrow: NSEvent.ModifierFlags = [.numericPad, .function]
+    let original = lib.photos.map(\.edits)
+    // Keyboard navigation can include buttons. Find an adjustable control by its effect.
+    for _ in 0..<32 {
+        try press(48, "\t")
+        try press(126, "\u{f700}", arrow)
+        if lib.photos.map(\.edits) != original { break }
+    }
+    guard lib.current == photos[0].id, lib.photos.map(\.edits) != original else { throw Failure("Tab did not reach a slider") }
+    try press(49, " ")
+    guard lib.workspace.zoom else { throw Failure("Space did not zoom with a focused slider") }
+    let edited = lib.photos.map(\.edits)
+    try press(35, "P", .shift)
+    try press(124, "\u{f703}", arrow)
+    guard lib.photos[0].flag == .pick, lib.current == photos[2].id, lib.photos.map(\.edits) == edited else {
+        throw Failure("Arrow edited another photo after Shift-P")
+    }
+    return true
+}
+
+/// Sample both ends of the caption, including the frame number which has its own ink.
+@MainActor private func checkFilmstrip(_ root: URL, ratio: (Color, Color) -> Double) throws {
+    var photo = try workspacePhoto(root.appending(path: "rated.jpg"), bytes: Data())
+    photo.rating = 5
+    let viewer = Imaging(previews: root)
+    for (current, selected, surface) in [(true, true, Color.mount), (false, true, .selected), (false, false, .well)] {
+        for waiting in [false, true] {
+            let cell = FilmstripCell(engine: viewer, photo: photo, issue: nil, number: 88, current: current, selected: selected,
+                                     side: 100, originalRevision: 0, waiting: waiting)
+            let renderer = ImageRenderer(content: cell.background(Color.well))
+            renderer.scale = 3
+            guard let image = renderer.cgImage else { throw Failure("No filmstrip image") }
+            let pixels = NSBitmapImageRep(cgImage: image)
+            let half = image.width / 2
+            caption: for start in [0, half] {
+                for y in (image.height - Int(18 * renderer.scale))..<image.height {
+                    for x in start..<(start + half) {
+                        if let ink = pixels.colorAt(x: x, y: y), ratio(Color(nsColor: ink), surface) >= 4.5 { continue caption }
+                    }
+                }
+                throw Failure("Filmstrip text contrast below 4.5 to 1")
+            }
+        }
+    }
+}
+
+/// Compare with the shared plate under the Mac's actual Reduce Transparency setting.
+@MainActor private func checkProfilePlates(_ root: URL) throws {
+    func opacity(_ content: some View, inset: Int = 0) throws -> CGFloat {
+        guard let image = ImageRenderer(content: content).cgImage,
+              image.width > inset, image.height > inset,
+              let corner = NSBitmapImageRep(cgImage: image).colorAt(x: inset, y: inset) else { throw Failure("No profile plate") }
+        return corner.alphaComponent
+    }
+    let catalogue = try Catalogue(at: root.appending(path: "ProfilePlate"))
+    var photo = try workspacePhoto(root.appending(path: "offline.dng"), bytes: Data())
+    photo.edits.profile = .adobeColor
+    try catalogue.save([photo])
+    let lib = try Library(catalogue: catalogue)
+    lib.send(.develop)
+    let load = Task { await lib.prepareEngine() }
+    defer { load.cancel() }
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+    let plate = try opacity(Color.clear.frame(width: 8, height: 8).photoPlate())
+    guard try opacity(EngineNote(lib: lib), inset: 9) == plate, try opacity(FrameView.profileBadge) == plate else {
+        throw Failure("Profile notice or badge ignores the photo plate")
     }
 }

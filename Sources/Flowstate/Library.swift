@@ -1046,7 +1046,7 @@ final class Library {
     func export(to folder: URL, options: ExportOptions, openInJPEGmini: Bool = false) {
         let items = selection
         run { [self] in
-            let plans = try options.plan(items)
+            let plans = try await worker.planDelivery(items, options: options)
             awaitingExport = Set(plans.flatMap(\.photoIDs))
             defer { awaitingExport.removeAll() }
             var written = 0, skipped = [String](), failures = [String]()
