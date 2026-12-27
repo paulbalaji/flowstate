@@ -22,14 +22,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Export reopens with your last settings and folder if available. Choose Number to keep both files, skip existing names or confirm replacement. Replace asks each time and keeps the previous file in the Trash or, if unavailable, beside the new file with a number.
 - After a failed or cancelled export, see what was written, replaced or skipped. If a catalogue record could not be saved, the finished file stays out of retries. Select the missing photos in Library or try just those files again.
 - Set and search credit, copyright and keywords for a selection. JPEGs and TIFFs include these details by default if a selected photo has a credit or copyright.
-- Choose Standard, Speckled, Coarse, Soft Colour or Night Colour in Grain. The two colour types stay neutral in Monochrome.
+- Choose Standard, Speckled, Coarse or Night Colour in Grain. Night Colour stays neutral in Monochrome.
 - Check focus at 100% or 200% in Loupe and Develop. Click to zoom, drag to pan and keep the same area in view as you step through photos.
 - Press C in Library to compare two to six photos. Check focus at 100% and pan together or press K to move one photo. During Add you can compare finished photos. Use Up and Down to select a photo for flags and stars. Use Left and Right to step through photos and Return to put the outlined one first.
+- Free crop. Drag a corner or an edge, drag inside the frame to move the photo and outside it to turn the photo. The lock keeps the shape.
+- An Angle slider and a straighten tool in Crop. Draw a line along the horizon and the photo turns to match.
+- Crops and angles imported from Lightroom open in the crop tool, where you can change them.
 
 ### Changed
 
-- Auto tells you when the photo is already balanced. Crop shows the swap arrow only for shapes you can turn. Empty folder lists disappear and counts use the singular for one item.
-- Copy and Sync now start with just the settings you changed on this photo. Tick Masks or Crop & 90° Turns to include local edits or framing.
+- The website roadmap now shows one change from each release, from flagging a pick to opening a portrait the right way up.
+
+- The crop menu lists each shape once: Original, 1:1, 4:5, 2:3, 16:9 and Custom. Press X to switch between landscape and portrait.
+- An unfinished crop is kept when you go to another photo, tool or project, or quit. Only Escape and Cancel discard it. Export, Copy and Sync use the crop on screen.
+- A crop now stays in place when you use Transform, as in Lightroom. Photos that have both an angled or imported crop and Transform settings will look different.
+- Auto tells you when the photo is already balanced. Empty folder lists disappear and counts use the singular for one item.
+- Copy and Sync now start with just the settings you changed on this photo. Tick Masking or Crop & Rotation to include local edits or framing.
 - When your Mac runs low on memory, flowstate releases cached previews while keeping the current photo open.
 - On large selections, it’s faster to apply stars, flags and presets, paste or sync settings, and undo these changes.
 - Large catalogues and projects open faster, especially with many folders and collections.
@@ -62,6 +70,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Replace checks for new links to originals before overwriting and stops if it cannot read a folder of originals.
 - Rating photos during export no longer stalls replacement of existing files in large catalogues.
+- After you type a number and leave it, the next key goes to the photo straight away. Space could get lost for up to half a second.
+- Tab and Shift-Tab reach every slider in the panel in order, also on macOS 14 and 15. Two quick presses move two sliders, even straight after a click on a name.
+- RAW previews keep small changes to white balance and B&W Mix when noise reduction is off.
 - Remove and Find Originals ask you to check again if the catalogue changes before you confirm. You can remove a virtual copy left without its original.
 - Find Exported Edit updates **Now** when you undo or redo an edit.
 - Trying an export again protects originals added, restored or reconnected since the first attempt, even when their filenames differ in case or accents.

@@ -56,7 +56,7 @@ typedef enum sg_action : uint8_t {
     SG_ACTION_SYNC_IMMEDIATE = 42,
     SG_ACTION_MATCH_TOTAL_EXPOSURES = 43,
     SG_ACTION_SWAP_CROP_ASPECT = 44,
-    SG_ACTION_ACCEPT_CROP = 45,
+    SG_ACTION_FINISH_TOOL = 45,
     SG_ACTION_MASK = 46,
     SG_ACTION_GRADIENT = 47,     // 0 linear, 1 radial
     SG_ACTION_MASK_OVERLAY = 48, // 0 on or off, 1 next colour

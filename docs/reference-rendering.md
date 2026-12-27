@@ -1394,10 +1394,9 @@ and half-width stayed within 15%. At Size 25 and Amount 25, 50 and
 100, strength also stayed within 15% at 1200, 1404, 2048 and 3000 px
 on the middle grey chart.
 
-The other textures are available to the renderer only. Speckled
-uses small, softly joined clusters. Coarse spreads the two sizes further
-apart. Soft Colour and Night Colour add progressively more variation in
-the shadows and between channels. Monochrome removes the colour component.
+In the unreleased build, Speckled uses small, softly joined clusters.
+Coarse spreads the two sizes further apart. Night Colour adds variation
+in the shadows and between channels. Monochrome removes the colour component.
 
 The [Kodak granularity curves](https://www.kodak.com/content/pdfs/KODAK-VISION3-5219-7219-technical-information.pdf#page=3)
 show how grain varies with density. [Newson et al.](https://www.ipol.im/pub/art/2017/192/)

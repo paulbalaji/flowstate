@@ -86,6 +86,7 @@ import UniformTypeIdentifiers
         try await colourChecks(engine: engine)
         try await grayMixerPixelChecks(engine: engine)
         try await finishingChecks(engine: engine)
+        try await CropChecks.run(root, engine: engine)
         try syncChecks(photo)
         try sliderChecks()
         try layoutChecks()

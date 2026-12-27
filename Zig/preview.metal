@@ -1331,7 +1331,7 @@ kernel void shade(device const RGB *src [[buffer(0)]], device RGB *dst [[buffer(
 
 struct Geometry {
     uint width, height, cols, rows, turns;
-    packed_float2 step, origin, size, centre, offset, scale, rotation, frame, stretch, straighten;
+    packed_float2 step, origin, size, centre, offset, scale, rotation, across, down;
     float distortion, inverseRadius;
     RGB inverse[3];
 };
@@ -1354,7 +1354,7 @@ kernel void resample(device const RGB *src [[buffer(0)]], device const Tap *taps
     dst[i] = tap.a.x == 0xffffffffu ? float3(0) : bilinear(src, size, tap.a, tap.f);
 }
 float3 sampleFrame(device const RGB *src, float2 point, constant Geometry &p) {
-    float2 r = float2(p.origin) + point - float2(p.centre);
+    float2 r = float2(p.origin) + point.x * float2(p.across) + point.y * float2(p.down) - float2(p.centre);
     if (features & 1) {
         r = rotatePoint(r - float2(p.offset), p.rotation) * float2(p.scale) / float2(p.centre);
         float3 uvw;
@@ -1365,8 +1365,8 @@ float3 sampleFrame(device const RGB *src, float2 point, constant Geometry &p) {
     }
     if (p.turns & 1) r = float2(r.y, -r.x);
     if (p.turns & 2) r = -r;
-    float2 q = float2(p.frame) + rotatePoint(r * float2(p.stretch), p.straighten);
     float2 size = float2(p.width, p.height);
+    float2 q = size * .5f + r;
     if (features & 2) {
         float2 d = q - size * .5f;
         float radius = min(1.f, sqrt(d.x * d.x + d.y * d.y) * p.inverseRadius);

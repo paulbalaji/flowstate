@@ -128,7 +128,7 @@ import os
         try checkSettings(root)
         print("PASS named subsets, selective Copy, Paste, Sync and Previous across cameras, Undo and Redo")
         try checkCrop(root)
-        print("PASS staged Crop, aspect swap, Cancel, Enter, selection, Auto Sync and Undo")
+        print("PASS Crop opens without a change, Undo per drag, Cancel, Return, selection, Auto Sync and Undo")
         try checkMasks(root)
         print("PASS Masking drags, sliders, keys, Copy, Previous, Auto Sync, newer records and Undo")
         try checkExposureMatch(root)
@@ -176,7 +176,7 @@ import os
         check("curve and colour wheel drags stay with their photo and give the keyboard back") { try checkPhotoDrags(root) }
         check("panel eyes that always change the photo, and none where nothing would") { try checkPanelPreview(); try checkImportMode(); return true }
         check("held panel eyes through edits, Undo, view changes, other photos, windows and release") { try checkHeldPanel(root) }
-        check("spoken labels for picks, rejects, imported crops and edits") { try checkMarkLabels() }
+        check("spoken labels for picks, rejects, crops and edits") { try checkMarkLabels() }
         return failures == 0 ? 0 : 1
     } catch {
         print("FAIL \(error.localizedDescription)")
@@ -474,12 +474,12 @@ private func checkImportMode() throws {
     let labels = try spokenLabels(HStack {
         FlagMark(flag: .pick)
         FlagMark(flag: .reject)
-        Glyph(.crop, label: "Imported crop")
+        Glyph(.crop, label: "Cropped")
         Glyph(.adjust, label: "Developed")
         Glyph(.grid)
     }, size: CGSize(width: 200, height: 40))
     guard let labels else { return false }
-    guard labels == ["Picked", "Rejected", "Imported crop", "Developed"] else { throw Failure("Labels on photo marks: \(labels)") }
+    guard labels == ["Picked", "Rejected", "Cropped", "Developed"] else { throw Failure("Labels on photo marks: \(labels)") }
     return true
 }
 
@@ -1270,11 +1270,11 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard lib.previewEdits(for: photo) == nil else { throw Failure("Grain preview replaced the crop guide") }
     // Both crops deliver a 320 px long edge. The original delivers 480 px.
     lib.cropEdits.crop = .tall
-    lib.acceptCrop()
+    lib.send(.finishTool)
     let portrait = try frame(width: 180)
     lib.send(.crop)
     lib.cropEdits.crop = .square
-    lib.acceptCrop()
+    lib.send(.finishTool)
     let crop = try frame(width: 320)
     guard portrait == crop, full != crop else { throw Failure("Coarse grain did not follow the delivered long edge") }
     type.wrappedValue = .standard
@@ -1285,92 +1285,200 @@ func checkMixedDeliveries(_ root: URL) throws {
 
 @MainActor private func checkCrop(_ root: URL) throws {
     let catalogue = try Catalogue(at: root.appending(path: "Crop"))
-    var first = try workspacePhoto(root.appending(path: "crop-a.jpg"), bytes: Data([1]))
+    var first = try workspacePhoto(root.appending(path: "crop-a.jpg"), bytes: Data([1]), width: 900, height: 600)
     first.edits.crop = .classic
-    var second = try workspacePhoto(root.appending(path: "crop-b.jpg"), bytes: Data([2]))
+    var second = try workspacePhoto(root.appending(path: "crop-b.jpg"), bytes: Data([2]), width: 900, height: 600)
     second.edits.crop = .portrait
     second.edits.centerY = 0.3
     second.edits.turns = 2
     second.edits.exposure = -1
-    var imported = try workspacePhoto(root.appending(path: "crop-c.jpg"), bytes: Data([3]))
+    var imported = try workspacePhoto(root.appending(path: "crop-c.jpg"), bytes: Data([3]), width: 900, height: 600)
     imported.edits.framing = CropFraming(rect: [0.1, 0.1, 0.9, 0.9], angle: 5)
-    let original = [first, second, imported].map(\.edits)
-    try catalogue.save([first, second, imported])
+    var level = try workspacePhoto(root.appending(path: "crop-d.jpg"), bytes: Data([4]), width: 900, height: 600)
+    level.edits.framing = CropFraming(rect: [0.1234, 0.2, 0.8, 0.7651], angle: 0, sensorOrientation: 8)
+    let original = [first, second, imported, level].map(\.edits)
+    try catalogue.save([first, second, imported, level])
     let lib = try Library(catalogue: catalogue)
     let undo = UndoManager()
     lib.undo = undo
-    lib.select(first)
     lib.send(.develop)
     func key(_ input: String) throws {
         guard let action = WorkspaceShortcut.resolve(input, develop: lib.develop, single: true, cropping: lib.cropTool),
               lib.send(action) else { throw Failure("Unhandled crop key \(input)") }
     }
+    func step(_ change: () throws -> Void) rethrows {
+        try change()
+        // As in the app, a step ends with its event.
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+    }
+    /// One drag from press to release.
+    func drag(_ kind: CropSession.Drag, _ x: Double, _ y: Double, swept: Double = 0) {
+        step {
+            lib.crop.press(kind)
+            for i in 1...3 {
+                lib.crop.pull(by: CGSize(width: x * Double(i) / 3, height: y * Double(i) / 3), swept: swept * Double(i) / 3, shift: false, minimum: 20)
+            }
+            lib.crop.release()
+        }
+    }
 
-    try key("r")
-    try key("x")
-    guard lib.cropTool, lib.cropPreview(first).edits.crop == .classicPortrait, lib.active?.flag == Flag.none,
-          lib.photos.map(\.edits) == original else { throw Failure("Crop swap escaped staging") }
-    try key("\u{1b}")
-    guard !lib.cropTool, lib.cropEdits == first.edits, !undo.canUndo else { throw Failure("Cancel changed crop") }
+    // Opening and closing, with every way out, leaves all crops as they were.
+    for photo in lib.photos {
+        lib.select(photo)
+        for end in ["\r", "r", "\u{1b}", "g"] {
+            lib.send(.develop)
+            try key("r")
+            guard lib.cropTool, lib.crop.frame != nil else { throw Failure("Crop did not open") }
+            try key(end)
+        }
+        guard !undo.canUndo, lib.photos.map(\.edits) == original else { throw Failure("Opening Crop changed \(photo.name)") }
+    }
+    lib.send(.develop)
 
-    try key("r")
-    try key("x")
-    lib.select(second)
-    try key("\r")
-    guard !lib.cropTool, lib.photos.map(\.edits) == original, !undo.canUndo else { throw Failure("Redirected pending crop") }
+    // Each drag is a step while the tool is open, and the crop one step afterwards.
     lib.select(imported)
     try key("r")
-    try key("x")
-    guard !lib.canSwapCropAspect, lib.cropEdits == imported.edits, lib.cropEdits.framing != nil else {
-        throw Failure("Swap replaced imported framing")
+    let opened = lib.crop.frame
+    drag(.move, 30, 10)
+    let moved = lib.crop.frame
+    drag(.turn, 0, 0, swept: 3)
+    guard let turned = lib.crop.frame, let moved, let opened, moved != opened, abs(turned.degrees - 2) < 1e-9 else { throw Failure("Crop drags") }
+    undo.undo()
+    guard lib.crop.frame == moved, lib.cropTool else { throw Failure("Undo a crop drag") }
+    undo.redo()
+    guard lib.crop.frame == turned else { throw Failure("Redo a crop drag") }
+    undo.undo()
+    undo.undo()
+    guard lib.crop.frame == opened, lib.photos.map(\.edits) == original else { throw Failure("Undo to the opened crop") }
+    drag(.resize([.right, .bottom]), -40, -30)
+    try key("\u{1b}")
+    guard !lib.cropTool, !undo.canUndo, !undo.canRedo, lib.photos.map(\.edits) == original else { throw Failure("Cancel crop") }
+    try key("r")
+    drag(.move, 30, 10)
+    // Escape during a drag calls off that drag only.
+    lib.crop.press(.move)
+    lib.crop.pull(by: CGSize(width: 9, height: 9), swept: 0, shift: false, minimum: 20)
+    try key("\u{1b}")
+    guard lib.cropTool, lib.crop.frame == moved else { throw Failure("Cancel one drag") }
+    try step { try key("\r") }
+    guard !lib.cropTool, lib.active?.edits.framing?.angle == 5, lib.active?.edits != original[2],
+          try catalogue.load().map(\.edits) == lib.photos.map(\.edits) else { throw Failure("Save a changed import") }
+    undo.undo()
+    guard !undo.canUndo, lib.photos.map(\.edits) == original else { throw Failure("Undo the whole crop") }
+
+    // Going to another photo or tool saves the crop on the photo it was made for.
+    lib.select(first)
+    try key("r")
+    try step { try key("x") }
+    guard lib.photos.map(\.edits) == original, lib.active?.flag == Flag.none else { throw Failure("Crop swap escaped staging") }
+    step { lib.select(second) }
+    guard lib.cropTool, lib.photos[0].edits.framing != nil, lib.photos[1...].map(\.edits) == Array(original[1...]),
+          try catalogue.load().map(\.edits) == lib.photos.map(\.edits) else { throw Failure("Changing photo lost the crop") }
+    lib.crop.press(.move)
+    lib.crop.pull(by: CGSize(width: 25, height: 0), swept: 0, shift: false, minimum: 20)
+    try step { try key("g") }
+    guard !lib.cropTool, lib.photos[1].edits.framing != nil, lib.photos[2...].map(\.edits) == Array(original[2...]) else { throw Failure("Library lost the crop") }
+    undo.undo()
+    undo.undo()
+    guard !undo.canUndo, lib.photos.map(\.edits) == original else { throw Failure("Undo crops kept by leaving") }
+    lib.send(.develop)
+    let exits: [(String, () throws -> Void)] = [
+        ("arrow keys", { lib.step(1) }), ("Shift and arrow keys", { lib.step(1, extend: true) }),
+        ("a click in the filmstrip", { lib.select(second) }), ("a Command-click", { lib.select(second, modifiers: .command) }),
+        ("G", { try key("g") }), ("E", { try key("e") }), ("D", { try key("d") }), ("W", { try key("w") }),
+        ("Export", { lib.sheet = .export }), ("Copy Settings", { lib.sheet = .copySettings })
+    ]
+    for (name, leave) in exits {
+        for changed in [true, false] {
+            lib.send(.develop)
+            lib.select(first)
+            try key("r")
+            if changed { step { lib.crop.shape = .portrait } }
+            try step(leave)
+            lib.sheet = nil
+            let saved = try catalogue.load().map(\.edits)
+            guard changed ? CropShape(saved[0].cropFrame(photo: first.uprightSize)) == .portrait : saved[0] == original[0], Array(saved[1...]) == Array(original[1...]), lib.photos.map(\.edits) == saved,
+                  undo.canUndo == changed, !lib.cropTool || !["G", "E", "D", "W"].contains(name) else { throw Failure("Leaving Crop with \(name)") }
+            if changed { undo.undo() }
+            guard !undo.canUndo, try catalogue.load().map(\.edits) == original else { throw Failure("Undo after leaving Crop with \(name)") }
+            undo.removeAllActions()
+            if lib.cropTool { try key("\u{1b}") }
+        }
     }
-    try key("\r")
-    guard !undo.canUndo, try catalogue.load().map(\.edits) == original else { throw Failure("Unchanged crop committed") }
+    lib.send(.develop)
+    lib.select(imported)
+    try key("r")
+    drag(.move, 30, 10)
+    step { lib.filter.stars = 1 }
+    lib.filter.stars = 0
+    guard lib.photos[2].edits.framing != original[2].framing, lib.photos[0...1].map(\.edits) == Array(original[0...1]) else { throw Failure("A filter lost the crop") }
+    undo.undo()
+    if lib.cropTool { try key("\u{1b}") }
+    lib.send(.develop)
+    undo.removeAllActions()
+
+    // A crop leaves newer edits alone.
+    lib.select(first)
+    try key("r")
+    step { lib.crop.swap() }
+    var tone = lib.photos[0].edits
+    tone.exposure = 1
+    step { lib.commit(lib.photos[0], tone) }
+    guard lib.cropPreview(lib.photos[0]).edits.exposure == 1 else { throw Failure("Stale crop preview") }
+    try step { try key("\r") }
+    guard let saved = lib.active?.edits, saved.exposure == 1, saved.framing != nil, saved.crop == .original else { throw Failure("Crop overwrote a tone edit") }
+    undo.undo()
+    guard lib.active?.edits == tone else { throw Failure("Undo crop after a tone edit") }
+    undo.undo()
+    undo.removeAllActions()
+
+    // Undo of another edit can take the crop away from under the tool.
+    let plain = lib.photos[1]
+    lib.select(plain)
+    var recropped = plain.edits
+    recropped.setCrop(CropFrame(photo: CGSize(width: plain.width, height: plain.height)).shaped(1))
+    step { lib.commit(plain, recropped) }
+    try key("r")
+    drag(.move, 30, 10)
+    undo.undo()
+    undo.undo()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    guard lib.photos.map(\.edits) == original, lib.cropEdits == plain.edits else { throw Failure("Stale crop after Undo") }
+    try key("\u{1b}")
+    undo.removeAllActions()
 
     lib.select(first)
-    undo.groupsByEvent = false
-    for accept in [false, true] {
-        try key("r")
-        try key("x")
-        let active = lib.photos[0]
-        var tone = active.edits
-        tone.exposure = accept ? 1 : 0.5
-        undo.beginUndoGrouping()
-        lib.commit(active, tone)
-        undo.endUndoGrouping()
-        guard lib.cropPreview(lib.photos[0]).edits.exposure == tone.exposure else { throw Failure("Stale crop preview") }
-        if accept {
-            undo.beginUndoGrouping()
-            try key("\r")
-            undo.endUndoGrouping()
-            tone.crop = .classicPortrait
-        } else {
-            try key("\u{1b}")
-        }
-        guard !lib.cropTool, lib.active?.edits == tone else { throw Failure("Crop overwrote a tone edit") }
-    }
-    undo.undo()
-    guard lib.active?.edits.exposure == 1, lib.active?.edits.crop == .classic else { throw Failure("Enter crop Undo") }
-    undo.removeAllActions()
     lib.selected = [first.id, second.id]
     lib.autoSync = true
-    let prior = lib.photos.map(\.edits)
     try key("r")
-    try key("x")
-    lib.cropEdits.centerX = 0.8
-    undo.beginUndoGrouping()
-    try key("r")
-    undo.endUndoGrouping()
-    var expected = prior
-    for i in 0...1 {
-        expected[i].crop = .classicPortrait
-        expected[i].centerX = 0.8
-    }
-    guard !lib.cropTool, lib.photos.map(\.edits) == expected, try catalogue.load().map(\.edits) == expected else {
+    step { lib.crop.swap() }
+    try step { try key("r") }
+    let framing = lib.photos[0].edits.framing
+    var expected = original
+    for i in 0...1 { (expected[i].crop, expected[i].framing) = (.original, framing) }
+    expected[1].centerY = 0.3
+    guard !lib.cropTool, framing != nil, lib.photos.map(\.edits) == expected, try catalogue.load().map(\.edits) == expected else {
         throw Failure("Crop Auto Sync changed unrelated fields")
     }
     undo.undo()
-    guard !undo.canUndo, try catalogue.load().map(\.edits) == prior else { throw Failure("Crop Auto Sync Undo") }
+    guard !undo.canUndo, try catalogue.load().map(\.edits) == original else { throw Failure("Crop Auto Sync Undo") }
+    lib.autoSync = false
+
+    // Quitting and going to another project save it too. A missing one stays out of the recent projects.
+    let projects = Projects(library: lib)
+    lib.select(imported)
+    try key("r")
+    drag(.move, 30, 10)
+    NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+    let quit = try catalogue.load()[2].edits.framing
+    drag(.move, -50, 0)
+    projects.open(root.appending(path: "Missing.flowstate"))
+    try waitFor("The missing project never reported back") { !projects.opening }
+    let left = try catalogue.load().map(\.edits)
+    guard lib.error != nil, quit != original[2].framing, left[2].framing != quit, Array(left[0...1]) == Array(original[0...1]) else {
+        throw Failure("Leaving the project lost the crop")
+    }
+    lib.error = nil
 }
 
 @MainActor private func checkExposureMatch(_ root: URL) throws {
@@ -2091,9 +2199,11 @@ func checkMixedDeliveries(_ root: URL) throws {
     typealias Mouse = (NSEvent.EventType, Double, Double) throws -> Void
     func stage(_ view: some View, _ spot: @escaping (CGSize) -> CGPoint, _ body: (Mouse) throws -> Void) throws {
         state.finished = 0; state.returned = 0
-        let host = NSHostingView(rootView: AnyView(view.frame(width: width).environment(lib)
-            .environment(\.finishEdit) { state.finished += 1 }.environment(\.focusPhoto) { state.returned += 1 }))
-        let size = host.fittingSize
+        let panel = view.frame(width: width).environment(lib)
+            .environment(\.finishEdit) { state.finished += 1 }.environment(\.focusPhoto) { state.returned += 1 }
+        let size = NSHostingView(rootView: panel).fittingSize
+        // As in the app. On macOS 26 the curve gets no mouse events outside a scroll view.
+        let host = NSHostingView(rootView: ScrollView { panel }.scrollIndicators(.never))
         let window = PointerWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: size), styleMask: .borderless,
                                    backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -2249,7 +2359,6 @@ func checkMixedDeliveries(_ root: URL) throws {
     try press(29, "0")
 
     try waitFor("The photo never took the keyboard") { window.firstResponder is NSView }
-    let canvas = window.firstResponder
     let slider = window.convertFromScreen(spoken.frame("Exposure"))
     let number = CGPoint(x: slider.maxX - 18, y: slider.midY)
     window.mouse = number
@@ -2279,9 +2388,8 @@ func checkMixedDeliveries(_ root: URL) throws {
     for zoomed in [true, false] {
         try open()
         window.makeFirstResponder(nil)
-        try waitFor("The photo did not regain the keyboard after closing Exposure") {
-            window.firstResponder === canvas
-        }
+        // The next key belongs to the photo, even while neither the slider nor the photo reports the focus yet.
+        guard lib.keyboard.owner(slider: false, browsing: false) == .photo else { throw Failure("A closed number leaves the keys to nobody") }
         try press(49, " ")
         guard (lib.workspace.zoom != 0) == zoomed else { throw Failure("Space does not zoom after a number closes") }
     }
@@ -2320,11 +2428,14 @@ func checkMixedDeliveries(_ root: URL) throws {
         try nextTurn("The workspace did not process the previous event")
         host.layoutSubtreeIfNeeded()
     }
-    func press(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
+    func send(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { throw Failure("No key event") }
         if window.firstResponder is NSTextView || keys.handle?(event) != true { window.sendEvent(event) }
+    }
+    func press(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
+        try send(code, text, flags)
         try update()
     }
     func mouse(_ type: NSEvent.EventType, _ point: CGPoint) throws {
@@ -2334,6 +2445,20 @@ func checkMixedDeliveries(_ root: URL) throws {
             eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
         window.sendEvent(event)
         try update()
+    }
+    /// A text field tracks the mouse until the release, which must already be waiting in this app's queue.
+    func clickText(_ point: CGPoint) throws {
+        guard host.hitTest(host.convert(point, to: host.superview)) is NSText || host.hitTest(host.convert(point, to: host.superview)) is NSTextField else {
+            try mouse(.leftMouseDown, point)
+            return try mouse(.leftMouseUp, point)
+        }
+        guard let release = NSEvent.mouseEvent(with: .leftMouseUp, location: host.convert(point, to: nil), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 0) else { throw Failure("No mouse event") }
+        NSApp.postEvent(release, atStart: false)
+        try mouse(.leftMouseDown, point)
+        NSApp.discardEvents(matching: .leftMouseUp, before: nil)
+        try mouse(.leftMouseUp, point)
     }
     // A field appears in the next update, later on a busy Mac.
     func editor(_ missing: String) throws -> NSTextView {
@@ -2358,9 +2483,10 @@ func checkMixedDeliveries(_ root: URL) throws {
         }
     }
     func toPhoto() throws {
-        lib.send(.grid)
-        lib.send(.develop)
-        try update()
+        for view in [WorkspaceShortcut.grid, .develop] {
+            lib.send(view)
+            try update()
+        }
     }
     lib.keyboard.reachesAll = { false }
     try toPhoto()
@@ -2371,49 +2497,78 @@ func checkMixedDeliveries(_ root: URL) throws {
         lib.keyboard.reachesAll = { true }
         try hides("with Option and Keyboard navigation", .option)
         try press(48, key, shift)
-        // A control has the keyboard now, so Tab moves on without the setting too.
         lib.keyboard.reachesAll = { false }
-        let left = panels()
+        // A control has the keyboard now, so the panels stay.
+        guard panels() == shown else { throw Failure("\(shift.isEmpty ? "Tab" : "Shift-Tab") hides panels with Keyboard navigation") }
+    }
+
+    // From a slider Tab visits every other one in order, then the photo, where it hides the panels again.
+    try toPhoto()
+    func sliderRows() -> [SliderRow.Place] {
+        lib.keyboard.rows.allObjects.filter { $0.enabled && $0.window != nil && $0.enclosingScrollView != nil }
+            .sorted { $0.convert($0.bounds, to: host).minY < $1.convert($1.bounds, to: host).minY }
+    }
+    // Sliders come back some updates after their panel, later on macOS 15.
+    try waitFor("Fewer than eleven sliders to focus") { sliderRows().count > 10 }
+    let sliders = sliderRows()
+    func place(_ slider: Int) throws -> CGRect {
+        try waitFor("Some sliders did not come back with the panel") { sliderRows().count == sliders.count }
+        let row = sliderRows()[slider]
+        row.scrollToVisible(row.bounds)
+        try update()
+        return row.convert(row.bounds, to: host)
+    }
+    func click(_ slider: Int) throws {
+        let frame = try place(slider), name = CGPoint(x: frame.minX + 40, y: frame.midY)
+        try mouse(.leftMouseDown, name)
+        try mouse(.leftMouseUp, name)
+        // Tab may follow at once, long before the time for a second click is over.
+        try waitFor("A click on the name of slider \(slider) at \(name) does not focus it") {
+            lib.keyboard.asked == nil && lib.keyboard.panelRows()?.focused == slider
+        }
+    }
+    /// Tab, then the focus it asked for. Returns the focused slider, or nothing on the photo.
+    func tabbed(_ key: String, _ shift: NSEvent.ModifierFlags = []) throws -> Int? {
         try press(48, key, shift)
-        guard left == shown, panels() == shown else { throw Failure("\(shift.isEmpty ? "Tab" : "Shift-Tab") did not leave the photo") }
+        try waitFor("\(shift.isEmpty ? "Tab" : "Shift-Tab") moved no focus") { lib.keyboard.asked == nil }
+        return lib.keyboard.panelRows()?.focused
     }
-
-    // Tab goes round in circles before macOS 26, as the README says.
-    guard #available(macOS 26, *) else {
-        return "PASS Tab hides panels\nKNOWN PROBLEM on this macOS: Tab does not reach every slider. The other slider keys were not checked."
+    let exposure = 2, untouched = lib.active?.edits
+    try click(0)
+    for (key, shift) in tab.reversed() {
+        let order = shift.isEmpty ? Array(sliders.indices) : sliders.indices.reversed()
+        var visited = [Int](), focused: Int? = order[0]
+        while let slider = focused, visited.count <= sliders.count {
+            visited.append(slider)
+            // Up shows which slider really has the keyboard.
+            if slider == exposure {
+                try press(126, "\u{f700}", arrow)
+                guard lib.active?.edits.exposure == 0.1 else { throw Failure("Up does not move Exposure, the third slider from the top") }
+                try press(125, "\u{f701}", arrow)
+            }
+            focused = try tabbed(key, shift)
+        }
+        guard visited == order, panels() == shown else { throw Failure("\(shift.isEmpty ? "Tab" : "Shift-Tab") visits sliders \(visited) of \(sliders.count), panels \(panels())") }
+        try hides("after the last slider")
+        try click(sliders.count - 1)
     }
-
-    // Find Exposure by its effect. Back on the photo Tab hides the panels, which ends the lap.
-    var stops = 0, sliders = 0
-    while stops < 200, panels() == shown {
-        let before = lib.active?.edits
-        try press(126, "\u{f700}", arrow)
-        if lib.active?.edits.exposure != 0 { break }
-        stops += 1
-        if lib.active?.edits != before { sliders += 1 }
-        try press(48, "\t")
-    }
-    guard lib.current == photos[0].id, lib.active?.edits.exposure == 0.1 else {
-        throw Failure("Tab did not reach Exposure. Exposure \(lib.active?.edits.exposure ?? .nan), \(stops) stops, \(sliders) sliders, panels \(panels())")
-    }
-    let reached = lib.active?.edits
-    try press(48, "\u{19}", .shift)
-    try press(126, "\u{f700}", arrow)
-    guard lib.active?.edits != reached, lib.active?.edits.exposure == 0.1 else { throw Failure("Shift-Tab did not go back from Exposure") }
+    // Fast keys do not wait for the focus. Two Tabs and Up reach Exposure and nothing else.
+    try click(0)
+    let before = lib.active?.edits
+    try send(48, "\t")
+    try send(48, "\t")
+    try send(126, "\u{f700}", arrow)
+    var expected = before
+    expected?.exposure = 0.1
+    guard lib.active?.edits == expected else { throw Failure("Tab, Tab and Up in quick succession do not move Exposure alone") }
+    try waitFor("Two fast Tabs do not end on Exposure") { lib.keyboard.asked == nil && lib.keyboard.panelRows()?.focused == exposure }
     try press(125, "\u{f701}", arrow)
-    try press(48, "\t")
-    try press(125, "\u{f701}", arrow)
-    guard lib.active?.edits.exposure == 0 else { throw Failure("Tab did not return to Exposure") }
-    // Temp, Tint and Exposure lead the panel.
-    func focusable(_ view: NSView) -> [CGRect] {
-        (view.acceptsFirstResponder ? [view.convert(view.bounds, to: host)] : []) + view.subviews.flatMap(focusable)
-    }
-    let rows = focusable(host).filter { $0.minX > host.bounds.midX && $0.width > 200 && $0.height < 30 }.sorted { $0.minY < $1.minY }
-    guard rows.count > 2 else { throw Failure("No sliders to focus") }
-    let frame = rows[2]
+    guard lib.active?.edits == untouched else { throw Failure("Tab changes other settings") }
+    try click(exposure)
     // Option-Tab hides the focused slider too, so the photo takes the keyboard.
     try hides("with Option on a slider", .option)
     try hides("after Option-Tab on a slider")
+    let frame = try place(exposure)
     let row = SliderScale.row
     let thumb = CGPoint(x: frame.midX + (row.label_width - row.field_width) / 2, y: frame.midY)
     try mouse(.leftMouseDown, thumb)
@@ -2504,8 +2659,7 @@ func checkMixedDeliveries(_ root: URL) throws {
 
     // An entry that resigns to the window should leave the photo ready for Space.
     let number = CGPoint(x: frame.maxX - 18, y: frame.midY)
-    try mouse(.leftMouseDown, number)
-    try mouse(.leftMouseUp, number)
+    try clickText(number)
     _ = try editor("No numeric entry")
     window.makeFirstResponder(nil)
     try waitFor("The number did not release the keyboard") { lib.keyboard.entry == nil && window.firstResponder is NSView }
@@ -2522,8 +2676,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         lib.autoSync = sync
         try update()
         let before = lib.photos.map(\.edits.exposure), typed = sync ? 2.5 : 1.5
-        try mouse(.leftMouseDown, number)
-        try mouse(.leftMouseUp, number)
+        try clickText(number)
         let editor = try editor("No numeric entry")
         editor.insertText(String(typed), replacementRange: editor.selectedRange())
         // An import that adds photos meanwhile leaves the typing alone.
@@ -2543,8 +2696,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.send(.grid)
     try update()
     let search = CGPoint(x: layout.left / 2, y: layout.header + Style.headerHeight + layout.navigator + Style.groupGap + 12)
-    try mouse(.leftMouseDown, search)
-    try mouse(.leftMouseUp, search)
+    try clickText(search)
     _ = try editor("Search did not start")
     try press(7, "x")
     // The first query clears the grid while its index is built off the main actor.
@@ -3235,8 +3387,10 @@ private func checkImportSafety() throws -> Bool {
     lib.cancelPresentation()
     lib.select(photos[0])
     UserDefaults.standard.removeObject(forKey: "previousExport")
+    let window = NSApp?.currentEvent?.window ?? NSApp?.keyWindow
+    let state = "job \(lib.job != nil), presenting \(lib.presenting), error \(lib.error as Any), summary \(lib.exportSummary != nil), draft \(lib.draft != nil), selected \(lib.selected.count), event \(String(describing: NSApp?.currentEvent?.type.rawValue)), window \(String(describing: window?.title)) first \(String(describing: window?.firstResponder)), stored \(UserDefaults.standard.data(forKey: "previousExport") != nil)"
     lib.exportAgain()
-    guard lib.sheet == .export, lib.job == nil else { throw Failure("Export Again guessed a destination") }
+    guard lib.sheet == .export, lib.job == nil else { throw Failure("Export Again guessed a destination. Before: \(state). After: sheet \(String(describing: lib.sheet)), job \(lib.job != nil)") }
     lib.cancelPresentation()
 
     // Start without a conflict. Repeat with the other photo, then with the same one.

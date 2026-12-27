@@ -33,9 +33,8 @@ extension OriginalIssue {
 extension Photo {
     func frameDescription(issue: OriginalIssue?, export: ExportMark?) -> String {
         let mark = flag == .pick ? "Picked" : flag == .reject ? "Rejected" : ""
-        let crop = edits.framing != nil ? "Imported crop" : edits.crop != .original ? "Cropped" : ""
         return [name, issue?.badgeTitle ?? "", export?.title ?? "", virtualCopy == nil ? "" : "Virtual copy", mark,
-                rating > 0 ? "\(min(5, rating)) of 5 stars" : "", crop, developed ? "Developed" : ""]
+                rating > 0 ? "\(min(5, rating)) of 5 stars" : "", edits.cropped ? "Cropped" : "", developed ? "Developed" : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
@@ -92,8 +91,7 @@ struct FilmstripCell: View {
         let mark = (margin * 0.6).rounded()
         let inset = Self.inset(side)
         let rating = min(5, max(0, photo.rating))
-        let imported = photo.edits.framing != nil
-        let cropped = imported || photo.edits.crop != .original
+        let cropped = photo.edits.cropped
         let adjusted = photo.developed
         let details = photo.frameDescription(issue: issue, export: export)
 

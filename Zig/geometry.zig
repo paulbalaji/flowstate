@@ -139,23 +139,29 @@ const Frame = struct {
         };
     }
 
-    fn undo(self: Frame, relative: Point, turns: u32) Point {
-        const x = relative[0];
-        const y = relative[1];
-        const r = switch (turns % 4) {
-            0 => relative,
-            1 => pair(y, -x),
-            2 => -relative,
-            else => pair(-y, x),
-        };
-        return self.centre + rotate(r * self.stretch, self.cosine, self.sine);
+    /// A direction in the crop, seen in the turned photo it was taken from.
+    fn direction(self: Frame, v: Point, turns: u32) Point {
+        return turned(rotate(turned(v, 4 - turns % 4) * self.stretch, self.cosine, self.sine), turns);
     }
 };
 
+/// Clockwise quarter turns around the origin.
+fn turned(p: Point, turns: u32) Point {
+    return switch (turns % 4) {
+        0 => p,
+        1 => pair(-p[1], p[0]),
+        2 => -p,
+        else => pair(p[1], -p[0]),
+    };
+}
+
 pub const Plan = struct {
-    frame: Frame,
     projection: Projection,
+    // The top left of the crop and its axes in the photo after
+    // Transform and quarter turns. Every crop comes after Transform, as in Lightroom.
     origin: Point,
+    across: Point,
+    down: Point,
     size: Point,
     width: usize,
     height: usize,
@@ -205,13 +211,16 @@ pub const Plan = struct {
         const width = @max(1, if (resize) @round(aspect[0] * limit / longest) else @ceil(crop.width - 1e-9));
         const height = @max(1, if (resize) @round(aspect[1] * limit / longest) else @ceil(crop.height - 1e-9));
         const centre = source * pair(0.5, 0.5);
+        const whole = if (s.turns % 2 == 0) source else pair(source[1], source[0]);
+        const corner = pair(crop.x, size[1] - crop.y - crop.height) - size * pair(0.5, 0.5);
         return .{
-            .frame = frame,
             // Cell spacing follows the delivery. The uncropped native edge
             // still calibrates strength independently of this geometry.
             .grain_edge = @intFromFloat(@max(width, height)),
-            .projection = Projection.init(size, s),
-            .origin = pair(crop.x, size[1] - crop.y - crop.height),
+            .projection = Projection.init(whole, s),
+            .origin = whole * pair(0.5, 0.5) + turned(frame.centre - centre, s.turns) + frame.direction(corner, s.turns),
+            .across = frame.direction(pair(1, 0), s.turns),
+            .down = frame.direction(pair(0, 1), s.turns),
             .size = pair(crop.width, crop.height),
             .width = @intFromFloat(width),
             .height = @intFromFloat(height),
@@ -226,8 +235,9 @@ pub const Plan = struct {
     // Handles can lie outside the crop. Keep the same inverse projection
     // for samples and handle drags, clipping only actual output pixels.
     pub fn sourcePoint(self: *const Plan, x: f64, y: f64, comptime clip: bool) ?Point {
-        const projected = self.projection.undo(self.origin + pair(x, y), clip) orelse return null;
-        var src = self.frame.undo(projected, self.turns);
+        const shown = self.origin + self.across * pair(x, x) + self.down * pair(y, y);
+        const projected = self.projection.undo(shown, clip) orelse return null;
+        var src = self.centre + turned(projected, 4 - self.turns % 4);
         if (self.distortion != 0) {
             const delta = src - self.centre;
             const r = @min(1, @sqrt(@reduce(.Add, delta * delta)) * self.inv_radius);
@@ -342,8 +352,8 @@ test "straightened crop, half turn, Transform, distortion and resize stay regist
     }, allocator);
     try std.testing.expectEqual(512, picture.width);
     try std.testing.expectEqual(320, picture.height);
-    // Coordinates measured on a floating-point grid through Imaging.render's transforms.
-    for ([_]usize{ 10260, 82176, 148942 }, [_][2]f32{ .{ 872.831, 622.473 }, .{ 494.765, 501.065 }, .{ 175.305, 364.883 } }) |i, expected| {
+    // Worked out separately: crop, half turn, inverse of Transform, then distortion.
+    for ([_]usize{ 10260, 82176, 148942 }, [_][2]f32{ .{ 884.135, 627.248 }, .{ 504.977, 507.369 }, .{ 192.391, 375.922 } }) |i, expected| {
         for (expected, data[3 * i ..][0..2]) |v, got| try std.testing.expectApproxEqAbs(v, got, 0.5);
     }
 }

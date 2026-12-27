@@ -224,11 +224,11 @@ const Texture = struct {
     colour: f32,
     linear_growth: f32 = 0,
 };
+pub const texture_count = textures.len;
 const textures = [_]Texture{
     .{ .fine = 0, .coarse = 0.43, .sharpness = -0.04, .clump = -0.04, .softness = 0.8, .slope = -0.08, .colour = 0, .linear_growth = 1 }, // Standard
     .{ .fine = 0.65, .coarse = 0.56, .sharpness = -0.04, .clump = 0.13, .softness = 0.86, .slope = 0.4, .colour = 0 }, // Speckled
     .{ .fine = 1.48, .coarse = 1.95, .sharpness = 0.12, .clump = 0.12, .softness = 0.58, .slope = 0.25, .colour = 0 }, // Coarse
-    .{ .fine = 0.95, .coarse = 0.92, .sharpness = -0.08, .clump = 0.17, .softness = 1, .slope = -0.55, .colour = 0.16 }, // Soft Colour
     .{ .fine = 1.17, .coarse = 1.58, .sharpness = 0.03, .clump = 0.12, .softness = 0.94, .slope = -0.86, .colour = 0.32 }, // Night Colour
 };
 

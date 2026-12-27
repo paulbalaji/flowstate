@@ -114,7 +114,7 @@ In the unreleased build, Add saves larger previews in the background. Loupe prep
 
 In Library, press **C** to compare the selection or one photo and its neighbour. Up to six photos fit on screen. Left and Right step through candidates while the first photo stays put. Press Return to swap the active candidate with the first photo. Up and Down move the highlight. Flags and stars apply only to the highlighted photo. Click a detail or press Z or Space to switch between Fit and 100%. Drag or press Shift with an arrow key to pan. Press K to move one photo independently, then K again to keep that offset as you pan together. Wait for the loading label to clear before judging focus. Press G to return to the selection with your choice active.
 
-On the photo or in the grid, Tab hides the side panels and Shift-Tab hides all panels, as in Lightroom Classic. The same key brings them back. When a control has the keyboard, Tab moves to the next one and Shift-Tab goes back. Click a slider’s name to start there. To reach the controls from the photo without a mouse, press Control-F7 to turn on **Keyboard navigation** in macOS. On macOS 14 and 15, Tab does not reach every slider yet. Click a slider’s name there.
+On the photo or in the grid, Tab hides the side panels and Shift-Tab hides all panels, as in Lightroom Classic. The same key brings them back. Click a slider’s name to give it the keyboard. Tab then moves to the next slider in the panel and Shift-Tab goes back, and from the last one Tab returns to the photo. To reach every control without a mouse, press Control-F7 to turn on **Keyboard navigation** in macOS. Tab then always moves between controls.
 
 Use the arrow keys on a focused slider, with Shift for larger steps or Option for fine adjustments. Press Esc to cancel a drag on a slider, the tone curve or a colour wheel. After a drag or a change of photo, Left and Right move between photos again. Space opens Loupe or toggles zoom, even on a focused slider.
 
@@ -124,7 +124,7 @@ In the unreleased build, press ⇧W for **Masking**. Press M and drag for a line
 
 Choose **Brush** to paint. Adjust Size with `[` and `]`, or hold Shift with those keys to change Feather. Flow sets how much a stroke adds. Turn on Follow edges for a clear boundary such as a skyline. Hold Option to erase from the selected brush. Esc discards the current stroke and Undo removes one finished stroke at a time.
 
-Crops use fixed shapes such as 3:2, 4:5, 16:9 and square. Press X while cropping to swap orientation and **Return** to apply. Changing photo or tool first discards the crop. You cannot resize a crop freely yet, and the crop tool has no straighten control. **Transform → Rotate** can level a photo. Imported crops and angles are kept.
+In the unreleased build, crop freely. Drag a corner or an edge. Drag inside the frame to move the photo, or outside it to turn the photo. The lock keeps the shape, and holding Shift does the opposite of the lock for one drag. To straighten, use the **Angle** slider, or click the level and draw a line along the horizon. Holding ⌘ while you draw does the same. X swaps orientation, a double-click brings back the whole photo, **Return** applies and Escape cancels. Going to another photo or tool, or quitting, keeps the crop. Crops and angles imported from Lightroom open in the same tool.
 
 If two cameras disagree on the time, right-click selected photos and choose **Adjust capture time…**. The originals’ EXIF does not change.
 
@@ -134,7 +134,7 @@ Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You ch
 
 ### Choose grain
 
-In the unreleased build, open **Grain** in Develop and choose **Type**. Try Standard, Speckled or Coarse for neutral grain. Soft Colour and Night Colour add flecks of colour that turn grey in Monochrome.
+In the unreleased build, open **Grain** in Develop and choose **Type**. Try Standard, Speckled or Coarse for neutral grain. Night Colour adds flecks of colour that turn grey in Monochrome.
 
 If Amount is zero, choosing any type except Standard sets it to 25. One Undo takes both changes back. Double-click **Type** to return to Standard and keep Amount, Size and Roughness. Lightroom presets that include grain use Standard.
 
@@ -227,7 +227,7 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 What comes next:
 
-- **0.4.0, in progress** · [Free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [your own presets](https://github.com/paulbalaji/flowstate/issues/25), [types of film grain](https://github.com/paulbalaji/flowstate/issues/128), [Compare](https://github.com/paulbalaji/flowstate/issues/46) for two to six photos and [finding the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124). Supported RAWs open [whatever the ISO](https://github.com/paulbalaji/flowstate/issues/126), and the GPU updates the photo as you drag a slider.
+- **0.4.0, in progress** · [Free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [your own presets](https://github.com/paulbalaji/flowstate/issues/25), [four types of film grain](https://github.com/paulbalaji/flowstate/issues/128), [Compare](https://github.com/paulbalaji/flowstate/issues/46) for two to six photos and [finding the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124). Supported RAWs open [whatever the ISO](https://github.com/paulbalaji/flowstate/issues/126), and the GPU updates the photo as you drag a slider.
 - **0.5.0, planned** · [Masks](https://github.com/paulbalaji/flowstate/issues/52), [healing](https://github.com/paulbalaji/flowstate/issues/22) and importing a [Lightroom Classic catalogue](https://github.com/paulbalaji/flowstate/issues/53) with its edits.
 - **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
 

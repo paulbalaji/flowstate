@@ -74,6 +74,26 @@ package final class CanvasFrame: @unchecked Sendable {
         guard command.status == .completed else { throw Failure("Could not draw the preview.") }
     }
 
+    /// The same pixels for the Crop tool, which moves and turns them in the interface.
+    package func image() throws -> CGImage {
+        let stride = width * 4
+        guard let pixels = queue.device.makeBuffer(length: stride * height, options: .storageModeShared),
+              let command = queue.makeCommandBuffer(), let encoder = command.makeBlitCommandEncoder() else { throw Failure("Could not draw the preview.") }
+        encoder.copy(from: texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                     sourceSize: MTLSize(width: width, height: height, depth: 1),
+                     to: pixels, destinationOffset: 0, destinationBytesPerRow: stride, destinationBytesPerImage: stride * height)
+        encoder.endEncoding()
+        command.commit()
+        command.waitUntilCompleted()
+        let layout = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        guard command.status == .completed,
+              let provider = CGDataProvider(data: Data(bytes: pixels.contents(), count: stride * height) as CFData),
+              let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: stride, space: Imaging.rgb,
+                                  bitmapInfo: CGBitmapInfo(rawValue: layout), provider: provider, decode: nil, shouldInterpolate: true,
+                                  intent: .defaultIntent) else { throw Failure("Could not draw the preview.") }
+        return image
+    }
+
     package func histogram() throws -> [UInt32] {
         let count = 3 * 256
         guard let bins = queue.device.makeBuffer(length: count * MemoryLayout<UInt32>.stride, options: .storageModeShared),

@@ -75,7 +75,11 @@ export fn sg_workspace_send(s: *Workspace, cmd: shortcut.Command) bool {
 
 fn send(s: *Workspace, cmd: shortcut.Command) bool {
     switch (cmd.action) {
-        .grid, .loupe, .develop => s.open(cmd.action),
+        .grid, .loupe, .develop => {
+            // In Develop, D goes back from a tool to the photo.
+            sg_end_tools(s);
+            s.open(cmd.action);
+        },
         .grid_style => s.grid_style = (s.grid_style % 3 + 1) % 3,
         .info => s.info = (s.info % 3 + 1) % 3,
         .full => s.full = !s.full,
@@ -135,9 +139,9 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
             }
         },
         .escape => {
-            // Leave the photo zoomed as it was, since that is how masks are placed.
-            if (s.masking) {
-                s.masking = false;
+            // First only the tool, so the zoom you work at stays.
+            if (s.crop or s.masking) {
+                sg_end_tools(s);
                 return true;
             }
             if (!s.full and s.zoom == 0 and !s.develop and !s.compare) s.loupe = false;
@@ -146,6 +150,7 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
             s.magnify(0);
             sg_end_tools(s);
         },
+        .finish_tool => sg_end_tools(s),
         .header => s.header = !s.header,
         .strip => s.strip = !s.strip,
         .sidebar => s.sidebar = !s.sidebar,
