@@ -2,27 +2,52 @@ import Grain
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Photos in a folder are added where they are. Only a card is copied without asking, since it leaves
+/// the Mac again. Someone who asks for copies of a folder keeps that choice while the window is open.
+struct ImportMode: Equatable {
+    private(set) var copy = false
+    private var fromCard = false, asked = false
+
+    mutating func choose(copy: Bool) {
+        if !fromCard { asked = copy }
+        self.copy = copy
+    }
+
+    mutating func open(card: Bool) {
+        fromCard = card
+        copy = card || asked
+    }
+}
+
 struct ImportWorkspace: View {
     let lib: Library
     @ViewState private var selection = ImportSelection()
     @ViewState private var source = URL.picturesDirectory
     @ViewState private var destination: URL?
-    @ViewState private var copy = false
+    @ViewState private var importing = ImportMode()
     @ViewState private var name = ""
     @ViewState private var byPhotographer = false
     @ViewState private var message: String?
     @ViewState private var dropping = false
     @ViewState private var reviewing = false
 
+    private var copy: Bool { importing.copy }
+
     private var target: URL? {
         guard copy, let destination else { return nil }
         return try? CardImport.destination(in: destination, photographer: byPhotographer ? name : nil)
     }
 
-    private var summary: String {
+    /// What the lit choice does, beside it.
+    private var meaning: String {
+        if !copy { return "Leaves your files where they are. No second file." }
+        return target.map { "Copies to " + $0.path } ?? "Copies into another folder"
+    }
+
+    /// What is still in the way of the import.
+    private var obstacle: String? {
         if let message { return message }
-        if !copy { return "Photos stay where they are" }
-        if let target { return "Copies to " + target.path + " and skips identical files" }
+        guard copy, target == nil else { return nil }
         return destination == nil ? "Choose a destination on the right" : "Enter a valid photographer folder name"
     }
 
@@ -32,9 +57,12 @@ struct ImportWorkspace: View {
             VStack(spacing: 1) {
                 HStack {
                     Text(reviewing ? "Review new photos" : "Import photos").font(.system(size: Style.title, weight: .medium))
-                    Spacer()
-                    mode("Copy", enabled: true)
-                    mode("Add", enabled: false)
+                    HStack(spacing: 0) {
+                        mode("Add", enabled: false)
+                        mode("Copy", enabled: true)
+                    }.padding(.leading, 18)
+                    Text(meaning).font(copy ? .fileName(Style.body) : .system(size: Style.body)).foregroundStyle(Color.quietInk)
+                        .lineLimit(1).truncationMode(.middle).help(copy ? meaning + "\nIdentical files are skipped." : meaning)
                     Spacer()
                     Button("Choose files…", action: chooseFiles)
                         .help("Select individual files or multiple folders with macOS")
@@ -69,15 +97,15 @@ struct ImportWorkspace: View {
                     }
                     if copy { Toggle("Create photographer subfolder", isOn: $byPhotographer) }
                     Spacer(minLength: 0)
+                    if let obstacle {
+                        Text(obstacle).lineLimit(1).truncationMode(.middle).help(obstacle)
+                            .foregroundStyle(message == nil ? Color.quietInk : Color.warning)
+                    }
                     Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
                     Button(selection.selectedCount == 0 ? "Import" : photoCountLabel(selection.selectedCount, verb: "Import"), action: submit)
                         .buttonStyle(StudioButtonStyle(primary: true))
                         .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && target == nil))
                 }.padding(.horizontal, Style.margin).frame(height: 44).background(Color.panel)
-                Text(summary).lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(message == nil ? Color.quietInk : Color.warning)
-                    .padding(.horizontal, Style.margin).frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(height: 26).help(summary)
             }
         }
         .foregroundStyle(Color.ink).background(Color.well)
@@ -103,9 +131,9 @@ struct ImportWorkspace: View {
     }
 
     private func mode(_ title: String, enabled: Bool) -> some View {
-        Button(title) { copy = enabled; message = nil }
+        Button(title) { importing.choose(copy: enabled); message = nil }
             .buttonStyle(ToolButtonStyle(active: copy == enabled, word: true, width: 48)).font(.system(size: Style.heading, weight: .medium))
-            .help(enabled ? "Copy selected photos into a folder" : "Add photos without moving them")
+            .help(enabled ? "Copy the photos into a folder and check each copy" : "Use the files where they are, without a second file")
     }
 
     private func select(_ roots: [URL], review: Bool = false) {
@@ -119,13 +147,15 @@ struct ImportWorkspace: View {
         lib.importCards = cards
         message = nil
         if review {
-            copy = false
+            importing = ImportMode()
             byPhotographer = false
             selection.review(roots, folderCount: folders.count)
             return
         }
+        let wasCopying = copy
+        importing.open(card: !cards.isEmpty)
+        if wasCopying, !copy { byPhotographer = false }
         if !cards.isEmpty {
-            copy = true
             byPhotographer = true
             if destination == nil { destination = lib.lastCardDestination }
         }

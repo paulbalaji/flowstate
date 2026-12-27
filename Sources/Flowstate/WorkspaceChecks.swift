@@ -76,6 +76,7 @@ import SwiftUI
         try checkContrast()
         print("PASS text contrast on every surface, also with Increase Contrast")
         try checkPanelPreview()
+        try checkImportMode()
         print("PASS panel eyes that always change the photo, and none where nothing would")
         print(try checkHeldPanel(root) ? "PASS held panel eyes through edits, Undo, view changes, other photos, windows and release" : "SKIP held panel eyes · no macOS GUI session")
         print(try checkMarkLabels() ? "PASS spoken labels for picks, rejects, imported crops and edits" : "SKIP spoken labels · no macOS GUI session")
@@ -215,6 +216,29 @@ import SwiftUI
 }
 
 /// Holding a panel's eye must change the photo, or there must be no eye.
+private func checkImportMode() throws {
+    var mode = ImportMode()
+    guard !mode.copy else { throw Failure("Import copies by default") }
+    mode.open(card: false)
+    guard !mode.copy else { throw Failure("Import copies photos from a folder") }
+    mode.open(card: true)
+    guard mode.copy else { throw Failure("Import adds photos from a card without copying them") }
+    mode.open(card: false)
+    guard !mode.copy else { throw Failure("Import still copies after going from a card to a folder") }
+    mode.choose(copy: true)
+    mode.open(card: false)
+    guard mode.copy else { throw Failure("Import forgets that copies of a folder were asked for") }
+    mode.open(card: true)
+    mode.open(card: false)
+    guard mode.copy else { throw Failure("A card makes Import forget the choice for folders") }
+    mode.choose(copy: false)
+    mode.open(card: true)
+    mode.choose(copy: true)
+    mode.open(card: false)
+    guard !mode.copy else { throw Failure("Copy on a card counts as a choice for folders") }
+    print("PASS Import adds folders in place, copies cards and keeps a chosen Copy")
+}
+
 @MainActor private func checkPanelPreview() throws {
     var edits = Edits()
     let titles = ["Basic", "Tone Curve", EditGroup.mixer.title, EditGroup.grayMixer.title, "Colour Grading", "Calibration", "Detail",
