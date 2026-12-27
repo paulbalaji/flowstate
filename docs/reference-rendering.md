@@ -27,10 +27,10 @@ on average. That was ISO 800 on the iPhone, 3200 on the Q3, 4000 on the
 ZR, 6400 on both Canons and the α7 IV, and 12800 on the GR III. ISO is
 only a guide. Fine detail and small crops can also cause differences at
 lower sensitivities, where the preview stays unchanged.
-Compare Fit with an export at a long edge of 2048. Fit (`sg_raw_fit`)
-applies the profile to native pixels on Metal when available. Export
-(`sg_raw_profile`) uses the CPU. Both apply the same edits and sample the
-same footprint after the profile. Compare the moving preview separately.
+Compare Fit with an export at a long edge of 2048. Both use
+`sg_raw_profile` to apply the profile at native resolution, then the same
+edits and resize. Metal handles the native profile and output conversion
+when available. Compare the moving preview separately.
 For 60 MP Q3 files with a centred DefaultUserCrop, apply the lens correction
 in full sensor coordinates and sample the requested rectangle. Its edges
 must fall on pixel boundaries. The app uses the built-in profiles below.

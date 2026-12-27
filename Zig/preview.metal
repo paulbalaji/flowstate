@@ -353,10 +353,16 @@ float3 camera(float3 codes, device const Tables &t) {
 
 // Packed native samples, before any averaging. The first sensor index
 // and signed steps come from the same orientation as the CPU section.
+struct NativeProfile {
+    int first, dx, dy, start;
+    uint gridWidth, gridHeight;
+};
 kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
-                          device const Tables &t [[buffer(4)]], constant int4 &p [[buffer(5)]],
+                          device const Tables &t [[buffer(4)]], constant NativeProfile &p [[buffer(5)]],
                           uint2 pos [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
-    float3 codes = float3(src[p.x + int(pos.x) * p.y + int(pos.y) * p.z]);
+    uint2 q = pos;
+    if (p.gridWidth) q = ((pos | 1u) * uint2(p.gridWidth, p.gridHeight)) / 64 + (pos & 1u);
+    float3 codes = float3(src[p.first + int(q.x) * p.dx + int(q.y) * p.dy]);
     float3 v = camera(codes, t);
     // Integer camera codes can miss the neutral axis by a rounding unit.
     float3 white = t.neutral;
@@ -367,7 +373,7 @@ kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device
             v = y + max(0.f, error - 1) * (v - y);
         }
     }
-    dst[p.w + pos.x + pos.y * size.x] = v;
+    dst[p.start + pos.x + pos.y * size.x] = v;
 }
 
 kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
@@ -1069,14 +1075,14 @@ float3 vignette(float3 rgb, uint2 pos, constant Effects &p, device const Tables 
     return rgb;
 }
 struct Falloff {
-    uint width, height;
+    uint width, height, left, top;
     float strength, power;
 };
 kernel void falloff(device const RGB *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
-                    constant Falloff &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
-    uint i = pos.y * p.width + pos.x;
+                    constant Falloff &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
+    uint i = pos.y * size.x + pos.x;
     float w = p.width, h = p.height;
-    float2 uv = 2 * float2(pos) + 1 - float2(w, h);
+    float2 uv = 2 * float2(pos + uint2(p.left, p.top)) + 1 - float2(w, h);
     float r2 = (uv.x * uv.x + uv.y * uv.y) * (1.f / (w * w + h * h));
     float gain = 1 + p.strength * (p.power == 3 ? r2 * r2 * r2 : pow(r2, p.power));
     if (features) gain = 1 / gain;
@@ -1100,6 +1106,21 @@ struct Geometry {
 float2 rotatePoint(float2 v, float2 cs) {
     return float2(cs.x * v.x - cs.y * v.y, cs.y * v.x + cs.x * v.y);
 }
+float3 bilinear(device const RGB *src, uint2 size, uint2 a, float2 f) {
+    uint2 b = min(a + 1, size - 1);
+    float3 tl = src[a.y * size.x + a.x], tr = src[a.y * size.x + b.x];
+    float3 bl = src[b.y * size.x + a.x], br = src[b.y * size.x + b.x];
+    float3 top = tl + (tr - tl) * f.x;
+    return top + (bl + (br - bl) * f.x - top) * f.y;
+}
+struct Tap { packed_uint2 a; packed_float2 f; };
+kernel void resample(device const RGB *src [[buffer(0)]], device const Tap *taps [[buffer(1)]],
+                     device RGB *dst [[buffer(2)]], constant uint2 &size [[buffer(5)]],
+                     uint2 pos [[thread_position_in_grid]], uint2 shape [[threads_per_grid]]) {
+    uint i = pos.y * shape.x + pos.x;
+    Tap tap = taps[i];
+    dst[i] = tap.a.x == 0xffffffffu ? float3(0) : bilinear(src, size, tap.a, tap.f);
+}
 float3 sampleFrame(device const RGB *src, float2 point, constant Geometry &p) {
     float2 r = float2(p.origin) + point - float2(p.centre);
     if (features & 1) {
@@ -1121,12 +1142,8 @@ float3 sampleFrame(device const RGB *src, float2 point, constant Geometry &p) {
         if (any(abs(q - size * .5f) > size * .5f)) return 0;
     }
     q = clamp(q - .5f, float2(0), size - 1);
-    uint2 a = uint2(q), b = min(a + 1, uint2(p.width, p.height) - 1);
-    float2 f = q - float2(a);
-    float3 tl = src[a.y * p.width + a.x], tr = src[a.y * p.width + b.x];
-    float3 bl = src[b.y * p.width + a.x], br = src[b.y * p.width + b.x];
-    float3 top = tl + (tr - tl) * f.x;
-    return top + (bl + (br - bl) * f.x - top) * f.y;
+    uint2 a = uint2(q);
+    return bilinear(src, uint2(p.width, p.height), a, q - float2(a));
 }
 kernel void geometry(device const RGB *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
                      constant Geometry &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {

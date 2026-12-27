@@ -121,14 +121,13 @@ package final class EngineFrame: @unchecked Sendable {
     var needsFit: Bool { sg_raw_needs_fit(handle, 0) }
 
     // Returns 16-bit ProPhoto RGB with every edit, cropped and resized.
-    func image(_ edits: Edits, edge: Int, geometryOnly: Bool, fit: Bool = false) throws -> CGImage {
+    func image(_ edits: Edits, edge: Int, geometryOnly: Bool) throws -> CGImage {
         let profile = edits.profile.isMonochrome ? SG_MONOCHROME : SG_COLOUR
         var settings = settings(edits)
         return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly) { develop in
             settings.develop = develop
             return try Imaging.engineImage(width, height, develop) { output, w, h in
-                let draw = fit ? sg_raw_fit : sg_raw_profile
-                let status = draw(handle, Int32(profile), output.baseAddress, w, h, &settings)
+                let status = sg_raw_profile(handle, Int32(profile), output.baseAddress, w, h, &settings)
                 if status == 4 { throw Failure("Could not read this camera’s colour information.") }
                 return status
             }
@@ -252,8 +251,8 @@ package actor EngineQueue {
         } else if let guides, guides.rect == rect,
                   let live = try guides.texture(photo.edits, device: base.texture.device) {
             image = live
-        } else if let tile = try guidedImage(photo, rect: rect), let space = Imaging.proPhotoSpace() {
-            image = CIImage(cgImage: try base.context.convert(tile, format: .RGBA16, space: space))
+        } else if let tile = try guidedImage(photo, rect: rect) {
+            image = CIImage(cgImage: tile)
         } else { return nil }
         try Task.checkCancellation()
         return try CanvasFrame(renderer: base.renderer, context: base.context, image: image, outdated: false)
@@ -282,7 +281,7 @@ package actor EngineQueue {
         let frame = try native(photo, keep: keep)
         guard frame.needsFit else { return nil }
         try Imaging.checkMemory(frame.width, frame.height, memory: memory)
-        let image = try frame.image(photo.edits, edge: 2048, geometryOnly: false, fit: true)
+        let image = try frame.image(photo.edits, edge: 2048, geometryOnly: false)
         try Task.checkCancellation()
         if fits.count == 2 { fits.removeFirst() }
         fits.append((photo.digest, photo.edits, image))
@@ -437,11 +436,11 @@ extension Imaging {
         return try thumbnail(CIImage(cgImage: image), edge: 640)
     }
 
-    func develop(_ frame: EngineFrame, edits: Edits, edge: Int, geometryOnly: Bool = false, fit: Bool = false,
+    func develop(_ frame: EngineFrame, edits: Edits, edge: Int, geometryOnly: Bool = false,
                  format: CIFormat = .RGBA8, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         try Task.checkCancellation()
         try Self.checkMemory(frame.width, frame.height, memory: memory)
-        let image = try frame.image(edits, edge: edge, geometryOnly: geometryOnly, fit: fit)
+        let image = try frame.image(edits, edge: edge, geometryOnly: geometryOnly)
         try Task.checkCancellation()
         return try context.convert(image, format: format, space: outputSpace)
     }
@@ -575,6 +574,9 @@ extension EngineQueue {
 
 extension CIContext {
     func convert(_ picture: CGImage, format: CIFormat, space: CGColorSpace) throws -> CGImage {
+        // Both RAW and finished pictures already have the same ProPhoto16
+        // codes as the native view. An extra conversion rounds the shadows.
+        if format == .RGBA16 && space == picture.colorSpace { return picture }
         let image = CIImage(cgImage: picture)
         guard let result = createCGImage(image, from: image.extent, format: format, colorSpace: space) else {
             throw Failure("Could not create the image.")

@@ -68,11 +68,25 @@ const Projection = struct {
     }
 };
 
-fn sample(pic: Picture, pos: Point) RGB {
+// Store the fractional part separately. Metal cannot retain subpixel
+// precision in a float position near the edge of a large sensor.
+pub const Tap = extern struct {
+    x: u32 = std.math.maxInt(u32),
+    y: u32 = 0,
+    dx: f32 = 0,
+    dy: f32 = 0,
+};
+
+pub fn tap(pic: Picture, pos: Point) Tap {
     const x = std.math.clamp(pos[0] - 0.5, 0, @as(f64, @floatFromInt(pic.width - 1)));
     const y = std.math.clamp(pos[1] - 0.5, 0, @as(f64, @floatFromInt(pic.height - 1)));
-    const i: usize = @intFromFloat(x);
-    const j: usize = @intFromFloat(y);
+    return .{ .x = @intFromFloat(x), .y = @intFromFloat(y), .dx = @floatCast(x - @floor(x)), .dy = @floatCast(y - @floor(y)) };
+}
+
+fn sample(pic: Picture, pos: Point) RGB {
+    const t = tap(pic, pos);
+    const i: usize = t.x;
+    const j: usize = t.y;
     const a = 3 * (j * pic.width + i);
     const b = if (i + 1 < pic.width) a + 3 else a;
     const step = if (j + 1 < pic.height) 3 * pic.width else 0;
@@ -81,8 +95,8 @@ fn sample(pic: Picture, pos: Point) RGB {
     const tr: RGB = pixels[b..][0..3].*;
     const bl: RGB = pixels[a + step ..][0..3].*;
     const br: RGB = pixels[b + step ..][0..3].*;
-    const dx: RGB = @splat(@floatCast(x - @floor(x)));
-    const dy: RGB = @splat(@floatCast(y - @floor(y)));
+    const dx: RGB = @splat(t.dx);
+    const dy: RGB = @splat(t.dy);
     const top = tl + (tr - tl) * dx;
     return top + (bl + (br - bl) * dx - top) * dy;
 }

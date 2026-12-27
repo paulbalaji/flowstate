@@ -13,6 +13,7 @@ pub const Guides = struct {
     soften: []@Vector(1, f32) = &.{},
     enhance: []@Vector(2, f32) = &.{},
     haze: []@Vector(3, f32) = &.{},
+    taps: []@import("geometry.zig").Tap = &.{},
     texture: []@Vector(6, f32) = &.{},
     colour: []@Vector(7, f32) = &.{},
     light: []@Vector(2, f32) = &.{},

@@ -37,7 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - When two card folders use the same name, Copy adds a number and keeps the RAW, JPEG and XMP sidecar together.
 - The import report distinguishes missing copies from photos that were copied but could not be opened.
 - Copy checks every selected original before opening the photos. Even a photo that cannot be opened is copied, with the reason shown in the report.
-- Small JPEGs export faster in batches.
+- RAW photos export faster, and Develop stays responsive during JPEG and TIFF exports.
 
 - RAW photos open faster, especially on the Leica Q3, Nikon ZR and Sony α7 IV.
 - Tab and Shift-Tab move between controls. Use the arrows to adjust a focused slider. Hold Option with Tab or Shift-Tab to hide the side panels or all panels.
@@ -59,7 +59,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Metadata folds. It starts closed in Develop. While you crop, only the crop controls show. Your open panels and the chosen Curve, Mixer and Grading tabs are still there afterwards.
 - The website now shows both workspaces, three versions of a Glacier National Park photograph and the roadmap.
 - Opening an older catalogue shows progress while flowstate saves a dated backup beside it. The update lists RAW photos that may look different or no longer open. Show the backup in Finder, continue where you were or review affected photos in the grid until you close the catalogue. To go back, open the backup with your previous version of flowstate.
-- Large RAW photos are ready to edit sooner at 100% zoom.
+- Large RAW photos are ready to edit sooner at 100% zoom. Sliders respond faster on high ISO photos and after cropping or straightening.
 - At 100%, Highlights, Shadows, Texture, Clarity, Dehaze, sharpening and noise reduction respond faster on RAW photos and can stay sharp as you drag. If you see a softer preview, fine detail fades in when you release the slider, unless Reduce Motion is on.
 - At 100% and 200%, panning brings the next area into focus sooner. Loading filmstrip thumbnails no longer holds up the first slider drag.
 - Sliders respond faster in Develop. The photo, Navigator, histogram and clipping warnings share the same preview.

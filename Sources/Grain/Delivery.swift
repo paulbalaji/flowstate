@@ -365,12 +365,14 @@ package struct DeliveryBatch: Sendable {
     }
     package var count: Int { plans.count }
     package var photoIDs: [Photo.ID] { plans.flatMap(\.photoIDs) }
-    package var workers: Int {
+    package func workers(memory: UInt64) -> Int {
+        // Stop after a confirmed replacement before touching the next file.
+        guard replacements.isEmpty else { return 1 }
         let pixels = plans.flatMap(\.outputs).map {
             let size = $0.source.width.multipliedReportingOverflow(by: $0.source.height)
             return size.overflow ? Int.max : size.partialValue
         }.max() ?? 0
-        return sg_delivery_workers(options.format == .jpeg, options.longEdge, pixels)
+        return sg_delivery_workers(memory, pixels, Int(Imaging.bytesPerPixel))
     }
 }
 
@@ -527,20 +529,19 @@ extension Imaging {
     package nonisolated func export(_ batch: DeliveryBatch, journal: Catalogue.Journal? = nil,
                                     progress: @MainActor @Sendable (Int, [Photo.ID], Set<Photo.ID>) -> Void = { _, _, _ in }) async throws -> [DeliveryReport] {
         let options = batch.options
-        let workers = batch.workers
+        let workers = batch.workers(memory: memory)
         return try await withThrowingTaskGroup(of: (Int, Imaging, DeliveryReport).self) { group in
             var results = [DeliveryReport](repeating: DeliveryReport(), count: batch.count)
             var queue = JobQueue(count: batch.count, workers: workers)
             func submit(_ worker: Imaging) {
                 guard let i = queue.next() else { return }
-                group.addTask {
+                group.addTask(priority: .utility) {
                     let result = try await worker.deliver(batch.plans[i], location: batch.location, options: options, journal: journal)
                     return (i, worker, result)
                 }
             }
-            for i in 0..<min(workers, batch.count) {
-                submit(i == 0 ? self : Imaging(exportingWith: self))
-            }
+            // Leave the viewer's actor free for navigation and Develop.
+            for _ in 0..<min(workers, batch.count) { submit(Imaging(exportingWith: self)) }
             while let (index, worker, report) = try await group.next() {
                 results[index] = report
                 queue.finish(written: report.written.count, skipped: report.skipped.count, failed: report.missing.count)
