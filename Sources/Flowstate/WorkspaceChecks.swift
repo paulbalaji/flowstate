@@ -3315,8 +3315,10 @@ private func checkImportSafety() throws -> Bool {
     lib.cancelPresentation()
     lib.select(photos[0])
     UserDefaults.standard.removeObject(forKey: "previousExport")
+    let window = NSApp?.currentEvent?.window ?? NSApp?.keyWindow
+    let state = "job \(lib.job != nil), presenting \(lib.presenting), error \(lib.error as Any), summary \(lib.exportSummary != nil), draft \(lib.draft != nil), selected \(lib.selected.count), event \(String(describing: NSApp?.currentEvent?.type.rawValue)), window \(String(describing: window?.title)) first \(String(describing: window?.firstResponder)), stored \(UserDefaults.standard.data(forKey: "previousExport") != nil)"
     lib.exportAgain()
-    guard lib.sheet == .export, lib.job == nil else { throw Failure("Export Again guessed a destination") }
+    guard lib.sheet == .export, lib.job == nil else { throw Failure("Export Again guessed a destination. Before: \(state). After: sheet \(String(describing: lib.sheet)), job \(lib.job != nil)") }
     lib.cancelPresentation()
 
     // Start without a conflict. Repeat with the other photo, then with the same one.
