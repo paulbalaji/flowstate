@@ -180,3 +180,9 @@ The app already uses ImageIO in `Imaging.jpeg`. I compared the same sRGB BGRA8 p
 | M5 Ultra, 36 CPU cores | 1,200 | 1.94× | 1.9 | 0.46 |
 
 The Bayer scenario extrapolates the measured 8-to-15-worker curve as (cores / 8) raised to 0.44. It ignores differences in core speeds and will overstate gains if scheduling, serial work or memory limits intervene. M1 may still gain from better load balance. The other columns scale 7.43 ms of copies and the 1.8 ms GPU floor by 307 divided by assumed bandwidth. Memory saved is identical across chips. Neither model includes submission overhead. Do not extrapolate codec, SME or Accelerate speedups from bandwidth. Run those locally before selecting a path. Prefer feature checks and one shared implementation over chip-name switches.
+
+## Lens correction on RAW open
+
+For [#140, lead 22](https://github.com/paulbalaji/flowstate/issues/140), the Q3 warp justified a vector trial. It took 169.44 ms of 499.16 ms for RAW preparation on the M5 Pro, above the 100 ms threshold. The untimed warp control took 494.73 ms for preparation.
+
+These are medians of seven alternating runs after one warm-up per build, in an exclusive timing slot on macOS 27.3.1. Zig 0.17.1 safe targeted M1. Each process read the same Fotopolis Q3 ISO 1600 DNG (L1000161, 9,520 × 6,336) before timing `sg_raw_prepare` with the built-in profile. The inner timer covered `warp_probe.correct`, including strip allocation and conversion to RGB16. Neither time includes display or export encoding.
