@@ -374,16 +374,21 @@ package actor ImportBatch {
             guard let stamp = try? FileStamp(url), !stamp.placeholder else { continue }
             var photo = Photo(url: url, digest: UUID().uuidString, width: 1, height: 1,
                               camera: "", lens: "", capture: "", settings: "", correctable: false)
-            // An edit may be saved after the drive has gone away. Collect
-            // matching evidence here, on the import actor, while it is local.
-            let capture = autoreleasepool { Photo.captureTime(at: url) }
-            guard (try? FileStamp(url)) == stamp else { continue }
-            photo.pending = Photo.Pending(stamp: stamp, credit: credit, capture: capture)
+            // Listing a shoot must not open every original.
+            photo.pending = Photo.Pending(stamp: stamp, credit: credit)
             photo.photographer = credit
             photo.rendering = Rendering()
             result.append(photo)
         }
         return result
+    }
+
+    // A change during this read invalidates only the matching evidence.
+    // The normal reference check still reports the file by name.
+    package func captureTime(for photo: Photo) -> String? {
+        guard let stamp = photo.pendingStamp, (try? FileStamp(photo.url)) == stamp else { return nil }
+        let capture = autoreleasepool { Photo.captureTime(at: photo.url) }
+        return (try? FileStamp(photo.url)) == stamp ? capture : nil
     }
 
     package struct File: Sendable {

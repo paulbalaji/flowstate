@@ -23,7 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- **Add** lists photos straight away. You can rate and edit while the details load, without copying originals. Reopening the catalogue resumes interrupted imports for photos you edited.
+- **Add** lists photos straight away, even on slow drives. You can rate and edit while the details load, without copying originals. Reopening the catalogue resumes interrupted imports for photos you edited.
 - When two card folders use the same name, Copy adds a number and keeps the RAW, JPEG and XMP sidecar together. Retrying skips identical copies and clears unfinished transfers.
 - Copy verifies every selected original before opening the photos. Even a photo that cannot be opened is copied. The report distinguishes missing files from photos that could not be opened.
 - Removing a photo clears its copies, snapshots and export history. Undo restores them in order, even after you import the same photo again.
@@ -42,7 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Edits and exports in Compare stay on the highlighted photo when an import finishes. Develop and Loupe open that photo even if its new rating hides it from the grid.
 - Stopping Add no longer blocks Undo. If you rated several photos together, Undo still restores the ratings of those you kept.
-- Locate Original recognises a photo moved during Add without reopening the catalogue.
+- Once Add has read the capture time, Locate Original recognises a moved photo without reopening the catalogue.
 - Undo restores Develop History when you remove a photo or virtual copy.
 - Undo restores the previous settings when you replace a Develop preset.
 - Editing keywords while a photo loads keeps the photographer’s credit from the original.

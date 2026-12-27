@@ -58,6 +58,7 @@ final class Library {
         willSet { if newValue != current { finishTyping() } }
         didSet {
             if oldValue != current {
+                if let current, incoming?.copied == false { capturePriority.insert(current) }
                 keepingCandidate = false
                 endPreview()
                 keyboard.drag = nil
@@ -1092,6 +1093,7 @@ final class Library {
                 }
             }
             for (i, p) in zip(indices, changed) {
+                if p.needsDetails, p.pendingCapture == nil, incoming?.copied == false { capturePriority.insert(p.id) }
                 if photos[i].edits != p.edits, p.id == current {
                     endPreview()
                     // Undo, Reset or Paste may replace the underlying crop.
@@ -1240,6 +1242,29 @@ final class Library {
 
     /// What the import under way has finished so far.
     @ObservationIgnored private(set) var incoming: (added: [URL], copied: Bool)?
+    @ObservationIgnored private var capturePriority = Set<Photo.ID>()
+
+    // Read ahead of preview generation so a moved original can be identified
+    // even if Add stops before its fingerprint reaches the catalogue.
+    private func collectCaptureTimes(_ files: [URL], batch: ImportBatch) async -> [String] {
+        var remaining = files.makeIterator()
+        var failures = [String]()
+        while !Task.isCancelled, let id = capturePriority.popFirst() ?? remaining.next().map({ PathKey($0.path) }) {
+            guard let i = model.find(id) else { continue }
+            let pending = photos[i]
+            guard pending.needsDetails, pending.pendingCapture == nil,
+                  let capture = await batch.captureTime(for: pending),
+                  let live = model.find(id), photos[live].digest == pending.digest,
+                  photos[live].pendingStamp == pending.pendingStamp else { continue }
+            photos[live].pendingCapture = capture
+            if draft?.id == id { draft?.pendingCapture = capture }
+            if photos[live].hasPendingEdits {
+                do { try catalogue.admit(photos[live], completing: pending) }
+                catch { failures.append("\(pending.url.path) · \(error.localizedDescription)") }
+            }
+        }
+        return failures
+    }
 
     private func addReferences(_ files: [URL], batch: ImportBatch, discovery: FolderDiscovery?,
                                follow: () -> Bool) async throws {
@@ -1247,7 +1272,7 @@ final class Library {
         let listed = try await batch.list(files)
         guard listed.allSatisfy({ model.find($0.id) == nil }) else { throw Failure("A photo is already in the catalogue.") }
         try catalogue.reserveOrder(listed)
-        defer { catalogue.finishAdding() }
+        defer { catalogue.finishAdding(); capturePriority.removeAll() }
         photos.append(contentsOf: listed)
         if let first = listed.first {
             let show = follow()
@@ -1258,6 +1283,7 @@ final class Library {
             index()
             if show { select(first) }
         }
+        async let captureFailures = collectCaptureTimes(files, batch: batch)
         var changed = [Photo.ID]()
         var receipts = OriginalAudit.Receipts()
         var failures = [String]()
@@ -1291,6 +1317,7 @@ final class Library {
             catch { queue.finish(failed: 1); failures.append("\(file.path) · \(error.localizedDescription)") }
         }
         await viewer.finishAdding()
+        failures += await captureFailures
         model.update(photos, at: changed.compactMap { model.find($0) }, searchable: searchStarted, folder: folders.folder)
         let discard = listed.compactMap { model.find($0.id) }.filter { i in
             photos[i].needsDetails && !photos[i].hasPendingEdits && draft?.id != photos[i].id
