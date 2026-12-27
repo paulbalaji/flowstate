@@ -242,5 +242,7 @@ test "ZR controls require matched levels, gains and active even-power shading" {
     dng.zrPair(v, 96, 1, 0);
     try std.testing.expectError(error.InvalidWarp, vignetteInfo(records));
     info[18] = 49;
+    try std.testing.expect((try metadata(layout)).vignette == null);
+    info[30] = 49;
     try std.testing.expectError(error.InvalidOffset, metadata(layout));
 }

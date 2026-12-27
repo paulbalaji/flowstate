@@ -64,7 +64,7 @@ pub fn mosaicDng(q3: bool) ![]u8 {
         // Two category-12 drops per phase bring the masked right
         // strip to 64. The dark band already lowered one phase.
         for (0..gr3.sensor_height) |y| {
-            const pos = y * (width / 8 + 8) + width / 8 - 4 + 2 * @min(1200, (y + 1) -| 600);
+            const pos = y * (width / 8 + 8) + width / 8 - 4 + 2 * @as(usize, @min(1200, (y + 1) -| 600));
             @memcpy(scan[pos..][0..9], if (y >= 600 and y < 1800)
                 "\xdb\x7a\xec\x07\xf6\xde\xbb\x01\xf0"
             else
