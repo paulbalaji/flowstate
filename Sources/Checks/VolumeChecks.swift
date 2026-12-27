@@ -1,0 +1,122 @@
+import CryptoKit
+import Foundation
+import Grain
+
+extension Checks {
+    static func volumeChecks(_ photo: Photo, engine: Imaging) async throws {
+        let manager = FileManager.default
+        let tool = "/usr/bin/hdiutil"
+        guard manager.isExecutableFile(atPath: tool) else {
+            print("SKIPPED export disk images because hdiutil is missing.")
+            return
+        }
+        func disk(_ arguments: String...) throws {
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: tool)
+            task.arguments = arguments
+            try task.run()
+            task.waitUntilExit()
+            guard task.terminationStatus == 0 else { throw Failure("hdiutil failed: \(arguments)") }
+        }
+        for format in ["ExFAT", "MS-DOS FAT32", "Case-sensitive APFS", "HFS+"] {
+            let root = manager.temporaryDirectory.resolvingSymlinksInPath().appending(path: UUID().uuidString)
+            let image = root.appending(path: "disk.dmg")
+            let volume = root.appending(path: "volume", directoryHint: .isDirectory)
+            try manager.createDirectory(at: volume, withIntermediateDirectories: true)
+            defer { rmdir(volume.path); rmdir(root.path) }
+            try disk("create", "-quiet", "-size", "192m", "-fs", format, "-volname", "FSTEST", image.path)
+            try disk("attach", "-quiet", "-nobrowse", "-noautoopen", "-mountpoint", volume.path, image.path)
+            var failure: Error?
+            do { try await deliveryOnVolume(photo, engine: engine, volume: volume, format: format) }
+            catch { failure = error }
+            try disk("detach", volume.path)
+            try manager.removeItem(at: image)
+            if let failure { throw failure }
+        }
+    }
+
+    private static func deliveryOnVolume(_ photo: Photo, engine: Imaging, volume: URL, format: String) async throws {
+        let folder = volume.appending(path: "Exports", directoryHint: .isDirectory)
+        let files = FileManager.default
+        try files.createDirectory(at: folder, withIntermediateDirectories: false)
+        var options = ExportOptions()
+        options.prefix = "Café day"
+        options.longEdge = 128
+        let first = folder.appending(path: "Café day-0001.jpg")
+        let next = folder.appending(path: "Café day-0001-2.jpg")
+        func deliver(_ conflict: ExportConflict) async throws -> DeliveryReport {
+            options.conflict = conflict
+            let batch = try await engine.prepareExport([photo], catalogue: [], folder: folder, options: options)
+            return try await engine.export(batch)[0]
+        }
+        let fresh = try await deliver(.skip)
+        let bytes = try Data(contentsOf: first)
+        try expect(try fresh.renderedJPEG?.verifiedURL() == first && bytes.count > 500 &&
+                   fresh.fingerprints[first] == Data(SHA256.hash(data: bytes)), "\(format) delivers a complete JPEG")
+        let previous = Data("previous export".utf8)
+        try previous.write(to: first)
+        let skipped = try await deliver(.skip)
+        let numbered = try await deliver(.number)
+        try expect(try skipped.skipped == [first.lastPathComponent + " · Already exists."] &&
+                   numbered.written == [next] && Data(contentsOf: next) == bytes &&
+                   Data(contentsOf: first) == previous, "\(format) skips and numbers without overwriting")
+
+        // FAT can report identical times for two different writes.
+        options.conflict = .replace
+        let fixed = [FileAttributeKey.modificationDate: Date(timeIntervalSince1970: 1_700_000_001)]
+        try files.setAttributes(fixed, ofItemAtPath: first.path)
+        let stale = try await engine.prepareExport([photo], catalogue: [], folder: folder, options: options)
+        let changed = Data(repeating: 42, count: previous.count)
+        let writer = try FileHandle(forWritingTo: first)
+        try writer.write(contentsOf: changed)
+        try writer.close()
+        try files.setAttributes(fixed, ofItemAtPath: first.path)
+        let refused = try await engine.export(stale)[0]
+        try expect(try refused.failed == [first.lastPathComponent + " · File changed since confirmation."] &&
+                   Data(contentsOf: first) == changed, "\(format) refuses a same-size change after confirmation")
+        try previous.write(to: first)
+        let replacement = try await deliver(.replace)
+        let trash = volume.appending(path: ".Trashes/\(getuid())")
+        let saved = try files.contentsOfDirectory(at: trash, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+        try expect(try replacement.written == [first] && Data(contentsOf: first) == bytes &&
+                   saved.count == 1 && Data(contentsOf: saved[0]) == previous && Data(contentsOf: next) == bytes,
+                   "\(format) sends only the previous export to the Trash")
+        try previous.write(to: first)
+        let batch = try await engine.prepareExport([photo], catalogue: [], folder: folder, options: options) { _ in
+            throw POSIXError(.ENOTSUP)
+        }
+        let kept = try await engine.export(batch)[0]
+        let siblings = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter {
+            $0.lastPathComponent != first.lastPathComponent && $0.lastPathComponent != next.lastPathComponent
+        }
+        try expect(try kept.written == [first] && Data(contentsOf: first) == bytes && siblings.count == 1 &&
+                   kept.replaced[first]?.contains(siblings[0].lastPathComponent) == true && Data(contentsOf: siblings[0]) == previous,
+                   "\(format) keeps the old file under a free number without Trash")
+
+        // Empty files on FAT use the directory entry as the file number.
+        try Data().write(to: first)
+        let empty = try await deliver(.replace)
+        try expect(try empty.written == [first] && Data(contentsOf: first) == bytes,
+                   "\(format) replaces an empty file even if its number changes")
+
+        let backup = siblings[0]
+        let missing = folder.appending(path: "missing.jpg")
+        try files.removeItem(at: first)
+        do {
+            try Imaging.publishOrRestore(missing, to: first, backup: backup) {}
+            throw Failure("Published a missing export")
+        } catch POSIXError.ENOENT {}
+        try expect(try Data(contentsOf: first) == previous && !files.fileExists(atPath: backup.path),
+                   "\(format) restores the old export on publication failure")
+
+        try previous.write(to: backup)
+        try changed.write(to: first)
+        do {
+            try Imaging.publishOrRestore(next, to: first, backup: backup) {}
+            throw Failure("Replaced a competing file")
+        } catch let error as Failure where error.errorDescription ==
+            "Could not restore the previous file. Check \(backup.lastPathComponent) and \(next.lastPathComponent)." {}
+        try expect(try Data(contentsOf: first) == changed && Data(contentsOf: backup) == previous &&
+                   Data(contentsOf: next) == bytes, "\(format) preserves all three files when another writer wins")
+    }
+}

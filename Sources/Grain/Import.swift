@@ -77,16 +77,6 @@ extension Imaging {
         try publishExclusive(temporary, to: destination)
     }
 
-    static func publishExclusive(_ temporary: URL, to destination: URL) throws {
-        guard renamex_np(temporary.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
-            let code = errno
-            if code == ENOTSUP {
-                throw Failure("This drive cannot protect existing files from being replaced. Choose another destination.")
-            }
-            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
-        }
-    }
-
     package static func flush(_ fd: Int32) throws {
         if fcntl(fd, F_FULLFSYNC) == 0 { return }
         // Some drives only support fsync. Never mask a write error with a retry.

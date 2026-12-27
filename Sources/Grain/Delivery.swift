@@ -31,7 +31,8 @@ package struct Delivery: Sendable {
         var source: Photo
         var name: String
         let kind: Kind
-        var replacing: (@Sendable (URL, FileStamp) throws -> String)?
+        var replacing: (@Sendable (URL, FileStamp, Int32) throws -> String)?
+        var previous: (stamp: FileStamp, digest: String)?
         var skip: String?
         var problem: String?
     }
@@ -74,44 +75,112 @@ package struct RenderedJPEG: Sendable {
     }
 }
 
-private func replace(_ url: URL, confirmed: FileStamp, with temporary: URL, stamp: FileStamp,
-                     reserved: Set<String>, trash: (URL) throws -> Void) throws -> String {
-    // Stage the finished export under the fallback name. Swapping both names
-    // together keeps the previous file reachable even if Trash is unavailable.
-    let stem = url.deletingPathExtension().lastPathComponent
-    var number = 2
-    while true {
-        let name = try numbered(stem, number) + "." + url.pathExtension
-        number += 1
-        if reserved.contains(name.lowercased()) { continue }
-        let backup = url.deletingLastPathComponent().appending(path: name)
-        do { try Imaging.publishExclusive(temporary, to: backup) }
-        catch POSIXError.EEXIST { continue }
-        var info = stat()
+extension Imaging {
+    // Some drives support exclusive creation but not exclusive rename. Only
+    // rename over our own empty reservation, never over a file we just found.
+    static func publishExclusive(_ source: URL, to destination: URL) throws {
+        if renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0 { return }
+        guard errno == ENOTSUP || errno == EOPNOTSUPP else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let fd = open(destination.path, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(fd) }
+        func reserved() -> Bool {
+            var opened = stat(), named = stat()
+            return fstat(fd, &opened) == 0 && lstat(destination.path, &named) == 0 &&
+                opened.st_dev == named.st_dev && opened.st_ino == named.st_ino &&
+                named.st_size == 0 && named.st_nlink == 1 && named.st_mode & S_IFMT == S_IFREG
+        }
+        guard reserved() else { throw Failure("The destination changed.") }
+        if rename(source.path, destination.path) != 0 {
+            let error = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            if reserved() { unlink(destination.path) }
+            throw error
+        }
+    }
+
+    // Once the old file has moved, finish or restore it even on cancellation.
+    package static func publishOrRestore(_ staged: URL, to destination: URL, backup: URL,
+                                         verify: () throws -> Void) throws {
         do {
-            guard let staged = try FileStamp(backup), stamp.matchesMovedFile(staged) else { throw Failure("File changed during export.") }
-            guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
-                  try FileStamp(url) == confirmed else { throw Failure("File changed since confirmation.") }
-            guard renamex_np(backup.path, url.path, UInt32(RENAME_SWAP)) == 0 else {
-                throw Failure("This drive could not replace the file safely.")
-            }
+            try verify()
+            try publishExclusive(staged, to: destination)
         } catch {
-            if lstat(backup.path, &info) == 0, info.st_dev == stamp.identity.device, info.st_ino == stamp.identity.inode {
-                unlink(backup.path)
+            do { try publishExclusive(backup, to: destination) }
+            catch {
+                throw Failure("Could not restore the previous file. Check \(backup.lastPathComponent) and \(staged.lastPathComponent).")
             }
             throw error
         }
-        guard let old = try FileStamp(backup), confirmed.matchesMovedFile(old) else { throw Failure("File changed during replacement. Check \(name).") }
-        do {
-            try trash(backup)
-            return "Previous file is in the Trash."
-        } catch { return "Previous file kept as \(name)." }
     }
 }
 
+private func replace(_ url: URL, confirmed: FileStamp, with temporary: URL, stamp: FileStamp, fd: Int32,
+                     reserved: Set<String>, trash: (URL) throws -> Void) throws -> String {
+    let stem = url.deletingPathExtension().lastPathComponent
+    var number = 2
+    let previous = try FolderDiscovery.openLocal(url)
+    defer { try? previous.close() }
+    let oldFD = previous.fileDescriptor
+    func checkConfirmed() throws {
+        var info = stat()
+        guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+              try FileStamp(url) == confirmed else { throw Failure("File changed since confirmation.") }
+    }
+    func moveAside(_ source: URL) throws -> URL {
+        while true {
+            let name = try numbered(stem, number) + "." + url.pathExtension
+            number += 1
+            if reserved.contains(name.lowercased()) { continue }
+            let destination = url.deletingLastPathComponent().appending(path: name)
+            if source == url { try checkConfirmed() }
+            do { try Imaging.publishExclusive(source, to: destination) }
+            catch POSIXError.EEXIST { continue }
+            return destination
+        }
+    }
+
+    // A crash between moves leaves two complete, numbered photos.
+    let staged = try moveAside(temporary)
+    var backup = staged
+    do {
+        guard let ready = try FileStamp(staged), stamp.matchesMovedFile(ready, descriptor: fd) else {
+            throw Failure("File changed during export.")
+        }
+        try checkConfirmed()
+        if renamex_np(staged.path, url.path, UInt32(RENAME_SWAP)) != 0 {
+            guard errno == ENOTSUP || errno == EOPNOTSUPP else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            backup = try moveAside(url)
+            try Imaging.publishOrRestore(staged, to: url, backup: backup) {
+                guard let old = try FileStamp(backup), confirmed.matchesMovedFile(old, descriptor: oldFD),
+                      try FileStamp(staged) == ready else { throw Failure("File changed during replacement.") }
+            }
+        }
+    } catch {
+        // If another writer prevented restoration, keep both numbered files.
+        let restored = (try? FileStamp(url)).map { confirmed.matchesMovedFile($0, descriptor: oldFD) } == true
+        if backup == staged || restored, let pending = try? FileStamp(staged), stamp.matchesMovedFile(pending, descriptor: fd) {
+            unlink(staged.path)
+        }
+        throw error
+    }
+    let name = backup.lastPathComponent
+    guard let old = try FileStamp(backup), confirmed.matchesMovedFile(old, descriptor: oldFD),
+          let published = try FileStamp(url), stamp.matchesMovedFile(published, descriptor: fd) else {
+        throw Failure("File changed during replacement. Check \(name).")
+    }
+    do {
+        try trash(backup)
+        return "Previous file is in the Trash."
+    } catch { return "Previous file kept as \(name)." }
+}
+
 private extension FileStamp {
-    func matchesMovedFile(_ moved: FileStamp) -> Bool {
-        return moved.identity == identity && moved.size == size && moved.seconds == seconds && moved.nanos == nanos
+    // A name change can give even the same open file a different number.
+    func matchesMovedFile(_ moved: FileStamp, descriptor: Int32) -> Bool {
+        var info = stat()
+        return moved.size == size && moved.seconds == seconds && moved.nanos == nanos &&
+            fstat(descriptor, &info) == 0 && info.st_nlink == 1 &&
+            moved.identity == Identity(device: info.st_dev, inode: info.st_ino)
     }
 }
 
@@ -137,25 +206,30 @@ package struct DeliveryReport: Sendable {
         var info = stat()
         defer {
             var current = stat()
-            if lstat(temporary.path, &current) == 0, current.st_ino == info.st_ino, current.st_dev == info.st_dev {
+            if fstat(fd, &info) == 0, lstat(temporary.path, &current) == 0,
+               current.st_ino == info.st_ino, current.st_dev == info.st_dev {
                 unlink(temporary.path)
             }
             try? file.close()
         }
-        guard fstat(fd, &info) == 0 else { throw Failure("Cannot check the export.") }
         try file.write(contentsOf: data)
         try Imaging.flush(fd)
         try file.seek(toOffset: 0)
-        guard try Imaging.digest(file) == expected, let stamp = try FileStamp(temporary),
+        // Allocating the first cluster can change the file number on a card.
+        guard try Imaging.digest(file) == expected, fstat(fd, &info) == 0, let stamp = try FileStamp(temporary),
               stamp.identity == .init(device: info.st_dev, inode: info.st_ino) else {
             throw Failure("File changed during export.")
+        }
+        if let previous = output.previous {
+            guard try FileStamp(url) == previous.stamp,
+                  try previous.stamp.verifiedDigest(url) == previous.digest else { throw Failure("File changed since confirmation.") }
         }
         @Sendable func publish() throws -> (FileStamp, String?) {
             try Task.checkCancellation()
             guard try FileStamp(temporary) == stamp else { throw Failure("File changed during export.") }
-            let previous = try output.replacing?(temporary, stamp)
+            let previous = try output.replacing?(temporary, stamp, fd)
             if previous == nil { try Imaging.publishExclusive(temporary, to: url) }
-            guard let published = try FileStamp(url), stamp.matchesMovedFile(published) else {
+            guard let published = try FileStamp(url), stamp.matchesMovedFile(published, descriptor: fd) else {
                 throw Failure("File changed after export." + (previous.map { " " + $0 } ?? ""))
             }
             return (published, previous)
@@ -361,8 +435,19 @@ extension Imaging {
                             resolved.append(output)
                             continue
                         }
-                        output.replacing = { [reserved] temporary, finished in
-                            try replace(url, confirmed: stamp, with: temporary, stamp: finished, reserved: reserved, trash: trash)
+                        // A same-size rewrite can share both timestamps on a card.
+                        // Hash outside the catalogue transaction on coarse clocks.
+                        if stamp.nanos % 1_000_000 == 0 && stamp.changeNanos % 1_000_000 == 0 {
+                            guard let digest = try? stamp.verifiedDigest(url) else {
+                                try Task.checkCancellation()
+                                output.problem = "Cannot verify the previous file."
+                                resolved.append(output)
+                                continue
+                            }
+                            output.previous = (stamp, digest)
+                        }
+                        output.replacing = { [reserved] temporary, finished, fd in
+                            try replace(url, confirmed: stamp, with: temporary, stamp: finished, fd: fd, reserved: reserved, trash: trash)
                         }
                     default: break
                     }
