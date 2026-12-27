@@ -74,8 +74,8 @@ struct CompareView: View {
             if slot < session.state.count { session.focus(slot, in: lib) }
         } label: {
             HStack(spacing: 7) {
-                if slot == 0 || session.state.count == 2 {
-                    Text(slot == 0 ? "Select" : "Candidate").font(.system(size: Style.body, weight: .medium))
+                if slot == 0 {
+                    Text("Select").font(.system(size: Style.body, weight: .medium))
                 }
                 Text(photo.name).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle)
                 if photo.virtualCopy != nil { Text("Virtual copy") }
@@ -96,13 +96,17 @@ struct CompareView: View {
         HStack(spacing: 4) {
             Button { lib.send(.grid) } label: { Glyph(.grid) }.help("Grid (G)").accessibilityLabel("Grid")
             Text("Compare").fontWeight(.medium).foregroundStyle(Color.active)
+            if session.original.count > session.state.count {
+                Text("\(session.state.count) of \(session.original.count) selected")
+            }
             Spacer()
             Button { session.step(-1, in: lib) } label: { Image(systemName: "chevron.left") }
-                .help("Previous candidate (←)").accessibilityLabel("Previous candidate")
+                .help("Previous photo (←)").accessibilityLabel("Previous photo")
             Button("Swap") { session.swap(in: lib) }
-                .buttonStyle(ToolButtonStyle(word: true, width: 48)).help("Swap Select and Candidate (Return)")
+                .buttonStyle(ToolButtonStyle(word: true, width: 48))
+                .help(session.state.active == 0 ? "Swap with the second photo (Return)" : "Swap with the outlined photo (Return)")
             Button { session.step(1, in: lib) } label: { Image(systemName: "chevron.right") }
-                .help("Next candidate (→)").accessibilityLabel("Next candidate")
+                .help("Next photo (→)").accessibilityLabel("Next photo")
             Spacer()
             Button { session.state.locked.toggle() } label: {
                 Image(systemName: session.state.locked ? "lock.fill" : "lock.open")

@@ -119,7 +119,7 @@ extension Checks {
         try previous.write(to: first)
         let skipped = try await deliver(.skip)
         let numbered = try await deliver(.number)
-        try expect(try skipped.skipped == [first.lastPathComponent + " · Already exists."] &&
+        try expect(try skipped.skipped == [first.lastPathComponent + " · " + ExportConflict.skipped] &&
                    numbered.written == [next] && Data(contentsOf: next) == bytes &&
                    Data(contentsOf: first) == previous, "\(format) skips and numbers without overwriting")
 

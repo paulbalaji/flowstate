@@ -96,7 +96,7 @@ struct PresetPanel: View {
                     else { opened.formSymmetricDifference([name]) }
                 }
                 SidebarRow(title: name, count: items.count, open: open, toggle: toggle, action: toggle)
-                    .help(name).accessibilityValue("\(items.count) presets, " + (open ? "open" : "closed"))
+                    .help(name).accessibilityValue((items.count == 1 ? "1 preset" : "\(items.count) presets") + (open ? ", open" : ", closed"))
                 if open { rows(items, inset: Style.indent) }
             }
         }

@@ -15,15 +15,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Preview presets, profiles and grain types on the photo and in Navigator before you click. In Presets, use ↑ and ↓ to preview, Return to apply or Escape to go back.
 - Press ⇧⌘N in Develop or use the + beside Presets to save chosen settings as a preset. Choose a folder or type a new folder name to organise presets across catalogues. Undo restores the previous settings if you replace a preset. Choose Rotate (Transform) separately from Crop & 90° Turns when saving, copying or syncing.
 - Save export settings as presets. **Export Again** (⌥⇧⌘E) uses the previous folder and settings for the current selection. Successful exports offer **Show in Finder** without a dialogue.
-- Skip, number or confirm replacement of existing exports. Replace asks each time and keeps the previous file in the Trash or, if unavailable, beside the new file with a number.
-- After a failure or cancellation, see counts and retry missing files. A finished file stays out of retries even if the catalogue could not save its details.
+- Export reopens with your last settings and folder if available. Choose Number to keep both files, skip existing names or confirm replacement. Replace asks each time and keeps the previous file in the Trash or, if unavailable, beside the new file with a number.
+- After a failed or cancelled export, see what was written, replaced or skipped. If a catalogue record could not be saved, the finished file stays out of retries. Select the missing photos in Library or try just those files again.
 - Set and search credit, copyright and keywords for a selection. JPEGs and TIFFs include these details by default if a selected photo has a credit or copyright.
 - Choose Standard, Speckled, Coarse, Soft Colour or Night Colour in Grain. The two colour types stay neutral in Monochrome.
 - Check focus at 100% or 200% in Loupe and Develop. Click to zoom, drag to pan and keep the same area in view as you step through photos.
-- Press C in Library to compare two to six photos. Use Up and Down to select a photo for flags and stars. Check focus at 100% and pan together or press K to move one photo. Use Left and Right to change the candidate and Return to put it first.
+- Press C in Library to compare two to six photos. Check focus at 100% and pan together or press K to move one photo. During Add you can compare finished photos. Use Up and Down to select a photo for flags and stars. Use Left and Right to step through photos and Return to put the outlined one first.
 
 ### Changed
 
+- Auto tells you when the photo is already balanced. Crop shows the swap arrow only for shapes you can turn. Empty folder lists disappear and counts use the singular for one item.
+- Copy and Sync now start with just the settings you changed on this photo. Tick Crop & 90° Turns to include the framing.
 - When your Mac runs low on memory, flowstate releases cached previews while keeping the current photo open.
 - On large selections, it’s faster to apply stars, flags and presets, paste or sync settings, and undo these changes.
 - The grid shows how many photos are selected, even when only one is selected. The Export button calls out a single selection among several photos. Copy, Paste and Sync confirm what they did.

@@ -5,6 +5,8 @@ import ImageIO
 
 package enum ExportConflict: String, CaseIterable, Codable, Sendable {
     case skip = "Skip", number = "Add a number", replace = "Replace after asking"
+
+    package static let skipped = "Already exported. To keep both, choose Number in Export."
 }
 
 package enum ExportFormat: String, CaseIterable, Codable, Sendable {
@@ -446,6 +448,13 @@ package struct DeliveryBatch: Sendable {
     package struct Previous: Codable, Sendable {
         fileprivate let location: WriteLocation
         package let options: ExportOptions
+
+        @concurrent package func availableFolder() async -> URL? {
+            let folder = URL(fileURLWithPath: location.folder.path, isDirectory: true)
+            guard !location.disconnected, folder.resolvingSymlinksInPath().path == folder.path,
+                  (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return nil }
+            return folder
+        }
     }
 
     package var previous: Previous { Previous(location: location, options: options) }
@@ -491,10 +500,7 @@ private func numbered(_ stem: String, _ number: Int) throws -> String {
 extension Imaging {
     @concurrent package nonisolated func prepareExport(_ selection: [Photo], catalogue: [Photo],
                                repeating previous: DeliveryBatch.Previous) async throws -> DeliveryBatch? {
-        let location = previous.location
-        let folder = URL(fileURLWithPath: location.folder.path, isDirectory: true)
-        guard !location.disconnected, folder.resolvingSymlinksInPath().path == folder.path,
-              (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return nil }
+        guard let folder = await previous.availableFolder() else { return nil }
         return try await prepareExport(selection, catalogue: catalogue, folder: folder, options: previous.options)
     }
 
@@ -537,7 +543,7 @@ extension Imaging {
                                                     occupied, original, !linked)) {
                     case SG_NUMBER: suffix += 1; continue retry
                     case SG_ORIGINAL: output.skip = "Original photo protected."
-                    case SG_SKIP: output.skip = "Already exists."
+                    case SG_SKIP: output.skip = ExportConflict.skipped
                     case SG_LINK: output.skip = "Cannot replace links or folders."
                     case SG_REPLACE:
                         guard let stamp = try FileStamp(url), !stamp.placeholder,
@@ -597,7 +603,7 @@ extension Imaging {
                 guard !location.disconnected else { throw POSIXError(.ENODEV) }
                 try parent.checkDirectory(location.folder, during: "export")
                 if output.replacing == nil, FileManager.default.fileExists(atPath: destination.path) {
-                    report.skipped.append("\(output.name) · Already exists.")
+                    report.skipped.append("\(output.name) · \(ExportConflict.skipped)")
                     await journal?.finished(output.name)
                     continue
                 }

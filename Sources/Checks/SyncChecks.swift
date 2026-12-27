@@ -4,8 +4,6 @@ import Grain
 extension Checks {
     private static func groupChecks(_ photo: Photo) throws {
         let all = Set(EditGroup.allCases)
-        try expect(EditGroup.standard == all.subtracting([.distortion, .lensVignette, .transform, .rotation, .crop]),
-                   "default sync keeps each frame's lens corrections, perspective and framing")
 
         // Every control differs from neutral. Build expectations independently of the copy engine.
         func fixture(_ groups: Set<EditGroup>) -> Edits {
@@ -85,7 +83,7 @@ extension Checks {
         edited.edits = source
         try expect(edited.presetGroups == all.subtracting([.whiteBalance, .exposure, .crop, .rotation]), "preset defaults protect photo-specific settings")
         try savedPresetChecks(source)
-        for groups in EditGroup.allCases.map({ Set([$0]) }) + [EditGroup.standard, [], all] {
+        for groups in EditGroup.allCases.map({ Set([$0]) }) + [edited.copyGroups, [], all] {
             var target = Edits()
             target.apply(source, groups: groups)
             try expect(target == fixture(groups), "copy only checked groups \(groups)")

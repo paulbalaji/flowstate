@@ -372,8 +372,9 @@ struct Inspector: View {
                 StudioPicker("Crop aspect", selection: $lib.cropEdits.nativeCrop, options: Crop.allCases.map(Optional.some)) {
                     $0?.rawValue ?? "Replace crop…"
                 }
-                cropButton("arrow.left.arrow.right", "Swap aspect (X)") { lib.swapCropAspect() }
-                    .disabled(!lib.canSwapCropAspect)
+                if lib.canSwapCropAspect {
+                    cropButton("arrow.left.arrow.right", "Swap aspect (X)") { lib.swapCropAspect() }
+                }
             }
             if let framing = lib.cropEdits.framing {
                 HStack(spacing: 5) {

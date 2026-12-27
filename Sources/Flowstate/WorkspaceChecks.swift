@@ -1833,7 +1833,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard lib.sheet == .syncSettings, lib.subsetAction == nil else { throw Failure("Cancel subset rename") }
     lib.cancelPresentation()
     lib.confirmSettings(reopened.groups(named: "Colour"))
-    guard lib.previousPhoto == nil, lib.copyGroups == [.exposure], !undo.canUndo else { throw Failure("Cancel Sync") }
+    guard lib.previousPhoto == nil, lib.copied?.groups == [.exposure], !undo.canUndo else { throw Failure("Cancel Sync") }
     lib.beginSettings(.syncSettings)
     lib.selected.remove(sibling.id)
     lib.confirmSettings([.crop])
@@ -1848,10 +1848,8 @@ func checkMixedDeliveries(_ root: URL) throws {
         lib.beginSettings(.syncSettings)
         lib.confirmSettings(reopened.groups(named: "Colour"))
     }, expected: [source.edits, b, c])
-    guard lib.copyGroups == [.whiteBalance], lib.sheet == nil else { throw Failure("Remember Sync choices") }
     undo.undo()
-    // Immediate Sync reads the active photo and last confirmed selection of
-    // fields, independent of both the clipboard and a cancelled picker.
+    // Immediate Sync uses this photo's changes even after a narrower Sync.
     lib.current = sibling.id
     lib.beginSettings(.syncSettings)
     lib.cancelPresentation()
@@ -1864,7 +1862,15 @@ func checkMixedDeliveries(_ root: URL) throws {
     undo.undo()
     lib.select(source)
     lib.selected = [source.id, target.id, sibling.id]
-    try checkBatch(lib.syncImmediately, expected: [source.edits, b, c])
+    var synced = [source.edits, b, c]
+    synced[1].exposure = 1
+    synced[2].exposure = 1
+    try checkBatch(lib.syncImmediately, expected: synced)
+    undo.undo()
+    try checkBatch({
+        lib.beginSettings(.syncSettings)
+        lib.confirmSettings([.whiteBalance])
+    }, expected: [source.edits, b, c])
     lib.select(target)
     lib.selected.insert(sibling.id)
     b.exposure = 1

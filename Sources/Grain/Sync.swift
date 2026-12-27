@@ -41,30 +41,11 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
         case .crop: "Crop & 90° Turns"
         }
     }
-
-    package static let standard: Set<EditGroup> = {
-        let groups = sg_standard_edit_groups()
-        return Set(allCases.filter {
-            switch $0 {
-            case .profile: groups.profile
-            case .whiteBalance: groups.white_balance
-            case .exposure, .contrast, .highlights, .shadows, .whites, .blacks: groups.tone
-            case .texture, .clarity, .dehaze, .vibrance, .saturation: groups.presence
-            case .parametricCurve, .pointCurve: groups.curves
-            case .mixer, .grayMixer: groups.mixer
-            case .grading: groups.grading
-            case .calibration: groups.calibration
-            case .sharpening, .luminanceNoise, .colorNoise: groups.detail
-            case .distortion, .lensVignette: groups.lens
-            case .transform, .rotation: groups.transform
-            case .vignette, .grain: groups.effects
-            case .crop: groups.crop
-            }
-        })
-    }()
 }
 
 extension Photo {
+    package var copyGroups: Set<EditGroup> { modifiedGroups.subtracting([.crop]) }
+
     package var modifiedGroups: Set<EditGroup> {
         var groups = edits.modifiedGroups
         if isRaw {

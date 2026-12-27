@@ -60,13 +60,8 @@ struct ImportBrowser: View {
                     if let problem { message(problem) }
                     group("Places", BrowserPlace.places)
                     if !volumes.isEmpty { group("Volumes", volumes) }
-                    heading("Folders")
-                    if loading != nil {
-                        message("Reading folders…")
-                    } else if children.isEmpty && problem == nil {
-                        message("No folders in here")
-                    }
-                    ForEach(children) { row($0) }
+                    if loading != nil { message("Reading folders…") }
+                    if !children.isEmpty { group("Folders", children) }
                 }.padding(.horizontal, Style.edge).padding(.bottom, 6)
             }.id(displayed)
 

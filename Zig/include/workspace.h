@@ -21,11 +21,6 @@ bool sg_workspace_send(sg_workspace *workspace, sg_command command);
 void sg_set_zoom(sg_workspace *workspace, uint8_t scale);
 void sg_end_tools(sg_workspace *workspace);
 bool sg_mark_selection(sg_workspace workspace);
-typedef struct {
-    bool profile, white_balance, tone, presence, curves, mixer, grading, calibration;
-    bool detail, lens, transform, effects, crop;
-} sg_edit_groups;
-sg_edit_groups sg_standard_edit_groups(void);
 bool sg_sync_selection(sg_workspace workspace, bool active_selected);
 // White through black (0...5). Invalid preferences use medium grey (2).
 int32_t sg_canvas_shade(int32_t preference);

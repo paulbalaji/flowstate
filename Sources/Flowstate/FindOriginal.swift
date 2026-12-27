@@ -90,7 +90,7 @@ struct FindOriginal: View {
     private var title: String {
         guard let hit = current else { return "No match in this catalogue" }
         if opened, let date = hit.date { return "Exported from this photo on \(date)" }
-        if hit.exact { return "\(results.count) matching exports" }
+        if hit.exact { return opened ? "Matching export" : "\(results.count) matching exports" }
         return results.count == 1 ? "Possible match" : "\(results.count) possible matches"
     }
 

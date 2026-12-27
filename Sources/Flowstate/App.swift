@@ -340,7 +340,7 @@ struct Workspace: View {
                                        groups: lib.editingPreset?.saved?.groups ?? lib.sheetSource?.presetGroups ?? [],
                                        presetName: lib.editingPreset?.name ?? "", folder: lib.editingPreset?.group ?? "My Presets")
                     case .copySettings, .syncSettings:
-                        SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.copyGroups)
+                        SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.sheetSource?.copyGroups ?? [])
                     case .ingest: ImportWorkspace(lib: lib).padding(12)
                     case .findOriginals: FindOriginals(lib: lib)
                     case .statistics: StatisticsSheet(photos: Array(lib.visible), scope: lib.scope.title, dismiss: lib.cancelPresentation)
@@ -525,8 +525,10 @@ struct Workspace: View {
                 .buttonStyle(ToolButtonStyle(active: single && !lib.compare)).help("Loupe").accessibilityLabel("Loupe").disabled(lib.current == nil)
             if !lib.develop {
                 Button("Compare") { lib.send(.comparePhotos) }
-                    .buttonStyle(ToolButtonStyle(word: true, width: 62)).help("Compare photos (C)")
-                    .disabled(lib.visible.count < 2 || lib.job != nil)
+                    .buttonStyle(ToolButtonStyle(word: true, width: 62))
+                    .help(lib.incoming?.copied == false && !lib.canComparePhotos
+                          ? "Available when these photos have been added." : "Compare photos (C)")
+                    .disabled(!lib.canComparePhotos)
             }
             if single {
                 Button { lib.send(.compare) } label: { Glyph(stacked ? .compareStacked : .compare) }

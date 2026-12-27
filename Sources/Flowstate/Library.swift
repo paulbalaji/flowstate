@@ -212,7 +212,6 @@ final class Library {
     }
 
     var subsetAction: SettingsSubsets.Action?
-    private(set) var copyGroups = EditGroup.standard
     private(set) var copied: (edits: Edits, groups: Set<EditGroup>, raw: Bool)?
     func history(_ key: Photo.ID) -> [Edits]? {
         _ = photos
@@ -951,7 +950,8 @@ final class Library {
     private func reportSkipped(_ count: Int, after message: String = "") {
         guard error == nil else { return }
         if count > 0 {
-            status = (message.isEmpty ? "" : message + " ") + "Skipped \(photoCountLabel(count)) because the originals are offline or couldn’t be read."
+            let subject = count == 1 ? "the original is" : "the originals are"
+            status = (message.isEmpty ? "" : message + " ") + "Skipped \(photoCountLabel(count)) because \(subject) offline or couldn’t be read."
         } else if !message.isEmpty { status = message }
     }
 
@@ -1044,6 +1044,8 @@ final class Library {
         commit(photo, edits)
     }
 
+    @ObservationIgnored private var balanceNotice: Task<Void, Never>?
+
     func autoAdjust(_ photo: Photo, whiteBalance: Bool, point: CGPoint? = nil) {
         guard canEdit(photo) else { reportSkipped(1); return }
         endTools()
@@ -1060,6 +1062,14 @@ final class Library {
                 var edits = active.edits
                 edits.exposure = (exposure * 100).rounded() / 100
                 commit(photo, edits)
+            }
+            if point == nil, error == nil, self.active?.edits == photo.edits {
+                balanceNotice?.cancel()
+                status = "Already balanced"
+                balanceNotice = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    if self?.status == "Already balanced" { self?.status = "Ready" }
+                }
             }
         }
     }
@@ -1164,7 +1174,9 @@ final class Library {
 
     func syncImmediately() {
         guard !presenting, canSync, WorkspaceKeys.finishEntry(), draft == nil, let active else { return }
-        syncSettings(from: active, groups: copyGroups)
+        let groups = active.copyGroups
+        guard !groups.isEmpty else { status = "No changed settings to sync"; return }
+        syncSettings(from: active, groups: groups)
     }
 
     private func syncSettings(from source: Photo, groups: Set<EditGroup>) {
@@ -1194,7 +1206,6 @@ final class Library {
             syncSettings(from: active, groups: groups)
             guard error == nil else { return }
         }
-        copyGroups = groups
         sheet = nil
     }
 
@@ -1701,14 +1712,15 @@ final class Library {
             guard generation == jobGeneration else { return }
             let qualifier = omitted == 0 ? "" : "selected "
             let drives = backup == nil ? "" : (separate ? " on both drives" : " in both folders")
+            let checks = failed == 1 ? "1 failed check" : "\(failed) failed checks"
             if Task.isCancelled || unchecked > 0 {
-                status = "Cancelled with \(unchecked) files unchecked and \(failed) failed checks."
+                status = "Cancelled with \(unchecked) unchecked and \(checks)."
                 for file in plan.items.dropFirst(completed) {
                     failures.append("\(file.url.path) · Cancelled before verification.")
                 }
             } else if failed > 0 {
                 let reason = failures.first?.components(separatedBy: " · ").last ?? "Check the import report."
-                status = "Copy incomplete (\(failed) failed checks, \(added.count) imported) · \(reason)"
+                status = "Copy incomplete (\(checks), \(added.count) imported) · \(reason)"
             } else {
                 let subject = total == 1 ? "1 \(qualifier)photo is" : "All \(total) \(qualifier)photos are"
                 var details = [String]()
@@ -1923,7 +1935,7 @@ struct ImportReceipt {
         guard let progress, count > 0 else { return label + " Reconnect the card to import from it." }
         let photos = photoCountLabel(count)
         return label + (progress.copied ? " \(photos) copied so far. Reconnect the card to copy the rest."
-            : " \(photos) added so far. The files are still on the card, so flowstate can’t open them until you reconnect it.")
+            : " \(photos) added so far. \(count == 1 ? "The file is" : "The files are") still on the card. Reconnect it to continue.")
     }
 }
 

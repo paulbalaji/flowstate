@@ -176,11 +176,12 @@ struct SettingsPicker: View {
     @ViewBuilder private var selectionButtons: some View {
         Button("Check all") { groups = Set(EditGroup.allCases) }
         Button("Check none") { groups.removeAll() }
-        Button("Modified") { groups = lib.sheetSource?.modifiedGroups ?? [] }
-            .help("Select only settings that differ from the original defaults")
-        Button("Default") { groups = saving ? lib.sheetSource?.presetGroups ?? [] : EditGroup.standard }
-            .help(saving ? "Modified settings except White Balance, Exposure, crop and rotation" :
-                  "Exclude lens corrections, transform, crop and rotation")
+        Button("Modified") { groups = lib.sheetSource?.copyGroups ?? [] }
+            .help("Select changed settings except crop and 90° turns")
+        if saving {
+            Button("Default") { groups = lib.sheetSource?.presetGroups ?? [] }
+                .help("Modified settings except White Balance, Exposure, crop and rotation")
+        }
     }
 
     private func save(replacing: Preset?) {
