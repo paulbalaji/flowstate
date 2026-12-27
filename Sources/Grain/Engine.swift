@@ -183,6 +183,10 @@ extension Imaging {
             basic.whites = whites
             saved.basic = basic
         }
+        // The camera response depends on the noise reduction amounts.
+        if let detail = edits.finishing, detail.luminance != 0 || detail.chroma != 0 {
+            saved.apply(edits, groups: [.luminanceNoise, .colorNoise])
+        }
         if edits.profile.isMonochrome, let mix = edits.colour?.grayMixer {
             var colour = ColourEdits()
             colour.grayMixer = mix
@@ -203,6 +207,9 @@ extension Imaging {
         let whites = saved.basic?.whites ?? 0
         let curve = whites == 0 ? "" : "_whites\(whites.bitPattern)"
         let exposure = saved.exposure == 0 ? "" : "_ev\(saved.exposure.bitPattern)"
+        if saved.finishing != nil, let picture = try? PreviewKey.picture(saved) {
+            return key(photo, "raw_" + picture)
+        }
         return key(photo, saved.profile.rawValue + "_" + balanceKey(saved) + exposure + curve)
     }
 
@@ -316,7 +323,8 @@ extension Imaging {
             if let prepared = engine.frame(photo.digest) {
                 frame = prepared
             } else {
-                guard photo.rendering?.earlier != nil || edits.exposure != 0 || (edits.basic?.whites ?? 0) != 0,
+                guard photo.rendering?.earlier != nil || edits.exposure != 0 || (edits.basic?.whites ?? 0) != 0 ||
+                      (edits.finishing?.luminance ?? 0) != 0 || (edits.finishing?.chroma ?? 0) != 0,
                       let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
                 frame = try EngineFrame(Self.verifiedOriginal(photo, for: "Preview")).reduced(edge: 2048)
             }
@@ -331,6 +339,8 @@ extension Imaging {
         // Do not apply the RAW adjustments a second time.
         edits.exposure = 0
         edits.basic?.whites = 0
+        edits.finishing?.luminance = 0
+        edits.finishing?.chroma = 0
         edits.warmth = 0
         edits.tint = nil
         edits.colour?.grayMixer = nil

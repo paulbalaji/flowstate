@@ -332,28 +332,17 @@ const Preview = struct {
     spatial_slot: u32 = 4,
     edits: restart.Cache = .{},
 
-    fn camera(self: *Preview, frame: *const raw.Prepared, options: raw.Settings, edits: *const d.Settings) !void {
+    fn camera(self: *Preview, frame: *const raw.Prepared, options: raw.Settings) !void {
         if (!options.valid()) return error.InvalidSettings;
         var response: @import("profile_render.zig").Response = undefined;
-        const job = try raw.profileJob(frame, options, &response, &.{});
+        const job = try raw.profileJob(frame, options, &response, &.{}, &self.tables.camera_matrix);
         const t = self.tables;
         for (&t.source_tone, response) |*v, x| v.* = @floatCast(x);
         t.warm_cast = switch (job.sensor.matrix_only) {
             .soften_white => |cast| @floatCast(cast),
             else => -1,
         };
-        for (0..3) |c| {
-            t.neutral[c] = @floatCast(job.transform.neutral[c]);
-            var unit = [3]f64{ 0, 0, 0 };
-            unit[c] = job.ramp / 65535;
-            const column = try @import("dcp_matrix.zig").applyForward(job.transform.forward, job.transform.neutral, unit);
-            for (0..3) |r| t.camera_matrix[r][c] = @floatCast(column[r]);
-        }
-        if (frame.noise_curve) |curve| {
-            if (!(edits.luminance >= 0 and edits.luminance <= 100 and edits.chroma >= 0 and edits.chroma <= 100))
-                return error.InvalidAmount;
-            curve.apply(&response, &t.source_tone, t.camera_matrix, job.transform.neutral, job.ramp, edits);
-        }
+        for (0..3) |c| t.neutral[c] = @floatCast(job.transform.neutral[c]);
     }
 
     fn colour(self: *Preview, plan: *Plan, options: raw.Settings, s: d.Settings, dst: u32, encode: bool) !void {
@@ -366,7 +355,7 @@ const Preview = struct {
             flags |= 2;
             sensor = .{ .pivot_ev = frame.pivot_ev };
             if (frame.rotation == .half) flags |= 1 << 26;
-            try self.camera(frame, options, &s);
+            try self.camera(frame, options);
         } else if (options.exposure_ev > 0) {
             @import("rgb_develop.zig").buildExposure(&t.source_tone, options.exposure_ev);
         }
@@ -813,6 +802,13 @@ test "changing noise reduction on a noisy RAW refreshes the camera response befo
     const cached = sg_preview_prepare(w, w, 2048, &source, &input) orelse return unavailable();
     defer sg_preview_release(cached);
     var seconds: f64 = undefined;
+    // Develop uses the CPU path. Compare before any spatial edits.
+    var cpu: [w * w]Pixel = undefined;
+    try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, &cpu, w, w, &.{}));
+    const gpu = sg_preview_render(cached, &.{}, &seconds) orelse return error.Metal;
+    for (cpu, gpu[0..cpu.len]) |reference, result| {
+        for (reference, result) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
+    }
     var edits = d.Settings{ .sharpen = 40 };
     const options = raw.Settings{ .develop = &edits };
     _ = sg_preview_render(cached, &options, &seconds) orelse return error.Metal;
