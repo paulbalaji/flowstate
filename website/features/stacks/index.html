@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Planned for flowstate 0.6.0: put the frames of a burst under one thumbnail, compare them and keep the best one.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://flowstate.rocks/features/stacks/">
+  <meta property="og:title" content="Stacks for bursts · flowstate">
+  <meta property="og:description" content="Planned for flowstate 0.6.0: put the frames of a burst under one thumbnail, compare them and keep the best one.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A mountain in Glacier National Park at sunrise above the flowstate name and mark">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Stacks for bursts · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/features/stacks/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/" aria-current="true">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when"><a href="/roadmap/">In progress for 0.6.0</a></p>
+        <h1 id="title">Stacks for bursts</h1>
+      </div>
+      <div>
+        <p>Sixteen frames of the same bird should take up one place in the grid. Stacks aren’t in the app yet, and the plan can change.</p>
+      </div>
+    </section>
+
+    <figure>
+      <img src="/photos/stacks-sketch.svg" width="824" height="250" alt="Two drawings of a photo grid. In the first, sixteen frames of a flying bird fill most of it. In the second they are one frame marked 16">
+      <figcaption>A sketch, not the app. The same twenty photos, before and after stacking the burst.</figcaption>
+    </figure>
+
+    <section class="prose" aria-labelledby="problem-title">
+      <h2 id="problem-title">What a burst does to the grid</h2>
+      <div>
+        <p>You keep one frame, maybe two. Until you’ve chosen, the rest push every other photo out of sight.</p>
+        <p>Today you can <a href="/features/compare/">compare up to six photos</a> at once and reject the others yourself. A longer burst takes several rounds.</p>
+      </div>
+    </section>
+
+    <section class="steps" aria-labelledby="steps-title">
+      <h2 id="steps-title">How it should work</h2>
+      <ol>
+        <li>After an import, flowstate offers to stack the bursts it found. Nothing is stacked until you say so.</li>
+        <li>A stack shows as one photo with a count, in Grid, in Loupe and in the filmstrip. Press S to open or close it.</li>
+        <li>You compare the frames, pick one and reject the rest in one step.</li>
+      </ol>
+    </section>
+
+    <section class="prose" aria-labelledby="hand-title">
+      <h2 id="hand-title">By hand too</h2>
+      <div>
+        <p>Select photos and press ⌘G to stack them, or ⇧⌘G to take a stack apart.</p>
+        <p>A stack should survive moving the originals to another folder, and Undo should bring back what you had.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="hidden-title">
+      <h2 id="hidden-title">Frames you can’t see</h2>
+      <div>
+        <p>A closed stack hides most of its photos. If you then paste an edit or set a flag, does it reach all sixteen or only the one on top?</p>
+        <p>The plan is that hidden frames stay as they are, and that flowstate says how many photos an action reaches.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="target-title">
+      <h2 id="target-title">One key for one collection</h2>
+      <div>
+        <p>The same piece of work adds a target collection. One collection is the target, and B adds the selected photos to it.</p>
+        <p>Collections inside sets aren’t planned.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>
