@@ -352,8 +352,17 @@ package actor Imaging {
         }
     }
 
-    // Out of date when the original can't be read and the saved picture may not match it.
-    package typealias Preview = (image: CGImage, outdated: Bool)
+    package struct Preview: Sendable {
+        package enum Source: Sendable { case rendered, camera, outdated }
+        package let image: CGImage
+        package let source: Source
+        package var outdated: Bool { source == .outdated }
+
+        package init(_ image: CGImage, source: Source = .rendered) {
+            self.image = image
+            self.source = source
+        }
+    }
 
     package func preview(_ photo: Photo, edge: Int, original: Bool = false, geometryOnly: Bool = false) throws -> CGImage {
         try load(photo, edge: edge, original: original, geometryOnly: geometryOnly).image
@@ -372,8 +381,8 @@ package actor Imaging {
     private func finishedPreview(_ photo: Photo, edits: Edits, edge: Int) throws -> Preview? {
         guard edits != Edits() else { return nil }
         let key = try finishedKey(photo)
-        if let file = file(key), let image = Self.read(file, edge: edge) { return (image, false) }
-        return older(key, edge: edge).map { ($0, true) }
+        if let file = file(key), let image = Self.read(file, edge: edge) { return Preview(image) }
+        return older(key, edge: edge).map { Preview($0, source: .outdated) }
     }
 
     // Earlier RAW imports were saved by lens correction, or by their
@@ -412,7 +421,7 @@ package actor Imaging {
                 // The new decoder can refuse an online original the old app could read.
                 // Keep its last picture for browsing only, never for editing or export.
                 if photo.isRaw, !geometryOnly, let saved = previousRAW(photo, edge: edge) {
-                    return (saved, true)
+                    return Preview(saved, source: .outdated)
                 }
             }
             throw error
@@ -424,8 +433,6 @@ package actor Imaging {
         var photo = photo
         if original { photo.edits = Edits() }
         if photo.needsDetails { photo = try reference(photo).restoringChanges(from: photo) }
-        if edge == 640, photo.edits == Edits(), let url = file(Self.key(photo, "embedded")),
-           let image = Self.read(url, edge: edge) { return (image, false) }
         // Reserve space for the filmstrip and two recent Navigator and Develop
         // frames each. Metering and arbitrary sizes never enter the display cache.
         let display = !geometryOnly && (edge == 640 || edge == 512 || edge == 2048)
@@ -436,10 +443,17 @@ package actor Imaging {
             } else if let stamp = try? FileStamp(photo.url), !stamp.placeholder {
                 let frame = try EngineFrame(Self.verifiedOriginal(photo)).reduced(edge: 2048)
                 photo.resolveBalance(frame.asShotWhite)
-                return (try develop(frame, edits: photo.edits, edge: edge, geometryOnly: geometryOnly), false)
+                return Preview(try develop(frame, edits: photo.edits, edge: edge, geometryOnly: geometryOnly))
             }
         }
-        if display, let image = cachedPreview(photo, edge: edge) { return (image, false) }
+        if display, let image = cachedPreview(photo, edge: edge) { return Preview(image) }
+        // Add saves a quick thumbnail. A prepared RAW or its saved rendering
+        // takes precedence, including after the prepared frame is evicted.
+        if edge == 640, !geometryOnly, photo.edits == Edits(),
+           (!photo.isRaw || !showsProfile(photo)),
+           let url = file(Self.key(photo, "embedded")), let image = Self.read(url, edge: edge) {
+            return Preview(image, source: photo.isRaw ? .camera : .rendered)
+        }
         // Keep the returned image and active frame, release temporary filter graphs per edit.
         let source = neutralKey(photo, lens: photo.edits.lens)
         var cacheable = display && source.file != nil
@@ -500,7 +514,7 @@ package actor Imaging {
                 cache[edge, default: []].append(frame)
             }
         }
-        return (image, outdated)
+        return Preview(image, source: outdated ? .outdated : .rendered)
     }
 
     private func makeProxy(_ photo: Photo, lens: Bool, edge: Int, stamp: FileStamp) throws -> CGImage {

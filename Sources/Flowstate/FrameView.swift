@@ -232,7 +232,7 @@ private struct Thumbnail: View {
     let originalRevision: Int
     let photoOpacity: Double
     private let edge = 640
-    @ViewState private var rendered: (request: Request, image: CGImage, outdated: Bool, revision: Int, profiled: Bool)?
+    @ViewState private var rendered: (request: Request, preview: Imaging.Preview, revision: Int)?
     @ViewState private var failure: (request: Request, revision: Int, reason: String)?
     @ViewState private var loading: Request?
 
@@ -256,12 +256,12 @@ private struct Thumbnail: View {
         let request = Request(path: photo.id, digest: photo.digest,
                               originalRevision: photo.retryPreviewOnReconnect(edge: edge) ? originalRevision : 0,
                               edits: photo.edits)
-        let outdated = rendered?.request == request && rendered?.outdated == true && rendered?.revision != originalRevision
-        let ready = outdated ? nil : rendered?.request == request ? rendered?.image
-            : engine.cachedPreview(photo, edge: edge)
+        let outdated = rendered?.request == request && rendered?.preview.outdated == true && rendered?.revision != originalRevision
+        let ready = outdated ? nil : rendered?.request == request ? rendered?.preview
+            : engine.cachedPreview(photo, edge: edge).map { Imaging.Preview($0) }
         // Keep the last complete edit until its replacement arrives. Across
         // selections, use only the new photograph's matching filmstrip pixels.
-        let retained = rendered?.request.sameSource(as: request) == true ? rendered?.image : nil
+        let retained = rendered?.request.sameSource(as: request) == true ? rendered?.preview : nil
         let current = ready ?? retained
         let failed = failure?.request == request ? failure : nil
         let retry = photo.retryFailedThumbnail(edge: edge, failedAt: failed?.revision, revision: originalRevision)
@@ -269,7 +269,7 @@ private struct Thumbnail: View {
         // decoder has already refused the original. Keep the refusal visible.
         let broken = photo.rendering?.earlier == nil ? engine.engineFailure(photo) : nil
         let error = broken ?? (retry ? nil : failed?.reason)
-        let image = error != nil && photo.isRaw ? nil : current
+        let image = error != nil && photo.isRaw ? nil : current?.image
         let task = Work(request: request, retry: retry || outdated ? originalRevision : nil)
 
         #if TIMING
@@ -290,12 +290,12 @@ private struct Thumbnail: View {
                         } catch { /* The frame arrived or the request changed. */ }
                     }
             }
-            if error == nil, rendered?.request == request, rendered?.profiled == false, rendered?.outdated == false {
+            if error == nil, current?.source == .camera {
                 FrameView.profileBadge
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .help("Open this photo in Develop to see \(photo.edits.profile.title).")
+                    .help("Camera preview. Open in Develop to see \(photo.edits.profile.title).")
             }
-            if error == nil, rendered?.request.sameSource(as: request) == true, rendered?.outdated == true {
+            if error == nil, current?.outdated == true {
                 let reason = engine.engineFailure(photo)
                 Label(reason.map { "Preview out of date. " + $0 } ?? "Preview out of date", systemImage: "clock.arrow.circlepath")
                     .font(.system(size: Style.small)).foregroundStyle(Color.warning).photoPlate()
@@ -318,7 +318,7 @@ private struct Thumbnail: View {
             #endif
             do {
                 let result: Imaging.Preview
-                if let ready { result = (ready, false) }
+                if let ready { result = ready }
                 else {
                     result = try await engine.thumbnail(photo)
                 }
@@ -327,7 +327,7 @@ private struct Thumbnail: View {
                 if ready == nil { WindowTiming.rendered(result.image, input: input, requested: requested) }
                 #endif
                 failure = nil
-                rendered = (request, result.image, result.outdated, originalRevision, engine.showsProfile(photo))
+                rendered = (request, result, originalRevision)
             } catch {
                 if !Task.isCancelled { failure = (request, originalRevision, error.localizedDescription) }
             }

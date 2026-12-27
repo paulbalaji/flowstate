@@ -87,6 +87,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Grid and the filmstrip mark camera previews and replace them with your RAW colours when ready.
+
 - Import checks both destinations against the card, including when reviewing a tracked folder. It counts each verified copy once on retry.
 - Add resumes reading photos you edited before an interruption when you reopen the catalogue. If a photo moved first, you can confirm its new location.
 - Copy checks that the file you receive is the one it verified. It recognises separate volumes on the same drive, skips identical copies on retry and clears unfinished transfers.

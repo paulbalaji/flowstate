@@ -166,14 +166,23 @@ extension Checks {
         // ARC owns the frame and releases it once. A leak would keep it alive
         // after its project closes.
         weak var frame: EngineFrame?
-        frame = try await useEngine(Imaging(previews: previews), url: url, folder: folder)
+        frame = try await useEngine(Imaging(previews: previews), previews: previews, url: url, folder: folder)
         try expect(frame == nil, "\(url.lastPathComponent) releases its frame when the project closes")
     }
 
-    private static func useEngine(_ engine: Imaging, url: URL, folder: URL) async throws -> EngineFrame? {
+    private static func useEngine(_ engine: Imaging, previews: URL, url: URL, folder: URL) async throws -> EngineFrame? {
+        let add = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: [])
+        let added = try await engine.reference(add.list([url])[0])
+        let early = try await engine.thumbnail(added)
+        try expect(early.source == .camera, "Add identifies the camera preview")
+        let viewer = Imaging(previews: previews)
+        _ = try await viewer.prepareEngine(added)
+        let prepared = try await viewer.thumbnail(added)
         var photo = try await engine.ingest(url)
         let name = photo.camera.trimmingCharacters(in: .whitespaces)
         let initial = try await bytes(engine.preview(photo, edge: 640))
+        try expect(try prepared.source == .rendered && bytes(prepared.image) == initial,
+                   "Add replaces the camera thumbnail with the prepared RAW rendering")
         photo.edits.profile = .colour
         var mono = photo, other = photo
         mono.edits.profile = .mono
