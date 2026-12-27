@@ -136,6 +136,7 @@ const Report = extern struct {
     flags: usize = 0,
     memberships: usize = 0,
     edits: usize = 0,
+    updated: usize = 0,
     copies: usize = 0,
     labels: usize = 0,
     sets: usize = 0,
@@ -160,6 +161,9 @@ const Item = extern struct {
     pick: i32,
     width: i32,
     height: i32,
+    orientation: i32,
+    settings: ?[*:0]const u8,
+    length: usize,
 };
 
 const Visit = *const fn (?*anyopaque, *const Item) callconv(.c) c_int;
@@ -186,8 +190,7 @@ const summary =
     \\ (SELECT count(*) FROM AgLibraryFolderStack)+(SELECT count(*) FROM AgLibraryCollectionStack)+(SELECT count(*) FROM AgLibraryDuplicateStack),
     \\ (SELECT count(*) FROM AgLibraryKeywordImage),
     \\ (SELECT count(*) FROM AgLibraryIPTC WHERE length(caption)>0),
-    \\ (SELECT count(*) FROM Adobe_imageDevelopSettings WHERE coalesce(hasDevelopAdjustmentsEx,hasDevelopAdjustments,1) NOT IN (-1,0)
-    \\   OR hasMasks OR hasBigData OR hasRetouch IS NOT NULL),
+    \\ (SELECT count(image)-count(DISTINCT image) FROM Adobe_imageDevelopSettings),
     \\ count(DISTINCT id_global),
     \\ count(CASE WHEN rating NOT IN (0,1,2,3,4,5) OR pick NOT IN (-1,0,1) THEN 1 END)
     \\ FROM Adobe_images
@@ -205,9 +208,13 @@ const rows =
     \\ FROM AgLibraryCollectionImage m JOIN ordinary o ON m.collection=o.id_local GROUP BY m.image
     \\)
     \\SELECT i.id_global,r.absolutePath,g.pathFromRoot,f.baseName,f.extension,coalesce(a.names,'[]'),
-    \\ coalesce(i.captureTime,''),i.rating,i.pick,i.fileWidth,i.fileHeight,a.memberships
+    \\ coalesce(i.captureTime,''),i.rating,i.pick,i.fileWidth,i.fileHeight,a.memberships,
+    \\ CASE i.orientation WHEN 'AB' THEN 1 WHEN 'BC' THEN 6 WHEN 'CD' THEN 3 WHEN 'DA' THEN 8 ELSE 0 END,
+    \\ CASE WHEN d.image IS NOT NULL AND (coalesce(d.hasDevelopAdjustmentsEx,d.hasDevelopAdjustments,1) NOT IN (-1,0)
+    \\   OR d.hasMasks OR d.hasBigData OR d.hasRetouch IS NOT NULL) THEN coalesce(d.text,'') END
     \\ FROM Adobe_images i LEFT JOIN AgLibraryFile f ON i.rootFile=f.id_local
     \\ LEFT JOIN AgLibraryFolder g ON f.folder=g.id_local LEFT JOIN AgLibraryRootFolder r ON g.rootFolder=r.id_local
+    \\ LEFT JOIN Adobe_imageDevelopSettings d ON d.image=i.id_local
     \\ LEFT JOIN albums a ON a.image=i.id_local WHERE i.masterImage IS NULL ORDER BY i.id_local
 ;
 
@@ -270,7 +277,7 @@ const Plan = struct {
         report.stacks = total(counts, 7);
         report.keywords = total(counts, 8);
         report.captions = total(counts, 9);
-        report.edits = total(counts, 10);
+        if (total(counts, 10) != 0) return error.InvalidCatalogue;
         if (total(counts, 11) != report.originals + report.copies or total(counts, 12) != 0) return error.InvalidCatalogue;
         try metadata(db, report);
 
@@ -290,6 +297,7 @@ const Plan = struct {
                 continue;
             }
             const absolute = std.fmt.bufPrintSentinel(&buf, "{s}{s}{s}.{s}", .{ root, folder, base, ext }, 0) catch return error.InvalidCatalogue;
+            const settings = if (c.sqlite3_column_type(items, 13) == c.SQLITE_NULL) null else try text(items, 13);
             const item = Item{
                 .id = id.ptr,
                 .path = absolute.ptr,
@@ -299,9 +307,17 @@ const Plan = struct {
                 .pick = c.sqlite3_column_int(items, 8),
                 .width = c.sqlite3_column_int(items, 9),
                 .height = c.sqlite3_column_int(items, 10),
+                .orientation = c.sqlite3_column_int(items, 12),
+                .settings = if (settings) |s| s.ptr else null,
+                .length = if (settings) |s| s.len else 0,
             };
             const accepted = self.visit(self.context, &item);
+            if (settings != null and (accepted >= 0 or accepted == -4)) report.edits += 1;
             switch (accepted) {
+                -4 => {
+                    report.updated += 1;
+                    continue;
+                },
                 -1 => return error.InvalidCatalogue,
                 -2 => {
                     report.skipped += 1;
@@ -323,7 +339,7 @@ const Plan = struct {
             if (item.rating != 0) report.ratings += 1;
             if (item.pick != 0) report.flags += 1;
         }
-        if (report.originals != report.added + report.skipped + report.unsupported) return error.InvalidCatalogue;
+        if (report.originals != report.added + report.updated + report.skipped + report.unsupported) return error.InvalidCatalogue;
     }
 };
 
@@ -332,7 +348,7 @@ pub export fn sg_classic_plan(file: [*:0]const u8, directory: [*:0]const u8, con
     var plan = Plan{ .context = context, .visit = visit, .cancel = cancel, .report = report };
     run(std.mem.span(file), std.mem.span(directory), &plan) catch |err| {
         return switch (err) {
-            error.UnknownCatalogueVersion, error.UnrecognisedStructure => "This version of the Lightroom catalogue isn’t supported yet. Nothing was imported.",
+            error.UnknownCatalogueVersion, error.UnrecognisedStructure => "flowstate couldn’t recognise this catalogue. We’ve tested Lightroom Classic 16.1. Nothing was imported.",
             error.CatalogueChanged, error.RollbackJournalPresent => "The catalogue changed while we read it. Close Lightroom Classic and try again.",
             error.CannotCopyCatalogue, error.CannotCreateSnapshot => "Couldn’t copy the Lightroom catalogue. Check access and free space.",
             else => "Couldn’t read the Lightroom catalogue. Choose a complete catalogue or backup. Nothing was imported.",

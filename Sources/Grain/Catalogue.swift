@@ -152,6 +152,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     package var virtualCopy: String?
     // Independent of file paths, including after Locate Original.
     var classicID: String?
+    package var classicNote: Preset.Effect?
     package struct Snapshot: Codable, Identifiable, Sendable {
         package let id: UUID
         package var name: String
@@ -238,6 +239,7 @@ package struct Photo: Identifiable, Codable, Sendable {
         if let pending = snapshot.pending {
             var photo = self
             photo.classicID = snapshot.classicID
+            photo.classicNote = snapshot.classicNote
             photo.edits = snapshot.edits
             photo.flag = snapshot.flag
             photo.rating = snapshot.rating
@@ -509,7 +511,7 @@ package final class Catalogue {
         fileprivate let classic: Bool
     }
 
-    package func remove(_ photos: [Photo], undoClassic: Bool = false) throws -> Removal {
+    package func remove(_ photos: [Photo], undoClassic: Bool = false, restoringEdits: [Photo] = []) throws -> Removal {
         // A whole library can exceed SQLite's limit for a single JSON value.
         // Keep Undo in pages, all under one transaction.
         try check(sg_catalogue_begin_removal(db))
@@ -524,17 +526,19 @@ package final class Catalogue {
             defer { sg_bytes_free(rows, length) }
             pages.append(String(decoding: UnsafeBufferPointer(start: rows, count: length), as: UTF8.self))
         }
+        for photo in restoringEdits { try writeClassicEdits(photo, undo: true) }
         try check(sg_catalogue_commit(db))
         return Removal(rows: pages, classic: undoClassic)
     }
 
-    package func restore(_ removal: Removal, as photos: [Photo]) throws {
+    package func restore(_ removal: Removal, as photos: [Photo], reapplyingEdits: [Photo] = []) throws {
         let targets = removal.classic ? Data() : try JSONEncoder().encode(photos.map { [$0.catalogueKey, $0.url.absoluteString] })
         try check(sg_catalogue_begin_removal(db))
         defer { sg_catalogue_rollback(db) }
         for page in removal.rows {
             try check(sg_catalogue_restore(db, page, String(decoding: targets, as: UTF8.self), removal.classic))
         }
+        for photo in reapplyingEdits { try writeClassicEdits(photo, undo: false) }
         try check(sg_catalogue_commit(db))
     }
 
@@ -802,11 +806,17 @@ extension Catalogue {
 extension Catalogue {
     @MainActor package func reviewClassic(_ file: URL, existing: [Photo]) async throws -> ClassicImport {
         guard let rows = sg_catalogue_classic_ids(db) else { throw failure() }
-        var known = Set<String>()
+        struct Entry: Decodable {
+            let id: String
+            let edited: Int
+        }
+        let decoder = JSONDecoder()
+        var known = [String: Bool]()
         do {
             defer { sg_catalogue_rows_close(rows) }
             while let data = try next(rows) {
-                known.insert(String(decoding: data, as: UTF8.self))
+                let entry = try decoder.decode(Entry.self, from: data)
+                known[entry.id] = entry.edited != 0
                 if known.count % 2048 == 0 {
                     await Task.yield()
                     try Task.checkCancellation()
@@ -819,19 +829,35 @@ extension Catalogue {
         return try await withTaskCancellationHandler { try await reader.value } onCancel: { reader.cancel() }
     }
 
+    private func writeClassicEdits(_ photo: Photo, undo: Bool) throws {
+        guard let source = photo.classicID else { throw Failure("Missing Lightroom photo identifier.") }
+        let encoder = JSONEncoder()
+        let edits = String(decoding: try encoder.encode(photo.edits), as: UTF8.self)
+        let note = String(decoding: try encoder.encode(photo.classicNote), as: UTF8.self)
+        try check(sg_catalogue_classic_edits(db, photo.catalogueKey, source, edits, note, undo))
+    }
+
     @MainActor package func importClassic(_ plan: ClassicImport, progress: (Int) -> Void) async throws {
         try Task.checkCancellation()
         let count = Int64(plan.photos.count)
-        guard count > 0 else { return }
+        guard plan.count > 0 else { return }
         try check(sg_catalogue_begin_classic(db, count))
         defer { sg_catalogue_rollback(db) }
         let encoder = JSONEncoder()
         for (index, photo) in plan.photos.enumerated() {
             guard let source = photo.classicID else { throw Failure("Missing Lightroom photo identifier.") }
             let data = try encoder.encode(photo)
-            try check(sg_catalogue_put_classic(db, photo.catalogueKey, String(decoding: data, as: UTF8.self), source))
+            try check(sg_catalogue_put_classic(db, photo.catalogueKey, String(decoding: data, as: UTF8.self), source, photo.classicNote?.applied == true))
             if index % 256 == 0 {
                 progress(index + 1)
+                await Task.yield()
+                try Task.checkCancellation()
+            }
+        }
+        for (index, photo) in plan.updates.enumerated() {
+            try writeClassicEdits(photo, undo: false)
+            if index % 256 == 0 {
+                progress(plan.photos.count + index + 1)
                 await Task.yield()
                 try Task.checkCancellation()
             }

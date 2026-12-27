@@ -16,22 +16,26 @@ typedef struct sg_catalogue_rows sg_catalogue_rows;
 
 // Lightroom Classic. The visitor consumes borrowed strings synchronously.
 // It returns twice the number of accepted memberships plus one when offline,
-// or -1 for invalid data, -2 for an existing photo, -3 for unsupported media.
+// or -1 for invalid data, -2 for an existing photo, -3 for unsupported media, -4 for edits only.
 typedef struct {
     size_t originals, added, offline, skipped, unsupported, ratings, flags, memberships;
-    size_t edits, copies, labels, sets, rules, snapshots, history, stacks, keywords;
+    size_t edits, updated, copies, labels, sets, rules, snapshots, history, stacks, keywords;
     size_t captions, titles, credits, unread, ambiguous;
 } sg_classic_report;
 typedef struct {
     const char *id, *path, *albums, *capture;
-    int32_t rating, pick, width, height;
+    int32_t rating, pick, width, height, orientation;
+    const char *settings;
+    size_t length;
 } sg_classic_item;
 const char *sg_classic_plan(const char *path, const char *temporary, void *context,
                             int (*visit)(void *, const sg_classic_item *), int (*cancel)(void *),
                             sg_classic_report *report);
 sg_catalogue_rows *sg_catalogue_classic_ids(sg_catalogue *catalogue);
 int32_t sg_catalogue_begin_classic(sg_catalogue *catalogue, int64_t count);
-int32_t sg_catalogue_put_classic(sg_catalogue *catalogue, const char *key, const char *record, const char *source);
+int32_t sg_catalogue_put_classic(sg_catalogue *catalogue, const char *key, const char *record, const char *source, bool edited);
+int32_t sg_catalogue_classic_edits(sg_catalogue *catalogue, const char *key, const char *source,
+                                   const char *edits, const char *note, bool undo);
 
 // Status results are 0 on success and -1 on failure unless stated otherwise.
 // Strings passed in are NUL-terminated UTF-8 and are not retained.

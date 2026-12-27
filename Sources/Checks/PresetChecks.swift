@@ -322,6 +322,14 @@ extension Checks {
                    equal.supported.count == 2 && equal.unsupported.isEmpty,
                    "invalid or matching Colour Grading leaves valid legacy controls intact")
         let colour = try read(#"c:ConvertToGrayscale="False""#)
+        for fields in [#"c:ConvertToGrayscale="False" c:Highlights2012="0""#,
+                       #"c:Highlights2012="0" c:ConvertToGrayscale="False""#] {
+            var reset = Edits()
+            reset.profile = .mono
+            reset.basic?.highlights = 20
+            try read(fields).apply(to: &reset)
+            try expect(reset.basic == BasicEdits(), "explicit Basic resets survive a treatment change in either order")
+        }
         var bands = Edits()
         try read(#"c:GrayMixerRed="60" c:GrayMixerOrange="-50" c:LuminanceAdjustmentRed="5""#).apply(to: &bands)
         let manual = try read(#"c:AutoGrayscaleMix="False" c:GrayMixerRed="0" c:GrayMixerAqua="-101""#,

@@ -86,7 +86,8 @@ package struct Preset: Identifiable, Sendable {
 
     /// What a preset does to one photo, in the words of the Develop panels. A part of which only some
     /// settings can be used counts as adapted, as does a profile mapped to sliders.
-    package struct Effect: Equatable, Sendable {
+    package struct Effect: Codable, Equatable, Sendable {
+        var applied: Bool { !changes.isEmpty || !adapted.isEmpty }
         package let changes, adapted, skipped: [String]
     }
 
@@ -107,6 +108,11 @@ package struct Preset: Identifiable, Sendable {
     package static func labels(_ keys: [String]) -> [String] {
         let parts: [(String, [String])] = [
             ("", ["ProcessVersion", "Version", "ToneCurveName", "HasCrop", "AlreadyApplied"]),
+            ("Vignette style", ["PostCropVignetteStyle"]),
+            ("Guided Upright", ["UprightTransform_"]),
+            ("Remove Chromatic Aberration", ["AutoLateralCA"]),
+            ("Lens Blur", ["LensBlur"]),
+            ("Missing camera profile", ["MissingCameraProfile"]),
             ("Profile", ["Look", "CameraProfile", "ProfileName", "RequiresRGBTables"]),
             ("Black and white", ["ConvertToGrayscale", "GrayMixer", "AutoGrayscaleMix"]),
             ("White balance", ["WhiteBalance", "Temperature", "Tint", "IncrementalT"]),
@@ -275,7 +281,10 @@ package struct Preset: Identifiable, Sendable {
             return
         }
         if let framing { edits.framing = framing }
-        for (key, value) in controls { Self.assign(key, value, to: &edits) }
+        // Treatment may clear a neutral Basic record. Apply it first so
+        // explicitly supplied zero sliders survive in either field order.
+        if let mono = controls[Self.grayscale] { Self.assign(Self.grayscale, mono, to: &edits) }
+        for (key, value) in controls where key != Self.grayscale { Self.assign(key, value, to: &edits) }
         if !pointCurves.isEmpty {
             var curves = edits.curves ?? CurveEdits()
             for (channel, curve) in pointCurves {

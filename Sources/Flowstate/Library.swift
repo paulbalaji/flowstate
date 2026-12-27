@@ -1794,9 +1794,15 @@ extension Library {
     }
 
     func importClassic() {
-        guard let plan = classicPlan, !plan.photos.isEmpty, !classicDone, sheet == .classicImport else { return }
+        guard let plan = classicPlan, plan.count > 0, !classicDone, sheet == .classicImport else { return }
         run(wait: "Finish importing first") { [self] in
+            let updated: [UInt64]
+            let prior: [Photo]
+            let changes: [(Int, Photo)]
             do {
+                updated = plan.updates.isEmpty ? [] : try model.identities(plan.updates.map(\.id))
+                changes = try classicChanges(updated, plan.updates)
+                prior = changes.map { photos[$0.0] }
                 try await catalogue.importClassic(plan) { classicProgress = $0 }
             } catch {
                 classicPlan = nil
@@ -1804,18 +1810,19 @@ extension Library {
                 throw error
             }
             let before = BeforeImport(scope: scope, filter: filter, selected: selected, current: current)
+            for (slot, photo) in changes { photos[slot] = photo }
             photos.append(contentsOf: plan.photos)
-            index()
-            let ids = try model.identities(plan.photos.map(\.id))
-            registerUndo(catalogueChange: true) { try $0.undoClassic(ids, before: before) }
+            index(changed: changes.map(\.0))
+            let ids = plan.photos.isEmpty ? [] : try model.identities(plan.photos.map(\.id))
+            registerUndo(catalogueChange: true) { try $0.undoClassic(ids, updated: updated, prior: prior, before: before) }
             classicDone = true
-            status = photoCountLabel(ids.count, verb: "Imported")
+            status = photoCountLabel(plan.count, verb: "Imported")
         }
     }
 
     func closeClassic(undoImport: Bool = false) {
         if let job { job.cancel(); return }
-        let first = classicPlan?.photos.first
+        let first = classicPlan?.photos.first ?? classicPlan?.updates.first
         classicPlan = nil
         sheet = nil
         guard classicDone, let first else { return }
@@ -1833,14 +1840,34 @@ extension Library {
         }
     }
 
-    private func undoClassic(_ ids: [UInt64], before: BeforeImport) throws {
+    // A provisional photo can finish loading or move between Undo and Redo.
+    // Follow the model identity and restore only what the import changed.
+    private func classicChanges(_ ids: [UInt64], _ values: [Photo]) throws -> [(Int, Photo)] {
+        try zip(ids, values).map { id, value in
+            guard let slot = model.slot(id) else { throw Failure("The imported photos changed. Try again.") }
+            var photo = photos[slot]
+            photo.edits = value.edits
+            photo.classicNote = value.classicNote
+            return (slot, photo)
+        }
+    }
+
+    private func undoClassic(_ ids: [UInt64], updated: [UInt64], prior: [Photo], before: BeforeImport) throws {
         let slots = ids.compactMap(model.slot)
-        guard slots.count == ids.count, let start = slots.first, slots.elementsEqual(start..<(start + ids.count)) else { throw Failure("The imported photos changed. Try again.") }
+        let start = slots.first ?? photos.count
+        guard slots.count == ids.count, slots.elementsEqual(start..<(start + ids.count)) else {
+            throw Failure("The imported photos changed. Try again.")
+        }
         let records = slots.map { photos[$0] }
-        let saved = try catalogue.remove(records, undoClassic: true)
-        model.remove(slots)
-        photos.removeSubrange(start..<(start + ids.count))
-        index(moved: true)
+        let changes = try classicChanges(updated, prior)
+        let transferred = changes.map { photos[$0.0] }
+        let saved = try catalogue.remove(records, undoClassic: true, restoringEdits: changes.map(\.1))
+        for (slot, photo) in changes { photos[slot] = photo }
+        if !slots.isEmpty {
+            model.remove(slots)
+            photos.removeSubrange(start..<(start + slots.count))
+        }
+        index(moved: !slots.isEmpty, changed: changes.map(\.0))
         scope = before.scope
         filter = before.filter
         selected = before.selected
@@ -1849,14 +1876,18 @@ extension Library {
         startMonitoring()
         status = "Import undone"
         registerUndo(catalogueChange: true) { library in
-            guard slots[0] <= library.photos.count, records.allSatisfy({ library.model.find($0.id) == nil }) else {
+            guard slots.isEmpty || start <= library.photos.count && records.allSatisfy({ library.model.find($0.id) == nil }) else {
                 throw Failure("A photo is already in this catalogue.")
             }
-            try library.catalogue.restore(saved, as: records)
-            // The whole import occupied one range. Later Add jobs may follow it.
-            library.photos.insert(contentsOf: records, at: slots[0])
-            library.index(moved: true, changed: slots, restoring: ids)
-            library.registerUndo(catalogueChange: true) { try $0.undoClassic(ids, before: before) }
+            let redo = try library.classicChanges(updated, transferred)
+            try library.catalogue.restore(saved, as: records, reapplyingEdits: redo.map(\.1))
+            for (slot, photo) in redo { library.photos[slot] = photo }
+            if !redo.isEmpty { library.index(changed: redo.map(\.0)) }
+            if !slots.isEmpty {
+                library.photos.insert(contentsOf: records, at: start)
+                library.index(moved: true, changed: slots, restoring: ids)
+            }
+            library.registerUndo(catalogueChange: true) { try $0.undoClassic(ids, updated: updated, prior: prior, before: before) }
             library.startMonitoring()
             library.resumeAdding()
         }

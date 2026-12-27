@@ -415,7 +415,7 @@ const ledger_schema =
 pub export fn sg_catalogue_classic_ids(self: *Catalogue) ?*Rows {
     if (scalarEquals(self.db, "SELECT count(*) FROM sqlite_schema WHERE name='classic_imports'", "0"))
         return self.prepare("SELECT NULL WHERE 0") catch null;
-    return self.prepare("SELECT id FROM classic_imports") catch null;
+    return self.prepare("SELECT json_object('id',id,'edited',edited) FROM classic_imports") catch null;
 }
 
 pub export fn sg_catalogue_begin_classic(self: *Catalogue, count: i64) i32 {
@@ -430,20 +430,40 @@ pub export fn sg_catalogue_begin_classic(self: *Catalogue, count: i64) i32 {
         return -1;
     }
     self.next_photo = start;
-    self.classic = self.prepare("INSERT INTO classic_imports(id) VALUES(?)") catch {
+    self.classic = self.prepare("INSERT INTO classic_imports(id,edited) VALUES(?,?)") catch {
         self.rollback();
         return -1;
     };
     return 0;
 }
 
-pub export fn sg_catalogue_put_classic(self: *Catalogue, key: [*:0]const u8, record: [*:0]const u8, source: [*:0]const u8) i32 {
+pub export fn sg_catalogue_put_classic(self: *Catalogue, key: [*:0]const u8, record: [*:0]const u8, source: [*:0]const u8, edited: bool) i32 {
     const insert = self.classic orelse return status(self.fail("No Lightroom import is active."));
     defer _ = c.sqlite3_reset(insert);
     defer _ = c.sqlite3_clear_bindings(insert);
-    if (c.sqlite3_bind_text(insert, 1, source, -1, null) != c.SQLITE_OK or c.sqlite3_step(insert) != c.SQLITE_DONE)
+    if (c.sqlite3_bind_text(insert, 1, source, -1, null) != c.SQLITE_OK or
+        c.sqlite3_bind_int(insert, 2, @intFromBool(edited)) != c.SQLITE_OK or c.sqlite3_step(insert) != c.SQLITE_DONE)
         return status(self.sqliteFail());
     return sg_catalogue_put_photo(self, key, record);
+}
+
+// Run after inserts, in the same transaction as Import, Undo or Redo.
+// Claim the source once under the write lock. Preserve the current row,
+// including any new rating, completed preview, relink and export history.
+pub export fn sg_catalogue_classic_edits(self: *Catalogue, key: [*:0]const u8, source: [*:0]const u8, edits: [*:0]const u8, note: [*:0]const u8, undo: bool) i32 {
+    if (self.writing != .normal or c.sqlite3_get_autocommit(self.db) != 0)
+        return status(self.fail("No Lightroom import is active."));
+    const changed = "The imported photos changed. Try again.";
+    const claim = if (undo) "UPDATE classic_imports SET edited=0 WHERE id=? AND edited=1" else "UPDATE classic_imports SET edited=1 WHERE id=? AND edited=0";
+    write(self, claim, &.{source}) catch return -1;
+    if (c.sqlite3_changes(self.db) != 1) return status(self.fail(changed));
+    write(self,
+        \\UPDATE photos SET record=CASE WHEN ?2='null' THEN json_remove(json_set(record,'$.edits',json(?1)),'$.classicNote')
+        \\ ELSE json_set(record,'$.edits',json(?1),'$.classicNote',json(?2)) END
+        \\WHERE path=?3 AND record->>'classicID'=?4
+    , &.{ edits, note, key, source }) catch return -1;
+    if (c.sqlite3_changes(self.db) != 1) return status(self.fail(changed));
+    return 0;
 }
 
 fn sg_catalogue_begin_photos(self: *Catalogue) i32 {
