@@ -940,27 +940,23 @@ float3 surround(float3 rgb, float3 base, float a) {
     float spread = min(sqrt(max(0.f, base.z - m * m)), 2 * max(0.f, m - v));
     float lo = low(rgb), hi = high(rgb);
     float dark = sqrt(saturate(lo)) - y, bright = sqrt(saturate(hi)) - y;
-    float ratio, gain;
-    if (a > 0) {
-        float gap = m - y;
-        float guide = y + gap / (1 + 1000 * gap * gap + 60 * spread * spread);
-        float square = guide * guide;
-        float headroom = min(1 - square * square * square, 12 * (1 - y));
-        float densityScale = .6f + min(.43f, 3 * v);
-        float depth = densityScale * a * (1 + .35f * a) * headroom * (.24f + .10f * v + .6f * dark + y);
-        ratio = 1 / (guide + (1 - guide) * exp(depth));
-        gain = ratio * ratio * (1 + .24f * a);
-    } else {
-        float contrast = v * (y - v), gap = m - v;
-        float density = .92f - 2.1f * y + 2.51f * v + 3.14f * contrast + 1.59f * gap + spread
-                        + .95f * (dark + bright) - a * (.14f + .79f * v - .25f * y);
-        float chroma = -.53f + 2 * y + .08f * v + .34f * gap - 1.68f * spread + 1.8f * (dark + bright)
-                       - a * (.34f + 3.6f * v);
-        ratio = 1 / (y + (1 - y) * exp(a * max(0.f, density)));
-        gain = ratio * exp(a * clamp(chroma, -1.f, 2.5f));
-    }
+    float contrast = v * (y - v), gap = m - v;
+    float density = a > 0 ? .24f - .59f * y + 1.91f * v - 1.15f * contrast - .24f * gap + 1.34f * spread
+                                + .42f * (dark + bright) + a * (.22f + 1.66f * v - y)
+                          : .92f - 2.1f * y + 2.51f * v + 3.14f * contrast + 1.59f * gap + spread
+                                + .95f * (dark + bright) - a * (.14f + .79f * v - .25f * y);
+    float chroma = a > 0 ? .1f + .67f * y + 1.3f * v - .7f * (gap + spread) + 1.3f * dark + .35f * bright
+                               + a * (.24f * v - .11f)
+                         : -.53f + 2 * y + .08f * v + .34f * gap - 1.68f * spread + 1.8f * (dark + bright)
+                               - a * (.34f + 3.6f * v);
+    float delta = m - y;
+    float guide = a > 0 ? y + delta / (1 + 1000 * delta * delta + 60 * spread * spread) : y;
+    float square = guide * guide;
+    float headroom = a > 0 ? min(1 - square * square * square, 12 * (1 - y)) : 1;
+    float ratio = 1 / (guide + (1 - guide) * exp(a * headroom * max(0.f, density)));
     float g = light(rgb);
     float target = g <= 0 || g >= 1 ? g : clamp(g * ratio * ratio, min(g, 1e-7f), max(g, .99997f));
+    float gain = ratio * exp(a * clamp(chroma, -1.f, 2.5f));
     if (lo < g) gain = min(gain, (target - min(1e-6f, lo)) / (g - lo));
     if (hi > g) gain = min(gain, (max(.99997f, hi) - target) / (hi - g));
     return target + (rgb - g) * gain;

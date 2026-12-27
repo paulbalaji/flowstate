@@ -18,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Enable Profile Corrections** has no effect with the new Adobe profiles, so it is greyed out there. It still works for RAW files with other profiles.
 - A photo that needs more memory than your Mac has shows an error instead of opening.
 - Highlights and Shadows keep flat areas even beside strong edges. Large Shadows lifts preserve more contrast in dark areas.
-- Texture, Dehaze, sharpening and noise reduction now respond more like Lightroom across different photos. Strong Dehaze keeps blue skies cleaner.
+- Texture, sharpening and noise reduction have revised strengths. Dehaze preserves detail near white without darkening clear scenes as much.
 - Positive Clarity brings out detail without shifting the brightness of a plain grey image.
 - The pointer shows what a drag will do on sliders, curves, colour wheels and the crop frame.
 
