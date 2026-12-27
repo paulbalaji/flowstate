@@ -143,7 +143,7 @@ jobs:
         run: |
           Scripts/package.sh tools
           # Preserve executable permissions and the signed bundle across runners.
-          tar -C .build -cf "$RUNNER_TEMP/app.tar" flowstate.app AppChecks RenderPairs Screenshots wordmark.svg howe-ridge.jpg
+          tar -C .build -cf "$RUNNER_TEMP/app.tar" flowstate.app AppChecks AppChecks.app-sha256 RenderPairs Screenshots wordmark.svg howe-ridge.jpg
       - uses: actions/upload-artifact@v7
         with:
           name: app

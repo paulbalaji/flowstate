@@ -79,7 +79,8 @@ import os
               sg_mark_selection(library.workspace), !library.send(.copy) else { throw Failure("Grid") }
         print("PASS packaged Zig workspace, macOS shortcuts and temporary SQLite catalogue")
         if let packaged {
-            print((try checkPackage(packaged, root) ? "PASS" : "SKIP") + " the packaged app opens its window, keeps to its own home and quits")
+            try checkPackage(packaged, root)
+            print("PASS the packaged app opens its window, keeps to its own home and quits")
         }
         try checkUpdatedPhotos(root)
         print("PASS upgrade review lists only changed edits and protects unreadable originals")
@@ -99,8 +100,10 @@ import os
         // Each of these says what it found, so one run shows every failure.
         var failures = 0
         func check(_ name: String, _ body: () throws -> Bool) {
-            do { print((try body() ? "PASS " : "SKIP ") + name) }
-            catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
+            do {
+                guard try body() else { throw Failure("This Mac cannot run it") }
+                print("PASS " + name)
+            } catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
         }
         check("pending edits survive Add, Undo and Redo, previews end on verification") {
             try checkReferenceEdits(root)
@@ -261,7 +264,7 @@ import os
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app") { try checkAppMenu(root) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
-        check("the window opens at the next start, also after it was closed and with macOS set to keep windows") { try checkReopening(root) }
+        check("a closed window opens at the next start and a minimised one stays minimised, with macOS set to keep windows") { try checkReopening(root) }
         check("Import waits for its button, Escape leaves nothing behind, and a review outlives its window") { try checkImportScreen(root) }
         check("Bursts from Add, Copy, a later import and one after Stop become a stack only on request") { try checkBurstImport(root) }
         check("No key reaches a photo that a closed stack hides, however it was selected") { try checkHiddenPhotos(root) }

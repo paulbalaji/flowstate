@@ -48,6 +48,8 @@ struct Flowstate: App {
     @AppStorage("canvasShade") private var canvasShade = Style.canvasShade
     /// The checks of the menu bar need the running app.
     static var started: ((Projects) -> Void)?
+    /// Ordering a window while macOS is still minimising it would open it. The check of that switches this off.
+    static var ordersWindowBack = true
     private var library: Library? { projects.opening ? nil : projects.library }
 
     init() {
@@ -100,7 +102,7 @@ struct Flowstate: App {
                 // Test runs stay behind whatever is being used on this Mac.
                 if ProcessInfo.processInfo.environment["FLOWSTATE_BACKGROUND"] != nil {
                     NSApp.setActivationPolicy(.accessory)
-                    DispatchQueue.main.async { NSApp.windows.forEach { $0.orderBack(nil) } }
+                    if Self.ordersWindowBack { DispatchQueue.main.async { NSApp.windows.forEach { $0.orderBack(nil) } } }
                     return
                 }
                 NSApp.setActivationPolicy(.regular)
