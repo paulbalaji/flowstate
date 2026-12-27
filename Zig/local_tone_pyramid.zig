@@ -5,7 +5,7 @@ const develop = @import("develop.zig");
 const local = @import("neighbourhood.zig");
 const Picture = develop.Picture;
 
-const Level = struct {
+pub const Level = struct {
     values: []f32,
     width: usize,
     height: usize,
@@ -93,15 +93,17 @@ pub fn filter(pic: *Picture, scratch: std.mem.Allocator, op: anytype) !void {
 
         fn finish(self: @This(), picture: *Picture, first: usize, end: usize) void {
             for (first..end) |y| {
-                const pair = self.coarse.expand(y);
+                const pair = self.coarse.expand(y + picture.origin[1]);
                 for (picture.rows(y, y + 1), 0..) |*rgb, x| {
                     const v = light(rgb.*);
-                    const guide = self.filter_op.remap(v, pair.at(x, v), 1);
+                    const guide = self.filter_op.remap(v, pair.at(x + picture.origin[0], v), 1);
                     rgb.* = self.filter_op.adjust(rgb.*, v, guide);
                 }
             }
         }
     };
+    if (pic.guides) |g| if (g.phase != .scene)
+        return develop.parallel(pic, Pass{ .coarse = g.tone, .filter_op = op }, Pass.finish);
     var levels: [@bitSizeOf(usize)]Level = undefined;
     var count: usize = 0;
     defer for (levels[0..count]) |level| scratch.free(level.values);
@@ -126,6 +128,11 @@ pub fn filter(pic: *Picture, scratch: std.mem.Allocator, op: anytype) !void {
             const pair = coarse.expand(y);
             for (dest.row(y), 0..) |*v, x| v.* = op.remap(v.*, pair.at(x, v.*), scale);
         }
+    }
+    if (pic.guides) |g| {
+        g.tone = levels[0];
+        g.tone.values = try g.storage.allocator().dupe(f32, levels[0].values);
+        if (op.highlights == 0 and op.shadows == 0) return;
     }
     try develop.parallel(pic, Pass{ .coarse = levels[0], .filter_op = op }, Pass.finish);
 }

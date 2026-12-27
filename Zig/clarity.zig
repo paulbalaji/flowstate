@@ -6,7 +6,8 @@ const local = @import("neighbourhood.zig");
 const surround = @import("surround.zig");
 
 const Soften = struct {
-    strength: f32,
+    pub const guide_name = "soften";
+    amount: f32,
     pub const sigma = 0.014;
 
     pub fn measure(_: Soften, tile: surround.Tile) @Vector(1, f32) {
@@ -19,12 +20,13 @@ const Soften = struct {
         const gain = @min(0.77, 2.65 * (y - 0.06), 1.48 * (1 - y));
         const difference = base[0] - y * y;
         const lift = difference / (1 + 0.85 * @max(0, difference));
-        return local.relight(rgb, y, self.strength * gain * lift, 1);
+        return local.relight(rgb, y, self.amount * gain * lift, 1);
     }
 };
 
 const Enhance = struct {
     amount: f32,
+    pub const guide_name = "enhance";
     const Field = @Vector(2, f32);
     pub const sigma = 0.16;
 
@@ -70,9 +72,14 @@ pub fn softening(amount: f32) f32 {
 }
 
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
-    if (s.clarity == 0) return;
     const amount = s.clarity / 100;
-    if (amount < 0) return surround.apply(pic, scratch, Soften{ .strength = softening(amount) });
+    // Capture the other direction before changing the input.
+    if (pic.guides) |g| if (g.phase == .scene) {
+        if (amount >= 0) try surround.apply(pic, scratch, Soften{ .amount = 0 });
+        if (amount <= 0) try surround.apply(pic, scratch, Enhance{ .amount = 0 });
+    };
+    if (amount == 0) return;
+    if (amount < 0) return surround.apply(pic, scratch, Soften{ .amount = softening(amount) });
     try surround.apply(pic, scratch, Enhance{ .amount = amount });
 }
 
