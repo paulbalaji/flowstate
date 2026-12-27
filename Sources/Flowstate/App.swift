@@ -39,7 +39,7 @@ struct Flowstate: App {
     @Environment(\.openWindow) private var openWindow
     @ViewState private var projects = Projects()
     @AppStorage("canvasShade") private var canvasShade = Style.canvasShade
-    private var library: Library? { projects.library }
+    private var library: Library? { projects.opening ? nil : projects.library }
     private var collection: String? {
         if case .album(let name) = library?.scope { return name }
         return nil
@@ -55,7 +55,9 @@ struct Flowstate: App {
         let size = initialSize
         Window("flowstate", id: "main") {
             Group {
-                if let library {
+                if projects.opening {
+                    ProgressView("Opening catalogue…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let library {
                     Workspace(lib: library, projects: projects, canvasShade: $canvasShade)
                         .modifier(CardMonitor(lib: library))
                         .onAppear { library.loadPresets() }
@@ -87,9 +89,9 @@ struct Flowstate: App {
                 ProjectActions(projects: projects).disabled(projects.busy)
                 Divider()
                 Button("Import…") { library?.sheet = .ingest }.keyboardShortcut("i")
-                    .disabled(library?.job != nil || library?.presenting == true)
+                    .disabled(projects.busy || library == nil)
                 Button("Export…") { library?.sheet = .export }.keyboardShortcut("e")
-                    .disabled(library?.job != nil || library?.presenting == true || library?.current == nil)
+                    .disabled(projects.busy || library?.current == nil)
             }
             CommandMenu("Library") {
                 Button("New Collection from Selection…") { library?.sheet = .album }

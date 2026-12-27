@@ -504,9 +504,12 @@ final class Library {
         return model.positions(selected, visible: true).map { items[$0] }
     }
 
-    init(catalogue: Catalogue) throws {
+    convenience init(catalogue: Catalogue) throws {
+        try self.init(catalogue: catalogue, loaded: catalogue.loadUpdated())
+    }
+
+    init(catalogue: Catalogue, loaded: [Photo]) throws {
         self.catalogue = catalogue
-        let loaded = try catalogue.loadUpdated()
         viewer = Imaging(previews: catalogue.previews)
         if let change = catalogue.upgrade {
             model.updated = change.slots
