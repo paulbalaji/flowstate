@@ -153,8 +153,8 @@ extension Checks {
         let large = try pixels(finished(edits))
         edits.roughness = 100
         try expect(large != grain && large != pixels(finished(edits)), "independent grain size and roughness")
-        try expect(edits.setXMP("GrainFrequency", value: 40) && edits.roughness == 40 &&
-                   !edits.setXMP("GrainAmount", value: 101) && !edits.setXMP("Unrelated", value: 0), "finishing XMP validation")
+        try expect(setXMP(&edits, \.finishing, "GrainFrequency", value: 40) && edits.roughness == 40 &&
+                   !setXMP(&edits, \.finishing, "GrainAmount", value: 101) && !setXMP(&edits, \.finishing, "Unrelated", value: 0), "finishing XMP validation")
         try expect(try JSONDecoder().decode(FinishingEdits.self, from: JSONEncoder().encode(edits)) == edits,
                    "finishing values persist")
     }

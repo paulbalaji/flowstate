@@ -32,14 +32,14 @@ pub export fn sg_preset_white_mode(mode: [*:0]const u8) WhiteMode {
 }
 
 fn scalar(node: *const Node, low: f64, high: f64) !f64 {
-    if (node.first != null) return invalid;
+    if (node.first != null or node.table) return invalid;
     const v = try file.number(node.text);
     if (v < low or v > high) return invalid;
     return v;
 }
 
 fn boolean(node: *const Node) !bool {
-    if (node.first != null) return invalid;
+    if (node.first != null or node.table) return invalid;
     if (std.ascii.eqlIgnoreCase(node.text, "true") or is(node.text, "1")) return true;
     if (std.ascii.eqlIgnoreCase(node.text, "false") or is(node.text, "0")) return false;
     return invalid;
@@ -52,15 +52,15 @@ fn code(s: Str) !f64 {
     return @as(f64, @floatFromInt(value)) / 255;
 }
 
-fn curve(a: Allocator, node: *const Node) !d.Curve {
+fn curve(a: Allocator, node: *const Node, composite: bool) !d.Curve {
     var points: [256]Point = undefined;
     var count: usize = 0;
     const seq = node.child("rdf:Seq");
-    if (node.text.len != 0) return invalid;
-    if (seq) |list| if (list != node.first or list.next != null or list.text.len != 0) return invalid;
+    if (node.text.len != 0 or node.attributes or (seq == null and !node.table)) return invalid;
+    if (seq) |list| if (list.attributes or list != node.first or list.next != null or list.text.len != 0) return invalid;
     var item = (seq orelse node).first;
     while (item) |entry| {
-        if (entry.first != null or count == points.len) return invalid;
+        if (entry.attributes or entry.first != null or count == points.len) return invalid;
         var x: f64 = undefined;
         var y: f64 = undefined;
         if (seq != null) {
@@ -81,14 +81,25 @@ fn curve(a: Allocator, node: *const Node) !d.Curve {
         count += 1;
     }
     if (count < 2) return invalid;
-    // Keep inset endpoints. Adding flat knots would also change the
-    // curvature of the interior intervals in the natural spline.
+    // Only the composite gets a flat toe and shoulder. Extra channel
+    // knots change the natural spline and shift the midtone hue.
+    if (composite) {
+        if (points[0].x > 0) {
+            std.mem.copyBackwards(Point, points[1..][0..count], points[0..count]);
+            points[0].x = 0;
+            count += 1;
+        }
+        if (points[count - 1].x < 1) {
+            points[count] = .{ .x = 1, .y = points[count - 1].y };
+            count += 1;
+        }
+    }
     if (count == 2 and points[0].x == 0 and points[0].y == 0 and points[1].x == 1 and points[1].y == 1) return .{};
     return .{ .points = (try a.dupe(Point, points[0..count])).ptr, .count = count };
 }
 
 fn slider(s: *d.Settings, node: *const Node) !bool {
-    const key = node.key;
+    const key = canonical(node.key);
     const Field = struct { Str, *f32, f64, f64 };
     const cal = &s.calibration;
     const fields = [_]Field{
@@ -97,7 +108,7 @@ fn slider(s: *d.Settings, node: *const Node) !bool {
         .{ "ParametricDarks", &s.regions[1], -100, 100 },                 .{ "ParametricLights", &s.regions[2], -100, 100 },                        .{ "ParametricHighlights", &s.regions[3], -100, 100 },
         .{ "ParametricShadowSplit", &s.splits[0], 1, 99 },                .{ "ParametricMidtoneSplit", &s.splits[1], 1, 99 },                       .{ "ParametricHighlightSplit", &s.splits[2], 1, 99 },
         .{ "Vibrance", &s.vibrance, -100, 100 },                          .{ "Saturation", &s.saturation, -100, 100 },                              .{ "ColorGradeBlending", &s.blending, 0, 100 },
-        .{ "SplitToningBalance", &s.balance, -100, 100 },                 .{ "Texture", &s.texture, -100, 100 },                                    .{ "Clarity2012", &s.clarity, -100, 100 },
+        .{ "ColorGradeBalance", &s.balance, -100, 100 },                  .{ "Texture", &s.texture, -100, 100 },                                    .{ "Clarity2012", &s.clarity, -100, 100 },
         .{ "Dehaze", &s.dehaze, -100, 100 },                              .{ "LuminanceSmoothing", &s.luminance, 0, 100 },                          .{ "LuminanceNoiseReductionDetail", &s.luma_detail, 0, 100 },
         .{ "LuminanceNoiseReductionContrast", &s.luma_contrast, 0, 100 }, .{ "ColorNoiseReduction", &s.chroma, 0, 100 },                            .{ "ColorNoiseReductionDetail", &s.chroma_detail, 0, 100 },
         .{ "ColorNoiseReductionSmoothness", &s.smoothness, 0, 100 },      .{ "Sharpness", &s.sharpen, 0, 150 },                                     .{ "SharpenRadius", &s.radius, 0.5, 3 },
@@ -131,12 +142,11 @@ fn slider(s: *d.Settings, node: *const Node) !bool {
         }
     }
     inline for (.{ "Shadow", "Midtone", "Highlight", "Global" }, 0..) |zone, i| {
-        const split = i == 0 or i == 2;
-        const prefix = if (split) "SplitToning" else "ColorGrade";
+        const prefix = "ColorGrade";
         if (is(key, prefix ++ zone ++ "Hue")) {
             s.grading[i].hue = try scalar(node, 0, 360);
             return true;
-        } else if (is(key, prefix ++ zone ++ (if (split) "Saturation" else "Sat"))) {
+        } else if (is(key, prefix ++ zone ++ "Sat")) {
             s.grading[i].saturation = try scalar(node, 0, 100);
             return true;
         } else if (is(key, "ColorGrade" ++ zone ++ "Lum")) {
@@ -168,9 +178,69 @@ fn channel(key: Str) ?usize {
     return null;
 }
 
+const Alias = struct { old: Str, current: Str };
+const aliases = [_]Alias{
+    .{ .old = "SplitToningShadowHue", .current = "ColorGradeShadowHue" },
+    .{ .old = "SplitToningShadowSaturation", .current = "ColorGradeShadowSat" },
+    .{ .old = "SplitToningHighlightHue", .current = "ColorGradeHighlightHue" },
+    .{ .old = "SplitToningHighlightSaturation", .current = "ColorGradeHighlightSat" },
+    .{ .old = "SplitToningBalance", .current = "ColorGradeBalance" },
+};
+
+fn canonical(key: Str) Str {
+    for (aliases) |alias| if (is(key, alias.old)) return alias.current;
+    return key;
+}
+
+fn oneOf(key: Str, keys: []const Str) bool {
+    for (keys) |k| if (is(key, k)) return true;
+    return false;
+}
+
 fn metadata(key: Str) bool {
-    for ([_]Str{ "Name", "ShortName", "SortName", "Description", "Group", "Copyright", "UUID", "Version", "CompatibleVersion", "ProcessVersion", "PresetType", "HasSettings", "Cluster", "ContactInfo", "Stubbed" }) |name| if (is(key, name)) return true;
-    return std.mem.startsWith(u8, key, "Supports") or std.mem.startsWith(u8, key, "ShowIn") or std.mem.startsWith(u8, key, "rdf:");
+    return oneOf(key, &.{ "Name", "ShortName", "SortName", "Description", "Group", "Copyright", "UUID", "Version", "PresetType", "HasSettings", "Cluster", "ContactInfo" }) or
+        std.mem.startsWith(u8, key, "AsShot") or std.mem.startsWith(u8, key, "Supports") or std.mem.startsWith(u8, key, "ShowIn") or std.mem.startsWith(u8, key, "rdf:");
+}
+
+// A catalogue stores the complete current state, including inactive groups,
+// cached legacy controls and metadata. Only report actual omissions.
+fn inactive(node: *const Node) bool {
+    const k = node.key;
+    if (node.table and node.first == null) return true;
+    if (oneOf(k, &.{
+        "ProcessVersion",       "CompatibleVersion",          "ToneCurveName2012",
+        "Brightness",           "Contrast",                   "Exposure",
+        "Shadows",              "CustomTemperature",          "CustomTint",
+        "OverrideLookVignette", "EnableDistractionRemoval",   "DepthMapInfo",
+        "HDRMaxValue",          "MissingCameraProfileDigest", "orientation",
+        "GlowDirection",        "GlowSpread",                 "GlowStyle",
+    })) return true;
+    if (std.mem.startsWith(u8, k, "LensProfile") and !is(k, "LensProfileEnable")) return true;
+    if (std.mem.startsWith(u8, k, "Upright") and !oneOf(k, &.{ "UprightTransform_5", "UprightMode" })) return true;
+    if (std.mem.startsWith(u8, k, "Defringe") and !std.mem.endsWith(u8, k, "Amount")) return true;
+    if (is(k, "CurveRefineSaturation")) return is(node.text, "100");
+    if (is(k, "LensBlur")) return is(node.value("Active"), "false");
+    return node.first == null and (is(node.text, "0") or is(node.text, "false") or node.text.len == 0);
+}
+
+const Control = extern struct {
+    key: [*:0]const u8,
+    value: f64,
+    adapted: bool,
+};
+
+const Info = extern struct {
+    title: ?[*:0]const u8 = null,
+    group: ?[*:0]const u8 = null,
+    mode: WhiteMode = .manual,
+    treatment: bool = false,
+    crop: bool = false,
+};
+
+const profile_keys = [_]Str{ "CameraProfile", "CameraProfileDigest", "ProfileName", "Look", "RGBTable", "LookTable" };
+
+fn optionalScalar(parent: *const Node, key: Str, low: f64, high: f64) ?f64 {
+    return scalar(parent.child(key) orelse return null, low, high) catch null;
 }
 
 // Nested profile hints must have one unambiguous source.
@@ -183,11 +253,16 @@ fn body(n: *const Node) !*const Node {
 fn label(parent: *const Node, key: Str) Str {
     const n = parent.child(key) orelse return "";
     if (n.child("rdf:Alt")) |alt| return alt.value("rdf:li");
+    if (n.table) return n.value("en-US");
     return n.text;
 }
 
 const Preset = struct {
     arena: std.heap.ArenaAllocator,
+    source: file.Source,
+    info: Info = .{},
+    controls: std.ArrayList(Control) = .empty,
+    requested: std.ArrayList([*:0]const u8) = .empty,
     raw: Raw = .{},
     edits: d.Settings = .{},
     unavailable: ?[*:0]const u8 = null,
@@ -207,52 +282,177 @@ const Preset = struct {
         return creative.monochrome(scratch, encoded.text, id, is(node.key, "RGBTable"));
     }
 
-    fn map(self: *Preset, node: *const Node, parent: *const Node) !bool {
-        const key = node.key;
-        if (is(key, "Exposure2012")) {
-            self.raw.exposure_ev = try scalar(node, -5, 5);
-        } else if (is(key, "ConvertToGrayscale") or is(key, "CameraProfile") or is(key, "ProfileName")) {
-            return true;
-        } else if (std.mem.startsWith(u8, key, "GrayMixer") and !self.edits.black_and_white and parent.child("ConvertToGrayscale") != null) {
-            return false;
-        } else if (is(key, "WhiteBalance") or is(key, "Temperature") or is(key, "Tint")) {
-            switch (whiteMode(parent.value("WhiteBalance"))) {
-                .manual => {},
-                .as_shot => return is(key, "WhiteBalance"),
-                .auto, .unsupported => return false,
-            }
-            const temp = parent.child("Temperature") orelse return false;
-            const tint = parent.child("Tint") orelse return false;
-            self.raw.temperature = try scalar(temp, 2000, 50000);
-            self.raw.tint = try scalar(tint, -150, 150);
-            self.raw.custom_white = true;
-        } else return slider(&self.edits, node);
-        return true;
+    fn set(self: *Preset, key: Str, number: f64, adapted: bool) !void {
+        const value = if (is(key, "Contrast2012"))
+            1 + number / 200
+        else if (is(key, "Saturation"))
+            1 + number / 100
+        else if (is(key, "Vibrance"))
+            number / 100
+        else if (is(key, "Temperature"))
+            number - 6500
+        else
+            number;
+        const a = self.arena.allocator();
+        if (adapted or is(key, "ConvertToGrayscale")) {
+            for (self.controls.items) |*entry| if (is(key, std.mem.span(entry.key))) {
+                entry.value = value;
+                entry.adapted = adapted;
+                return;
+            };
+        }
+        try self.controls.append(a, .{ .key = try a.dupeSentinel(u8, canonical(key), 0), .value = value, .adapted = adapted });
+        try self.record(key, true);
     }
 
-    fn fields(self: *Preset, parent: *const Node, profile: bool, scratch: Allocator) !void {
-        var seen: std.StringHashMapUnmanaged(void) = .empty;
-        var item = parent.first;
+    fn fields(self: *Preset, root: *const Node, scratch: Allocator) !void {
+        const catalogue = self.source == .catalogue;
+        const strict = self.source == .strict;
+        const standalone = is(root.value("PresetType"), "Look") or root.child("RGBTable") != null or root.child("LookTable") != null;
+        var seen: std.StringHashMapUnmanaged(bool) = .empty;
+        var item = root.first;
+        var valid_profile = true;
+        while (item) |node| : (item = node.next) {
+            if (node.key.len == 0 or seen.count() >= 1024) return invalid;
+            if (metadata(node.key)) continue;
+            const field = try seen.getOrPut(scratch, node.key);
+            field.value_ptr.* = field.found_existing;
+            if (field.found_existing) {
+                if (strict or catalogue) return invalid;
+                valid_profile = false;
+            }
+        }
+
+        const a = self.arena.allocator();
+        const title = if (root.table) root.title else label(root, "Name");
+        if (title.len != 0) self.info.title = try a.dupeSentinel(u8, title, 0);
+        if (!root.table and label(root, "Group").len != 0) self.info.group = try a.dupeSentinel(u8, label(root, "Group"), 0);
+        self.info.mode = if (seen.get("WhiteBalance") orelse false) .unsupported else whiteMode(root.value("WhiteBalance"));
+        const manual = self.info.mode == .manual;
+        const temp = if (manual and !(seen.get("Temperature") orelse false)) optionalScalar(root, "Temperature", 2000, 10000) else null;
+        const tint = if (manual and !(seen.get("Tint") orelse false)) optionalScalar(root, "Tint", -150, 150) else null;
+        const paired = temp != null and tint != null;
+        if (paired) {
+            self.raw.temperature = temp.?;
+            self.raw.tint = tint.?;
+            self.raw.custom_white = true;
+        }
+
+        var crop_fields: usize = 0;
+        var bad_crop = false;
+        item = root.first;
         while (item) |node| : (item = node.next) {
             const key = node.key;
-            if (key.len == 0) return invalid;
             if (metadata(key)) continue;
-            if (seen.count() >= 1024 or (try seen.getOrPut(scratch, key)).found_existing) return invalid;
-            if (is(key, "CameraModelRestriction") and node.text.len == 0) continue;
-            if (std.mem.startsWith(u8, key, "Table_") or is(key, "Look")) continue;
-            if (profile and is(key, "Amount")) continue;
-            if (is(key, "ToneCurveName2012") and parent.child("ToneCurvePV2012") != null) continue;
-            if (is(key, "RGBTableAmount") and parent.child("RGBTable") != null) continue;
-            if (is(key, "LookTable") or is(key, "RGBTable")) {
-                try self.record(key, false);
+            if (oneOf(key, &profile_keys)) continue;
+            if (seen.get(key).?) {
+                if (root.child(key) == node) try self.record(key, false);
                 continue;
             }
-            if (profile) continue;
+            if (is(key, "CameraModelRestriction") and node.text.len == 0) continue;
+            if (oneOf(key, &.{ "AutoGrayscaleMix", "RequiresRGBTables" }) and !(boolean(node) catch true)) continue;
+            if (strict and (standalone or oneOf(key, &.{ "ProcessVersion", "CompatibleVersion", "Stubbed" }))) continue;
+            if (is(key, "WhiteBalance")) {
+                if (self.info.mode == .as_shot) try self.record(key, true) else if (!paired) try self.record(key, false);
+                continue;
+            }
+            if (is(key, "Temperature") or is(key, "Tint")) {
+                if (self.info.mode == .as_shot) continue;
+                const value = if (is(key, "Temperature")) temp else tint;
+                if (value != null and (!catalogue or paired)) try self.set(key, value.?, false) else try self.record(key, false);
+                continue;
+            }
+            if (is(key, "ConvertToGrayscale")) {
+                const mono = boolean(node) catch {
+                    if (strict) return invalid;
+                    valid_profile = false;
+                    try self.record(key, false);
+                    continue;
+                };
+                self.edits.black_and_white = mono;
+                try self.set(key, @floatFromInt(@intFromBool(mono)), false);
+                continue;
+            }
             if (channel(key)) |i| {
-                self.edits.curves[i] = try curve(self.arena.allocator(), node);
+                self.edits.curves[i] = curve(a, node, i == 0) catch |err| {
+                    if (strict or err == error.OutOfMemory) return err;
+                    valid_profile = false;
+                    try self.record(key, false);
+                    continue;
+                };
                 try self.record(key, true);
-            } else try self.record(key, try self.map(node, parent));
+                continue;
+            }
+            if (is(key, "HasCrop") and catalogue) continue;
+            const crop = oneOf(key, &.{ "CropLeft", "CropRight", "CropTop", "CropBottom", "CropAngle" });
+            if ((crop or is(key, "PostCropVignetteStyle")) and !strict) {
+                if (!catalogue or !crop) {
+                    try self.record(key, false);
+                    continue;
+                }
+                if (!is(key, "CropAngle")) crop_fields += 1;
+                _ = slider(&self.edits, node) catch {
+                    bad_crop = true;
+                    continue;
+                };
+                continue;
+            }
+            const value = self.map(node) catch |err| {
+                if (strict) return err;
+                valid_profile = false;
+                try self.record(key, false);
+                continue;
+            };
+            if (value) |v| {
+                // A valid modern grading field takes precedence in either order.
+                const current = canonical(key);
+                if (!is(key, current) and !(seen.get(current) orelse false)) {
+                    if (root.child(current)) |other| {
+                        var sample = d.Settings{};
+                        if (slider(&sample, other) catch false) {
+                            if (v != try file.number(other.text)) {
+                                try self.record(key, false);
+                                continue;
+                            }
+                        }
+                    }
+                }
+                try self.set(key, v, false);
+            } else if (!catalogue or !inactive(node)) try self.record(key, false);
         }
+        if (catalogue) {
+            if (!bad_crop and crop_fields == 4) {
+                self.info.crop = true;
+            } else if (bad_crop or crop_fields != 0 or self.edits.straighten != 0 or is(root.value("HasCrop"), "true")) {
+                try self.record("Crop", false);
+            }
+        }
+        const low, const mid, const high = self.edits.splits;
+        if (low >= mid or mid >= high) {
+            if (strict) return invalid;
+            valid_profile = false;
+        }
+        for (profile_keys) |key| {
+            if (root.child(key) != null or (is(key, "Look") and is(root.value("PresetType"), "Look")))
+                try self.requested.append(a, try a.dupeSentinel(u8, key, 0));
+        }
+        if (self.requested.items.len != 0) {
+            if (valid_profile or catalogue) self.profile(root, standalone, scratch) catch |err| {
+                if (strict or err == error.OutOfMemory) return err;
+            };
+            if (strict or !self.info.treatment) for (self.requested.items) |key| {
+                try self.record(std.mem.span(key), strict);
+            };
+        }
+    }
+
+    fn map(self: *Preset, node: *const Node) !?f64 {
+        if (is(node.key, "Exposure2012")) {
+            self.raw.exposure_ev = try scalar(node, -5, 5);
+            return self.raw.exposure_ev;
+        }
+        if (!try slider(&self.edits, node)) return null;
+        return try file.number(node.text);
     }
 
     // Strength estimated from paired exports of public photos. Fold it into
@@ -270,12 +470,7 @@ const Preset = struct {
         self.adapted = true;
     }
 
-    fn parse(self: *Preset, input: Str) !void {
-        var temp = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-        defer temp.deinit();
-        const scratch = temp.allocator();
-        const root = try file.read(scratch, input);
-        const standalone = is(root.value("PresetType"), "Look") or root.child("RGBTable") != null or root.child("LookTable") != null;
+    fn profile(self: *Preset, root: *const Node, standalone: bool, scratch: Allocator) !void {
         const nested = root.child("Look");
         if (nested != null and standalone) return invalid;
         const wrapper = if (nested) |n| try body(n) else root;
@@ -304,42 +499,80 @@ const Preset = struct {
             request.table_monochrome = request.table_monochrome or mono;
         }
         const mapped = profiles.map(request);
+        if (!mapped.replaced and mapped.selection == .colour and root.child("CameraProfile") == null and root.child("ProfileName") == null and self.source != .strict) return;
+        self.info.treatment = true;
         self.edits.black_and_white = mapped.selection == .monochrome;
         if (mapped.replaced) self.unavailable = try self.arena.allocator().dupeSentinel(u8, request.original(), 0);
-        try self.fields(root, standalone, scratch);
-        if (has_profile) try self.record("Look", true);
+        if (self.source != .strict) {
+            const mono: f64 = if (self.edits.black_and_white) 1 else 0;
+            try self.set("ConvertToGrayscale", mono, false);
+        }
         const name = if (request.name.len != 0) request.name else request.profile;
         if (name.len != 0) {
             const strength = if (has_profile) wrapper.child("Amount") else null;
             const amount = if (strength) |n| scalar(n, 0, 2) catch 0 else 1;
             self.adapt(name, @floatCast(amount));
         }
-        if (self.keys[0].items.len + self.keys[1].items.len == 0) return invalid;
-        const a, const b, const c = self.edits.splits;
+        if (self.adapted) {
+            if (self.edits.black_and_white) {
+                try self.set("Contrast2012", self.edits.contrast, true);
+                try self.set("GrayMixerAqua", self.edits.grey_mix[4], true);
+                try self.set("GrayMixerBlue", self.edits.grey_mix[5], true);
+            } else try self.set("Saturation", self.edits.saturation, true);
+        }
+    }
+
+    fn parse(self: *Preset, input: Str) !void {
+        var temp = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        defer temp.deinit();
+        const scratch = temp.allocator();
+        const root = try file.read(scratch, input, self.source);
+        if (self.source == .catalogue and !is(root.value("ProcessVersion"), "15.4")) return error.UnknownProcess;
+        try self.fields(root, scratch);
+        if (!self.info.crop and self.keys[0].items.len + self.keys[1].items.len == 0) return invalid;
         const l, const t, const r, const bottom = self.edits.crop;
-        if (a >= b or b >= c or l >= r or t >= bottom) return invalid;
+        if (self.source == .strict and (l >= r or t >= bottom)) return invalid;
         self.raw.develop = &self.edits;
     }
 };
 
 pub export fn sg_preset_read(bytes: ?[*]const u8, len: usize, out: ?*?*Preset) c_int {
+    return sg_preset_translate(.strict, bytes, len, out);
+}
+
+pub export fn sg_preset_translate(source: file.Source, bytes: ?[*]const u8, len: usize, out: ?*?*Preset) c_int {
     const slot = out orelse return 1;
     slot.* = null;
     const data = bytes orelse return 1;
     if (len > 8 << 20 or len > std.math.maxInt(usize) - @intFromPtr(data)) return 2;
     const page = std.heap.page_allocator;
     const preset = page.create(Preset) catch return 4;
-    preset.* = .{ .arena = std.heap.ArenaAllocator.init(page) };
+    preset.* = .{ .source = source, .arena = std.heap.ArenaAllocator.init(page) };
     preset.parse(data[0..len]) catch |err| {
         sg_preset_release(preset);
         return switch (err) {
             error.OutOfMemory => 4,
             error.InvalidTable => 3,
+            error.UnknownProcess => 5,
             else => 2,
         };
     };
     slot.* = preset;
     return 0;
+}
+
+pub export fn sg_preset_info(preset: *const Preset) Info {
+    return preset.info;
+}
+
+pub export fn sg_preset_control(preset: *const Preset, index: usize) ?*const Control {
+    if (index >= preset.controls.items.len) return null;
+    return &preset.controls.items[index];
+}
+
+pub export fn sg_preset_requested(preset: *const Preset, index: usize) ?[*:0]const u8 {
+    if (index >= preset.requested.items.len) return null;
+    return preset.requested.items[index];
 }
 
 pub export fn sg_preset_settings(preset: *const Preset) *const Raw {

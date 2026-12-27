@@ -25,6 +25,7 @@ package struct Preset: Identifiable, Sendable {
     private let whiteMode: sg_white_mode
     package var automaticWhiteBalance: Bool { whiteMode == SG_WB_AUTO }
     private let controls: [String: Double]
+    private var framing: CropFraming?
     private let pointCurves: [Channel: PointCurve]
 
     init(url: URL, name: String, folder: String, saved: SavedSettings, skipped: [String]) {
@@ -42,7 +43,7 @@ package struct Preset: Identifiable, Sendable {
         pointCurves = [:]
     }
 
-    private enum Channel: String, Sendable {
+    private enum Channel: String, CaseIterable, Sendable {
         case composite = "ToneCurvePV2012"
         case red = "ToneCurvePV2012Red"
         case green = "ToneCurvePV2012Green"
@@ -142,10 +143,7 @@ package struct Preset: Identifiable, Sendable {
         return words.replacingOccurrences(of: "Color", with: "Colour").replacingOccurrences(of: " color", with: " colour")
     }
 
-    private static let crs = "http://ns.adobe.com/camera-raw-settings/1.0/"
-    private static let rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
     private static let grayscale = "ConvertToGrayscale"
-    private static let profileFields = ["CameraProfile", "CameraProfileDigest", "ProfileName", "Look", "RGBTable", "LookTable"]
 
     package func support(on photo: Photo) -> (supported: [String], unsupported: [String]) {
         (supported, unsupported)
@@ -176,70 +174,6 @@ package struct Preset: Identifiable, Sendable {
         ProfileReport(requested: requestedProfiles, applied: [], nativeLook: edits.profile.title)
     }
 
-    private static let metadata: Set<String> = [
-        "Name", "ShortName", "SortName", "Description", "Group", "Copyright", "UUID", "Version",
-        "PresetType", "HasSettings", "Cluster", "ContactInfo"
-    ]
-
-    // Accept only one ordered RDF sequence of 8-bit input/output pairs.
-    // Never flatten a nested mask or part of a malformed curve into a global edit.
-    private static func pointCurve(_ node: XMLNode, channel: Channel) -> PointCurve? {
-        func children(_ element: XMLElement) -> [XMLNode] {
-            (element.children ?? []).filter {
-                $0.kind != .text || $0.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) != ""
-            }
-        }
-        guard let property = node as? XMLElement, property.attributes?.isEmpty != false else { return nil }
-        let content = children(property)
-        guard content.count == 1, let sequence = content.first as? XMLElement,
-              sequence.uri == rdf, sequence.localName == "Seq", sequence.attributes?.isEmpty != false else { return nil }
-        let items = children(sequence)
-        guard (2...256).contains(items.count) else { return nil }
-        var pairs = [(UInt8, UInt8)]()
-        for item in items {
-            guard let entry = item as? XMLElement, entry.uri == rdf, entry.localName == "li",
-                  entry.attributes?.isEmpty != false, entry.children?.allSatisfy({ $0.kind == .text }) == true,
-                  let pair = entry.stringValue?.split(separator: ",", omittingEmptySubsequences: false),
-                  pair.count == 2, let x = UInt8(pair[0].trimmingCharacters(in: .whitespacesAndNewlines)),
-                  let y = UInt8(pair[1].trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
-            pairs.append((x, y))
-        }
-        return pointCurve(pairs, channel: channel)
-    }
-
-    private static func pointCurve(_ pairs: [(UInt8, UInt8)], channel: Channel) -> PointCurve? {
-        var points = pairs.map { CurvePoint(Double($0.0) / 255, Double($0.1) / 255) }
-        // Keep the composite curve's toe and shoulder. On individual channels
-        // extra knots bend the spline through the midtones and shift the hue.
-        if channel == .composite, let first = points.first, let last = points.last {
-            if first.x > 0 { points.insert(CurvePoint(0, first.y), at: 0) }
-            if last.x < 1 { points.append(CurvePoint(1, last.y)) }
-        }
-        return PointCurve(points: points)
-    }
-
-    // Read only the treatment from the profile. Nested controls belong to the
-    // profile, never to the global sliders or to a mask.
-    private struct Treatment {
-        let mono: Bool
-        let name: String?
-        let controls: [String: Double]
-
-        init?(_ data: Data) {
-            var preset: OpaquePointer?
-            let status = data.withUnsafeBytes { sg_preset_read($0.bindMemory(to: UInt8.self).baseAddress, $0.count, &preset) }
-            guard status == 0, let preset else { return nil }
-            defer { sg_preset_release(preset) }
-            mono = sg_preset_profile(preset) == SG_MONOCHROME
-            name = sg_preset_unavailable_profile(preset).map { String(cString: $0) }
-            guard let edits = sg_preset_adapted(preset)?.pointee else { controls = [:]; return }
-            controls = mono ? ["Contrast2012": 1 + Double(edits.contrast) / 200,
-                               "GrayMixerAqua": Double(edits.grey_mix.4),
-                               "GrayMixerBlue": Double(edits.grey_mix.5)]
-                            : ["Saturation": 1 + Double(edits.saturation) / 100]
-        }
-    }
-
     private init(url: URL) throws {
         let invalid = Failure("Invalid or unsupported preset.")
         let limit = 8 * 1024 * 1024
@@ -248,182 +182,86 @@ package struct Preset: Identifiable, Sendable {
               try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { throw invalid }
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
-        guard let data = try file.read(upToCount: limit + 1), data.count <= limit, !data.contains(0) else { throw invalid }
-        if suffix == "lrtemplate" {
-            try self.init(url: url, legacy: LegacyTemplate(data), data: data)
-            return
-        }
-        guard let xml = String(data: data, encoding: .utf8),
-              !xml.contains("<!DOCTYPE"), !xml.contains("<!ENTITY") else { throw invalid }
-
-        let document = try XMLDocument(xmlString: xml, options: [.nodeLoadExternalEntitiesNever])
-        guard let root = document.rootElement() else { throw invalid }
-        let rdf: XMLElement
-        if root.uri == Self.rdf && root.localName == "RDF" {
-            rdf = root
-        } else if root.uri == "adobe:ns:meta/", root.localName == "xmpmeta",
-                  let element = root.elements(forLocalName: "RDF", uri: Self.rdf).first {
-            rdf = element
-        } else { throw invalid }
-
-        // Only the outer Description contains global controls. Masks and profiles
-        // may contain nested descriptions with identical field names.
-        var fields = [String: String]()
-        var curves = [Channel: PointCurve]()
-        var ignored = Set<String>()
-        var title: String?, folder: String?
-        for description in rdf.elements(forLocalName: "Description", uri: Self.rdf) {
-            for node in (description.attributes ?? []) + (description.children ?? []) {
-                guard node.uri == Self.crs, let key = node.localName else { continue }
-                if key == "Look" {
-                    ignored.insert(key)
-                    continue
-                }
-                if let channel = Channel(rawValue: key) {
-                    guard curves[channel] == nil, !ignored.contains(key), let curve = Self.pointCurve(node, channel: channel) else {
-                        curves[channel] = nil
-                        ignored.insert(key)
-                        continue
-                    }
-                    curves[channel] = curve
-                    continue
-                }
-                let text = node.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                if key == "Name" {
-                    let alt = (node as? XMLElement)?.elements(forLocalName: "Alt", uri: Self.rdf).first
-                    title = alt?.elements(forLocalName: "li", uri: Self.rdf).first?.stringValue ?? text
-                }
-                if key == "PresetType" && text == "Look" { ignored.insert("Look") }
-                if key == "Group" {
-                    let alt = (node as? XMLElement)?.elements(forLocalName: "Alt", uri: Self.rdf).first
-                    folder = alt?.elements(forLocalName: "li", uri: Self.rdf).first?.stringValue ?? text
-                }
-                if Self.metadata.contains(key) || key.hasPrefix("AsShot") ||
-                    key.hasPrefix("ShowIn") || key.hasPrefix("Supports") { continue }
-                if key == "CameraModelRestriction" && text.isEmpty { continue }
-                if key == "RequiresRGBTables" && ["false", "0"].contains(text.lowercased()) { continue }
-                if node.children?.contains(where: { $0.kind == .element }) == true || fields[key] != nil {
-                    ignored.insert(key)
-                } else {
-                    fields[key] = text
-                }
-            }
-        }
-        try self.init(url: url, title: title, group: folder, fields: fields, curves: curves, unmapped: ignored, data: data)
+        guard let data = try file.read(upToCount: limit + 1), data.count <= limit else { throw invalid }
+        try self.init(url: url, data: data, source: suffix == "xmp" ? SG_XMP : SG_TEMPLATE)
     }
 
-    private init(url: URL, legacy: LegacyTemplate, data: Data) throws {
-        var fields = [String: String]()
-        var curves = [Channel: PointCurve]()
-        var ignored = Set<String>()
-        for (key, value) in legacy.settings {
-            if let channel = Channel(rawValue: key), let pairs = value.points, let curve = Self.pointCurve(pairs, channel: channel) {
-                curves[channel] = curve
-            } else if let text = value.text {
-                fields[key] = text
-            } else {
-                // A nested setting (e.g. a mask) must never become a global edit.
-                ignored.insert(key)
-            }
-        }
-        try self.init(url: url, title: legacy.title, group: nil, fields: fields, curves: curves, unmapped: ignored, data: data)
+    enum TranslationFailure: Error {
+        case unknownProcess, invalid
     }
 
-    private init(url: URL, title: String?, group folder: String?, fields: [String: String], curves: [Channel: PointCurve],
-                 unmapped: Set<String>, data: Data) throws {
-        var ignored = unmapped
-        var settings = [String: Double]()
-        if let value = fields[Self.grayscale], !ignored.contains(Self.grayscale) {
-            switch value.lowercased() {
-            case "true", "1": settings[Self.grayscale] = 1
-            case "false", "0": settings[Self.grayscale] = 0
-            default: ignored.insert(Self.grayscale)
-            }
+    package init(url: URL, data: Data, source: sg_preset_source, width: Int = 0, height: Int = 0, orientation: Int = 0) throws {
+        var handle: OpaquePointer?
+        let status = data.withUnsafeBytes {
+            sg_preset_translate(source, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, &handle)
         }
-        requestedProfiles = Self.profileFields.filter { fields[$0] != nil || ignored.contains($0) }
-        for key in requestedProfiles { ignored.insert(key) }
-        if !requestedProfiles.isEmpty, let treatment = Treatment(data),
-           treatment.name != nil || treatment.mono || fields["ProfileName"] != nil || fields["CameraProfile"] != nil {
-            settings[Self.grayscale] = treatment.mono ? 1 : 0
-            ignored.subtract(requestedProfiles)
-            let source = treatment.name?.prefix(120).split(whereSeparator: \.isWhitespace).joined(separator: " ") ?? "Profile"
-            adaptedControls = treatment.controls
-            let sliders = treatment.controls.isEmpty ? "" : treatment.mono ? ", Contrast, B&W Mix (Aqua, Blue)" : ", Saturation"
-            adaptedProfile = "\(source) → \(treatment.mono ? Profile.mono.title : Profile.colour.title)\(sliders)"
-        } else {
-            adaptedProfile = nil
-            adaptedControls = [:]
+        if status == 5 { throw TranslationFailure.unknownProcess }
+        guard status == 0, let handle, let edits = sg_preset_settings(handle)?.pointee.develop?.pointee else {
+            throw TranslationFailure.invalid
         }
-        whiteMode = ignored.contains("WhiteBalance") ? SG_WB_UNSUPPORTED : sg_preset_white_mode(fields["WhiteBalance"] ?? "")
-        let asShot = whiteMode == SG_WB_AS_SHOT
-        for (key, text) in fields where !ignored.contains(key) && !requestedProfiles.contains(key) && key != "WhiteBalance" && key != Self.grayscale {
-            if whiteMode != SG_WB_MANUAL && (key == "Temperature" || key == "Tint") {
-                if !asShot { ignored.insert(key) }
-                continue
-            }
-            // flowstate only uses manual B&W Mix values.
-            if key == "AutoGrayscaleMix", ["false", "0"].contains(text.lowercased()) { continue }
-            guard let value = Double(text), value.isFinite else { ignored.insert(key); continue }
-            switch key {
-            case "Exposure2012" where (-5...5).contains(value): settings[key] = value
-            case "Contrast2012" where (-100...100).contains(value): settings[key] = 1 + value / 200
-            case "Saturation" where (-100...100).contains(value): settings[key] = 1 + value / 100
-            case "Vibrance" where (-100...100).contains(value): settings[key] = value / 100
-            case "Temperature" where (2000...10000).contains(value): settings[key] = value - 6500
-            case "Tint" where (-150...150).contains(value): settings[key] = value
-            default:
-                var sample = Edits()
-                if Self.applyExtra(key, value, to: &sample) { settings[key] = value }
-                else { ignored.insert(key) }
-            }
-        }
-        // Old and new names can target the same slider. Resolve conflicts
-        // after validation so an invalid setting cannot displace a valid one.
-        for (legacy, current) in [
-            ("SplitToningShadowHue", "ColorGradeShadowHue"),
-            ("SplitToningShadowSaturation", "ColorGradeShadowSat"),
-            ("SplitToningHighlightHue", "ColorGradeHighlightHue"),
-            ("SplitToningHighlightSaturation", "ColorGradeHighlightSat"),
-            ("SplitToningBalance", "ColorGradeBalance"),
-        ] {
-            if let old = settings[legacy], let new = settings[current], old != new {
-                settings[legacy] = nil
-                ignored.insert(legacy)
-            }
-        }
-        if !asShot, fields["WhiteBalance"] != nil,
-           whiteMode != SG_WB_MANUAL || settings["Temperature"] == nil || settings["Tint"] == nil {
-            ignored.insert("WhiteBalance")
-        }
-        guard asShot || !settings.isEmpty || !curves.isEmpty || !ignored.isEmpty else { throw Failure("No preset settings.") }
+        defer { sg_preset_release(handle) }
+        let info = sg_preset_info(handle)
         id = url
-        name = title.flatMap { $0.isEmpty ? nil : $0 } ?? url.deletingPathExtension().lastPathComponent
+        name = info.title.map { String(cString: $0) } ?? url.deletingPathExtension().lastPathComponent
         let parent = url.deletingLastPathComponent()
-        group = folder.flatMap { $0.isEmpty ? nil : $0 } ??
+        group = info.group.map { String(cString: $0) } ??
             (Self.defaultLocations.contains { $0.standardizedFileURL.path == parent.path } ? "User presets" : parent.lastPathComponent)
-        settings.merge(adaptedControls) { _, adapted in adapted }
+        whiteMode = info.mode
+        func keys(_ read: (Int) -> UnsafePointer<CChar>?) -> [String] {
+            var result = [String]()
+            while let key = read(result.count) { result.append(String(cString: key)) }
+            return result
+        }
+        requestedProfiles = keys { sg_preset_requested(handle, $0) }
+        var used = keys { sg_preset_key(handle, true, $0) }
+        var ignored = keys { sg_preset_key(handle, false, $0) }
+        var settings = [String: Double](), adapted = [String: Double]()
+        var index = 0
+        while let entry = sg_preset_control(handle, index)?.pointee {
+            let key = String(cString: entry.key)
+            settings[key] = entry.value
+            if entry.adapted { adapted[key] = entry.value }
+            index += 1
+        }
         controls = settings
+        adaptedControls = adapted
+        if info.treatment {
+            let mono = sg_preset_profile(handle) == SG_MONOCHROME
+            let original = sg_preset_unavailable_profile(handle).map { String(cString: $0) }
+            let label = original?.prefix(120).split(whereSeparator: \.isWhitespace).joined(separator: " ") ?? "Profile"
+            let sliders = adapted.isEmpty ? "" : mono ? ", Contrast, B&W Mix (Aqua, Blue)" : ", Saturation"
+            adaptedProfile = "\(label) → \(mono ? Profile.mono.title : Profile.colour.title)\(sliders)"
+        } else { adaptedProfile = nil }
+        var curves = [Channel: PointCurve]()
+        for (channel, list) in zip(Channel.allCases, [edits.curves.0, edits.curves.1, edits.curves.2, edits.curves.3])
+            where used.contains(channel.rawValue) {
+            let points = UnsafeBufferPointer(start: list.points, count: list.count)
+            curves[channel] = points.isEmpty ? PointCurve() : PointCurve(points: points.map { CurvePoint($0.x, $0.y) })
+        }
         pointCurves = curves
-        supported = (Array(settings.keys) + curves.keys.map(\.rawValue) + (asShot ? ["WhiteBalance"] : [])).sorted()
+        if info.crop {
+            framing = CropFraming.fromSensor(rect: [edits.crop.0, edits.crop.1, edits.crop.2, edits.crop.3],
+                                             angle: edits.straighten, width: width, height: height, orientation: orientation)
+            if framing != nil { used.append("Crop") } else { ignored.append("Crop") }
+        }
+        supported = used.sorted()
         unsupported = ignored.sorted()
     }
 
-    private static func applyExtra(_ key: String, _ value: Double, to edits: inout Edits) -> Bool {
+    private static func assign(_ key: String, _ value: Double, to edits: inout Edits) {
         var basic = edits.basic ?? BasicEdits()
         if key == grayscale {
             basic.profile = basic.profile.treatment(monochrome: value == 1)
             edits.basic = basic == BasicEdits() ? nil : basic
-            return true
+            return
         }
         var curves = edits.curves ?? CurveEdits()
         var colour = edits.colour ?? ColourEdits()
         var finishing = edits.finishing ?? FinishingEdits()
-        if basic.setXMP(key, value: value) { edits.basic = basic }
-        else if curves.setXMP(key, value: value) { edits.curves = curves }
-        else if colour.setXMP(key, value: value) { edits.colour = colour == ColourEdits() ? nil : colour }
-        else if finishing.setXMP(key, value: value) { edits.finishing = finishing }
-        else { return false }
-        return true
+        if basic.assign(key, value: value) { edits.basic = basic }
+        else if curves.assign(key, value: value) { edits.curves = curves }
+        else if colour.assign(key, value: value) { edits.colour = colour == ColourEdits() ? nil : colour }
+        else if finishing.assign(key, value: value) { edits.finishing = finishing }
     }
 
     package func apply(to photo: inout Photo) {
@@ -436,7 +274,8 @@ package struct Preset: Identifiable, Sendable {
             edits.apply(saved.edits, groups: saved.applicable(raw: raw))
             return
         }
-        for (key, value) in controls { _ = Self.applyExtra(key, value, to: &edits) }
+        if let framing { edits.framing = framing }
+        for (key, value) in controls { Self.assign(key, value, to: &edits) }
         if !pointCurves.isEmpty {
             var curves = edits.curves ?? CurveEdits()
             for (channel, curve) in pointCurves {

@@ -48,36 +48,36 @@ package struct FinishingEdits: Codable, Hashable, Sendable {
 
     package init() {}
 
-    package mutating func setXMP(_ key: String, value: Double) -> Bool {
+    mutating func assign(_ key: String, value: Double) -> Bool {
         switch key {
-        case "Sharpness" where (0...150).contains(value): sharpen = value
-        case "SharpenRadius" where (0.5...3).contains(value): radius = value
-        case "SharpenDetail" where (0...100).contains(value): detail = value
-        case "SharpenEdgeMasking" where (0...100).contains(value): masking = value
-        case "LuminanceSmoothing" where (0...100).contains(value): luminance = value
-        case "LuminanceNoiseReductionDetail" where (0...100).contains(value): lumaDetail = value
-        case "LuminanceNoiseReductionContrast" where (0...100).contains(value): lumaContrast = value
-        case "ColorNoiseReduction" where (0...100).contains(value): chroma = value
-        case "ColorNoiseReductionDetail" where (0...100).contains(value): chromaDetail = value
-        case "ColorNoiseReductionSmoothness" where (0...100).contains(value): smoothness = value
-        case "LensManualDistortionAmount" where (-100...100).contains(value): distortion = value
-        case "VignetteAmount" where (-100...100).contains(value): lensAmount = value
-        case "VignetteMidpoint" where (0...100).contains(value): lensMidpoint = value
-        case "PerspectiveVertical" where (-100...100).contains(value): vertical = value
-        case "PerspectiveHorizontal" where (-100...100).contains(value): horizontal = value
-        case "PerspectiveRotate" where (-10...10).contains(value): rotation = value
-        case "PerspectiveAspect" where (-100...100).contains(value): aspect = value
-        case "PerspectiveScale" where (50...150).contains(value): scale = value
-        case "PerspectiveX" where (-100...100).contains(value): offsetX = value
-        case "PerspectiveY" where (-100...100).contains(value): offsetY = value
-        case "PostCropVignetteAmount" where (-100...100).contains(value): amount = value
-        case "PostCropVignetteMidpoint" where (0...100).contains(value): midpoint = value
-        case "PostCropVignetteRoundness" where (-100...100).contains(value): roundness = value
-        case "PostCropVignetteFeather" where (0...100).contains(value): feather = value
-        case "PostCropVignetteHighlightContrast" where (0...100).contains(value): highlights = value
-        case "GrainAmount" where (0...100).contains(value): grain = value
-        case "GrainSize" where (0...100).contains(value): size = value
-        case "GrainFrequency" where (0...100).contains(value): roughness = value
+        case "Sharpness": sharpen = value
+        case "SharpenRadius": radius = value
+        case "SharpenDetail": detail = value
+        case "SharpenEdgeMasking": masking = value
+        case "LuminanceSmoothing": luminance = value
+        case "LuminanceNoiseReductionDetail": lumaDetail = value
+        case "LuminanceNoiseReductionContrast": lumaContrast = value
+        case "ColorNoiseReduction": chroma = value
+        case "ColorNoiseReductionDetail": chromaDetail = value
+        case "ColorNoiseReductionSmoothness": smoothness = value
+        case "LensManualDistortionAmount": distortion = value
+        case "VignetteAmount": lensAmount = value
+        case "VignetteMidpoint": lensMidpoint = value
+        case "PerspectiveVertical": vertical = value
+        case "PerspectiveHorizontal": horizontal = value
+        case "PerspectiveRotate": rotation = value
+        case "PerspectiveAspect": aspect = value
+        case "PerspectiveScale": scale = value
+        case "PerspectiveX": offsetX = value
+        case "PerspectiveY": offsetY = value
+        case "PostCropVignetteAmount": amount = value
+        case "PostCropVignetteMidpoint": midpoint = value
+        case "PostCropVignetteRoundness": roundness = value
+        case "PostCropVignetteFeather": feather = value
+        case "PostCropVignetteHighlightContrast": highlights = value
+        case "GrainAmount": grain = value
+        case "GrainSize": size = value
+        case "GrainFrequency": roughness = value
         default: return false
         }
         // An imported Lightroom grain recipe always uses Standard.

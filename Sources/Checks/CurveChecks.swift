@@ -19,11 +19,11 @@ var settings = Edits()
         }
         var curves = CurveEdits()
         try expect(rendered(curves) == bytes, "neutral tone curve leaves sRGB ramp intact")
-        try expect(curves.setXMP("ParametricShadowSplit", value: 30) &&
-                   !curves.setXMP("ParametricLights", value: 105) &&
-                   !curves.setXMP("ParametricTypo", value: 1) &&
+        try expect(setXMP(&curves, \.curves, "ParametricShadowSplit", value: 30) &&
+                   !setXMP(&curves, \.curves, "ParametricLights", value: 105) &&
+                   !setXMP(&curves, \.curves, "ParametricTypo", value: 1) &&
                    rendered(curves) == bytes, "curve splits alone are neutral and invalid controls are rejected")
-        try expect(curves.setXMP("ParametricShadows", value: 80), "recognises XMP parametric shadows")
+        try expect(setXMP(&curves, \.curves, "ParametricShadows", value: 80), "recognises XMP parametric shadows")
         let raised = try rendered(curves)
         try expect(raised[4 * 38] > 55 && abs(Int(raised[4 * 200]) - 200) <= 1 && raised[0] == 0,
                    "parametric shadows lift dark pixels and preserve highlights and black")
