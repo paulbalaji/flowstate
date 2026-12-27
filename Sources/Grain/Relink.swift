@@ -24,10 +24,12 @@ package struct FileStamp: Hashable, Codable {
             guard fstat(file.fileDescriptor, &info) == 0, current.identity == Identity(device: info.st_dev, inode: info.st_ino),
                   info.st_size == size, !afterRename || info.st_nlink == 1 else { return nil }
         }
-        // FAT numbers empty files by directory entry. Only a descriptor
-        // held across the rename can identify one after its number changes.
-        guard current.identity == identity || (afterRename && file != nil && size == 0) else { return nil }
-        if !requireDigest && (current == self || (afterRename && current.seconds == seconds && current.nanos == nanos)) {
+        // FAT numbers empty files by directory entry, and macOS 15 numbers any new
+        // file on FAT32 provisionally until its rename. Only a descriptor held
+        // across the rename can identify one after its number changes.
+        let renumbered = current.identity != identity
+        guard !renumbered || (afterRename && file != nil && current.identity.device == identity.device) else { return nil }
+        if !requireDigest && !renumbered && (current == self || (afterRename && current.seconds == seconds && current.nanos == nanos)) {
             return current
         }
         let handle = try file ?? FolderDiscovery.openLocal(url)
