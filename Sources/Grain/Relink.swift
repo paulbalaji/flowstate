@@ -111,7 +111,6 @@ package struct VerifiedMove: Sendable {
             }
             moves.append(VerifiedMove(details: details, photo: photo, destination: url, before: before, after: after))
         }
-        for move in moves { try move.checkUnchanged() }
         return moves
     }
 

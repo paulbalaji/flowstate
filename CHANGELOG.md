@@ -41,6 +41,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Export stops if its folder is moved or replaced. If the previous file cannot go to the Trash, the result shows its new name.
+- You can stop opening a project on an unresponsive drive. Moving a preset to the Trash no longer holds up editing.
+- A slow card or drive no longer stops you editing or cancelling during import, export or reconnection.
 - If you move to another photo while importing, the next flag or rating stays on the photo you chose.
 - An interrupted catalogue update leaves the previous catalogue intact. Retrying reuses the backup if it still matches.
 - Offline photos keep their saved previews and earlier edits across catalogue updates. Older previews are marked out of date.

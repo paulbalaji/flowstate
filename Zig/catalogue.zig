@@ -143,13 +143,29 @@ const Catalogue = struct {
                 try self.commit();
             } else {
                 if (create) try self.exec(if (project) project_schema else photos_schema);
-                try self.exec(settings_schema);
-                try addExports(self);
-                if (!try self.hasRendering()) try self.exec("ALTER TABLE photos ADD COLUMN rendering TEXT");
+                try self.completeSchema();
                 if (!existing) try self.commit();
             }
         }
         self.version = try self.dataVersion();
+    }
+
+    fn completeSchema(self: *Catalogue) Error!void {
+        try self.exec(settings_schema);
+        try addExports(self);
+        if (!try self.hasRendering()) try self.exec("ALTER TABLE photos ADD COLUMN rendering TEXT");
+    }
+
+    fn resumeSchema(self: *Catalogue) Error!void {
+        try self.exec("BEGIN IMMEDIATE");
+        self.writing = .schema;
+        errdefer self.rollback();
+        try self.checkCurrent();
+        try self.completeSchema();
+    }
+
+    fn checkCurrent(self: *Catalogue) Error!void {
+        if (try self.dataVersion() != self.version) return self.fail("The catalogue changed elsewhere. Reopen it before saving.");
     }
 
     fn begin(self: *Catalogue, sql: [*:0]const u8) Error!void {
@@ -157,8 +173,7 @@ const Catalogue = struct {
         self.writing = .normal;
         errdefer self.rollback();
         // Only commits from *other* connections advance this connection's data_version.
-        const version = try self.dataVersion();
-        if (version != self.version) return self.fail("The catalogue changed elsewhere. Reopen it before saving.");
+        try self.checkCurrent();
         self.writer = try self.prepare(sql);
     }
 
@@ -239,6 +254,10 @@ pub export fn sg_catalogue_open(path: [*:0]const u8, project: bool, create: bool
     self.* = .{ .newest = newest };
     out.* = self;
     return status(self.connect(path, project, create));
+}
+
+pub export fn sg_catalogue_resume_schema(self: *Catalogue) i32 {
+    return status(self.resumeSchema());
 }
 
 pub export fn sg_catalogue_pending(self: *const Catalogue) bool {
@@ -402,6 +421,10 @@ fn sg_catalogue_begin_photos(self: *Catalogue) i32 {
         \\INSERT INTO photos(path,record,rendering,rowid) VALUES(?1,?2,json_extract(?2,'$.rendering'),?3)
         \\ON CONFLICT(path) DO UPDATE SET record=excluded.record, rendering=excluded.rendering
     ));
+}
+
+pub export fn sg_catalogue_changes(self: *Catalogue) i64 {
+    return c.sqlite3_total_changes64(self.db);
 }
 
 // Never upsert a move. A collision or a missing source invalidates the entire
@@ -699,15 +722,17 @@ fn addExports(self: *Catalogue) Error!void {
     );
 }
 
-// The native host publishes the checked temporary file between begin and
-// commit. A failed publication rolls back the record and any new values.
-pub export fn sg_catalogue_begin_export(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) i32 {
+// Refuse a known stale replacement before touching the old file. The
+// transaction checks again after publication, including concurrent writes.
+pub export fn sg_catalogue_check_current(self: *Catalogue) i32 {
+    return status(self.checkCurrent());
+}
+
+pub export fn sg_catalogue_record_export(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) i32 {
     self.begin("INSERT INTO export_values(value) VALUES(?),(?),(?) ON CONFLICT(value) DO NOTHING") catch return -1;
-    recordExport(self, key, photo, edits, settings, rendering, digest) catch {
-        self.rollback();
-        return -1;
-    };
-    return 0;
+    defer self.rollback();
+    recordExport(self, key, photo, edits, settings, rendering, digest) catch return -1;
+    return status(self.commit());
 }
 
 fn recordExport(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) Error!void {

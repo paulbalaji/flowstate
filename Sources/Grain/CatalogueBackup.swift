@@ -6,11 +6,12 @@ extension Catalogue {
     private static let moved = Failure("The open catalogue was moved or replaced. Check the file before backing up.")
 
     @MainActor package func backup(to destination: URL) async throws {
-        guard let identity = try FileStamp(file)?.identity, atOriginalPath else { throw Self.moved }
+        guard let identity = openedIdentity else { throw Self.moved }
         try await Self.copyCatalogue(from: file, project: projectURL != nil, to: destination, identity: identity)
     }
 
-    private static func copyCatalogue(from source: URL, project: Bool, to destination: URL, identity: FileStamp.Identity) async throws {
+    @concurrent private static func copyCatalogue(from source: URL, project: Bool, to destination: URL, identity: FileStamp.Identity) async throws {
+        guard try FileStamp(source)?.identity == identity else { throw moved }
         try snapshot(from: source, project: project, to: destination, identity: identity)
     }
 

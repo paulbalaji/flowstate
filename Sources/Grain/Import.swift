@@ -315,17 +315,19 @@ package actor ImportBatch {
     private var unavailable: String?
     private var receipts = [URL: FileStamp]()
 
-    private var directory: FileHandle?
+    private var directory: DestinationDirectory?
     private var queued = Set<FileStamp.Identity>()
 
     // Keep the folder open across drive validation, transfer and the last
     // check. A replaced path cannot redirect publication or a retry.
     private func checkFolder(_ folder: URL) throws -> dev_t {
-        var opened = stat(), current = stat()
-        guard let directory, fstat(directory.fileDescriptor, &opened) == 0,
-              lstat(folder.path, &current) == 0, opened.st_dev == current.st_dev,
-              opened.st_ino == current.st_ino else { throw Failure("The destination changed during import.") }
-        return opened.st_dev
+        guard let directory else { throw Failure("The destination changed during import.") }
+        return try directory.checkDirectory(folder, during: "import")
+    }
+
+    package func checkDrives(second: ImportBatch?, cards: Set<URL>, sources: Set<URL>) throws -> Bool {
+        guard let destination else { return true }
+        return try CardImport.checkDrives(destination, second?.destination, cards: cards, sources: sources)
     }
 
     package var copiedPhotos: Int {
@@ -351,7 +353,7 @@ package actor ImportBatch {
         }
         if let destination {
             do {
-                let parent = try FolderDiscovery.openLocal(destination, directory: true)
+                let parent = try DestinationDirectory(destination)
                 directory = parent
                 try Imaging.clearPartials(in: destination, directory: parent.fileDescriptor)
                 for url in try await engine.files(in: [destination]) {
@@ -629,7 +631,7 @@ package actor ImportBatch {
             }
         }
         if destination != nil, recovery == nil {
-            let stamp = try Imaging.copyVerified(url, to: target, expected: digest, in: directory, flush: flush)
+            let stamp = try Imaging.copyVerified(url, to: target, expected: digest, in: directory?.handle, flush: flush)
             receipts[target] = stamp
             verified[digest, default: []].append((target, stamp))
         }
