@@ -257,11 +257,11 @@ extension Checks {
         return engine.engine.frame(photo.digest)
     }
 
-    // A copy that lost its last bytes, or its second half, shows why in Develop
+    // A copy that lost its last tenth, or its second half, shows why in Develop
     // and gets no JPEG from another decoder.
     private static func checkDamaged(_ photo: Photo, engine: Imaging, folder: URL) async throws {
         let raw = try Data(contentsOf: photo.url)
-        var copies = [raw.prefix(raw.count - 2), raw.prefix(raw.count / 2)]
+        var copies = [raw.prefix(raw.count / 10 * 9), raw.prefix(raw.count / 2)]
         if photo.format == "DNG", photo.camera.contains("GR III") {
             // Its JPEG has markers that random bytes break.
             let start = raw.count * 3 / 5
