@@ -378,6 +378,9 @@ final class Library {
         trackedFolders = try catalogue.trackedFolders()
         savedFilters = try catalogue.savedFilters()
         index()
+        #if TIMING
+        WindowTiming.current = { [unowned self] in current }
+        #endif
     }
 
     func loadPresets(adding urls: [URL] = []) {
