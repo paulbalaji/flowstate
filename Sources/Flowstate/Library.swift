@@ -1877,7 +1877,7 @@ final class Library {
         if !unfinished.isEmpty { ingest(unfinished, destination: nil, photographer: "") }
     }
 
-    /// What the import under way has finished so far.
+    /// The originals an Add under way has finished so far.
     @ObservationIgnored private(set) var incoming: (added: [URL], copied: Bool)?
     @ObservationIgnored private var capturePriority = Set<Photo.ID>()
 
@@ -2109,16 +2109,19 @@ final class Library {
                 completed += 1
             }
             let transferFailures = failures.count
+            // From here on only the checked copies are read.
+            let cardDone = folder != nil && failures.isEmpty && !Task.isCancelled && !importCards.isEmpty
+            if folder != nil { importCards.removeAll() }
             for (i, item) in ready.enumerated() {
                 if Task.isCancelled { waiting = ready.count - i; break }
                 let file = item.source
                 // A review only counts once the whole batch is in the catalogue.
                 if !reviewing { unfinished?.left = ready.count - i }
                 workingFile = file.lastPathComponent
-                status = "Opening \(i+1) of \(ready.count)  ·  \(file.lastPathComponent)"
+                status = "Opening \(i+1) of \(ready.count)  ·  " + (cardDone ? "You can take the card out" : file.lastPathComponent)
                 do {
                     let photo = try await batch.open(item) { [self] photo in
-                        try await discovery?.validateAddition(file)
+                        if folder == nil { try await discovery?.validateAddition(file) }
                         try Task.checkCancellation()
                         // Between grid refreshes the newest copies are not indexed yet.
                         if let existing = model.find(photo.id) ?? photos[model.count...].firstIndex(where: { $0.id == photo.id }) {
@@ -2139,7 +2142,6 @@ final class Library {
                     guard let photo, added.insert(photo.url).inserted else { continue }
                     if reviewing { reviewed.append(photo); continue }
                     if first == nil { first = photo }
-                    incoming?.added.append(file)
                     if added.count == 1 || added.count % 25 == 0 { index() }
                 } catch is CancellationError { waiting = ready.count - i; break }
                 catch { failures.append("\(file.path) · \(error.localizedDescription)") }
@@ -2415,16 +2417,12 @@ struct ImportReceipt {
     }
 
     /// A card pulled out part of the way.
-    static func disconnected(_ card: URL, _ progress: (added: [URL], copied: Bool)?) -> String {
+    static func disconnected(_ card: URL, _ added: [URL]?) -> String {
         let label = "Card disconnected.", root = card.pathComponents
         // Photos added from a disk in the same import still open.
-        let count = progress.map { progress in
-            progress.copied ? progress.added.count : progress.added.filter { $0.pathComponents.starts(with: root) }.count
-        } ?? 0
-        guard let progress, count > 0 else { return label + " Reconnect the card to import from it." }
-        let photos = photoCountLabel(count)
-        return label + (progress.copied ? " \(photos) copied so far. Reconnect the card to copy the rest."
-            : " \(photos) added so far. \(count == 1 ? "The file is" : "The files are") still on the card. Reconnect it to continue.")
+        let count = added?.filter { $0.pathComponents.starts(with: root) }.count ?? 0
+        guard count > 0 else { return label + " Reconnect the card to import from it." }
+        return label + " \(photoCountLabel(count)) added so far. \(count == 1 ? "The file is" : "The files are") still on the card. Reconnect it to continue."
     }
 }
 

@@ -1567,6 +1567,25 @@ let menuCheck = "--check-menu"
     guard lib.error == nil, lib.photos.count == 60, try manager.contentsOfDirectory(atPath: out.path).count == 60 else {
         throw Failure(lib.error ?? "The second copy does not use what the first one left")
     }
+
+    // The card goes once every copy has been checked, but before the photos are in the catalogue.
+    guard hasSession else { return }
+    let first = base.appending(path: "first.jpg")
+    try jpeg.write(to: first)
+    let stage = try ImportStage(base.appending(path: "Card out"), photo: first), other = stage.lib
+    defer { stage.close() }
+    other.ingest(files, destination: base, subfolder: "Bob", photographer: "Bob")
+    // This card is on the same drive as the folder, which Import would refuse at the start.
+    try waitFor("The copy did not start") { other.status.hasPrefix("Copying") }
+    other.importCards = [card]
+    try waitFor("Import does not say that the card can go: \(other.status)") { other.status.hasSuffix("You can take the card out") }
+    let opened = other.photos.count
+    try manager.moveItem(at: card, to: base.appending(path: "Card gone"))
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didUnmountNotification, object: nil, userInfo: [NSWorkspace.volumeURLUserInfoKey: card])
+    try waitFor("The import did not finish without the card") { other.job == nil }
+    guard opened < files.count, other.error == nil, other.photos.count == files.count + 1 else {
+        throw Failure("Taking the card out stopped the import at \(other.photos.count) photos: \(other.error ?? other.status)")
+    }
 }
 
 @MainActor private func checkImportDestinations(_ root: URL) throws {
@@ -3944,9 +3963,9 @@ private func checkImportSafety() throws -> Bool {
     ] where receipt.text != text { throw Failure("Import says \(receipt.text)") }
     let card = URL(filePath: "/Volumes/EOS", directoryHint: .isDirectory)
     let files = ["/Volumes/EOS/DCIM/1.jpg", "/Volumes/EOS/DCIM/2.jpg", "/Volumes/EOS 2/3.jpg", "/Pictures/4.jpg"].map { URL(filePath: $0) }
-    let added = ImportReceipt.disconnected(card, (files, false)), copied = ImportReceipt.disconnected(card, (files, true))
+    let added = ImportReceipt.disconnected(card, files)
     guard added.contains("2 photos added so far. The files are still on the card") else { throw Failure("After a card and a disk it says \(added)") }
-    guard copied.contains("4 photos copied"), !ImportReceipt.disconnected(card, ([files[3]], false)).contains("so far"),
+    guard !ImportReceipt.disconnected(card, [files[3]]).contains("so far"),
           !ImportReceipt.disconnected(card, nil).contains("so far") else { throw Failure("What a disconnected card says") }
     return true
 }
