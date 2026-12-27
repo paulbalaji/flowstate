@@ -87,7 +87,7 @@ extension Checks {
         var grey = Edits()
         grey.profile = .mono
         try expect(try await shot(grey).spread(Shot.hues) < 1e-3, "Monochrome is grey")
-        for profile in [Profile.vivid, .soft] {
+        for profile in [Profile.colour] {
             var edits = Edits()
             edits.profile = profile
             edits.saturation = 0
@@ -110,7 +110,7 @@ extension Checks {
         }
         let signed = -100.0...100, positive = 0.0...100
         var all = [Control]()
-        for profile in [Profile.standard, .vivid, .soft] {
+        for profile in [Profile.colour] {
             all += [
                 Control(name: "contrast \(profile.title)", range: 0.5...1.5, neutral: 1, set: { $0.contrast = $1 },
                         measure: { $0.light($0.ramp(0.5, 1)) - $0.light($0.ramp(0, 0.5)) }, before: { $0.profile = profile }),

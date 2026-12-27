@@ -168,7 +168,17 @@ extension Imaging {
         if let s = metadata.shutter { settings.append(MetadataField.shutter.label(.number(s))) }
         if let iso = metadata.iso { settings.append("ISO " + MetadataField.iso.label(.number(iso))) }
 
-        let image = try render(decode(input, edge: 2048, lens: true), edits: Edits(), edge: 2048)
+        let image: CGImage
+        if Self.raw.contains(input.pathExtension.lowercased()) {
+            let data = try Self.readCameraFile(input, limit: Self.originalLimit)
+            guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest else {
+                throw Failure("Original changed during import.")
+            }
+            let frame = try EngineFrame(data).reduced(edge: 2048)
+            image = try develop(frame, edits: Edits(), edge: 2048)
+        } else {
+            image = try render(decodePicture(input, edge: 2048), edits: Edits(), edge: 2048)
+        }
         let sample = try render(CIImage(cgImage: image), edits: Edits(), edge: 512)
         let tags = Self.classify(sample)
         let sharpness = try Self.focus(sample)
@@ -190,7 +200,7 @@ extension Imaging {
                      correctable: Self.supportsLensCorrection(input))
         photo.exif = metadata
         photo.rendering = Rendering()
-        if let file = file(neutralKey(photo, lens: true)) {
+        if let file = file(photo.isRaw ? engineKey(photo) : neutralKey(photo, lens: true)) {
             try jpeg(image, quality: 0.94).write(to: file, options: .atomic)
         }
         // Ingest has already verified the original and any destination copy.

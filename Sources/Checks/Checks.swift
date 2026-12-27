@@ -92,8 +92,6 @@ import UniformTypeIdentifiers
         try await previewIdentityChecks(root: root)
         try await renderingChecks(root: root)
         try await comparisonTIFFChecks(photo, engine: engine, root: root)
-        try await proRAWChecks(photo, engine: engine, root: root)
-        try await profileTIFFChecks(photo, engine: engine, root: root)
         try await exportFailureChecks(engine: engine, root: root)
         try await editSettingsChecks(root: root)
         try await engineChecks(photo, root: root)
@@ -232,7 +230,7 @@ import UniformTypeIdentifiers
         let tiffs = try options.plan([dng, jpeg, plain])
         try expect(tiffs.map(\.filenames) == [["sample.tif"], ["plain.tif"]], "a RAW and its JPEG make one TIFF")
         let refused = try await engine.deliver(tiffs[0], folder: folder, options: options)
-        try expect(refused.failed.count == 1 && refused.failed[0].hasSuffix("TIFF export isn’t available for this photo yet.") &&
+        try expect(refused.failed.count == 1 && refused.failed[0].hasSuffix(UnsupportedByEngine().localizedDescription) &&
                    refused.written.isEmpty, "a TIFF that cannot be drawn fails with its reason")
         let drawn = try await engine.deliver(tiffs[1], folder: folder, options: options)
         let tiff = try drawn.written.first.map { try Data(contentsOf: $0) }.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }

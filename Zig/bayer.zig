@@ -134,7 +134,12 @@ pub fn restore(raw: []const u16, output: [][3]u16, width: usize, black: [4]u16, 
                     }
                     const base = if (sample == self.limit) self.clipped[2 * (y & 1) + (x & 1)] else self.pedestal;
                     const value = @as(f32, @floatFromInt(sample -| base)) * self.scale;
-                    pixel[(x & 1) + (y & 1)] = @intFromFloat(@min(value, 65535));
+                    // A rounded f32 multiplier can leave exact sensor white
+                    // just below 65535. Retain the phase offset at other pedestals.
+                    pixel[(x & 1) + (y & 1)] = if (sample == self.limit and base == self.pedestal)
+                        65535
+                    else
+                        @intFromFloat(@min(value, 65535));
                 }
             }
         }

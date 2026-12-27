@@ -32,11 +32,11 @@ extension Checks {
             if turn == 1 {
                 photo.edits.warmth = 1000
                 photo.edits.tint = 18
-                photo.edits.profile = .vivid
+                photo.edits.profile = .mono
             }
             if turn == 2 {
                 photo.edits.crop = .square
-                photo.edits.profile = .soft
+                photo.edits.profile = .colour
                 photo.edits.basic?.highlights = -20
             }
             let frame = try await viewer.canvas(photo, revision: 0)

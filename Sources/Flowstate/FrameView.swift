@@ -2,7 +2,7 @@ import SwiftUI
 import Grain
 import GrainZig
 
-// Says when the stage does not show the photo's Adobe profile yet, or cannot.
+// Says when the stage does not show the RAW photo yet, or cannot.
 struct EngineNote: View {
     let lib: Library
 
@@ -52,7 +52,7 @@ struct FrameView: View {
 
     var body: some View {
         let source = Source(engine: ObjectIdentifier(engine), path: photo.id, digest: photo.digest, before: before,
-                            profile: before ? .standard : photo.edits.profile, revision: originalRevision)
+                            profile: before ? .colour : photo.edits.profile, revision: originalRevision)
         if edge == 640 {
             Thumbnail(engine: engine, photo: photo, originalRevision: originalRevision)
         } else {
@@ -116,7 +116,7 @@ private struct DevelopPhoto: View {
                 }
             }
             if let reason = broken ?? failure {
-                Label("Preview unavailable", systemImage: "exclamationmark.triangle")
+                Label(reason, systemImage: "exclamationmark.triangle")
                     .padding(4).background(.black.opacity(0.65)).help(reason)
             } else if shown == nil {
                 if let thumbnail = engine.cachedPreview(photo, edge: 640) {
@@ -178,11 +178,11 @@ private struct Thumbnail: View {
         let current = ready ?? retained
         let failed = failure?.request == request ? failure : nil
         let retry = photo.retryFailedThumbnail(edge: edge, failedAt: failed?.revision, revision: originalRevision)
-        // A photo whose Adobe profile failed has no picture. Never go back to the
+        // A RAW photo that failed has no picture. Never go back to the
         // temporary one, whichever edit or retry comes next.
         let broken = engine.engineFailure(photo)
         let error = broken ?? (retry ? nil : failed?.reason)
-        let image = error != nil && request.edits.profile.usesEngine ? nil : current
+        let image = error != nil && photo.isRaw ? nil : current
         let task = Work(request: request, retry: retry || outdated ? originalRevision : nil)
 
         #if TIMING
@@ -193,7 +193,7 @@ private struct Thumbnail: View {
         ZStack {
             if let image {
                 Image(decorative: image, scale: 1).resizable().scaledToFit()
-            } else if error == nil || request.edits.profile.usesEngine {
+            } else if error == nil || photo.isRaw {
                 Color.clear
                     .overlay { if error == nil, loading == request { ProgressView().controlSize(.small) } }
                     .task(id: request) {

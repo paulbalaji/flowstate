@@ -236,77 +236,20 @@ final class Library {
         if scope == .unavailable { refresh() }
     }
 
-    func profiles(for photo: Photo) -> [Profile] {
-        Profile.allCases.filter {
-            !$0.usesEngine || $0 == photo.edits.profile || viewer.offersEngine(photo)
-        }
-    }
-
-    // Photos keep their own profile if a change asks for an Adobe one that they
-    // cannot use. Its white balance goes with it. Undo restores photos as saved.
-    private func skipProfile(_ item: inout Photo, was old: Photo, _ answers: [String: Bool]) -> Skipped? {
-        guard changesEngine(item, was: old) else { return nil }
-        let supported = viewer.offersEngine(old) ? answers[old.id] : false
-        guard supported != true else { return nil }
-        let skipped = (profile: item.edits.profile, offline: supported == nil)
-        var edits = item.edits
-        (edits.profile, edits.white) = (old.edits.profile, old.edits.white)
-        (edits.warmth, edits.tint) = (old.edits.warmth, old.edits.tint)
-        item.edits = edits
-        return skipped
-    }
-    private typealias Skipped = (profile: Profile, offline: Bool)
-
-    private func changesEngine(_ item: Photo, was old: Photo) -> Bool {
-        item.edits.profile.usesEngine && !old.edits.profile.usesEngine
-    }
-
-    // The catalogue only knows the camera and ISO. Before a change to an Adobe
-    // profile the originals say whether they can use it, away from the main
-    // thread. True means that `change` runs once they have.
-    private func asksOriginals(_ indices: [Int], _ changed: [Photo], then change: @escaping @MainActor ([String: Bool]) -> Void) -> Bool {
-        let targets = indices.map { photos[$0] }
-        let unknown = zip(targets, changed).filter { changesEngine($1, was: $0) && viewer.offersEngine($0) }.map(\.0)
-        guard !unknown.isEmpty else { return false }
-        Task { [weak self, viewer] in
-            let answers = await viewer.askOriginals(unknown)
-            guard let self else { return }
-            // An edit made in the meantime must not be overwritten, and a slider
-            // still held down would overwrite this change when it is let go.
-            let ids = Set(targets.map(\.id)), now = photos.filter { ids.contains($0.id) }
-            guard now.map(\.edits) == targets.map(\.edits), !now.contains(where: { $0.id == draft?.id }) else {
-                status = "The photos changed. Try again."
-                return
-            }
-            change(answers)
-        }
-        return true
-    }
-
-    private func report(_ skipped: [Skipped]) {
-        guard let title = skipped.first?.profile.title, error == nil else { return }
-        func count(_ n: Int, _ kind: String) -> String { "\(n) \(kind)\(n == 1 ? "" : "s")" }
-        let offline = skipped.filter(\.offline).count, unable = skipped.count - offline
-        var parts = [String]()
-        if unable > 0 { parts.append("\(title) isn’t available for \(count(unable, "photo"))") }
-        if offline > 0 { parts.append("\(title) not applied to \(count(offline, "offline photo"))") }
-        status = parts.joined(separator: " · ")
-    }
-
     // Reading the revision updates the sliders when a photo finishes loading.
     func engineFrame(_ photo: Photo) -> EngineFrame? {
         _ = originalRevision
-        return photo.edits.profile.usesEngine ? viewer.engine.frame(photo.digest) : nil
+        return photo.isRaw ? viewer.engine.frame(photo.digest) : nil
     }
 
-    // The photo on the stage, if its profile needs the engine. A new original
+    // The photo on the stage, if it is a RAW. A new original
     // status starts another attempt, such as after a drive returns.
     struct EngineRequest: Equatable {
         let photo, digest: String
         let issue: OriginalIssue?
     }
     var engineRequest: EngineRequest? {
-        guard develop || loupe, let photo = active, photo.edits.profile.usesEngine else { return nil }
+        guard develop || loupe, let photo = active, photo.isRaw else { return nil }
         return EngineRequest(photo: photo.id, digest: photo.digest, issue: issue(for: photo))
     }
     // Nil while preparing.
@@ -381,9 +324,8 @@ final class Library {
 
     init(catalogue: Catalogue) throws {
         self.catalogue = catalogue
-        let lightroom = Self.lightroomResources
-        viewer = Imaging(previews: catalogue.previews, lightroom: lightroom)
-        worker = Imaging(previews: catalogue.previews, lightroom: lightroom)
+        viewer = Imaging(previews: catalogue.previews)
+        worker = Imaging(previews: catalogue.previews)
         photos = try catalogue.loadUpdated()
         trackedFolders = try catalogue.trackedFolders()
         savedFilters = try catalogue.savedFilters()
@@ -558,14 +500,9 @@ final class Library {
         updateEdits(sync ? selected : [photo.id]) { $0.edits.reset(group) }
     }
 
-    private func updateEdits(_ targets: Set<String>, answers: [String: Bool]? = nil, _ update: @escaping (inout Photo) -> Void) {
+    private func updateEdits(_ targets: Set<String>, _ update: @escaping (inout Photo) -> Void) {
         let found = photos.indices.filter { targets.contains(photos[$0].id) }
-        var changed = updated(found, update), skipped = [Skipped]()
-        if answers == nil, asksOriginals(found, changed, then: { [weak self] in self?.updateEdits(targets, answers: $0, update) }) { return }
-        defer { report(skipped) }
-        for (n, i) in found.enumerated() {
-            if let skip = skipProfile(&changed[n], was: photos[i], answers ?? [:]) { skipped.append(skip) }
-        }
+        let changed = updated(found, update)
         let edited = zip(found, changed).filter { photos[$0].edits != $1.edits }
         guard !edited.isEmpty else { return }
         before = false
@@ -721,16 +658,10 @@ final class Library {
         select(next, extending: extend)
     }
 
-    func change(_ targets: Set<String>? = nil, answers: [String: Bool]? = nil, _ update: @escaping (inout Photo) -> Void) {
+    func change(_ targets: Set<String>? = nil, _ update: @escaping (inout Photo) -> Void) {
         let ids = targets ?? selected
         let indices = photos.indices.filter { ids.contains(photos[$0].id) }
-        var changed = updated(indices, update), skipped = [Skipped]()
-        if answers == nil, asksOriginals(indices, changed, then: { [weak self] in self?.change(ids, answers: $0, update) }) { return }
-        for (n, i) in indices.enumerated() {
-            if let skip = skipProfile(&changed[n], was: photos[i], answers ?? [:]) { skipped.append(skip) }
-        }
-        saveChanges(at: indices, changed)
-        report(skipped)
+        saveChanges(at: indices, updated(indices, update))
     }
 
     private func saveChanges(at indices: [Int], _ changed: [Photo]) {
@@ -888,11 +819,6 @@ final class Library {
                 error = ([error, status].compactMap { $0 } + failures).joined(separator: "\n")
             }
         }
-    }
-
-    static var lightroomResources: URL? {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.adobe.LightroomClassicCC7")
-            .flatMap { Bundle(url: $0)?.resourceURL }
     }
 
     func export(to folder: URL, options: ExportOptions, openInJPEGmini: Bool = false) {

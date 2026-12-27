@@ -4,9 +4,6 @@ import GrainZig
 import ImageIO
 import os
 
-// Photos with an Adobe profile and every finished picture render in the Zig
-// engine. RAW files with another profile stay on Apple RAW. All calls into the
-// prepared engine live in this file.
 package enum EngineState: Equatable, Sendable {
     case ready
     case offline
@@ -16,30 +13,17 @@ package enum EngineState: Equatable, Sendable {
 
 package struct UnsupportedByEngine: LocalizedError {
     package init() {}
-    package var errorDescription: String? { "Adobe profiles aren’t available for this photo yet. Choose another profile to see it." }
-}
-
-extension Photo {
-    // A hint from the catalogue. The original itself decides when it is prepared.
-    package var offersEngine: Bool { isRaw && sg_raw_offered(camera, Int64(cameraSettings.iso ?? 0)) }
+    package var errorDescription: String? { "This camera or RAW format isn’t supported yet." }
 }
 
 extension Edits {
     package var profile: Profile {
-        get { basic?.profile ?? .standard }
+        get { basic?.profile ?? .colour }
         set {
             var settings = basic ?? BasicEdits()
             settings.profile = newValue
             basic = settings == BasicEdits() ? nil : settings
         }
-    }
-
-    // The nearest Apple RAW profile, for the temporary picture until the photo loads.
-    package var onAppleRAW: Edits {
-        var edits = self
-        if profile.usesEngine { edits.profile = profile.isMonochrome ? .mono : .standard }
-        edits.white = nil
-        return edits
     }
 }
 
@@ -48,40 +32,30 @@ extension Edits {
 package final class EngineFrame: @unchecked Sendable {
     private let handle: OpaquePointer
     let width, height: Int
-    private let dcp: Data
-    private let colour, mono: ProfileFile
     private let asShot: sg_raw_settings
 
-    init(_ raw: Data, lightroom: URL?) throws {
-        let name: String? = raw.withUnsafeBytes { bytes in
-            sg_raw_profile_name(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count).map { String(cString: $0) }
-        }
-        guard let name else { throw UnsupportedByEngine() }
-        guard let lightroom else { throw Failure("Adobe profiles need Lightroom Classic on this Mac.") }
-        colour = try ExportProfile.color.adobe(from: lightroom)
-        mono = try ExportProfile.monochrome.adobe(from: lightroom)
-        dcp = try ExportProfile.camera(name, from: lightroom)
+    init(_ raw: Data) throws {
         try Task.checkCancellation()
         var frame: OpaquePointer?, w = 0, h = 0
         let status = raw.withUnsafeBytes { bytes in
             sg_raw_prepare(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, nil, &frame, &w, &h)
         }
-        // The header looked right but the layout inside is not one the engine reads.
+        if status != 0, raw.withUnsafeBytes({ sg_raw_damaged($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }) {
+            throw Failure("This RAW file is damaged or incomplete.")
+        }
         if status == 1 { throw UnsupportedByEngine() }
         if status == 5 { throw Failure("Could not develop this RAW. The file may be damaged.") }
         if status == 9 { throw Failure("This photo needs a valid ISO in its EXIF data.") }
         guard status == 0, let frame else { throw Failure("Could not develop this RAW (\(status)).") }
         var settings = sg_raw_settings()
-        let white = dcp.withUnsafeBytes { sg_raw_as_shot(frame, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, &settings) }
-        guard white == 0 else {
+        guard sg_raw_as_shot(frame, nil, 0, &settings) == 0 else {
             sg_raw_release(frame)
-            throw Failure("flowstate can’t use the \(name) camera profile from Lightroom Classic.")
+            throw Failure("Could not read this photo’s white balance.")
         }
         (handle, width, height, asShot) = (frame, w, h, settings)
     }
 
     private init(_ source: EngineFrame, handle: OpaquePointer, width: Int, height: Int) {
-        (dcp, colour, mono) = (source.dcp, source.colour, source.mono)
         (self.handle, self.width, self.height, asShot) = (handle, width, height, source.asShot)
     }
 
@@ -101,7 +75,7 @@ package final class EngineFrame: @unchecked Sendable {
         guard scale < 1 else { return self }
         let w = Int((Double(width) * scale).rounded()), h = Int((Double(height) * scale).rounded())
         var frame: OpaquePointer?
-        let status = sg_raw_reference_reduce(handle, w, h, &frame)
+        let status = sg_raw_reduce(handle, w, h, &frame)
         guard status == 0, let frame else { throw Failure("Could not develop this RAW (\(status)).") }
         return EngineFrame(self, handle: frame, width: w, height: h)
     }
@@ -121,10 +95,9 @@ package final class EngineFrame: @unchecked Sendable {
 
     // Returns 16-bit ProPhoto RGB with every edit, cropped and resized.
     func image(_ edits: Edits, edge: Int, geometryOnly: Bool) throws -> CGImage {
-        let profile = edits.profile.isMonochrome ? mono : colour
+        let profile = edits.profile.isMonochrome ? SG_MONOCHROME : SG_COLOUR
         var settings = asShot
         settings.exposure_ev = edits.exposure
-        settings.monochrome = profile.monochrome
         settings.cancelled = Imaging.cancelled(width, height)
         if let white = edits.white {
             settings.custom_white = true
@@ -134,15 +107,8 @@ package final class EngineFrame: @unchecked Sendable {
         return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly) { develop in
             settings.develop = develop
             return try Imaging.engineImage(width, height, develop) { output, w, h in
-                let status = dcp.withUnsafeBytes { input in
-                    profile.points.withUnsafeBytes { curve in
-                        sg_raw_render(handle, input.bindMemory(to: UInt8.self).baseAddress, input.count,
-                                    output.baseAddress, width, height, output.count * 2, w * 8,
-                                    profile.table, profile.table.count,
-                                    curve.bindMemory(to: UInt8.self).baseAddress, curve.count, &settings)
-                    }
-                }
-                if status == 4 || status == 8 { throw Failure("flowstate can’t use the \(edits.profile.title) profile from Lightroom Classic.") }
+                let status = sg_raw_profile(handle, Int32(profile), output.baseAddress, w, h, &settings)
+                if status == 4 { throw Failure("Could not read this camera’s colour information.") }
                 return status
             }
         }
@@ -175,14 +141,14 @@ package actor EngineQueue {
     nonisolated func failure(_ digest: String) -> String? { cache.withLock { $0.failures[digest] } }
     nonisolated func unsupported(_ digest: String) -> Bool { cache.withLock { $0.unsupported.contains(digest) } }
 
-    func prepare(_ photo: Photo, lightroom: URL?) throws -> EngineState {
+    func prepare(_ photo: Photo) throws -> EngineState {
         try Task.checkCancellation()
         if frame(photo.digest) != nil { return .ready }
         if unsupported(photo.digest), let reason = failure(photo.digest) { return .failed(reason) }
         guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return .offline }
         do {
             let frame = try autoreleasepool {
-                try EngineFrame(Imaging.verifiedOriginal(photo, for: "Preview"), lightroom: lightroom).reduced(edge: 2048)
+                try EngineFrame(Imaging.verifiedOriginal(photo, for: "Preview")).reduced(edge: 2048)
             }
             cache.withLock { cache in
                 // A failure stands until another attempt succeeds.
@@ -203,19 +169,6 @@ package actor EngineQueue {
 }
 
 extension Imaging {
-    // Saved pictures of the two Adobe profiles belong to the files they came from.
-    // Lightroom's version stands for its camera profiles, since a photo names its
-    // own only once it has been read.
-    static func profiles(_ lightroom: URL?) -> @Sendable (Photo) -> ProfileIdentity? {
-        guard let lightroom else { return { _ in nil } }
-        let version = try? Data(contentsOf: lightroom.deletingLastPathComponent().appending(path: "Info.plist"))
-        let colour = ExportProfile.color.identity(in: lightroom, version: version)
-        let monochrome = ExportProfile.monochrome.identity(in: lightroom, version: version)
-        return { photo in
-            photo.edits.profile.usesEngine ? photo.edits.profile.isMonochrome ? monochrome : colour : nil
-        }
-    }
-
     // White balance and B&W Mix need the RAW's colours, so a saved picture has
     // them already. Its name holds their values in tenths.
     private static func baked(_ edits: Edits) -> Edits {
@@ -235,43 +188,24 @@ extension Imaging {
         let saved = Self.baked(photo.edits)
         let white = saved.white.map { "white" + tenths([$0.temperature, $0.tint]) } ?? "asshot"
         let mix = saved.colour?.grayMixer.map { bands in "_mix" + tenths(ColourEdits.names.map { bands[$0] ?? 0 }) } ?? ""
-        return key(photo, white + mix)
+        return key(photo, saved.profile.rawValue + "_" + white + mix)
     }
 
-    // Nil if the profile is missing.
     package nonisolated func engineProxy(_ photo: Photo) -> URL? { file(engineKey(photo)) }
 
     package nonisolated func prepareEngine(_ photo: Photo) async throws -> EngineState {
-        try await engine.prepare(photo, lightroom: lightroom)
+        try await engine.prepare(photo)
     }
 
     package nonisolated func hasEngineFrame(_ photo: Photo) -> Bool { engine.frame(photo.digest) != nil }
 
     // Why nothing can be drawn for this photo.
     package nonisolated func engineFailure(_ photo: Photo) -> String? {
-        photo.edits.profile.usesEngine ? engine.failure(photo.digest) : nil
+        photo.isRaw ? engine.failure(photo.digest) : nil
     }
 
-    // Whether to show the Adobe profiles for a photo with an Apple RAW one.
-    package nonisolated func offersEngine(_ photo: Photo) -> Bool {
-        lightroom != nil && photo.offersEngine && !engine.unsupported(photo.digest)
-    }
-
-    // Whether each original can use one, by photo. Offline ones have no answer.
-    // An actor method would wait behind the previews.
-    package nonisolated func askOriginals(_ photos: [Photo]) async -> [String: Bool] {
-        var answers = [String: Bool]()
-        for photo in photos {
-            guard let stamp = try? FileStamp(photo.url), !stamp.placeholder,
-                  let data = try? Data(contentsOf: photo.url, options: .alwaysMapped) else { continue }
-            answers[photo.id] = data.withUnsafeBytes { sg_raw_profile_name($0.bindMemory(to: UInt8.self).baseAddress, $0.count) != nil }
-        }
-        return answers
-    }
-
-    // Whether previews of this photo carry the Adobe profile it asks for.
     package nonisolated func showsProfile(_ photo: Photo) -> Bool {
-        !photo.edits.profile.usesEngine || engine.frame(photo.digest) != nil ||
+        !photo.isRaw || engine.frame(photo.digest) != nil ||
             engineProxy(photo).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
     }
 
@@ -362,13 +296,12 @@ extension Imaging {
 
     // Virtual copies with the same values share a picture written for one of them.
     package func shareProxy(_ photo: Photo) {
-        guard photo.edits.profile.usesEngine, !customProxies.isEmpty, let file = engineProxy(photo),
+        guard photo.isRaw, !customProxies.isEmpty, let file = engineProxy(photo),
               customProxies.values.contains(file) else { return }
         claim(file, for: photo)
     }
 
-    // Thumbnails and offline previews start from a saved picture at 0 EV, like
-    // the Apple RAW ones. Nil means neither it nor a prepared frame exists.
+    // Thumbnails and offline previews start from a saved picture at 0 EV. Nil means neither it nor a prepared frame exists.
     // Keep only the latest one of this session for each photo.
     func engineProxyPreview(_ photo: Photo, edge: Int, geometryOnly: Bool) throws -> CGImage? {
         guard let file = engineProxy(photo) else { return nil }
@@ -386,6 +319,9 @@ extension Imaging {
             proxy = saved(CGImageSourceCreateWithData(data as CFData, nil))
         }
         guard let proxy else { return nil }
+        // The saved picture already contains the treatment and RAW balance.
+        edits.warmth = 0
+        edits.tint = nil
         edits.colour?.grayMixer = nil
         return try develop(CIImage(cgImage: proxy), edits: edits, edge: edge, nativeEdge: max(photo.width, photo.height), geometryOnly: geometryOnly)
     }

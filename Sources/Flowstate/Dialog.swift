@@ -308,10 +308,6 @@ private struct ExportPanel: View {
                     StudioPicker("Colour space", selection: $options.space, options: ExportSpace.allCases) { $0.rawValue }
                     Text("16-bit").foregroundStyle(.secondary)
                 }
-                row("") {
-                    Text("Needs a RAW photo with an Adobe profile. Others are listed with the reason.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
             }
             if includesJPEG {
                 row(limitSize ? "Max quality" : "JPEG quality") {

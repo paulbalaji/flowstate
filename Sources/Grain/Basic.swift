@@ -50,30 +50,25 @@ extension Edits {
 }
 
 package enum Profile: String, CaseIterable, Codable, Sendable {
-    case standard = "Standard", vivid = "Vivid", soft = "Soft", mono = "Monochrome"
-    // These render in the Zig engine instead of Apple RAW.
-    case adobeColor = "Adobe Color", adobeMonochrome = "Adobe Monochrome"
+    case colour = "Colour", mono = "Monochrome"
 
-    // Raw values are saved in catalogues and select the renderer, so never
-    // reuse one. "Monochrome" always means the Apple RAW treatment above.
-    // Rename or add display names here only.
+    package init(from decoder: Decoder) throws {
+        let name = try decoder.singleValueContainer().decode(String.self)
+        self = sg_map_profile(name, nil, nil, nil, false, false).selection == SG_MONOCHROME ? .mono : .colour
+    }
+
     package var title: String { rawValue }
+    package var isMonochrome: Bool { self == .mono }
 
-    package var usesEngine: Bool { self == .adobeColor || self == .adobeMonochrome }
-    package var isMonochrome: Bool { self == .mono || self == .adobeMonochrome }
-
-    // Switch between colour and black and white without changing the renderer.
     package func treatment(monochrome: Bool) -> Profile {
-        guard monochrome != isMonochrome else { return self }
-        if usesEngine { return monochrome ? .adobeMonochrome : .adobeColor }
-        return monochrome ? .mono : .standard
+        monochrome ? .mono : .colour
     }
 }
 
 package struct BasicEdits: Hashable, Codable, Sendable {
     package var highlights = 0.0, shadows = 0.0, whites = 0.0, blacks = 0.0
     package var texture = 0.0, clarity = 0.0, dehaze = 0.0
-    package var profile = Profile.standard
+    package var profile = Profile.colour
     package init() {}
 
     mutating func setXMP(_ key: String, value: Double) -> Bool {
@@ -122,11 +117,10 @@ package struct BasicEdits: Hashable, Codable, Sendable {
         if profile == .mono, let grayMixer {
             image = try ColourEdits.mixGray(image, bands: grayMixer)
         }
-        if dehaze != 0 || profile != .standard {
-            let contrast = profile == .soft ? 0.91 : profile == .vivid ? 1.08 : 1.0
-            let saturation = profile == .vivid ? 1.16 : profile == .mono ? 0.0 : 1.0
+        if dehaze != 0 || profile.isMonochrome {
+            let saturation = profile.isMonochrome ? 0.0 : 1.0
             image = image.applyingFilter("CIColorControls", parameters: [
-                kCIInputContrastKey: contrast + dehaze * 0.002,
+                kCIInputContrastKey: 1 + dehaze * 0.002,
                 kCIInputSaturationKey: saturation * (1 + dehaze * 0.0015)
             ])
         }

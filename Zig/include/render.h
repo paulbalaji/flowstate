@@ -99,8 +99,6 @@ typedef struct {
 sg_grain sg_render_grain(double native_edge, double decoded_edge, double crop_edge, double size, double mix);
 
 // extent follows every filter. edge <= 0 keeps the full size.
-bool sg_raw_preview_padding(double native_width, double native_height);
-bool sg_raw_preview_interior(sg_render_rect *extent, uint32_t orientation);
 int32_t sg_render_fit_edge(const sg_render_rect *extent, int64_t edge, sg_render_fit *result);
 
 // Output pixels for the final extent, after translation and any resize.
