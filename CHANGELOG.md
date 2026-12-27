@@ -26,7 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Develop more closely matches the brightness of exported high ISO photos from the Canon EOS 5D Mark IV and Ricoh GR III. Differences can remain with strong edits.
+- Develop more closely matches the brightness of exported high ISO photos from both Canons, the Leica Q3, Ricoh GR III and Sony α7 IV. Differences can remain with strong edits.
 - Paste and Sync preserve the profile and white balance when the original is replaced or offline.
 - Better identification of truncated Canon CR3 files and Ricoh GR III photos above ISO 65535.
 - Lossless Nikon ZR files can open up to ISO 4000.
