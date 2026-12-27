@@ -44,6 +44,12 @@ enum Screenshots {
         try draw(view)
     }
 
+    private static func photosReady(_ view: NSView) throws -> Bool {
+        guard MTLCreateSystemDefaultDevice() != nil else { return true }
+        if let surface = view as? PhotoSurface, try surface.captureTexture() == nil { return false }
+        return try view.subviews.allSatisfy { try photosReady($0) }
+    }
+
     private static func capture() async throws {
         guard CommandLine.arguments.count > 2 else { throw Failure("Expected output directory and sample photos.") }
         let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
@@ -96,6 +102,13 @@ enum Screenshots {
             window.layoutIfNeeded()
             try await Task.sleep(for: .seconds(2))
             host.layoutSubtreeIfNeeded()
+            // A slow machine may still be building its Metal pipelines.
+            let started = ContinuousClock.now
+            while try !photosReady(host), ContinuousClock.now - started < .seconds(30) {
+                try await Task.sleep(for: .milliseconds(100))
+                host.layoutSubtreeIfNeeded()
+            }
+            NSLog("Waited %@ more for the photo", "\(ContinuousClock.now - started)")
             guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw Failure("No bitmap.") }
             NSLog("Capturing %@", name)
             host.cacheDisplay(in: host.bounds, to: bitmap)
