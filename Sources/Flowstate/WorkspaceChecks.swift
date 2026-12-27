@@ -178,22 +178,23 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         throw Failure("Import hid a conflict or changed an existing copy")
     }
     lib.cancelPresentation()
-    // Observation fires just before progress advances to the next file.
-    @MainActor @Sendable func disconnectAfterFirst() {
-        _ = withObservationTracking { lib.status } onChange: {
-            MainActor.assumeIsolated {
-                if lib.status.hasSuffix(files[0].lastPathComponent) {
-                    lib.job?.cancel()
-                    lib.error = "Card disconnected."
-                } else { disconnectAfterFirst() }
-            }
-        }
-    }
-    disconnectAfterFirst()
+    disconnectAfterFirst(lib, name: files[0].lastPathComponent)
     runImport()
     guard lib.job == nil, lib.status.contains("1 failed"), lib.status.contains("Cancelled"),
           lib.error?.components(separatedBy: "\n") == ["Card disconnected.", lib.status, failures[0]] else {
         throw Failure("Card removal lost the first import conflict")
+    }
+}
+
+// Observation fires just before progress advances to the next file.
+@MainActor private func disconnectAfterFirst(_ lib: Library, name: String) {
+    _ = withObservationTracking { lib.status } onChange: {
+        MainActor.assumeIsolated {
+            if lib.status.hasSuffix(name) {
+                lib.job?.cancel()
+                lib.error = "Card disconnected."
+            } else { disconnectAfterFirst(lib, name: name) }
+        }
     }
 }
 
