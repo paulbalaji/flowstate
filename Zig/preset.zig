@@ -11,6 +11,7 @@ const Node = file.Node;
 const Str = []const u8;
 const Allocator = std.mem.Allocator;
 const invalid = error.InvalidPreset;
+const process = "15.4";
 
 fn is(x: Str, y: Str) bool {
     return std.mem.eql(u8, x, y);
@@ -88,7 +89,26 @@ fn curve(a: Allocator, node: *const Node) !d.Curve {
 }
 
 fn slider(s: *d.Settings, node: *const Node) !bool {
-    const key = canonical(node.key);
+    return visitSliders(s, Read{ .key = canonical(node.key), .node = node });
+}
+
+const Read = struct {
+    key: Str,
+    node: *const Node,
+
+    fn field(self: Read, key: Str, value: anytype, low: f64, high: f64) !bool {
+        if (!is(key, self.key)) return false;
+        const n = try scalar(self.node, low, high);
+        if (@TypeOf(value.*) == u32) {
+            if (n != @trunc(n)) return invalid;
+            value.* = @intFromFloat(n);
+        } else value.* = @floatCast(n);
+        return true;
+    }
+};
+
+// A reader stops at its key. The writer visits the same controls in order.
+fn visitSliders(s: *d.Settings, visitor: anytype) !bool {
     const Field = struct { Str, *f32, f64, f64 };
     const cal = &s.calibration;
     const fields = [_]Field{
@@ -111,59 +131,28 @@ fn slider(s: *d.Settings, node: *const Node) !bool {
         .{ "RedHue", &cal.hue[0], -100, 100 },                            .{ "RedSaturation", &cal.saturation[0], -100, 100 },                      .{ "GreenHue", &cal.hue[1], -100, 100 },
         .{ "GreenSaturation", &cal.saturation[1], -100, 100 },            .{ "BlueHue", &cal.hue[2], -100, 100 },                                   .{ "BlueSaturation", &cal.saturation[2], -100, 100 },
     };
-    for (fields) |f| if (is(key, f[0])) {
-        f[1].* = @floatCast(try scalar(node, f[2], f[3]));
-        return true;
-    };
+    for (fields) |f| if (try visitor.field(f[0], f[1], f[2], f[3])) return true;
     inline for (.{ "Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta" }, 0..) |band, i| {
-        if (is(key, "HueAdjustment" ++ band)) {
-            s.mixer[i].hue = try scalar(node, -100, 100);
-            return true;
-        } else if (is(key, "SaturationAdjustment" ++ band)) {
-            s.mixer[i].saturation = try scalar(node, -100, 100);
-            return true;
-        } else if (is(key, "LuminanceAdjustment" ++ band)) {
-            s.mixer[i].luminance = try scalar(node, -100, 100);
-            return true;
-        } else if (is(key, "GrayMixer" ++ band)) {
-            s.grey_mix[i] = @floatCast(try scalar(node, -100, 100));
-            return true;
-        }
+        if (try visitor.field("HueAdjustment" ++ band, &s.mixer[i].hue, -100, 100) or
+            try visitor.field("SaturationAdjustment" ++ band, &s.mixer[i].saturation, -100, 100) or
+            try visitor.field("LuminanceAdjustment" ++ band, &s.mixer[i].luminance, -100, 100) or
+            try visitor.field("GrayMixer" ++ band, &s.grey_mix[i], -100, 100)) return true;
     }
     inline for (.{ "Shadow", "Midtone", "Highlight", "Global" }, 0..) |zone, i| {
-        const prefix = "ColorGrade";
-        if (is(key, prefix ++ zone ++ "Hue")) {
-            s.grading[i].hue = try scalar(node, 0, 360);
-            return true;
-        } else if (is(key, prefix ++ zone ++ "Sat")) {
-            s.grading[i].saturation = try scalar(node, 0, 100);
-            return true;
-        } else if (is(key, "ColorGrade" ++ zone ++ "Lum")) {
-            s.grading[i].luminance = try scalar(node, -100, 100);
-            return true;
-        }
+        if (try visitor.field("ColorGrade" ++ zone ++ "Hue", &s.grading[i].hue, 0, 360) or
+            try visitor.field("ColorGrade" ++ zone ++ "Sat", &s.grading[i].saturation, 0, 100) or
+            try visitor.field("ColorGrade" ++ zone ++ "Lum", &s.grading[i].luminance, -100, 100)) return true;
     }
     inline for (.{ "Left", "Top", "Right", "Bottom" }, 0..) |edge, i| {
-        if (is(key, "Crop" ++ edge)) {
-            s.crop[i] = try scalar(node, 0, 1);
-            return true;
-        }
+        if (try visitor.field("Crop" ++ edge, &s.crop[i], 0, 1)) return true;
     }
-    if (is(key, "PostCropVignetteStyle")) {
-        const style = try scalar(node, 1, 3);
-        if (style != @trunc(style)) return invalid;
-        s.vignette_style = @intFromFloat(style);
-        return true;
-    }
-    if (is(key, "CropAngle")) {
-        s.straighten = try scalar(node, -45, 45);
-        return true;
-    }
-    return false;
+    return try visitor.field("PostCropVignetteStyle", &s.vignette_style, 1, 3) or
+        try visitor.field("CropAngle", &s.straighten, -45, 45);
 }
 
+const channels = [_]Str{ "ToneCurvePV2012", "ToneCurvePV2012Red", "ToneCurvePV2012Green", "ToneCurvePV2012Blue" };
 fn channel(key: Str) ?usize {
-    for ([_]Str{ "ToneCurvePV2012", "ToneCurvePV2012Red", "ToneCurvePV2012Green", "ToneCurvePV2012Blue" }, 0..) |name, i| if (is(key, name)) return i;
+    for (channels, 0..) |name, i| if (is(key, name)) return i;
     return null;
 }
 
@@ -516,7 +505,7 @@ const Preset = struct {
         defer temp.deinit();
         const scratch = temp.allocator();
         const root = try file.read(scratch, input, self.source);
-        if (self.source == .catalogue and !is(root.value("ProcessVersion"), "15.4")) return error.UnknownProcess;
+        if (self.source == .catalogue and !is(root.value("ProcessVersion"), process)) return error.UnknownProcess;
         try self.fields(root, scratch);
         if (!self.info.crop and self.keys[0].items.len + self.keys[1].items.len == 0) return invalid;
         const l, const t, const r, const bottom = self.edits.crop;
@@ -589,6 +578,75 @@ pub export fn sg_preset_release(preset: ?*Preset) void {
     const p = preset orelse return;
     p.arena.deinit();
     std.heap.page_allocator.destroy(p);
+}
+
+// Classic sidecars still use the SplitToning spellings for these five fields.
+const Write = struct {
+    bytes: *std.ArrayList(u8),
+    crop: bool,
+
+    fn field(self: Write, key: Str, value: anytype, low: f64, high: f64) !bool {
+        if (!self.crop and std.mem.startsWith(u8, key, "Crop")) return false;
+        const number: f64 = if (@TypeOf(value.*) == u32) @floatFromInt(value.*) else value.*;
+        if (!(number >= low and number <= high)) return invalid;
+        const name = for (aliases) |alias| {
+            if (is(alias.current, key)) break alias.old;
+        } else key;
+        try self.bytes.print(allocator, " crs:{s}=\"{d}\"", .{ name, value.* });
+        return false;
+    }
+};
+
+const allocator = std.heap.c_allocator;
+fn truth(value: bool) Str {
+    return if (value) "True" else "False";
+}
+
+fn packet(raw: Raw, width: i64, height: i64, orientation: u32) ![]u8 {
+    if (!raw.valid()) return invalid;
+    var s = (raw.develop orelse return invalid).*;
+    const oriented = try @import("render.zig").sensorCrop(&s, width, height, orientation);
+    const crop = s.straighten != 0 or !std.mem.eql(f64, &s.crop, &.{ 0, 0, 1, 1 });
+    var bytes: std.ArrayList(u8) = .empty;
+    errdefer bytes.deinit(allocator);
+    try bytes.appendSlice(allocator,
+        \\<x:xmpmeta xmlns:x="adobe:ns:meta/">
+        \\<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        \\<rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+        \\ xmlns:tiff="http://ns.adobe.com/tiff/1.0/" crs:HasSettings="True" crs:AlreadyApplied="False"
+    );
+    try bytes.print(allocator, " tiff:Orientation=\"{d}\" crs:ProcessVersion=\"{s}\" crs:HasCrop=\"{s}\" crs:ConvertToGrayscale=\"{s}\" crs:Exposure2012=\"{d}\"", .{
+        oriented, process, truth(crop), truth(s.black_and_white), raw.exposure_ev,
+    });
+    if (raw.custom_white) {
+        try bytes.print(allocator, " crs:WhiteBalance=\"Custom\" crs:Temperature=\"{d}\" crs:Tint=\"{d}\"", .{ raw.temperature, raw.tint });
+    } else try bytes.appendSlice(allocator, " crs:WhiteBalance=\"As Shot\"");
+    _ = try visitSliders(&s, Write{ .bytes = &bytes, .crop = crop });
+    try bytes.print(allocator,
+        \\ crs:AutoGrayscaleMix="False" crs:CameraProfile="Adobe Standard" crs:ToneCurveName2012="Custom">
+        \\<crs:Look><rdf:Description crs:Name="{s}" crs:Amount="1"/></crs:Look>
+    , .{if (s.black_and_white) @as(Str, "Adobe Monochrome") else "Adobe Color"});
+    const linear = [_]Point{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 1 } };
+    for (channels, s.curves) |key, line| {
+        try bytes.print(allocator, "<crs:{s}><rdf:Seq>", .{key});
+        const points = if (line.points) |ptr| ptr[0..line.count] else &linear;
+        var previous: f64 = -1;
+        for (points) |pt| {
+            const x = @round(pt.x * 255);
+            if (!(x > previous and x <= 255 and pt.y >= 0 and pt.y <= 1)) return invalid;
+            try bytes.print(allocator, "<rdf:li>{d}, {d}</rdf:li>", .{ x, @round(pt.y * 255) });
+            previous = x;
+        }
+        try bytes.print(allocator, "</rdf:Seq></crs:{s}>", .{key});
+    }
+    try bytes.appendSlice(allocator, "</rdf:Description></rdf:RDF></x:xmpmeta>");
+    return bytes.toOwnedSlice(allocator);
+}
+
+pub export fn sg_lightroom_xmp(raw: *const Raw, width: i64, height: i64, orientation: u32, length: *usize) ?[*]u8 {
+    const xml = packet(raw.*, width, height, orientation) catch return null;
+    length.* = xml.len;
+    return xml.ptr;
 }
 
 const start = "<r:RDF xmlns:r=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" xmlns:c=\"http://ns.adobe.com/camera-raw-settings/1.0/\"><r:Description ";

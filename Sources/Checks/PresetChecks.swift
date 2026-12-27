@@ -40,6 +40,8 @@ extension Checks {
         """
         let preset = try Preset(url: url, data: Data(xmp.utf8), source: SG_XMP)
         let photo = try Preset(url: url, data: Data(settings.utf8), source: SG_CATALOGUE)
+        try checkReexport(preset)
+        try checkReexport(photo)
         var a = Edits(), b = Edits()
         preset.apply(to: &a, raw: true)
         photo.apply(to: &b, raw: true)
@@ -75,6 +77,7 @@ extension Checks {
         </x:xmpmeta>
         """
         try pairedSettings(fixture)
+        try lightroomRoundTrips(fixture)
         try Data(xml.utf8).write(to: fixture)
         try Data("ignored".utf8).write(to: folder.appending(path: "notes.txt"))
         let scan = Preset.discover(in: [root, fixture])
@@ -144,6 +147,7 @@ extension Checks {
             let file = folder.appending(path: "Profile.xmp")
             try Data(xml.utf8).write(to: file)
             guard let preset = Preset.discover(in: [file]).presets.first else { throw Failure("Missing profile preset") }
+            try checkReexport(preset)
             return preset
         }
 
@@ -392,6 +396,7 @@ extension Checks {
             """
             try Data(xml.utf8).write(to: fixture)
             guard let preset = Preset.discover(in: [fixture]).presets.first else { throw Failure("Missing curve preset") }
+            try checkReexport(preset)
             return preset
         }
         func curve(_ suffix: String, _ middle: String) -> String {

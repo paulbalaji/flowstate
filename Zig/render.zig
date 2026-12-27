@@ -251,3 +251,39 @@ test "invalid sensor framing leaves output untouched" {
     }
     try testing.expectEqual(full, frame);
 }
+
+// Inverse of sg_render_framing. A free crop precedes the user's turns,
+// whereas a ratio crop is positioned on the already turned picture.
+pub fn sensorCrop(settings: *@import("develop.zig").Settings, width: i64, height: i64, orientation: u32) !u32 {
+    const rotations = [_]u32{ 1, 6, 3, 8 };
+    const initial = std.mem.indexOfScalar(u32, &rotations, orientation) orelse return error.InvalidOrientation;
+    const final = (initial + settings.turns % 4) % 4;
+    const w: f64 = @floatFromInt(width);
+    const h: f64 = @floatFromInt(height);
+    if (width <= 0 or height <= 0) return error.InvalidCrop;
+    var turns = initial;
+    if (settings.crop_ratio > 0) {
+        turns = final;
+        const extent = Rect{ .x = 0, .y = 0, .width = if (turns % 2 == 0) w else h, .height = if (turns % 2 == 0) h else w };
+        var box: Rect = undefined;
+        if (sg_render_crop(&extent, settings.crop_ratio, settings.centre_x, settings.centre_y, &box) != 0) return error.InvalidCrop;
+        settings.crop = .{ box.x / extent.width, box.y / extent.height, (box.x + box.width) / extent.width, (box.y + box.height) / extent.height };
+    }
+    while (turns > 0) : (turns -= 1) {
+        const l, const t, const r, const b = settings.crop;
+        settings.crop = .{ t, 1 - r, b, 1 - l };
+    }
+    const l, const t, const r, const b = settings.crop;
+    const radians = settings.straighten * std.math.pi / 180;
+    const x = ((r - l) * @cos(radians) - (b - t) * (h / w) * @sin(radians)) / 2;
+    const y = ((b - t) * @cos(radians) + (r - l) * (w / h) * @sin(radians)) / 2;
+    const cx = (l + r) / 2;
+    const cy = (t + b) / 2;
+    const diagonal = Bounds{ .left = @max(0, cx - x), .top = @max(0, cy - y), .right = @min(1, cx + x), .bottom = @min(1, cy + y) };
+    var check: Bounds = undefined;
+    if (sg_render_framing(&diagonal, settings.straighten, width, height, 1, &check) != 0 or
+        @abs(check.left - l) * w > 0.5 or @abs(check.top - t) * h > 0.5 or
+        @abs(check.right - r) * w > 0.5 or @abs(check.bottom - b) * h > 0.5) return error.InvalidCrop;
+    settings.crop = .{ diagonal.left, diagonal.top, diagonal.right, diagonal.bottom };
+    return rotations[final];
+}

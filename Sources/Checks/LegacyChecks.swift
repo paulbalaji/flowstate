@@ -46,6 +46,8 @@ extension Checks {
         try expect(scan.failures.isEmpty && scan.presets.count == 2, "mixed catalogue folders deduplicate overlapping paths")
         guard let old = scan.presets.first(where: { $0.id == legacy }),
               let modern = scan.presets.first(where: { $0.id == xmp }) else { throw Failure("Missing preset") }
+        try checkReexport(old)
+        try checkReexport(modern)
         try expect(old.name == "Café \"Studio\" \\ 1" && old.name == modern.name,
                    "legacy escaped UTF-8 and punctuation retain distinct same-name presets")
         try expect(old.supported == modern.supported && old.supported.count == 7 &&

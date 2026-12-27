@@ -10,7 +10,7 @@ extension Edits {
     ]
 
     // The curve points live only for the call. Edge 0 keeps the original size.
-    func withEngineSettings<T>(edge: Int, geometryOnly: Bool = false,
+    func withEngineSettings<T>(edge: Int, geometryOnly: Bool = false, includeDormant: Bool = false,
                                _ body: (UnsafePointer<sg_develop_settings>) throws -> T) rethrows -> T {
         var settings = sg_develop_settings()
         sg_develop_defaults(&settings)
@@ -18,7 +18,7 @@ extension Edits {
         frame(&settings)
         guard !geometryOnly else { return try body(&settings) }
         tone(&settings)
-        colour(&settings)
+        colour(&settings, includeDormant: includeDormant)
         finish(&settings)
         let lines = curves.map { [$0.composite, $0.red, $0.green, $0.blue] } ?? []
         let knots = lines.map { $0 == PointCurve() ? [] : $0.knots }
@@ -74,12 +74,11 @@ extension Edits {
     }
 
     // Monochrome keeps the colour settings for the return to colour.
-    private func colour(_ settings: inout sg_develop_settings) {
-        if !profile.isMonochrome {
+    private func colour(_ settings: inout sg_develop_settings, includeDormant: Bool) {
+        settings.black_and_white = profile.isMonochrome
+        if includeDormant || !profile.isMonochrome {
             settings.vibrance = Float((vibrance ?? 0) * 100)
             settings.saturation = Self.percent((saturation - 1) * 100)
-        } else {
-            settings.black_and_white = true
         }
         guard let colour else { return }
         func controls(_ names: [String], _ values: [String: ColourControl]) -> [sg_control] {
@@ -88,9 +87,10 @@ extension Edits {
                 return sg_control(hue: value.hue, saturation: value.saturation, luminance: value.luminance)
             }
         }
-        if profile.isMonochrome {
+        if includeDormant || profile.isMonochrome {
             Self.fill(&settings.grey_mix, ColourEdits.names.map { Float(colour.grayMixer?[$0] ?? 0) })
-        } else {
+        }
+        if includeDormant || !profile.isMonochrome {
             Self.fill(&settings.mixer, controls(ColourEdits.names, colour.mixer))
         }
         Self.fill(&settings.grading, controls(ColourEdits.zones, colour.grading))
