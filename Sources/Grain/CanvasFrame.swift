@@ -74,7 +74,8 @@ package final class CanvasFrame: @unchecked Sendable {
     }
 
     package func draw(to target: MTLTexture, clipping: Bool, viewport: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1),
-                      canvas: CGSize = CGSize(width: 1, height: 1), detail: CanvasFrame? = nil, region: CGRect = .zero) -> MTLCommandBuffer? {
+                      canvas: CGSize = CGSize(width: 1, height: 1), detail: CanvasFrame? = nil, region: CGRect = .zero,
+                      detailOpacity: Float = 1) -> MTLCommandBuffer? {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .dontCare
@@ -87,7 +88,7 @@ package final class CanvasFrame: @unchecked Sendable {
         encoder.setFragmentTexture(detail?.texture ?? texture, index: 1)
         var coordinates = (SIMD4<Float>(Float(viewport.minX), Float(viewport.minY), Float(viewport.width), Float(viewport.height)),
                            SIMD4<Float>(Float(canvas.width), Float(canvas.height), Float(region.minX), Float(region.minY)),
-                           SIMD4<Float>(Float(region.width), Float(region.height), 0, 0))
+                           SIMD4<Float>(Float(region.width), Float(region.height), detailOpacity, 0))
         encoder.setFragmentBytes(&coordinates, length: MemoryLayout.size(ofValue: coordinates), index: 1)
         encoder.setFragmentBytes(&flag, length: MemoryLayout.size(ofValue: flag), index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -151,25 +152,31 @@ final class PicturePreview {
         try edits.withEngineSettings(edge: 0) { develop in
             var w = 0, h = 0
             guard sg_develop_size(width, height, develop, &w, &h) == 0 else { throw Failure("Could not apply these settings.") }
-            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Unorm, width: w, height: h, mipmapped: false)
-            descriptor.storageMode = .private
-            descriptor.usage = [.shaderRead, .shaderWrite]
-            guard let space = Imaging.proPhotoSpace(), let target = device.makeTexture(descriptor: descriptor) else {
-                throw Failure("Could not create the preview.")
-            }
-            let texture = Unmanaged.passUnretained(target as AnyObject).toOpaque()
-            let ok: Bool
-            if let camera {
-                var settings = camera.settings(edits)
-                settings.develop = develop
-                ok = sg_preview_texture(handle, &settings, texture)
-            } else {
-                ok = edits.withPictureSettings(develop) { sg_rgb_texture(handle, &$0, texture) }
-            }
-            guard ok, let image = CIImage(mtlTexture: target, options: [.colorSpace: space]) else {
-                throw Failure("Could not draw the preview.")
-            }
-            return image.transformed(by: CGAffineTransform(translationX: 0, y: CGFloat(h)).scaledBy(x: 1, y: -1))
+            guard let image = try Self.image(device, width: w, height: h, draw: { texture in
+                if let camera {
+                    var settings = camera.settings(edits)
+                    settings.develop = develop
+                    return sg_preview_texture(handle, &settings, texture)
+                }
+                return edits.withPictureSettings(develop) { sg_rgb_texture(handle, &$0, texture) }
+            }) else { throw Failure("Could not draw the preview.") }
+            return image
         }
+    }
+
+    static func image(_ device: MTLDevice, width w: Int, height h: Int,
+                      draw: (UnsafeMutableRawPointer) -> Bool) throws -> CIImage? {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Unorm, width: w, height: h, mipmapped: false)
+        descriptor.storageMode = .private
+        descriptor.usage = [.shaderRead, .shaderWrite]
+        guard let space = Imaging.proPhotoSpace(), let target = device.makeTexture(descriptor: descriptor) else {
+            throw Failure("Could not create the preview.")
+        }
+        let texture = Unmanaged.passUnretained(target as AnyObject).toOpaque()
+        guard draw(texture) else { return nil }
+        guard let image = CIImage(mtlTexture: target, options: [.colorSpace: space]) else {
+            throw Failure("Could not draw the preview.")
+        }
+        return image.transformed(by: CGAffineTransform(translationX: 0, y: CGFloat(h)).scaledBy(x: 1, y: -1))
     }
 }

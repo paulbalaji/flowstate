@@ -112,6 +112,7 @@ pub fn filter(pic: *Picture, scratch: std.mem.Allocator, op: anytype) !void {
     while (true) {
         w = (w + 1) / 2;
         h = (h + 1) / 2;
+        if (pic.cancelled) |ask| if (ask()) return error.Cancelled;
         const level = Level{ .values = try scratch.alloc(f32, w * h), .width = w, .height = h };
         levels[count] = level;
         count += 1;
@@ -125,6 +126,7 @@ pub fn filter(pic: *Picture, scratch: std.mem.Allocator, op: anytype) !void {
         const dest = levels[i];
         const scale = @as(usize, 1) << @intCast(i + 1);
         for (0..dest.height) |y| {
+            if (y % 64 == 0) if (pic.cancelled) |ask| if (ask()) return error.Cancelled;
             const pair = coarse.expand(y);
             for (dest.row(y), 0..) |*v, x| v.* = op.remap(v.*, pair.at(x, v.*), scale);
         }

@@ -456,6 +456,8 @@ struct Level {
 struct Pair {
     Level fine, coarse;
     float highlights, shadows;
+    uint x, y;
+    float mean, shadow;
 };
 float binomial(device const float *src, uint x, uint last) {
     return (src[max(0, int(x) - 1)] + 3 * (src[x] + src[min(x + 1, last)]) + src[min(x + 2, last)]) * .125f;
@@ -487,6 +489,7 @@ kernel void expandGuide(device RGB *src [[buffer(0)]], device float *levels [[bu
                         device const float4 *scene [[buffer(2)]], constant Pair &p [[buffer(5)]],
                         uint2 pos [[thread_position_in_grid]]) {
     uint i = pos.y * p.fine.width + pos.x, w = p.coarse.width;
+    pos += uint2(p.x, p.y);
     uint2 a = pos / 2;
     uint2 b = uint2(clamp(int2(a) + int2(pos % 2) * 2 - 1, int2(0), int2(w, p.coarse.height) - 1));
     device const float *base = levels + p.coarse.offset;
@@ -508,7 +511,9 @@ kernel void expandGuide(device RGB *src [[buffer(0)]], device float *levels [[bu
     }
     float weight = min(.85f, min(2 * y, max(0.f, 3 - 4 * y)));
     float guide = y + weight * (remap - y);
-    float2 key = scene[0].xy;
+    float2 key;
+    if (features == 2) key = float2(p.mean, p.shadow);
+    else key = scene[0].xy;
     float highlight = p.highlights * (.012f + .077f * y + 1.14f * max(0.f, guide - key.x - .06f));
     float k = key.y / .42f;
     float shadow = p.shadows * (.04f * k * k + 1.08f * max(0.f, key.y - guide));
@@ -525,7 +530,7 @@ struct Window {
 
 struct Noise {
     uint width, height;
-    float scale, chroma, detail, smoothness, luma, lumaDetail, contrast;
+    float scale, chroma, detail, smoothness, luma, lumaDetail, contrast, floor;
 };
 
 Window noiseWindow(constant Noise &p, float radius, float amount, float detail, float extra) {
@@ -540,32 +545,36 @@ Window noiseWindow(constant Noise &p, float radius, float amount, float detail, 
 kernel void noiseFloor(device const RGB *src [[buffer(0)]], device Window *windows [[buffer(1)]],
                        constant Noise &p [[buffer(5)]], uint id [[thread_index_in_threadgroup]]) {
     threadgroup float samples[1024];
-    for (uint k = id; k < 1024; k += 128) {
-        float value = 0;
-        if (p.width > 1 && p.height > 1) {
-            uint y = (2 * (k / 32) + 1) * (p.height - 1) / 64;
-            uint x = (2 * (k % 32) + 1) * (p.width - 1) / 64;
-            uint i = y * p.width + x, j = i + p.width;
-            float dx = sqrt(max(0.f, light(src[i]))) - sqrt(max(0.f, light(src[i + 1])));
-            float below = sqrt(max(0.f, light(src[j]))) - sqrt(max(0.f, light(src[j + 1])));
-            value = abs(dx - below);
+    float noise = p.floor;
+    if (!features) {
+        for (uint k = id; k < 1024; k += 128) {
+            float value = 0;
+            if (p.width > 1 && p.height > 1) {
+                uint y = (2 * (k / 32) + 1) * (p.height - 1) / 64;
+                uint x = (2 * (k % 32) + 1) * (p.width - 1) / 64;
+                uint i = y * p.width + x, j = i + p.width;
+                float dx = sqrt(max(0.f, light(src[i]))) - sqrt(max(0.f, light(src[i + 1])));
+                float below = sqrt(max(0.f, light(src[j]))) - sqrt(max(0.f, light(src[j + 1])));
+                value = abs(dx - below);
+            }
+            samples[k] = value;
         }
-        samples[k] = value;
-    }
-    for (uint size = 2; size <= 1024; size *= 2) {
-        for (uint step = size / 2; step > 0; step /= 2) {
-            threadgroup_barrier(mem_flags::mem_threadgroup);
-            for (uint k = id; k < 512; k += 128) {
-                uint i = 2 * k - (k & (step - 1)), j = i + step;
-                float a = samples[i], b = samples[j];
-                samples[i] = (i & size) ? max(a, b) : min(a, b);
-                samples[j] = (i & size) ? min(a, b) : max(a, b);
+        for (uint size = 2; size <= 1024; size *= 2) {
+            for (uint step = size / 2; step > 0; step /= 2) {
+                threadgroup_barrier(mem_flags::mem_threadgroup);
+                for (uint k = id; k < 512; k += 128) {
+                    uint i = 2 * k - (k & (step - 1)), j = i + step;
+                    float a = samples[i], b = samples[j];
+                    samples[i] = (i & size) ? max(a, b) : min(a, b);
+                    samples[j] = (i & size) ? min(a, b) : max(a, b);
+                }
             }
         }
-    }
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    if (id != 0) return;
-    float noise = min(.04f, samples[512] * .74f), high = saturate(60 * (noise - .003f));
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        if (id != 0) return;
+        noise = min(.04f, samples[512] * .74f);
+    } else if (id != 0) return;
+    float high = saturate(60 * (noise - .003f));
     float sigma = (.027f + .00032f * p.chroma + 7 * noise + .16f * high) * (1.64f - .0128f * p.detail);
     float radius = (3.9f + .046f * p.smoothness) * (1 + 100 * noise);
     windows[0] = noiseWindow(p, radius, 1 - exp(-p.chroma / (8 - 3 * high)), sigma * sigma, 0);
@@ -751,6 +760,29 @@ void vertical(device RGB *dst, device packed_float3 *rgb, device Field *rows, th
     }
 }
 
+// Zig stores six and seven component vectors at a stride of eight floats.
+// The first product in Texture immediately follows the three root values.
+kernel void applyWindow(device const RGB *src [[buffer(0)]], device const float *means [[buffer(1)]],
+                        device RGB *dst [[buffer(2)]], device const Window *noise [[buffer(3)]],
+                        constant Window &fixed [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+    uint i = pos.y * fixed.width + pos.x;
+    Window p = fixed;
+    if (features == 0) {
+        Texture t;
+        t.root = *(device const RGB *)(means + 8 * i);
+        t.product = *(device const RGB *)(means + 8 * i + 3);
+        dst[i] = t.adjust(src[i], p);
+    } else if (features == 1) {
+        p = noise[0];
+        Residual r = ((device const Residual *)means)[i];
+        dst[i] = r.adjust(src[i], p);
+    } else {
+        p = noise[1];
+        Moments m = ((device const Moments *)means)[i];
+        dst[i] = m.adjust(src[i], p);
+    }
+}
+
 kernel void across(device packed_float3 *rgb [[buffer(0)]], device void *rows [[buffer(1)]],
                    device const Window *noise [[buffer(3)]], constant Window &fixed [[buffer(5)]],
                    uint2 pos [[thread_position_in_grid]]) {
@@ -817,7 +849,9 @@ kernel void sharpenColumns(device const RGB *src [[buffer(0)]], device const RGB
     float3 rgb = src[i];
     float root = sqrt(max(0.f, light(rgb)));
     if (root > .038f && root < 1) {
-        float3 mean = sharpBlur<true>(rows, pos, p);
+        float3 mean;
+        if (features) mean = ((device const float3 *)rows)[i];
+        else mean = sharpBlur<true>(rows, pos, p);
         float variance = max(0.f, mean.z - mean.y * mean.y);
         float square = variance * variance;
         float edge = p.mask > 0 ? square / (square + p.mask * p.mask) : 1;
@@ -837,6 +871,7 @@ kernel void sharpenColumns(device const RGB *src [[buffer(0)]], device const RGB
 struct Map {
     uint width, height, step, cols, rows, radius;
     float amount;
+    uint x, y;
 };
 kernel void measureMap(device const RGB *src [[buffer(0)]], device float3 *dst [[buffer(1)]],
                        constant Map &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
@@ -893,7 +928,7 @@ kernel void blurMap(device const float3 *src [[buffer(0)]], device float3 *dst [
 }
 float3 surround(float3 rgb, float3 base, float a) {
     float y = sqrt(max(0.f, light(rgb)));
-    if (!features) {
+    if ((features & 3) == 0) {
         if (y <= .06f || y >= 1) return rgb;
         // The host supplies the same unit-bounded softening as export.
         float gain = min(.77f, min(2.65f * (y - .06f), 1.48f * (1 - y)));
@@ -901,7 +936,7 @@ float3 surround(float3 rgb, float3 base, float a) {
         float lift = difference / (1 + .85f * max(0.f, difference));
         return relight(rgb, y, a * gain * lift, 1);
     }
-    if (features == 2) {
+    if ((features & 3) == 2) {
         if (y <= 0 || y >= 1) return rgb;
         float diff = y - base.x;
         float t = 4.6f * base.y * diff;
@@ -940,17 +975,23 @@ float3 surround(float3 rgb, float3 base, float a) {
     if (hi > g) gain = min(gain, (max(.99997f, hi) - target) / (hi - g));
     return target + (rgb - g) * gain;
 }
+float3 mapPoint(device const float3 *base, uint i) {
+    if (features == 4) return float3(((device const float *)base)[i], 0, 0);
+    if (features == 6) return float3(((device const float2 *)base)[i], 0);
+    return base[i];
+}
 kernel void adjustMap(device const RGB *src [[buffer(0)]], device const float3 *base [[buffer(1)]],
                       device RGB *dst [[buffer(2)]], constant Map &p [[buffer(5)]],
                       uint2 pos [[thread_position_in_grid]]) {
-    float2 point = max(0.f, (float2(pos) + .5f) / float(p.step) - .5f);
+    float2 point = max(0.f, (float2(pos + uint2(p.x, p.y)) + .5f) / float(p.step) - .5f);
     uint2 a = uint2(point), b = min(a + 1, uint2(p.cols, p.rows) - 1);
     float2 f = point - float2(a);
-    float3 top = base[a.y * p.cols + a.x], bottom = base[b.y * p.cols + a.x];
-    top += (base[a.y * p.cols + b.x] - top) * f.x;
-    bottom += (base[b.y * p.cols + b.x] - bottom) * f.x;
+    float3 top = mapPoint(base, a.y * p.cols + a.x), bottom = mapPoint(base, b.y * p.cols + a.x);
+    top += (mapPoint(base, a.y * p.cols + b.x) - top) * f.x;
+    bottom += (mapPoint(base, b.y * p.cols + b.x) - bottom) * f.x;
     uint i = pos.y * p.width + pos.x;
-    dst[i] = surround(src[i], top + (bottom - top) * f.y, p.amount);
+    float3 guide = top + (bottom - top) * f.y;
+    dst[i] = surround(src[i], guide, p.amount);
 }
 
 struct AxisMask {
@@ -964,6 +1005,7 @@ struct Effects {
     packed_float2 amplitude;
     float taper, slope;
     packed_float2 dye;
+    uint stride, start, left, top;
 };
 float square(AxisMask axis, uint position) {
     float v = max(0.f, 1 - (axis.offset - abs(float(position) + .5f - axis.offset)) * axis.scale);
@@ -1125,8 +1167,8 @@ kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[b
                     device const float2 *field [[buffer(2)]], device const Tables &t [[buffer(4)]],
                     constant Effects &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
     uint i = pos.y * p.width + pos.x;
-    float3 v = src[i];
-    if (features & 1) v = vignette(v, pos, p, t);
+    float3 v = src[p.start + pos.y * p.stride + pos.x];
+    if (features & 1) v = vignette(v, pos + uint2(p.left, p.top), p, t);
     if (features & 2) {
         float2 amount = field[i] * float2(p.amplitude);
         float3 root = sqrt(saturate(v));
@@ -1164,8 +1206,10 @@ fragment float4 photoFragment(PhotoVertex point [[stage_in]], texture2d<float> p
     float2 uv = pos / coords[1].xy;
     bool native = all(tile >= 0) && all(tile < coords[2].xy);
     float4 pixel;
-    if (native) pixel = detail.read(uint2(tile));
-    else pixel = photo.sample(smooth, uv);
+    if (native) {
+        pixel = detail.read(uint2(tile));
+        if (coords[2].z < 1) pixel = mix(photo.sample(smooth, uv), pixel, coords[2].z);
+    } else pixel = photo.sample(smooth, uv);
     if (clipping) {
         float4 code = pixel;
         if (!native) code = photo.sample(exact, uv);

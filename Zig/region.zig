@@ -6,6 +6,7 @@ const raw = @import("raw_develop.zig");
 const rgb = @import("rgb_develop.zig");
 const sdr = @import("sdr_profile.zig");
 const geometry = @import("geometry.zig");
+const preview = @import("preview.zig");
 const noise = @import("noise.zig");
 const allocator = std.heap.page_allocator;
 const Pixel = [4]u16;
@@ -75,8 +76,10 @@ const Original = union(enum) {
                 pic.cancelled = src.settings.cancelled;
                 var response: @import("profile_render.zig").Response = undefined;
                 var job = try raw.profileJob(frame, src.settings, &response, pic.rows(0, pic.height), null);
-                if (!grid and frame.rotation == .none and pic.width == size[0] and pic.height == size[1])
+                if (!grid and frame.rotation == .none and pic.width == size[0]) {
+                    job.camera = frame.colour.storage[pic.origin[1] * pic.width ..][0..n];
                     return job.render();
+                }
                 const samples = try allocator.alloc([3]u16, n);
                 defer allocator.free(samples);
                 for (0..pic.height) |j| {
@@ -178,7 +181,7 @@ fn extract(whole: d.Picture, src: *d.Picture) void {
     }
 }
 
-const Section = struct {
+pub const Section = struct {
     size: Size,
     plan: geometry.Plan,
     canvas: Size,
@@ -225,24 +228,60 @@ const Native = struct {
     base: []f32 = &.{},
     floor: f32 = 0,
 
-    fn prepare(n: *Native, s: d.Settings) !void {
+    live: ?*preview.Preview = null,
+    ready: std.atomic.Value(bool) = .init(false),
+
+    fn scene(n: *Native, original: Original, s: d.Settings, visible: ?*d.Picture) !void {
         const size = n.view.size;
-        const r = n.view.source;
-        var src = try r.picture(size);
-        n.saved.work = src.pixels;
-        src.guides = &n.guides;
-        src.cancelled = n.original.camera.settings.cancelled;
-        {
-            var whole = try (Rect{ .width = size[0], .height = size[1] }).picture(size);
-            defer allocator.free(whole.pixels);
-            try n.original.read(&whole, false);
-            try d.applyRange(&whole, s, allocator, null, .calibration, .calibration, .contrast);
-            extract(whole, &src);
-            n.base = try n.guides.storage.allocator().dupe(f32, src.pixels);
-            whole.guides = &n.guides;
-            try d.applyRange(&whole, s, allocator, null, .highlights, .calibration, .dehaze);
-            n.floor = noise.noiseFloor(&whole);
+        var whole = try (Rect{ .width = size[0], .height = size[1] }).picture(size);
+        defer allocator.free(whole.pixels);
+        // The camera transform is pointwise. Poll on the calling task
+        // between short strips, including when reading a rotated sensor.
+        var y: usize = 0;
+        while (y < whole.height) : (y += 128) {
+            if (original.camera.settings.cancelled) |ask| if (ask()) return error.Cancelled;
+            var strip = whole;
+            strip.height = @min(128, whole.height - y);
+            strip.origin[1] = y;
+            strip.pixels = whole.pixels[y * whole.width * 3 ..][0 .. strip.height * whole.width * 3];
+            try original.read(&strip, false);
+            try d.applyRange(&strip, s, allocator, null, .calibration, .calibration, .contrast);
+            whole.cancelled = strip.cancelled;
         }
+        if (visible) |src| extract(whole, src);
+        // Build in the unused tail. The published section can still use
+        // the immutable prefix while the whole-photo fields are measured.
+        var late = @import("guides.zig").Guides{ .storage = n.guides.storage };
+        whole.guides = &late;
+        try d.applyRange(&whole, s, allocator, null, .highlights, .calibration, .dehaze);
+        if (visible != null) {
+            n.floor = noise.noiseFloor(&whole);
+            n.guides.storage = late.storage;
+        }
+        n.guides.scene = late.scene;
+        n.guides.tone = late.tone;
+        n.guides.enhance = late.enhance;
+        n.guides.soften = late.soften;
+        n.guides.haze = late.haze;
+        n.ready.store(true, .release);
+    }
+
+    fn prepare(n: *Native, s: d.Settings) !void {
+        const r = n.view.source;
+        var src = try r.picture(n.view.size);
+        n.saved.work = src.pixels;
+        src.cancelled = n.original.camera.settings.cancelled;
+        // The first field starts at byte zero for Metal's colour pass.
+        n.base = try n.guides.storage.allocator().alloc(f32, src.pixels.len);
+        if (s.highlights == 0 and s.shadows == 0 and s.clarity == 0 and s.dehaze == 0 and s.texture == 0) {
+            try n.original.read(&src, false);
+            try d.applyRange(&src, s, allocator, null, .calibration, .calibration, .contrast);
+            n.floor = try n.original.floor(n.view.size, s);
+        } else {
+            try n.scene(n.original, s, &src);
+        }
+        @memcpy(n.base, src.pixels);
+        src.guides = &n.guides;
         src.noise_floor = n.floor;
         n.guides.phase = .section;
         try d.applyRange(&src, s, allocator, null, .highlights, .calibration, .sharpen);
@@ -250,7 +289,42 @@ const Native = struct {
         try n.saved.remember(s);
     }
 
+    // An integer crop just translates the delivery rectangle. Leave
+    // resampling, lens shading and grain to the exact section renderer.
+    fn start(n: *Native, s: d.Settings) ?usize {
+        if (s.grain != 0 or s.lens_amount != 0) return null;
+        const view = n.view;
+        var x = view.rect.x;
+        var y = view.rect.y;
+        if (view.moved) {
+            var plain = s;
+            plain.crop = (d.Settings{}).crop;
+            if (!geometry.unchanged(view.size[0], view.size[1], plain)) return null;
+            const point = view.plan.place(0.5, 0.5) orelse return null;
+            inline for (0..2) |i| {
+                if (point[i] < 0.5 or @mod(point[i] - 0.5, 1) != 0 or @mod(view.plan.size[i], 1) != 0) return null;
+            }
+            x += @intFromFloat(point[0] - 0.5);
+            y += @intFromFloat(point[1] - 0.5);
+        }
+        const r = view.source;
+        if (x < r.x or y < r.y or x + view.rect.width > r.x + r.width or y + view.rect.height > r.y + r.height) return null;
+        return (y - r.y) * r.width + x - r.x;
+    }
+
+    fn drawLive(n: *Native, edits: raw.Settings, target: ?*anyopaque) ![*]const Pixel {
+        const s = (edits.develop orelse return error.Invalidated).*;
+        // Noisy shadows can differ by three display codes after gamut
+        // mapping. Keep the exact CPU finish in the measured high ISO range.
+        if (n.original.camera.frame.iso >= @import("raw_noise.zig").minimum_measured_iso) return error.Invalidated;
+        const offset = n.start(s) orelse return error.Invalidated;
+        if (!n.matches(edits, s)) return error.Invalidated;
+        if (n.live == null) n.live = preview.guided(n.original.camera.frame, n.view.source, n.guides.storage.buffer) orelse return error.Metal;
+        return preview.renderGuides(n.live.?, &n.guides, n.view, n.floor, edits, offset, target);
+    }
+
     fn matches(n: *Native, edits: raw.Settings, s: d.Settings) bool {
+        if (!n.ready.load(.acquire) and (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0)) return false;
         var camera = edits;
         camera.develop = null;
         camera.cancelled = null;
@@ -325,7 +399,24 @@ pub export fn sg_guides_prepare(frame: *const raw.Prepared, edits: *const raw.Se
     return n;
 }
 
+// Only the preparing task writes the deferred fields. Cancellation leaves
+// the finite guides usable and the scene unpublished.
+pub export fn sg_guides_complete(n: *Native, edits: *const raw.Settings) bool {
+    if (n.ready.load(.acquire)) return true;
+    const settings = edits.develop orelse return false;
+    var original = n.original;
+    original.camera.settings = edits.*;
+    n.scene(original, settings.*, null) catch return false;
+    return true;
+}
+
+pub export fn sg_guides_texture(n: *Native, edits: *const raw.Settings, target: *anyopaque) bool {
+    _ = n.drawLive(edits.*, target) catch return false;
+    return true;
+}
+
 pub export fn sg_guides_release(n: *Native) void {
+    preview.sg_preview_release(n.live);
     n.saved.deinit();
     allocator.free(n.guides.storage.buffer);
     allocator.destroy(n);
@@ -406,6 +497,12 @@ test "native sections match export across seams, the noise grid and the corners 
     var options = raw.Settings{ .develop = &edits };
     const guides = sg_guides_prepare(&frame, &options, rect) orelse return error.NoGuides;
     defer sg_guides_release(guides);
+    edits.clarity = 40;
+    try std.testing.expect(!sg_guides_render(guides, &options, patch.ptr));
+    edits = .{ .texture = 35 };
+    try std.testing.expect(sg_guides_render(guides, &options, patch.ptr));
+    edits = .{};
+    try std.testing.expect(sg_guides_complete(guides, &options));
     for ([_]d.Settings{
         .{ .highlights = -85, .shadows = 63 },
         .{ .clarity = 40 },
@@ -420,6 +517,10 @@ test "native sections match export across seams, the noise grid and the corners 
     }) |change| {
         edits = change;
         try std.testing.expect(sg_guides_render(guides, &options, patch.ptr));
+        if (preview.sg_metal_available()) {
+            const live = try guides.drawLive(options, null);
+            for (patch, 0..) |pixel, i| for (pixel, live[i]) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 257);
+        }
         try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, w, h, &options));
         for (patch, 0..) |pixel, i| try std.testing.expectEqual(full[(rect.y + i / rect.width) * w + rect.x + i % rect.width], pixel);
     }

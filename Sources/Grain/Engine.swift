@@ -159,6 +159,25 @@ private final class NativeGuides: @unchecked Sendable {
         }
     }
 
+    @concurrent func complete() async {
+        guard !Task.isCancelled else { return }
+        var settings = camera.settings(edits)
+        edits.withEngineSettings(edge: 0) { develop in
+            settings.develop = develop
+            _ = sg_guides_complete(handle, &settings)
+        }
+    }
+
+    func texture(_ edits: Edits, device: MTLDevice) throws -> CIImage? {
+        var settings = camera.settings(edits)
+        return try edits.withEngineSettings(edge: 0) { develop in
+            settings.develop = develop
+            return try PicturePreview.image(device, width: Int(rect.width), height: Int(rect.height)) {
+                sg_guides_texture(handle, &settings, $0)
+            }
+        }
+    }
+
     func image(_ edits: Edits) throws -> CGImage? {
         let w = Int(rect.width), h = Int(rect.height)
         var pixels = Data(count: w * h * 8)
@@ -193,12 +212,17 @@ package actor EngineQueue {
 
     package func prepareGuides(_ photo: Photo, rect: CGRect) async {
         guard let original, original.digest == photo.digest, !Task.isCancelled, !preparingGuides else { return }
-        if guides?.rect == rect, guides?.edits == photo.edits { return }
         preparingGuides = true
         defer { preparingGuides = false }
-        guides = nil
-        let result = await NativeGuides.prepare(original.frame, edits: photo.edits, rect: rect)
-        if !Task.isCancelled, self.original?.frame === original.frame { guides = result }
+        if guides?.rect != rect || guides?.edits != photo.edits {
+            guides = nil
+            let result = await NativeGuides.prepare(original.frame, edits: photo.edits, rect: rect)
+            guard !Task.isCancelled, self.original?.frame === original.frame else { return }
+            guides = result
+        }
+        // Finite windows can answer a drag before the scene maps arrive.
+        // A cancelled preparation resumes here on the next idle request.
+        await guides?.complete()
     }
 
     package func guidedImage(_ photo: Photo, rect: CGRect) throws -> CGImage? {
@@ -219,6 +243,9 @@ package actor EngineQueue {
                 section = (rect, try PicturePreview(original.frame, region: rect))
             }
             guard let live = try section?.preview.render(photo.edits, device: base.texture.device) else { return nil }
+            image = live
+        } else if let guides, guides.rect == rect,
+                  let live = try guides.texture(photo.edits, device: base.texture.device) {
             image = live
         } else if let tile = try guidedImage(photo, rect: rect), let space = Imaging.proPhotoSpace() {
             image = CIImage(cgImage: try base.context.convert(tile, format: .RGBA16, space: space))
