@@ -83,19 +83,6 @@ const Catalogue = struct {
         };
     }
 
-    // Changes the table definition only. No photo record is rewritten.
-    fn addRendering(self: *Catalogue) Error!void {
-        if (try self.hasRendering()) return;
-        if (c.sqlite3_db_readonly(self.db, "main") != 0)
-            return self.fail("This catalogue is read-only. Make it writable to open it.");
-        try self.exec("BEGIN IMMEDIATE");
-        self.writing = .normal;
-        errdefer self.rollback();
-        // Another instance may have added it while this one waited for the lock.
-        if (!try self.hasRendering()) try self.exec("ALTER TABLE photos ADD COLUMN rendering TEXT");
-        try self.commit();
-    }
-
     // A newer build can save edits that this one would drop. Leave its catalogue alone.
     fn refuseNewer(self: *Catalogue) Error!void {
         if (!try self.hasRendering()) return;
@@ -119,9 +106,22 @@ const Catalogue = struct {
         if (!create) try self.validate();
         // Before anything below can write.
         try self.refuseNewer();
-        if (create) try self.exec(if (project) project_schema else photos_schema);
-        try self.exec(settings_schema);
-        try self.addRendering();
+        // Existing catalogues that need schema work stay transactional until
+        // the native decoder has validated the entire snapshot, including settings.
+        const existing = scalarEquals(self.db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='photos'", "1");
+        if (!existing or !try self.hasRendering() or
+            !scalarEquals(self.db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('saved_filters','catalogue_metadata')", "2"))
+        {
+            if (c.sqlite3_db_readonly(self.db, "main") != 0)
+                return self.fail("This catalogue is read-only. Make it writable to open it.");
+            try self.exec("BEGIN IMMEDIATE");
+            self.writing = .normal;
+            errdefer self.rollback();
+            if (create) try self.exec(if (project) project_schema else photos_schema);
+            try self.exec(settings_schema);
+            if (!try self.hasRendering()) try self.exec("ALTER TABLE photos ADD COLUMN rendering TEXT");
+            if (!existing) try self.commit();
+        }
         self.version = try self.dataVersion();
     }
 
@@ -214,6 +214,10 @@ pub export fn sg_catalogue_open(path: [*:0]const u8, project: bool, create: bool
     return status(self.connect(path, project, create));
 }
 
+pub export fn sg_catalogue_pending(self: *const Catalogue) bool {
+    return self.writing != .none;
+}
+
 pub export fn sg_catalogue_close(catalogue: ?*Catalogue) void {
     const self = catalogue orelse return;
     self.rollback();
@@ -303,13 +307,6 @@ pub export fn sg_catalogue_query_photos(self: *Catalogue) ?*Rows {
     return rows;
 }
 
-pub export fn sg_catalogue_photo_matches(rows: *Rows, key: [*:0]const u8) bool {
-    const path = c.sqlite3_column_text(rows, 1);
-    if (path == null) return false;
-    const n: usize = @intCast(c.sqlite3_column_bytes(rows, 1));
-    return std.mem.eql(u8, path[0..n], std.mem.span(key));
-}
-
 pub export fn sg_catalogue_query_filters(self: *Catalogue) ?*Rows {
     return self.prepare("SELECT record FROM saved_filters WHERE id = 1") catch null;
 }
@@ -334,7 +331,7 @@ pub export fn sg_catalogue_rows_close(rows: ?*Rows) void {
     _ = c.sqlite3_finalize(rows);
 }
 
-pub export fn sg_catalogue_begin_photos(self: *Catalogue) i32 {
+fn sg_catalogue_begin_photos(self: *Catalogue) i32 {
     return status(self.begin(
         \\INSERT INTO photos(path,record,rendering) VALUES(?1,?2,json_extract(?2,'$.rendering'))
         \\ON CONFLICT(path) DO UPDATE SET record=excluded.record, rendering=excluded.rendering
@@ -365,10 +362,20 @@ pub export fn sg_catalogue_relink_folders(self: *Catalogue, record: [*:0]const u
 }
 
 pub export fn sg_catalogue_begin_filters(self: *Catalogue) i32 {
-    return status(self.begin("INSERT OR REPLACE INTO saved_filters(id,record) VALUES(1,?)"));
+    // Filter names are unique in a project. Preserve unknown options when
+    // another collection is added or removed, without reviving deleted rows.
+    return status(self.begin(
+        \\INSERT INTO saved_filters(id,record) VALUES(1,?1)
+        \\ON CONFLICT(id) DO UPDATE SET record=(
+        \\  SELECT json_group_array(json(CASE WHEN item.type='object' THEN
+        \\    json_patch(coalesce((SELECT old.value FROM json_each(saved_filters.record) old
+        \\      WHERE old.value->>'name'=item.value->>'name' LIMIT 1),'{}'),item.value)
+        \\    ELSE item.value END))
+        \\  FROM json_each(excluded.record) item)
+    ));
 }
 
-pub export fn sg_catalogue_put_photo(self: *Catalogue, path: [*:0]const u8, record: [*:0]const u8) i32 {
+fn sg_catalogue_put_photo(self: *Catalogue, path: [*:0]const u8, record: [*:0]const u8) i32 {
     return status(self.put(&.{ path, record }));
 }
 
@@ -384,6 +391,124 @@ pub export fn sg_catalogue_rollback(self: *Catalogue) void {
     self.rollback();
 }
 
+const alloc = std.heap.c_allocator;
+const Json = std.json.Value;
+
+// At most 256 records per page so verification and relinks have bounded memory.
+// Path and JSON are both NUL-free. The page belongs to the caller.
+pub export fn sg_catalogue_page(self: *Catalogue, rows: *Rows, length: *usize, done: *bool) ?[*]u8 {
+    var bytes: std.ArrayList(u8) = .empty;
+    defer bytes.deinit(alloc);
+    length.* = 0;
+    for (0..256) |_| {
+        var record: [*c]const u8 = null;
+        var size: usize = 0;
+        const found = self.next(rows, &record, &size) catch return null;
+        if (!found) {
+            done.* = true;
+            break;
+        }
+        const key = c.sqlite3_column_text(rows, 1);
+        const n: usize = @intCast(c.sqlite3_column_bytes(rows, 1));
+        if (key == null or n == 0 or std.mem.indexOfScalar(u8, key[0..n], 0) != null or
+            std.mem.indexOfScalar(u8, record[0..size], 0) != null)
+        {
+            _ = status(self.fail("A photo does not match its catalogue entry."));
+            return null;
+        }
+        bytes.appendSlice(alloc, key[0..n]) catch @panic("out of memory");
+        bytes.append(alloc, 0) catch @panic("out of memory");
+        bytes.appendSlice(alloc, record[0..size]) catch @panic("out of memory");
+        bytes.append(alloc, 0) catch @panic("out of memory");
+    }
+    const data = bytes.toOwnedSlice(alloc) catch @panic("out of memory");
+    length.* = data.len;
+    return data.ptr;
+}
+
+pub export fn sg_bytes_free(bytes: [*]u8, length: usize) void {
+    alloc.free(bytes[0..length]);
+}
+
+fn listed(name: []const u8, fields: []const u8) bool {
+    var names = std.mem.tokenizeScalar(u8, fields, ' ');
+    while (names.next()) |field| if (std.mem.eql(u8, name, field)) return true;
+    return false;
+}
+
+// Required fields are always encoded. Absent optionals and map entries are
+// deliberate removals. Carry unrecognised siblings through a known-field save.
+fn preserve(a: std.mem.Allocator, old: Json, new: *Json, parent: []const u8, defaults: Json) !bool {
+    if (old != .object or new.* != .object) return false;
+    var changed = false;
+    var it = old.object.iterator();
+    while (it.next()) |entry| {
+        const key = entry.key_ptr.*;
+        const prior = entry.value_ptr.*;
+        if (new.object.getPtr(key)) |next| {
+            if (try preserve(a, prior, next, key, defaults)) changed = true;
+        } else if (std.mem.eql(u8, parent, "edits") and defaults.object.get(key) != null and listed(key, "basic curves colour finishing")) {
+            // Reset to a full neutral group if future controls still need a home.
+            var neutral = defaults.object.get(key).?;
+            if (try preserve(a, prior, &neutral, key, defaults)) {
+                try new.object.put(a, key, neutral);
+                changed = true;
+            }
+        } else if (!listed(parent, "mixer grading primaries grayMixer") and
+            !listed(key, "focus virtualCopy exif correctedCapture requiresLensWarp nefWarpChecked rendering earlier serial focalLength aperture iso shutter tint white vibrance framing sensorOrientation grayMixer disableRawSharpening disableRawLuminanceNoiseReduction disableRawColorNoiseReduction"))
+        {
+            try new.object.put(a, key, prior);
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+fn mergeRecord(a: std.mem.Allocator, prior: []const u8, record: [:0]const u8, defaults: []const u8) ![:0]const u8 {
+    const options = std.json.ParseOptions{ .parse_numbers = false };
+    const old = try std.json.parseFromSliceLeaky(Json, a, prior, options);
+    var new = try std.json.parseFromSliceLeaky(Json, a, record, options);
+    const neutral = try std.json.parseFromSliceLeaky(Json, a, defaults, options);
+    if (old != .object or new != .object or neutral != .object) return error.InvalidRecord;
+    if (!try preserve(a, old, &new, "photo", neutral)) return record;
+    return a.dupeSentinel(u8, try std.json.Stringify.valueAlloc(a, new, .{}), 0);
+}
+
+pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize) i32 {
+    if (sg_catalogue_begin_photos(self) != 0) return -1;
+    defer self.rollback();
+    const prior = self.prepare(
+        \\SELECT CASE WHEN rendering IS NULL THEN record
+        \\  ELSE json_set(record,'$.rendering',json(rendering)) END FROM photos WHERE path=?
+    ) catch return -1;
+    defer _ = c.sqlite3_finalize(prior);
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    var bytes = data[0..length];
+    while (bytes.len > 0) {
+        const k = std.mem.indexOfScalar(u8, bytes, 0) orelse return status(self.fail("Invalid photo key."));
+        const key = bytes[0..k :0];
+        bytes = bytes[k + 1 ..];
+        const n = std.mem.indexOfScalar(u8, bytes, 0) orelse return status(self.fail("Invalid photo record."));
+        var record = bytes[0..n :0];
+        bytes = bytes[n + 1 ..];
+        if (c.sqlite3_bind_text64(prior, 1, key.ptr, k, null, c.SQLITE_UTF8) != c.SQLITE_OK) return status(self.sqliteFail());
+        switch (c.sqlite3_step(prior)) {
+            c.SQLITE_ROW => {
+                const old = c.sqlite3_column_text(prior, 0);
+                if (old == null) return status(self.sqliteFail());
+                _ = arena.reset(.retain_capacity);
+                record = mergeRecord(arena.allocator(), std.mem.span(old), record, defaults[0..size]) catch return status(self.fail("Cannot update this photo record."));
+            },
+            c.SQLITE_DONE => {},
+            else => return status(self.sqliteFail()),
+        }
+        _ = c.sqlite3_reset(prior);
+        if (sg_catalogue_put_photo(self, key.ptr, record.ptr) != 0) return -1;
+    }
+    return status(self.commit());
+}
+
 const testing = std.testing;
 
 fn testOpen(path: [*:0]const u8, project: bool, create: bool) !*Catalogue {
@@ -392,6 +517,7 @@ fn testOpen(path: [*:0]const u8, project: bool, create: bool) !*Catalogue {
         sg_catalogue_close(handle);
         return error.OpenFailed;
     }
+    if (sg_catalogue_pending(handle.?)) try handle.?.commit();
     return handle.?;
 }
 
@@ -739,6 +865,7 @@ test "two instances can open an older catalogue at once" {
     const opening = try std.Thread.spawn(.{}, struct {
         fn open(file: [*:0]const u8, handle: *?*Catalogue, out: *i32) void {
             out.* = sg_catalogue_open(file, true, false, 2, handle);
+            if (out.* == 0 and sg_catalogue_pending(handle.*.?)) out.* = sg_catalogue_commit(handle.*.?);
         }
     }.open, .{ path.ptr, &second, &result });
     _ = c.sqlite3_sleep(200);

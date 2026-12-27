@@ -21,8 +21,6 @@ package enum LensCorrections: Equatable, Sendable {
         self = .found(carried: names(result.carried), applied: names(result.applied))
     }
 
-    // Lens Corrections shows this under an Adobe profile, and under the others
-    // when Enable Profile Corrections has nothing to change.
     package func summary(for profile: Profile) -> String {
         switch self {
         case .notRAW: return "Lens profiles are for RAW photos."
@@ -30,7 +28,7 @@ package enum LensCorrections: Equatable, Sendable {
         case .unreadable: return "flowstate can’t read lens corrections from this file."
         case .found(let carried, let applied):
             guard !carried.isEmpty else { return "This file has no lens corrections." }
-            let done = profile.usesEngine ? applied : [], missing = carried.filter { !done.contains($0) }
+            let done = applied, missing = carried.filter { !done.contains($0) }
             var parts = [String]()
             if !done.isEmpty { parts.append("Corrects \(Self.list(done)).") }
             if !missing.isEmpty {
@@ -60,7 +58,7 @@ package enum LensCorrections: Equatable, Sendable {
 }
 
 extension Imaging {
-    // Whether Enable Profile Corrections changes this photo under Apple RAW.
+    // Whether the original carries an adjustable correction.
     package static func supportsLensCorrection(_ url: URL) -> Bool {
         guard raw.contains(url.pathExtension.lowercased()), let data = LensCorrections.map(url) else { return false }
         return LensCorrections.read(data)?.adjustable == true

@@ -35,7 +35,7 @@ extension Checks {
         <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
           <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/"
             c:Name="Café &quot;Studio&quot; \ 1" c:Exposure2012="0.70" c:Contrast2012="-30"
-            c:Sharpness="40" c:LensProfileEnable="0" c:HueAdjustmentOrange="12" c:GrayMixerBlue="-38">
+            c:CameraProfile="Camera, Flat {v2}" c:Sharpness="40" c:LensProfileEnable="0" c:HueAdjustmentOrange="12" c:GrayMixerBlue="-38">
             <c:ToneCurvePV2012Red><r:Seq><r:li>0,8</r:li><r:li>128,135</r:li><r:li>255,247</r:li></r:Seq></c:ToneCurvePV2012Red>
           </r:Description>
         </r:RDF>
@@ -49,7 +49,7 @@ extension Checks {
         try expect(old.name == "Café \"Studio\" \\ 1" && old.name == modern.name,
                    "legacy escaped UTF-8 and punctuation retain distinct same-name presets")
         try expect(old.supported == modern.supported && old.supported.count == 7 &&
-                   old.unsupported == ["CameraProfile", "LocalCorrections", "ProcessVersion"],
+                   old.unsupported == ["LensProfileEnable", "LocalCorrections", "ProcessVersion"],
                    "legacy reports nested masks and unsupported controls")
         var fromLegacy = Edits()
         fromLegacy.tint = 17
@@ -57,7 +57,7 @@ extension Checks {
         old.apply(to: &fromLegacy)
         modern.apply(to: &fromXMP)
         try expect(fromLegacy == fromXMP && fromLegacy.tint == 17 && fromLegacy.exposure == 0.7 &&
-                   fromLegacy.colour?.grayMixer == ["Blue": -38] && fromLegacy.curves?.red.points.count == 3 && !fromLegacy.lens,
+                   fromLegacy.colour?.grayMixer == ["Blue": -38] && fromLegacy.curves?.red.points.count == 3 && fromLegacy.lens,
                    "legacy and XMP apply identical global controls without nested overrides")
         try expect(try Data(contentsOf: legacy) == bytes, "legacy source unchanged")
 

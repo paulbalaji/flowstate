@@ -2,7 +2,7 @@ import SwiftUI
 import Grain
 import GrainZig
 
-// Says when the stage does not show the photo's Adobe profile yet, or cannot.
+// Says when the stage does not show the RAW photo yet, or cannot.
 struct EngineNote: View {
     let lib: Library
 
@@ -46,7 +46,8 @@ struct FrameView: View {
     @ViewState private var loading: Request?
 
     private struct Request: Equatable {
-        let path, digest: String
+        let path: Photo.ID
+        let digest: String
         let edge: Int
         let originalRevision: Int
         let before: Bool
@@ -68,12 +69,10 @@ struct FrameView: View {
     }
 
     private func work(_ request: Request, ready: Bool) -> Work {
-        // Temp and Tint also act on the RAW with an Adobe profile.
-        let adobe = request.edits.profile.usesEngine
-        guard !ready, photo.isRaw, edge == 2048, adobe || request.edits.exposure != 0 else { return .frame(request) }
+        guard !ready, photo.isRaw, edge == 2048 else { return .frame(request) }
         var base = request
         base.edits.exposure = 0
-        if adobe { base.edits.white = nil }
+        base.edits.white = nil
         return .exposure(base, completed: rendered?.request, failed: failure?.request)
     }
 
@@ -90,11 +89,11 @@ struct FrameView: View {
         let current = ready ?? retained ?? (edge == 640 ? nil : engine.cachedPreview(photo, edge: 640, original: before))
         let failed = failure?.request == request ? failure : nil
         let retry = photo.retryFailedThumbnail(edge: edge, failedAt: failed?.revision, revision: originalRevision)
-        // A photo whose Adobe profile failed has no picture. Never go back to the
+        // A RAW photo that failed has no picture. Never go back to the
         // temporary one, whichever edit or retry comes next.
-        let broken = before ? nil : engine.engineFailure(photo)
+        let broken = engine.engineFailure(photo)
         let error = broken ?? (retry ? nil : failed?.reason)
-        let image = error != nil && request.edits.profile.usesEngine ? nil : current
+        let image = error != nil && photo.isRaw ? nil : current
         let task = retry || outdated ? Work.retry(request, originalRevision) : work(request, ready: ready != nil)
 
         // Attach the render task to a stable parent, not the changing children.
@@ -122,7 +121,7 @@ struct FrameView: View {
                             }
                         }
                     }
-            } else if error == nil || request.edits.profile.usesEngine {
+            } else if error == nil || photo.isRaw {
                 Color.clear
                     .overlay { if error == nil, loading == request { ProgressView().controlSize(.small) } }
                     .task(id: request) {
@@ -146,7 +145,7 @@ struct FrameView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(4)
             }
             if let error {
-                Label("Preview unavailable", systemImage: "exclamationmark.triangle")
+                Label(edge == 640 ? "Preview unavailable" : error, systemImage: "exclamationmark.triangle")
                     .padding(4).background(.black.opacity(0.65)).help(error)
             }
         }
@@ -158,7 +157,7 @@ struct FrameView: View {
                 if let ready { result = (ready, false) }
                 else {
                     // Keep Navigator from starting a second RAW decode during a drag.
-                    if edge == 512, photo.isRaw, request.edits.exposure != 0 || request.edits.profile.usesEngine, retained != nil {
+                    if edge == 512, photo.isRaw, retained != nil {
                         try await Task.sleep(for: .milliseconds(100))
                     }
                     result = try await engine.load(photo, edge: edge, original: before)
@@ -180,7 +179,7 @@ struct FrameView: View {
 private struct CropGuide: View {
     let lib: Library
     let image: CGImage
-    let id: String
+    let id: Photo.ID
     @GestureState private var dragging = false
     @ViewState private var origin: CGPoint?
 

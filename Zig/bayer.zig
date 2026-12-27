@@ -107,14 +107,56 @@ pub fn canon5d4(comptime black: comptime_int, comptime relative: bool, raw: []co
 pub fn r6(comptime black: u16, comptime white: u16, raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {
     const levels = Levels{ .black = black, .white = white, .relative = true, .allow_zero = true };
     try interpolate(levels, raw, width, height, output, neutral, .{});
-    // Match the independent probe's single-precision truncation at each
-    // measured site. Only the two missing colours come from interpolation.
-    const multiplier: f32 = 65535.0 / @as(f32, levels.white - levels.black);
-    for (raw, output, 0..) |sample, *pixel, i| {
-        const c = ((i % width) & 1) + ((i / width) & 1);
-        const value = @as(f32, @floatFromInt(sample -| levels.black)) * multiplier;
-        pixel[c] = @intFromFloat(@min(value, 65535));
-    }
+    restore(raw, output, width, @splat(black), white, null);
+}
+
+// The measured RGGB sites use the probe's single-precision scale and
+// truncation. Only missing colours keep their interpolated values.
+// Compaction aligns each phase to the lowest black except at white,
+// where the original RGGB pedestal still applies to the measured site.
+pub fn restore(raw: []const u16, output: [][3]u16, width: usize, black: [4]u16, white: u16, alternate: ?[]const [3]u16) void {
+    const Sites = struct {
+        samples: []const u16,
+        pixels: [][3]u16,
+        pitch: usize,
+        pedestal: u16,
+        clipped: [4]u16,
+        limit: u16,
+        second: ?[]const [3]u16,
+        scale: f32,
+
+        fn rows(self: *const @This(), first: usize, end: usize) void {
+            for (first..end) |y| {
+                const i = y * self.pitch;
+                for (self.samples[i..][0..self.pitch], self.pixels[i..][0..self.pitch], 0..) |sample, *pixel, x| {
+                    if (self.second) |other| {
+                        inline for (0..3) |c| pixel[c] = @intCast((@as(u32, pixel[c]) + other[i + x][c] + 1) / 2);
+                    }
+                    const base = if (sample == self.limit) self.clipped[2 * (y & 1) + (x & 1)] else self.pedestal;
+                    const value = @as(f32, @floatFromInt(sample -| base)) * self.scale;
+                    // A rounded f32 multiplier can leave exact sensor white
+                    // just below 65535. Retain the phase offset at other pedestals.
+                    pixel[(x & 1) + (y & 1)] = if (sample == self.limit and base == self.pedestal)
+                        65535
+                    else
+                        @intFromFloat(@min(value, 65535));
+                }
+            }
+        }
+    };
+    const common = std.mem.min(u16, &black);
+    const sites = Sites{
+        .samples = raw,
+        .pixels = output,
+        .pitch = width,
+        .pedestal = common,
+        .clipped = black,
+        .limit = white,
+        .second = alternate,
+        .scale = 65535.0 / @as(f32, @floatFromInt(white - common)),
+    };
+    const height = raw.len / width;
+    @import("develop.zig").strips(&sites, height, 1 + (height - 1) / 64, Sites.rows);
 }
 
 test "R6 relative preserves measured codes with the Canon level span and truncation" {
@@ -152,7 +194,7 @@ fn interpolate(comptime levels: Levels, raw: []const u16, width: usize, height: 
         .noise = settings.noise,
         .directions = settings.directions,
     };
-    const parallel = raw.len >= 256 * 1024 and height >= workers * 2;
+    const parallel = raw.len >= 256 * 1024;
     runPass(levels, .green, &frame, parallel);
     runPass(levels, .colour, &frame, parallel);
 }
@@ -173,11 +215,15 @@ const Frame = struct {
     }
 };
 
-const workers = 8;
 const Pass = enum { green, colour };
 
 fn runPass(comptime levels: Levels, comptime pass: Pass, frame: *const Frame, parallel: bool) void {
     const Worker = struct {
+        fn strip(image: *const Frame, begin: usize, end: usize) void {
+            const gap: usize = @intFromBool(pass == .colour and end < image.height);
+            run(image, begin, end - gap);
+        }
+
         fn run(image: *const Frame, begin: usize, end: usize) void {
             if (pass == .green)
                 greenRows(levels, image, begin, end)
@@ -187,24 +233,13 @@ fn runPass(comptime levels: Levels, comptime pass: Pass, frame: *const Frame, pa
     };
     if (@import("builtin").single_threaded or !parallel) return Worker.run(frame, 0, frame.height);
 
-    // Green reads only the mosaic. Colour reads entire RGB neighbours up
-    // to one row away, so leave one read-only row between writing workers.
-    const span = frame.height / workers;
-    const gap: usize = @intFromBool(pass == .colour);
-    var threads: [workers - 1]std.Thread = undefined;
-    var started: usize = 0;
-    for (&threads, 0..) |*thread, i| {
-        const begin = i * span;
-        thread.* = std.Thread.spawn(.{}, Worker.run, .{ frame, begin, begin + span - gap }) catch break;
-        started += 1;
-    }
-    // The caller owns the tail, including all ranges that failed to start.
-    Worker.run(frame, started * span, frame.height);
-    for (threads[0..started]) |thread| thread.join();
-
+    // Green reads the mosaic. Colour reads adjacent RGB rows, so leave
+    // one read-only row at each internal boundary until the workers join.
+    const count = 1 + (frame.height - 1) / 64;
+    @import("develop.zig").strips(frame, frame.height, count, Worker.strip);
     if (pass == .colour) {
-        for (0..started) |i| {
-            const boundary = (i + 1) * span;
+        for (1..count) |i| {
+            const boundary = i * frame.height / count;
             Worker.run(frame, boundary - 1, boundary);
         }
     }
@@ -621,7 +656,7 @@ const test_neutral = [3]f64{ 0.5, 1, 0.625 };
 
 test "Bayer row workers match serial interpolation across odd seams and an uneven tail" {
     const w = 31;
-    const h = 43;
+    const h = 249;
     var raw: [w * h]u16 = undefined;
     for (&raw, 0..) |*code, i| code.* = if (i % 29 == 0) 16383 else @intCast(1 + (i * 3571) % 16383);
     var expected: [w * h][3]u16 = undefined;
@@ -634,14 +669,17 @@ test "Bayer row workers match serial interpolation across odd seams and an uneve
         .neutral = test_neutral,
         .noise = .{ .iso = 3200, .colour = true },
     };
-    inline for (.{ q3_levels, Levels{ .black = 512, .relative = true }, Levels{ .black = 512, .edge_green = true } }) |levels| {
-        frame.output = &expected;
-        runPass(levels, .green, &frame, false);
-        runPass(levels, .colour, &frame, false);
-        frame.output = &actual;
-        runPass(levels, .green, &frame, true);
-        runPass(levels, .colour, &frame, true);
-        try testing.expectEqualSlices([3]u16, &expected, &actual);
+    inline for (.{ q3_levels, Levels{ .black = 512, .relative = true }, Levels{ .black = 512, .edge_green = true }, Levels{ .black = 64, .edge_green = true, .profile_green = true } }) |levels| {
+        for ([_]DirectionMode{ .local, .shared }) |directions| {
+            frame.directions = directions;
+            frame.output = &expected;
+            runPass(levels, .green, &frame, false);
+            runPass(levels, .colour, &frame, false);
+            frame.output = &actual;
+            runPass(levels, .green, &frame, true);
+            runPass(levels, .colour, &frame, true);
+            try testing.expectEqualSlices([3]u16, &expected, &actual);
+        }
     }
 }
 
@@ -990,7 +1028,7 @@ test "Q3 red curvature floor preserves measured samples, blue sites and stronger
 
 test "Q3 direction diffusion agrees across strip and worker seams" {
     const w = Directions.span + 11;
-    const h = 43;
+    const h = 249;
     var raw: [w * h]u16 = undefined;
     for (&raw, 0..) |*code, i| code.* = if (i % 29 == 0) 16383 else @intCast(1 + (i * 3571) % 16383);
     var expected: [raw.len][3]u16 = undefined;

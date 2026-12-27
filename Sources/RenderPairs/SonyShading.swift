@@ -1,3 +1,4 @@
+import Grain
 import Foundation
 import GrainZig
 
@@ -9,33 +10,6 @@ package struct SonyShading {
 
     private static let primeLens = "FE 50mm F2.5 G"
     private static let zoomLens = "FE 24-105mm F4 G OSS"
-
-    static func supports(_ photo: Photo) -> Bool {
-        let lens = photo.lens.trimmingCharacters(in: .whitespacesAndNewlines)
-        switch photo.cameraSettings.iso {
-        case 250: return lens == primeLens
-        case 100: return lens == zoomLens
-        default: return false
-        }
-    }
-
-    static func read(for raw: Data, from resources: URL) throws -> SonyShading {
-        let id = raw.withUnsafeBytes { bytes in
-            sg_a7iv_import_lens(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
-        }
-        let lens: String
-        switch id {
-        case 1: lens = primeLens
-        case 2: lens = zoomLens
-        default: throw Failure("Sharpening and noise reduction are not available for this Sony α7 IV lens or capture setting.")
-        }
-        let profile = resources.appending(path: "LensProfiles/1.0/Sony/SONY (Sony \(lens)) - RAW.lcp")
-        guard let data = try? Imaging.readCameraFile(profile, limit: 1 << 20),
-              let shading = try? SonyShading(data), shading.zoom == (id == 2) else {
-            throw Failure("Cannot read the matching \(lens) lens profile from Lightroom Classic.")
-        }
-        return shading
-    }
 
     private static let camera = "http://ns.adobe.com/photoshop/1.0/camera-profile"
     private static let rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"

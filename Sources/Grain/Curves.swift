@@ -1,4 +1,4 @@
-import CoreImage
+import Foundation
 import GrainZig
 
 package struct CurvePoint: Codable, Hashable, Sendable {
@@ -100,26 +100,5 @@ package struct CurveEdits: Codable, Hashable, Sendable {
 
     var hasParametricAdjustments: Bool {
         shadows != 0 || darks != 0 || lights != 0 || highlights != 0
-    }
-
-    package func apply(_ image: CIImage) throws -> CIImage {
-        let linear = PointCurve()
-        let neutral = !hasParametricAdjustments
-        guard !neutral || composite != linear || red != linear || green != linear || blue != linear else { return image }
-        // An empty regions curve skips the parametric stage.
-        let curves = [neutral ? [] : parametric.knots, composite.knots, red.knots, green.knots, blue.knots]
-        let knots = curves.flatMap { $0 }
-        let counts = curves.map(\.count)
-        var samples = [Float](repeating: 0, count: 1024 * 3)
-        let status = samples.withUnsafeMutableBufferPointer { output in
-            knots.withUnsafeBufferPointer { points in
-                sg_curve_lut(points.baseAddress, points.count, counts, counts.count, output.baseAddress, output.count)
-            }
-        }
-        guard status == 0 else { throw Failure("Could not apply the tone curve.") }
-        return image.applyingFilter("CIColorCurves", parameters: [
-            "inputCurvesData": samples.withUnsafeBytes { Data($0) },
-            "inputColorSpace": Imaging.rgb
-        ])
     }
 }

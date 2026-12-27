@@ -4,7 +4,6 @@ const std = @import("std");
 const zr = @import("zr_correct.zig");
 const profile = @import("profile_render.zig");
 const Profile = @import("dcp.zig").Profile;
-const gamut = @import("gamut.zig");
 const sdr = @import("sdr_profile.zig");
 const dng = @import("dng_warp.zig");
 const gr3 = @import("gr3_dng.zig");
@@ -468,7 +467,7 @@ fn Reduction(comptime Sample: type) type {
             const covariance: [][6]f32 = if (noisy and (adjust or calibration.sample_noise)) try allocator.alloc([6]f32, output.len) else &.{};
             defer allocator.free(covariance);
             const reduction = Self{ .covariance = covariance, .model = native, .src = src, .dst = dst, .input = input, .output = output };
-            try sdr.parallel(&reduction, run);
+            stages.strips(&reduction, dst.height, @min(64, dst.height), Self.rows);
             if (covariance.len == 0) return;
             if (calibration.sample_noise) dst.spread = try preview.Spread.create(output, covariance);
             if (adjust) {
@@ -479,12 +478,11 @@ fn Reduction(comptime Sample: type) type {
             }
         }
 
-        fn run(self: *const Self, index: usize, ok: *bool) void {
+        fn rows(self: *const Self, first: usize, end: usize) void {
             const src = self.src;
             const dst = self.dst;
             const area = src.width * src.height;
-            var y = index;
-            while (y < dst.height) : (y += sdr.workers) {
+            for (first..end) |y| {
                 const top = y * src.height;
                 const bottom = top + src.height;
                 for (0..dst.width) |x| {
@@ -514,7 +512,6 @@ fn Reduction(comptime Sample: type) type {
                     inline for (0..3) |c| out[c] = @floatCast(sum[c] / @as(f64, @floatFromInt(area)));
                 }
             }
-            ok.* = true;
         }
     };
 }
@@ -605,7 +602,10 @@ pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]
         if (stages.sg_develop_size(frame.width, frame.height, d, &width, &height) != 0) return 8;
     }
     if (w != width or h != height) return 2;
-    const output = allocator.alloc(Linear, frame.width * frame.height) catch return 5;
+    // Straight Colour can deliver each strip immediately. Monochrome
+    // and Develop adjustments still need a linear working picture.
+    const direct = selection == @backingInt(Selection.colour) and edits.develop == null;
+    const output: []Linear = if (direct) &.{} else allocator.alloc(Linear, frame.width * frame.height) catch return 5;
     defer allocator.free(output);
     const target = Destination{ .data = @ptrCast(rgba), .stride = 4 * w, .width = w, .height = h, .built_in = true, .cancelled = edits.cancelled };
     return renderProfile(frame, selection, output, target, edits.*);
@@ -624,9 +624,13 @@ fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, tar
     if (!edits.valid()) return 8;
     const choice = std.enums.fromInt(Selection, selection) orelse return 8;
     var response: profile.Response = undefined;
-    const job = profileJob(frame, edits, &response, output) catch return 4;
+    var job = profileJob(frame, edits, &response, output) catch return 4;
+    if (output.len == 0) {
+        job.rgba = @as([*]Pixel, @ptrCast(target.data.?))[0 .. frame.width * frame.height];
+    }
     const status = render(frame, job, false, job.ramp);
     if (status != 0) return status;
+    if (output.len == 0) return frame.rotation.finish(job.rgba, frame.sensorWidth());
     var develop_settings = if (edits.develop) |d| d.* else stages.Settings{};
     develop_settings.black_and_white = choice == .monochrome;
     return target.finish(frame, output, null, null, develop_settings, null, .texture);
@@ -870,7 +874,8 @@ pub export fn sg_raw_render(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len
         defer if (!tight) allocator.free(codes);
         const status = applyProfile(frame, &.{}, p.?, null, edits, codes);
         if (status != 0) return status;
-        if (frame.rotation == .half) std.mem.reverse(Pixel, codes);
+        const rotated = frame.rotation.finish(codes, frame.sensorWidth());
+        if (rotated != 0) return rotated;
         if (!tight) for (0..h) |y| {
             const row = @as([*]u16, @ptrCast(rgba.?)) + y * (row_bytes / 2);
             @memcpy(row[0 .. 4 * w], std.mem.bytesAsSlice(u16, std.mem.sliceAsBytes(codes[y * w ..][0..w])));
@@ -973,8 +978,7 @@ const Destination = struct {
         if (cache == null or cache.?.stage == null) orient(frame, output) catch return 5;
         var picture = stages.Picture{
             .colour_guide = guide,
-            .pivot_ev = frame.pivot_ev,
-            .profile_curve = if (selected) |l| l.curve else null,
+            .camera = .{ .pivot_ev = frame.pivot_ev, .curve = if (selected) |l| l.curve else null },
             .pixels = @as([*]f32, @ptrCast(output.ptr))[0 .. w * h * 3],
             .width = w,
             .height = h,
@@ -1004,9 +1008,7 @@ const Destination = struct {
             for (0..picture.width) |x| {
                 const i = 3 * (y * picture.width + x);
                 const pixel = picture.pixels[i..][0..3].*;
-                const rgb = if (self.built_in) gamut.deliver(gamut.prophoto, pixel) else pixel;
-                inline for (0..3) |c| row[4 * x + c] = sdr.proPhoto(rgb[c]);
-                row[4 * x + 3] = 65535;
+                row[4 * x ..][0..4].* = sdr.deliveryCodes(pixel, self.built_in);
             }
         }
     }
@@ -1213,43 +1215,72 @@ test "ZR HE star refuses a partial plane and unsupported sensitivity before read
     try std.testing.expect(frame == null and w == 9 and h == 7);
 }
 
-test "RAW patterned captures match the original upright SDR exports after input release" {
+const PatternBody = enum { gr3, q3, sony, zr, iphone };
+
+fn expectSameExport(body: PatternBody) !void {
     const fixtures = @import("raw_fixtures.zig");
-    const Body = enum { gr3, q3, sony, zr, iphone };
-    for ([_]Body{ .gr3, .q3, .sony, .zr, .iphone }) |body| {
-        var frame: ?*Prepared = null;
-        defer sg_raw_release(frame);
-        var w: usize = 0;
-        var h: usize = 0;
-        var p = switch (body) {
-            .q3 => testProfile("LEICA Q3", "Adobe Standard v2"),
-            .gr3 => testProfile("RICOH GR III", "Adobe Standard"),
-            .sony => testProfile("Sony ILCE-7M4", "Adobe Standard"),
-            .zr => testProfile("Nikon ZR", "Adobe Standard"),
-            .iphone => testProfile(wb.iphone_models[0], "Adobe Standard"),
+    var frame: ?*Prepared = null;
+    defer sg_raw_release(frame);
+    var w: usize = 0;
+    var h: usize = 0;
+    var p = switch (body) {
+        .q3 => testProfile("LEICA Q3", "Adobe Standard v2"),
+        .gr3 => testProfile("RICOH GR III", "Adobe Standard"),
+        .sony => testProfile("Sony ILCE-7M4", "Adobe Standard"),
+        .zr => testProfile("Nikon ZR", "Adobe Standard"),
+        .iphone => testProfile(wb.iphone_models[0], "Adobe Standard"),
+    };
+    if (body == .sony or body == .zr) p[256] = 0;
+    {
+        const data = try switch (body) {
+            .gr3, .q3 => fixtures.mosaicDng(body == .q3),
+            .sony => fixtures.arw(),
+            .zr => fixtures.nef(),
+            .iphone => fixtures.linearDng(),
         };
-        if (body == .sony or body == .zr) p[256] = 0;
-        {
-            const data = try switch (body) {
-                .gr3, .q3 => fixtures.mosaicDng(body == .q3),
-                .sony => fixtures.arw(),
-                .zr => fixtures.nef(),
-                .iphone => fixtures.linearDng(),
-            };
-            defer std.testing.allocator.free(data);
-            try std.testing.expectEqual(0, sg_raw_prepare(data.ptr, data.len, null, &frame, &w, &h));
-        }
-        const split = try allocator.alloc(Pixel, w * h);
-        defer allocator.free(split);
-        try std.testing.expectEqual(0, sg_raw_render(frame, &p, p.len, split.ptr, w, h, w * h * 8, w * 8, null, 0, null, 0, &.{}));
-        // Full-frame digests from the pre-cutover exports on the same fixtures.
-        const expected = [_]u64{ 0x7cb8b640d54f6ed5, 0xbe5916b07b35b486, 0x91c5b0a5ab2a1f17, 0xc8a8cc2ebf85807b, 0x5f4cd73dc2bde809 };
-        try std.testing.expectEqual(expected[@backingInt(body)], std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(split)));
-        // A flat or symmetric fixture would conceal a reversed crop.
-        for (split, 0..) |rgb, i| {
-            if (rgb[0] != rgb[2] and !std.meta.eql(rgb, split[split.len - 1 - i])) break;
-        } else return error.MissingPattern;
+        defer std.testing.allocator.free(data);
+        try std.testing.expectEqual(0, sg_raw_prepare(data.ptr, data.len, null, &frame, &w, &h));
     }
+    const split = try allocator.alloc(Pixel, w * h);
+    defer allocator.free(split);
+    try std.testing.expectEqual(0, sg_raw_render(frame, &p, p.len, split.ptr, w, h, w * h * 8, w * 8, null, 0, null, 0, &.{}));
+    // Full-frame digests from the pre-cutover exports on the same fixtures.
+    const expected = [_]u64{ 0x7cb8b640d54f6ed5, 0xbe5916b07b35b486, 0x91c5b0a5ab2a1f17, 0xc8a8cc2ebf85807b, 0x5f4cd73dc2bde809 };
+    try std.testing.expectEqual(expected[@backingInt(body)], std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(split)));
+    // A flat or symmetric fixture would conceal a reversed crop.
+    for (split, 0..) |rgb, i| {
+        if (rgb[0] != rgb[2] and !std.meta.eql(rgb, split[split.len - 1 - i])) break;
+    } else return error.MissingPattern;
+}
+
+test "RAW patterned captures match the original upright SDR exports after input release" {
+    const Run = struct {
+        next: std.atomic.Value(usize) = .init(0),
+        results: [5]anyerror!void = @splat(error.NotRun),
+
+        fn work(self: *@This()) void {
+            while (true) {
+                const i = self.next.fetchAdd(1, .monotonic);
+                if (i >= self.results.len) return;
+                self.results[i] = expectSameExport(@fromBackingInt(@intCast(i)));
+            }
+        }
+    };
+    // Limit the number of full-resolution frames in memory at once.
+    var run = Run{};
+    var threads: [3]std.Thread = undefined;
+    {
+        var started: usize = 0;
+        defer for (threads[0..started]) |thread| thread.join();
+        for (&threads) |*thread| {
+            thread.* = try std.Thread.spawn(.{}, Run.work, .{&run});
+            started += 1;
+        }
+    }
+    for (run.results, 0..) |result, i| result catch |err| {
+        std.debug.print("{t}: {t}\n", .{ @as(PatternBody, @fromBackingInt(@intCast(i))), err });
+        return err;
+    };
 }
 
 test "RAW reduction shares fractional footprints and preserves full-size calibration" {
@@ -1258,6 +1289,20 @@ test "RAW reduction shares fractional footprints and preserves full-size calibra
         const x: u16 = @intCast(3 * (i % 3));
         const y: u16 = @intCast(5 * (i / 3));
         pixel.* = .{ x, y, x + y };
+    }
+    // Reduce portrait frames in display coordinates. Rotating the
+    // fractional footprints must give the same corners as a full export.
+    for ([_]@import("raw_rotation.zig").Rotation{ .right, .left }, [_][2]Linear{
+        .{ .{ 1, 18, 19 }, .{ 5, 2, 7 } },
+        .{ .{ 5, 2, 7 }, .{ 1, 18, 19 } },
+    }) |rotation, corners| {
+        var portrait = testFrame(.gr3, &pixels, 5);
+        portrait.rotation = rotation;
+        var reduced: ?*Prepared = null;
+        defer sg_raw_release(reduced);
+        try std.testing.expectEqual(0, sg_raw_reduce(&portrait, 3, 2, &reduced));
+        try std.testing.expectEqual(corners[0], reduced.?.colour.averages[0]);
+        try std.testing.expectEqual(corners[1], reduced.?.colour.averages[5]);
     }
     var src = testFrame(.gr3, &pixels, 3);
     src.rotation = .half;

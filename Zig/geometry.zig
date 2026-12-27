@@ -138,7 +138,7 @@ pub const Plan = struct {
     size: Point,
     width: usize,
     height: usize,
-    step: f64,
+    step: Point,
     turns: u32,
     distortion: f64,
     centre: Point,
@@ -169,11 +169,11 @@ pub const Plan = struct {
         }
         const edge = @max(crop.width, crop.height);
         const limit: f64 = @floatFromInt(s.edge);
-        const step = if (limit > 0 and limit < edge) edge / limit else 1;
-        // The resize is anchored at the bottom left. Extend the final
-        // partial pixel, never read beyond the cropped frame.
-        const width = @max(1, @ceil(crop.width / step - 1e-9));
-        const height = @max(1, @ceil(crop.height / step - 1e-9));
+        // The RAW preview rounds the short side to the nearest pixel.
+        // Cover the whole crop on both axes after that rounding.
+        const resize = limit > 0 and limit < edge;
+        const width = @max(1, if (resize) @round(crop.width * limit / edge) else @ceil(crop.width - 1e-9));
+        const height = @max(1, if (resize) @round(crop.height * limit / edge) else @ceil(crop.height - 1e-9));
         const centre = source * pair(0.5, 0.5);
         return .{
             .frame = frame,
@@ -182,7 +182,7 @@ pub const Plan = struct {
             .size = pair(crop.width, crop.height),
             .width = @intFromFloat(width),
             .height = @intFromFloat(height),
-            .step = step,
+            .step = if (resize) pair(crop.width / width, crop.height / height) else pair(1, 1),
             .turns = s.turns,
             .distortion = s.distortion / 180,
             .centre = centre,
@@ -228,15 +228,15 @@ const Job = struct {
         const p = &self.plan;
         // Average a grid of bilinear samples over the footprint when
         // reducing. At 2:1 a single centre sample covers all four sites.
-        const nx: usize = @intFromFloat(@ceil(@min(p.step, p.size[0]) * 0.5));
-        const ny: usize = @intFromFloat(@ceil(@min(p.step, p.size[1]) * 0.5));
-        const dx = p.step / @as(f64, @floatFromInt(nx));
-        const dy = p.step / @as(f64, @floatFromInt(ny));
+        const nx: usize = @intFromFloat(@ceil(@min(p.step[0], p.size[0]) * 0.5));
+        const ny: usize = @intFromFloat(@ceil(@min(p.step[1], p.size[1]) * 0.5));
+        const dx = p.step[0] / @as(f64, @floatFromInt(nx));
+        const dy = p.step[1] / @as(f64, @floatFromInt(ny));
         const weight: RGB = @splat(1 / @as(f32, @floatFromInt(nx * ny)));
         for (first..end) |y| {
-            const top = p.size[1] - @as(f64, @floatFromInt(p.height - y)) * p.step;
+            const top = p.size[1] - @as(f64, @floatFromInt(p.height - y)) * p.step[1];
             for (0..dst.width) |x| {
-                const left = @as(f64, @floatFromInt(x)) * p.step;
+                const left = @as(f64, @floatFromInt(x)) * p.step[0];
                 var sum: RGB = @splat(0);
                 for (0..ny) |j| {
                     const v = @max(0.5, top + (@as(f64, @floatFromInt(j)) + 0.5) * dy);
@@ -316,5 +316,19 @@ test "ratio crop follows clockwise turns and samples extended linear pixels" {
         try apply(&pic, .{ .turns = turns, .crop_ratio = 1, .centre_x = 1, .centre_y = 1 }, std.testing.allocator);
         try std.testing.expectEqual(4, pic.full_long_edge);
         for (expected, 0..) |v, i| try std.testing.expectEqual(v, pic.pixels[3 * i]);
+    }
+}
+
+test "resizing a landscape or portrait covers both edges without an extra row or column" {
+    for ([_]u32{ 0, 1 }) |turns| {
+        var pixels: [12 * 8 * 3]f32 = undefined;
+        for (0..12 * 8) |i| @memset(pixels[3 * i ..][0..3], @as(f32, @floatFromInt(i / 12)));
+        var pic = Picture{ .pixels = &pixels, .width = 12, .height = 8, .full_long_edge = 12 };
+        try apply(&pic, .{ .turns = turns, .edge = 8 }, std.testing.allocator);
+        try std.testing.expectEqual(@as(usize, 40), pic.width * pic.height);
+        const first = pic.pixels[0];
+        const last = pic.pixels[3 * 39];
+        try std.testing.expectApproxEqAbs(@as(f32, 0.3), @min(first, last), 0.0001);
+        try std.testing.expectApproxEqAbs(@as(f32, 6.7), @max(first, last), 0.0001);
     }
 }

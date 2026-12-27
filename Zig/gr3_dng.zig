@@ -17,10 +17,12 @@ pub const height = 4000;
 
 // Measured BlackLevel and WhiteLevel pairs. ISO alone cannot select them.
 pub const levels = [_][2]u16{
+    .{ 64, 16315 },
     .{ 64, 16314 },
     .{ 64, 16312 },
     .{ 128, 16249 },
     .{ 128, 16122 },
+    .{ 256, 15869 },
     .{ 256, 15867 },
     .{ 512, 15355 },
     .{ 1024, 14322 },
@@ -298,8 +300,8 @@ test "GR III rejects changed layout, calibration and strip bounds" {
     const original = fixture();
     for ([_]usize{
         54,  78,  138, 150, 186, 198, 210, 222, 234, 246, 270, 282, 306,
-        318, 330, 342, 354, 378, 414, 458, 480, 510, 530, 552, 584, 608,
-        620, 624, 636, 640, 652,
+        318, 330, 342, 354, 414, 458, 480, 510, 530, 552, 584, 608, 620,
+        624, 636, 640, 652,
     }) |offset| {
         var data = original;
         data[offset] ^= 1;

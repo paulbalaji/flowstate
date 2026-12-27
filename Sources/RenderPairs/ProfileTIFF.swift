@@ -1,3 +1,4 @@
+import Grain
 import CoreImage
 import Foundation
 import GrainZig
@@ -15,13 +16,6 @@ package enum ProfileCamera: String, Sendable {
         case .zr: "Nikon ZR"
         case .iphone: "iPhone"
         case .q3: "Leica Q3"
-        }
-    }
-
-    fileprivate var supportsImportDetail: Bool {
-        switch self {
-        case .q3, .gr3, .canon5d4, .zr, .a7iv: true
-        case .iphone, .r6: false
         }
     }
 
@@ -77,114 +71,23 @@ package enum ProfileCamera: String, Sendable {
     }
 
     fileprivate static let invalidR6 =
-        "Expected a full-size RAW or C-RAW R6 Mark III CR3 or converted DNG at ISO 100 to 12800."
+        "Expected a full-size RAW or C-RAW R6 Mark III CR3 or converted DNG at ISO 100–6400."
     fileprivate static let invalidR6Lens = "Expected an upright ISO 100 R6 Mark III CR3 with a supported RF lens table."
 }
 
-package enum ExportProfile: String, Sendable {
-    // Scripts pass these values to RenderPairs. Keep them independent of app wording.
-    case color, importColor = "import", monochrome = "mono"
-
-    fileprivate static let importUnavailable = Failure("\(importColor.title) is unavailable for this photo.")
-
-    package var profileName: String { self == .monochrome ? "Adobe Monochrome" : "Adobe Color" }
-    package var title: String { profileName + (self == .importColor ? " with Sharpening and Noise Reduction" : "") }
-
-    func read(for camera: ProfileCamera, raw: Data, from resources: URL) throws -> (Data, ProfileFile) {
-        let name = try camera.profileName(for: raw, imported: self == .importColor)
-        do {
-            let dcp = try Self.camera(name, from: resources)
-            if camera == .q3 {
-                let matched = dcp.withUnsafeBytes { bytes in
-                    sg_q3_profile_v2(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
-                }
-                guard matched else { throw Failure("Mismatched Q3 profile.") }
-            }
-            return (dcp, try adobe(from: resources))
-        } catch {
-            throw Failure("Cannot read matching \(name) and \(profileName) profiles from Lightroom Classic.")
-        }
-    }
-
-    static func camera(_ name: String, from resources: URL) throws -> Data {
-        do {
-            return try Imaging.readCameraFile(resources.appending(path: "CameraProfiles/Adobe Standard/\(name).dcp"),
-                                              limit: 64 << 20)
-        } catch { throw Failure("Cannot read the \(name) camera profile from Lightroom Classic.") }
-    }
-
-    private func file(in resources: URL) -> URL {
-        resources.appending(path: "Settings/Adobe/Profiles/Adobe Raw/\(profileName).xmp")
-    }
-
-    func identity(in resources: URL, version: Data?) -> ProfileIdentity {
-        ProfileIdentity(name: profileName, contents: [version, try? Data(contentsOf: file(in: resources))])
-    }
-
-    func adobe(from resources: URL) throws -> ProfileFile {
-        let xmp = file(in: resources)
-        guard let profile = try? ProfileFile(Imaging.readCameraFile(xmp, limit: 1 << 20)), profile.name == profileName else {
-            throw Failure("Cannot read the \(profileName) profile from Lightroom Classic.")
-        }
-        return profile
-    }
-}
-
-extension Photo {
-    package var exportProfiles: [ExportProfile] {
-        guard let camera = profileCamera else { return [] }
-        let offerImport = switch camera {
-        case .q3: (100...500).contains(cameraSettings.iso ?? 0)
-        case .gr3: (1...65534).contains(cameraSettings.iso ?? 0)
-        case .a7iv: SonyShading.supports(self)
-        case .zr: cameraSettings.iso == 100
-        case .canon5d4: cameraSettings.iso == 100 && originalOrientation == 1
-        default: camera.supportsImportDetail
-        }
-        return offerImport ? [.color, .importColor, .monochrome] : [.color, .monochrome]
-    }
-
-    // Menu hint only. Recheck the layout and ISO on the verified original.
-    package var profileCamera: ProfileCamera? {
-        switch (format, camera.trimmingCharacters(in: .whitespacesAndNewlines)) {
-        case ("CR2", "Canon EOS 5D Mark IV") where (100...6400).contains(cameraSettings.iso ?? 0): .canon5d4
-        case (let type, "Canon EOS R6 Mark III") where (type == "CR3" || type == "DNG") && (100...12800).contains(cameraSettings.iso ?? 0): .r6
-        case ("DNG", "RICOH GR III"): .gr3
-        case ("DNG", "LEICA Q3") where (100...50000).contains(cameraSettings.iso ?? 0): .q3
-        case _ where proRAWCandidate: .iphone
-        case ("ARW", "ILCE-7M4") where (100...6400).contains(cameraSettings.iso ?? 0): .a7iv
-        case ("NEF", "NIKON ZR") where (100...400).contains(cameraSettings.iso ?? 0): .zr
-        default: nil
-        }
-    }
-}
-
 extension Imaging {
-    package func exportProfileTIFF(_ photo: Photo, profile: ExportProfile, resources: URL, to destination: URL) throws {
-        try Task.checkCancellation()
-        guard let camera = photo.profileCamera else { throw Failure("Select one original from a supported camera.") }
-        guard photo.exportProfiles.contains(profile) else {
-            throw ExportProfile.importUnavailable
+    package static func renderProRAW(_ raw: Data) throws -> CGImage {
+        try raw.withUnsafeBytes { bytes in
+            guard let source = bytes.bindMemory(to: UInt8.self).baseAddress else { throw Failure("Empty input.") }
+            try Task.checkCancellation()
+            // Reject other DNG layouts before reserving the output buffer.
+            switch sg_iphone_import_check(source, bytes.count) {
+            case 0: break
+            case 1: throw Failure("Expected a supported ProRAW DNG from an iPhone 18 Pro.")
+            default: throw Failure("Invalid embedded profile in iPhone 18 Pro DNG.")
+            }
         }
-        try exportOriginalTIFF(photo, to: destination) { raw in
-            try Self.renderProfile(profile, raw: raw, camera: camera, resources: resources)
-        }
-    }
-
-    private static func renderProfile(_ profile: ExportProfile, raw: Data, camera: ProfileCamera,
-                                      resources: URL) throws -> CGImage {
-        let (dcp, file) = try profile.read(for: camera, raw: raw, from: resources)
-        let imported = profile == .importColor
-        let shading = camera == .a7iv && imported ? try SonyShading.read(for: raw, from: resources) : nil
-        return try renderProfileTIFF(raw, camera: camera, dcp: dcp, profile: file, imported: imported,
-                                     sonyShading: shading)
-    }
-
-    // Every edit at full size, from the engine that drew the preview.
-    func engineExport(_ photo: Photo, edge: Int, format: CIFormat, outputSpace: CGColorSpace) throws -> CGImage {
-        try Task.checkCancellation()
-        let frame = try EngineFrame(Self.verifiedOriginal(photo), lightroom: lightroom)
-        return try develop(frame, edits: photo.edits, edge: edge, format: format, outputSpace: outputSpace)
+        return try renderProfileTIFF(raw, camera: .iphone, dcp: nil, profile: nil)
     }
 
     package static func renderProfileTIFF(_ raw: Data, camera: ProfileCamera, dcp: Data?, profile: ProfileFile?,

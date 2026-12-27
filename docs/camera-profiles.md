@@ -1,6 +1,6 @@
 # Camera calibration without external profiles
 
-**Keep the app defaults unchanged.** On 19 previously inspected charts, Neutral passes 18 after grey balance and Colour passes 18 on hue. The R6 Mark III misses the Neutral maximum in low light and the Colour mean in daylight. Only 13 clear both tests and the working chroma limits. The new floating-point ramps pass. Near-black hue steps persist if the input was already rounded.
+**Historical prototype measurements.** The app now defaults to Colour. On 19 previously inspected charts, Neutral passes 18 after grey balance and Colour passes 18 on hue. The R6 Mark III misses the Neutral maximum in low light and the Colour mean in daylight. Only 13 clear both tests and the working chroma limits. The new floating-point ramps pass. Near-black hue steps persist if the input was already rounded.
 
 The Q3 and three linear iPhone 18 Pro modules use their embedded A and D65 calibration. We verified rendering and slider response on those files, including a single correction for the phone’s capture gains. Neither body has a RAW chart here. No claim of colour accuracy follows from the embedded data.
 
@@ -374,7 +374,7 @@ Colour’s largest mean component is still lightness on the 5D IV and α7 IV. Hu
 
 The [independent camera checks](#camera-calibration-from-public-measurements) use public targets and measured spectra. The R6 Mark III and ZR still lack a verified calibration.
 
-This offline prototype leaves the app’s defaults unchanged. Lightroom is a rendering target. Agreement with its profiles does not establish physical accuracy.
+These measurements predate the switch to Colour. Lightroom is a rendering target. Agreement with its profiles does not establish physical accuracy.
 
 ## What the cameras recorded
 

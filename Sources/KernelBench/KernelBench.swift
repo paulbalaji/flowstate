@@ -9,34 +9,6 @@ private struct Generator {
     }
 }
 
-private struct Frame {
-    let width, height, stride: Int
-    let pixels: [UInt8]
-
-    init(_ width: Int, _ height: Int, padding: Int = 0, texture: Bool = false) {
-        self.width = width
-        self.height = height
-        stride = width + padding
-        var noise = Generator()
-        var data = [UInt8](repeating: 0xA5, count: stride * height)
-        for y in 0..<height {
-            for x in 0..<width {
-                let u = Double(x) / Double(width), v = Double(y) / Double(height)
-                let ridge = 0.48 + 0.08 * sin(9 * u) + 0.02 * cos(37 * u)
-                let sky = 150 + 170 * v + noise.sample(3)
-                let ground = 100 - 55 * v + 18 * cos(70 * u + 30 * v) + noise.sample(18)
-                let pixel = texture ? noise.sample(256) : (v < ridge ? sky : ground)
-                data[y * stride + x] = UInt8(clamping: Int(pixel))
-            }
-        }
-        pixels = data
-    }
-
-    func swift() -> Double { Imaging.swiftFocus(pixels, width: width, height: height, stride: stride) }
-    func optimized() -> Double { Imaging.optimizedFocus(pixels, width: width, height: height, stride: stride) }
-    func zig() throws -> Double { try Imaging.zigFocus(pixels, width: width, height: height, stride: stride) }
-}
-
 private func presets() -> [(String, ColourEdits)] {
     var grade = ColourEdits()
     grade.grading["Shadows", default: .init()].hue = 213
@@ -88,15 +60,7 @@ private func presets() -> [(String, ColourEdits)] {
 
 private let components = referenceDimension * referenceDimension * referenceDimension * 4
 
-private func verify(_ focus: [(String, Frame)], _ cubes: [(String, ColourEdits)]) throws {
-    for (name, frame) in focus {
-        let baseline = frame.swift()
-        for (backend, output) in [("optimized", frame.optimized()), ("zig", try frame.zig())] {
-            let difference = abs(baseline - output)
-            guard difference <= 1e-10 else { throw Failure("Focus \(name): Swift \(baseline), \(backend) \(output)") }
-            print("PASS focus", name, backend, "stride", frame.stride, "abs_error", difference)
-        }
-    }
+private func verify(_ cubes: [(String, ColourEdits)]) throws {
     for (name, edit) in cubes {
         let baseline = edit.swiftCube()
         for (backend, output) in [("optimized", edit.optimizedCube()), ("zig", try edit.zigCube())] {
@@ -160,18 +124,13 @@ private func benchmark<T>(_ name: String, swift: @escaping () throws -> T,
 private func run() throws {
     let arguments = Array(CommandLine.arguments.dropFirst())
     guard arguments.isEmpty || arguments == ["--check-only"] else { throw Failure("Usage: KernelBench [--check-only]") }
-    let focus = [("scene-512x341", Frame(512, 341)), ("texture-512x341", Frame(512, 341, texture: true))]
     let cubes = presets()
-    try verify(focus + [("tiny", Frame(3, 3)), ("odd", Frame(17, 29, padding: 4)),
-                        ("padded", Frame(512, 341, padding: 7, texture: true))], cubes)
+    try verify(cubes)
     if !arguments.isEmpty { return }
     #if DEBUG
     throw Failure("Use a release build for timing.")
     #else
     print("case runs_per_backend swift_median_us optimized_median_us zig_median_us swift_p95_us optimized_p95_us zig_p95_us swift_sum optimized_sum zig_sum")
-    for (name, frame) in focus {
-        try benchmark(name, swift: frame.swift, optimized: frame.optimized, zig: frame.zig) { value, _ in value }
-    }
     for (name, edit) in cubes {
         try benchmark("cube-" + name, swift: edit.swiftCube, optimized: edit.optimizedCube, zig: edit.zigCube) { data, round in
             // Sample a different RGBA voxel per invocation to keep the generated cube observable.

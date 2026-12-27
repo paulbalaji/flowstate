@@ -66,11 +66,19 @@ pub fn uncompressed(payload: []const u8, out: []u16) !void {
 pub fn decode(payload: []const u8, curve: [4]u16, out: []u16) !void {
     const arw = @import("arw2_input.zig");
     if ((payload.len != arw.strip_size and payload.len != arw.aps_strip_size) or out.len != payload.len) return error.InvalidDimensions;
-    const lut = try levels(curve);
-    var start: usize = 0;
-    while (start < payload.len) : (start += 32) {
-        try unpack(payload[start..][0..32], &lut, out[start..][0..32]);
-    }
+    const Jobs = struct {
+        bytes: []const u8,
+        pixels: []u16,
+        lut: Levels,
+
+        fn packets(self: *const @This(), _: []void, first: usize, end: usize) !void {
+            for (first..end) |i| {
+                try unpack(self.bytes[32 * i ..][0..32], &self.lut, self.pixels[32 * i ..][0..32]);
+            }
+        }
+    };
+    const jobs = Jobs{ .bytes = payload, .pixels = out, .lut = try levels(curve) };
+    try @import("raw_blocks.zig").run(void, std.heap.page_allocator, 0, payload.len / 32, &jobs, Jobs.packets);
 }
 
 const test_curve = [4]u16{ 8000, 10400, 12900, 14100 };

@@ -10,7 +10,6 @@ import Grain
         let record: Photo?
         let neutral: Bool?
         let tiff: Bool?
-        let decoderExposure: Bool?
         let proPhotoReference: String?
         let matched: String?
     }
@@ -34,7 +33,7 @@ import Grain
         defer { try? files.removeItem(at: scratch) }
         let paths = arguments.map { URL(fileURLWithPath: $0).standardizedFileURL }
         let project = try Catalogue.project(paths[0], cache: scratch)
-        guard let photo = try project.load().first(where: { $0.url.path == paths[1].path }) else {
+        guard let photo = try project.load().first(where: { $0.url.path.utf8.elementsEqual(paths[1].path.utf8) }) else {
             throw Failure("The old path is not in this project.")
         }
         if commit {
@@ -46,16 +45,6 @@ import Grain
             let paths = index.matches(for: photo).map(\.path)
             print(String(decoding: try JSONEncoder().encode(paths), as: UTF8.self))
         }
-    }
-
-    // The app's Lightroom profile export. It refuses unsupported originals and never falls back to Apple RAW.
-    private static func exportMatched(_ photo: Photo, profile name: String, with engine: Imaging, to output: URL) async throws {
-        guard let profile = ExportProfile(rawValue: name),
-              let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.adobe.LightroomClassicCC7"),
-              let resources = Bundle(url: app)?.resourceURL else {
-            throw Failure("Matched export requires a known profile and Lightroom Classic.")
-        }
-        try await engine.exportProfileTIFF(photo, profile: profile, resources: resources, to: output)
     }
 
     static func main() async throws {
@@ -122,20 +111,14 @@ import Grain
                         (supported, unsupported) = preset.support(on: photo)
                     }
                 }
-                // A project may have been imported under a different system decoder.
-                let correctable = pair.record == nil ? photo.correctable : Imaging.supportsLensCorrection(source)
-                let lens = Preset.LensReport(photo: photo, preset: preset, correctable: correctable,
-                                             supported: &supported, unsupported: &unsupported)
+                let lens = Preset.LensReport(photo: photo, unsupported: unsupported)
                 let profile = preset?.profileReport(after: photo.edits)
                 let folder = root.appending(path: String(index))
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
                 let written: Bool
-                if let matched = pair.matched {
-                    try await exportMatched(photo, profile: matched, with: engine, to: folder.appending(path: "frame-0001.tif"))
-                    written = true
-                } else if pair.tiff == true {
+                guard pair.matched == nil else { throw Failure("Use an explicit reference profile for this comparison.") }
+                if pair.tiff == true {
                     try await engine.writeComparisonTIFF(photo, to: folder.appending(path: "frame-0001.tif"),
-                                                         decoderExposure: pair.decoderExposure ?? photo.isRaw,
                                                          proPhotoReference: pair.proPhotoReference.map { URL(fileURLWithPath: $0) })
                     written = true
                 } else {

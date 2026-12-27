@@ -74,7 +74,6 @@ private struct Timing: Codable {
 
 private struct Evidence: Codable, Equatable {
     let source: String
-    let focus: Double
     var preview = [String]()
     var jpeg = [String]()
 }
@@ -134,14 +133,14 @@ private func run(_ directory: URL, verify: Bool) async throws {
     if !verify { try db.save([expected]) }
     let records = try db.load()
     guard records.count == 1, var photo = records.first, photo.url == source, photo.digest == input,
-          photo.width == width, photo.height == height, photo.focus == expected.focus,
+          photo.width == width, photo.height == height,
           photo.rating == expected.rating, photo.flag == expected.flag, photo.albums == expected.albums,
           photo.edits == expected.edits else { throw Failure("Project round trip failed.") }
 
-    var observed = Evidence(source: input, focus: photo.focus)
+    var observed = Evidence(source: input)
     if !verify {
         times["ingest"] = try await measure({ _ in try await engine.ingest(source) }) { frame in
-            guard frame.digest == input, frame.focus == expected.focus else { throw Failure("Inconsistent ingest.") }
+            guard frame.digest == input else { throw Failure("Inconsistent ingest.") }
         }
     }
     times["cachedPreview2048"] = try await measure({ index in
@@ -176,7 +175,7 @@ private func run(_ directory: URL, verify: Bool) async throws {
             let jpegs = zip(observed.jpeg, reference.jpeg).filter { $0 == $1 }.count
             throw Failure("Render mismatch. Matching previews \(previews)/\(steps), JPEGs \(jpegs)/\(steps).")
         }
-        print("PASS project, focus, source bytes, \(steps) preview rasters and \(steps) decoded JPEGs")
+        print("PASS project, source bytes, \(steps) preview rasters and \(steps) decoded JPEGs")
     } else {
         try encoder.encode(observed).write(to: evidence, options: .withoutOverwriting)
         print(String(decoding: try encoder.encode(times), as: UTF8.self))

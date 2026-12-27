@@ -88,6 +88,12 @@ fn unpack(comptime vertical: usize, comptime w: usize, comptime h: usize, compti
     try reader.finish();
 }
 
+fn sample(reader: *jpeg.Scan, lut: *const [1 << 15]jpeg.Code, prediction: u16) !u16 {
+    const value = prediction + try reader.difference(true, 15, 15, lut);
+    if (value < 0 or value >= 1 << 15) return error.InvalidSample;
+    return @intCast(value);
+}
+
 fn readSlices(comptime v: usize, reader: *jpeg.Scan, tables: *const [2][1 << 15]jpeg.Code, pixels: []Pixel, w: usize, h: usize, slice: usize) !void {
     // All luma values in a group form a single predictor chain. Only the
     // first Y, Cb and Cr of each JPEG row predict the next row's start.
@@ -100,11 +106,11 @@ fn readSlices(comptime v: usize, reader: *jpeg.Scan, tables: *const [2][1 << 15]
                 const base = row * v * w + s * slice + 2 * col;
                 if (remaining == 0) prior = first;
                 inline for (0..2 * v) |i| {
-                    prior[0] = try reader.sample(15, 15, &tables[0], prior[0]);
+                    prior[0] = try sample(reader, &tables[0], prior[0]);
                     pixels[base + i / 2 * w + i % 2] = .{ prior[0], 16384, 16384 };
                 }
                 for (1..3) |c| {
-                    prior[c] = try reader.sample(15, 15, &tables[1], prior[c]);
+                    prior[c] = try sample(reader, &tables[1], prior[c]);
                     pixels[base][c] = prior[c];
                 }
                 if (remaining == 0) {

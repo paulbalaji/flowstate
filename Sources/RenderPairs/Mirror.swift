@@ -66,7 +66,7 @@ enum ProjectMirror {
         // Read originals once. Copies may precede their masters and must not
         // inherit a master's independently supplied edits or selection state.
         var originals = [String: Photo]()
-        var paths = Set<String>()
+        var paths = Set<PathKey>()
         var results = inputs.map { Result(id: $0.id) }
         for (index, input) in inputs.enumerated() where input.master == nil {
             try Task.checkCancellation()
@@ -75,7 +75,7 @@ enum ProjectMirror {
                 results[index].error = "Original is missing or unreadable."
                 continue
             }
-            guard paths.insert(source.path).inserted else {
+            guard paths.insert(PathKey(source.path)).inserted else {
                 results[index].error = "Duplicate original path."
                 continue
             }
@@ -91,19 +91,17 @@ enum ProjectMirror {
         for (index, input) in inputs.enumerated() where results[index].error == nil {
             try Task.checkCancellation()
             guard var photo = originals[input.master ?? input.id],
-                  input.master == nil || input.source(relativeTo: base)?.path == photo.url.path else {
+                  input.master == nil || input.source(relativeTo: base)?.path.utf8.elementsEqual(photo.url.path.utf8) == true else {
                 results[index].error = "Virtual copy has no matching imported master."
                 continue
             }
             if input.master != nil { photo.virtualCopy = input.id }
             var result = results[index]
-            var applied: Preset?
             if let path = input.settings {
                 let file = URL(fileURLWithPath: path, relativeTo: base).standardizedFileURL
                 if !path.utf8.contains(0), file.pathExtension.lowercased() == "xmp",
                    (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
                    let preset = Preset.discover(in: [file]).presets.first {
-                    applied = preset
                     preset.apply(to: &photo)
                     (result.supported, result.unsupported) = preset.support(on: photo)
                 } else { result.unsupported.append("settings") }
@@ -139,8 +137,7 @@ enum ProjectMirror {
             else { result.unsupported.append("flag") }
             if let albums = input.albums { photo.albums = Set(albums) }
             else { result.unsupported.append("albums") }
-            result.lens = Preset.LensReport(photo: photo, preset: applied, correctable: photo.correctable,
-                                            supported: &result.supported, unsupported: &result.unsupported)
+            result.lens = Preset.LensReport(photo: photo, unsupported: result.unsupported)
             photos.append(photo)
             result.supported.sort()
             result.unsupported = Set(result.unsupported).sorted()

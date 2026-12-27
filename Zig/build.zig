@@ -9,6 +9,12 @@ pub fn build(b: *std.Build) void {
         .optimize = .safe,
         .link_libc = true,
     });
+    // JPEG XL tiles in ProRAW use the same ImageIO decoder as the app.
+    if (b.graph.host.result.os.tag == .macos) {
+        module.linkFramework("ImageIO", .{});
+        module.linkFramework("CoreGraphics", .{});
+        module.linkFramework("CoreFoundation", .{});
+    }
     if (std.mem.eql(u8, name, "preview")) {
         const metal = b.addSystemCommand(&.{ "xcrun", "clang", "-target", "arm64-apple-macos14", "-fobjc-arc", "-O2", "-c" });
         metal.addFileArg(b.path("preview.m"));

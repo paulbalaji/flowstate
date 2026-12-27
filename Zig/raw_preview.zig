@@ -109,8 +109,8 @@ pub const Tables = struct {
         if (!(@abs(settings.contrast) <= 100 and @abs(settings.whites) <= 100 and @abs(settings.blacks) <= 100)) return error.InvalidAmount;
         self.has_contrast = settings.contrast != 0;
         self.has_ends = settings.whites != 0 or settings.blacks != 0;
-        if (self.has_contrast) tone.build(&self.contrast, curve, ev, settings.*, true);
-        if (self.has_ends) tone.build(&self.ends, curve, ev, settings.*, false);
+        if (self.has_contrast) tone.build(&self.contrast, .{ .curve = curve, .pivot_ev = ev }, settings.*, true);
+        if (self.has_ends) tone.build(&self.ends, .{ .curve = curve, .pivot_ev = ev }, settings.*, false);
         settings.contrast = 0;
         settings.whites = 0;
         settings.blacks = 0;

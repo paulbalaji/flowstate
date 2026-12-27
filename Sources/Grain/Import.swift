@@ -168,10 +168,19 @@ extension Imaging {
         if let s = metadata.shutter { settings.append(MetadataField.shutter.label(.number(s))) }
         if let iso = metadata.iso { settings.append("ISO " + MetadataField.iso.label(.number(iso))) }
 
-        let image = try render(decode(input, edge: 2048, lens: true), edits: Edits(), edge: 2048)
-        let sample = try render(CIImage(cgImage: image), edits: Edits(), edge: 512)
+        let image: CGImage
+        if Self.raw.contains(input.pathExtension.lowercased()) {
+            let data = try Self.readCameraFile(input, limit: Self.originalLimit)
+            guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest else {
+                throw Failure("Original changed during import.")
+            }
+            let frame = try EngineFrame(data).reduced(edge: 2048)
+            image = try develop(frame, edits: Edits(), edge: 2048)
+        } else {
+            image = try thumbnail(decodePicture(input, edge: 2048), edge: 2048)
+        }
+        let sample = try thumbnail(CIImage(cgImage: image), edge: 512)
         let tags = Self.classify(sample)
-        let sharpness = try Self.focus(sample)
         let camera = tiff[kCGImagePropertyTIFFModel] as? String ?? ""
         let width = properties[kCGImagePropertyPixelWidth] as? Int ?? image.width
         let height = properties[kCGImagePropertyPixelHeight] as? Int ?? image.height
@@ -186,11 +195,11 @@ extension Imaging {
                      camera: camera,
                      lens: exif[kCGImagePropertyExifLensModel] as? String ?? aux[kCGImagePropertyExifAuxLensModel] as? String ?? "",
                      capture: exif[kCGImagePropertyExifDateTimeOriginal] as? String ?? "",
-                     settings: settings.joined(separator: "  ·  "), tags: tags, focus: sharpness,
+                     settings: settings.joined(separator: "  ·  "), tags: tags,
                      correctable: Self.supportsLensCorrection(input))
         photo.exif = metadata
         photo.rendering = Rendering()
-        if let file = file(neutralKey(photo, lens: true)) {
+        if let file = file(photo.isRaw ? Self.engineKey(photo) : neutralKey(photo, lens: true)) {
             try jpeg(image, quality: 0.94).write(to: file, options: .atomic)
         }
         // Ingest has already verified the original and any destination copy.
@@ -213,21 +222,6 @@ extension Imaging {
         return (request.results ?? []).filter { $0.confidence >= 0.35 }.prefix(6)
             .map { $0.identifier.replacingOccurrences(of: "_", with: " ") }
     }
-
-    // Variance of the discrete Laplacian on a common preview size. Compare similar compositions.
-    private static func focus(_ image: CGImage) throws -> Double {
-        let w = image.width, h = image.height
-        guard w > 2, h > 2 else { return 0 }
-        var pixels = [UInt8](repeating: 0, count: w * h)
-        try pixels.withUnsafeMutableBytes { bytes in
-            guard let context = CGContext(data: bytes.baseAddress, width: w, height: h, bitsPerComponent: 8,
-                                    bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0) else {
-                throw Failure("Could not measure sharpness.")
-            }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        }
-        return try zigFocus(pixels, width: w, height: h, stride: w)
-    }
 }
 
 // Rebuild the destination index for each import so external changes are visible.
@@ -236,7 +230,7 @@ package actor ImportBatch {
     let engine: Imaging
     let destination: URL?
     let photographer: String
-    var known = [String: String]()
+    var known = [Photo.ID: String]()
     var candidates = [Int: [URL]]()
     var verified = [String: [(url: URL, stamp: FileStamp)]]()
 
@@ -255,10 +249,12 @@ package actor ImportBatch {
         }
     }
 
-    package func add(_ url: URL, flush: @Sendable (Int32) throws -> Void = Imaging.flush) async throws -> Photo? {
+    package func add(_ url: URL,
+                     flush: @Sendable (Int32) throws -> Void = Imaging.flush,
+                     publish: @MainActor @Sendable (Photo) async throws -> Void = { _ in }) async throws -> Photo? {
         guard let source = try FileStamp(url) else { throw Failure("The original is unavailable.") }
         let digest = try source.verifiedDigest(url)
-        if let expected = known[url.path] {
+        if let expected = known[PathKey(url.path)] {
             guard digest == expected else {
                 throw Failure("The original at this path has changed. Existing edits were preserved.")
             }
@@ -284,8 +280,11 @@ package actor ImportBatch {
                 try FileManager.default.getRelationship(&relation, ofDirectoryAt: destination, toItemAt: match.url)
                 return relation == .contains
             } ?? []
-            if let match = matches.first(where: { known[$0.url.path] == digest })
-                ?? matches.first(where: { $0.url.path == target.path }) ?? matches.first {
+            // The directory can return a different Unicode spelling for a
+            // published file. Compare the verified file on this volume.
+            let targetStamp = try matches.isEmpty ? nil : FileStamp(target)
+            if let match = matches.first(where: { known[PathKey($0.url.path)] == digest })
+                ?? matches.first(where: { $0.stamp == targetStamp }) ?? matches.first {
                 // A failed directory flush can leave a complete file behind.
                 let file = try FolderDiscovery.openLocal(match.url)
                 defer { try? file.close() }
@@ -295,11 +294,14 @@ package actor ImportBatch {
                 try flush(folder.fileDescriptor)
                 guard try FileStamp(match.url) == match.stamp else { throw Failure("The destination changed during import.") }
                 guard try FileStamp(url) == source else { throw Failure("The original changed during import.") }
-                // Recover only an uncatalogued copy at the exact destination.
-                if known[match.url.path] == digest || match.url.path != target.path { return nil }
+                let registered = known[PathKey(match.url.path)]
+                if registered == digest || match.stamp != targetStamp { return nil }
+                guard try FileStamp(target) == match.stamp else { throw Failure("The destination changed during import.") }
+                if known[PathKey(target.path)] == digest { return nil }
+                guard registered == nil else { throw Failure("Another catalogue entry already uses this destination.") }
                 recovery = match
             }
-            if known[target.path] != nil {
+            if known[PathKey(target.path)] != nil {
                 throw Failure("Another catalogue entry already uses this destination.")
             }
         }
@@ -309,10 +311,13 @@ package actor ImportBatch {
             guard try FileStamp(recovery.url) == recovery.stamp else { throw Failure("The destination changed during import.") }
             guard try FileStamp(url) == source else { throw Failure("The original changed during import.") }
         }
-        known[photo.id] = digest
+        // Keep a verified copy available for recovery even if the save fails.
         if destination != nil, recovery == nil, let stamp = try FileStamp(photo.url) {
             candidates[Int(stamp.size), default: []].append(photo.url)
         }
+        try Task.checkCancellation()
+        try await publish(photo)
+        known[photo.id] = digest
         return photo
     }
 }
