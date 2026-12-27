@@ -311,10 +311,12 @@ extension Checks {
         // in docs/lightroom-coverage.md. Since 95f77e8 Sharpening is as strong as
         // in Lightroom and makes fine detail slightly brighter. The reduced
         // preview has already lost that detail, so it stays slightly darker.
-        // Ricoh GR III measures 1.1.
+        // Ricoh GR III measures 1.1. In 0.2.1 limit this to that camera until the
+        // cause is fixed.
         case sharpened
         // Texture, Clarity and Sharpening at the maximum on top of each other.
-        // The Canon EOS 5D Mark IV measures 6.8. Temporary, back to 6 in 0.2.1.
+        // The Canon EOS 5D Mark IV measures 6.8. Temporary. In 0.2.1 limit this to
+        // that camera until the cause is fixed. All others go back to 6.
         case maximum
         // Only for the R6 Mark III photo below at +1 EV, which measures 1.53 and
         // 1.34 in Adobe Color. The preview is reduced before the photo is
