@@ -14,7 +14,7 @@ package struct FolderRelocation: Sendable {
         try Task.checkCancellation()
         let target = folder.standardizedFileURL.resolvingSymlinksInPath()
         let cache = viewer.previews.standardizedFileURL.resolvingSymlinksInPath()
-        guard root.isFileURL, folder.isFileURL, target.path != root.path, target.path != "/",
+        guard root.isFileURL, folder.isFileURL, !target.path.utf8.elementsEqual(root.path.utf8), target.path != "/",
               target.path.caseInsensitiveCompare(URL.homeDirectory.path) != .orderedSame,
               !target.pathComponents.starts(with: cache.pathComponents) else {
             throw Failure("Choose a different local photo folder.")
@@ -48,7 +48,7 @@ package struct FolderRelocation: Sendable {
             throw Failure("The tracked folder changed. Search again.")
         }
         var updated = folders
-        if folders.contains(where: { $0.path == destination.path }) { updated.remove(at: index) }
+        if folders.contains(where: { $0.path.utf8.elementsEqual(destination.path.utf8) }) { updated.remove(at: index) }
         else { updated[index] = destination }
         return updated
     }

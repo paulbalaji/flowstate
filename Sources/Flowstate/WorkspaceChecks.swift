@@ -51,6 +51,12 @@ import SQLite3
         print("PASS second copy checks physical drives including mounted images")
         try checkCopyFirst(root)
         print("PASS unreadable card originals copied and reported")
+        try checkPendingSearch(root)
+        print("PASS Select All and rating during first search and refresh")
+        try checkMixedDeliveries(root)
+        print("PASS 200 mixed RAW and JPEG selections as JPEG, TIFF and Original RAW")
+        try checkPhotoKeys(root)
+        print("PASS distinct filenames through Auto Sync, Undo, export and collection removal")
         try checkImportConflicts(root)
         print("PASS all import conflicts reported and originals preserved")
         try checkBasicReset(root)
@@ -186,7 +192,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     var edited = false
     while lib.job != nil, Date() < end {
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001))
-        if !edited, lib.visible.count == files.count, let pending = lib.visible.first(where: { $0.id == last.path }),
+        if !edited, lib.visible.count == files.count, let pending = lib.visible.first(where: { $0.id == PathKey(last.path) }),
            pending.digest != hash {
             lib.select(pending)
             lib.change { $0.rating = 4; $0.edits.exposure = 1.25 }
@@ -195,8 +201,8 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     }
     defer { lib.stopMonitoring() }
     let saved = try Catalogue(at: root.appending(path: "ReferencesProject")).load()
-    guard edited, lib.job == nil, lib.current == last.path, saved.count == files.count,
-          let photo = saved.first(where: { $0.id == last.path }), photo.digest == hash, !photo.needsDetails,
+    guard edited, lib.job == nil, lib.current == PathKey(last.path), saved.count == files.count,
+          let photo = saved.first(where: { $0.id == PathKey(last.path) }), photo.digest == hash, !photo.needsDetails,
           photo.width == 64, photo.rating == 4, photo.edits.exposure == 1.25,
           try FileManager.default.contentsOfDirectory(atPath: folder.path).count == files.count,
           try Data(contentsOf: last) == original else { throw Failure("Add lost a pending photo or its edits") }
@@ -341,6 +347,106 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
               try Data(contentsOf: folder.appending(path: file.lastPathComponent)) == Data(contentsOf: file) else {
             throw Failure("An unreadable card original was left behind or its failure hidden")
         }
+    }
+}
+
+@MainActor func checkPendingSearch(_ root: URL) throws {
+    let catalogue = try Catalogue(at: root.appending(path: "Pending"))
+    let wanted = try workspacePhoto(root.appending(path: "wanted.jpg"), bytes: Data([1]))
+    let hidden = try workspacePhoto(root.appending(path: "other.jpg"), bytes: Data([2]))
+    try catalogue.save([wanted, hidden])
+    let lib = try Library(catalogue: catalogue)
+    lib.filter.search = "wanted"
+    lib.index()
+    lib.selected = Set(lib.visible.map(\.id))
+    lib.mark { $0.rating = 4 }
+    guard try catalogue.load().last?.rating == 0 else { throw Failure("Pending search rated a hidden photo") }
+    let end = Date(timeIntervalSinceNow: 5)
+    while lib.visible.count != 1, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    guard lib.visible.map(\.id) == [wanted.id] else { throw Failure("Refresh lost the search") }
+    lib.mark { $0.rating = 5 }
+    guard try catalogue.load().map(\.rating) == [5, 0] else { throw Failure("Search targeted the wrong photo") }
+}
+
+func checkMixedDeliveries(_ root: URL) throws {
+    var photos = [Photo]()
+    for folder in 0..<50 {
+        let card = root.appending(path: "card-\(folder)")
+        for name in ["single.jpg", "negative.DNG", "pair.jpg", "pair.DNG"] {
+            photos.append(try workspacePhoto(card.appending(path: name), bytes: Data([UInt8(photos.count)])))
+        }
+    }
+    for format in [ExportFormat.jpeg, .tiff, .raw] {
+        var options = ExportOptions()
+        options.format = format
+        let names = try options.plan(photos).flatMap(\.filenames)
+        let stems = format == .raw ? ["negative", "pair"] : ["single", "negative", "pair"]
+        let ext = format == .raw ? "DNG" : (format == .tiff ? "tif" : "jpg")
+        var expected = [String]()
+        for n in 1...50 {
+            let suffix = n == 1 ? "" : "-\(n)"
+            for stem in stems { expected.append("\(stem)\(suffix).\(ext)") }
+        }
+        guard names == expected else { throw Failure("Missing or repeated \(format.rawValue) filename") }
+    }
+}
+
+@MainActor private func checkPhotoKeys(_ root: URL) throws {
+    // The Angstrom sign and A + combining ring are equal as text. A volume
+    // can store both spellings as different files in the same folder.
+    let home = root.appending(path: "Twins")
+    let catalogue = try Catalogue(at: home)
+    let composed = URL(string: home.absoluteString + "/%E2%84%AB.jpg")!
+    let decomposed = URL(string: home.absoluteString + "/A%CC%8A.jpg")!
+    var first = try workspacePhoto(composed, bytes: Data([1]))
+    var source = try workspacePhoto(home.appending(path: "active.jpg"), bytes: Data([2]))
+    let hidden = try workspacePhoto(decomposed, bytes: Data([3]))
+    first.rating = 5
+    source.rating = 5
+    try catalogue.save([first, source, hidden])
+    let lib = try Library(catalogue: catalogue)
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    lib.undo = undo
+    lib.filter.stars = 5
+    lib.select(first)
+    lib.select(source, modifiers: .command)
+    lib.send(.develop)
+    lib.autoSync = true
+    var edits = source.edits
+    edits.exposure = 1
+    undo.beginUndoGrouping()
+    lib.commit(source, edits)
+    undo.endUndoGrouping()
+    guard try catalogue.load().map(\.edits.exposure) == [1, 1, 0] else {
+        throw Failure("Auto Sync changed a hidden photo with an equivalent filename")
+    }
+    undo.undo()
+    guard try catalogue.load().map(\.edits.exposure) == [0, 0, 0] else {
+        throw Failure("Undo missed the visible photo")
+    }
+    lib.clearFilters()
+    lib.select(first)
+    lib.select(hidden, modifiers: .command)
+    guard lib.selection.map(\.digest) == [first.digest, hidden.digest], lib.active?.digest == hidden.digest,
+          try ExportOptions().plan(lib.selection).count == 2 else {
+        throw Failure("Equivalent filenames lost a selection or export")
+    }
+    undo.beginUndoGrouping()
+    lib.change([first.id]) { $0.albums.remove("Set") }
+    undo.endUndoGrouping()
+    undo.undo()
+    // Redo changes the collection before the first search can publish.
+    lib.filter.search = "active"
+    lib.filter.search = "Å Set"
+    undo.redo()
+    guard try catalogue.load().map({ $0.albums.contains("Set") }) == [false, true, true] else {
+        throw Failure("Removed the wrong collection member")
+    }
+    let end = Date(timeIntervalSinceNow: 5)
+    while lib.visible.count != 1, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    guard lib.visible.map(\.digest) == [hidden.digest], lib.active?.digest == hidden.digest else {
+        throw Failure("Search restored a stale collection member or selected the wrong file")
     }
 }
 
@@ -1172,7 +1278,7 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     library.scope = .album("Set")
     library.select(copy, modifiers: .command)
     undo.groupsByEvent = false
-    func edit(_ ids: Set<String>, _ action: @escaping (inout Photo) -> Void) {
+    func edit(_ ids: Set<Photo.ID>, _ action: @escaping (inout Photo) -> Void) {
         undo.beginUndoGrouping()
         library.change(ids, action)
         undo.endUndoGrouping()
@@ -1245,7 +1351,7 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     library.applyRelinks([final: try catalogue.relink(proof, to: archive),
                           other.url: try catalogue.relink(other, to: extra)])
     guard let activeCopy = library.active, activeCopy.url == archive, activeCopy.virtualCopy == "proof",
-          library.selected == [archive.path, activeCopy.id, extra.path],
+          library.selected == [PathKey(archive.path), activeCopy.id, PathKey(extra.path)],
           history != nil, library.history(activeCopy.id) == history, library.history(proof.id) == nil else {
         throw Failure("Batch recovery lost selection or Develop history")
     }

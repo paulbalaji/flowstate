@@ -46,7 +46,8 @@ struct FrameView: View {
     @ViewState private var loading: Request?
 
     private struct Request: Equatable {
-        let path, digest: String
+        let path: Photo.ID
+        let digest: String
         let edge: Int
         let originalRevision: Int
         let before: Bool
@@ -180,7 +181,7 @@ struct FrameView: View {
 private struct CropGuide: View {
     let lib: Library
     let image: CGImage
-    let id: String
+    let id: Photo.ID
     @GestureState private var dragging = false
     @ViewState private var origin: CGPoint?
 

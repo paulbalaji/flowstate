@@ -59,12 +59,12 @@ package actor FolderDiscovery {
     static func walk(_ roots: [URL], excluding excluded: [String]?, visit: (URL) throws -> Void) throws -> [URL] {
         let manager = FileManager.default
         let home = manager.homeDirectoryForCurrentUser.standardizedFileURL.path
-        var visited = Set<String>(), offline = [URL]()
+        var visited = Set<PathKey>(), offline = [URL]()
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
         for root in roots {
             try Task.checkCancellation()
             let folder = root.standardizedFileURL
-            guard visited.insert(folder.path).inserted else { continue }
+            guard visited.insert(PathKey(folder.path)).inserted else { continue }
             guard root.isFileURL, folder.path != "/", folder.path.caseInsensitiveCompare(home) != .orderedSame,
                   excluded.map({ !folder.pathComponents.starts(with: $0) }) ?? true,
                   let handle = try? Self.openLocal(folder, directory: true) else {
@@ -90,7 +90,7 @@ package actor FolderDiscovery {
                 let file = entry.standardizedFileURL
                 if values.isDirectory == true {
                     if file.path.caseInsensitiveCompare(home) == .orderedSame || file.pathComponents == excluded ||
-                        !visited.insert(file.path).inserted {
+                        !visited.insert(PathKey(file.path)).inserted {
                         entries.skipDescendants()
                     }
                     continue
@@ -105,11 +105,11 @@ package actor FolderDiscovery {
 
     package func scan(roots: [URL], photos: [Photo]) throws -> FolderChanges {
         try Task.checkCancellation()
-        var known = Set<String>(), formats = Set<String>()
+        var known = Set<PathKey>(), formats = Set<String>()
         var masters = [Content: [Photo]]()
         for photo in photos {
             try Task.checkCancellation()
-            known.insert(photo.url.standardizedFileURL.path)
+            known.insert(PathKey(photo.url.standardizedFileURL.path))
             guard photo.virtualCopy == nil else { continue }
             formats.insert(photo.format)
             masters[Content(format: photo.format, digest: photo.digest), default: []].append(photo)
@@ -120,7 +120,7 @@ package actor FolderDiscovery {
         var settling = false
         let offline = try Self.walk(roots, excluding: excluded) { file in
             // Skip extra metadata reads for registered originals.
-            let registered = known.contains(file.path)
+            let registered = known.contains(PathKey(file.path))
             let stamp = registered ? nil : (try? FileStamp(file))
             let action = sg_discovery_file(registered, stamp?.placeholder ?? false, stamp?.size == 0,
                                            previous[file] == stamp, formats.contains(file.pathExtension.uppercased()))

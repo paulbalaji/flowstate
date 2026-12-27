@@ -301,7 +301,7 @@ package actor ImportBatch {
             (try? FileStamp(url)) == stamp ? nil : "\(url.path) · The checked copy changed or disappeared."
         }.sorted()
     }
-    var known = [String: String]()
+    var known = [Photo.ID: String]()
     var candidates = [Int: [URL]]()
     var verified = [String: [(url: URL, stamp: FileStamp)]]()
 
@@ -326,9 +326,9 @@ package actor ImportBatch {
 
     package func list(_ urls: [URL]) throws -> [Photo] {
         let credit = photographer.trimmingCharacters(in: .whitespacesAndNewlines)
-        var seen = Set<String>()
+        var seen = Set<Photo.ID>()
         var result = [Photo]()
-        for url in urls where known[url.path] == nil && seen.insert(url.path).inserted {
+        for url in urls where known[PathKey(url.path)] == nil && seen.insert(PathKey(url.path)).inserted {
             try Task.checkCancellation()
             guard let stamp = try? FileStamp(url), !stamp.placeholder else { continue }
             var photo = Photo(url: url, digest: UUID().uuidString, width: 1, height: 1,
@@ -509,7 +509,7 @@ package actor ImportBatch {
     private func transfer(_ url: URL, source: FileStamp, digest: String, name: String, exact: Bool,
                           flush: @Sendable (Int32) throws -> Void = Imaging.flush) throws -> Original? {
         if let unavailable { throw Failure(unavailable) }
-        if let expected = known[url.path] {
+        if let expected = known[PathKey(url.path)] {
             guard digest == expected else {
                 throw Failure("The original at this path has changed. Existing edits were preserved.")
             }
@@ -541,7 +541,7 @@ package actor ImportBatch {
                 try FileManager.default.getRelationship(&relation, ofDirectoryAt: destination, toItemAt: match.url)
                 return relation == .contains
             } ?? []
-            if let match = matches.first(where: { known[$0.url.path] == digest })
+            if let match = matches.first(where: { known[PathKey($0.url.path)] == digest })
                 ?? matches.first(where: { $0.stamp == targetStamp }) ?? matches.first {
                 // A failed directory flush can leave a complete file behind.
                 let file = try FolderDiscovery.openLocal(match.url)
@@ -554,14 +554,14 @@ package actor ImportBatch {
                 guard try FileStamp(url) == source else { throw Failure("The original changed during import.") }
                 receipts[match.url] = match.stamp
                 // Recover only an uncatalogued copy at the exact destination.
-                if known[match.url.path] == digest || match.stamp != targetStamp { return nil }
+                if known[PathKey(match.url.path)] == digest || match.stamp != targetStamp { return nil }
                 guard try FileStamp(target) == match.stamp else { throw Failure("The destination changed during import.") }
-                if known[target.path] == digest { return nil }
-                guard known[match.url.path] == nil else { throw Failure("Another catalogue entry already uses this destination.") }
+                if known[PathKey(target.path)] == digest { return nil }
+                guard known[PathKey(match.url.path)] == nil else { throw Failure("Another catalogue entry already uses this destination.") }
                 receipts[target] = match.stamp
                 recovery = match
             }
-            if known[target.path] != nil {
+            if known[PathKey(target.path)] != nil {
                 throw Failure("Another catalogue entry already uses this destination.")
             }
         }

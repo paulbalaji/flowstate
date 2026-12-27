@@ -40,8 +40,9 @@ struct CardMonitor: ViewModifier {
             .onReceive(notifications.publisher(for: NSWorkspace.didUnmountNotification)) { event in
                 lib.monitor?.request()
                 guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
-                offers.removeAll { $0.path == volume.path }
-                guard lib.importCards.contains(where: { $0.path == volume.path }) || lib.offeredCard?.path == volume.path else { return }
+                func removed(_ card: URL) -> Bool { card.path.utf8.elementsEqual(volume.path.utf8) }
+                offers.removeAll(where: removed)
+                guard lib.importCards.contains(where: removed) || lib.offeredCard.map(removed) == true else { return }
                 lib.job?.cancel()
                 if lib.sheet == .ingest { lib.sheet = nil }
                 lib.offeredCard = nil

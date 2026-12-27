@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Large catalogues open faster. The first search prepares results in the background.
 - **Add** lists photos straight away. You can rate and edit while the details load, without copying originals.
 - When two card folders use the same name, Copy adds a number and keeps the RAW, JPEG and XMP sidecar together.
 - The import report distinguishes missing copies from photos that were copied but could not be opened.

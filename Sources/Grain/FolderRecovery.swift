@@ -53,11 +53,11 @@ package enum FolderRecovery {
         // if the catalogue expects that digest or it could duplicate a free
         // candidate. Avoid rereading an entire shoot of unrelated RAW files.
         let requested = Set(selection.map(\.digest))
-        var registered = [String: String]()
-        for photo in catalogue { registered[photo.url.path] = photo.digest }
-        let sizes = Set(files.compactMap { registered[$0.key.path] == nil ? $0.value.size : nil })
+        var registered = [PathKey: String]()
+        for photo in catalogue { registered[PathKey(photo.url.path)] = photo.digest }
+        let sizes = Set(files.compactMap { registered[PathKey($0.key.path)] == nil ? $0.value.size : nil })
         let candidates = files.compactMap { url, stamp -> URL? in
-            if let digest = registered[url.path], !requested.contains(digest), !sizes.contains(stamp.size) { return nil }
+            if let digest = registered[PathKey(url.path)], !requested.contains(digest), !sizes.contains(stamp.size) { return nil }
             return url
         }.sorted { $0.path < $1.path }
         let matches = try await scan(selection, candidates: candidates, catalogue: catalogue)
@@ -129,7 +129,7 @@ package enum FolderRecovery {
         var groups = Array(repeating: sg_recovery_group(), count: indices.count)
         var candidates = Array(repeating: [URL](), count: indices.count)
         if !wanted.isEmpty {
-            var paths = [String: Int]()
+            var paths = [PathKey: Int]()
             var folded = Set<String>()
             var owners = [FileStamp.Identity: Int]()
             for url in try await files() {
@@ -143,7 +143,7 @@ package enum FolderRecovery {
                 guard wanted.contains(key), let index = indices[key] else { continue }
                 candidates[index].append(url)
                 groups[index].candidates += 1
-                paths[url.path] = index
+                paths[PathKey(url.path)] = index
                 folded.insert(url.path.lowercased())
                 owners[stamp.identity] = index
             }
@@ -153,7 +153,7 @@ package enum FolderRecovery {
             for photo in catalogue {
                 try Task.checkCancellation()
                 let path = photo.url.path
-                if let index = paths[path] {
+                if let index = paths[PathKey(path)] {
                     groups[index].occupied = true
                 } else if folded.contains(path.lowercased()), let stamp = try FileStamp(photo.url), let index = owners[stamp.identity] {
                     groups[index].occupied = true

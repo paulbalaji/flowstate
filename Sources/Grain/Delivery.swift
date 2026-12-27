@@ -29,7 +29,6 @@ package struct Delivery: Sendable {
     }
     fileprivate enum Kind { case jpeg, tiff, original }
 
-    package let id: String
     fileprivate var outputs = [Output]()
     fileprivate var pairedRaw: Photo?
     fileprivate var missingRaw: String?
@@ -119,8 +118,8 @@ extension Photo {
 
 extension ExportOptions {
     private struct Output: Decodable {
-        let id: String
-        let jpeg, raw: String?
+        let source: Int
+        let jpeg, raw: Int?
         let name: String
     }
 
@@ -129,18 +128,17 @@ extension ExportOptions {
         guard !prefix.contains("/"), !prefix.contains(":"), !prefix.utf8.contains(0) else {
             throw Failure("Choose a prefix without path separators.")
         }
-        var records = [String: Photo]()
         var fields = Fields()
         let inputs = selection.map { photo in
             let root = photo.url.deletingPathExtension()
             let stem = root.lastPathComponent
-            let key = photo.id
-            records[key] = photo
-            return sg_delivery_source(id: fields.put(key), family: fields.put(root.path),
+            return sg_delivery_source(id: fields.raw(photo.catalogueKey), family: fields.raw(root.path),
                                       camera: fields.put(photo.camera), capture: fields.put(photo.capture),
-                                      stem: fields.put(stem), folded: fields.put(stem.lowercased()),
+                                      stem: fields.raw(stem), folded: fields.put(stem.lowercased()),
                                       raw: photo.isRaw, jpeg: photo.isJPEG)
         }
+        // Only Original RAW skips numbering for JPEG-only photos. TIFF also
+        // needs a name for these, but prefers the RAW in a selected pair.
         let batch = sg_delivery_batch(prefix: fields.put(prefix), first: Int64(startNumber),
                                       padded: padSequence, jpeg: format != .raw)
         var size = 0
@@ -151,11 +149,12 @@ extension ExportOptions {
         defer { sg_bytes_free(result, size) }
         let bytes = Data(bytesNoCopy: result, count: size, deallocator: .none)
         return try JSONDecoder().decode([Output].self, from: bytes).map { plan in
-            guard let source = records[plan.id] else { throw Failure("Missing export source.") }
-            var item = Delivery(id: plan.id)
-            let raw = plan.raw.flatMap { records[$0] }
-            if format.includesJPEG, let id = plan.jpeg, let jpeg = records[id] {
-                if jpeg.id != raw?.id { item.pairedRaw = raw }
+            let source = selection[plan.source]
+            var item = Delivery()
+            let raw = plan.raw.map { selection[$0] }
+            if format.includesJPEG, let slot = plan.jpeg {
+                let jpeg = selection[slot]
+                if slot != plan.raw { item.pairedRaw = raw }
                 item.outputs.append(.init(source: jpeg, name: plan.name + ".jpg", kind: .jpeg))
             }
             if format == .tiff {

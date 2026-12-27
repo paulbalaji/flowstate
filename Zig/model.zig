@@ -90,7 +90,7 @@ const Photo = struct {
         return if (s.length == 0) .{} else .{ .text = s, .kind = 1 };
     }
 
-    fn matches(p: Photo, m: *const Model, q: Query, bytes: [*]const u8, ranges: []const Constraint, facet: i32) bool {
+    fn matches(p: Photo, m: *const Model, q: Query, bytes: [*]const u8, ranges: []const Constraint, facet: i32, snapshot: Text) bool {
         const r = p.row;
         if (r.rating < q.stars or (q.exact and r.rating != q.stars)) return false;
         const term = q.term.read(bytes);
@@ -117,8 +117,9 @@ const Photo = struct {
             const v = p.value(range.field);
             if (v.order(p.data.ptr, range.low, bytes) == .lt or v.order(p.data.ptr, range.high, bytes) == .gt) return false;
         }
+        const search = if (r.search.length != 0) p.text(r.search) else snapshot;
         var words = std.mem.tokenizeScalar(u8, q.words.read(bytes), 0);
-        while (words.next()) |word| if (std.mem.indexOf(u8, p.text(r.search), word) == null) return false;
+        while (words.next()) |word| if (std.mem.indexOf(u8, search, word) == null) return false;
         return true;
     }
 };
@@ -261,7 +262,7 @@ const Sort = struct {
     }
 };
 
-export fn sg_model_query(m: *Model, q: Query, bytes: [*]const u8, ranges: [*]const Constraint, count: usize, slots: [*]usize, facet: i32, frequencies: [*]usize) usize {
+export fn sg_model_query(m: *Model, q: Query, bytes: [*]const u8, ranges: [*]const Constraint, count: usize, slots: [*]usize, facet: i32, frequencies: [*]usize, search: [*]const u8, offsets: [*]const usize, indexed: usize) usize {
     var texts: std.StringHashMapUnmanaged(usize) = .empty;
     var numbers: std.AutoHashMapUnmanaged(u64, usize) = .empty;
     defer texts.deinit(alloc);
@@ -269,7 +270,8 @@ export fn sg_model_query(m: *Model, q: Query, bytes: [*]const u8, ranges: [*]con
     var n: usize = 0;
     for (m.photos.items, 0..) |*p, i| {
         if (facet < 0) p.visible = absent;
-        if (!p.matches(m, q, bytes, ranges[0..count], facet)) continue;
+        const snapshot = if (q.words.length != 0 and i < indexed) search[offsets[i]..offsets[i + 1]] else "";
+        if (!p.matches(m, q, bytes, ranges[0..count], facet, snapshot)) continue;
         if (facet >= 0) {
             const value = p.value(@intCast(facet));
             const index = if (value.kind == 1) blk: {

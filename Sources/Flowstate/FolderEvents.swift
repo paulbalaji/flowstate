@@ -1,12 +1,13 @@
 import CoreServices
 import Foundation
+import Grain
 
 @MainActor final class FolderEvents {
     private var stream: Stream?
 
     init?(folders: Set<URL>, trees: [URL] = [], changed: @escaping @MainActor @Sendable () -> Void) {
-        let paths = Set(folders.filter(\.isFileURL).map { $0.standardizedFileURL.path })
-        let roots = Set(trees.filter(\.isFileURL).map { $0.standardizedFileURL.path })
+        let paths = Set(folders.filter(\.isFileURL).map { PathKey($0.standardizedFileURL.path) })
+        let roots = Set(trees.filter(\.isFileURL).map { PathKey($0.standardizedFileURL.path) })
         guard !paths.isEmpty || !roots.isEmpty,
               let stream = Stream(paths: paths, roots: roots, changed: changed) else { return nil }
         self.stream = stream
@@ -22,7 +23,7 @@ import Foundation
         let ref: FSEventStreamRef
         let callback: Callback
 
-        init?(paths: Set<String>, roots: Set<String>, changed: @escaping @MainActor @Sendable () -> Void) {
+        init?(paths: Set<PathKey>, roots: Set<PathKey>, changed: @escaping @MainActor @Sendable () -> Void) {
             callback = Callback(paths: paths, roots: roots, changed: changed)
             var context = FSEventStreamContext()
             context.info = Unmanaged.passUnretained(callback).toOpaque()
@@ -35,7 +36,7 @@ import Foundation
                     MainActor.assumeIsolated { callback.changed() }
                     return
                 }
-            }, &context, Array(paths.union(roots)) as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
+            }, &context, paths.union(roots).map(\.value) as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
                0.35, FSEventStreamCreateFlags(options)) else { return nil }
             FSEventStreamSetDispatchQueue(stream, .main)
             guard FSEventStreamStart(stream) else {
@@ -54,11 +55,11 @@ import Foundation
     }
 
     private final class Callback: Sendable {
-        let paths: Set<String>
-        let roots: Set<String>
+        let paths: Set<PathKey>
+        let roots: Set<PathKey>
         let changed: @MainActor @Sendable () -> Void
 
-        init(paths: Set<String>, roots: Set<String>, changed: @escaping @MainActor @Sendable () -> Void) {
+        init(paths: Set<PathKey>, roots: Set<PathKey>, changed: @escaping @MainActor @Sendable () -> Void) {
             self.paths = paths
             self.roots = roots
             self.changed = changed
@@ -75,8 +76,8 @@ import Foundation
             // directory rather than a possibly deleted file (/private/var vs /var).
             let parent = (String(cString: rawPath) as NSString).deletingLastPathComponent
             let directory = (parent as NSString).standardizingPath
-            if paths.contains(parent) || paths.contains(directory) { return true }
-            return roots.contains { directory == $0 || directory.hasPrefix($0 + "/") }
+            if paths.contains(PathKey(parent)) || paths.contains(PathKey(directory)) { return true }
+            return roots.contains { directory.utf8.elementsEqual($0.value.utf8) || directory.utf8.starts(with: ($0.value + "/").utf8) }
         }
     }
 }
