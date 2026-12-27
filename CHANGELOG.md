@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Sliders respond faster in Develop. The photo, Navigator, histogram and clipping warnings share the same preview.
 - The website now shows both workspaces, three versions of a Glacier National Park photograph and the roadmap.
 - Opening an older catalogue saves a backup beside it. If edited photos may look different, you can review them together in the grid. Open the updated catalogue with this version or later.
+- Grain looks finer in smaller previews and exports. Cropping keeps the same grain size and strength at a given output size. Existing edits with grain can look different.
 - Large catalogues open faster. The first search prepares results in the background.
 - Presets that use Modern 01 now adjust Saturation. B&W 03 adjusts Contrast and B&W Mix. You can change those sliders after applying the preset.
 - Develop, previews and export use the same profiles. Older edits can look different. RAW support is limited to [these cameras and file types](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras).

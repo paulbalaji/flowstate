@@ -167,8 +167,8 @@ const Original = union(enum) {
         const plan = try geometry.Plan.init(size[0], size[1], s);
         const canvas = Size{ plan.width, plan.height };
         if (s.edge != 0 or r.width == 0 or r.height == 0 or r.x +| r.width > plan.width or r.y +| r.height > plan.height) return error.InvalidPicture;
-        const edge = @max(plan.width, plan.height);
-        const radius = if (s.grain != 0) (try @import("grain.zig").Plan.init(edge, 1, s)).radius else 0;
+        const edge = @max(size[0], size[1]);
+        const radius = if (s.grain != 0) (try @import("grain.zig").Plan.init(plan.grain_edge, edge, s)).radius else 0;
         const target = r.expanded(canvas, 2 * @as(usize, @intFromFloat(@ceil(radius))));
         const moved = !geometry.unchanged(size[0], size[1], s);
         const region = if (moved) target.source(plan, size) else target;
@@ -181,6 +181,8 @@ const Original = union(enum) {
         var dst = if (moved) try target.picture(canvas) else src;
         defer if (moved) allocator.free(dst.pixels);
         if (moved) try geometry.project(src, &dst, plan);
+        dst.full_long_edge = edge;
+        dst.grain_edge = plan.grain_edge;
         dst.cancelled = src.cancelled;
         try d.applyFrom(&dst, s, allocator, null, .vignette, .calibration);
         self.encode(&dst, r, output);
@@ -222,15 +224,24 @@ test "native sections match export across seams, the noise grid and the corners 
     defer std.testing.allocator.free(full);
     const patch = try std.testing.allocator.alloc(Pixel, 47 * 53);
     defer std.testing.allocator.free(patch);
-    for ([_]d.Settings{
+    const cases = [_]d.Settings{
         .{ .sharpen = 85, .chroma = 45, .luminance = 30, .lens_amount = 40, .vignette = -30, .grain = 55, .size = 80 },
         .{ .contrast = 28, .texture = 25, .turns = 1, .crop_ratio = 1.3, .centre_x = 0.2, .grain = 33 },
         .{ .highlights = -45, .shadows = 32, .dehaze = 20, .clarity = 43, .sharpen = 80, .distortion = 28, .rotation = 5, .chroma = 45, .grain = 25 },
-    }) |s| {
+    };
+    for (0..cases.len + 10) |index| {
+        // Compare all five textures at 1:1 on the whole photo and a quarter-width crop.
+        const s = if (index < cases.len) cases[index] else d.Settings{
+            .grain = 60,
+            .size = 67,
+            .grain_type = @intCast((index - cases.len) % 5),
+            .crop = if (index < cases.len + 5) .{ 0, 0, 1, 1 } else .{ 0.375, 0.375, 0.625, 0.625 },
+        };
         const plan = try geometry.Plan.init(w, h, s);
         const settings = raw.Settings{ .develop = &s, .exposure_ev = 0.35 };
         try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, plan.width, plan.height, &settings));
         for ([_]Size{ .{ 0, 0 }, .{ 54, 35 }, .{ 101, 35 }, .{ plan.width - 47, plan.height - 53 } }) |xy| {
+            if (xy[0] + 47 > plan.width or xy[1] + 53 > plan.height) continue;
             const rect = Rect{ .x = xy[0], .y = xy[1], .width = 47, .height = 53 };
             try std.testing.expectEqual(0, sg_native_region(&frame, &settings, null, null, w, h, rect, patch.ptr));
             for (patch, 0..) |pixel, i| {

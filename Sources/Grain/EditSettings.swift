@@ -119,6 +119,7 @@ extension Edits {
         settings.roundness = Float(finishing.roundness)
         settings.feather = Float(finishing.feather)
         settings.vignette_highlights = Float(finishing.highlights)
+        settings.grain_type = finishing.grainType.rawValue
         settings.grain = Float(finishing.grain)
         settings.size = Float(finishing.size)
         settings.roughness = Float(finishing.roughness)

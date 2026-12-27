@@ -7,7 +7,7 @@ constant bool canvas = (features & (1u << 28)) != 0;
 typedef packed_float3 RGB;
 struct Span {
     uint first, last;
-    float start, finish;
+    float left[3], right[3];
 };
 struct Tables {
     float delivery[4097];
@@ -667,12 +667,23 @@ struct ResidualSum {
         return t;
     }
 };
-struct Soften {
-    float3 value;
-    Soften() = default;
-    Soften(float3 rgb) { value = copysign(sqrt(abs(rgb)), rgb); }
-    float3 adjust(float3, thread const Window &) { return value * abs(value); }
-};
+// Grain softening has a radius of at most three preview pixels. Give
+// each thread its own short window instead of a compensated moving sum.
+kernel void soften(device const RGB *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
+                   constant Window &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+    float3 value = 0;
+    int radius = int(p.radius);
+    for (int j = -radius; j <= radius; ++j) {
+        int2 q = int2(pos) + (features ? int2(0, j) : int2(j, 0));
+        q = clamp(q, int2(0), int2(p.width, p.height) - 1);
+        float3 v = src[q.y * p.width + q.x];
+        if (!features) v = copysign(sqrt(abs(v)), v);
+        value += v * (abs(j) == radius ? 1 - p.trim : 1.f);
+    }
+    value *= p.factor;
+    if (features) value *= abs(value);
+    dst[pos.y * p.width + pos.x] = value;
+}
 
 struct Moments {
     float2 value;
@@ -749,8 +760,6 @@ kernel void across(device packed_float3 *rgb [[buffer(0)]], device void *rows [[
         horizontal<Texture, TextureSum>(rgb, (device Texture *)rows, p, pos);
     else if (features == 1)
         horizontal<Residual, ResidualSum>(rgb, (device Residual *)rows, p, pos);
-    else if (features == 3)
-        horizontal<Soften, FieldSum<Soften, float3>>(rgb, (device Soften *)rows, p, pos);
     else
         horizontal<Moments, FieldSum<Moments, float2>>(rgb, (device Moments *)rows, p, pos);
 }
@@ -764,8 +773,6 @@ kernel void down(device RGB *dst [[buffer(2)]], device packed_float3 *rgb [[buff
         vertical<Texture, TextureSum>(dst, rgb, (device Texture *)rows, p, pos);
     else if (features == 1)
         vertical<Residual, ResidualSum>(dst, rgb, (device Residual *)rows, p, pos);
-    else if (features == 3)
-        vertical<Soften, FieldSum<Soften, float3>>(dst, rgb, (device Soften *)rows, p, pos);
     else
         vertical<Moments, FieldSum<Moments, float2>>(dst, rgb, (device Moments *)rows, p, pos);
 }
@@ -954,7 +961,8 @@ struct Effects {
     float protect;
     uint style, darken;
     packed_float2 amplitude;
-    float taper;
+    float taper, slope;
+    packed_float2 dye;
 };
 float square(AxisMask axis, uint position) {
     float v = max(0.f, 1 - (axis.offset - abs(float(position) + .5f - axis.offset)) * axis.scale);
@@ -1084,34 +1092,31 @@ float noise(uint x, uint y, uint seed) {
     uint pairs = (z & 0xff00ffu) + ((z >> 8) & 0xff00ffu);
     return (float((pairs & 0xffffu) + (pairs >> 16)) - 510) * .006766f;
 }
-float coverage(Span s, uint i, float whole) {
-    if (i < s.first || i > s.last) return 0;
-    if (s.first == s.last) return 1;
-    return i == s.first ? s.start : i == s.last ? s.finish : whole;
+float weight(Span s, uint i, float whole) {
+    if (i - s.first < 3) return s.left[i - s.first];
+    if (s.last - i < 3) return s.right[s.last - i];
+    return whole;
 }
-float weight(Span s, uint i, float cell, float reject) {
-    return coverage(s, i, cell) - reject * (coverage(s, i - 1, cell) + coverage(s, i + 1, cell));
-}
-float grain(Span xs, Span ys, float cell, float reject, uint seed) {
+float grain(Span xs, Span ys, float whole, uint seed) {
     float total = 0;
-    for (uint y = ys.first - 1; y <= ys.last + 1; ++y) {
+    for (uint y = ys.first; y <= ys.last; ++y) {
         float row = 0;
-        for (uint x = xs.first - 1; x <= xs.last + 1; ++x)
-            row += weight(xs, x, cell, reject) * noise(x, y, seed);
-        total += row * weight(ys, y, cell, reject);
+        for (uint x = xs.first; x <= xs.last; ++x)
+            row += weight(xs, x, whole) * noise(x, y, seed);
+        total += row * weight(ys, y, whole);
     }
     return total;
 }
 struct Grain {
     uint width;
-    float cells[2], reject[2];
+    float whole[2];
     uint seeds[2];
 };
 kernel void grainField(device float2 *field [[buffer(0)]], device const Tables &t [[buffer(4)]],
                        constant Grain &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
     float2 v;
     for (uint i = 0; i < 2; ++i)
-        v[i] = grain(t.spans[pos.x][i], t.spans[pos.y][i], p.cells[i], p.reject[i], p.seeds[i]);
+        v[i] = grain(t.spans[pos.x][i], t.spans[pos.y][i], p.whole[i], p.seeds[i]);
     field[pos.y * p.width + pos.x] = v;
 }
 kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[buffer(1)]],
@@ -1125,7 +1130,13 @@ kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[b
         float2 amount = field[i] * float2(p.amplitude);
         float3 root = sqrt(saturate(v));
         float3 fade = min(1.f, p.taper * min(root, 1 - root));
-        v += (amount.x + amount.y) * root * (1 + 1.6f * sqrt(root)) * fade;
+        float dye = dot(field[i], float2(p.dye));
+        float density = 1 + p.slope * (sqrt(max(0.f, light(v))) - .45f);
+        float3 delta = amount.x + amount.y + dye * float3(.48f, -.194f, 1.f);
+        delta *= density * root * (1 + 1.6f * sqrt(root)) * fade;
+        float3 room = max(0.f, select(1 - v, v, delta < 0));
+        float3 excess = max(0.f, abs(delta) - .7f * room);
+        v += delta - copysign(excess * excess / max(1e-20f, .3f * room + excess), delta);
     }
     if (canvas) target.write(float4(encode(v, t)) / 65535.f, pos);
     else dst[i] = encode(v, t);

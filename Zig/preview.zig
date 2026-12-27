@@ -18,6 +18,7 @@ const Pixel = [4]u16;
 const geometry = @import("geometry.zig");
 const Mask = @import("vignette.zig").Mask;
 const Span = @import("grain.zig").Span;
+const FieldKey = @import("grain.zig").FieldKey;
 const Falloff = extern struct { width: u32, height: u32, strength: f32, power: f32 };
 const Effects = extern struct {
     width: u32,
@@ -29,8 +30,10 @@ const Effects = extern struct {
     darken: u32 = 0,
     amplitude: [2]f32 = @splat(0),
     taper: f32 = 0,
+    slope: f32 = 0,
+    dye: [2]f32 = @splat(0),
 };
-const Grain = extern struct { width: u32, cells: [2]f32, reject: [2]f32, seeds: [2]u32 };
+const Grain = extern struct { width: u32, whole: [2]f32, seeds: [2]u32 };
 const Geometry = extern struct {
     width: u32,
     height: u32,
@@ -150,7 +153,7 @@ const Plan = struct {
         };
         const stride: usize = switch (kind) {
             0, 1 => 32,
-            3 => 16,
+            3 => 12,
             else => 8,
         };
         self.sizes[6] = @max(self.sizes[6], w * h * stride);
@@ -159,6 +162,11 @@ const Plan = struct {
         // overwriting the cached spatial result or geometry.
         const dst: u32 = if (kind == 3) (if (src == 7) 8 else 7) else next(src);
         self.sizes[dst] = @max(self.sizes[dst], w * h * 12);
+        if (kind == 3) {
+            self.add("soften", 0, w, h, .{ src, 6, 0, 0 }, data);
+            self.add("soften", 1, w, h, .{ 6, dst, 0, 0 }, data);
+            return;
+        }
         self.add("across", kind, (w + 7) / 8, h, .{ src, 6, 0, noise }, data);
         self.add("down", kind, w, (h + 7) / 8, .{ src, 6, dst, noise }, data);
     }
@@ -330,9 +338,7 @@ const Preview = struct {
     linear: bool,
     previous: ?raw.Settings = null,
     rgb_profile: ?[2]f32 = null,
-    cells: [2]f64 = .{ 0, 0 },
-    reject: f32 = 0,
-    grain_size: [2]usize = .{ 0, 0 },
+    grain_key: ?FieldKey = null,
     spatial_slot: u32 = 4,
     edits: restart.Cache = .{},
 
@@ -521,10 +527,7 @@ const Preview = struct {
             data.darken = @intFromBool(mask.darken);
         }
         if (s.grain != 0) {
-            const edge: f64 = @floatFromInt(@max(g.width, g.height));
-            const native = @max(edge, @round(@max(g.size[0], g.size[1]) * @as(f64, @floatFromInt(self.edge)) / @as(f64, @floatFromInt(@max(w, h)))));
-            const scale = @as(f32, @floatCast(edge)) / @as(f32, @floatCast(native));
-            const grain = try @import("grain.zig").Plan.init(@intFromFloat(native), scale, s);
+            const grain = try @import("grain.zig").Plan.init(g.grain_edge, self.edge, s);
             if (grain.radius > 0) {
                 if (grain.radius > 2048) return error.InvalidPicture;
                 if (s.vignette != 0) {
@@ -533,30 +536,28 @@ const Preview = struct {
                     input = 8;
                     flags = 0;
                 }
-                plan.window(input, g.width, g.height, 3, grain.radius * scale, 0, 0, 0);
-                plan.window(7, g.width, g.height, 3, grain.radius * scale, 0, 0, 0);
+                plan.window(input, g.width, g.height, 3, grain.radius, 0, 0, 0);
+                plan.window(7, g.width, g.height, 3, grain.radius, 0, 0, 0);
                 input = 8;
             }
             const fine, const coarse = grain.layers;
-            const cells = [2]f64{ fine.cell, coarse.cell };
+            const key = FieldKey.init(g.width, g.height, g.grain_edge, self.edge, s);
             plan.sizes[10] = area * 8;
-            const dims = [2]usize{ g.width, g.height };
-            if (!std.meta.eql(self.cells, cells) or self.reject != coarse.reject or self.grain_size[0] != dims[0] or self.grain_size[1] != dims[1]) {
+            if (self.grain_key == null or !std.meta.eql(self.grain_key.?, key)) {
                 for (0..@max(g.width, g.height)) |i| {
-                    inline for (0..2) |k| self.tables.spans[i][k] = Span.init(i, 1 / cells[k]);
+                    inline for (0..2) |k| self.tables.spans[i][k] = Span.init(i, grain.layers[k]);
                 }
                 plan.add("grainField", 0, g.width, g.height, .{ 10, 0, 0, 0 }, Grain{
                     .width = @intCast(g.width),
-                    .cells = .{ @floatCast(fine.cell), @floatCast(coarse.cell) },
-                    .reject = .{ fine.reject, coarse.reject },
+                    .whole = .{ fine.whole(), coarse.whole() },
                     .seeds = .{ fine.seed, coarse.seed },
                 });
-                self.reject = coarse.reject;
-                self.cells = cells;
-                self.grain_size = dims;
+                self.grain_key = key;
             }
             data.amplitude = .{ fine.amplitude, coarse.amplitude };
             data.taper = grain.taper;
+            data.slope = grain.slope;
+            data.dye = .{ fine.dye, coarse.dye };
             flags |= 2;
         }
         if (self.linear) flags |= 1 << 27;
@@ -576,7 +577,8 @@ const Preview = struct {
 
     fn render(self: *Preview, options: raw.Settings, seconds: *f64, target: ?*anyopaque) !void {
         if (!(@abs(options.exposure_ev) <= 5)) return error.InvalidAmount;
-        const s = if (options.develop) |settings| settings.* else d.Settings{};
+        var s = if (options.develop) |settings| settings.* else d.Settings{};
+        if (options.monochrome) s.black_and_white = true;
         var plan = Plan{};
         const w = self.width;
         const h = self.height;
@@ -589,7 +591,7 @@ const Preview = struct {
         const first = if (same) self.edits.changed(s) else restart.Stage.calibration;
         errdefer {
             self.previous = null;
-            self.cells = .{ 0, 0 };
+            self.grain_key = null;
         }
         // With no later controls, specialise away the intermediate.
         if (colourOnly(w, h, s)) {
@@ -741,7 +743,7 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
         .grain = 24,
     };
     var scratch: [w * h * 3]f32 = undefined;
-    for (0..7) |step| {
+    for (0..10) |step| {
         switch (step) {
             0 => {},
             1 => s.grain = 43,
@@ -749,7 +751,13 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
             3 => s.turns = 2,
             4 => s.clarity = -35,
             5 => s.dehaze = -25,
-            else => s.calibration.shadow_tint = 15,
+            6 => s.calibration.shadow_tint = 15,
+            7 => {
+                s.grain_type = 4;
+                s.size = 60;
+            },
+            8 => s.grain_type = 2,
+            else => s.grain_type = 0,
         }
         @memcpy(&scratch, pixels[0..scratch.len]);
         var picture = d.Picture{ .width = w, .height = h, .full_long_edge = 415, .pixels = &scratch };
@@ -763,6 +771,67 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
             }
         }
     }
+}
+
+// A flat patch isolates the field integral from image resampling. A
+// moderate Amount keeps all channels below the sample limiter.
+fn checkGrainReduction(metal: ?*Preview) !void {
+    const w = 4096;
+    const h = 32;
+    const full = try std.testing.allocator.alloc(f32, w * h * 3);
+    defer std.testing.allocator.free(full);
+    const small = try std.testing.allocator.alloc(f32, full.len);
+    defer std.testing.allocator.free(small);
+    for (0..5) |kind| {
+        var s = d.Settings{ .grain = 25, .grain_type = @intCast(kind) };
+        @memset(full, 0.4);
+        var pic = d.Picture{ .width = w, .height = h, .full_long_edge = w, .pixels = full };
+        try d.apply(&pic, s, std.testing.allocator);
+        for ([_]usize{ 2, 16 }) |factor| {
+            s.edge = w / factor;
+            for ([_]f64{ 0, 0.375 }) |margin| {
+                s.crop = .{ margin, margin, 1 - margin, 1 - margin };
+                var seconds: f64 = undefined;
+                const out = if (metal) |preview| sg_preview_render(preview, &.{ .develop = &s }, &seconds) orelse return error.Metal else null;
+                if (out == null) {
+                    @memset(small, 0.4);
+                    var export_pic = d.Picture{ .width = w, .height = h, .full_long_edge = w, .pixels = small };
+                    try d.apply(&export_pic, s, std.testing.allocator);
+                    try std.testing.expectEqual(s.edge, export_pic.width);
+                    try std.testing.expectEqual(h / factor, export_pic.height);
+                }
+                for (0..h / factor) |y| {
+                    const rows = pic.rows(y * factor, (y + 1) * factor);
+                    for (0..s.edge) |x| {
+                        var mean: [3]f64 = @splat(0);
+                        for (0..factor) |j| {
+                            for (rows[j * w + x * factor ..][0..factor]) |pixel| {
+                                for (&mean, pixel) |*sum, v| sum.* += v;
+                            }
+                        }
+                        const i = y * s.edge + x;
+                        for (mean, 0..) |sum, c| {
+                            const expected = sum / @as(f64, @floatFromInt(factor * factor));
+                            const actual: f64 = if (out) |data| @as(f64, @floatFromInt(data[i][c])) / 65535 else small[i * 3 + c];
+                            try std.testing.expectApproxEqAbs(expected, actual, @as(f64, if (out == null) 1e-6 else 0.00002));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "small exports integrate the same grain for the whole photo and a quarter crop" {
+    try checkGrainReduction(null);
+}
+
+test "Metal previews and thumbnails integrate the same grain for the whole photo and a quarter crop" {
+    var pixels: [*]f32 = undefined;
+    const preview = sg_preview_prepare(2048, 16, 4096, &.{ .matrix = &gamut.prophoto }, &pixels) orelse return unavailable();
+    defer sg_preview_release(preview);
+    @memset(pixels[0 .. 2048 * 16 * 3], 0.4);
+    try checkGrainReduction(preview);
 }
 
 test "reduced RAW keeps fractional camera colours and reverses the crop across profile and exposure changes" {

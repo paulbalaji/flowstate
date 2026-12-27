@@ -10,11 +10,13 @@ pub const Picture = struct {
     cancelled: ?*const fn () callconv(.c) bool = null,
     width: usize,
     height: usize,
+    // Native dimensions before cropping. Grain uses the same strength at every zoom.
     full_long_edge: usize,
     // Native sections keep the image coordinates of their first sample.
     origin: [2]usize = .{ 0, 0 },
     canvas: ?[2]usize = null,
     noise_floor: ?f32 = null,
+    grain_edge: usize = 0,
     // A monochrome camera profile has already discarded the source hues.
     colour_guide: ?[]const [3]f32 = null,
 
@@ -99,6 +101,7 @@ pub const Settings = extern struct {
     grain: f32 = 0,
     size: f32 = 25,
     roughness: f32 = 50,
+    grain_type: u32 = 0,
     calibration: @import("develop_calibration.zig").Settings = .{},
 };
 

@@ -27,7 +27,7 @@ extension Checks {
 
         // Nobody can add a saved setting without a check here.
         let elsewhere: Set = ["white", "basic", "curves", "colour", "finishing", "framing", "crop", "turns", "lens", "basic.profile",
-                              "finishing.roughness",
+                              "finishing.roughness", "finishing.grainType",
                               // The engine adds no sharpening or noise reduction of its own to turn off.
                               "finishing.disableRawSharpening", "finishing.disableRawLuminanceNoiseReduction",
                               "finishing.disableRawColorNoiseReduction"]
@@ -82,6 +82,20 @@ extension Checks {
         var rough = [Double]()
         for value in [5.0, 25, 50, 75, 95, 100] { rough.append(try await grain(value).gap(smooth, Shot.flat)) }
         try expect(zip(rough, rough.dropFirst()).allSatisfy { $0 < $1 }, "grain gets rougher over the whole slider \(rough)")
+
+        // The same preset can be applied to both colour and monochrome photos.
+        var textures = [Shot]()
+        for type in GrainType.allCases {
+            var edits = Edits(), finish = FinishingEdits()
+            finish.grain = 50
+            finish.grainType = type
+            edits.finishing = finish
+            let sample = try await shot(edits)
+            try expect(textures.allSatisfy { sample.gap($0, Shot.flat) > 0.001 }, "distinct grain textures")
+            textures.append(sample)
+            edits.profile = .mono
+            try expect(try await shot(edits).spread(Shot.flat) < 1e-3, "grain preserves monochrome")
+        }
 
         // Monochrome is grey, and profiles leave the sliders their range.
         var grey = Edits()
