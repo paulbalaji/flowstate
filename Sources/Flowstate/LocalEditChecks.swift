@@ -2,7 +2,7 @@ import Grain
 import GrainZig
 import SwiftUI
 
-@MainActor private func repair(_ library: Library, at x: Double, mode: String) throws {
+@MainActor func repair(_ library: Library, at x: Double, mode: String) throws {
     let dust = Array(#"{"version":1,"orientation":1,"spots":[{"id":"dust","mode":"\#(mode)","target":[\#(x),0.5],"source":[0.2,0.25],"size":0.05}]}"#.utf8)
     var spots: OpaquePointer?
     guard sg_spots_read(dust, dust.count, nil, 0, &spots) == 0, let spots, let photo = library.active else {
@@ -71,7 +71,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
     return lib
 }
 
-@MainActor private func paint(_ lib: Library, release: Bool = true) throws {
+@MainActor func paint(_ lib: Library, release: Bool = true) throws {
     if !lib.masking { lib.send(.mask) }
     let session = lib.masks
     session.learnFrame(of: lib.photos[0], portrait: false)
@@ -195,33 +195,14 @@ private let drawingSize = CGSize(width: 480, height: 320)
     guard lib.current == lib.photos[1].id, try lib.catalogue.load()[0].edits != before else { throw Failure("Step lost the stroke") }
 }
 
-@MainActor func checkDragUndo(_ root: URL) throws {
-    let lib = try localLibrary(root.appending(path: "Undo drag"))
-    let undo = UndoManager()
-    lib.undo = undo
-    lib.change { $0.edits.exposure = 1 }
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.025))
+@MainActor func checkLateChange(_ root: URL) throws {
+    let lib = try localLibrary(root.appending(path: "Late change"))
     let session = lib.masks
-    func hold() throws {
-        lib.send(.gradient(radial: false))
-        session.learnFrame(of: lib.photos[0], portrait: false)
-        guard session.press(at: CGPoint(x: 150, y: 25), in: drawingSize) else { throw Failure("No gradient") }
-        session.pull(to: CGPoint(x: 155, y: 180), in: drawingSize, shift: false)
-        guard lib.holdingDrag, lib.draft?.edits.masks != nil else { throw Failure("No held gradient") }
-    }
-    try hold()
-    lib.cancelHeldDrag()
-    session.release()
-    try paint(lib, release: false)
-    guard lib.holdingDrag else { throw Failure("No held brush") }
-    lib.cancelHeldDrag()
-    session.brush.move(nil, session: session)
-    guard lib.active?.edits.exposure == 1, lib.active?.edits.masks == nil, undo.canUndo else {
-        throw Failure("Cancelling a drag changed the previous edit")
-    }
-    undo.undo()
-    guard lib.active?.edits.exposure == 0 else { throw Failure("Drag left an empty Undo step") }
-    try hold()
+    lib.send(.gradient(radial: false))
+    session.learnFrame(of: lib.photos[0], portrait: false)
+    guard session.press(at: CGPoint(x: 150, y: 25), in: drawingSize) else { throw Failure("No gradient") }
+    session.pull(to: CGPoint(x: 155, y: 180), in: drawingSize, shift: false)
+    guard lib.holdingDrag, lib.draft?.edits.masks != nil else { throw Failure("No held gradient") }
     let subject = try [Float(1), 0, 1, 0].withUnsafeBufferPointer {
         try MaskSet.subject(nil, mask: nil, combine: .add, width: 2, height: 2, pixels: $0, stride: 2)
     }
@@ -306,18 +287,17 @@ private let drawingSize = CGSize(width: 480, height: 320)
     guard frames[1].width > frames[0].width else { throw Failure("The settled crop is no sharper") }
 }
 
-@MainActor private func drawRadial(_ lib: Library) throws {
+@MainActor func drawRadial(_ lib: Library) throws {
     lib.send(.gradient(radial: true))
     lib.masks.learnFrame(of: lib.photos[0], portrait: false)
     guard lib.masks.press(at: CGPoint(x: 200, y: 150), in: drawingSize) else { throw Failure("No radial gradient") }
     lib.masks.pull(to: CGPoint(x: 300, y: 220), in: drawingSize, shift: false)
 }
 
-@MainActor func checkHeldEdits(_ root: URL, offline: Bool) throws {
+@MainActor func checkHeldEdits(_ root: URL) throws {
     enum Tool: CaseIterable { case brush, gradient, feather, heal, crop, level, slider, glow }
-    enum Action { case disconnect, paste, sync, preset, auto, reset }
-    let actions: [Action] = offline ? [.disconnect] : [.paste, .sync, .preset, .auto, .reset]
-    for (tool, action) in Tool.allCases.flatMap({ tool in actions.map { (tool, $0) } }) {
+    enum Action: CaseIterable { case paste, sync, preset, auto, reset }
+    for (tool, action) in Tool.allCases.flatMap({ tool in Action.allCases.map { (tool, $0) } }) {
         let name = "\(tool) before \(action)"
         let lib = try localLibrary(root.appending(path: name))
         let source = lib.photos[0]
@@ -371,15 +351,6 @@ private let drawingSize = CGSize(width: 480, height: 320)
             lib.draft?.edits.glow = GlowList(list)
         }
         switch action {
-        case .disconnect:
-            lib.startMonitoring()
-            defer { lib.stopMonitoring() }
-            let away = source.url.appendingPathExtension("away")
-            try FileManager.default.moveItem(at: source.url, to: away)
-            lib.showOriginalIssues([source.url: .offline])
-            try FileManager.default.moveItem(at: away, to: source.url)
-            lib.paste()
-            guard lib.originalOffline, lib.photos[0].edits.exposure == 0 else { throw Failure("Started an offline edit during \(name)") }
         case .paste: lib.paste()
         case .sync: lib.syncImmediately()
         case .preset:
@@ -391,7 +362,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
         case .reset: lib.commit(source, Edits(), reset: true)
         }
         let result = lib.photos.map(\.edits)
-        if !offline { undo.undo() }
+        undo.undo()
         let held = lib.photos.map(\.edits)
         guard held[0] != before[0], held[0].exposure == before[0].exposure, held[1] == before[1], lib.draft == nil,
               lib.keyboard.drag == nil, try lib.catalogue.load().map(\.edits) == held else { throw Failure("Lost \(name)") }
@@ -399,77 +370,8 @@ private let drawingSize = CGSize(width: 480, height: 320)
         guard lib.photos.map(\.edits) == before, !undo.canUndo else { throw Failure("Wrong Undo boundary for \(name)") }
         undo.redo()
         guard lib.photos.map(\.edits) == held else { throw Failure("Redo lost \(name)") }
-        if !offline {
-            undo.redo()
-            guard held != result, lib.photos.map(\.edits) == result else { throw Failure("Redo lost command in \(name)") }
-        }
-    }
-}
-
-// Escape and another app coming forward both call a held slider off.
-@MainActor func checkCancelledSliders(_ root: URL) throws {
-    enum Tool: CaseIterable { case mask, amount, feather, heal, glow, basic }
-    enum Next: CaseIterable { case step, export, copy }
-    guard let exposure = MaskSlider.all.first(where: { $0.name == "Exposure" })?.id else { throw Failure("No mask slider") }
-    for (tool, next) in Tool.allCases.flatMap({ tool in Next.allCases.map { (tool, $0) } }) {
-        for escape in [true, false] {
-            let name = "\(tool), \(escape ? "Escape" : "other app"), \(next)"
-            let lib = try localLibrary(root.appending(path: name))
-            let masks = lib.masks
-            switch tool {
-            case .mask, .amount, .feather:
-                try drawRadial(lib)
-                masks.finish()
-                masks.slide(exposure, -1)
-                masks.finishSlider()
-            case .heal:
-                try repair(lib, at: 0.55, mode: "clone")
-                lib.send(.heal)
-                lib.heal.selected = 0
-            case .glow, .basic: lib.change { $0.edits.exposure = 1 }
-            }
-            let undo = UndoManager()
-            lib.undo = undo
-            let before = lib.photos.map(\.edits), size = lib.heal.brush.pin.size
-            _ = lib.beginSlider()
-            switch tool {
-            case .mask:
-                masks.slide(exposure, 2)
-                (masks.brush.size, masks.brush.feather, masks.brush.flow) = (90, 1, 2)
-            case .amount: masks.setAmount(30)
-            case .feather: masks.soften(90)
-            case .heal: lib.heal.update(lib) { $0.opacity = 0.5; $0.pin.size = 0.07 }
-            case .glow, .basic:
-                lib.draft = lib.active
-                if tool == .basic { lib.draft?.edits.exposure = 3 } else {
-                    var list = sg_glow_list()
-                    _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), 1)
-                    lib.draft?.edits.glow = GlowList(list)
-                }
-            }
-            guard lib.previewPhoto(lib.photos[0]).edits != before[0] else { throw Failure("No held value: \(name)") }
-            if escape { lib.cancelSlider(holdingKeys: true) }
-            lib.cancelSlider()
-            guard lib.draft == nil, lib.stagedMasks == nil, !masks.sliding, lib.heal.staged == nil, lib.heal.brush.pin.size == size,
-                  (masks.brush.size, masks.brush.feather, masks.brush.flow) == (12, 50, 100) else {
-                throw Failure("Still staged: \(name)")
-            }
-            switch next {
-            case .step: lib.select(lib.photos[1])
-            case .export: _ = try deliver(lib, to: root.appending(path: name).appending(path: "Exports"))
-            case .copy:
-                lib.beginSettings(.copySettings)
-                lib.confirmSettings(Set(EditGroup.allCases))
-                guard lib.copied?.source.edits == before[0] else { throw Failure("Copied a cancelled value: \(name)") }
-            }
-            guard lib.keepTool(), lib.photos.map(\.edits) == before, try lib.catalogue.load().map(\.edits) == before, !undo.canUndo else {
-                throw Failure("Saved a cancelled value: \(name)")
-            }
-            if masks.selected != nil, lib.masking {
-                masks.armBrush()
-                guard masks.brush.armed else { throw Failure("Brush stayed blocked: \(name)") }
-            }
-        }
+        undo.redo()
+        guard held != result, lib.photos.map(\.edits) == result else { throw Failure("Redo lost command in \(name)") }
     }
 }
 

@@ -26,7 +26,7 @@ import os
 }
 
 // For negative assertions, let the queued callback run before checking its effect.
-@MainActor private func nextTurn(_ failure: String) throws {
+@MainActor func nextTurn(_ failure: String) throws {
     var reached = false
     DispatchQueue.main.async { reached = true }
     try waitFor(failure) { reached }
@@ -35,7 +35,7 @@ import os
 // Exercise the packaged executable and its native bridges without opening
 // the user's projects, restoring windows or starting the import observers.
 @_cdecl("sg_macos_check")
-@MainActor public func checkMacHost() -> Int32 {
+@MainActor public func checkMacHost(controls: Bool) -> Int32 {
     do {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
@@ -51,6 +51,10 @@ import os
             throw Failure("A test run saves its settings in the user's")
         }
         print("PASS a test run keeps its settings in its own folder")
+        if controls {
+            print(try checkHeldControls(root))
+            return 0
+        }
         let library = try Library(catalogue: Catalogue(at: root))
         func key(_ input: String) throws {
             guard let action = WorkspaceShortcut.resolve(input, develop: library.develop,
@@ -154,11 +158,9 @@ import os
         }
         if try checkGlow(root) { print("PASS Glow rows select, hide, delete and undo one step at a time") }
         print("PASS Crop opens without a change, Undo per drag, Cancel, Return, selection, Auto Sync and Undo")
-        for offline in [true, false] {
-            check(offline ? "Disconnect keeps the held edit" : "Undo a command separately from the held edit") {
-                try checkHeldEdits(root, offline: offline)
-                return true
-            }
+        check("Undo a command separately from the held edit") {
+            try checkHeldEdits(root)
+            return true
         }
         check("A glow slider with Auto Sync leaves the other glows alone") {
             try checkSyncedGlow(root)
@@ -168,12 +170,8 @@ import os
             try checkLateSubject(root)
             return true
         }
-        check("A cancelled slider leaves nothing behind in any tool") {
-            try checkCancelledSliders(root)
-            return true
-        }
-        check("Undo while holding a mask and a late adjustment during a drag") {
-            try checkDragUndo(root)
+        check("A change that arrives during a drag outlives it") {
+            try checkLateChange(root)
             return true
         }
         check("Copy, step and Export Again finish strokes without a preview") {
@@ -631,7 +629,7 @@ private func checkImportMode() throws {
     guard ratio(.restInk, .panel) > usable, usable >= 6, usable > 2.5 * inactive else { throw Failure("Increase Contrast or disabled text") }
 }
 
-private final class PointerWindow: NSWindow {
+final class PointerWindow: NSWindow {
     var key = true
     var mouse = CGPoint(x: -10, y: -10)
     override var isKeyWindow: Bool { key }
@@ -676,7 +674,7 @@ private final class PointerWindow: NSWindow {
 
 // The window is never shown. It only says where the mouse is and whether it is active.
 /// Windows need somebody logged in at the screen.
-private var hasSession: Bool { CGSessionCopyCurrentDictionary() != nil }
+var hasSession: Bool { CGSessionCopyCurrentDictionary() != nil }
 
 @MainActor private func checkPointer() throws -> Bool {
     guard hasSession else { return false }
@@ -3138,47 +3136,6 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard lib.photos[0].edits == held, try catalogue.load()[0].edits == held else { throw Failure("Quitting lost the held slider") }
     lib.commit(lib.photos[0], unheld[0])
 
-    // In Crop and Masking the pointer holds the drag. The same key takes back that drag and no step before it.
-    let undo = UndoManager(), windowUndo = lib.undo
-    undo.groupsByEvent = false
-    lib.undo = undo
-    func undoes(repeating: Bool = false) throws -> Bool {
-        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber, context: nil, characters: "z", charactersIgnoringModifiers: "z", isARepeat: repeating, keyCode: 6)
-        else { throw Failure("No key event") }
-        return keys.handle?(event) != true
-    }
-    let whole = CGSize(width: 24, height: 16)
-    lib.select(photos[0])
-    lib.send(.crop)
-    lib.crop.learn(lib.photos[0], shown: whole, turns: 0)
-    let turns: (Double) -> Void = { lib.crop.press(.turn); lib.crop.pull(by: .zero, swept: $0, shift: false, minimum: 1) }
-    let shapes: [(String, () throws -> Void, () -> Void, () -> Edits?)] = [
-        ("Crop", { turns(lib.cropEdits.framing == nil ? 5 : 9) }, { lib.crop.release() }, { lib.cropEdits }),
-        ("Masking", {
-            lib.send(.gradient(radial: false))
-            lib.masks.learnFrame(of: lib.photos[0], portrait: false)
-            guard lib.masks.press(at: CGPoint(x: 80, y: 20), in: CGSize(width: 240, height: 160)) else { throw Failure("No gradient") }
-            lib.masks.pull(to: CGPoint(x: 90, y: 120), in: CGSize(width: 240, height: 160), shift: false)
-        }, { lib.masks.release() }, { lib.active?.edits })
-    ]
-    for (name, drag, release, edits) in shapes {
-        let start = edits()
-        undo.beginUndoGrouping()
-        try drag()
-        release()
-        undo.endUndoGrouping()
-        let first = edits()
-        try drag()
-        guard first != start, lib.holdingDrag else { throw Failure("No second drag in \(name)") }
-        guard try !undoes(), !lib.holdingDrag, edits() == first, try !undoes(repeating: true) else { throw Failure("Undo went past the held drag in \(name)") }
-        release()
-        guard edits() == first, try undoes() else { throw Failure("Undo stays blocked after the drag in \(name)") }
-        undo.undo()
-        guard edits() == start else { throw Failure("Undo after a cancelled drag in \(name)") }
-        lib.send(name == "Crop" ? .crop : .mask)
-    }
-    lib.undo = windowUndo
     lib.autoSync = false
     try update()
 
@@ -4268,7 +4225,7 @@ private struct PanelHost: View {
 }
 
 /// Holds a view in a window that is never shown, so VoiceOver's own calls can be made on it.
-@MainActor private final class SpokenView {
+@MainActor final class SpokenView {
     private let window: NSWindow
     let host: NSView
 
@@ -4291,7 +4248,7 @@ private struct PanelHost: View {
     func close() { window.close() }
 
     // SwiftUI's elements answer these calls without declaring the protocol.
-    private func all() -> [NSObject] {
+    func all() -> [NSObject] {
         host.layoutSubtreeIfNeeded()
         var found = [NSObject]()
         func collect(_ element: NSObject) {
@@ -4302,11 +4259,11 @@ private struct PanelHost: View {
         return found
     }
 
-    private func read(_ element: NSObject, _ name: String) -> Any? {
+    func read(_ element: NSObject, _ name: String) -> Any? {
         element.responds(to: Selector((name))) ? element.value(forKey: name) : nil
     }
 
-    private func label(_ element: NSObject) -> String { read(element, "accessibilityLabel") as? String ?? "" }
+    func label(_ element: NSObject) -> String { read(element, "accessibilityLabel") as? String ?? "" }
 
     var labels: [String] { all().map(label).filter { !$0.isEmpty } }
     /// Plain text is a value, not a label.
