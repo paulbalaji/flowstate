@@ -207,6 +207,19 @@ package struct LightroomCopy {
         return Own(original: value("Original", space), time: value("DateTimeOriginal", "http://ns.adobe.com/exif/1.0/"))
     }
 
+    private static func settings(inside dng: Data) -> Own? {
+        dng.withUnsafeBytes { bytes in
+            var size = 0
+            guard let packet = sg_dng_packet(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &size), size > 0 else { return nil }
+            return own(Data(bytes: packet, count: size))
+        }
+    }
+
+    /// Whether replacing this file would take edits with it. Every other RAW keeps them in an XMP file, which stays.
+    static func holdsEdits(_ url: URL) -> Bool {
+        url.pathExtension.lowercased() == "dng" && (try? Data(contentsOf: url)).flatMap(settings(inside:)) != nil
+    }
+
     private static func settings(beside raw: URL) -> Own? {
         let folder = open(raw.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard folder >= 0 else { return nil }
@@ -229,11 +242,7 @@ package struct LightroomCopy {
     /// The corrected capture time in a copy that flowstate wrote of this photo. Times from other apps could be in another zone, so they don't count.
     package static func correctedTime(_ photo: Photo, _ data: Data) -> String? {
         let dng = photo.format == "DNG"
-        let found = dng ? data.withUnsafeBytes { bytes in
-            var size = 0
-            guard let packet = sg_dng_packet(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &size), size > 0 else { return nil }
-            return own(Data(bytes: packet, count: size))
-        } : settings(beside: photo.url)
+        let found = dng ? settings(inside: data) : settings(beside: photo.url)
         guard let found, let original = found.original, original == (dng ? photo.dngDigest : photo.digest),
               let text = found.time, text.utf8.count >= 19 else { return nil }
         var time = text.prefix(10).replacingOccurrences(of: "-", with: ":") + " " + text.dropFirst(11).prefix(8)

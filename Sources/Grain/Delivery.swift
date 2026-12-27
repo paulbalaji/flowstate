@@ -44,6 +44,7 @@ package struct Delivery: Sendable {
         var name: String
         let kind: Kind
         var replacing: (@Sendable (URL, FileStamp, FileHandle, String, DestinationDirectory, Catalogue.Journal?) async throws -> (stamp: FileStamp, previous: PreviousFile))?
+        var replacesEdits = false
         var skip: String?
         var problem: String?
     }
@@ -615,6 +616,8 @@ package struct DeliveryBatch: Sendable {
     package var replacements: [String] {
         plans.flatMap { $0.outputs.compactMap { $0.replacing == nil ? nil : $0.name } }
     }
+    /// How many of them have edits for Lightroom inside, which Replace takes along.
+    package var replacedEdits: Int { plans.flatMap(\.outputs).count { $0.replacing != nil && $0.replacesEdits } }
     package var count: Int { plans.count }
     package var photoIDs: [Photo.ID] { plans.flatMap(\.photoIDs) }
     package func workers(memory: UInt64) -> Int {
@@ -724,6 +727,7 @@ extension Imaging {
                             resolved.append(output)
                             continue
                         }
+                        output.replacesEdits = LightroomCopy.holdsEdits(url)
                         output.replacing = { [reserved] temporary, finished, file, expected, parent, journal in
                             try await replace(url, confirmed: stamp, previousDigest: digest, with: temporary,
                                         stamp: finished, file: file, digest: expected, parent: parent, reserved: reserved, originals: originals, journal: journal, trash: trash)

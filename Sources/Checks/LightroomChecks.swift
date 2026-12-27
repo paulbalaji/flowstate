@@ -379,8 +379,8 @@ extension Checks {
                 if Bool.random(using: &dice) {
                     photo.edits.framing = CropFraming(rect: [left, top, some(0.55...0.8), some(0.55...0.8)], angle: (some(-45...45) * 100).rounded() / 100)
                 } else { photo.edits.crop = one([.original, .square, .portrait, .wide]) }
-                let masks = try (0..<one([0, 1, 2, 3])).map { mask in
-                    let parts = try (0..<one([1, 1, 2, 3])).map { part in
+                let masks = (0..<one([0, 1, 2, 3])).map { mask in
+                    let parts = (0..<one([1, 1, 2, 3])).map { part in
                         let size = some(0.02...0.5), other = one([size, some(0.02...0.5)])
                         let angle = one([some(-180...180), Double(one(Array(-12...12))) * 15])
                         let shape = Bool.random(using: &dice) ? #"{"linear":{"start":[\#(some(0...1)),\#(some(0...1))],"end":[\#(some(0...1)),\#(some(0...1))]}}"#
@@ -503,7 +503,18 @@ extension Checks {
                 guard LightroomNotes.summary(again.lightroom).contains(where: { $0.contains("XMP file next to") || $0.contains("already in the DNG") })
                 else { throw Failure("Exporting a copy again hides that its edits are lost") }
             }
-            guard ext == "NEF" else { continue }
+            guard ext == "NEF" else {
+                // A DNG has its edits inside, so Replace has to ask about them.
+                var options = ExportOptions()
+                (options.format, options.conflict) = (.raw, .replace)
+                func ask() async throws -> DeliveryBatch { try await engine.prepareExport([other], catalogue: [other], folder: out, options: options) }
+                let edited = try await ask()
+                try first.write(to: copy)
+                let plain = try await ask()
+                guard edited.replacements == [copy.lastPathComponent], edited.replacedEdits == 1, plain.replacements == edited.replacements, plain.replacedEdits == 0
+                else { throw Failure("Replace doesn't say that a DNG holds edits") }
+                continue
+            }
             // A RAW never lands beside the settings of another photo, whatever the tick says.
             let xmp = out.appending(path: "IMG_0001.xmp"), pair = try [copy, xmp].map { try Data(contentsOf: $0) }
             func untouched() throws -> Bool { try [copy, xmp].map { try Data(contentsOf: $0) } == pair }

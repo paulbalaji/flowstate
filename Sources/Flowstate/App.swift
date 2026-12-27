@@ -388,6 +388,10 @@ struct Workspace: View {
                     StudioForm {
                         Text("\(names.count) in \(batch.folder.path)\n" + names.prefix(5).joined(separator: "\n") +
                              (names.count > 5 ? "\n… and \(names.count - 5) more" : ""))
+                        if batch.replacedEdits > 0 {
+                            Text("\(photoCountLabel(batch.replacedEdits)) with edits for Lightroom inside. The edits are replaced too.")
+                                .foregroundStyle(Color.active).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     HStack {
                         Spacer()
