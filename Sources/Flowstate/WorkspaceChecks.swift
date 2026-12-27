@@ -1373,7 +1373,7 @@ func checkMixedDeliveries(_ root: URL) throws {
             try step(leave)
             lib.sheet = nil
             let saved = try catalogue.load().map(\.edits)
-            guard (saved[0] != original[0]) == changed, saved[0].crop == (changed ? .portrait : .classic), Array(saved[1...]) == Array(original[1...]), lib.photos.map(\.edits) == saved,
+            guard changed ? CropShape(saved[0].cropFrame(photo: first.uprightSize)) == .portrait : saved[0] == original[0], Array(saved[1...]) == Array(original[1...]), lib.photos.map(\.edits) == saved,
                   undo.canUndo == changed, !lib.cropTool || !["G", "E", "D", "W"].contains(name) else { throw Failure("Leaving Crop with \(name)") }
             if changed { undo.undo() }
             guard !undo.canUndo, try catalogue.load().map(\.edits) == original else { throw Failure("Undo after leaving Crop with \(name)") }
