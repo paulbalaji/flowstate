@@ -7,14 +7,13 @@ struct GlowPanel: View {
     let lib: Library
     @Environment(\.inspectorLayout) private var layout
     @Environment(\.finishEdit) private var finish
-    @ViewState private var selected: UInt32 = 0
     @ViewState private var folded = false
     private let styles = ["Diffusion", "Bloom", "Halation", "Motion", "Streak"]
 
     private func change(_ command: Int, _ index: UInt32) {
         guard WorkspaceKeys.finishEntry() else { return }
         var list = value?.value ?? sg_glow_list()
-        selected = sg_glow_edit(&list, selected, UInt32(command), index)
+        lib.selectedGlow = sg_glow_edit(&list, lib.selectedGlow, UInt32(command), index)
         guard command != SG_GLOW_SELECT, let next = try? GlowList(list) else { return }
         value = list.count == 0 ? nil : next
         folded = false
@@ -24,12 +23,12 @@ struct GlowPanel: View {
     private func slider(_ title: String, _ key: WritableKeyPath<sg_glow, Float>,
                         _ range: ClosedRange<Double> = 0...100, neutral: Double = 0) -> some View {
         let binding = Binding<Double>(get: {
-            guard let entry = value?.entry(selected) else { return neutral }
+            guard let entry = value?.entry(lib.selectedGlow) else { return neutral }
             return Double(entry[keyPath: key])
         }, set: { amount in
-            guard var list = value?.value, selected < list.count else { return }
+            guard var list = value?.value, lib.selectedGlow < list.count else { return }
             withUnsafeMutableBytes(of: &list.entries) {
-                $0.bindMemory(to: sg_glow.self)[Int(selected)][keyPath: key] = Float(amount)
+                $0.bindMemory(to: sg_glow.self)[Int(lib.selectedGlow)][keyPath: key] = Float(amount)
             }
             if let next = try? GlowList(list) { value = next }
         })
@@ -39,7 +38,7 @@ struct GlowPanel: View {
     private func row(_ index: UInt32, _ item: sg_glow) -> some View {
         let name = styles[Int(item.style)]
         return HStack(spacing: Style.groupGap) {
-            SidebarRow(title: name, selected: index == selected) { change(SG_GLOW_SELECT, index) }
+            SidebarRow(title: name, selected: index == lib.selectedGlow) { change(SG_GLOW_SELECT, index) }
                 .simultaneousGesture(TapGesture(count: 2).onEnded { change(SG_GLOW_RESET, index) })
                 .help("Double-click to reset " + name)
             Button { change(SG_GLOW_TOGGLE, index) } label: {
@@ -74,14 +73,14 @@ struct GlowPanel: View {
                     ForEach(0..<count, id: \.self) { index in
                         if let entry = value?.entry(index) { row(index, entry) }
                     }
-                    if let item = value?.entry(selected) {
+                    if let item = value?.entry(lib.selectedGlow) {
                         VStack(spacing: 0) {
                             slider("Amount", \.amount)
                             slider("Range", \.range, neutral: 50)
                             slider("Spread", \.spread, neutral: 50)
-                            slider("Softness", \.softness, neutral: 50)
                             slider("Warmth", \.warmth, -100...100)
-                            if item.style == 3 || item.style == 4 {
+                            if item.directional {
+                                slider("Softness", \.softness, neutral: 50)
                                 slider("Direction", \.direction, -180...180)
                             }
                         }.adjustmentGroup("Glow").padding(.top, Style.groupGap)
@@ -91,13 +90,18 @@ struct GlowPanel: View {
         }
         .onChange(of: count) {
             var list = value?.value ?? sg_glow_list()
-            selected = sg_glow_edit(&list, selected, UInt32(SG_GLOW_SELECT), selected)
+            lib.selectedGlow = sg_glow_edit(&list, lib.selectedGlow, UInt32(SG_GLOW_SELECT), lib.selectedGlow)
             folded = false
         }
     }
 }
 
-private extension GlowList {
+extension sg_glow {
+    /// Motion and Streak alone have a direction and a width across it.
+    var directional: Bool { style == 3 || style == 4 }
+}
+
+extension GlowList {
     func entry(_ index: UInt32) -> sg_glow? {
         let list = value
         guard index < list.count else { return nil }

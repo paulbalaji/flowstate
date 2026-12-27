@@ -66,6 +66,7 @@ final class Library {
                 endPreview()
                 keyboard.drag = nil
                 if masking { masks.close() }
+                selectedGlow = 0
                 draft = nil
                 // A filter or rating can take the photo away. Its crop is saved once the list has settled.
                 if let oldValue, let pendingCrop, undo?.isUndoing != true, undo?.isRedoing != true {
@@ -240,9 +241,16 @@ final class Library {
         cropEdits.turns = Int(sg_rotate(Int32(clamping: cropEdits.turns), Int32(turns)))
     }
 
-    var holdingDrag: Bool { masking && masks.dragging || healing && heal.drag != nil }
+    /// The glow whose sliders Develop shows.
+    var selectedGlow: UInt32 = 0
+
+    var holdingDrag: Bool {
+        keyboard.drag != nil || cropTool && crop.drag != nil || masking && masks.dragging || healing && heal.drag != nil
+    }
 
     func cancelHeldDrag() {
+        cancelSlider(holdingKeys: true)
+        if cropTool { crop.cancelDrag() }
         if masking { masks.cancelDrag() }
         if healing { heal.cancelDrag() }
     }
@@ -426,12 +434,14 @@ final class Library {
         let before: Bool
         let crop: Edits?
         let repair: sg_repair
+        let brush: (size: Double, feather: Double, flow: Double)
         var cancelled = false
     }
 
     func beginSlider() -> UUID {
         endPreview()
-        let drag = SliderDrag(before: before, crop: pendingCrop, repair: heal.brush)
+        let drag = SliderDrag(before: before, crop: pendingCrop, repair: heal.brush,
+                              brush: (masks.brush.size, masks.brush.feather, masks.brush.flow))
         keyboard.drag = drag
         return drag.id
     }
@@ -458,6 +468,7 @@ final class Library {
         draft = nil
         masks.cancelSlider()
         heal.brush = drag.repair
+        (masks.brush.size, masks.brush.feather, masks.brush.flow) = drag.brush
         if cropTool {
             crop.cancelDrag()
             pendingCrop = drag.crop
@@ -547,6 +558,8 @@ final class Library {
 
     private(set) var sheetSource: Photo?
     var sheetTargets: Set<Photo.ID> { Set(sheetSelection.map(\.id)) }
+    /// The same photos with the edits they show now. Subject can finish behind the dialogue.
+    var sheetPhotos: [Photo] { sheetSelection.map { photo in model.find(photo.id).map { photos[$0] } ?? photo } }
 
     private(set) var editingSnapshot: Photo.Snapshot?
     var sheet: Sheet? {
@@ -1429,10 +1442,9 @@ final class Library {
 
     func confirmSettings(_ groups: Set<EditGroup>) {
         guard sheet == .copySettings || sheet == .syncSettings, let sheetSource, !groups.isEmpty, error == nil else { return }
-        guard draft == nil, let active, active.id == sheetSource.id,
-              active.edits == sheetSource.edits, selected == sheetTargets else {
+        guard draft == nil, let active, active.id == sheetSource.id, selected == sheetTargets else {
             sheet = nil
-            error = "The selection or source settings changed. Review the selection and try again."
+            error = "The selection changed. Review it and try again."
             return
         }
         if sheet == .copySettings {

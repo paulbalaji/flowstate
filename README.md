@@ -28,7 +28,7 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 ## Before you rely on it
 
 - **Back up your originals separately.** This is an early preview. Use **File → Back Up Catalogue…** for your edits and collections.
-- **Review older edits.** Grain, RAW tones and crops combined with Transform can look different in 0.4.0. Export any versions you want to keep before updating.
+- **Review older edits.** Grain, RAW tones and crops combined with Transform can look different in 0.4.0. In the unreleased build, photos with Distortion are framed slightly differently. Export any versions you want to keep before updating.
 - **Check your camera and file type below.** Only the listed RAW files open.
 
 ## Required RAW cameras

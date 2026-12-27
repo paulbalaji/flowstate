@@ -34,14 +34,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Add saves thumbnails and larger previews in the background so Grid scrolls faster. Loupe uses less memory at 100%, prepares nearby photos as you browse and says **Camera preview** when it shows the camera’s colours.
 - The first search in a small catalogue shows results without briefly clearing the grid. Clearing the search is faster too.
 - On the website, releases, the roadmap and the install steps now have their own pages.
+- Photos with **Distortion** changes are framed slightly differently from 0.4.0. Export any versions you want to keep before updating.
+- Choosing another photo while you hold a slider keeps the adjustment as its own Undo step. Switching to another app still cancels it.
 
 ### Fixed
 
 - Undo after Paste, Sync, a preset, Auto or Reset keeps the edit you were making. Undo again to remove that edit.
 - If a drive disconnects while you are editing, the catalogue keeps the adjustment you started.
 - Healed and cloned spots stay repaired while you paint a mask.
-- Undo while drawing a mask or moving a repair cancels just that gesture. Releasing the pointer keeps other edits that arrived while you were drawing.
+- Undo while you drag a slider, a crop, a mask or a repair cancels just that drag. Releasing the pointer keeps other edits that arrived while you were drawing.
 - Moving on, saving settings or exporting keeps the last stroke even while its preview is still drawing.
+- Export, Copy, Sync and Save Preset use the settings you see when you confirm, even if Subject finishes after the dialogue opens.
 - Snapshots and recovered exports keep painted and Subject masks. Personal presets carry them between catalogues. If a mask is missing, its name appears and the other adjustments still apply.
 - Older catalogues remember which way up a photo goes once Develop or Export has checked the original.
 - Pasting a crop no longer skips photos just after reconnecting them or moving their folder. Export uses the known orientation when choosing between a RAW and its JPEG.

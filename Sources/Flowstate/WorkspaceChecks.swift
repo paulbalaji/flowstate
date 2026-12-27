@@ -136,6 +136,12 @@ import os
         print("PASS Crop and Heal open, close, keep and undo alike")
         try checkHeal(root)
         print("PASS Heal drag cancellation, current edits, rotation, Undo, Redo and reopening")
+        if hasSession {
+            check("+ and - follow the glow on show to the next photo") {
+                try checkGlowTarget(root)
+                return true
+            }
+        }
         if try checkGlow(root) { print("PASS Glow rows select, hide, delete and undo one step at a time") }
         print("PASS Crop opens without a change, Undo per drag, Cancel, Return, selection, Auto Sync and Undo")
         for offline in [true, false] {
@@ -146,6 +152,10 @@ import os
         }
         check("A glow slider with Auto Sync leaves the other glows alone") {
             try checkSyncedGlow(root)
+            return true
+        }
+        check("A subject that arrives behind a dialogue is part of what it confirms") {
+            try checkLateSubject(root)
             return true
         }
         check("A cancelled slider leaves nothing behind in any tool") {
@@ -1586,6 +1596,61 @@ func checkMixedDeliveries(_ root: URL) throws {
     return true
 }
 
+@MainActor private func checkGlowTarget(_ root: URL) throws {
+    let catalogue = try Catalogue(at: root.appending(path: "Glow target"))
+    var list = sg_glow_list()
+    for style in [1, 3] as [UInt32] { _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), style) }
+    let photos = try (0...1).map { i in
+        var photo = try workspacePhoto(root.appending(path: "target-\(i).jpg"), bytes: Data([UInt8(i)]))
+        photo.edits.glow = try GlowList(list)
+        return photo
+    }
+    try catalogue.save(photos)
+    let lib = try Library(catalogue: catalogue)
+    lib.select(photos[0])
+    lib.send(.develop)
+    var target: AdjustmentTarget?
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 300, height: 1600), styleMask: .borderless, backing: .buffered, defer: false)
+    let panel = try SpokenView(PanelHost(lib: lib).environment(lib).environment(\.targetAdjustment) { name, value, range, digits in
+        target = AdjustmentTarget(name: name, value: value, scale: SliderScale(range, digits: digits))
+    }, in: window)
+    window.orderBack(nil)
+    defer { panel.close() }
+    try waitFor("Glow rows") { panel.contains("Delete Motion") }
+    try panel.press("Motion")
+    func click(_ title: String) throws {
+        try waitFor("No \(title)") { panel.frame("Glow, " + title).width > 0 }
+        let frame = window.convertFromScreen(panel.frame("Glow, " + title))
+        guard let row = lib.keyboard.rows.allObjects.first(where: {
+            $0.window === window && abs($0.convert($0.bounds, to: nil).midY - frame.midY) < 4
+        }) else { throw Failure("No row for \(title)") }
+        row.scrollToVisible(row.bounds)
+        try nextTurn("scrolling")
+        let place = row.convert(row.bounds, to: nil)
+        target = nil
+        window.mouse = CGPoint(x: place.minX + 40, y: place.midY)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(with: type, location: window.mouse, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
+            window.sendEvent(event)
+            try nextTurn("click")
+        }
+        try waitFor("The name of \(title) does not target it") { target != nil }
+    }
+    try click("Direction")
+    guard target?.available(in: lib) != nil else { throw Failure("Direction is not on show") }
+    lib.select(photos[1])
+    guard target?.available(in: lib) == nil else { throw Failure("+ would turn a hidden Motion") }
+    lib.select(photos[0])
+    try waitFor("Bloom") { !panel.contains("Glow, Direction") }
+    try panel.press("Motion")
+    try click("Amount")
+    lib.select(photos[1])
+    target?.available(in: lib)?.step(1, coarse: false, fine: false, in: lib)
+    guard let after = lib.photos[1].edits.glow?.value, after.entries.0.amount == 41, after.entries.1.amount == list.entries.1.amount,
+          lib.photos[0].edits == photos[0].edits else { throw Failure("+ moved a glow that is not on show") }
+}
+
 @MainActor private func checkCrop(_ root: URL) throws {
     let catalogue = try Catalogue(at: root.appending(path: "Crop"))
     var first = try workspacePhoto(root.appending(path: "crop-a.jpg"), bytes: Data([1]), width: 900, height: 600)
@@ -2315,7 +2380,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.beginSettings(.copySettings)
     undo.undo()
     lib.confirmSettings([.crop])
-    guard lib.error != nil, lib.copied?.groups == [.exposure] else { throw Failure("Copy accepted stale edits") }
+    guard lib.error == nil, lib.copied?.groups == [.crop], lib.copied?.source.edits == lib.active?.edits else { throw Failure("Copy took other edits than the photo shows") }
 }
 
 @MainActor private func checkRelink(_ catalogue: Catalogue, root: URL) throws {
@@ -2929,6 +2994,11 @@ func checkMixedDeliveries(_ root: URL) throws {
             try press(53, "\u{1b}")
             try press(23, "5")
         }),
+        ("Undo", {
+            try press(6, "z", .command)
+            try press(6, "z", .command)
+            try press(23, "5")
+        }),
         ("sheet", { lib.sheet = .statistics }),
         ("deactivation", {
             window.key = false
@@ -2944,8 +3014,6 @@ func checkMixedDeliveries(_ root: URL) throws {
         try mouse(.leftMouseDown, thumb)
         try mouse(.leftMouseDragged, moved)
         guard let preview = lib.draft, preview.edits != before[0] else { throw Failure("No draft before \(name)") }
-        try press(6, "z", .command)
-        guard lib.draft?.edits == preview.edits, lib.photos.map(\.edits) == before else { throw Failure("Undo interrupted drag") }
         try interrupt()
         try waitFor("Drag did not cancel after \(name)") { lib.draft == nil }
         try mouse(.leftMouseDragged, end)
@@ -2959,6 +3027,50 @@ func checkMixedDeliveries(_ root: URL) throws {
             failures.append("Unfinished drag or lost navigation after \(name)")
         }
     }
+
+    // In Crop and Masking the pointer holds the drag. The same key takes back that drag and no step before it.
+    let undo = UndoManager(), windowUndo = lib.undo
+    undo.groupsByEvent = false
+    lib.undo = undo
+    func undoes(repeating: Bool = false) throws -> Bool {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: "z", charactersIgnoringModifiers: "z", isARepeat: repeating, keyCode: 6)
+        else { throw Failure("No key event") }
+        return keys.handle?(event) != true
+    }
+    let whole = CGSize(width: 24, height: 16)
+    lib.select(photos[0])
+    lib.send(.crop)
+    lib.crop.learn(lib.photos[0], shown: whole, turns: 0)
+    let turns: (Double) -> Void = { lib.crop.press(.turn); lib.crop.pull(by: .zero, swept: $0, shift: false, minimum: 1) }
+    let shapes: [(String, () throws -> Void, () -> Void, () -> Edits?)] = [
+        ("Crop", { turns(lib.cropEdits.framing == nil ? 5 : 9) }, { lib.crop.release() }, { lib.cropEdits }),
+        ("Masking", {
+            lib.send(.gradient(radial: false))
+            lib.masks.learnFrame(of: lib.photos[0], portrait: false)
+            guard lib.masks.press(at: CGPoint(x: 80, y: 20), in: CGSize(width: 240, height: 160)) else { throw Failure("No gradient") }
+            lib.masks.pull(to: CGPoint(x: 90, y: 120), in: CGSize(width: 240, height: 160), shift: false)
+        }, { lib.masks.release() }, { lib.active?.edits })
+    ]
+    for (name, drag, release, edits) in shapes {
+        let start = edits()
+        undo.beginUndoGrouping()
+        try drag()
+        release()
+        undo.endUndoGrouping()
+        let first = edits()
+        try drag()
+        guard first != start, lib.holdingDrag else { throw Failure("No second drag in \(name)") }
+        guard try !undoes(), !lib.holdingDrag, edits() == first, try !undoes(repeating: true) else { throw Failure("Undo went past the held drag in \(name)") }
+        release()
+        guard edits() == first, try undoes() else { throw Failure("Undo stays blocked after the drag in \(name)") }
+        undo.undo()
+        guard edits() == start else { throw Failure("Undo after a cancelled drag in \(name)") }
+        lib.send(name == "Crop" ? .crop : .mask)
+    }
+    lib.undo = windowUndo
+    lib.autoSync = false
+    try update()
 
     // An entry that resigns to the window should leave the photo ready for Space.
     let number = CGPoint(x: frame.maxX - 18, y: frame.midY)

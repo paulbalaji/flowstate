@@ -209,7 +209,6 @@ fn inactive(node: *const Node) bool {
         "Shadows",              "CustomTemperature",          "CustomTint",
         "OverrideLookVignette", "EnableDistractionRemoval",   "DepthMapInfo",
         "HDRMaxValue",          "MissingCameraProfileDigest", "orientation",
-        "GlowDirection",        "GlowSpread",                 "GlowStyle",
     })) return true;
     if (std.mem.startsWith(u8, k, "LensProfile") and !is(k, "LensProfileEnable")) return true;
     if (std.mem.startsWith(u8, k, "Defringe") and !std.mem.endsWith(u8, k, "Amount")) return true;

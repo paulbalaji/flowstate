@@ -100,13 +100,6 @@ struct Flowstate: App {
                     Button("Undo") {}.keyboardShortcut("z").disabled(true)
                     Button("Redo") {}.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(true)
                 }
-            } else if let library, library.holdingDrag, !library.editingText {
-                // The in-progress gesture owns Undo until it ends. Leave
-                // both stacks untouched, even when there is no saved edit.
-                CommandGroup(replacing: .undoRedo) {
-                    Button("Undo") { library.cancelHeldDrag() }.keyboardShortcut("z")
-                    Button("Redo") { library.cancelHeldDrag() }.keyboardShortcut("z", modifiers: [.command, .shift])
-                }
             } else if let library, let wait = library.catalogueWait, !library.editingText,
                library.waitsForCatalogue(redo: false) || library.waitsForCatalogue(redo: true) {
                 CommandGroup(replacing: .undoRedo) {
@@ -230,6 +223,7 @@ struct Workspace: View {
     @FocusedValue(\.slider) private var sliderFocused
     @FocusedValue(\.presetRow) private var presetFocused
     @ViewState private var tabbing = false
+    @ViewState private var undoCancels = false
     @ViewState private var stageSize = CGSize.zero
     private var state: sg_workspace { lib.workspace }
     @ViewState private var centre = CGPoint(x: 0.5, y: 0.5)
@@ -911,6 +905,17 @@ struct Workspace: View {
         if let entry = lib.keyboard.entry {
             if entry.takeKeyboard() { entry.window?.sendEvent(event) }
             return true
+        }
+        // During a drag Undo and Redo cancel that drag alone. The keys come here before the menu.
+        // The same press can repeat after the drag is gone.
+        if event.modifierFlags.contains(.command), event.modifierFlags.isDisjoint(with: [.option, .control]),
+           event.characters(byApplyingModifiers: .command) == "z" {
+            if lib.holdingDrag {
+                lib.cancelHeldDrag()
+                focusPhoto()
+                undoCancels = true
+            } else if !event.isARepeat { undoCancels = false }
+            if undoCancels { return true }
         }
         let owner = keyOwner
         if owner == .drag {

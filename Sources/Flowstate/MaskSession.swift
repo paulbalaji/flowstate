@@ -141,7 +141,7 @@ final class MaskSession {
 
     var overlayShown: Bool {
         if newBrush { return pinned || shaped }
-        guard let selected, !selected.locked, !sliding else { return false }
+        guard let selected, !selected.locked, !(sliding && quiet) else { return false }
         return pinned || shaped
     }
 
@@ -244,7 +244,7 @@ final class MaskSession {
         guard !dragging, let mask = selectedIndex, let part = selectedPartIndex,
               var shape = items[mask].parts[part].gradient, shape.radial else { return }
         shape.feather = feather
-        (shaped, quiet) = (true, false)
+        (sliding, shaped, quiet) = (true, true, false)
         stage(.reshape(mask: mask, part: part, shape))
     }
 

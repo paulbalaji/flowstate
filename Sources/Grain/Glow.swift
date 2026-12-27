@@ -49,13 +49,12 @@ package struct GlowList: Codable, Hashable, Sendable {
     package var active: Bool { entries.contains { $0.enabled && $0.amount > 0 } }
 
     package var value: sg_glow_list {
-        var settings = sg_develop_settings()
-        sg_develop_defaults(&settings)
-        settings.glow.count = UInt32(entries.count)
-        withUnsafeMutableBytes(of: &settings.glow.entries) {
+        var list = sg_glow_list()
+        list.count = UInt32(entries.count)
+        withUnsafeMutableBytes(of: &list.entries) {
             let target = $0.bindMemory(to: sg_glow.self)
             for (i, entry) in entries.enumerated() { target[i] = entry.value }
         }
-        return settings.glow
+        return list
     }
 }

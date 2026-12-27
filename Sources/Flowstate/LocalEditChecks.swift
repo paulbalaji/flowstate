@@ -306,8 +306,15 @@ private let drawingSize = CGSize(width: 480, height: 320)
     guard frames[1].width > frames[0].width else { throw Failure("The settled crop is no sharper") }
 }
 
+@MainActor private func drawRadial(_ lib: Library) throws {
+    lib.send(.gradient(radial: true))
+    lib.masks.learnFrame(of: lib.photos[0], portrait: false)
+    guard lib.masks.press(at: CGPoint(x: 200, y: 150), in: drawingSize) else { throw Failure("No radial gradient") }
+    lib.masks.pull(to: CGPoint(x: 300, y: 220), in: drawingSize, shift: false)
+}
+
 @MainActor func checkHeldEdits(_ root: URL, offline: Bool) throws {
-    enum Tool: CaseIterable { case brush, gradient, heal, crop, level, slider, glow }
+    enum Tool: CaseIterable { case brush, gradient, feather, heal, crop, level, slider, glow }
     enum Action { case disconnect, paste, sync, preset, auto, reset }
     let actions: [Action] = offline ? [.disconnect] : [.paste, .sync, .preset, .auto, .reset]
     for (tool, action) in Tool.allCases.flatMap({ tool in actions.map { (tool, $0) } }) {
@@ -324,6 +331,10 @@ private let drawingSize = CGSize(width: 480, height: 320)
             lib.send(.heal)
             lib.heal.selected = 0
         }
+        if tool == .feather {
+            try drawRadial(lib)
+            lib.masks.finish()
+        }
         if action == .auto || action == .sync { lib.change { $0.edits.exposure = -2 } }
         if action == .sync { lib.selected.insert(lib.photos[1].id) }
         let before = lib.photos.map(\.edits)
@@ -337,6 +348,9 @@ private let drawingSize = CGSize(width: 480, height: 320)
             masks.learnFrame(of: source, portrait: false)
             guard masks.press(at: CGPoint(x: 100, y: 30), in: drawingSize) else { throw Failure(name) }
             masks.pull(to: CGPoint(x: 110, y: 190), in: drawingSize, shift: false)
+        case .feather:
+            _ = lib.beginSlider()
+            masks.soften(90)
         case .heal: lib.heal.update(lib) { $0.opacity = 0.5 }
         case .crop, .level:
             lib.send(.crop)
@@ -404,10 +418,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
             let masks = lib.masks
             switch tool {
             case .mask, .amount, .feather:
-                lib.send(.gradient(radial: true))
-                masks.learnFrame(of: lib.photos[0], portrait: false)
-                guard masks.press(at: CGPoint(x: 200, y: 150), in: drawingSize) else { throw Failure(name) }
-                masks.pull(to: CGPoint(x: 300, y: 220), in: drawingSize, shift: false)
+                try drawRadial(lib)
                 masks.finish()
                 masks.slide(exposure, -1)
                 masks.finishSlider()
@@ -422,7 +433,9 @@ private let drawingSize = CGSize(width: 480, height: 320)
             let before = lib.photos.map(\.edits), size = lib.heal.brush.pin.size
             _ = lib.beginSlider()
             switch tool {
-            case .mask: masks.slide(exposure, 2)
+            case .mask:
+                masks.slide(exposure, 2)
+                (masks.brush.size, masks.brush.feather, masks.brush.flow) = (90, 1, 2)
             case .amount: masks.setAmount(30)
             case .feather: masks.soften(90)
             case .heal: lib.heal.update(lib) { $0.opacity = 0.5; $0.pin.size = 0.07 }
@@ -437,7 +450,8 @@ private let drawingSize = CGSize(width: 480, height: 320)
             guard lib.previewPhoto(lib.photos[0]).edits != before[0] else { throw Failure("No held value: \(name)") }
             if escape { lib.cancelSlider(holdingKeys: true) }
             lib.cancelSlider()
-            guard lib.draft == nil, lib.stagedMasks == nil, !masks.sliding, lib.heal.staged == nil, lib.heal.brush.pin.size == size else {
+            guard lib.draft == nil, lib.stagedMasks == nil, !masks.sliding, lib.heal.staged == nil, lib.heal.brush.pin.size == size,
+                  (masks.brush.size, masks.brush.feather, masks.brush.flow) == (12, 50, 100) else {
                 throw Failure("Still staged: \(name)")
             }
             switch next {
@@ -508,4 +522,39 @@ private let drawingSize = CGSize(width: 480, height: 320)
     guard try pictures == exports(wanted, "Wanted export"), Set(pictures).count == 3 else { throw Failure("Exported another glow") }
     undo.undo()
     guard try lib.catalogue.load().map(\.edits.glow) == before, !undo.canUndo else { throw Failure("One Undo did not restore all three") }
+}
+
+/// Subject can finish behind a dialogue. What the photo shows at the confirmation counts.
+@MainActor func checkLateSubject(_ root: URL) throws {
+    let subject = try [Float(1), 0, 1, 0].withUnsafeBufferPointer {
+        try MaskSet.subject(nil, mask: nil, combine: .add, width: 2, height: 2, pixels: $0, stride: 2)
+    }
+    for name in ["export", "copy", "sync", "preset"] {
+        let lib = try localLibrary(root.appending(path: "Late " + name))
+        lib.personal = PersonalPresets(root: root.appending(path: "Late presets"))
+        lib.change { $0.edits.exposure = 1 }
+        if name == "sync" { lib.selected = Set(lib.photos.map(\.id)) }
+        switch name {
+        case "export": lib.sheet = .export
+        case "copy": lib.beginSettings(.copySettings)
+        case "sync": lib.beginSettings(.syncSettings)
+        default: lib.beginPreset()
+        }
+        guard lib.sheet != nil else { throw Failure("No dialogue for \(name)") }
+        lib.stage(masks: subject.record)
+        lib.saveStagedMasks()
+        switch name {
+        case "export": guard lib.sheetPhotos.map(\.edits) == [lib.photos[0].edits], lib.photos[0].edits.masks != nil else { throw Failure("Export lacks the subject") }
+        case "copy":
+            lib.confirmSettings([.exposure, .masks])
+            guard lib.copied?.source.edits == lib.photos[0].edits else { throw Failure("Copy lacks the subject") }
+        case "sync":
+            lib.confirmSettings([.exposure])
+            guard lib.photos[1].edits.exposure == 1, lib.photos[1].edits.masks == nil else { throw Failure("Sync after a late subject") }
+        default:
+            let saved = lib.savePreset(name: "Late", folder: "Test", groups: [.exposure, .masks], replacing: nil)
+            guard saved == nil, lib.personal.presets.compactMap(\.saved).contains(where: { $0.edits.masks != nil }) else { throw Failure("The preset lacks the subject") }
+        }
+        guard lib.error == nil, lib.sheet == nil || name == "export" else { throw Failure("\(name) refused: \(lib.error ?? "")") }
+    }
 }

@@ -72,7 +72,17 @@ struct AdjustmentTarget {
         let tools = [("Crop/", lib.cropTool), ("Heal/", lib.healing), (MaskPanel.group + "/", lib.masking)]
         for (group, open) in tools where name.hasPrefix(group) != open { return nil }
         let edits = lib.previewPhoto(photo).edits
-        if name.hasPrefix("Glow/") && edits.glow == nil { return nil }
+        if name.hasPrefix("Glow/") {
+            guard let glow = edits.glow?.entry(lib.selectedGlow),
+                  glow.directional || name != "Glow/Softness" && name != "Glow/Direction" else { return nil }
+        }
+        if lib.masking {
+            guard let mask = lib.masks.selected, !mask.locked, !lib.masks.newBrush else { return nil }
+            if name == MaskPanel.group + "/Feather" {
+                guard let part = lib.masks.selectedPartIndex, mask.parts[part].gradient?.radial == true else { return nil }
+            }
+        }
+        if name == "Heal/Threshold" && !lib.heal.showSpots { return nil }
         let profile = edits.profile
         if name.hasPrefix(EditGroup.grayMixer.title + "/") { return profile.isMonochrome ? self : nil }
         if profile.isMonochrome {

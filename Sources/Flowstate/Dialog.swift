@@ -361,7 +361,7 @@ private struct ExportPanel: View {
                     checking = Task {
                         defer { checking = nil }
                         do {
-                            let batch = try await lib.worker.prepareExport(lib.sheetSelection, catalogue: lib.photos,
+                            let batch = try await lib.worker.prepareExport(lib.sheetPhotos, catalogue: lib.photos,
                                                                           folder: destination, options: export)
                             try Task.checkCancellation()
                             if lib.sheet == .export { lib.export(batch) }

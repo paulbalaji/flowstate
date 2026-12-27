@@ -46,9 +46,9 @@ extension Library {
     func savePreset(name: String, folder: String, groups: Set<EditGroup>, replacing: Preset?) -> Preset? {
         guard sheet == .savePreset || sheet == .renamePreset, error == nil else { return nil }
         let source = sheet == .savePreset ? sheetSource : nil
-        if let source, active?.id != source.id || active?.edits != source.edits {
+        if let source, active?.id != source.id {
             sheet = nil
-            error = "The photo or its settings changed. Review the photo and try again."
+            error = "Another photo is open now. Review it and try again."
             return nil
         }
         // Which way up it is can arrive after the dialogue opened.
@@ -59,7 +59,7 @@ extension Library {
             return nil
         }
         do {
-            let saved = try personal.store.save(name: name, folder: folder, edits: source?.edits, raw: source?.isRaw ?? false,
+            let saved = try personal.store.save(name: name, folder: folder, edits: photo?.edits, raw: source?.isRaw ?? false,
                                                 groups: groups, cropSize: photo?.cropSize, original: editingPreset, replacing: replacing)
             if let prior = editingPreset ?? replacing {
                 undoPreset(saved, previous: prior, restoring: editingPreset == nil ? nil : replacing, removing: nil)
