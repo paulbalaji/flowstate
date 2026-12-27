@@ -46,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Sync and Paste keep each photo’s white balance when copying between RAW and finished photos. Other settings still transfer.
 - A black and white profile imported on its own can now switch a photo to Monochrome.
 - Older RAW Temp and Tint adjustments now start from each photo’s As Shot values. Offline photos wait until the original is back.
+- Develop more closely matches the brightness of exported photos from both Canons, the Leica Q3, Ricoh GR III and Sony α7 IV in noisy shadows. Differences can remain with strong edits.
 - Grid and filmstrip previews use the same Exposure and Whites adjustments for RAW photos as Develop.
 - Offline photos keep their earlier previews, marked out of date. Editing one photo keeps the saved previews of copies in other projects.
 - Batch edits skip RAW photos that can’t be shown. You can still flag, rate and tag them.

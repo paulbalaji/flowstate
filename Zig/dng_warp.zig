@@ -339,6 +339,7 @@ pub fn sensitivity(root: Ifd) !u32 {
 }
 
 pub const Q3Calibration = struct {
+    noise: ?@import("raw_noise.zig").Model = null,
     profile: dcp.Profile,
     neutral: [3]f64,
 };
@@ -398,6 +399,7 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
     }
     if (neutral[1] != 1) return error.UnsupportedDng;
     return .{
+        .noise = try @import("raw_noise.zig").fromDng(raw),
         .profile = .{
             .matrix1 = try colourMatrix(root, 50721),
             .matrix2 = try colourMatrix(root, 50722),

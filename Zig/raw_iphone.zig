@@ -13,7 +13,6 @@ const allocator = std.heap.page_allocator;
 pub const Calibration = struct {
     model: []const u8,
     bayer: bool = false,
-    noise: ?[2]f64 = null,
     first: [9]f64,
     second: [9]f64,
     analog: [3]f64,
@@ -25,7 +24,6 @@ pub const Calibration = struct {
         errdefer allocator.free(sites);
         return .{
             .model = input.model,
-            .noise = input.noise_profile,
             .first = input.first,
             .second = input.second,
             .analog = input.analog,

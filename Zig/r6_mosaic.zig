@@ -52,7 +52,7 @@ pub fn rawIfd(data: []const u8) !Ifd {
         50710, 50711, 50713, 50714, 50717...50720, 50733, 50738, 50780, 50829, 51022, 51041 => {},
         else => return error.UnsupportedDng,
     };
-    switch (try sensorLevels(root, raw)) {
+    switch (try sensorLevels(try dng.importIso(root), raw)) {
         inline else => |s| {
             const black = comptime s.black();
             if (!try integers(raw, 50714, &.{ black, black, black, black }) or
@@ -76,6 +76,8 @@ pub fn rawIfd(data: []const u8) !Ifd {
 }
 
 pub const Calibration = struct {
+    iso: u16 = 0,
+    noise: ?@import("raw_noise.zig").Model = null,
     levels: Levels,
     rotation: @import("raw_rotation.zig").Rotation = .none,
     neutral: [3]f64,
@@ -101,17 +103,20 @@ pub fn calibration(data: []const u8) !Calibration {
     if (!std.mem.startsWith(u8, data, "II*\x00\x08\x00\x00\x00")) return error.InvalidHeader;
     const root = try Ifd.init(data, .little, 8);
     const raw = try Ifd.init(data, .little, dng.word(try root.read(330, 4, 5), .little));
-    var cal = try readCalibration(root, try sensorLevels(root, raw));
+    const iso = try dng.importIso(root);
+    var cal = try readCalibration(root, try sensorLevels(iso, raw));
+    cal.iso = iso;
+    cal.noise = try @import("raw_noise.zig").fromDng(raw);
     cal.rotation = try @import("raw_rotation.zig").Rotation.fromRoot(root);
     return cal;
 }
 
-fn sensorLevels(root: Ifd, raw: Ifd) !Levels {
+fn sensorLevels(iso: u16, raw: Ifd) !Levels {
     const tags = try raw.read(50714, 5, 4);
     const num = dng.word(tags, .little);
     const den = dng.word(tags[4..], .little);
     if (den == 0 or num / den > 65535) return error.UnsupportedDng;
-    return Levels.parse(try dng.importIso(root), @intCast(num / den));
+    return Levels.parse(iso, @intCast(num / den));
 }
 
 fn readCalibration(root: Ifd, levels: Levels) !Calibration {
