@@ -932,7 +932,17 @@ final class Library {
         }
         let retained = model.positions(selected, visible: true)
         if retained.count != selected.count, finishTyping() { refresh(); return }
-        if retained.count != selected.count { selected = Set(retained.map { visible[$0].id }) }
+        if retained.count != selected.count {
+            var next = Set(retained.map { visible[$0].id })
+            // Undoing a promotion or clearing a filter can fold the active
+            // frame away. Stay on its stack instead of jumping to row one.
+            if let id = current, selected.contains(id), !next.contains(id),
+               let info = activeStack, !info.expanded, visibleIndex(photos[info.top].id) != nil {
+                current = photos[info.top].id
+                next.insert(photos[info.top].id)
+            }
+            selected = next
+        }
         reconcileAnchor()
     }
 
@@ -2345,7 +2355,6 @@ extension Library {
 
     private func applyStacks(_ plan: StackPlan) {
         guard plan.count > 0 else { status = "No separate shots to stack"; return }
-        let activeSlot = model.find(current)
         let changed = plan.members.map { member in
             var photo = photos[member.slot]
             photo.stack = member.stack
@@ -2353,9 +2362,6 @@ extension Library {
         }
         saveChanges(at: plan.members.map(\.slot), changed)
         guard error == nil else { return }
-        if let activeSlot, let info = model.stack(at: activeSlot), !info.partial {
-            select(photos[info.top])
-        }
         status = "\(plan.shots) shots in " + (plan.count == 1 ? "1 stack" : "\(plan.count) stacks")
     }
 
@@ -2397,7 +2403,7 @@ extension Library {
               model.members(at: session.active, representatives: true) == session.slots,
               let plan = model.promotion(at: session.active) else { return nil }
         let counts = plan.decision
-        var label = "Pick 1"
+        var label = "Pick outlined shot"
         if counts.rejected > 0 {
             label += " · Reject \(counts.rejected)"
             if counts.files != counts.rejected { label += " (\(counts.files) files)" }
@@ -2417,6 +2423,6 @@ extension Library {
         current = photos[winner].id
         refresh()
         send(.grid)
-        status = choice.label
+        status = "Picked " + photos[winner].name + " · Rejected " + photoCountLabel(choice.changes.count(where: \.reject))
     }
 }

@@ -178,7 +178,7 @@ import Grain
     }
     undo.undo()
     let restored = try catalogue.load()
-    guard restored.map(\.flag) == frames.map(\.flag), lib.visible.first?.id == frames[8].id else {
+    guard restored.map(\.flag) == frames.map(\.flag), lib.current == frames[8].id, lib.visible.first?.id == frames[8].id else {
         throw Failure("Undo lost the previous top or marks")
     }
     try perform { lib.send(.unstack) }
