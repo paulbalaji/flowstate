@@ -5,7 +5,7 @@ import GrainZig
 /// Only the render or source search needs the whole ordered set.
 package struct RepairRecord: Codable, Hashable, Sendable {
     private struct Entry: Codable, Hashable, Sendable {
-        let json: String
+        var json: String
         let strokes: [Data]
 
         init(_ set: OpaquePointer, _ index: Int, sharing prior: Entry? = nil) throws {
@@ -34,6 +34,29 @@ package struct RepairRecord: Codable, Hashable, Sendable {
 
     package init(copying set: OpaquePointer) throws {
         entries = try (0..<sg_spots_count(set)).map { try Entry(set, $0) }
+    }
+
+    // Pin identifiers are local to a photo. Two users can edit the same
+    // copied pin independently. Compare the settings and stroke hashes.
+    func adding(to target: Self?) throws -> Self {
+        guard let target else { return self }
+        var result = target
+        var ids = Set<String>(), seen = Set<NSDictionary>()
+        for (index, entry) in (result.entries + entries).enumerated() {
+            guard var pin = try JSONSerialization.jsonObject(with: Data(entry.json.utf8)) as? [String: Any],
+                  let id = pin.removeValue(forKey: "id") as? String else { throw Failure("Could not read this repair.") }
+            let unique = seen.insert(pin as NSDictionary).inserted
+            let used = !ids.insert(id).inserted
+            guard index >= target.count, unique else { continue }
+            var copy = entry
+            if used {
+                pin["id"] = UUID().uuidString
+                copy.json = String(decoding: try JSONSerialization.data(withJSONObject: pin, options: [.sortedKeys]), as: UTF8.self)
+            }
+            result.entries.append(copy)
+        }
+        try result.withSpots { _ in }
+        return result
     }
 
     func read(_ handle: inout OpaquePointer?) -> Int32 {

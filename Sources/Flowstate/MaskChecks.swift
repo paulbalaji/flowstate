@@ -229,7 +229,7 @@ import SwiftUI
     pair.autoSync = false
     pair.beginSettings(.syncSettings)
     pair.confirmSettings([.masks])
-    try together("Sync", ["Mask 1", "Sky"], own: false)
+    try together("Sync", ["Mask 1", "Sky"], own: true)
     pair.select(mixed[1])
     pair.change { $0.edits.masks = side }
     pair.beginSettings(.copySettings)
@@ -237,7 +237,7 @@ import SwiftUI
     pair.select(mixed[0])
     pair.paste()
     let pasted = try places(0), kept = try places(1)
-    guard pasted == ["Own": ownPlace], kept == pasted else { throw fail("Paste from a turned photo: \(pasted) and \(kept), not \(ownPlace) \(pair.error ?? "")") }
+    guard pasted["Own"] == ownPlace, pasted.count == 3, kept == ["Own": ownPlace] else { throw fail("Paste from a turned photo: \(pasted) and \(kept), not \(ownPlace) \(pair.error ?? "")") }
 
     // Moving to another photo drops a drag instead of saving it there.
     lib.select(photos[0])

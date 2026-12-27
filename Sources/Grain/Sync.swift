@@ -46,7 +46,7 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
 }
 
 extension Photo {
-    package var copyGroups: Set<EditGroup> { modifiedGroups.subtracting([.crop, .masks]) }
+    package var copyGroups: Set<EditGroup> { modifiedGroups.subtracting([.crop, .heal, .masks]) }
 
     package var modifiedGroups: Set<EditGroup> {
         var groups = edits.modifiedGroups
@@ -106,6 +106,19 @@ extension Edits {
     package func applying(to photos: [Photo], fromRaw: Bool, groups: Set<EditGroup>, previous: Edits?,
                           preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil) throws -> (edits: [Edits], skipped: Int) {
         var values = try applying(to: photos.map(\.edits), groups: groups, previous: previous)
+        // Only transfers between photos combine local work. Internal group
+        // restoration (including Undo and panel comparisons) still replaces it.
+        if previous == nil {
+            for i in photos.indices {
+                let own = photos[i].edits
+                if groups.contains(.heal) {
+                    values[i].repairs = try repairs.map { try $0.adding(to: own.repairs) } ?? own.repairs
+                }
+                if groups.contains(.masks) {
+                    values[i].masks = masks.flatMap { MaskSet.add($0, to: own.masks) } ?? own.masks
+                }
+            }
+        }
         let balance = previous.map { $0.white != white || $0.warmth != warmth || $0.tint != tint } ?? groups.contains(.whiteBalance)
         var skipped = 0
         if balance {

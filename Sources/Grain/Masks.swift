@@ -244,7 +244,7 @@ package final class MaskSet {
         return try? MaskSet(next, newer: false).saved(record)
     }
 
-    /// Paste, Sync and Previous replace a photo's masks, unless a newer version made them.
+    /// Restore a group in place without overwriting masks from a newer version.
     static func replace(_ target: MaskRecord?, with source: MaskRecord?) -> MaskRecord? {
         guard source?.hasSubject != true else { return target }
         guard let target else { return source }

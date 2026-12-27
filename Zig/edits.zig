@@ -146,6 +146,7 @@ const Request = struct {
             return;
         }
         for (groups) |g| {
+            if (r.previous != null and eq(g.name, "heal")) continue;
             if (r.previous == null and !r.enabled(g.name)) continue;
             const source = r.section(r.source, g.section);
             const original = r.section(target.*, g.section);

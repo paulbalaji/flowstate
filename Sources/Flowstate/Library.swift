@@ -1112,7 +1112,11 @@ final class Library {
             apply(edits, raw: photo.isRaw, to: selected, from: photo)
         } else {
             guard !sync || canEdit(photo) else { reportSkipped(1); return }
-            updateEdits(sync ? selected : [photo.id]) { $0.edits = reset ? $0.initialEdits : edits }
+            updateEdits(sync ? selected : [photo.id]) { item in
+                var result = reset ? item.initialEdits : edits
+                if item.id != photo.id { result.repairs = item.edits.repairs }
+                item.edits = result
+            }
         }
     }
 

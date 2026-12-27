@@ -173,7 +173,7 @@ In the unreleased build, press **Q** for **Heal**. Click a spot to choose a sour
 
 ### Share Develop settings
 
-Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You choose which settings to include and can save that list as a subset. In the unreleased build, Copy and Sync start with the changes on this photo except masks, crop and 90° turns. **Modified** restores that selection. In 0.4.0, manual lens corrections, Transform, crop and rotation start unchecked. White Balance only transfers between RAW photos or between finished pictures.
+Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You choose which settings to include and can save that list as a subset. In the unreleased build, Copy and Sync start with the changes on this photo except Heal, masks, crop and 90° turns. Choosing Heal or Masking adds new repairs or masks once and keeps existing ones. Auto Sync leaves repairs alone. **Modified** restores that selection. In 0.4.0, manual lens corrections, Transform, crop and rotation start unchecked. White Balance only transfers between RAW photos or between finished pictures.
 
 **Auto Sync** applies each change to the selection and switches off when you leave Develop. Presets, Paste, Sync and Auto Sync skip offline photos and tell you how many they skipped.
 

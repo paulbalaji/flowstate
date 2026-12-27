@@ -133,7 +133,7 @@ struct SettingsPicker: View {
                 field(.crop)
                 if !saving { field(.heal) }
                 field(.masks)
-                if groups.contains(.masks) { Text("Replaces existing masks").foregroundStyle(.secondary) }
+                if groups.contains(.masks) || groups.contains(.heal) { Text("Adds to existing masks and repairs").foregroundStyle(.secondary) }
             }
         }
         .fixedSize(horizontal: false, vertical: true)

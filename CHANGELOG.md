@@ -25,7 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - JPEGs and TIFFs now include the capture time shown in Library, including any correction. Photos without a capture time stay undated.
 - At 100%, a cropped, turned or transformed RAW photo now stays sharp while you drag Exposure, white balance, curves, colour, Texture, Sharpening, lens, Transform or vignette sliders. With Highlights, Shadows, Clarity, Dehaze, noise reduction or grain in use, most of these still show a softer picture until you let go, with or without a crop.
 - Auto tells you when the photo is already balanced. Empty folder lists disappear and counts use the singular for one item.
-- Copy and Sync now start with just the settings you changed on this photo. Tick Masking or Crop & Rotation to include local edits or framing.
+- Copy and Sync start with changed settings except Heal, Masking and Crop & Rotation. Tick Heal or Masking to add repairs or masks once without replacing existing work. Auto Sync leaves repairs alone.
 - On large selections, it’s faster to apply stars, flags and presets, paste or sync settings, and undo these changes.
 - Large catalogues and projects open faster, especially with many folders and collections.
 - The grid responds faster to stars and flags after scrolling through a large catalogue.

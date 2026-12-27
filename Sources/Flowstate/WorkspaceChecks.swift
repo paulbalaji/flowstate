@@ -128,6 +128,10 @@ import os
         try checkSettings(root)
         print("PASS named subsets, selective Copy, Paste, Sync and Previous across cameras, Undo and Redo")
         try checkCrop(root)
+        check("Copy, Paste and Sync add selected repairs once and keep other repairs") {
+            try checkLocalCopies(root)
+            return true
+        }
         try checkTools(root)
         print("PASS Crop and Heal open, close, keep and undo alike")
         try checkHeal(root)
