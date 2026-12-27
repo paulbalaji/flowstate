@@ -830,17 +830,24 @@ extension Catalogue {
             revision = -1
         }
 
-        @concurrent private static func inspect(_ keys: Data, using originals: OriginalFiles) async throws -> OriginalFiles {
-            try await originals.checking(keys.split(separator: 0).map { String(decoding: $0, as: UTF8.self) })
+        @concurrent private static func inspect(_ keys: Data, using originals: OriginalFiles, replacing: Bool) async throws -> OriginalFiles {
+            try await originals.checking(keys.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }, replacing: replacing)
         }
 
-        func isOriginal(_ url: URL) async throws -> Bool {
+        func isOriginal(_ url: URL, replacing: Bool = false) async throws -> Bool {
             let folder = url.deletingLastPathComponent()
             while true {
                 guard !closed else { throw CancellationError() }
                 let current = try catalogue.revision()
                 let cached = originals?.folder == folder
                 if cached, revision == current, let originals {
+                    if replacing {
+                        let refreshed = try await originals.refreshed()
+                        guard !closed else { throw CancellationError() }
+                        guard try catalogue.revision() == current else { continue }
+                        self.originals = refreshed
+                        return refreshed.names.contains(OriginalFiles.fold(url.lastPathComponent))
+                    }
                     return originals.names.contains(OriginalFiles.fold(url.lastPathComponent))
                 }
                 guard let rows = sg_catalogue_query_originals(catalogue.db) else { throw catalogue.failure() }
@@ -850,11 +857,11 @@ extension Catalogue {
                     guard let bytes = try catalogue.next(rows) else { throw catalogue.failure() }
                     snapshot = bytes
                 }
-                // Edits can land during a slow folder check. Equal keys need
-                // no more drive access and no suspension before publication.
+                // Ratings and edits leave the paths unchanged. Only regroup
+                // originals when catalogue keys change.
                 if !cached || snapshot != keys {
                     let base = originals.flatMap { $0.folder == folder ? $0 : nil } ?? OriginalFiles(in: folder)
-                    originals = try await Self.inspect(snapshot, using: base)
+                    originals = try await Self.inspect(snapshot, using: base, replacing: replacing)
                     keys = snapshot
                 }
                 revision = current

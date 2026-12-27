@@ -50,6 +50,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Replace checks for new links to originals before overwriting and stops if it cannot read a folder of originals.
 - Rating photos during export no longer stalls replacement of existing files in large catalogues.
 - Remove and Find Originals ask you to check again if the catalogue changes before you confirm. You can remove a virtual copy left without its original.
 - Find Exported Edit updates **Now** when you undo or redo an edit.
@@ -87,7 +88,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - After an update, you can paste settings across a RAW shoot without waiting for the drive or scrolling through the photos. flowstate reports how many photos it skipped and why.
 - **After update** includes RAW photos from 0.3.0 with grain or changes to Highlights, Shadows, Whites or Blacks.
 - When a disk is full, disconnected or read-only, flowstate tells you where the save failed and how to fix it. Ratings and edits keep their last saved values.
-- Export protects originals, including photos restored to the catalogue after you confirmed a replacement. It keeps missing originals’ filenames free and ignores unavailable originals elsewhere.
+- Export protects originals, including photos restored to the catalogue after you confirmed a replacement. It keeps missing originals’ filenames free.
 - Background searches no longer redirect actions to different photos.
 - Supported RAW photos now open even if the ISO is missing or unreadable. The ISO 8000 limit on Canon EOS 5D Mark IV CR2 files is gone.
 - Develop keeps the thumbnail visible while a photo opens, shows the last edit after a drag or Undo, and waits for the right photo before you can crop or sample white balance.

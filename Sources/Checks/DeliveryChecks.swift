@@ -178,7 +178,7 @@ extension Checks {
         options.prefix = "Proof"
         options.conflict = .replace
         let files = FileManager.default
-        let targets = try options.filenames(photos).map { root.appending(path: $0) }
+        let targets = try options.plan(photos).flatMap(\.filenames).map { root.appending(path: $0) }
         for url in targets { try fixture(at: url, stripes: true) }
         let original = try Data(contentsOf: targets[1])
         var camera = try await engine.ingest(targets[1])
@@ -209,10 +209,58 @@ extension Checks {
                    "Replace protects the same original through Add, relink and move during one export")
     }
 
+    @MainActor static func linkedOriginalChecks(_ source: Photo, engine: Imaging, folder: URL) async throws {
+        let files = FileManager.default
+        let root = folder.appending(path: "Linked")
+        let db = try Catalogue(at: root)
+        let originals = root.appending(path: "Originals")
+        try files.createDirectory(at: originals, withIntermediateDirectories: false)
+        let camera = originals.appending(path: "Camera.jpg")
+        let target = root.appending(path: "Print-0001.jpg")
+        try fixture(at: camera, stripes: true)
+        let bytes = try Data(contentsOf: camera)
+        try bytes.write(to: target)
+        let photos = [source, try await engine.ingest(camera)]
+        try db.save(photos)
+        func prepare(_ conflict: ExportConflict) async throws -> DeliveryBatch {
+            var options = ExportOptions()
+            options.prefix = "Print"
+            options.conflict = conflict
+            return try await engine.prepareExport([source], catalogue: photos, folder: root, options: options) { _ in
+                throw POSIXError(.ENOTSUP)
+            }
+        }
+        let confirmed = try await prepare(.replace)
+        // The catalogue and confirmed file stay unchanged. Only the folder
+        // holding the original now points at the confirmed file.
+        try files.removeItem(at: camera)
+        try files.createSymbolicLink(at: camera, withDestinationURL: target)
+        let report = try await engine.export(confirmed, journal: Catalogue.Journal(db))[0]
+        try expect(try confirmed.replacements == [target.lastPathComponent] && report.written.isEmpty &&
+                   report.failed == ["Print-0001.jpg · Original photo protected."] && Data(contentsOf: camera) == bytes,
+                   "Replace checks for new links in a previously inspected folder")
+
+        try files.setAttributes([.posixPermissions: 0o100], ofItemAtPath: originals.path)
+        defer { try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: originals.path) }
+        do {
+            _ = try await prepare(.replace)
+            throw Failure("Replace accepted an unreadable folder of originals")
+        } catch let failure as Failure {
+            try expect(failure.errorDescription == "Cannot replace files because the photos in “Originals” could not be checked.",
+                       "Replace refuses when a folder can be searched but not listed")
+        }
+        let skipped = try await engine.export(prepare(.skip), journal: Catalogue.Journal(db))[0]
+        let numbered = try await engine.export(prepare(.number), journal: Catalogue.Journal(db))[0]
+        try expect(try skipped.skipped == ["Print-0001.jpg · Already exists."] &&
+                   numbered.written == [root.appending(path: "Print-0001-2.jpg")] && Data(contentsOf: camera) == bytes,
+                   "Skip and Add a number still deliver safely without listing the folder")
+    }
+
     static func conflictChecks(_ source: Photo, engine: Imaging, folder: URL) async throws {
         let files = FileManager.default
         try await retryOriginalChecks(source, engine: engine, folder: folder)
         try await liveOriginalChecks(source, engine: engine, folder: folder)
+        try await linkedOriginalChecks(source, engine: engine, folder: folder)
         let root = folder.appending(path: "conflicts")
         try files.createDirectory(at: root, withIntermediateDirectories: false)
         let existing = root.appending(path: "Job-0001.jpg")
