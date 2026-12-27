@@ -96,6 +96,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Nikon ZR photos marked as portrait no longer fail to open. flowstate follows the orientation saved in the file, including rotations made in other apps. This was checked on rotated copies of landscape photos, not yet on a portrait photo straight from the camera.
 - Retrying an import can recover a complete copy when the destination drive rounds the file’s modification time.
 - On macOS 15, a click on a slider’s number could send what you typed to the photo as a star rating. The number now always gets it.
+- Tab and Shift-Tab reach every slider in the panel in order, also on macOS 14 and 15. Two quick presses move two sliders.
 
 ## [0.3.0] - 2026-12-27
 

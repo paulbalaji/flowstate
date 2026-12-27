@@ -230,6 +230,7 @@ struct DevelopSlider: View {
         .disabled(placeholder != nil)
         .focusable(available, interactions: .edit)
         .focusEffectDisabled().focused($focused).focusedValue(\.slider, true)
+        .background(SliderRow(keyboard: lib.keyboard, enabled: enabled && placeholder == nil, focused: focused, focus: { focused = true }, step: { step($0, coarse: $1, fine: $2) }))
         .onChange(of: pressed) { if !pressed { release() } }
         .onDisappear { release() }
         .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow], phases: [.down, .repeat]) { key in

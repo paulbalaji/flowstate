@@ -2294,11 +2294,14 @@ func checkMixedDeliveries(_ root: URL) throws {
         try nextTurn("The workspace did not process the previous event")
         host.layoutSubtreeIfNeeded()
     }
-    func press(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
+    func send(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { throw Failure("No key event") }
         if window.firstResponder is NSTextView || keys.handle?(event) != true { window.sendEvent(event) }
+    }
+    func press(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
+        try send(code, text, flags)
         try update()
     }
     func mouse(_ type: NSEvent.EventType, _ point: CGPoint) throws {
@@ -2308,6 +2311,20 @@ func checkMixedDeliveries(_ root: URL) throws {
             eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
         window.sendEvent(event)
         try update()
+    }
+    /// A text field tracks the mouse until the release, which must already be waiting in this app's queue.
+    func clickText(_ point: CGPoint) throws {
+        guard host.hitTest(host.convert(point, to: host.superview)) is NSText || host.hitTest(host.convert(point, to: host.superview)) is NSTextField else {
+            try mouse(.leftMouseDown, point)
+            return try mouse(.leftMouseUp, point)
+        }
+        guard let release = NSEvent.mouseEvent(with: .leftMouseUp, location: host.convert(point, to: nil), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 0) else { throw Failure("No mouse event") }
+        NSApp.postEvent(release, atStart: false)
+        try mouse(.leftMouseDown, point)
+        NSApp.discardEvents(matching: .leftMouseUp, before: nil)
+        try mouse(.leftMouseUp, point)
     }
     // A field appears in the next update, later on a busy Mac.
     func editor(_ missing: String) throws -> NSTextView {
@@ -2332,9 +2349,10 @@ func checkMixedDeliveries(_ root: URL) throws {
         }
     }
     func toPhoto() throws {
-        lib.send(.grid)
-        lib.send(.develop)
-        try update()
+        for view in [WorkspaceShortcut.grid, .develop] {
+            lib.send(view)
+            try update()
+        }
     }
     lib.keyboard.reachesAll = { false }
     try toPhoto()
@@ -2345,49 +2363,78 @@ func checkMixedDeliveries(_ root: URL) throws {
         lib.keyboard.reachesAll = { true }
         try hides("with Option and Keyboard navigation", .option)
         try press(48, key, shift)
-        // A control has the keyboard now, so Tab moves on without the setting too.
         lib.keyboard.reachesAll = { false }
-        let left = panels()
+        // A control has the keyboard now, so the panels stay.
+        guard panels() == shown else { throw Failure("\(shift.isEmpty ? "Tab" : "Shift-Tab") hides panels with Keyboard navigation") }
+    }
+
+    // From a slider Tab visits every other one in order, then the photo, where it hides the panels again.
+    try toPhoto()
+    func sliderRows() -> [SliderRow.Place] {
+        lib.keyboard.rows.allObjects.filter { $0.enabled && $0.window != nil && $0.enclosingScrollView != nil }
+            .sorted { $0.convert($0.bounds, to: host).minY < $1.convert($1.bounds, to: host).minY }
+    }
+    // Sliders come back some updates after their panel, later on macOS 15.
+    try waitFor("Fewer than eleven sliders to focus") { sliderRows().count > 10 }
+    let sliders = sliderRows()
+    func place(_ slider: Int) throws -> CGRect {
+        try waitFor("Some sliders did not come back with the panel") { sliderRows().count == sliders.count }
+        let row = sliderRows()[slider]
+        row.scrollToVisible(row.bounds)
+        try update()
+        return row.convert(row.bounds, to: host)
+    }
+    func click(_ slider: Int) throws {
+        let frame = try place(slider), name = CGPoint(x: frame.minX + 40, y: frame.midY)
+        try mouse(.leftMouseDown, name)
+        try mouse(.leftMouseUp, name)
+        // A single click waits for a possible second one.
+        try waitFor("A click on the name of slider \(slider) at \(name) does not focus it") {
+            lib.keyboard.asked == nil && lib.keyboard.panelRows()?.focused == slider
+        }
+    }
+    /// Tab, then the focus it asked for. Returns the focused slider, or nothing on the photo.
+    func tabbed(_ key: String, _ shift: NSEvent.ModifierFlags = []) throws -> Int? {
         try press(48, key, shift)
-        guard left == shown, panels() == shown else { throw Failure("\(shift.isEmpty ? "Tab" : "Shift-Tab") did not leave the photo") }
+        try waitFor("\(shift.isEmpty ? "Tab" : "Shift-Tab") moved no focus") { lib.keyboard.asked == nil }
+        return lib.keyboard.panelRows()?.focused
     }
-
-    // Tab goes round in circles before macOS 26, as the README says.
-    guard #available(macOS 26, *) else {
-        return "PASS Tab hides panels\nKNOWN PROBLEM on this macOS: Tab does not reach every slider. The other slider keys were not checked."
+    let exposure = 2, untouched = lib.active?.edits
+    try click(0)
+    for (key, shift) in tab.reversed() {
+        let order = shift.isEmpty ? Array(sliders.indices) : sliders.indices.reversed()
+        var visited = [Int](), focused: Int? = order[0]
+        while let slider = focused, visited.count <= sliders.count {
+            visited.append(slider)
+            // Up shows which slider really has the keyboard.
+            if slider == exposure {
+                try press(126, "\u{f700}", arrow)
+                guard lib.active?.edits.exposure == 0.1 else { throw Failure("Up does not move Exposure, the third slider from the top") }
+                try press(125, "\u{f701}", arrow)
+            }
+            focused = try tabbed(key, shift)
+        }
+        guard visited == order, panels() == shown else { throw Failure("\(shift.isEmpty ? "Tab" : "Shift-Tab") visits sliders \(visited) of \(sliders.count), panels \(panels())") }
+        try hides("after the last slider")
+        try click(sliders.count - 1)
     }
-
-    // Find Exposure by its effect. Back on the photo Tab hides the panels, which ends the lap.
-    var stops = 0, sliders = 0
-    while stops < 200, panels() == shown {
-        let before = lib.active?.edits
-        try press(126, "\u{f700}", arrow)
-        if lib.active?.edits.exposure != 0 { break }
-        stops += 1
-        if lib.active?.edits != before { sliders += 1 }
-        try press(48, "\t")
-    }
-    guard lib.current == photos[0].id, lib.active?.edits.exposure == 0.1 else {
-        throw Failure("Tab did not reach Exposure. Exposure \(lib.active?.edits.exposure ?? .nan), \(stops) stops, \(sliders) sliders, panels \(panels())")
-    }
-    let reached = lib.active?.edits
-    try press(48, "\u{19}", .shift)
-    try press(126, "\u{f700}", arrow)
-    guard lib.active?.edits != reached, lib.active?.edits.exposure == 0.1 else { throw Failure("Shift-Tab did not go back from Exposure") }
+    // Fast keys do not wait for the focus. Two Tabs and Up reach Exposure and nothing else.
+    try click(0)
+    let before = lib.active?.edits
+    try send(48, "\t")
+    try send(48, "\t")
+    try send(126, "\u{f700}", arrow)
+    var expected = before
+    expected?.exposure = 0.1
+    guard lib.active?.edits == expected else { throw Failure("Tab, Tab and Up in quick succession do not move Exposure alone") }
+    try waitFor("Two fast Tabs do not end on Exposure") { lib.keyboard.asked == nil && lib.keyboard.panelRows()?.focused == exposure }
     try press(125, "\u{f701}", arrow)
-    try press(48, "\t")
-    try press(125, "\u{f701}", arrow)
-    guard lib.active?.edits.exposure == 0 else { throw Failure("Tab did not return to Exposure") }
-    // Temp, Tint and Exposure lead the panel.
-    func focusable(_ view: NSView) -> [CGRect] {
-        (view.acceptsFirstResponder ? [view.convert(view.bounds, to: host)] : []) + view.subviews.flatMap(focusable)
-    }
-    let rows = focusable(host).filter { $0.minX > host.bounds.midX && $0.width > 200 && $0.height < 30 }.sorted { $0.minY < $1.minY }
-    guard rows.count > 2 else { throw Failure("No sliders to focus") }
-    let frame = rows[2]
+    guard lib.active?.edits == untouched else { throw Failure("Tab changes other settings") }
+    try click(exposure)
     // Option-Tab hides the focused slider too, so the photo takes the keyboard.
     try hides("with Option on a slider", .option)
     try hides("after Option-Tab on a slider")
+    let frame = try place(exposure)
     let row = SliderScale.row
     let thumb = CGPoint(x: frame.midX + (row.label_width - row.field_width) / 2, y: frame.midY)
     try mouse(.leftMouseDown, thumb)
@@ -2478,8 +2525,7 @@ func checkMixedDeliveries(_ root: URL) throws {
 
     // An entry that resigns to the window should leave the photo ready for Space.
     let number = CGPoint(x: frame.maxX - 18, y: frame.midY)
-    try mouse(.leftMouseDown, number)
-    try mouse(.leftMouseUp, number)
+    try clickText(number)
     _ = try editor("No numeric entry")
     window.makeFirstResponder(nil)
     try waitFor("The number did not release the keyboard") { lib.keyboard.entry == nil && window.firstResponder is NSView }
@@ -2496,8 +2542,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         lib.autoSync = sync
         try update()
         let before = lib.photos.map(\.edits.exposure), typed = sync ? 2.5 : 1.5
-        try mouse(.leftMouseDown, number)
-        try mouse(.leftMouseUp, number)
+        try clickText(number)
         let editor = try editor("No numeric entry")
         editor.insertText(String(typed), replacementRange: editor.selectedRange())
         // An import that adds photos meanwhile leaves the typing alone.
@@ -2517,8 +2562,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.send(.grid)
     try update()
     let search = CGPoint(x: layout.left / 2, y: layout.header + Style.headerHeight + layout.navigator + Style.groupGap + 12)
-    try mouse(.leftMouseDown, search)
-    try mouse(.leftMouseUp, search)
+    try clickText(search)
     _ = try editor("Search did not start")
     try press(7, "x")
     // The first query clears the grid while its index is built off the main actor.
