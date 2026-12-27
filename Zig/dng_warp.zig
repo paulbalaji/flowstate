@@ -413,7 +413,7 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
     }
     if (neutral[1] != 1) return error.UnsupportedDng;
     return .{
-        .noise = try @import("raw_noise.zig").fromDng(raw),
+        .noise = @import("raw_noise.zig").fromDng(raw) catch null,
         .profile = .{
             .matrix1 = try colourMatrix(root, 50721),
             .matrix2 = try colourMatrix(root, 50722),

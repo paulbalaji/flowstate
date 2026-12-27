@@ -169,7 +169,7 @@ pub fn parse(data: []const u8) !Input {
         return error.DamagedFile;
     return .{
         .payload = payload,
-        .noise = try @import("raw_noise.zig").fromDng(raw),
+        .noise = @import("raw_noise.zig").fromDng(raw) catch null,
         .neutral = try asShot(root),
         .baseline = baseline,
         .black = black,
