@@ -15,12 +15,20 @@ extension Checks {
             return file
         }
         func add(_ file: URL, to projects: inout ProjectList) throws -> ProjectRecord.ID {
-            try projects.opened(file, identity: file.lastPathComponent, bookmark: file.bookmarkData())
+            try projects.opened(file, identity: ProjectIdentity(at: file), bookmark: file.bookmarkData())
         }
         let old = root.appending(path: "Old.flowstate"), older = root.appending(path: "Older.flowstate")
         try expect(ProjectList(home: home).records.isEmpty && !manager.fileExists(atPath: home.path), "reading an absent project list writes nothing")
         let standardCatalogue = try Catalogue(at: home)
         try expect(ProjectList(home: home, recents: [old]).records.map(\.name) == ["Old"], "an empty Default catalogue is not a project")
+        // Anything in it counts. Without a tile nobody would find it again.
+        try standardCatalogue.saveTrackedFolders([root])
+        var early = ProjectList(home: home)
+        try expect(early.records.map(\.name) == ["Default catalogue"], "a Default catalogue that only tracks a folder is a project")
+        early.update(early.records[0].id, ProjectSummary([]))
+        _ = early.remove(early.records[0].id)
+        try expect(ProjectList(home: home).hidesDefault, "a Default catalogue without photos can be opened again after it was removed")
+        try manager.removeItem(at: list)
         try standardCatalogue.save([sample])
         var projects = ProjectList(home: home, recents: [old, older])
         try expect(projects.records.map(\.name) == ["Default catalogue", "Old", "Older"], "the first list has the Default catalogue and recent projects")
@@ -58,9 +66,33 @@ extension Checks {
         let away = ProjectRecord(URL(filePath: "/Volumes/No Such Drive/Away.flowstate"))
         let absent = await ProjectList.find(away)
         try expect(absent == .disconnected && away.drive == "No Such Drive", "a drive that is away is not a missing file")
-        let again = projects.opened(root.appending(path: "Elsewhere/One.flowstate"), identity: "new", bookmark: nil, replacing: a)
-        let other = projects.opened(root.appending(path: "Elsewhere/Three.flowstate"), identity: "three", bookmark: nil, replacing: a)
+        let again = projects.opened(root.appending(path: "Elsewhere/One.flowstate"), identity: .init(volume: "X", file: "1"), bookmark: nil, replacing: a)
+        let other = projects.opened(root.appending(path: "Elsewhere/Three.flowstate"), identity: .init(volume: "X", file: "3"), bookmark: nil, replacing: a)
         try expect(again == a && other != a, "a file by the same name repairs its tile, another one gets its own")
+
+        // Another project where this one was, and another drive with the same name.
+        let twin = try project("Twin"), copy = root.appending(path: "Twin copy.flowstate")
+        let first = try add(twin, to: &projects)
+        guard let known = projects[first] else { throw Failure("Lost a project") }
+        try manager.removeItem(at: twin)
+        try Catalogue.project(twin, cache: home, create: true).save([sample])
+        try expect(ProjectList.look(for: known) == .missing, "another file in the same place is not the project")
+        let copied: ()? = try? await Catalogue.backup(known, at: twin, to: copy)
+        try expect(copied == nil && !manager.fileExists(atPath: copy.path), "Back Up never copies another project")
+        let second = try add(twin, to: &projects)
+        try expect(second != first && projects[first] == known, "another project in the same place gets its own tile")
+        let shoot = URL(filePath: "/Volumes/Card/Shoot.flowstate"), mine = ProjectIdentity(volume: "mine", file: "7")
+        let onDrive = projects.opened(shoot, identity: mine, bookmark: nil)
+        for (volume, file, found) in [("mine", "7", ProjectPlace.ready(shoot)), ("mine", "8", .missing), ("other", "7", .disconnected), (nil, "7", .disconnected)] {
+            let place = ProjectList.look(for: projects[onDrive]!, mounted: ["Card"]) { .init(volume: volume, file: $0 == shoot ? file : "2") }
+            try expect(place == found, "a project on drive \(volume ?? "without an identifier"), file \(file), is \(found)")
+        }
+        let unnamed = projects.opened(URL(filePath: "/Volumes/Old/Shoot.flowstate"), identity: .init(volume: nil, file: "7"), bookmark: nil)
+        let guess = ProjectList.look(for: projects[unnamed]!, mounted: ["Old"]) { _ in .init(volume: nil, file: "7") }
+        try expect(guess == .disconnected, "a drive that can't be told from another is not guessed at")
+        // A new Mac has another disk with everything in its place.
+        let home2 = projects.opened(twin, identity: .init(volume: "old Mac", file: "7"), bookmark: nil)
+        try expect(ProjectList.look(for: projects[home2]!) == .ready(twin), "projects open after moving to a new Mac")
 
         // A drive that hangs answers late and holds up no other.
         let hang = DispatchSemaphore(value: 0), clock = ContinuousClock()
@@ -165,7 +197,7 @@ extension Checks {
         var edited = try photo("d", day: 4, size: (640, 427), colour(0, 1, 0))
         edited.edits.exposure = 1
         let photos = try [blue, rejected, edited, red, photo("e", day: 5, size: (0, 0), nil)]
-        guard let picture = try engine.projectPicture(photos), let source = CGImageSourceCreateWithData(picture.jpeg as CFData, nil),
+        guard let picture = try engine.projectPicture(photos), let source = CGImageSourceCreateWithData((picture.jpeg ?? Data()) as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Failure("No picture") }
         let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
                                 space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
@@ -179,7 +211,8 @@ extension Checks {
         try expect(image.width == 676 && image.height == 668 && strongest(20, middle) == 0 && strongest(320, middle) == 0
                    && strongest(356, middle) == 2 && strongest(655, middle) == 2 && strongest(337, middle) == nil,
                    "a project's picture shows its photos in order, without rejects, originals or a thumbnail from before an edit")
-        try expect(try engine.projectPicture(photos, unless: picture.key) == nil && engine.projectPicture([rejected, edited]) == nil,
+        let again = try engine.projectPicture(photos, unless: picture.key)
+        try expect(try again?.key == picture.key && again?.jpeg == nil && engine.projectPicture([rejected, edited]) == nil,
                    "the same picture is not drawn twice, and none is made without a thumbnail")
     }
 }

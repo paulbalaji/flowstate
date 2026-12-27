@@ -2,9 +2,10 @@ import Foundation
 import Grain
 
 extension Library {
-    var canUpdateOriginals: Bool { job == nil && !presenting && draft == nil }
+    var canUpdateOriginals: Bool { !closed && job == nil && !presenting && draft == nil }
 
     func startMonitoring(receipts: OriginalAudit.Receipts = [:]) {
+        guard !closed else { return }
         stopMonitoring()
         newPhotos = []
         possibleMoves = []

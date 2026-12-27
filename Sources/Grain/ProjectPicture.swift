@@ -8,19 +8,12 @@ import ImageIO
 package struct ProjectPicture: Sendable {
     /// What it shows. The same photos with the same edits give the same key.
     package let key: String
-    package let jpeg: Data
+    /// Nil if the picture from before shows the same.
+    package let jpeg: Data?
 
     /// In points. Saved at twice that.
     static let size = CGSize(width: 338, height: 334)
     private static let gap = 2.0
-
-    fileprivate static func size(of file: URL) -> CGSize? {
-        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
-              let values = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = values[kCGImagePropertyPixelWidth] as? Double, let height = values[kCGImagePropertyPixelHeight] as? Double,
-              width > 0, height > 0 else { return nil }
-        return CGSize(width: width, height: height)
-    }
 
     fileprivate static func arrange(_ ratios: [Double]) -> (cost: Double, frames: [sg_mosaic_frame]) {
         var frames = [sg_mosaic_frame](repeating: sg_mosaic_frame(), count: ratios.count)
@@ -28,7 +21,7 @@ package struct ProjectPicture: Sendable {
         return (cost, frames)
     }
 
-    fileprivate static func draw(_ files: [URL], _ frames: [sg_mosaic_frame]) throws -> CGImage {
+    fileprivate static func draw(_ thumbnails: [Thumbnail], _ frames: [sg_mosaic_frame]) throws -> CGImage {
         let scale = 2.0
         guard let context = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8,
                                       bytesPerRow: 0, space: Imaging.rgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
@@ -38,10 +31,10 @@ package struct ProjectPicture: Sendable {
         context.setFillColor(CGColor(colorSpace: Imaging.rgb, components: [grey, grey, grey, 1])!)
         context.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height))
         context.interpolationQuality = .high
-        for (file, frame) in zip(files, frames) {
+        for (thumbnail, frame) in zip(thumbnails, frames) {
             try Task.checkCancellation()
             try autoreleasepool {
-                guard let source = CGImageSourceCreateWithURL(file as CFURL, nil), let image = Imaging.thumbnail(source, edge: 640) else {
+                guard let source = CGImageSourceCreateWithData(thumbnail.data as CFData, nil), let image = Imaging.thumbnail(source, edge: 640) else {
                     throw Failure("Cannot read a saved preview.")
                 }
                 // Whole pixels, so that the gaps stay sharp. Quartz counts from the bottom.
@@ -86,27 +79,38 @@ private extension sg_mosaic_photo {
     }
 }
 
-private extension sg_mosaic_look {
+/// Read once and kept, because the grid can replace the file at any moment.
+private struct Thumbnail {
+    let name: String
+    let data: Data
+    let ratio: Double
+    var look = sg_mosaic_look()
+
     init(_ file: URL) throws {
+        name = file.lastPathComponent
+        data = try Data(contentsOf: file)
         let side = 16
         // Reading a JPEG at an eighth of its size is several times faster.
-        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil), let image = Imaging.thumbnail(source, edge: 80),
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), let image = Imaging.thumbnail(source, edge: 80),
+              let values = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = values[kCGImagePropertyPixelWidth] as? Double, let height = values[kCGImagePropertyPixelHeight] as? Double,
+              width > 0, height > 0,
               let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
-                                      space: Imaging.rgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue), let data = context.data else {
+                                      space: Imaging.rgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue), let drawn = context.data else {
             throw Failure("Cannot read a saved preview.")
         }
         context.interpolationQuality = .medium
         context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
-        self.init()
-        withUnsafeMutableBytes(of: &pixels) { pixels in
-            for i in 0..<side * side { for k in 0..<3 { pixels[i * 3 + k] = data.load(fromByteOffset: i * 4 + k, as: UInt8.self) } }
+        ratio = width / height
+        withUnsafeMutableBytes(of: &look.pixels) { pixels in
+            for i in 0..<side * side { for k in 0..<3 { pixels[i * 3 + k] = drawn.load(fromByteOffset: i * 4 + k, as: UInt8.self) } }
         }
     }
 }
 
 extension Imaging {
     /// Draws the project's picture from saved thumbnails alone. It never opens an original, so it
-    /// also works while the originals are away. Nil without a thumbnail, or if `known` shows the same.
+    /// also works while the originals are away. Nil if there is no photo to show.
     package nonisolated func projectPicture(_ photos: [Photo], unless known: String? = nil) throws -> ProjectPicture? {
         var copied: [PathKey: Int] = [:]
         for photo in photos where photo.virtualCopy != nil { copied[PathKey(photo.url.path)] = -1 }
@@ -115,16 +119,17 @@ extension Imaging {
             if family < 0 { copied[PathKey(photo.url.path)] = index }
             return sg_mosaic_photo(photo, family: family < 0 ? index : family)
         }
-        var found: [Int: (file: URL, look: sg_mosaic_look)] = [:]
+        var found: [Int: Thumbnail] = [:]
         func thumbnail(_ slot: Int) -> Bool {
             if found[slot] != nil { return true }
             let photo = photos[slot]
             if let grid = try? gridKey(photo) {
                 let embedded = photo.edits == photo.initialEdits ? file(Self.key(photo, "embedded")) : nil
-                // Not `savedFile`, which asks the original's drive.
-                for file in [file(grid), beforeLamps(grid), embedded].compactMap({ $0 }) {
-                    guard let look = try? sg_mosaic_look(file) else { continue }
-                    found[slot] = (file, look)
+                // Not `savedFile`, which asks the original's drive. The first one again, in case
+                // the grid wrote it just now and removed the others.
+                for file in [file(grid), beforeLamps(grid), embedded, file(grid)].compactMap({ $0 }) {
+                    guard let thumbnail = try? Thumbnail(file) else { continue }
+                    found[slot] = thumbnail
                     return true
                 }
             }
@@ -165,13 +170,12 @@ extension Imaging {
         // Fewer than `least` only if no more of them fill the picture.
         for count in (1...chosen.count).reversed() where count >= least || arranged.allSatisfy({ $0.1.cost >= Double(SG_MOSAIC_UNFILLED) }) {
             let slots = count == chosen.count ? chosen : try choose(count, moments: false)
-            arranged.append((slots, ProjectPicture.arrange(slots.compactMap { ProjectPicture.size(of: found[$0]!.file) }.map { $0.width / $0.height })))
+            arranged.append((slots, ProjectPicture.arrange(slots.map { found[$0]!.ratio })))
         }
-        guard let best = arranged.min(by: { $0.1.cost < $1.1.cost }), best.0.count == best.1.frames.count else { return nil }
-        let files = best.0.map { found[$0]!.file }
-        let names = files.map(\.lastPathComponent).joined(separator: "\n")
+        guard let best = arranged.min(by: { $0.1.cost < $1.1.cost }), best.1.cost.isFinite else { return nil }
+        let thumbnails = best.0.map { found[$0]! }
+        let names = thumbnails.map(\.name).joined(separator: "\n")
         let key = String(PreviewKey.hex(SHA256.hash(data: Data(names.utf8))).prefix(32))
-        if key == known { return nil }
-        return try ProjectPicture(key: key, jpeg: jpeg(ProjectPicture.draw(files, best.1.frames), quality: 0.88))
+        return try ProjectPicture(key: key, jpeg: key == known ? nil : jpeg(ProjectPicture.draw(thumbnails, best.1.frames), quality: 0.88))
     }
 }

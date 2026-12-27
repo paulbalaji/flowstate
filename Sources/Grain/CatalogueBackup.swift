@@ -10,9 +10,9 @@ extension Catalogue {
         try await Self.copyCatalogue(from: file, project: projectURL != nil, to: destination, identity: identity)
     }
 
-    /// A project that isn't open. Only reads it.
-    @concurrent package static func backup(_ file: URL, to destination: URL) async throws {
-        guard let identity = try FileStamp(file)?.identity else { throw Failure("The project file wasn’t found.") }
+    /// A project from the list, found at `file`. Only reads it.
+    @concurrent package static func backup(_ record: ProjectRecord, at file: URL, to destination: URL) async throws {
+        guard let identity = try FileStamp(file)?.identity, record.matches(ProjectIdentity(at: file)) else { throw Failure("The project file wasn’t found.") }
         try snapshot(from: file, project: !ProjectList.isDefault(file), to: destination, identity: identity)
     }
 

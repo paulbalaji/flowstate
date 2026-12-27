@@ -631,7 +631,7 @@ final class Library {
     }
 
     private func resolveBalances(for digest: String) throws {
-        guard let slots = pendingBalances[digest], let frame = viewer.engine.frame(digest) else { return }
+        guard !closed, let slots = pendingBalances[digest], let frame = viewer.engine.frame(digest) else { return }
         let changes = updated(slots) { $0.resolveBalance(frame.asShotWhite) }
         try catalogue.save(changes)
         for (i, photo) in zip(slots, changes) { photos[i] = photo }
@@ -1738,9 +1738,28 @@ final class Library {
     /// Photos an export or a copy has yet to finish, for the question before quitting.
     @ObservationIgnored var unfinished: UnfinishedWork?
 
+    /// Another project opens. A drive that comes back now must not start anything in this one.
+    private(set) var closed = false
+    @ObservationIgnored private var wasMonitoring = false
+
+    /// The only way to another project. Once this is true, nothing of this one runs or starts any more.
+    func close() -> Bool {
+        guard job == nil, !presenting, !drafting, keepTool() else { return false }
+        wasMonitoring = monitor != nil
+        stopMonitoring()
+        closed = true
+        return true
+    }
+
+    /// The other project didn't open.
+    func reopen() {
+        closed = false
+        if wasMonitoring { startMonitoring() }
+    }
+
     /// `finally` runs however the operation ends, and still belongs to the job.
     func run(wait: String? = nil, finally: @escaping @MainActor () async -> Void = {}, _ operation: @escaping @MainActor () async throws -> Void) {
-        guard job == nil else { return }
+        guard job == nil, !closed else { return }
         jobWait = wait
         unfinished = nil
         let generation = jobGeneration

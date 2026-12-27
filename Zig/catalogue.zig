@@ -115,7 +115,8 @@ const Catalogue = struct {
         , "4");
     }
 
-    fn read(self: *Catalogue, path: [*:0]const u8, project: bool) Error!void {
+    /// Opens a file only to read it. Nothing beside it changes either.
+    fn look(self: *Catalogue, path: [*:0]const u8, project: bool) Error!void {
         if (c.sqlite3_open_v2(path, &self.db, c.SQLITE_OPEN_READONLY, null) != c.SQLITE_OK) return self.fail(open_failure);
         // The first query of a database with a write-ahead log makes files beside it. Look
         // through SQLite's own handle: closing another one would drop this process's locks.
@@ -127,6 +128,10 @@ const Catalogue = struct {
             return self.fail("This catalogue must be opened first.");
         if (!scalarEquals(self.db, "PRAGMA application_id", if (project) std.fmt.comptimePrint("{d}", .{application_id}) else "0") or
             !try self.hasSchema()) return self.fail("This catalogue must be opened first.");
+    }
+
+    fn read(self: *Catalogue, path: [*:0]const u8, project: bool) Error!void {
+        try self.look(path, project);
         try self.refuseNewer();
     }
 
@@ -288,6 +293,18 @@ pub export fn sg_catalogue_open(path: [*:0]const u8, project: bool, create: bool
 
 pub export fn sg_catalogue_read(path: [*:0]const u8, project: bool, newest: i64, out: *?*Catalogue) i32 {
     return status((make(newest, out) orelse return -1).read(path, project));
+}
+
+// One row of each table at most, however many photos there are.
+pub export fn sg_catalogue_untouched(path: [*:0]const u8) bool {
+    var self: Catalogue = .{ .newest = 0 };
+    defer _ = c.sqlite3_close(self.db);
+    defer c.sqlite3_free(self.owned);
+    self.look(path, false) catch return false;
+    return scalarEquals(self.db,
+        \\SELECT EXISTS(SELECT 1 FROM photos) + EXISTS(SELECT 1 FROM saved_filters)
+        \\ + EXISTS(SELECT 1 FROM catalogue_metadata) + EXISTS(SELECT 1 FROM exports)
+    , "0");
 }
 
 pub export fn sg_catalogue_resume_schema(self: *Catalogue) i32 {

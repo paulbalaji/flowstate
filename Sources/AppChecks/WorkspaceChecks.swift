@@ -267,6 +267,10 @@ import os
         check("Projects: open, go back, type a name and use the arrows with real clicks and keys, and nothing opens during an export") {
             try checkWall(root)
         }
+        check("nothing of a project runs or starts once another opens, Back Up holds the switch, and a rejected photo leaves the tile") {
+            try checkSwitching(root)
+            return true
+        }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app") { try checkAppMenu(root) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
@@ -1257,8 +1261,8 @@ let menuCheck = "--check-menu"
     let other = root.appending(path: "Menu Other.flowstate")
     _ = try Catalogue.project(other, cache: home, create: true)
     var listed = ProjectList(home: home)
-    _ = listed.opened(other, identity: nil, bookmark: nil)
-    _ = listed.opened(listed.defaultFile, identity: nil, bookmark: nil)
+    _ = listed.opened(other, identity: ProjectIdentity(at: other), bookmark: nil)
+    _ = listed.opened(listed.defaultFile, identity: ProjectIdentity(at: listed.defaultFile), bookmark: nil)
     let app = Process(), output = Pipe()
     app.executableURL = Bundle.main.executableURL
     app.arguments = [menuCheck]
@@ -1338,14 +1342,80 @@ let menuCheck = "--check-menu"
     try workspaceJPEG().write(to: home.appending(path: "Previews").appending(path: Imaging.key(photo, "embedded").file!))
     let bytes = try Data(contentsOf: older)
     var list = ProjectList(home: home)
-    let entry = list.opened(older, identity: nil, bookmark: nil)
-    _ = list.opened(files[0], identity: nil, bookmark: nil)
+    let entry = list.opened(older, identity: ProjectIdentity(at: older), bookmark: nil)
+    _ = list.opened(files[0], identity: ProjectIdentity(at: files[0]), bookmark: nil)
     projects = try start("A project after an older one")
     projects.showWall()
     projects.look()
     try waitFor("An older project stays without a picture") { projects.list[entry]?.picture != nil }
     guard projects.title == "Start A", projects.list[entry]?.summary?.photos == 1, try Data(contentsOf: older) == bytes,
           FileManager.default.fileExists(atPath: projects.list.picture(entry).path) else { throw Failure("Cannot fill in an older project beside \(projects.title)") }
+}
+
+/// Nothing of a project runs once another opens, and nothing else opens during a backup.
+@MainActor private func checkSwitching(_ root: URL) throws {
+    let home = root.appending(path: "Switch"), previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
+    guard setenv("FLOWSTATE_HOME", home.path, 1) == 0 else { throw Failure("Cannot isolate project") }
+    defer { if let previous { setenv("FLOWSTATE_HOME", previous, 1) } else { unsetenv("FLOWSTATE_HOME") } }
+    let files = ["One", "Two"].map { root.appending(path: "Switch \($0).flowstate") }
+    for (i, file) in files.enumerated() {
+        let photo = try workspacePhoto(root.appending(path: "Switch \(i).jpg"), bytes: Data([UInt8(i)]))
+        try Catalogue.project(file, cache: home, create: true).save([photo])
+        try workspaceJPEG().write(to: home.appending(path: "Previews").appending(path: Imaging.key(photo, "embedded").file!))
+    }
+    let projects = Projects()
+    func opened(_ i: Int) throws {
+        try waitFor("Cannot open \(files[i].lastPathComponent)") { !projects.opening }
+        guard projects.file?.lastPathComponent == files[i].lastPathComponent else { throw Failure("\(projects.title) is open instead") }
+        projects.shown()
+    }
+    projects.open(files[0])
+    try opened(0)
+    guard let first = projects.library else { throw Failure("No project") }
+    first.startMonitoring()
+    // An Add that a returning drive continues starts like this.
+    func add() -> Bool {
+        first.run { try await Task.sleep(for: .seconds(60)) }
+        defer { first.job?.cancel(); first.job = nil }
+        return first.job != nil
+    }
+    projects.open(files[1])
+    guard !add(), !first.canUpdateOriginals, first.monitor == nil else { throw Failure("A project starts work while another opens") }
+    projects.stopOpening()
+    guard first.monitor != nil, add() else { throw Failure("A project does nothing after another one was stopped") }
+    projects.open(root.appending(path: "Switch None.flowstate"))
+    try waitFor("Opened nothing") { !projects.opening }
+    guard projects.library === first, first.error != nil, first.monitor != nil else { throw Failure("A project does nothing after another one failed") }
+    first.error = nil
+    projects.open(files[1])
+    try opened(1)
+    first.startMonitoring()
+    guard !add(), first.monitor == nil else { throw Failure("A project starts work after another one opened") }
+
+    // Back Up holds the switch, and Stop lets go of it at once.
+    guard let other = projects.list.records.last, let current = projects.current else { throw Failure("Lost a project") }
+    projects.showWall()
+    let copy = root.appending(path: "Switch Backup.flowstate")
+    projects.backUp(other, to: copy)
+    projects.choose(other)
+    guard !projects.opening, projects.locked == "Finish backing up Switch One before switching projects" else { throw Failure("A project can be opened during Back Up") }
+    try waitFor("Back Up never ends") { projects.backingUp == nil }
+    guard projects.message == "Verified backup · Switch Backup.flowstate", FileManager.default.fileExists(atPath: copy.path) else {
+        throw Failure("Back Up says \(projects.message ?? "nothing")")
+    }
+    projects.backUp(other, to: root.appending(path: "Switch Stopped.flowstate"))
+    projects.stopBackup()
+    guard projects.locked == nil, projects.message == "Stopped backing up Switch One." else { throw Failure("Stop doesn’t end Back Up") }
+    projects.closeWall()
+
+    // Somebody rejects a photo for a reason.
+    projects.draw()
+    try waitFor("The project has no picture") { projects.list[current]?.picture != nil }
+    guard let second = projects.library else { throw Failure("No project") }
+    second.change([second.photos[0].id]) { $0.flag = .reject }
+    projects.showWall()
+    try waitFor("A rejected photo stays on the tile") { projects.list[current]?.picture == nil }
+    try waitFor("The picture of a rejected photo stays on disk") { !FileManager.default.fileExists(atPath: projects.list.picture(current).path) }
 }
 
 /// Every project on one screen, with the mouse and the keyboard.
@@ -4198,7 +4268,7 @@ private func checkImportSafety() throws -> Bool {
     return true
 }
 
-@MainActor private func workspaceJPEG() throws -> Data {
+@MainActor func workspaceJPEG() throws -> Data {
     guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 24, pixelsHigh: 16, bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false,
                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
           let jpeg = bitmap.representation(using: .jpeg, properties: [:]) else { throw Failure("No JPEG") }

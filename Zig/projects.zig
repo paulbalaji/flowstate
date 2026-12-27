@@ -205,8 +205,8 @@ const unfilled: f64 = 1000;
 // Every way to break the photos into rows, and the same into columns. Of
 // 512 at most, the one that crops least and keeps the photos alike in size.
 export fn sg_mosaic_arrange(ratios: [*]const f64, count: usize, width: f64, height: f64, gap: f64, frames: [*]Frame) f64 {
-    std.debug.assert(count > 0 and count <= most);
     var lowest = std.math.inf(f64);
+    if (count == 0 or count > most) return lowest;
     for ([_]bool{ false, true }) |columns| {
         const along = if (columns) height else width;
         const across = if (columns) width else height;
@@ -457,6 +457,7 @@ test "photos in a project's picture never overlap, leave it or become strips" {
     // A new project has few photos. Up to four of the usual shapes fill the picture, except
     // one across with one upright. No crop of a third makes those two square.
     var f: [most]Frame = undefined;
+    try testing.expect(std.math.isInf(sg_mosaic_arrange(&.{}, 0, width, height, 2, &f)));
     for (1..5) |count| for (0..std.math.pow(usize, 4, count)) |mix| {
         var ratios: [4]f64 = undefined;
         var across: usize = 0;

@@ -106,7 +106,7 @@ struct Wall: View {
             if let library = projects.library, library.job != nil {
                 Text(library.status).lineLimit(1)
                 Button("Stop") { library.stopJob() }
-            }
+            } else if projects.backingUp != nil { Button("Stop") { projects.stopBackup() } }
         }.buttonStyle(StudioButtonStyle())
     }
 
@@ -170,7 +170,8 @@ private struct ProjectTile: View {
                     Color(white: 30 / 255)
                     if let picture { Image(decorative: picture, scale: 2).resizable() }
                     else if record.summary?.photos == 0 { Text("No photos yet") }
-                    else if record.picture == nil { Text("Preview unavailable") }
+                    // Without a picture of a project that was read, there's nothing to show, as with only rejects.
+                    else if record.summary == nil { Text("Preview unavailable") }
                 }.frame(width: layout.picture_width, height: layout.picture_height)
                 Text(record.name).font(.system(size: Style.heading, weight: .semibold)).foregroundStyle(usable ? Color.ink : .quietInk)
                     .truncationMode(.middle).frame(height: 18).padding(.top, 6)

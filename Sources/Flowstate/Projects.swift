@@ -24,7 +24,9 @@ final class Projects {
     private(set) var loading: String?
     var opening: Bool { loader != nil }
     private var launchProject: URL?
-    var busy: Bool { opening || library?.job != nil || library?.presenting == true || library?.drafting == true }
+    /// The project that is being backed up without being open.
+    private(set) var backingUp: (name: String, task: Task<Void, Never>)?
+    var busy: Bool { opening || backingUp != nil || library?.job != nil || library?.presenting == true || library?.drafting == true }
     var file: URL? { library?.catalogue.projectURL }
     var title: String { file?.deletingPathExtension().lastPathComponent ?? "Default catalogue" }
 
@@ -90,7 +92,9 @@ final class Projects {
 
     /// Why no other project can open now.
     var locked: String? {
-        guard wall, let library else { return nil }
+        guard showsWall else { return nil }
+        if let backingUp { return "Finish backing up \(backingUp.name) before switching projects" }
+        guard let library else { return nil }
         if library.job != nil {
             let work = library.unfinished.map { $0.importing ? "importing" : "exporting" } ?? "the current operation"
             return "Finish \(work) before switching projects"
@@ -124,7 +128,7 @@ final class Projects {
         filling = (record.file, Task {
             var read: (ProjectSummary, String?)?
             if case .ready(let file) = await ProjectList.find(record), !Task.isCancelled {
-                let reader = Task.detached(priority: .utility) { try Self.read(file, root: root, picture: picture) }
+                let reader = Task.detached(priority: .utility) { try Self.read(record, at: file, root: root, picture: picture) }
                 read = try? await withTaskCancellationHandler { try await reader.value } onCancel: { reader.cancel() }
             }
             // Opened in the meantime: that knows better.
@@ -138,11 +142,12 @@ final class Projects {
         })
     }
 
-    nonisolated private static func read(_ file: URL, root: URL, picture: URL) throws -> (ProjectSummary, String?) {
+    nonisolated private static func read(_ record: ProjectRecord, at file: URL, root: URL, picture: URL) throws -> (ProjectSummary, String?) {
         let photos = try Catalogue.read(file, cache: root)
         let drawn = try Imaging(previews: root.appending(path: "Previews")).projectPicture(photos)
         try Task.checkCancellation()
-        try drawn?.jpeg.write(to: picture, options: .atomic)
+        guard record.matches(ProjectIdentity(at: file)) else { throw problem(record, .missing) }
+        try drawn?.jpeg?.write(to: picture, options: .atomic)
         return (ProjectSummary(photos), drawn?.key)
     }
 
@@ -167,13 +172,33 @@ final class Projects {
     func backUp(_ record: ProjectRecord) {
         let panel = Self.backupPanel(record.name)
         guard panel.runModal() == .OK, let destination = panel.url else { return }
-        message = "Backing up \(record.name)…"
-        Task {
+        backUp(record, to: destination)
+    }
+
+    func backUp(_ record: ProjectRecord, to destination: URL) {
+        guard backingUp == nil else { return }
+        message = nil
+        backingUp = (record.name, Task {
+            let text: String
             do {
-                try await Catalogue.backup(record.file, to: destination)
-                message = "Verified backup · \(destination.lastPathComponent)"
-            } catch { message = error.localizedDescription }
-        }
+                let place = await ProjectList.find(record)
+                guard case .ready(let file) = place else { throw Self.problem(record, place) }
+                try await Catalogue.backup(record, at: file, to: destination)
+                text = "Verified backup · \(destination.lastPathComponent)"
+            } catch { text = error.localizedDescription }
+            // Stop has already said so.
+            guard !Task.isCancelled else { return }
+            backingUp = nil
+            say(text)
+        })
+    }
+
+    /// Never waits for the drive.
+    func stopBackup() {
+        guard let backingUp else { return }
+        backingUp.task.cancel()
+        self.backingUp = nil
+        say("Stopped backing up \(backingUp.name).")
     }
 
     /// Library is on screen, so this project opens.
@@ -182,21 +207,28 @@ final class Projects {
         draw()
     }
 
+    @ObservationIgnored private var drawing: Task<Void, Never>?
+
     /// Renews the picture of the open project behind everything else. Nothing waits for it.
-    @discardableResult func draw() -> Task<Void, Never>? {
-        guard let library, let current else { return nil }
-        let photos = library.photos, imaging = library.viewer
-        let known = list[current]?.picture, file = list.picture(current)
-        return Task {
-            let drawn = await Task.detached(priority: .utility) { () -> String? in
-                let known = FileManager.default.fileExists(atPath: file.path) ? known : nil
-                guard let picture = try? imaging.projectPicture(photos, unless: known) else { return nil }
-                return (try? picture.jpeg.write(to: file, options: .atomic)).map { picture.key }
+    func draw() {
+        guard let library, let current else { return }
+        let photos = library.photos, imaging = library.viewer, file = list.picture(current), before = drawing
+        drawing = Task {
+            // One after the other, so that the latest photos win.
+            await before?.value
+            let known = list[current]?.picture
+            let drawn = await Task.detached(priority: .utility) { () -> Result<String?, Error> in
+                Result {
+                    let known = FileManager.default.fileExists(atPath: file.path) ? known : nil
+                    let picture = try imaging.projectPicture(photos, unless: known)
+                    try picture?.jpeg?.write(to: file, options: .atomic)
+                    return picture?.key
+                }
             }.value
-            guard let key = drawn else { return }
-            // Removed from the list in the meantime.
-            if list[current] == nil { try? FileManager.default.removeItem(at: file) }
+            guard case .success(let key) = drawn else { return }
             list.update(current, picture: key)
+            // Nothing to show, as after rejecting the last photo, or no longer on the list.
+            if key == nil || list[current] == nil { try? FileManager.default.removeItem(at: file) }
         }
     }
 
@@ -210,9 +242,14 @@ final class Projects {
         if let library, !wall { library.error = text } else { message = text }
     }
 
+    /// How something ended, over the open project or in the place of one.
+    private func say(_ text: String) {
+        if let library, !wall { library.status = text } else { message = text }
+    }
+
     // The background task owns the connection until the backup and upgrade
     // are complete. Only the main actor uses it after the handover.
-    @concurrent private static func prepare(_ file: URL, root: URL, create: Bool) async throws -> sending (Catalogue, Data?, [Photo], ProjectSummary, [URL], [SavedFilter], Library.InitialIndex) {
+    @concurrent private static func prepare(_ file: URL, for record: ProjectRecord?, root: URL, create: Bool) async throws -> sending (Catalogue, ProjectIdentity?, Data?, [Photo], ProjectSummary, [URL], [SavedFilter], Library.InitialIndex) {
         let db: Catalogue
         if file.path == root.appending(path: "Catalogue.sqlite").path {
             // Opening must not bring back an empty one.
@@ -224,12 +261,15 @@ final class Projects {
             db = try Catalogue.project(path, cache: root, create: create)
         }
         try Task.checkCancellation()
+        let identity = ProjectIdentity(at: db.projectURL ?? root.appending(path: "Catalogue.sqlite"))
+        // The drive could have changed since it was asked.
+        if let record, !record.matches(identity) { throw problem(record, .missing) }
         let photos = try db.loadUpdated()
         try Task.checkCancellation()
         let bookmark = try? db.projectURL?.bookmarkData()
         let index = Library.InitialIndex(db, photos)
         let summary = ProjectSummary(photos, folders: index.folders.originalFolders(photos))
-        return try (db, bookmark, photos, summary, db.trackedFolders(), db.savedFilters(), index)
+        return try (db, identity, bookmark, photos, summary, db.trackedFolders(), db.savedFilters(), index)
     }
 
     func stopOpening() {
@@ -237,21 +277,21 @@ final class Projects {
         loader.cancel()
         self.loader = nil
         launchProject = nil
+        library?.reopen()
         list.settle()
-        let text = "Stopped opening \(loading ?? "the project")."
-        if let library, !wall { library.status = text }
-        else { message = text }
+        say("Stopped opening \(loading ?? "the project").")
     }
 
     func open(_ record: ProjectRecord) { open(record.file, record: record) }
 
-    private static func problem(_ record: ProjectRecord, _ place: ProjectPlace) -> String {
+    nonisolated private static func problem(_ record: ProjectRecord, _ place: ProjectPlace) -> Failure {
         let drive = record.drive.map { "“\($0)”" } ?? "The drive"
-        return switch place {
+        let text = switch place {
         case .disconnected: "\(record.name) is on \(drive), which isn’t connected."
         case .stalled: "\(record.name) didn’t open. \(drive) isn’t responding."
         default: "The file of \(record.name) wasn’t found."
         }
+        return Failure(text)
     }
 
     /// `record` is the entry that was chosen. Its file may have moved.
@@ -263,7 +303,7 @@ final class Projects {
             return
         }
         // Before reading, in case it is the same project again.
-        if let library, !library.keepTool() { return }
+        if let library, !library.close() { return }
         loading = record?.name ?? url.deletingPathExtension().lastPathComponent
         loadingRecord = record?.id
         (message, slow, opensFromWall) = (nil, false, started && showsWall)
@@ -292,20 +332,19 @@ final class Projects {
                 if let record {
                     let place = await ProjectList.find(record)
                     try Task.checkCancellation()
-                    guard case .ready(let found) = place else { throw Failure(Self.problem(record, place)) }
+                    guard case .ready(let found) = place else { throw Self.problem(record, place) }
                     file = found
                 }
-                let (db, bookmark, photos, summary, folders, filters, index) = try await Self.prepare(file, root: root, create: create)
+                let (db, identity, bookmark, photos, summary, folders, filters, index) = try await Self.prepare(file, for: record, root: root, create: create)
                 try Task.checkCancellation()
                 let next = Library(catalogue: db, loaded: photos, folders: folders, filters: filters, prepared: index)
                 draw()
                 library?.clearUndo()
                 library?.savePosition()
-                library?.stopMonitoring()
                 library?.heldPanel = nil
                 remember()
                 library = next
-                let id = list.opened(db.projectURL ?? list.defaultFile, identity: db.identity, bookmark: bookmark, replacing: record?.id ?? repairing)
+                let id = list.opened(db.projectURL ?? list.defaultFile, identity: identity, bookmark: bookmark, replacing: record?.id ?? repairing)
                 current = id
                 // Only Library on screen proves that it opens.
                 list.begin(id)
@@ -314,6 +353,7 @@ final class Projects {
                 if let file = db.projectURL { NSDocumentController.shared.noteNewRecentDocumentURL(file) }
             } catch {
                 guard !Task.isCancelled else { return }
+                library?.reopen()
                 list.settle()
                 report(error.localizedDescription)
             }

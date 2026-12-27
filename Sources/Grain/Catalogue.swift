@@ -350,11 +350,9 @@ package final class Catalogue {
     private let rendering: Int
 
     // A restored backup can have the same path and photos but is a different file.
-    package var positionKey: String? { identity.map { "position.\($0).\(rendering)" } }
-
-    package var identity: String? {
+    package var positionKey: String? {
         guard let identity = openedIdentity, let volume = location.uuid else { return nil }
-        return "\(volume).\(identity.inode)"
+        return "position.\(volume).\(identity.inode).\(rendering)"
     }
 
     private var schemaBackup: URL?
@@ -422,10 +420,7 @@ package final class Catalogue {
 
     /// For reading a file that isn't open.
     private init(reading file: URL, cache: URL) throws {
-        for suffix in ["-journal", "-wal", "-shm"] {
-            var info = stat()
-            guard lstat(file.path + suffix, &info) != 0 else { throw Failure("This project needs recovery. Open it first.") }
-        }
+        guard !Self.needsRecovery(file) else { throw Failure("This project needs recovery. Open it first.") }
         self.file = file
         rendering = Rendering.current
         projectURL = ProjectList.isDefault(file) ? nil : file
@@ -451,14 +446,15 @@ package final class Catalogue {
         return photos
     }
 
-    /// False only if this is certain.
-    static func hasPhotos(_ file: URL, cache: URL) -> Bool {
-        struct Found: Error {}
-        do {
-            try Catalogue(reading: file, cache: cache).readPhotos { _, _ in throw Found() }
-            return false
-        } catch { return true }
+    private static func needsRecovery(_ file: URL) -> Bool {
+        ["-journal", "-wal", "-shm"].contains { suffix in
+            var info = stat()
+            return lstat(file.path + suffix, &info) == 0
+        }
     }
+
+    /// Whether this Default catalogue holds nothing at all. True only if that is certain.
+    static func isUntouched(_ file: URL) -> Bool { !needsRecovery(file) && sg_catalogue_untouched(file.path) }
 
     deinit {
         // A project can live on a removable drive. Transfer sole ownership

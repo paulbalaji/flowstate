@@ -41,7 +41,7 @@ typedef struct { double x, y, width, height; } sg_mosaic_frame;
 #define SG_MOSAIC_UNFILLED 1000
 // Places photos of these width to height ratios side by side, in order. A photo
 // whose frame has another ratio is cropped about its centre. Lower cost is better,
-// also between different numbers of photos. count is 1 to SG_MOSAIC_PHOTOS.
+// also between different numbers of photos. Infinite unless count is 1 to SG_MOSAIC_PHOTOS.
 double sg_mosaic_arrange(const double *ratios, size_t count, double width, double height, double gap,
                          sg_mosaic_frame *frames);
 

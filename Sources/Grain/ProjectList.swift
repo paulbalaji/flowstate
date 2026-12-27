@@ -2,14 +2,36 @@ import Darwin
 import Foundation
 import os
 
+/// Tells a file from any other with the same name and path.
+package struct ProjectIdentity: Codable, Equatable, Sendable {
+    /// Nil for the few drives without an identifier. Any of them could be the one.
+    let volume: String?
+    let file: String
+
+    package init(volume: String?, file: String) { (self.volume, self.file) = (volume, file) }
+
+    /// Nil if nothing is there. Asks the drive.
+    package init?(at url: URL) {
+        var info = stat()
+        guard stat(url.path, &info) == 0 else { return nil }
+        // A new URL, because an old one remembers its first drive.
+        let values = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [
+            .volumeUUIDStringKey, .volumeURLForRemountingKey, .volumeURLKey, .volumeSupportsPersistentIDsKey])
+        volume = values?.volumeUUIDString ?? values?.volumeURLForRemounting?.absoluteString
+        // FAT and exFAT number their files anew. There the place on the drive has to do.
+        if values?.volumeSupportsPersistentIDs == false, let root = values?.volume { file = String(url.path.dropFirst(root.path.count)) }
+        else { file = String(info.st_ino) }
+    }
+}
+
 /// What this Mac remembers about one project. Nothing of it goes into the project file.
 package struct ProjectRecord: Codable, Identifiable, Equatable, Sendable {
     package let id: UUID
     /// Where the file was last seen. `find` looks for it again.
     package internal(set) var file: URL
     var bookmark: Data?
-    /// The volume and file number, which survive a move on the same drive.
-    var identity: String?
+    /// Survives a move on the same drive. Nil until the project has been open.
+    var identity: ProjectIdentity?
     package internal(set) var opened: Date?
     /// Nil until the project has been read once.
     package internal(set) var summary: ProjectSummary?
@@ -22,6 +44,15 @@ package struct ProjectRecord: Codable, Identifiable, Equatable, Sendable {
     package var name: String { isDefault ? "Default catalogue" : file.deletingPathExtension().lastPathComponent }
     /// The name of an external drive. Nil on the startup disk.
     package var drive: String? { ProjectList.drive(of: file) }
+
+    /// Whether what was found is this project and not another one in its place.
+    package func matches(_ found: ProjectIdentity?) -> Bool {
+        guard let found else { return false }
+        if isDefault || opened == nil { return true }
+        guard let identity, let volume = identity.volume else { return false }
+        // The disk of this Mac only has another identifier after everything moved to a new Mac.
+        return found == identity || drive == nil && found.volume != volume
+    }
 }
 
 package struct ProjectSummary: Codable, Equatable, Sendable {
@@ -91,7 +122,7 @@ package struct ProjectList {
         }
         var files = recents
         // Every flowstate before the list made one, used or not.
-        if FileManager.default.fileExists(atPath: defaultFile.path), Catalogue.hasPhotos(defaultFile, cache: home) { files.insert(defaultFile, at: 0) }
+        if FileManager.default.fileExists(atPath: defaultFile.path), !Catalogue.isUntouched(defaultFile) { files.insert(defaultFile, at: 0) }
         saved.projects = files.map(ProjectRecord.init)
     }
 
@@ -118,9 +149,10 @@ package struct ProjectList {
     }
 
     /// `replacing` names a tile whose file is gone. Another file by the same name takes its place.
-    package mutating func opened(_ file: URL, identity: String?, bookmark: Data?, replacing id: ProjectRecord.ID? = nil) -> ProjectRecord.ID {
-        let index = records.firstIndex { $0.identity != nil && $0.identity == identity }
-            ?? records.firstIndex { $0.file.path == file.path }
+    package mutating func opened(_ file: URL, identity: ProjectIdentity?, bookmark: Data?, replacing id: ProjectRecord.ID? = nil) -> ProjectRecord.ID {
+        let index = records.firstIndex { $0.identity?.volume != nil && $0.identity == identity }
+            // Another project in the same place gets its own tile. Without identifiers the place is all there is.
+            ?? records.firstIndex { $0.file.path == file.path && ($0.matches(identity) || $0.identity?.volume == nil) }
             ?? records.firstIndex { $0.id == id && $0.file.lastPathComponent == file.lastPathComponent }
         var record = index.map { saved.projects.remove(at: $0) } ?? ProjectRecord(file)
         (record.file, record.identity, record.bookmark, record.opened) = (file, identity, bookmark, .now)
@@ -147,8 +179,8 @@ package struct ProjectList {
     package func picture(_ id: ProjectRecord.ID) -> URL { folder.appending(path: id.uuidString + ".jpg") }
 
     /// The picture itself is already in its place.
-    package mutating func update(_ id: ProjectRecord.ID, picture: String) {
-        guard let index = records.firstIndex(where: { $0.id == id }) else { return }
+    package mutating func update(_ id: ProjectRecord.ID, picture: String?) {
+        guard let index = records.firstIndex(where: { $0.id == id }), records[index].picture != picture else { return }
         saved.projects[index].picture = picture
         save()
     }
@@ -166,7 +198,7 @@ package struct ProjectList {
     package mutating func remove(_ id: ProjectRecord.ID) -> ProjectRecord? {
         guard let index = records.firstIndex(where: { $0.id == id }) else { return nil }
         let record = saved.projects.remove(at: index)
-        if record.isDefault, record.summary?.photos != 0 { saved.hidesDefault = true }
+        if record.isDefault { saved.hidesDefault = true }
         save()
         return record
     }
@@ -220,16 +252,23 @@ package struct ProjectList {
     }
 
     /// Asks the drive, so it can take for ever. `find` never does.
-    package static func look(for record: ProjectRecord) -> ProjectPlace {
+    package static func look(for record: ProjectRecord, mounted: Set<String> = mountedDrives(),
+                             at disk: (URL) -> ProjectIdentity? = { ProjectIdentity(at: $0) }) -> ProjectPlace {
         func there(_ url: URL) -> Bool {
             // A bookmark follows its file into the Bin.
-            !url.pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" } && FileManager.default.fileExists(atPath: url.path)
+            !url.pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" } && record.matches(disk(url))
         }
         var stale = false
         if let bookmark = record.bookmark,
            let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &stale),
            there(url) { return .ready(url.standardizedFileURL.resolvingSymlinksInPath()) }
-        if let drive = record.drive, !mountedDrives().contains(drive) { return .disconnected }
+        if let drive = record.drive {
+            guard mounted.contains(drive) else { return .disconnected }
+            // Another drive can have the same name.
+            if record.opened != nil {
+                guard let volume = record.identity?.volume, disk(URL(filePath: "/Volumes/" + drive))?.volume == volume else { return .disconnected }
+            }
+        }
         return there(record.file) ? .ready(record.file) : .missing
     }
 
@@ -238,7 +277,7 @@ package struct ProjectList {
     private static let lines = OSAllocatedUnfairLock<(queues: [String: DispatchQueue], stuck: Set<String>)>(initialState: ([:], []))
 
     package static func find(_ record: ProjectRecord, within limit: Double = 5,
-                             look: @escaping @Sendable (ProjectRecord) -> ProjectPlace = look) async -> ProjectPlace {
+                             look: @escaping @Sendable (ProjectRecord) -> ProjectPlace = { look(for: $0) }) async -> ProjectPlace {
         let drive = record.drive ?? ""
         let queue: DispatchQueue? = lines.withLock { lines in
             guard !lines.stuck.contains(drive) else { return nil }
