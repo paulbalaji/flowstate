@@ -84,7 +84,7 @@ final class Library {
     }
     var before: Bool {
         get { workspace.before }
-        set { workspace.before = newValue }
+        set { if workspace.before != newValue { workspace.before = newValue } }
     }
     var thumbnail: Double {
         get { workspace.thumbnail }
@@ -169,7 +169,13 @@ final class Library {
     private(set) var copied: (edits: Edits, groups: Set<EditGroup>)?
     private var pendingSettings: (source: String, edits: Edits, selection: Set<String>)?
     var history = [String: [Edits]]()
-    var draft: Photo?
+    // Menus care only when a drag starts or ends.
+    private(set) var drafting = false
+    var draft: Photo? {
+        didSet {
+            if (oldValue == nil) != (draft == nil) { drafting = draft != nil }
+        }
+    }
 
     func previewPhoto(_ item: Photo) -> Photo {
         if let draft, draft.id == item.id { return draft }

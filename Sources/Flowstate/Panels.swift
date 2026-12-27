@@ -273,7 +273,7 @@ struct Inspector: View {
     private func inspector(size: CGSize) -> some View {
         let layout = WorkspaceLayout.Inspector(size: size, cropping: lib.cropTool, panelWidth: panelWidth)
         return VStack(spacing: 0) {
-            histogram(layout)
+            DraftContent { histogram(layout) }
             if lib.develop {
                 PanelRule()
                 HStack(spacing: 0) {
@@ -291,7 +291,7 @@ struct Inspector: View {
             PanelRule()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                if lib.develop { adjustments(layout) }
+                if lib.develop { DraftContent { adjustments(layout) } }
                 heading("Metadata")
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
                 VStack(alignment: .leading, spacing: 6) {
@@ -361,9 +361,11 @@ struct Inspector: View {
                             .disabled(previous == nil)
                             .help(previous.map { "Apply all settings from \($0.name), including crop (⌥⌘V)" } ?? "View another photo in Develop first")
                     }
-                    Button { lib.commit(photo, Edits(), reset: true) } label: {
-                        Text("Reset").frame(maxWidth: .infinity)
-                    }.disabled(edits == Edits())
+                    DraftContent {
+                        Button { lib.commit(photo, Edits(), reset: true) } label: {
+                            Text("Reset").frame(maxWidth: .infinity)
+                        }.disabled(edits == Edits())
+                    }
                 }
                 .buttonStyle(ClassicActionStyle()).padding(.horizontal, 10).frame(height: layout.footer)
             }

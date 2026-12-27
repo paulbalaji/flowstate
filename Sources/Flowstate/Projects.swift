@@ -13,7 +13,7 @@ final class Projects {
     private(set) var library: Library?
     private(set) var startupError: String?
     private var restoring = false
-    var busy: Bool { restoring || library?.job != nil || library?.presenting == true || library?.draft != nil }
+    var busy: Bool { restoring || library?.job != nil || library?.presenting == true || library?.drafting == true }
     var current: URL? { library?.catalogue.projectURL }
     var title: String { current?.deletingPathExtension().lastPathComponent ?? "Default catalogue" }
     var recent: [URL] {

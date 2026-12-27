@@ -118,6 +118,13 @@ struct Flowstate: App {
     return Workspace(lib: library, projects: Projects(library: library), canvasShade: .constant(2)).tint(.gray)
 }
 
+// Read the draft inside the views that display it. Reading it while laying
+// out the workspace would rebuild the filmstrip and menus on every step.
+struct DraftContent<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
+}
+
 struct Workspace: View {
     @Bindable var lib: Library
     let projects: Projects
@@ -214,8 +221,10 @@ struct Workspace: View {
                     if !state.full && state.toolbar { toolbar(layout) }
                 }.frame(width: layout.canvas).background(backdrop).clipped()
                 if state.inspector, !state.full, let photo = lib.active {
-                    Inspector(lib: lib, photo: photo)
-                        .environment(\.activeAdjustment, adjustment?.name)
+                    DraftContent {
+                        Inspector(lib: lib, photo: photo)
+                            .environment(\.activeAdjustment, adjustment?.name)
+                    }
                         .environment(\.targetAdjustment, { name, value, range, digits in
                             selectedAdjustment = AdjustmentTarget(name: name, value: value, scale: SliderScale(range, digits: digits))
                         })
@@ -259,8 +268,10 @@ struct Workspace: View {
                     Button("FIT") { lib.send(.magnify(-1)) }.foregroundStyle(!state.zoom ? .primary : .secondary)
                     Button("2×") { lib.send(.magnify(1)) }.foregroundStyle(state.zoom ? .primary : .secondary)
                 }.font(.caption).buttonStyle(.plain).padding(.horizontal, 10).frame(height: 29)
-                FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
-                          originalRevision: lib.revision(for: photo), before: lib.before)
+                DraftContent {
+                    FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
+                              originalRevision: lib.revision(for: photo), before: lib.before)
+                }
                     .padding(8).frame(maxWidth: .infinity).frame(height: layout.navigator)
                     .background(Color(white: 0.15)).border(.black.opacity(0.7)).padding(.horizontal, 6)
                     .onTapGesture { lib.send(.space) }
