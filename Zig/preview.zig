@@ -55,6 +55,7 @@ fn pair(v: @Vector(2, f64)) [2]f32 {
 }
 
 const Metal = opaque {};
+extern fn sg_metal_available() bool;
 extern fn sg_metal_prepare([*:0]const u8, usize, usize, ?[*]sdr.Linear, *[*]f32, *[*]Pixel, **Tables) ?*Metal;
 extern fn sg_metal_render(*Metal, *const [11]usize, [*]const Pass, usize, *f64) bool;
 extern fn sg_metal_release(*Metal) void;
@@ -644,11 +645,17 @@ pub export fn sg_preview_release(p: ?*Preview) void {
     allocator.destroy(preview);
 }
 
+// Only a machine without Metal may skip. Anywhere else a shader or pipeline
+// that does not build is a failure, and the log has the compiler's message.
+fn unavailable() anyerror {
+    return if (sg_metal_available()) error.Metal else error.SkipZigTest;
+}
+
 test "preview restarts keep signed shadows, local tone, transformed edges and grain registered" {
     const w = 93;
     const h = 65;
     var pixels: [*]f32 = undefined;
-    const preview = sg_preview_prepare(w, h, 415, null, &pixels) orelse return error.SkipZigTest;
+    const preview = sg_preview_prepare(w, h, 415, null, &pixels) orelse return unavailable();
     defer sg_preview_release(preview);
     for (0..w * h) |i| {
         const x = @as(f32, @floatFromInt(i % w)) / w;
@@ -717,7 +724,7 @@ test "reduced RAW keeps fractional camera colours and reverses the crop across p
     };
     var input: [*]f32 = undefined;
     const source = Source{ .frame = &frame };
-    const preview = sg_preview_prepare(w, 1, w, &source, &input) orelse return error.SkipZigTest;
+    const preview = sg_preview_prepare(w, 1, w, &source, &input) orelse return unavailable();
     defer sg_preview_release(preview);
     try std.testing.expectEqual(@intFromPtr(samples.ptr), @intFromPtr(input));
     for ([_]f64{ 0, -1.25, -1.25, 1.5, 0 }, 0..) |ev, i| {
@@ -741,7 +748,7 @@ test "preview maps signed and above-white primaries once into the selected linea
     for ([_]gamut.Matrix{ gamut.srgb, gamut.display_p3, gamut.adobe_rgb, gamut.prophoto }) |matrix| {
         var pixels: [*]f32 = undefined;
         const source = Source{ .matrix = &matrix };
-        const preview = sg_preview_prepare(samples.len, 1, samples.len, &source, &pixels) orelse return error.SkipZigTest;
+        const preview = sg_preview_prepare(samples.len, 1, samples.len, &source, &pixels) orelse return unavailable();
         defer sg_preview_release(preview);
         @memcpy(@as([*]sdr.Linear, @ptrCast(pixels))[0..samples.len], &samples);
         var seconds: f64 = undefined;

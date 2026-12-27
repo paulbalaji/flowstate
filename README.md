@@ -39,7 +39,7 @@ These are the limits for Adobe profiles in **Develop** and for **Export Unedited
 | Nikon ZR | 100 to 400 | Lossless 14-bit NEF with Nikon’s lens data. No High Efficiency | Landscape |
 | Sony α7 IV | 100 to 6400 | Full-size lossless ARW | Landscape |
 | Sony α7 IV | 100 to 250 | Full-size compressed ARW | Landscape |
-| Ricoh GR III | Any, tested at 100 to 500 | Original DNG. Not the GR IIIx | Landscape or portrait |
+| Ricoh GR III | Any that the file records, up to 65534. Tested at 100 to 500 | Original DNG. Not the GR IIIx | Landscape or portrait |
 | iPhone 18 Pro | Any | 48 MP ProRAW DNG from any rear camera | Upright portrait only (EXIF orientation 6) |
 
 Two cameras also depend on the lens:
@@ -58,7 +58,7 @@ In **Basic**, set **Profile** to **Adobe Color** or **Adobe Monochrome** to edit
 - JPEG export uses the same profile with your edits, at full size.
 - Lightroom adds some sharpening and colour noise reduction to every RAW. Silvergrain starts without them. For a similar start, set **Sharpening → Amount** to 40 and **Manual Noise Reduction → Colour** to 25.
 - You can’t turn lens corrections on or off with an Adobe profile yet. The other controls work, but we have not compared all of them with Lightroom across their whole range.
-- Copy, Sync and Paste carry the profile. A photo that cannot use it keeps its own profile and white balance, and the status bar counts it.
+- Copy, Sync and Paste carry the profile. Silvergrain checks each original first. A photo that cannot use the profile, or whose original is offline, keeps its own profile and white balance, and the status bar counts it.
 - If a file does not work with the profile, or Lightroom’s profiles are missing, you see the reason in place of the photo and get no JPEG. Choose another profile to see the photo.
 - When the original is offline, Develop shows the last saved preview and labels it.
 
@@ -165,9 +165,10 @@ Also open:
 
 - Wider ISO, compression and lens coverage on the seven cameras.
 - [Masks](https://github.com/paulbalaji/silvergrain/issues/52), [healing](https://github.com/paulbalaji/silvergrain/issues/22), and [free crop and a straighten tool](https://github.com/paulbalaji/silvergrain/issues/51).
-- [Compare and Survey](https://github.com/paulbalaji/silvergrain/issues/46), [colour labels](https://github.com/paulbalaji/silvergrain/issues/47) and [saved edit history](https://github.com/paulbalaji/silvergrain/issues/50).
+- [Compare](https://github.com/paulbalaji/silvergrain/issues/46), [colour labels](https://github.com/paulbalaji/silvergrain/issues/47) and [snapshots and virtual copies](https://github.com/paulbalaji/silvergrain/issues/50).
 - [Export presets, batch TIFFs, output sharpening and watermarks](https://github.com/paulbalaji/silvergrain/issues/55).
-- [Tethering](https://github.com/paulbalaji/silvergrain/issues/57), [HDR and panorama merging](https://github.com/paulbalaji/silvergrain/issues/56).
+
+Not planned: tethering, merging HDR and panoramas, face search, maps, print, books, slideshows and web galleries. The [north star](docs/north-star.md) says why.
 
 There is no video support. The [Lightroom comparison](docs/lightroom-coverage.md) covers each workflow in detail.
 

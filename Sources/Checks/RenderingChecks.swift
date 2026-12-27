@@ -51,13 +51,12 @@ extension Checks {
                                  to: library.previews.appending(path: previewFile(before, "1")))
         }
         for photo in first[2...] { try manager.removeItem(at: photo.url) }
-        let records = "SELECT group_concat(json_remove(record, '$.rendering'), '|') FROM (SELECT * FROM photos ORDER BY rowid)"
-        let before = try text(file, records)
+        let before = try storedPhotos(file)
 
         let copy = folder.appending(path: "SecondCopy.silvergrain")
         try manager.copyItem(at: file, to: copy)
         let opened = try Catalogue.project(copy, cache: cache), moved = try opened.loadUpdated()
-        try expect(try text(copy, records) == before && text(file, records) == before, "the second version changes no record")
+        try expect(before.count == 4 && storedPhotos(copy) == before && storedPhotos(file) == before, "the second version changes no record")
         try expect(moved.map(\.id) == first.map(\.id) && moved.map(\.edits) == photos.map(\.edits) && moved.map(\.rating) == [1, 2, 3, 4] &&
                    moved.allSatisfy { $0.renderingVersion == 2 && $0.albums == ["Set"] } &&
                    moved.map(\.rendering?.earlier?.version) == [1, 1, 1, 1] &&
@@ -524,6 +523,14 @@ extension Checks {
         guard sqlite3_open(file.path, &db) == SQLITE_OK, sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else {
             throw Failure(String(cString: sqlite3_errmsg(db)))
         }
+    }
+
+    // Every record in row order without its version. The order of the keys is not
+    // stable between two writes, so sort them before comparing.
+    private static func storedPhotos(_ file: URL) throws -> [String] {
+        let sql = "SELECT json_group_array(json(json_remove(record, '$.rendering'))) FROM (SELECT * FROM photos ORDER BY rowid)"
+        guard let records = try JSONSerialization.jsonObject(with: Data(text(file, sql).utf8)) as? [Any] else { throw Failure("Cannot read the records.") }
+        return try records.map { try String(decoding: JSONSerialization.data(withJSONObject: $0, options: .sortedKeys), as: UTF8.self) }
     }
 
     private static func text(_ file: URL, _ sql: String) throws -> String {

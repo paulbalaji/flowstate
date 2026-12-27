@@ -101,7 +101,8 @@ package actor Imaging {
     nonisolated let memory: UInt64
     // Measured at the peak of a full-size export with every control set.
     package static let bytesPerPixel = 64.0
-    // Saved pictures with a custom white balance or B&W Mix, by photo.
+    // Pictures saved in this session with a custom white balance or B&W Mix, by
+    // the photos that show them.
     var customProxies = [String: URL]()
     // Tests stand in for a macOS update here.
     private nonisolated let rawDecoder: String
@@ -506,6 +507,7 @@ package actor Imaging {
         try Task.checkCancellation()
         var photo = photo
         if original { photo.edits = Edits() }
+        shareProxy(photo)
         // Reserve space for the filmstrip and two recent Navigator and Develop
         // frames each. Metering and arbitrary sizes never enter the display cache.
         let display = !geometryOnly && (edge == 640 || edge == 512 || edge == 2048)

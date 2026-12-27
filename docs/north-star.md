@@ -1,0 +1,40 @@
+# North star
+
+flowstate, the new name of Silvergrain from 0.2.0, takes a shoot from card to delivered photos with the tools you reach for every week, and nothing else. It starts from honest colour, reacts at once and exports what you saw.
+
+It replaces Lightroom Classic for people who like photographs more than panels. Matching Classic feature by feature is not the goal.
+
+## Five questions for every feature
+
+1. **Would you use it on an ordinary shoot?** "Lightroom has it" is not a reason.
+2. **Does something we already have do the job?** Then there is no second control. One good default beats an option.
+3. **Can you see it, change it and undo it?** Nothing touches a photo in secret, whether it came from a slider or a preset.
+4. **Is it the same in Develop and in the export, and fast enough to drag?** Otherwise it isn't ready.
+5. **Does it work on your Mac alone?** No Adobe software, no account, no internet connection.
+
+One "no" keeps a feature out until the answer changes.
+
+## What that means
+
+- **Import and culling** come first: grid, loupe, comparing photos at the same zoom, flags, stars, collections.
+- **Develop** has two profiles, Colour and Monochrome. Light, colour, curve, mixer, grading and crop are always at hand. Grain is something to play with, so it gets a proper place.
+- **Sharpening and noise reduction** rarely get touched. One Amount each, with the details folded away.
+- **Perspective** is level, vertical and horizontal.
+- **Masks, healing, Glow and Lens Blur** belong here. Lens Blur has one shape, the five-blade one.
+- **Presets** from Lightroom come across at a similar strength. A preset shows what it changes, what was adapted and what was skipped. You can switch off each part, also after reopening the photo.
+- **Going back**: undo while you work, and saved snapshots and virtual copies for later.
+- **Export** has saved settings, JPEG, 16-bit TIFF and the original RAW.
+
+Some presets use settings that few people touch, such as camera calibration. Those only appear on photos that use them, with their value and a reset.
+
+## Not planned
+
+Maps, books, slideshows, print and web galleries. Tethered shooting. Merging HDR and panoramas. Finding faces. Presets from videos or from before and after pictures. Publishing straight to a website.
+
+If you need tethering or merging for your work, flowstate doesn't replace Lightroom Classic for you.
+
+## Never
+
+flowstate never changes the source file or the way a photo is rendered between editing and delivery without telling you.
+
+This page describes where we are going. What works today is in the [README](../README.md) and the [changelog](../CHANGELOG.md).
