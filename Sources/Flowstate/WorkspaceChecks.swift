@@ -10,12 +10,26 @@ import os
 
 // Keep the main actor running while background work publishes its result.
 // Send each action once and fail if the expected state never arrives.
-@MainActor func waitFor(_ failure: String, _ ready: () -> Bool) throws {
-    let deadline = ContinuousClock.now + .seconds(10)
-    while !ready() {
-        guard ContinuousClock.now < deadline else { throw Failure(failure) }
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+@MainActor func waitFor(_ failure: String, _ ready: () throws -> Bool) throws {
+    // A suspended process can miss an entire deadline between turns. Charge
+    // at most one second per turn, as for the blocked replacement below.
+    var remaining = Duration.seconds(30)
+    var previous = ContinuousClock.now
+    while try !ready() {
+        let now = ContinuousClock.now
+        remaining -= min(previous.duration(to: now), .seconds(1))
+        guard remaining > .zero else { throw Failure("Timed out after 30 s: \(failure)") }
+        previous = now
+        // Return on the first input source, including a completed main queue task.
+        RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
     }
+}
+
+// For negative assertions, let the queued callback run before checking its effect.
+@MainActor private func nextTurn(_ failure: String) throws {
+    var reached = false
+    DispatchQueue.main.async { reached = true }
+    try waitFor(failure) { reached }
 }
 
 // Exercise the packaged executable and its native bridges without opening
@@ -641,28 +655,24 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     let original = try Data(contentsOf: last)
     let hash = SHA256.hash(data: original).map { String(format: "%02x", $0) }.joined()
     lib.ingest(files, destination: nil, photographer: "")
-    let end = Date(timeIntervalSinceNow: 12)
-    var edited = false
-    while lib.job != nil, Date() < end {
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001))
-        if !edited, lib.visible.count == files.count, let pending = lib.visible.first(where: { $0.id == PathKey(last.path) }),
-           pending.digest != hash {
-            lib.select(pending)
-            lib.change {
-                $0.rating = 4
-                $0.edits.exposure = 1.25
-                $0.copyright = "Studio"
-                $0.editKeywords("Proof", replacing: [])
-            }
-            lib.send(.develop)
-            lib.preview(.profile(.mono))
-            guard let active = lib.active, lib.previewEdits(for: active)?.profile == .mono else { throw Failure("No preview during Add") }
-            edited = true
-        }
+    try waitFor("Add did not publish the pending photos") { lib.visible.count == files.count || lib.job == nil }
+    guard let pending = lib.visible.first(where: { $0.id == PathKey(last.path) }), pending.digest != hash else {
+        throw Failure("Add finished without an editable pending photo")
     }
+    lib.select(pending)
+    lib.change {
+        $0.rating = 4
+        $0.edits.exposure = 1.25
+        $0.copyright = "Studio"
+        $0.editKeywords("Proof", replacing: [])
+    }
+    lib.send(.develop)
+    lib.preview(.profile(.mono))
+    guard let active = lib.active, lib.previewEdits(for: active)?.profile == .mono else { throw Failure("No preview during Add") }
+    try waitFor("Add did not finish verifying the edited photo") { lib.job == nil }
     defer { lib.stopMonitoring() }
     let saved = try Catalogue(at: root.appending(path: "ReferencesProject")).load()
-    guard edited, lib.job == nil, lib.current == PathKey(last.path), saved.count == files.count,
+    guard lib.current == PathKey(last.path), saved.count == files.count,
           let photo = saved.first(where: { $0.id == PathKey(last.path) }), photo.digest == hash, !photo.needsDetails,
           photo.width == 64, photo.rating == 4, photo.edits.exposure == 1.25,
           photo.copyright == "Studio", photo.keywords == ["Proof"],
@@ -683,53 +693,49 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         let history = UndoManager()
         interrupted.undo = history
         interrupted.ingest(files, destination: nil, photographer: "")
-        var cancelled = false
-        let deadline = Date(timeIntervalSinceNow: 12)
-        while interrupted.job != nil, Date() < deadline {
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001))
-            guard !cancelled, let item = interrupted.photos.last, item.needsDetails else { continue }
-            interrupted.select(item)
-            interrupted.change { $0.rating = 5 }
-            guard try Catalogue(at: project).load().contains(where: { $0.needsDetails && $0.rating == 5 }) else {
-                throw Failure("Lost an edit before Add completed")
-            }
-            // Stop before the nested run loop can finish reading the last frame.
-            interrupted.job?.cancel()
-            if !undoFirst {
-                // Open a separate copy of the saved project, as after a crash.
-                let copy = root.appending(path: UUID().uuidString)
-                let saved = try Catalogue(at: copy)
-                let savedFirst = try workspacePhoto(files[0], bytes: Data(contentsOf: files[0]))
-                try saved.save([savedFirst] + interrupted.photos.filter(\.hasPendingEdits))
-                let prior = try Library(catalogue: saved)
-                prior.job?.cancel()
-                prior.select(item)
-                prior.send(.develop)
-                prior.savePosition()
-                let reopened = try Library(catalogue: Catalogue(at: copy))
-                defer { reopened.stopMonitoring() }
-                guard reopened.job != nil, reopened.develop, reopened.active?.id == item.id,
-                      reopened.active?.needsDetails == true else { throw Failure("Missing pending selection on reopen") }
-                reopened.select(savedFirst)
-                try waitFor("Add did not finish after reopening") { reopened.job == nil }
-                guard reopened.current == savedFirst.id, reopened.selected == [savedFirst.id],
-                      reopened.cull(.rate(3, advance: false)), try saved.load().map(\.rating) == [3, 5],
-                      let recovered = try saved.load().last, recovered.digest == hash, !recovered.needsDetails else {
-                    throw Failure("Finishing Add lost a saved rating or changed the restored selection")
-                }
-                print("PASS finishing Add preserves the next selection while the restored photo loads")
-            }
-            if undoFirst {
-                history.undo()
-                guard try !Catalogue(at: project).load().contains(where: \.needsDetails) else {
-                    throw Failure("Undo kept an unedited provisional photo")
-                }
-            }
-            cancelled = true
+        try waitFor("Add did not publish the last pending photo") { interrupted.photos.last?.needsDetails == true || interrupted.job == nil }
+        guard let item = interrupted.photos.last, item.needsDetails else { throw Failure("No unfinished photo to cancel") }
+        interrupted.select(item)
+        interrupted.change { $0.rating = 5 }
+        guard try Catalogue(at: project).load().contains(where: { $0.needsDetails && $0.rating == 5 }) else {
+            throw Failure("Lost an edit before Add completed")
         }
+        // Stop before the nested run loop can finish reading the last frame.
+        interrupted.job?.cancel()
+        if !undoFirst {
+            // Open a separate copy of the saved project, as after a crash.
+            let copy = root.appending(path: UUID().uuidString)
+            let saved = try Catalogue(at: copy)
+            let savedFirst = try workspacePhoto(files[0], bytes: Data(contentsOf: files[0]))
+            try saved.save([savedFirst] + interrupted.photos.filter(\.hasPendingEdits))
+            let prior = try Library(catalogue: saved)
+            prior.job?.cancel()
+            prior.select(item)
+            prior.send(.develop)
+            prior.savePosition()
+            let reopened = try Library(catalogue: Catalogue(at: copy))
+            defer { reopened.stopMonitoring() }
+            guard reopened.job != nil, reopened.develop, reopened.active?.id == item.id,
+                  reopened.active?.needsDetails == true else { throw Failure("Missing pending selection on reopen") }
+            reopened.select(savedFirst)
+            try waitFor("Add did not finish after reopening") { reopened.job == nil }
+            guard reopened.current == savedFirst.id, reopened.selected == [savedFirst.id],
+                  reopened.cull(.rate(3, advance: false)), try saved.load().map(\.rating) == [3, 5],
+                  let recovered = try saved.load().last, recovered.digest == hash, !recovered.needsDetails else {
+                throw Failure("Finishing Add lost a saved rating or changed the restored selection")
+            }
+            print("PASS finishing Add preserves the next selection while the restored photo loads")
+        }
+        if undoFirst {
+            history.undo()
+            guard try !Catalogue(at: project).load().contains(where: \.needsDetails) else {
+                throw Failure("Undo kept an unedited provisional photo")
+            }
+        }
+        try waitFor("Cancelling Add did not finish") { interrupted.job == nil }
         let kept = try Catalogue(at: project).load()
         let unfinished = kept.filter(\.needsDetails)
-        guard cancelled, interrupted.job == nil, kept.map(\.id) == interrupted.photos.map(\.id),
+        guard kept.map(\.id) == interrupted.photos.map(\.id),
               unfinished.map(\.url) == (undoFirst ? [] : [last]) else {
             throw Failure("Cancelling Add lost a saved photo or kept an untouched placeholder")
         }
@@ -738,8 +744,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         } else {
             guard unfinished.first?.rating == 5 else { throw Failure("Cancelling Add lost a rating") }
             interrupted.resumeAdding(from: folder)
-            let end = Date(timeIntervalSinceNow: 12)
-            while interrupted.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001)) }
+            try waitFor("Reconnected Add did not finish") { interrupted.job == nil }
             guard interrupted.job == nil, let recovered = try interrupted.catalogue.load().last,
                   recovered.digest == hash, recovered.rating == 5, !recovered.needsDetails else {
                 throw Failure("Reconnecting did not finish the edited photo")
@@ -768,8 +773,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         }
         let before = try originals()
         lib.ingest([file], destination: nil, photographer: "")
-        let deadline = Date(timeIntervalSinceNow: 10)
-        while lib.job != nil, Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        try waitFor("Add from the test card did not finish") { lib.job == nil }
         guard lib.job == nil, try originals() == before, before == [file.path],
               try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["only.jpg"],
               try catalogue.load().contains(where: { $0.url == file && $0.digest == hash }) else {
@@ -842,10 +846,7 @@ private enum Interruption { case cancel, abandon, move }
     let files = (1...30).map { root.appending(path: "References/frame-\($0).jpg") }
     let last = files[29], moved = root.appending(path: last.lastPathComponent)
     lib.ingest(files, destination: nil, photographer: "")
-    let end = Date(timeIntervalSinceNow: 10)
-    while lib.photos.count == 1, lib.job != nil, Date() < end {
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001))
-    }
+    try waitFor("Add did not publish a photo to rate") { lib.photos.count > 1 || lib.job == nil }
     guard let pending = lib.photos.last, pending.needsDetails else { throw Failure("Expected an unfinished photo") }
     rate([first.id, pending.id], 5)
     if interruption == .move {
@@ -888,8 +889,7 @@ private enum Interruption { case cancel, abandon, move }
         defer { lib.stopMonitoring() }
         lib.ingest([files[2]], destination: destination, photographer: "")
         _ = lib.cull(.flag(.pick, advance: true))
-        let end = Date(timeIntervalSinceNow: 10)
-        while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        try waitFor("Import did not finish between ratings") { lib.job == nil }
         _ = lib.cull(.rate(5, advance: false))
         let saved = try db.load()
         guard lib.job == nil, lib.error == nil, saved.first?.flag == .pick,
@@ -908,8 +908,7 @@ private enum Interruption { case cancel, abandon, move }
         try bytes.write(to: file)
     }
     lib.ingest(Array(files.prefix(2)), destination: out, photographer: "")
-    let end = Date(timeIntervalSinceNow: 10)
-    while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    try waitFor("Copy did not finish merging duplicate destinations") { lib.job == nil }
     guard lib.job == nil, lib.error == nil, lib.photos.map(\.url) == [files[2]],
           try lib.catalogue.load().map(\.url) == [files[2]] else { throw Failure("Duplicate rows after Copy retry") }
     // The transfer plan predates restoration of this edited destination.
@@ -919,8 +918,7 @@ private enum Interruption { case cancel, abandon, move }
     let stale = Library(catalogue: lib.catalogue, loaded: [], folders: [], filters: [])
     defer { stale.stopMonitoring() }
     stale.ingest([files[0]], destination: out, photographer: "")
-    let deadline = Date(timeIntervalSinceNow: 10)
-    while stale.job != nil, Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    try waitFor("Copy did not finish checking the restored destination") { stale.job == nil }
     guard stale.job == nil, stale.photos.isEmpty,
           stale.error?.components(separatedBy: " · ").last == "Another catalogue entry already uses this destination.",
           try lib.catalogue.load().map(\.rating) == [5] else {
@@ -944,8 +942,7 @@ private enum Interruption { case cancel, abandon, move }
     }
     for selection in [Array(files.prefix(2)), Array(files.suffix(2)), files, Array(files.suffix(2))] {
         lib.ingest(selection, destination: out, photographer: "")
-        let end = Date(timeIntervalSinceNow: 10)
-        while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        try waitFor("Copy did not finish the camera family and sidecars") { lib.job == nil }
         let names = try FileManager.default.contentsOfDirectory(atPath: out.path).filter { $0.hasPrefix("IMG_") }
         let count = selection == Array(files.prefix(2)) ? 1 : 2
         guard lib.job == nil, names.count == count * 3,
@@ -999,8 +996,7 @@ private enum Interruption { case cancel, abandon, move }
     let files = [root.appending(path: "damaged.CR3"), root.appending(path: "other.NEF")]
     for (i, file) in files.enumerated() { try Data([UInt8(i)]).write(to: file) }
     lib.ingest(files, destination: folder, photographer: "")
-    let end = Date(timeIntervalSinceNow: 10)
-    while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    try waitFor("Copy did not finish reporting unreadable originals") { lib.job == nil }
     for file in files {
         guard lib.job == nil, lib.error?.contains(file.path) == true,
               lib.error?.contains("Invalid or unsupported image.") == true,
@@ -1214,20 +1210,19 @@ func checkMixedDeliveries(_ root: URL) throws {
             }
             return nil
         }
-        let end = Date(timeIntervalSinceNow: 5)
-        while Date() < end {
-            if let texture = try surface(view.host)?.captureTexture() {
-                guard texture.width == width, texture.height == 320, let image = CIImage(mtlTexture: texture, options: nil) else {
-                    throw Failure("Wrong grain preview dimensions")
-                }
-                var sample = [UInt8](repeating: 0, count: 180 * 320 * 4)
-                context.render(image, toBitmap: &sample, rowBytes: 180 * 4, bounds: CGRect(x: 0, y: 0, width: 180, height: 320),
-                               format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
-                return sample
-            }
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        var captured: MTLTexture?
+        try waitFor("Missing grain preview") {
+            captured = try surface(view.host)?.captureTexture()
+            return captured != nil
         }
-        throw Failure("Missing grain preview")
+        guard let texture = captured else { throw Failure("Missing grain preview") }
+        guard texture.width == width, texture.height == 320, let image = CIImage(mtlTexture: texture, options: nil) else {
+            throw Failure("Wrong grain preview dimensions")
+        }
+        var sample = [UInt8](repeating: 0, count: 180 * 320 * 4)
+        context.render(image, toBitmap: &sample, rowBytes: 180 * 4, bounds: CGRect(x: 0, y: 0, width: 180, height: 320),
+                       format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        return sample
     }
     let full = try frame(width: 480)
     guard full == texture else { throw Failure("Grain changed between preview and click") }
@@ -2160,7 +2155,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         return field
     }
     let late = field()
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    try nextTurn("The number did not spend a turn outside the window")
     window.contentView?.addSubview(late)
     try waitFor("The field does not take the keyboard") { late.currentEditor()?.selectedRange.length == 5 }
     late.removeFromSuperview()
@@ -2169,7 +2164,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     let closed = field()
     window.contentView?.addSubview(closed)
     closed.release()
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    try nextTurn("The queued keyboard request did not run")
     guard closed.currentEditor() == nil else { throw Failure("A closed number opens again") }
 }
 
@@ -2208,18 +2203,18 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard lib.photos[0].rating == 5 else { throw Failure("Digits no longer rate the photo") }
     try press(29, "0")
 
+    try waitFor("The photo never took the keyboard") { window.firstResponder is NSView }
+    let canvas = window.firstResponder
     let rail = window.convertFromScreen(spoken.frame("Exposure")), row = SliderScale.row
     let number = CGPoint(x: rail.maxX + row.gap + row.field_width - 18, y: rail.midY)
     window.mouse = number
     func open() throws {
-        // The last number leaves in the next update.
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        spoken.host.layoutSubtreeIfNeeded()
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             guard let event = NSEvent.mouseEvent(with: type, location: number, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
             else { throw Failure("No mouse event") }
             window.sendEvent(event)
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
         }
         try waitFor("A click on the number does not let you type") { window.firstResponder is NSTextView }
     }
@@ -2239,8 +2234,9 @@ func checkMixedDeliveries(_ root: URL) throws {
     for zoomed in [true, false] {
         try open()
         window.makeFirstResponder(nil)
-        // The photo gets the keyboard back a few updates later, more than 0.1 s on a slow Mac.
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+        try waitFor("The photo did not regain the keyboard after closing Exposure") {
+            window.firstResponder === canvas
+        }
         try press(49, " ")
         guard (lib.workspace.zoom != 0) == zoomed else { throw Failure("Space does not zoom after a number closes") }
     }
@@ -2270,22 +2266,21 @@ func checkMixedDeliveries(_ root: URL) throws {
     window.orderBack(nil)
     defer { window.close() }
     host.layoutSubtreeIfNeeded()
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.25))
-    window.recalculateKeyViewLoop()
-    func monitor(_ view: NSView) -> WorkspaceKeys.KeyView? {
-        if let keys = view as? WorkspaceKeys.KeyView { return keys }
-        for child in view.subviews {
-            if let keys = monitor(child) { return keys }
-        }
-        return nil
+    try waitFor("No workspace key monitor or photo focus") {
+        lib.keyboard.view?.handle != nil && window.firstResponder is NSView
     }
-    guard let keys = monitor(host) else { throw Failure("No workspace key monitor") }
+    guard let keys = lib.keyboard.view else { throw Failure("No workspace key monitor") }
+    window.recalculateKeyViewLoop()
+    func update() throws {
+        try nextTurn("The workspace did not process the previous event")
+        host.layoutSubtreeIfNeeded()
+    }
     func press(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { throw Failure("No key event") }
         if window.firstResponder is NSTextView || keys.handle?(event) != true { window.sendEvent(event) }
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        try update()
     }
     func mouse(_ type: NSEvent.EventType, _ point: CGPoint) throws {
         window.mouse = host.convert(point, to: nil)
@@ -2293,11 +2288,11 @@ func checkMixedDeliveries(_ root: URL) throws {
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
         window.sendEvent(event)
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        try update()
     }
     // A field appears in the next update, later on a busy Mac.
     func editor(_ missing: String) throws -> NSTextView {
-        for _ in 0..<100 where !(window.firstResponder is NSTextView) { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+        try waitFor(missing) { window.firstResponder is NSTextView }
         guard let editor = window.firstResponder as? NSTextView else { throw Failure(missing) }
         return editor
     }
@@ -2317,17 +2312,17 @@ func checkMixedDeliveries(_ root: URL) throws {
             }
         }
     }
-    func toPhoto() {
+    func toPhoto() throws {
         lib.send(.grid)
         lib.send(.develop)
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        try update()
     }
     lib.keyboard.reachesAll = { false }
-    toPhoto()
+    try toPhoto()
     try hides("on the photo")
     try hides("with Option on the photo", .option)
     for (key, shift) in tab {
-        toPhoto()
+        try toPhoto()
         lib.keyboard.reachesAll = { true }
         try hides("with Option and Keyboard navigation", .option)
         try press(48, key, shift)
@@ -2393,7 +2388,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.select(photos[0])
     lib.selected = [photos[0].id, photos[1].id]
     lib.autoSync = true
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    try update()
     let moved = CGPoint(x: thumb.x + 20, y: thumb.y)
     try mouse(.leftMouseDown, thumb)
     try mouse(.leftMouseDragged, moved)
@@ -2408,7 +2403,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     // Another source can still change the photo. Keep both selected for Auto Sync.
     lib.current = photos[1].id
     lib.selected = [photos[0].id, photos[1].id]
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    try update()
     let end = CGPoint(x: moved.x + 12, y: moved.y)
     try mouse(.leftMouseDragged, end)
     let resumed = lib.draft != nil
@@ -2440,7 +2435,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     ]
     for (name, interrupt) in interruptions {
         lib.select(photos[0])
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        try update()
         let before = lib.photos.map(\.edits)
         let rating = lib.photos[0].rating
         try mouse(.leftMouseDown, thumb)
@@ -2449,16 +2444,15 @@ func checkMixedDeliveries(_ root: URL) throws {
         try press(6, "z", .command)
         guard lib.draft?.edits == preview.edits, lib.photos.map(\.edits) == before else { throw Failure("Undo interrupted drag") }
         try interrupt()
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-        let cancelled = lib.draft == nil
+        try waitFor("Drag did not cancel after \(name)") { lib.draft == nil }
         try mouse(.leftMouseDragged, end)
         try mouse(.leftMouseUp, end)
         window.key = true
         if lib.presenting { lib.cancelPresentation() }
         if !lib.develop { lib.send(.develop) }
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        try update()
         try press(124, "\u{f703}", arrow)
-        if !cancelled || lib.draft != nil || lib.photos.map(\.edits) != before || lib.current != photos[1].id || lib.photos[0].rating != rating {
+        if lib.draft != nil || lib.photos.map(\.edits) != before || lib.current != photos[1].id || lib.photos[0].rating != rating {
             failures.append("Unfinished drag or lost navigation after \(name)")
         }
     }
@@ -2469,9 +2463,9 @@ func checkMixedDeliveries(_ root: URL) throws {
     try mouse(.leftMouseUp, number)
     _ = try editor("No numeric entry")
     window.makeFirstResponder(nil)
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    try waitFor("The number did not release the keyboard") { lib.keyboard.entry == nil && window.firstResponder is NSView }
     lib.select(photos[2])
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    try update()
     let zoom = lib.workspace.zoom
     try press(49, " ")
     if lib.workspace.zoom == zoom { failures.append("Lost Space after numeric entry") }
@@ -2481,7 +2475,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         lib.select(photos[0])
         if sync { lib.selected = [photos[0].id, photos[1].id] }
         lib.autoSync = sync
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        try update()
         let before = lib.photos.map(\.edits.exposure), typed = sync ? 2.5 : 1.5
         try mouse(.leftMouseDown, number)
         try mouse(.leftMouseUp, number)
@@ -2491,7 +2485,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         lib.refresh()
         guard window.firstResponder === editor else { throw Failure("A refresh ends the numeric entry") }
         lib.select(photos[2])
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        try update()
         try press(36, "\r")
         let after = lib.photos.map(\.edits.exposure)
         if after != [typed, sync ? typed : before[1], before[2]] || lib.current != photos[2].id || lib.selected != [photos[2].id] {
@@ -2502,7 +2496,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     let layout = WorkspaceLayout(size: host.bounds.size, leftVisible: true, rightVisible: true)
     // Search lives in the Library, below the navigator and its heading.
     lib.send(.grid)
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+    try update()
     let search = CGPoint(x: layout.left / 2, y: layout.header + Style.headerHeight + layout.navigator + Style.groupGap + 12)
     try mouse(.leftMouseDown, search)
     try mouse(.leftMouseUp, search)
@@ -2515,12 +2509,14 @@ func checkMixedDeliveries(_ root: URL) throws {
     let match = lib.active
     try press(35, "p")
     try press(23, "5")
-    if lib.filter.search != "xp5" || lib.active?.flag != match?.flag || lib.active?.rating != match?.rating {
+    try waitFor("Search did not receive xp5") { lib.filter.search == "xp5" }
+    if lib.active?.flag != match?.flag || lib.active?.rating != match?.rating {
         failures.append("Search typed a flag or rating")
     }
     try press(7, "x")
     try press(35, "p")
-    if lib.current != nil || lib.develop || lib.filter.search != "xp5xp" || !(window.firstResponder is NSTextView) {
+    try waitFor("Search did not clear the last match") { lib.filter.search == "xp5xp" && lib.current == nil }
+    if lib.develop || !(window.firstResponder is NSTextView) {
         failures.append("Search lost focus on the last match")
     }
     try press(48, "\t")
@@ -2648,8 +2644,11 @@ func checkMixedDeliveries(_ root: URL) throws {
             lib.step(-1)
             guard lib.previewEdits(for: photos[0]) == nil else { throw Failure("Stepping back revived a preview") }
             lib.hover(.preset(preset))
+            let dwell = lib.dwell
             lib.step(1)
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
+            var finished = false
+            Task { await dwell?.value; finished = true }
+            try waitFor("Preset hover did not finish after selection changed") { finished }
             guard lib.previewEdits(for: photos[1]) == nil else { throw Failure("A delayed preview followed the selection") }
             lib.step(-1)
             lib.selected = Set(photos[0...1].map(\.id))
@@ -2903,7 +2902,7 @@ private func checkImportSafety() throws -> Bool {
     guard sqlite3_open(folder.appending(path: "Catalogue.sqlite").path, &writer) == SQLITE_OK,
           sqlite3_exec(writer, "BEGIN EXCLUSIVE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot hold project open") }
     projects.open(nil)
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    try nextTurn("The window did not respond while the catalogue was locked")
     guard projects.opening else { throw Failure("Blocked project read held the window") }
     projects.stopOpening()
     guard !projects.busy, projects.library === current, sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else {
@@ -2939,6 +2938,7 @@ private func checkImportSafety() throws -> Bool {
     let release = DispatchSemaphore(value: 0)
     defer { release.signal() }
     let delay = OSAllocatedUnfairLock<Duration?>(initialState: nil)
+    let expired = OSAllocatedUnfairLock(initialState: false)
     Task {
         var options = ExportOptions()
         options.conflict = .replace
@@ -2946,15 +2946,22 @@ private func checkImportSafety() throws -> Bool {
             let batch = try await lib.worker.prepareExport(photos, catalogue: photos, folder: folder, options: options) { previous in
                 let start = ContinuousClock.now
                 DispatchQueue.main.async { delay.withLock { $0 = start.duration(to: .now) } }
-                guard release.wait(timeout: .now() + 5) == .success else { throw Failure("Blocked window") }
-                try FileManager.default.removeItem(at: previous)
+                for _ in 0..<30 {
+                    if release.wait(timeout: .now() + 1) == .success {
+                        return try FileManager.default.removeItem(at: previous)
+                    }
+                }
+                expired.withLock { $0 = true }
+                throw Failure("Window did not release the replacement")
             }
             lib.export(batch)
             lib.confirmReplacement()
         } catch { lib.error = error.localizedDescription }
     }
     try waitFor("Replacement did not start") { delay.withLock { $0 != nil } || lib.error != nil }
-    guard let delay = delay.withLock({ $0 }), delay < .milliseconds(50) else { throw Failure("Window blocked while replacing a file") }
+    guard let delay = delay.withLock({ $0 }) else { throw Failure(lib.error ?? "Replacement failed") }
+    // Scripts/check-response.sh enforces the latency limits on an idle machine.
+    print("Response Replace \(delay / .milliseconds(1)) ms")
     let undo = UndoManager()
     lib.undo = undo
     undo.groupsByEvent = false
@@ -2981,8 +2988,7 @@ private func checkImportSafety() throws -> Bool {
     lib.paste()
     undo.endUndoGrouping()
     try waitFor("Paste blocked the window") { response != nil }
-    guard let response, response < .milliseconds(50) else { throw Failure("Paste waited for the drive") }
-    print("Main actor response during Paste on 200 RAWs: \(response)")
+    if let response { print("Response Paste \(response / .milliseconds(1)) ms") }
     let saved = try catalogue.load().filter(\.isRaw)
     guard saved.count == 200, saved.allSatisfy({ $0.rendering?.earlier?.version == 3 && $0.edits.exposure == 1 }) else {
         throw Failure("Paste missed upgraded RAWs while the drive was blocked")
@@ -2990,7 +2996,8 @@ private func checkImportSafety() throws -> Bool {
     guard let job = lib.job else { throw Failure("Missing export job") }
     let start = ContinuousClock.now
     lib.stopJob()
-    guard start.duration(to: .now) < .milliseconds(50) else { throw Failure("Stop waited for the drive") }
+    print("Response Stop \(start.duration(to: .now) / .milliseconds(1)) ms")
+    guard job.isCancelled else { throw Failure("Stop did not cancel the stalled job") }
     let previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
     guard setenv("FLOWSTATE_HOME", root.appending(path: "BlockedSwitch").path, 1) == 0 else { throw Failure("Cannot isolate project") }
     defer {
@@ -3006,6 +3013,7 @@ private func checkImportSafety() throws -> Bool {
     Task { await job.value; drained = true }
     release.signal()
     try waitFor("Replacement did not finish") { drained }
+    guard !expired.withLock({ $0 }) else { throw Failure("Window did not release the replacement within 30 s") }
     guard lib.exportSummary == nil, (try? catalogue.exports(of: first)) == nil,
           !FileManager.default.fileExists(atPath: folder.appending(path: photos[1].name).path),
           try catalogue.load().first(where: { $0.id == photos[0].id })?.edits.exposure == 1 else {

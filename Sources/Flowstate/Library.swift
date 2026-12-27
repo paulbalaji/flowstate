@@ -232,7 +232,7 @@ final class Library {
     }
 
     @ObservationIgnored private var pointerChoice: Choice?
-    @ObservationIgnored private var dwell: Task<Void, Never>?
+    @ObservationIgnored private(set) var dwell: Task<Void, Never>?
     @ObservationIgnored private var resumeHover = ContinuousClock.now
     private var trial: Photo?
 
