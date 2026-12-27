@@ -51,7 +51,6 @@ typedef struct {
         float shadow_tint;
         float hue[3], saturation[3]; // red, green, blue primaries
     } calibration;
-    bool neutral_profile; // flatter global response on the colour base
 } sg_develop_settings;
 
 void sg_develop_defaults(sg_develop_settings *out);

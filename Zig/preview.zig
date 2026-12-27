@@ -377,11 +377,16 @@ const Preview = struct {
         inline for (point.tables, 0..) |table, i| {
             if (table != null) flags |= 64 << i;
         }
-        if (options.monochrome or s.black_and_white or grey) {
+        if (grey) {
             var controls: [8]d.Control = undefined;
             for (&controls, s.grey_mix) |*control, amount| control.* = .{ .hue = 0, .saturation = 0, .luminance = amount };
             t.grey = try mixer.wheel(controls);
             flags |= 1024;
+        } else if (options.monochrome or s.black_and_white) {
+            // Hue and gamut adjustments in the camera step preserve Y.
+            // Keep RGB only when another control still needs the channels.
+            const needs_colour = flags & (4 | 8 | 16 | 32 | 64 | 128 | 256 | 512) != 0 or s.highlights != 0 or s.shadows != 0;
+            flags |= if (self.frame != null and !needs_colour) @as(u32, 1 << 15) else 2048;
         }
         if (s.vibrance != 0) flags |= 4096;
         if (s.saturation != 0) flags |= 8192;
@@ -402,11 +407,10 @@ const Preview = struct {
             .hues = s.calibration.hue,
             .sat = s.calibration.saturation,
         };
-        if (s.neutral_profile) flags |= 1 << 15;
         var src: u32 = 0;
         if (s.highlights != 0 or s.shadows != 0) {
-            // Camera, Calibration, Contrast, endpoints and Neutral.
-            const early = 2 | 4 | 8 | 16 | (1 << 15) | (1 << 26);
+            // Camera, Calibration, Contrast, and endpoints.
+            const early = 2 | 4 | 8 | 16 | (1 << 26);
             plan.sizes[3] = self.width * self.height * 12;
             plan.add("colour", flags & early, self.width, self.height, .{ 0, 3, 0, 0 }, data);
             try plan.local(self.width, self.height, s);
@@ -671,11 +675,11 @@ test "reduced RAW keeps fractional camera colours and reverses the crop across p
     const preview = sg_preview_prepare(w, 1, w, &source, &input) orelse return if (sg_metal_available()) error.Metal else error.SkipZigTest;
     defer sg_preview_release(preview);
     try std.testing.expectEqual(@intFromPtr(samples.ptr), @intFromPtr(input));
-    for ([_]f64{ 0, -1.25, -1.25, 1.5, 0 }, 0..) |ev, i| {
-        const edits = d.Settings{ .neutral_profile = i == 1, .grey_mix = @splat(if (i == 2) 25 else 0) };
-        const options = raw.Settings{ .monochrome = i == 2, .exposure_ev = ev, .develop = &edits };
+    for ([_]f64{ 0, -1.25, -1.25, 1.5, 0, 0 }, 0..) |ev, i| {
+        const edits = d.Settings{ .grey_mix = @splat(if (i == 2) 25 else 0) };
+        const options = raw.Settings{ .monochrome = i == 2 or i == 4, .exposure_ev = ev, .develop = &edits };
         var expected: [w]Pixel = undefined;
-        try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, if (options.monochrome) 2 else if (edits.neutral_profile) 0 else 1, &expected, w, 1, &options));
+        try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, if (options.monochrome) 2 else 1, &expected, w, 1, &options));
         var seconds: f64 = undefined;
         const actual = sg_preview_render(preview, &options, &seconds) orelse return error.Metal;
         for (expected, actual[0..w]) |reference, result| {

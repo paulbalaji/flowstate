@@ -22,7 +22,6 @@ const Controls = struct {
 
     fn visit(self: *Controls, comptime name: [:0]const u8, ptr: anytype) void {
         const T = @TypeOf(ptr.*);
-        if (comptime std.mem.eql(u8, name, "neutral_profile")) return;
         if (T == d.Curve) {
             self.scalar(name, &self.knots[self.curve][1].y);
             self.curve += 1;
@@ -148,5 +147,5 @@ export fn sweep_resident_bytes() usize {
 const raw = @import("raw_develop.zig");
 
 pub export fn sweep_profile(frame: *const raw.Prepared, pixels: [*][4]u16, w: usize, h: usize, options: *const raw.Settings) c_int {
-    return raw.profileSized(frame, if (options.monochrome) 2 else 1, pixels, w, h, options);
+    return raw.sg_raw_profile(frame, if (options.monochrome) 2 else 1, pixels, w, h, options);
 }

@@ -1,5 +1,5 @@
 //! Cache unbalanced linear camera codes for the supported interpolations
-//! and photo metadata. Each render borrows the camera profile and decoded XMP.
+//! and photo metadata. Only reference renders borrow external profiles.
 const std = @import("std");
 const zr = @import("zr_correct.zig");
 const profile = @import("profile_render.zig");
@@ -487,6 +487,15 @@ fn Reduction(comptime Sample: type) type {
 }
 
 pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared) c_int {
+    return reduce(source, w, h, out, false);
+}
+
+// Only the external reference treatments need to revisit sensor samples.
+pub export fn sg_raw_reference_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared) c_int {
+    return reduce(source, w, h, out, true);
+}
+
+fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, reference: bool) c_int {
     const src = source orelse return 1;
     if (out == null) return 1;
     if (w == 0 or h == 0 or w >= src.width or h >= src.height) return 2;
@@ -516,12 +525,12 @@ pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?
         return 5;
     };
     dst.cache = null;
-    dst.cube = preview.Cube.create() catch {
+    dst.cube = if (reference) preview.Cube.create() catch {
         dst.cube = null;
         sg_raw_release(dst);
         return 5;
-    };
-    if (@max(w, h) <= 2048) {
+    } else null;
+    if (reference and @max(w, h) <= 2048) {
         dst.cache = allocator.create(PreviewCache) catch null;
         if (dst.cache) |cache| cache.* = .{};
     }
@@ -533,7 +542,7 @@ pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?
         sg_raw_release(dst);
         return 5;
     };
-    if (src.nativeColour()) {
+    if (reference and src.nativeColour()) {
         const native = src.native orelse src;
         _ = Handle.of(native).users.fetchAdd(1, .monotonic);
         dst.native = native;
@@ -559,26 +568,29 @@ fn profileTone(exposure_ev: f64, samples: *profile.Response) void {
 }
 
 pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]Pixel, w: usize, h: usize, settings: ?*const Settings) c_int {
-    if (w != frame.width or h != frame.height) return 2;
-    return profileSized(frame, selection, rgba, w, h, settings);
-}
-
-pub fn profileSized(frame: *const Prepared, selection: c_int, rgba: [*]Pixel, w: usize, h: usize, settings: ?*const Settings) c_int {
+    const edits = settings orelse return 1;
+    var width = frame.width;
+    var height = frame.height;
+    if (edits.develop) |d| {
+        if (stages.sg_develop_size(frame.width, frame.height, d, &width, &height) != 0) return 8;
+    }
+    if (w != width or h != height) return 2;
     const output = allocator.alloc(Linear, frame.width * frame.height) catch return 5;
     defer allocator.free(output);
-    const target = Destination{ .data = @ptrCast(rgba), .stride = 4 * w, .width = w, .height = h, .built_in = true };
-    return renderProfile(frame, selection, output, target, settings);
+    const target = Destination{ .data = @ptrCast(rgba), .stride = 4 * w, .width = w, .height = h, .built_in = true, .cancelled = edits.cancelled };
+    return renderProfile(frame, selection, output, target, edits.*);
 }
 
 pub export fn sg_raw_profile_linear(frame: *const Prepared, selection: c_int, pixels: ?[*]Linear, count: usize, settings: ?*const Settings) c_int {
     const data = pixels orelse return 1;
     const n = frame.width * frame.height;
     if (count != 3 * n) return 2;
-    return renderProfile(frame, selection, data[0..n], .{ .width = frame.width, .height = frame.height }, settings);
+    const edits = settings orelse return 1;
+    const target = Destination{ .width = frame.width, .height = frame.height, .cancelled = edits.cancelled };
+    return renderProfile(frame, selection, data[0..n], target, edits.*);
 }
 
-fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, target: Destination, settings: ?*const Settings) c_int {
-    const edits = (settings orelse return 1).*;
+fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, target: Destination, edits: Settings) c_int {
     if (!edits.valid()) return 8;
     const choice = std.enums.fromInt(Selection, selection) orelse return 8;
     var response: profile.Response = undefined;
@@ -586,7 +598,6 @@ fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, tar
     const status = render(frame, job, false, job.ramp);
     if (status != 0) return status;
     var develop_settings = if (edits.develop) |d| d.* else stages.Settings{};
-    develop_settings.neutral_profile = choice == .neutral;
     develop_settings.black_and_white = choice == .monochrome;
     return target.finish(frame, output, null, null, develop_settings, null, .texture);
 }
@@ -671,6 +682,44 @@ fn readProfile(frame: *const Prepared, data: []const u8) !Profile {
 fn asShot(frame: *const Prepared, p: ?Profile) ![2]f64 {
     if (frame.model == .iphone) return frame.model.iphone.asShot();
     return wb.asShot(p.?, frame.referenceWhite());
+}
+
+// Measure the unbalanced camera values, even when the screen is showing
+// Monochrome. Use the same illuminant solve and limits as As Shot.
+pub export fn sg_raw_pick_white(source: ?*const Prepared, x: usize, y: usize, settings: ?*Settings) c_int {
+    const frame = source orelse return 1;
+    const edits = settings orelse return 1;
+    if (x >= frame.width or y >= frame.height) return 2;
+    var sum: RGB = @splat(0);
+    var count: usize = 0;
+    for (y -| 3..@min(y + 4, frame.height)) |row| {
+        for (x -| 3..@min(x + 4, frame.width)) |col| {
+            const upright = row * frame.width + col;
+            const i = if (frame.rotate()) col * frame.height + (frame.height - 1 - row) else if (frame.reverse) frame.width * frame.height - 1 - upright else upright;
+            var sample: RGB = undefined;
+            if (frame.colour.averages.len != 0) {
+                for (&sample, frame.colour.averages[i]) |*v, c| v.* = c;
+            } else {
+                for (&sample, frame.pixels(frame.colour)[i]) |*v, c| v.* = @floatFromInt(c);
+            }
+            if (@min(sample[0], sample[1], sample[2]) <= 0 or @max(sample[0], sample[1], sample[2]) >= 65535) continue;
+            for (&sum, sample) |*v, c| v.* += c;
+            count += 1;
+        }
+    }
+    if (count == 0 or @max(sum[0], sum[1], sum[2]) < 65.535 * @as(f64, @floatFromInt(count))) return 8;
+    const p = if (frame.model == .iphone) blk: {
+        const phone = frame.model.iphone;
+        const p, const capture = @import("iphone_import.zig").embeddedWhite(phone.first, phone.second, phone.analog) catch return 4;
+        for (&sum, capture) |*v, gain| v.* *= gain;
+        break :blk p;
+    } else frame.camera_profile orelse return 4;
+    const k, const tint = wb.asShot(p, sum) catch return 8;
+    const position = wb.sliderPosition(k, tint);
+    edits.temperature = position[0];
+    edits.tint = position[1];
+    edits.custom_white = true;
+    return 0;
 }
 
 pub export fn sg_raw_as_shot(source: ?*const Prepared, dcp: ?[*]const u8, len: usize, out: ?*Settings) c_int {
@@ -891,7 +940,7 @@ const Destination = struct {
         };
         if (cache) |c| {
             if (c.stage != null) c.restore(&picture);
-            stages.applyFrom(&picture, remaining, allocator, c, c.stage orelse .profile, save) catch |err| {
+            stages.applyFrom(&picture, remaining, allocator, c, c.stage orelse .contrast, save) catch |err| {
                 c.stage = null;
                 return failure(err);
             };
@@ -1215,7 +1264,11 @@ test "preview keeps native samples after release and integrates signed light" {
         src.input.imported = imported;
         src.iso = iso;
         var small: ?*Prepared = null;
-        const status = sg_raw_reduce(src, 2, 3, &small);
+        var preview_frame: ?*Prepared = null;
+        try std.testing.expectEqual(0, sg_raw_reduce(src, 2, 3, &preview_frame));
+        defer sg_raw_release(preview_frame);
+        try std.testing.expect(preview_frame.?.native == null);
+        const status = sg_raw_reference_reduce(src, 2, 3, &small);
         sg_raw_release(src);
         try std.testing.expectEqual(0, status);
         defer sg_raw_release(small);
@@ -1859,7 +1912,7 @@ test "dragging between controls matches a fresh preview after curve, crop and ex
     const frame = testFrame(.q3, &camera, 32);
     const profile_data = testProfile("LEICA Q3", "Adobe Standard v2");
     var small: ?*Prepared = null;
-    try std.testing.expectEqual(0, sg_raw_reduce(&frame, 16, 10, &small));
+    try std.testing.expectEqual(0, sg_raw_reference_reduce(&frame, 16, 10, &small));
     defer sg_raw_release(small);
     var fresh = small.?.*;
     fresh.cache = null;
@@ -1867,7 +1920,7 @@ test "dragging between controls matches a fresh preview after curve, crop and ex
     var edits = stages.Settings{ .texture = 60, .dehaze = 35, .grain = 40 };
     edits.curves[0] = .{ .points = &points, .count = points.len };
     var options = Settings{ .develop = &edits };
-    for (0..17) |i| {
+    for (0..15) |i| {
         switch (i) {
             0 => {},
             1, 2 => edits.grain += 5,
@@ -1884,10 +1937,8 @@ test "dragging between controls matches a fresh preview after curve, crop and ex
                 points[1].y = 0.45;
                 edits.mixer[0].hue = -60;
             },
-            13 => edits.neutral_profile = true,
-            14 => edits.grain = 55,
-            15 => edits.neutral_profile = false,
-            16 => edits.black_and_white = true,
+            13 => edits.grain = 55,
+            14 => edits.black_and_white = true,
             else => unreachable,
         }
         var actual: [160]Pixel = @splat(@splat(0));
@@ -1970,7 +2021,7 @@ test "matrix profile checks requests, shares preparation and reverses the reduce
         .baseline = 0,
     };
     var out: [3]Pixel = undefined;
-    try std.testing.expectEqual(4, sg_raw_profile(&frame, 0, &out, 3, 1, &.{}));
+    try std.testing.expectEqual(4, sg_raw_profile(&frame, 1, &out, 3, 1, &.{}));
     frame.camera_profile = measured.eos5d4;
     try std.testing.expectEqual(2, sg_raw_profile(&frame, 1, &out, 1, 3, &.{}));
     try std.testing.expectEqual(8, sg_raw_profile(&frame, -1, &out, 3, 1, &.{}));
@@ -2031,7 +2082,7 @@ test "All profiles keep balanced ramps neutral through exposure and both spectra
         for (&ramp, 0..) |*pixel, i| {
             for (pixel, white) |*v, gain| v.* = @intFromFloat(@round(gain * 65535 * @as(f64, @floatFromInt(i)) / (ramp.len - 1)));
         }
-        for ([_]c_int{ 0, 1, 2 }) |choice| {
+        for ([_]c_int{ 1, 2 }) |choice| {
             var mid: u16 = 0;
             for ([_]f64{ -5, 0, 5 }) |ev| {
                 const edits = Settings{ .custom_white = true, .temperature = k, .exposure_ev = ev };
@@ -2092,4 +2143,57 @@ test "Colour recovers bright light before the curve when exposure is pulled" {
     const raised = Settings{ .exposure_ev = 3, .develop = &develop_settings };
     try std.testing.expectEqual(0, sg_raw_profile(&frame, 1, &pixels, camera.len, 1, &raised));
     try std.testing.expectEqual(Pixel{ 65535, 65535, 65535, 65535 }, pixels[0]);
+}
+
+test "all seven cameras pick a neutral before the profile and deliver edited ProPhoto TIFF pixels" {
+    const models = [_]Model{
+        .q3,                                                                                                .gr3,                                                                           .zr, .{ .a7iv = .lossless },
+        .{ .r6 = .{ .cal = std.mem.zeroes(@import("r6_mosaic.zig").Calibration), .geometry = undefined } }, .{ .canon5d4 = .{ .high_pedestal = false, .orientation = 1, .shadows = .{} } },
+        .{ .iphone = .{
+            .first = measured.eos5d4.matrix1.?,
+            .second = measured.eos5d4.matrix2.?,
+            .analog = .{ 2, 1, 1.6 },
+            .sites = &.{},
+            .model = wb.iphone_models[0],
+            .embedded = null,
+        } },
+    };
+    for (models) |model| {
+        var pixels: [12 * 8]Camera = @splat(@splat(0));
+        var frame = testFrame(model, &pixels, 12);
+        // The DNG fixtures lend a dual-illuminant calibration, as a DNG does.
+        if (model != .iphone) frame.camera_profile = measured.cameras.get(model).matrices orelse measured.eos5d4;
+        frame.neutral = .{ 0.5, 1, 0.625 };
+        var settings: Settings = undefined;
+        try std.testing.expectEqual(0, sg_raw_as_shot(&frame, null, 0, &settings));
+        try std.testing.expectEqual(8, sg_raw_pick_white(&frame, 4, 4, &settings));
+        const target = try cameraTransform(&frame, .{ .temperature = 5300, .tint = 8, .custom_white = true });
+        for (pixels[0..], 0..) |*pixel, i| {
+            if (i % 12 < 8) {
+                for (pixel, target.neutral) |*v, k| {
+                    v.* = @intFromFloat(@round(12000 * k));
+                }
+            } else pixel.* = .{ 13000, 8000, 4500 };
+        }
+        try std.testing.expectEqual(0, sg_raw_pick_white(&frame, 3, 4, &settings));
+        try std.testing.expect(settings.custom_white and settings.valid());
+        var develop_settings = stages.Settings{ .turns = 1 };
+        settings.develop = &develop_settings;
+        for ([_]c_int{ 1, 2 }) |choice| {
+            var out: [pixels.len]Pixel = undefined;
+            try std.testing.expectEqual(0, sg_raw_profile(&frame, choice, &out, 8, 12, &settings));
+            var greys: usize = 0;
+            for (out) |pixel| {
+                try std.testing.expectEqual(65535, pixel[3]);
+                if (@max(pixel[0], pixel[1], pixel[2]) - @min(pixel[0], pixel[1], pixel[2]) < 100) greys += 1;
+            }
+            try std.testing.expectEqual(@as(usize, if (choice == 2) 96 else 64), greys);
+            var warmed = settings;
+            warmed.temperature += 500;
+            warmed.tint += 20;
+            var changed: [pixels.len]Pixel = undefined;
+            try std.testing.expectEqual(0, sg_raw_profile(&frame, choice, &changed, 8, 12, &warmed));
+            try std.testing.expect(!std.mem.eql(Pixel, &out, &changed));
+        }
+    }
 }

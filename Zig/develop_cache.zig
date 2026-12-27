@@ -8,7 +8,6 @@ const Point = @import("curve.zig").Point;
 // First setting read by each pass. Group controls that run together.
 pub const Stage = enum {
     calibration,
-    profile,
     contrast,
     highlights,
     mixer,
@@ -65,7 +64,6 @@ pub const Cache = struct {
 
     pub fn changed(self: *const Cache, settings: d.Settings) Stage {
         if (self.stage == null) return .texture;
-        if (settings.neutral_profile != self.settings.neutral_profile) return .profile;
         // The mixer runs before curves, which precede it in the C struct.
         var earliest: ?Stage = null;
         comptime var stage: Stage = .contrast;

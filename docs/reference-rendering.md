@@ -7,7 +7,7 @@
 ## Current RAW comparison path
 
 The shared path for profile TIFFs, matched JPEGs and RenderPairs is
-`sg_raw_prepare`, optional `sg_raw_reduce`, `sg_raw_render`, then
+`sg_raw_prepare`, optional `sg_raw_reference_reduce`, `sg_raw_render`, then
 `sg_raw_release`. The input selects lens correction, interpolation and
 import detail. The render selects the camera profile, colour or monochrome
 profile, white balance, exposure and Develop settings. A null camera profile
@@ -30,7 +30,7 @@ in full sensor coordinates and sample the requested rectangle. Its edges
 must fall on pixel boundaries. The app still uses Core Image for Develop
 and standard JPEGs.
 For the built-in Colour and Monochrome comparisons, use
-[`sg_raw_profile`](camera-profiles.md) on the same prepared frame.
+[`sg_raw_profile`](camera-profiles.md) after `sg_raw_prepare` and optional `sg_raw_reduce`. This reduction retains only camera averages and calibration. Release the original after reduction.
 These profiles use the photograph or the built-in camera measurements.
 They need no local Adobe files and do not change the app defaults.
 

@@ -308,6 +308,11 @@ float3 camera(float3 codes, device const Tables &t) {
     float a = low(v), b = high(v);
     float l = linear(t.cameraTone, a * 4096), h = linear(t.cameraTone, b * 4096);
     float3 toned = b == a ? float3(l) : select(l + (h - l) * ((v - a) / (b - a)), float3(h), v == b);
+    if (features & (1 << 15)) {
+        if (low(scene) > 1) return low(scene);
+        if (high(scene) < 0) return high(scene);
+        return grey(toned);
+    }
     float y = grey(v);
     if (y != 0) {
         float gain = grey(toned) / y;
@@ -333,10 +338,6 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
     else
         v *= p.exposure;
     if (features & 4) v = calibrate(v, p);
-    if (features & (1 << 15)) {
-        float y = grey(v);
-        if (y > 0 && y < 1) v *= 1 + .36f * (.18f - y) * (1 - y) / (.18f + .64f * y);
-    }
     if (features & 8)
         for (uint c = 0; c < 3; ++c)
             v[c] = lookup(t.contrast, v[c], false);
@@ -350,6 +351,7 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
         v = grey(v);
         v = monochrome(v, original, t.grey);
     }
+    if (features & 2048) v = grey(v);
     if (features & 4096) v = vibrance(v, p.vibrance);
     if (features & 8192) {
         float y = grey(v);

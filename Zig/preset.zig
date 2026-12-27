@@ -68,7 +68,7 @@ fn curve(a: Allocator, node: *const Node) !d.Curve {
     if (count < 2) return invalid;
     // Keep inset endpoints. Adding flat knots would also change the
     // curvature of the interior intervals in the natural spline.
-    if ((count == 2 and points[0].x == 0 and points[0].y == 0 and points[1].x == 1 and points[1].y == 1)) return .{};
+    if (count == 2 and points[0].x == 0 and points[0].y == 0 and points[1].x == 1 and points[1].y == 1) return .{};
     return .{ .points = (try a.dupe(Point, points[0..count])).ptr, .count = count };
 }
 
@@ -172,7 +172,6 @@ const Preset = struct {
     arena: std.heap.ArenaAllocator,
     raw: Raw = .{},
     edits: d.Settings = .{},
-    selection: profiles.Selection = .colour,
     unavailable: ?[*:0]const u8 = null,
     keys: [2]std.ArrayList([*:0]const u8) = .{ .empty, .empty },
 
@@ -268,9 +267,7 @@ const Preset = struct {
             request.table_monochrome = request.table_monochrome or mono;
         }
         const mapped = profiles.map(request);
-        self.selection = mapped.selection;
         self.edits.black_and_white = mapped.selection == .monochrome;
-        self.edits.neutral_profile = mapped.selection == .neutral;
         if (mapped.replaced) self.unavailable = try self.arena.allocator().dupeSentinel(u8, request.original(), 0);
         try self.fields(root, standalone, scratch);
         if (has_profile) try self.record("Look", true);
@@ -307,7 +304,7 @@ pub export fn sg_preset_settings(preset: *const Preset) *const Raw {
 }
 
 pub export fn sg_preset_profile(preset: *const Preset) profiles.Selection {
-    return preset.selection;
+    return if (preset.edits.black_and_white) .monochrome else .colour;
 }
 
 pub export fn sg_preset_unavailable_profile(preset: *const Preset) ?[*:0]const u8 {
@@ -392,9 +389,6 @@ test "profile amount, tables and nested curves never overwrite the picture edits
         try std.testing.expectEqual(0, d.sg_develop(&pixels, 6, 2, 1, 4, sg_preset_settings(handle).develop));
         try std.testing.expectEqualSlices(f32, &before, &pixels);
     }
-    const neutral = try fixture(start ++ "c:PresetType=\"Look\"><c:Name><r:Alt><r:li>Adobe Neutral</r:li></r:Alt></c:Name>" ++ end);
-    defer sg_preset_release(neutral);
-    try std.testing.expectEqual(.neutral, sg_preset_profile(neutral));
 }
 
 test "invalid documents, executable Lua, malformed tables and invalid sliders never yield a partial recipe" {
