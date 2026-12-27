@@ -282,9 +282,14 @@ pub const Plan = struct {
         const scale = field * field / (1 + 3 * growth);
         const fine_cell = @sqrt(base + 4.2 * scale * texture.fine * texture.fine);
         const coarse_cell = @sqrt(base + 9.2 * scale * texture.coarse * texture.coarse);
+        // Below the cell size floor, ease out of the fine texture by
+        // reducing neighbour rejection as the grain becomes resolvable.
+        const subpixel = @max(0, 1 - fine_cell * native / reference);
+        const fine_mix = texture.linear_growth * @max(0, 1 - 2 * field) * subpixel;
+        const sharpness = std.math.lerp(texture.sharpness, 0.20, fine_mix);
         const clump = texture.clump * @max(0, 1 - 2 * growth);
         const layers = [2]Layer{
-            Layer.init(fine_cell, texture.sharpness, surround, softness, fine, dye * coarse, edge, native, 0x73696c76),
+            Layer.init(fine_cell, sharpness, surround, softness, fine, dye * coarse, edge, native, 0x73696c76),
             Layer.init(coarse_cell, 0.20 * @exp(-6 * field) - clump, surround, softness, coarse, -dye * fine, edge, native, 0x67726169),
         };
         return .{ .layers = layers, .radius = radius, .slope = texture.slope, .taper = 0.54 / @sqrt(fine * fine + coarse * coarse) };
