@@ -83,15 +83,30 @@ extension Imaging {
         }
     }
 
+    package static func flush(_ fd: Int32) throws {
+        if fcntl(fd, F_FULLFSYNC) == 0 { return }
+        // Some drives only support fsync. Never mask a write error with a retry.
+        if [EINVAL, ENOTSUP, ENOTTY, ENOSYS].contains(errno), fsync(fd) == 0 { return }
+        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+
     package static func copyVerified(_ source: URL, to destination: URL, expected: String,
+                                     flush: (Int32) throws -> Void = Imaging.flush,
                                      copy: (URL, URL) throws -> Void = FileManager.default.copyItem(at:to:)) throws {
+        let directory = open(destination.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard directory >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(directory) }
         try publish(to: destination) { temporary in
             guard try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
                 throw Failure("Expected a regular file.")
             }
             try copy(source, temporary)
-            guard try digest(temporary) == expected else { throw Failure("Source changed. Copy discarded.") }
+            let file = try FileHandle(forReadingFrom: temporary)
+            defer { try? file.close() }
+            guard try digest(file) == expected else { throw Failure("Source changed. Copy discarded.") }
+            try flush(file.fileDescriptor)
         }
+        try flush(directory)
     }
 
     package func ingest(_ input: URL, copyTo folder: URL? = nil, photographer: String = "") throws -> Photo {
@@ -232,7 +247,6 @@ package actor ImportBatch {
     let destination: URL?
     let photographer: String
     var known = [String: String]()
-    var byDigest = [String: [URL]]()
     var candidates = [Int: [URL]]()
     var verified = [String: [(url: URL, stamp: FileStamp)]]()
 
@@ -242,7 +256,6 @@ package actor ImportBatch {
         self.photographer = photographer
         for photo in library {
             known[photo.id] = photo.digest
-            if destination != nil { byDigest[photo.digest, default: []].append(photo.url) }
         }
         if let destination {
             for url in try await engine.files(in: [destination]) {
@@ -252,8 +265,9 @@ package actor ImportBatch {
         }
     }
 
-    package func add(_ url: URL) async throws -> Photo? {
-        let digest = try Imaging.digest(url)
+    package func add(_ url: URL, flush: @Sendable (Int32) throws -> Void = Imaging.flush) async throws -> Photo? {
+        guard let source = try FileStamp(url) else { throw Failure("The original is unavailable.") }
+        let digest = try source.verifiedDigest(url)
         if let expected = known[url.path] {
             guard digest == expected else {
                 throw Failure("The original at this path has changed. Existing edits were preserved.")
@@ -262,15 +276,7 @@ package actor ImportBatch {
         }
         var recovery: (url: URL, stamp: FileStamp)?
         if let destination {
-            // A catalogue match may refer to an offline file, replaced bytes, or this
-            // very card. Only another readable copy is grounds to skip a transfer.
-            for match in byDigest[digest] ?? [] where match.path != url.path {
-                do {
-                    if try Imaging.digest(match) == digest { return nil }
-                } catch is CancellationError { throw CancellationError() }
-                catch { continue }
-            }
-            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            let size = Int(source.size)
             if let files = candidates[size] {
                 for file in files {
                     guard let stamp = try FileStamp(file) else { continue }
@@ -282,24 +288,41 @@ package actor ImportBatch {
             let target = destination.appending(path: url.lastPathComponent)
             // A prior lookup may have hashed this file for another same-size original.
             // Stale matches cannot justify skipping a transfer.
-            let matches = try verified[digest]?.filter { try FileStamp($0.url) == $0.stamp } ?? []
-            if !matches.isEmpty {
-                // A completed copy can outlive a cancelled catalogue save. Recover
-                // only the exact destination, leaving renamed duplicates alone.
-                guard known[target.path] == nil, let match = matches.first(where: { $0.url.path == target.path }),
-                      let source = try FileStamp(url), match.stamp.identity != source.identity else { return nil }
+            let matches = try verified[digest]?.filter { match in
+                guard match.stamp.identity != source.identity, try FileStamp(match.url) == match.stamp else { return false }
+                var relation = FileManager.URLRelationship.other
+                try FileManager.default.getRelationship(&relation, ofDirectoryAt: destination, toItemAt: match.url)
+                return relation == .contains
+            } ?? []
+            if let match = matches.first(where: { known[$0.url.path] == digest })
+                ?? matches.first(where: { $0.url.path == target.path }) ?? matches.first {
+                // A failed directory flush can leave a complete file behind.
+                let file = try FolderDiscovery.openLocal(match.url)
+                defer { try? file.close() }
+                let folder = try FolderDiscovery.openLocal(match.url.deletingLastPathComponent(), directory: true)
+                defer { try? folder.close() }
+                try flush(file.fileDescriptor)
+                try flush(folder.fileDescriptor)
+                guard try FileStamp(match.url) == match.stamp else { throw Failure("The destination changed during import.") }
+                guard try FileStamp(url) == source else { throw Failure("The original changed during import.") }
+                // Recover only an uncatalogued copy at the exact destination.
+                if known[match.url.path] == digest || match.url.path != target.path { return nil }
                 recovery = match
-            } else if known[target.path] != nil {
+            }
+            if known[target.path] != nil {
                 throw Failure("Another catalogue entry already uses this destination.")
             }
         }
         let photo = try await engine.read(recovery?.url ?? url, digest: digest,
                                           copyTo: recovery == nil ? destination : nil, photographer: photographer)
-        if let recovery, try FileStamp(recovery.url) != recovery.stamp {
-            throw Failure("The destination changed during import.")
+        if let recovery {
+            guard try FileStamp(recovery.url) == recovery.stamp else { throw Failure("The destination changed during import.") }
+            guard try FileStamp(url) == source else { throw Failure("The original changed during import.") }
         }
         known[photo.id] = digest
-        if destination != nil { byDigest[digest, default: []].append(photo.url) }
+        if destination != nil, recovery == nil, let stamp = try FileStamp(photo.url) {
+            candidates[Int(stamp.size), default: []].append(photo.url)
+        }
         return photo
     }
 }

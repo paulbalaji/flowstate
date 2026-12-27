@@ -164,7 +164,7 @@ enum ProjectMirror {
                 if !files.fileExists(atPath: target.path) { try files.moveItem(at: file, to: target) }
             }
         }
-        try files.moveItem(at: staged, to: project)
+        try Catalogue.publishProject(staged, to: project)
         try summary.write(to: report, options: .withoutOverwriting)
         print("Mirrored \(photos.count)/\(inputs.count) photos. See mirror-report.json.")
     }

@@ -3,6 +3,7 @@ import CryptoKit
 import Grain
 import GrainZig
 import SwiftUI
+import SQLite3
 
 // Exercise the packaged executable and its native bridges without opening
 // the user's projects, restoring windows or starting the import observers.
@@ -42,6 +43,8 @@ import SwiftUI
         guard !library.develop, !library.sampling, !library.compare,
               sg_mark_selection(library.workspace), !library.send(.copy) else { throw Failure("Grid") }
         print("PASS packaged Zig workspace, macOS shortcuts and temporary SQLite catalogue")
+        try checkImportConflicts(root)
+        print("PASS all import conflicts reported and originals preserved")
         try checkBasicReset(root)
         print("PASS Basic group resets, Auto Sync, Undo and Redo")
         try checkDetailReset(root)
@@ -146,6 +149,51 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     ]
     if let iso { record["exif"] = ["iso": iso] }
     return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+}
+
+@MainActor private func checkImportConflicts(_ root: URL) throws {
+    let folder = root.appending(path: "Copies")
+    let catalogue = try Catalogue(at: folder)
+    let files = (1...7).map { root.appending(path: "conflict-\($0).jpg") }
+    let originals = try files.map { file in
+        let target = folder.appending(path: file.lastPathComponent)
+        try Data([1]).write(to: file)
+        try Data([2]).write(to: target)
+        return try workspacePhoto(target, bytes: Data([2]))
+    }
+    try catalogue.save(originals)
+    let lib = try Library(catalogue: catalogue)
+    func runImport() {
+        lib.ingest(files, destination: folder, photographer: "")
+        let end = Date(timeIntervalSinceNow: 10)
+        while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    }
+    let failures = files.map { "\($0.path) · Another catalogue entry already uses this destination." }
+    runImport()
+    guard lib.job == nil, lib.status.contains("7 failed"),
+          lib.error?.components(separatedBy: "\n") == [lib.status] + failures,
+          try originals.allSatisfy({ try Data(contentsOf: $0.url) == Data([2]) }) else {
+        throw Failure("Import hid a conflict or changed an existing copy")
+    }
+    lib.cancelPresentation()
+    disconnectAfterFirst(lib, name: files[0].lastPathComponent)
+    runImport()
+    guard lib.job == nil, lib.status.contains("1 failed"), lib.status.contains("Cancelled"),
+          lib.error?.components(separatedBy: "\n") == ["Card disconnected.", lib.status, failures[0]] else {
+        throw Failure("Card removal lost the first import conflict")
+    }
+}
+
+// Observation fires just before progress advances to the next file.
+@MainActor private func disconnectAfterFirst(_ lib: Library, name: String) {
+    _ = withObservationTracking { lib.status } onChange: {
+        MainActor.assumeIsolated {
+            if lib.status.hasSuffix(name) {
+                lib.job?.cancel()
+                lib.error = "Card disconnected."
+            } else { disconnectAfterFirst(lib, name: name) }
+        }
+    }
 }
 
 @MainActor private func checkCrop(_ root: URL) throws {
@@ -422,6 +470,43 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     }
     undo.undo()
     guard lib.photos.map(\.edits) == after else { throw Failure("One undo must restore both photos") }
+    lib.send(.grid)
+    lib.send(.loupe)
+    undo.beginUndoGrouping()
+    lib.commit(first, Edits(), reset: true)
+    undo.endUndoGrouping()
+    guard !lib.autoSync, try catalogue.load().map(\.edits) == [Edits(), after[1]] else {
+        throw Failure("Reset outside Develop changed a second photo")
+    }
+    let resetPhotos = lib.photos.map(\.edits)
+    var writer: OpaquePointer?
+    defer { sqlite3_close(writer) }
+    guard sqlite3_open(root.appending(path: "Basic/Catalogue.sqlite").path, &writer) == SQLITE_OK else {
+        throw Failure("Cannot open test writer")
+    }
+    for redo in [false, true] {
+        guard sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock test catalogue") }
+        let before = lib.photos.map(\.edits)
+        if redo { undo.redo() } else { undo.undo() }
+        guard lib.error == "database is locked", lib.photos.map(\.edits) == before,
+              sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Locked edit changed photos") }
+        lib.cancelPresentation()
+        if redo { undo.redo() } else { undo.undo() }
+        guard lib.error == nil, try catalogue.load().map(\.edits) == (redo ? resetPhotos : after) else {
+            throw Failure("Failed Undo or Redo lost its retry")
+        }
+    }
+    // The keyboard still reaches Undo while the error is showing.
+    for redo in [false, true] {
+        guard sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock test catalogue") }
+        for _ in 1...2 { if redo { undo.redo() } else { undo.undo() } }
+        guard sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot unlock test catalogue") }
+        lib.cancelPresentation()
+        for _ in 1...2 { if redo { undo.redo() } else { undo.undo() } }
+        guard lib.error == nil, try catalogue.load().map(\.edits) == (redo ? resetPhotos : prior) else {
+            throw Failure("Repeated Undo or Redo lost a step")
+        }
+    }
 }
 
 @MainActor private func checkMixers(_ root: URL) throws {

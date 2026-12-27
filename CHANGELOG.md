@@ -16,23 +16,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Presets that use Modern 01 now adjust Saturation. B&W 03 adjusts Contrast and B&W Mix. You can change those sliders after applying the preset.
-- **Silvergrain is now called flowstate.** It starts with a new catalogue. The old one stays where it was, and Silvergrain 0.1.0 can still open it.
 - Develop, previews and export use the same profiles. Older edits can look different. RAW support is limited to [these cameras and file types](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras).
-- While an original is offline, its photo can show an older preview, marked as out of date.
 - Lens corrections are automatic.
-- A photo that needs more memory than your Mac has shows an error instead of opening.
 - The eyedropper sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing.
 - **Auto** exposure and **Auto** white balance give different results. Exposure aims for a mid-tone average, ignores clipped areas and holds back when highlights would clip. White balance goes by the colours that are already close to neutral.
 - **Lens Corrections** says which corrections a file carries and which are applied, or why there are none.
 - Highlights and Shadows keep flat areas even beside strong edges. Large Shadows lifts preserve more contrast in dark areas.
 - Texture, sharpening and noise reduction have revised strengths. Dehaze preserves detail near white without darkening clear scenes as much.
 - Positive Clarity brings out detail without shifting the brightness of a plain grey image.
-- The pointer shows what a drag will do on sliders, curves, colour wheels and the crop frame.
 
 ### Removed
 
 - **File → Export Unedited TIFF**. Use **TIFF** in the Export dialog, which keeps your edits. The unedited iPhone ProRAW TIFF has no replacement.
-- **Match Lightroom** in Export. Choose Colour or Monochrome in Develop before you export.
+- Adobe profiles in Develop and the need for Lightroom Classic. Choose Colour or Monochrome instead.
 
 ### Fixed
 
@@ -41,6 +37,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A damaged or incomplete RAW file now says so instead of being reported as unsupported.
 - Strong negative Clarity keeps neighbouring dark tones in order against a bright background.
 - Strong Dehaze now fades smoothly into white.
+
+## [0.2.0] - 2026-12-27
+
+### Added
+
+- Adobe Color and Adobe Monochrome in Develop, for [certain files](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras) from all seven cameras, both Canons included. They need Lightroom Classic installed. Previews, thumbnails and JPEGs use the profile and your edits.
+- Temp and Tint in Kelvin with Lightroom's numbers, for photos with an Adobe profile.
+
+### Changed
+
+- **Silvergrain is now called flowstate.** It starts with a new catalogue. The old one stays where it was, and Silvergrain 0.1.0 can still open it.
+- A new icon: the tone curve as an ƒ.
+- Develop draws JPEG, HEIC, PNG and TIFF photos, and RAW files with an Adobe profile, with its own engine. RAW files with other profiles still use Apple's decoder.
+- While an original is offline, its photo can show an older preview, marked as out of date.
+- **Enable Profile Corrections** has no effect with the new Adobe profiles, so it is greyed out there. It still works for RAW files with other profiles.
+- A photo that needs more memory than your Mac has shows an error instead of opening.
+- The pointer shows what a drag will do on sliders, curves, colour wheels and the crop frame.
+
+### Removed
+
+- **Match Lightroom** in Export. Choose **Adobe Color** under Profile in Develop instead. You see the result before you export, and your edits are kept. Three things no longer come with it:
+  - Lightroom's default sharpening and colour noise reduction. For a similar start, set **Sharpening → Amount** to 40 and **Manual Noise Reduction → Colour** to 25 in Develop.
+  - Distortion and vignetting correction with an Adobe profile, for the R6 Mark III and α7 IV.
+  - The profile inside iPhone ProRAW files in JPEGs. **File → Export Unedited ProRAW TIFF** still uses it.
+
+### Fixed
+
+- Back Up Catalogue warns you if another file has taken the place of the open catalogue.
+- Copy waits for the drive to save the photo and its place in the folder before reporting success.
+- If a save fails during Undo or Redo, you can try the same action again.
+- Auto Sync switches off when you leave Develop, so Reset in Loupe affects only the photo on screen.
+- Copy no longer skips a photo just because it is on another card or in another folder.
+- An import you cancel, or one that loses its card, still lists the photos that failed.
+- A damaged or incomplete RAW file with an Adobe profile now says so instead of being reported as unsupported.
 
 ### Known limitations
 
@@ -61,5 +91,6 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.1.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/paulbalaji/flowstate/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/paulbalaji/flowstate/releases/tag/v0.1.0
