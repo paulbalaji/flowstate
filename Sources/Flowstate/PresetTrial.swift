@@ -6,6 +6,8 @@ import SwiftUI
 /// Nothing here is saved. Apply takes the edits and checks each photo in the catalogue again.
 @MainActor @Observable final class PresetTrial {
     let items: [Photo]
+    /// Photos in closed stacks, which only their top photo stands for.
+    let hidden: Int
     let index: [Photo.ID: Int]
     private let viewer: Imaging
     private let issues: [URL: OriginalIssue]
@@ -54,8 +56,9 @@ import SwiftUI
         var missing = [String]()
     }
 
-    init(_ items: [Photo], viewer: Imaging, issues: [URL: OriginalIssue], preset: Preset?) {
+    init(_ items: [Photo], hidden: Int, viewer: Imaging, issues: [URL: OriginalIssue], preset: Preset?) {
         self.items = items
+        self.hidden = hidden
         index = Dictionary(uniqueKeysWithValues: items.indices.map { (items[$0].id, $0) })
         self.viewer = viewer
         self.issues = issues
@@ -249,6 +252,10 @@ struct PresetTrialBar: View {
             HStack(spacing: 12) {
                 Text(session.showing?.name ?? "Current").fontWeight(.medium).truncationMode(.middle)
                 Text(photoCountLabel(session.items.count)).foregroundStyle(Color.quietInk)
+                if session.hidden > 0 {
+                    Text("\(session.hidden) hidden in stacks").foregroundStyle(Color.quietInk).layoutPriority(-1)
+                        .help("Only the top photo of a closed stack gets the preset. To include the others, cancel and open the stack.")
+                }
                 if counts.excluded > 0 { Text("\(counts.excluded) left out").foregroundStyle(Color.quietInk) }
                 if counts.skipped > 0 {
                     Text("\(counts.skipped) skipped").foregroundStyle(Color.warning).help("These photos stay as they are. Each one says why.")

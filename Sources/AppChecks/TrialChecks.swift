@@ -414,17 +414,29 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
 
     // Until the preset is drawn, the photo is dimmed. Its old look is not the preset’s.
     session = try open()
-    func brightness(_ photo: Photo) throws -> Double {
+    /// The brightness of points in the photo's tile, which are given from the tile's place in the window.
+    func light(_ photo: Photo, at points: (CGRect) -> [CGPoint]) throws -> [Double] {
         guard let view = window.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds),
               let tile = spoken.all().first(where: { spoken.label($0).hasPrefix(photo.name) }),
               let frame = (spoken.read(tile, "accessibilityFrame") as? NSValue)?.rectValue else { throw Failure("\(photo.name) is not on screen") }
         view.cacheDisplay(in: view.bounds, to: bitmap)
         let place = window.convertFromScreen(frame), scale = Double(bitmap.pixelsWide) / view.bounds.width
-        let points = (0..<100).compactMap { i in
-            bitmap.colorAt(x: Int((place.minX + place.width * (0.1 + 0.02 * Double(i % 10))) * scale),
-                           y: Int((view.bounds.height - place.midY + place.height * 0.02 * Double(i / 10 - 5)) * scale))?.usingColorSpace(.sRGB)
+        return points(place).compactMap { point in
+            bitmap.colorAt(x: Int(point.x * scale), y: Int((view.bounds.height - point.y) * scale))?.usingColorSpace(.sRGB)
+                .map { ($0.redComponent + $0.greenComponent + $0.blueComponent) / 3 }
         }
-        return points.reduce(0) { $0 + $1.redComponent + $1.greenComponent + $1.blueComponent } / Double(max(1, points.count)) / 3
+    }
+    func brightness(_ photo: Photo) throws -> Double {
+        let points = try light(photo) { place in
+            (0..<100).map { CGPoint(x: place.minX + place.width * (0.1 + 0.02 * Double($0 % 10)), y: place.midY - place.height * 0.02 * Double($0 / 10 - 5)) }
+        }
+        return points.reduce(0, +) / Double(max(1, points.count))
+    }
+    /// The tile's mount beside the photo, and how much the place of the Developed symbol in the caption stands out from it.
+    func marks(_ photo: Photo) throws -> (mount: Double, symbol: Double) {
+        guard let mount = try light(photo, at: { [CGPoint(x: $0.minX + 2, y: $0.midY)] }).first else { throw Failure("No mount") }
+        let symbol = try light(photo) { place in (0..<484).map { CGPoint(x: place.maxX - 33 + Double($0 % 22) / 2, y: place.minY + 6 + Double($0 / 22) / 2) } }
+        return (mount, symbol.map { abs($0 - mount) }.max() ?? 0)
     }
     try waitFor("Try does not show the photos as they are") {
         session.picture(broken) != nil || library.viewer.cachedPreview(broken, edge: 640) != nil
@@ -460,6 +472,12 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     try waitFor("The disconnected photo has no picture") { session.picture(away)?.outdated == true || !session.failures.isEmpty }
     guard session.failures[away.id] == nil else { throw Failure("Try calls a disconnected photo broken: \(session.failures)") }
 
+    // No photo stands out as the current one, and none is marked as developed.
+    let looks = try [0, 2].map { try marks(library.visible[$0]) }
+    guard library.current == library.visible[0].id, abs(looks[0].mount - looks[1].mount) < 0.01, looks.allSatisfy({ $0.symbol < 0.05 }) else {
+        throw Failure("Try marks the current photo or the preset's edits: \(looks)")
+    }
+
     // What can't be shown stays out, also after a look at another preset.
     guard let damagedIndex = session.index[broken.id] else { throw Failure("No damaged photo in Try") }
     func leftOut() -> Bool { session.reason(damagedIndex) == "Can’t be shown" && !session.positions.contains(damagedIndex) }
@@ -490,8 +508,95 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     let after = try edits(library)
     guard after.filter({ $1 != before[$0] }).count == 3, after[library.visible[1].id] == before[library.visible[1].id], after[away.id] == before[away.id],
           after[broken.id] == before[broken.id], after[library.visible[0].id]?.exposure == 0.5 else { throw Failure("⌘Return applied something else than Try showed") }
+    try waitFor("The Grid does not mark the current photo and its edits again") {
+        guard let current = try? marks(library.visible[0]), let other = try? marks(library.visible[2]) else { return false }
+        return abs(current.mount - other.mount) > 0.02 && current.symbol > 0.2 && other.symbol > 0.2
+    }
     undo.undo()
     try untouched("One Undo after Apply")
+    return true
+}
+
+/// A closed stack takes part with the photo that the grid shows, and nothing in Try opens or changes a stack.
+@MainActor func checkTrialStacks(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let base = root.resolvingSymlinksInPath().appending(path: "Try stacks", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: base.appending(path: "DCIM"), withIntermediateDirectories: true)
+    let first = base.appending(path: "first.jpg")
+    try workspaceJPEG().write(to: first)
+    let files = try writeBurst(1...3, minute: 10, in: base) + writeBurst(1...3, minute: 20, in: base)
+    let stage = try Stage(base.appending(path: "Project"), photo: first), lib = stage.lib, spoken = stage.spoken
+    defer { stage.close() }
+    lib.ingest(files, destination: nil, photographer: "")
+    try waitFor("The bursts were not added") { lib.job == nil && !lib.checkingOriginals && lib.burstOffer != nil }
+    lib.acceptBursts()
+    lib.personal = PersonalPresets(root: base.appending(path: "Presets"))
+    var lighter = Edits()
+    lighter.exposure = 0.5
+    _ = try lib.personal.store.save(name: "Light", folder: "Studio", edits: lighter, raw: false, groups: [.exposure])
+    lib.personal.reload()
+    try waitFor("The preset was not read") { lib.personal.presets.count == 1 }
+    guard let open = lib.visible.first(where: { $0.name.hasPrefix("20-") }), let closed = lib.visible.first(where: { $0.name.hasPrefix("10-") }),
+          lib.visible.count == 3 else { throw Failure("The bursts are not two closed stacks") }
+    lib.select(open)
+    try stage.photoHasKeys(after: "Stacking")
+    try stage.key(1, "s")
+    guard lib.stack(open.id)?.expanded == true, lib.visible.count == 5 else { throw Failure("S does not open the stack") }
+    lib.selectAll()
+    let undo = UndoManager()
+    lib.undo = undo
+    let before = try edits(lib), stacks = lib.photos.map(\.stack), names = Set(lib.visible.map(\.name))
+    guard names.count == 5, names.isSuperset(of: ["first.jpg", closed.name, "20-01.jpg", "20-02.jpg", "20-03.jpg"]) else { throw Failure("Wrong selection: \(names.sorted())") }
+    func same(_ what: String) throws {
+        guard lib.presetTrial != nil, lib.stack(closed.id)?.expanded == false, lib.stack(open.id)?.expanded == true, lib.visible.count == 5,
+              lib.photos.map(\.stack) == stacks, lib.selected.count == 5, !undo.canUndo else { throw Failure("\(what) changes a stack in Try") }
+    }
+
+    try stage.click("Try")
+    try waitFor("The preset is not on screen") { spoken.contains("Light") }
+    try stage.click("Light")
+    guard let session = lib.presetTrial else { throw Failure("A click on Try does nothing") }
+    try waitFor("The preset is not ready") { session.summary.can_apply }
+    guard Set(session.items.map(\.name)) == names, session.summary.included == 5, session.hidden == 2 else {
+        throw Failure("Try takes \(session.items.map(\.name)) and calls \(session.hidden) hidden")
+    }
+    try waitFor("The count does not say what the closed stack hides: \(spoken.texts)") {
+        spoken.texts.contains("5 photos") && spoken.texts.contains("2 hidden in stacks")
+    }
+    func tile(_ name: String) throws -> NSObject {
+        guard let tile = spoken.all().first(where: { spoken.label($0).hasPrefix(name) }) else { throw Failure("\(name) is not on screen") }
+        return tile
+    }
+    func says(_ name: String) throws -> String { try spoken.read(tile(name), "accessibilityValue") as? String ?? "" }
+    guard try says(closed.name) == "Included, Top of a closed stack, 2 photos hidden", try says("20-02.jpg") == "Included" else {
+        throw Failure("The tiles say \(try says(closed.name)) and \(try says("20-02.jpg"))")
+    }
+
+    // Neither the keys of the stacks nor a click on the badge.
+    guard !lib.canStack else { throw Failure("The menu can change stacks in Try") }
+    let keys: [(String, UInt16, String, NSEvent.ModifierFlags)] = [("S", 1, "s", []), ("⇧S", 1, "S", .shift), ("⌘G", 5, "g", .command), ("⇧⌘G", 5, "G", [.command, .shift])]
+    for (name, code, text, flags) in keys {
+        try stage.key(code, text, flags)
+        try same(name)
+    }
+    guard let frame = (spoken.read(try tile(closed.name), "accessibilityFrame") as? NSValue)?.rectValue else { throw Failure("The closed stack has no place") }
+    let place = stage.window.convertFromScreen(frame), badge = CGPoint(x: place.minX + 20, y: place.maxY - 18)
+    for left in [Set([closed.id]), []] {
+        try stage.window.click(badge)
+        try waitFor("A click on the badge does not belong to the photo") { session.excluded == left }
+        try same("A click on the badge")
+    }
+
+    // One photo of the open stack stays out. The hidden ones were never in.
+    guard let out = session.items.first(where: { $0.name == "20-02.jpg" }) else { throw Failure("No second shot") }
+    session.toggle(out.id)
+    try stage.key(36, "\r", .command)
+    let after = try edits(lib), changed = Set(lib.photos.filter { after[$0.id] != before[$0.id] }.map(\.name))
+    guard lib.presetTrial == nil, changed == names.subtracting(["20-02.jpg"]), lib.photos.map(\.stack) == stacks, lib.visible.count == 5 else {
+        throw Failure("Apply changes \(changed.sorted())")
+    }
+    undo.undo()
+    guard !undo.canUndo, try edits(lib) == before, lib.photos.map(\.stack) == stacks else { throw Failure("One Undo does not take back Apply on stacks") }
     return true
 }
 

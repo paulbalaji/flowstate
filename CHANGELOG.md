@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Try a preset on every selected photo in Grid before you apply it. Click **Try**, choose a preset and click any photo to leave it out. ⌘Return applies it to the rest, Esc leaves everything as it was and one Undo takes the whole change back.
+- Set a target collection and press B to add selected photos from any folder.
+- Stack bursts after import or with ⌘G. Frames you import later can join the stack. For photos you added before this version, select the burst and press ⌘G. Open a stack with S or compare its shots with C. Pick one and reject the rest with ⌘Return, keeping earlier picks and star ratings.
 - Tick **Track this folder** when adding a folder to review new photos as they arrive, including in subfolders. One Undo returns a reviewed batch to the list without deleting any files. Photos you have already copied or removed from the catalogue aren’t offered again.
 - Import remembers each photographer’s destination and subfolder choice in the project. Type a credit or choose one in the same field.
 
@@ -21,6 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- On macOS 15, shortcuts reach the photo again after you close Import. They used to end up in Search.
+- Dark skin in many RAW photos from ISO 1600 up keeps more of its natural colour instead of turning purple or grey, and freckles, blush and lips fade less.
 - In Masking, ↑ and ↓ now move a slider after you click its name. They used to choose another mask.
 - flowstate opens its window at every start. If you closed the window before quitting and macOS is set to keep windows, it used to start without one.
 - Strong blue and violet light, as from stage lamps and LED signs, no longer turns black in RAW photos, at any ISO. It can still look darker than in the camera’s JPEG. Previews of all RAW photos are drawn again once, as you scroll to or open them.

@@ -138,6 +138,14 @@ In Loupe or Develop, choose **Fit**, **100%** or **200%**. At Fit, pause after d
 
 Add saves larger previews in the background. Loupe prepares the next two photos and one behind as you browse. On an unedited RAW, **Camera preview** means you’re seeing the camera’s colours. At 100%, Loupe uses that preview only if it covers the full photo. Wait for **Loading 100%** to clear before judging focus.
 
+**Bursts (unreleased, planned for 0.6.0).** Click **Stack** after import or choose **Photo → Stack Bursts** for the selection, or the current view with one photo selected. flowstate suggests three or more shots from one camera in the same folder, at most 0.35 seconds apart. It needs fractions of a second in the capture times. If you import more frames of a burst later, it offers to add them to the stack you have, behind the photo on top. After Stop, it waits for the next import and then offers the whole burst. For photos you added before 0.6.0, slow bursts or missing times, select the originals and press ⌘G. Nothing folds away until you ask.
+
+The badge counts shots. A matching RAW and JPEG count once, with the RAW first. Press S to see all the files or close the stack, ⇧S to put a shot on top and ⇧⌘G to unstack. A closed stack selects just the top photo, including for export, Sync and Try. **Show in Library** opens the stack when the photo is inside one. Filters and collections show matching photos separately when only part of a stack matches. Statistics count all matching photos. Virtual copies stay separate.
+
+Select one closed stack and press C to compare its shots. Use the arrows to outline your favourite. ⌘Return picks that photo, moves it to the top and rejects the other unmarked shots, including those off screen. It leaves other picks and rated shots alone. ⌘Z undoes the whole choice.
+
+To collect favourites across folders in the unreleased build, right-click a collection and choose **Set as Target Collection**. Press B to add the selection. The target symbol stays beside that collection when you reopen the project on this Mac. Pressing B again leaves existing members alone.
+
 Press **C** in Library to compare up to six selected photos. With one selected, you’ll see its neighbour too. During Add you can compare photos that have finished loading.
 
 - Left and Right step through candidates. Return swaps the active candidate with the first photo.
@@ -145,7 +153,7 @@ Press **C** in Library to compare up to six selected photos. With one selected, 
 - Z or Space switches between Fit and 100%. Wait for the loading label to clear before judging focus.
 - Drag or press Shift with an arrow key to pan together. Press K to move one photo, then K again to keep that offset as you pan together. G returns to Grid.
 
-If two cameras disagree on the time, right-click selected photos and choose **Adjust Capture Time…**. The correction stays in the catalogue, and JPEG and TIFF exports include it.
+If two cameras disagree on the time, right-click selected photos and choose **Adjust Capture Time…**. The correction stays in the catalogue, and JPEG and TIFF exports include it. Original files keep the time the camera wrote.
 
 ### Use the keyboard
 
@@ -262,7 +270,7 @@ Even with Auto Sync on, only the active photo previews the change. Copy, export 
 
 **In development for 0.6.0.** Select photos in Library and click **Try**. In Develop, select more than one photo and click **Try** beside a preset. The Grid shows just those photos. Rest the pointer on a preset or use ↑ and ↓ to see it on all of them, then click it or press Return to keep it in view. **Current** shows your saved edits. A RAW can take a few seconds the first time a preset changes its exposure or colour. Until then the photo stays dimmed in its old look, with a progress mark. If you are in Compare, press G first.
 
-Click a photo to leave it out and click again to include it. **Apply** or ⌘Return saves the rest together, and one ⌘Z takes it all back. Esc leaves without saving anything. Offline photos are skipped, as are photos that change while you look. So is a photo that can’t be shown with a preset, until you open Try again. Each one says why. Masks in a preset are added to the ones a photo already has.
+Click a photo to leave it out and click again to include it. **Apply** or ⌘Return saves the rest together, and one ⌘Z takes it all back. Esc leaves without saving anything. Offline photos are skipped, as are photos that change while you look. So is a photo that can’t be shown with a preset, until you open Try again. Each one says why. Only the top photo of a closed stack gets the preset, so open the stack first to include the others. Masks in a preset are added to the ones a photo already has.
 
 ## Save your own presets
 
@@ -318,9 +326,9 @@ Use your own three paths. Keep the project outside the originals and the catalog
 ### What comes next
 
 - **0.6.0, in progress** · [Simpler import](https://github.com/paulbalaji/flowstate/issues/132), [stacks for bursts](https://github.com/paulbalaji/flowstate/issues/48), [trying presets on a shoot](https://github.com/paulbalaji/flowstate/issues/136), [strong blue and violet stage light](https://github.com/paulbalaji/flowstate/issues/126) that no longer turns black in RAWs, and previews that take up less space.
-- **0.7.0, planned** · [Seeing your projects](https://github.com/paulbalaji/flowstate/issues/139) as blocks of their photos, [saving corrected capture times in originals](https://github.com/paulbalaji/flowstate/issues/133), [evening out a shoot](https://github.com/paulbalaji/flowstate/issues/135) by matching brightness and white balance, [taking edits to Lightroom](https://github.com/paulbalaji/flowstate/issues/137) with XMP files beside copied RAWs, and [removing larger objects](https://github.com/paulbalaji/flowstate/issues/134).
+- **0.7.0, planned** · [Seeing your projects](https://github.com/paulbalaji/flowstate/issues/139) as blocks of their photos, [evening out a shoot](https://github.com/paulbalaji/flowstate/issues/135) by matching brightness and white balance, and [taking edits to Lightroom](https://github.com/paulbalaji/flowstate/issues/137) with XMP files beside copied RAWs, including [corrected capture times](https://github.com/paulbalaji/flowstate/issues/133).
 - **0.8.0, planned** · [Faster everywhere](https://github.com/paulbalaji/flowstate/issues/140), with less waiting when you open RAWs, drag sliders and export.
-- **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
+- **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36), [removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) once the fills look right, and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
 
 Tethering, HDR and panorama merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).
 

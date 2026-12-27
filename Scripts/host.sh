@@ -45,6 +45,7 @@ case "$action" in
         builtFor() { xcrun vtool -show-build "$1" | grep -E "platform|minos|sdk"; }
         [[ $(builtFor .build/AppChecks) == "$(builtFor .build/flowstate.app/Contents/MacOS/flowstate)" ]] ||
             { echo "AppChecks and the app name different versions of macOS" >&2; exit 1; }
+        shasum -a 256 .build/flowstate.app/Contents/MacOS/flowstate | cut -d ' ' -f 1 > .build/AppChecks.app-sha256
         exit ;;
     tools)
         compile RenderPairs

@@ -31,10 +31,10 @@ extension OriginalIssue {
 }
 
 extension Photo {
-    func frameDescription(issue: OriginalIssue?, export: ExportMark?) -> String {
+    func frameDescription(issue: OriginalIssue?, export: ExportMark?, trying: Bool = false) -> String {
         let mark = flag == .pick ? "Picked" : flag == .reject ? "Rejected" : ""
         return [name, issue?.badgeTitle ?? "", export?.title ?? "", virtualCopy == nil ? "" : "Virtual copy", copyName ?? "", mark,
-                rating > 0 ? "\(min(5, rating)) of 5 stars" : "", edits.cropped ? "Cropped" : "", developed ? "Developed" : ""]
+                rating > 0 ? "\(min(5, rating)) of 5 stars" : "", edits.cropped ? "Cropped" : "", developed && !trying ? "Developed" : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
