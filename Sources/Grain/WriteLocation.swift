@@ -62,7 +62,10 @@ struct WriteLocation: Codable, Sendable {
         // volume name and SQLite errno there, never probe the drive again.
         let probe = !Thread.isMainThread
         if code == ENODEV || code == ENXIO || (probe && disconnected) {
-            problem = "“\(name)” is disconnected. Reconnect it and try again."
+            // FAT32 has no identifier to prove that the same drive is back.
+            problem = !catalogue && uuid == nil && probe && !disconnected
+                ? "“\(name)” was disconnected. Start the export again."
+                : "“\(name)” is disconnected. Reconnect it and try again."
         } else if code == ENOSPC || code == EDQUOT || (probe && catalogue && statfs(folder.path, &space) == 0 && space.f_bavail == 0) {
             problem = "“\(name)” is full. Free up space and try again."
         } else if code == EACCES || code == EPERM || code == EROFS {
