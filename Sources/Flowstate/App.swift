@@ -1013,6 +1013,12 @@ struct Workspace: View {
                 undoCancels = true
             } else if !event.isARepeat { undoCancels = false }
             if undoCancels { return true }
+            // The menu gets its Undo back a moment after Try closes. A key in between would be lost.
+            if lib.appliedTrial != nil, !lib.presenting, !event.modifierFlags.contains(.shift),
+               let undo = lib.undo, undo.canUndo, lib.catalogueWait == nil {
+                undo.undo()
+                return true
+            }
         }
         let owner = keyOwner
         if owner == .drag {

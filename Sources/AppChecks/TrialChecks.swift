@@ -521,7 +521,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
 }
 
 /// Runs in the app that `checkAppMenu` starts, with its real menu. A window behind others gets no keys from macOS,
-/// so each goes to the workspace and then to the menu, as they do in front.
+/// so each goes to the workspace and then to the menu, as it does in front.
 @MainActor func checkTrialMenu(_ lib: Library, _ wait: @MainActor (String, @MainActor () -> Bool) async throws -> Void) async throws {
     @MainActor func press(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.width >= WorkspaceLayout.minimum.width }),
@@ -529,13 +529,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
                   windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)
         else { throw Failure("No key event") }
         if lib.keyboard.view?.handle?(event) == true { return }
-        let menus = NSApp.mainMenu?.items.compactMap(\.submenu) ?? []
-        menus.forEach { $0.delegate?.menuNeedsUpdate?($0) }
-        // macOS looks for whoever can undo from the window in front. Here that has to be this one.
-        if let item = menus.flatMap(\.items).first(where: { $0.keyEquivalent == text && $0.keyEquivalentModifierMask == flags }),
-           item.action == Selector(("undo:")) {
-            guard window.firstResponder?.tryToPerform(Selector(("undo:")), with: item) == true else { throw Failure("Nothing in the window can undo") }
-        } else { _ = NSApp.mainMenu?.performKeyEquivalent(with: event) }
+        _ = NSApp.mainMenu?.performKeyEquivalent(with: event)
     }
     let xmp = #"<r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:Exposure2012="+0.50"/></r:RDF>"#
     let preset = try Preset(url: Projects.home.appending(path: "Light.xmp"), data: Data(xmp.utf8), source: SG_XMP)
@@ -543,7 +537,11 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     lib.select(lib.visible[0])
     lib.change([lib.visible[0].id]) { $0.rating = 3 }
     lib.selectAll()
-    try await wait("No Undo before Try") { undo.canUndo }
+    // Every click and key ends an Undo step. Nothing comes from the mouse here, so an empty event does.
+    guard let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                         windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) else { throw Failure("No event") }
+    NSApp.postEvent(event, atStart: false)
+    try await wait("No Undo before Try") { undo.canUndo && undo.groupingLevel == 0 }
     let before = try edits(lib)
 
     // In Try, Undo would take back what came before it.
@@ -554,12 +552,20 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     try await wait("Escape does not leave Try") { lib.presetTrial == nil }
     guard lib.visible[0].rating == 3, undo.canUndo, try edits(lib) == before else { throw Failure("⌘Z in Try took back an earlier change") }
 
-    // As soon as a hand can press it after ⌘Return, it takes back Apply, whole and alone.
+    // Even in the same moment, ⌘Z takes back Apply, whole and alone.
     lib.tryPreset(preset)
     try await wait("The preset is not ready again") { lib.presetTrial?.summary.can_apply == true }
     try press(36, "\r", .command)
     guard lib.presetTrial == nil, lib.visible.allSatisfy({ $0.edits.exposure == 0.5 }) else { throw Failure("⌘Return does not apply") }
-    try await Task.sleep(for: .milliseconds(150))
     try press(6, "z", .command)
-    guard lib.visible[0].rating == 3, undo.canUndo, undo.canRedo, try edits(lib) == before else { throw Failure("⌘Z after Apply does not take back Apply alone") }
+    let after = lib.visible.map { "\($0.edits.exposure) \($0.rating)" }
+    guard after == ["0.0 3", "0.0 0", "0.0 0"], undo.canUndo, undo.canRedo, try edits(lib) == before else {
+        throw Failure("⌘Z after Apply does not take back Apply alone: \(after), Undo \(undo.canUndo), Redo \(undo.canRedo), \(lib.error ?? lib.catalogueWait ?? "")")
+    }
+    // The menu follows, for the mouse and for later.
+    try await wait("The menu stays without its Undo after Try") {
+        let menus = NSApp.mainMenu?.items.compactMap(\.submenu) ?? []
+        menus.forEach { $0.delegate?.menuNeedsUpdate?($0) }
+        return menus.flatMap(\.items).contains { $0.keyEquivalent == "z" && $0.action == Selector(("undo:")) }
+    }
 }
