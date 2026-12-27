@@ -34,10 +34,10 @@ export fn sg_queue_finish(p: *Progress, written: usize, skipped: usize, failed: 
 test "failed imports and overlapping exports never repeat or drop a batch slot" {
     for (1..3) |workers| {
         var q = Progress{ .total = 3, .workers = workers };
-        for (0..workers) |i| try std.testing.expectEqual(i, sg_queue_next(&q));
+        for (0..workers) |i| try std.testing.expect(sg_queue_next(&q) == i);
         try std.testing.expectEqual(-1, sg_queue_next(&q));
         sg_queue_finish(&q, 0, 0, 1);
-        try std.testing.expectEqual(workers, sg_queue_next(&q));
+        try std.testing.expect(sg_queue_next(&q) == workers);
         sg_queue_finish(&q, 1, 0, 0);
         try std.testing.expect(q.refresh);
         if (workers == 1) try std.testing.expectEqual(2, sg_queue_next(&q));
