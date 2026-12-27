@@ -62,7 +62,7 @@ package actor Imaging {
         context.clearCaches()
     }
 
-    package func canvas(_ photo: Photo, revision: Int) async throws -> CanvasFrame {
+    package func canvas(_ photo: Photo, revision: Int, quick: Bool = false) async throws -> CanvasFrame {
         // Add assigns a temporary identity until the original has been checked.
         let photo = photo.needsDetails ? try reference(photo).restoringChanges(from: photo) : photo
         // Coalesce cold requests with preparation for the inspector. The
@@ -74,7 +74,8 @@ package actor Imaging {
         }
         try Task.checkCancellation()
         if let lastCanvas, lastCanvas.id == photo.id, lastCanvas.digest == photo.digest,
-           lastCanvas.revision == revision, lastCanvas.edits == photo.edits { return lastCanvas.frame }
+           lastCanvas.revision == revision, lastCanvas.edits == photo.edits,
+           quick || lastCanvas.frame.provisionalRevision == nil { return lastCanvas.frame }
         let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
         canvasRenderer = renderer
         let frame = try autoreleasepool {
@@ -87,7 +88,7 @@ package actor Imaging {
                 } else {
                     livePicture = nil
                 }
-            } else if let source = try picturePreview(photo) {
+            } else if let source = try picturePreview(photo, quick: quick) {
                 if livePicture?.source !== source {
                     livePicture = nil
                     let samples = try proPhoto(source, Int(source.extent.width), Int(source.extent.height))
@@ -99,7 +100,8 @@ package actor Imaging {
             if let livePicture, livePicture.opaque {
                 let image = try livePicture.render(photo.edits, edge: 2048, device: renderer.queue.device)
                 unreadable.withLock { _ = $0.remove(photo.id) }
-                return try CanvasFrame(renderer: renderer, context: context, image: image, nativeSize: nativeSize(photo))
+                return try CanvasFrame(renderer: renderer, context: context, image: image, nativeSize: nativeSize(photo),
+                                       provisionalRevision: !photo.isRaw && activePicture?.quick == true ? revision : nil)
             }
             // Saved proxies and transparent pixels need their
             // export stages. Never retry a failed live edit with different pixels.
@@ -119,7 +121,7 @@ package actor Imaging {
     // Measured at the peak of a full-size export with every control set.
     package static let bytesPerPixel = 64.0
     // The JPEG, HEIC, PNG or TIFF in Develop, in its own colour space.
-    private var activePicture: (digest: String, stamp: FileStamp, url: URL, frame: CIImage)?
+    private var activePicture: (digest: String, stamp: FileStamp, url: URL, frame: CIImage, quick: Bool)?
     private var activePreview: (file: URL, frame: CGImage)?
     private var listing: [String: [String]]?
     private nonisolated let unreadable: OSAllocatedUnfairLock<Set<Photo.ID>>
@@ -181,8 +183,9 @@ package actor Imaging {
         memory = worker.memory
     }
 
-    static func key(_ photo: Photo, _ picture: String) -> PreviewKey {
-        PreviewKey(digest: photo.digest, version: photo.renderingVersion, decoder: photo.isRaw ? "raw" : "image", picture: picture)
+    package static func key(_ photo: Photo, _ picture: String) -> PreviewKey {
+        let decoder = photo.isRaw ? "raw" : (picture == "embedded" ? "image" : "linear")
+        return PreviewKey(digest: photo.digest, version: photo.renderingVersion, decoder: decoder, picture: picture)
     }
 
     // The picture every preview starts from: this photo's version without edits.
@@ -241,22 +244,28 @@ package actor Imaging {
         }
     }
 
-    func decodePicture(_ url: URL, edge: Int) throws -> CIImage {
+    func decodePicture(_ url: URL, edge: Int, quick: Bool = false) throws -> CIImage {
         let failed = Failure("Cannot decode \(url.lastPathComponent) on this Mac.")
         guard !Self.raw.contains(url.pathExtension.lowercased()),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw failed }
         try Self.checkJPEG(source)
-        // Even at the original dimensions an ImageIO thumbnail can change JPEG colours.
-        if edge == 0 || CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString {
-            guard let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { throw failed }
-            if edge == 0 || max(image.extent.width, image.extent.height) <= CGFloat(edge) { return image }
+        try Task.checkCancellation()
+        guard let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { throw failed }
+        guard edge > 0, max(image.extent.width, image.extent.height) > CGFloat(edge) else { return image }
+        if quick {
+            guard let preview = Self.thumbnail(source, edge: edge) else { throw failed }
+            return CIImage(cgImage: preview)
         }
-        guard let image = Self.thumbnail(source, edge: edge) else { throw failed }
-        return CIImage(cgImage: image)
+        guard let space = Self.proPhotoSpace() else { throw failed }
+        return CIImage(cgImage: try develop(image, edits: Edits(), edge: edge, nativeEdge: 0,
+                                            geometryOnly: true, format: .RGBA16, outputSpace: space))
     }
 
     func savedPicture(_ url: URL) throws -> CGImage {
-        let decoded = try decodePicture(url, edge: 2048)
+        try savedPicture(decodePicture(url, edge: 2048))
+    }
+
+    private func savedPicture(_ decoded: CIImage) throws -> CGImage {
         try Task.checkCancellation()
         guard let image = context.createCGImage(decoded, from: decoded.extent, format: .RGBA8, colorSpace: Self.rgb) else {
             throw Failure("Could not create the image.")
@@ -265,9 +274,10 @@ package actor Imaging {
     }
 
     // Nil if the original is offline.
-    private func picturePreview(_ photo: Photo) throws -> CIImage? {
+    private func picturePreview(_ photo: Photo, quick: Bool = false) throws -> CIImage? {
         guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
-        if let activePicture, activePicture.digest == photo.digest, activePicture.stamp == stamp, activePicture.url == photo.url {
+        if let activePicture, activePicture.digest == photo.digest, activePicture.stamp == stamp, activePicture.url == photo.url,
+           quick || !activePicture.quick {
             return activePicture.frame
         }
         activePicture = nil
@@ -276,10 +286,19 @@ package actor Imaging {
             return nil
         }
         guard digest == photo.digest else { throw Failure.changedOriginal }
-        let frame = try decodePicture(photo.url, edge: 2048)
+        // A saved linear preview, including one prepared ahead in Loupe,
+        // means we must never go back to the ImageIO reduction.
+        let saved = max(photo.width, photo.height) > 2048 ? file(neutralKey(photo, lens: true)) : nil
+        let missing = saved.map { !FileManager.default.fileExists(atPath: $0.path) } ?? false
+        let provisional = quick && missing
+        let frame = try decodePicture(photo.url, edge: 2048, quick: provisional)
         // The file can be swapped after it was hashed.
         guard try FileStamp(photo.url) == stamp else { throw Failure.changedOriginal }
-        activePicture = (digest, stamp, photo.url, frame)
+        try Task.checkCancellation()
+        if missing, !provisional, let saved {
+            try? jpeg(savedPicture(frame), quality: 0.94).write(to: saved, options: .atomic)
+        }
+        activePicture = (digest, stamp, photo.url, frame, provisional)
         return frame
     }
 

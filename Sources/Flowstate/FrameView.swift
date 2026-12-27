@@ -78,7 +78,7 @@ struct FrameView: View {
             }
             DevelopPhoto(engine: engine, photo: picture, revision: originalRevision, clipping: clipping,
                          cropEditor: before ? nil : cropEditor, sampling: sampling, main: edge == 2048, scrubbing: scrubbing, previewing: preview != nil,
-                         zoom: zoom, centre: centre, toggleZoom: toggleZoom, openingIn: openingIn, plate: plate)
+                         quick: !before && openingIn?.compare == false, zoom: zoom, centre: centre, toggleZoom: toggleZoom, openingIn: openingIn, plate: plate)
                 .id(source)
         }
     }
@@ -94,6 +94,7 @@ private struct DevelopPhoto: View {
     let main: Bool
     let scrubbing: Bool
     let previewing: Bool
+    let quick: Bool
     let zoom: Int
     let centre: Binding<CGPoint>
     let toggleZoom: (() -> Void)?
@@ -175,7 +176,7 @@ private struct DevelopPhoto: View {
 
     private func canvas(_ dimensions: CGSize, _ pixels: CGRect) -> some View {
         PhotoCanvas(engine: engine, picture: photo, revision: revision, clipping: clipping, main: main,
-                    scrubbing: scrubbing, previewing: previewing, viewport: pixels, canvas: dimensions, zoom: native == nil ? 0 : zoom,
+                    scrubbing: scrubbing, previewing: previewing, quick: quick, viewport: pixels, canvas: dimensions, zoom: native == nil ? 0 : zoom,
                     prepared: { preview, full in
             if size != preview { size = preview }
             if native != full { native = full }

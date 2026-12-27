@@ -99,11 +99,17 @@ extension Checks {
         try expect(tileCrop.width == 600 && tileCrop.height == 600, "offline grid crops to the aspect ratio before resizing")
         try bytes.write(to: source)
 
+        let large = folder.appending(path: "large.jpg")
+        try fixture(at: large, stripes: true, width: 3072)
+        let wide = try await engine.ingest(large)
+        guard let input = CIImage(contentsOf: large) else { throw Failure("Missing large JPEG fixture") }
+        let sized = try await engine.develop(input, edits: Edits(), edge: 2048, nativeEdge: 0)
+        let fit = try await engine.preview(wide, edge: 2048)
+        try expect(try matches(fit, sized), "Fit reduces bright and dark JPEG stripes in the same light as export")
     }
 
-    static func previewFile(_ photo: Photo, _ picture: String, decoder: String? = nil) -> String {
-        PreviewKey(digest: photo.digest, version: photo.renderingVersion,
-                   decoder: decoder ?? (photo.isRaw ? "raw" : "image"), picture: picture).file!
+    static func previewFile(_ photo: Photo, _ picture: String) -> String {
+        Imaging.key(photo, picture).file!
     }
 
     private static func cameraRecord(_ photo: Photo, camera: String, url: URL, correctable: Bool? = nil) throws -> Photo {

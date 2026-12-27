@@ -11,6 +11,7 @@ struct PhotoCanvas: NSViewRepresentable {
     let main: Bool
     let scrubbing: Bool
     let previewing: Bool
+    let quick: Bool
     let viewport: CGRect
     let canvas: CGSize
     let zoom: Int
@@ -100,7 +101,8 @@ package final class PhotoSurface: NSView {
     // SwiftUI replaces this view when the source or revision changes.
     func request(_ request: PhotoCanvas) {
         let leaving = view?.previewing == true && !request.previewing
-        let settle = leaving || view?.scrubbing == true && !request.scrubbing && view?.zoom != 0
+        let comparing = view?.quick == true && !request.quick
+        let settle = leaving || comparing || view?.scrubbing == true && !request.scrubbing && view?.zoom != 0
         if request.previewing, view?.previewing != true, let ready { saved = (ready, detail) }
         let changed = clipping != request.clipping || view?.viewport != request.viewport ||
             view?.canvas != request.canvas || view?.zoom != request.zoom || view?.scrubbing != request.scrubbing
@@ -186,7 +188,7 @@ package final class PhotoSurface: NSView {
                         redraw()
                         continue
                     }
-                    let frame = try await next.engine.canvas(next.picture, revision: next.revision)
+                    let frame = try await next.engine.canvas(next.picture, revision: next.revision, quick: next.quick)
                     try Task.checkCancellation()
                     guard generation.withLock({ $0 == batch }) else { continue }
                     #if TIMING
@@ -225,7 +227,7 @@ package final class PhotoSurface: NSView {
             cancelRefinement()
             detail = nil
             guard !view.previewing, !ready.settled,
-                  view.engine.hasEngineFrame(view.picture), view.engine.needsFit(view.picture) else { return }
+                  ready.frame.provisionalRevision != nil || (view.engine.hasEngineFrame(view.picture) && view.engine.needsFit(view.picture)) else { return }
             refining = Task(priority: view.main ? .userInitiated : .utility) { [weak self] in
                 do {
                     // Let navigation pass and give the main picture priority.
