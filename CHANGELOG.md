@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Transform still honours saved Rotate, Aspect, Scale and Offset values. It shows these values only when used and removes their sliders.
 - Add saves thumbnails and larger previews in the background so Grid scrolls faster. Loupe uses less memory at 100%, prepares nearby photos as you browse and says **Camera preview** when it shows the camera’s colours.
 - The first search in a small catalogue shows results without briefly clearing the grid. Clearing the search is faster too.
+- On the website, releases, the roadmap and the install steps now have their own pages.
 
 ### Fixed
 
