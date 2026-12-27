@@ -17,6 +17,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Eject a card from the list of sources in Import.
 - Stop during a copy says how many finished copies aren’t in the catalogue yet. The next import adds them without copying again.
 
+### Fixed
+
+- In Masking, ↑ and ↓ now move a slider after you click its name. They used to choose another mask.
+
 ## [0.5.1] - 2026-12-27
 
 ### Fixed

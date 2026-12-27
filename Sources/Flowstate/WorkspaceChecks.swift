@@ -1240,6 +1240,7 @@ let menuCheck = "--check-menu"
 
 /// Runs in the app that `checkAppMenu` starts. The menu bar only stays up to date while the app's own event loop goes on.
 @MainActor func checkMenu(_ projects: Projects) {
+    reportCrashesHere()
     @MainActor func wait(_ failure: @autoclosure () -> String, _ ready: @MainActor () -> Bool) async throws {
         for _ in 0..<200 {
             if ready() { return }

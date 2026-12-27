@@ -989,7 +989,12 @@ struct Workspace: View {
                                                   brushing: lib.masking && lib.masks.brush.armed, healing: lib.healing)
         else { return false }
         // The local monitor sees key events before SwiftUI controls.
-        if case .navigate = key, owner == .slider { return false }
+        if owner == .slider {
+            switch key {
+            case .navigate, .stepMask: return false
+            default: break
+            }
+        }
         if key == .space && lib.comparison == nil && owner != .photo && owner != .slider { return false }
         tabbing = false
         if event.isARepeat && !key.allowsRepeat { return true }
