@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The website now shows both workspaces, three versions of a Glacier National Park photograph and the roadmap.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

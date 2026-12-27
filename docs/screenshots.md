@@ -25,6 +25,30 @@ The [capture tool](../Sources/Screenshots/Screenshots.swift) imports the samples
 
 Inspect both files under `website/screenshots/` before committing. Check for missing thumbnails, controls, histogram, rendering errors and unexpected metadata. Use a Retina display for the 2640 × 1660 captures. Keep the filenames stable so [the README](../README.md) and [the site](https://flowstate.rocks/) show the same views.
 
+Use screenshots from the version offered for download. From the repository root, make the previews for the website and commit them alongside both full-size JPEGs.
+
+```sh
+(cd website/screenshots
+for scene in develop library; do
+    sips -s format avif -s formatOptions 55 "$scene.jpg" --out "$scene.avif" >/dev/null
+    sips -s format avif -s formatOptions 55 --resampleWidth 1320 "$scene.jpg" --out "$scene-1320.avif" >/dev/null
+    sips -s format jpeg -s formatOptions 75 --resampleWidth 1320 "$scene.jpg" --out "$scene-1320.jpg" >/dev/null
+done)
+```
+
+## Website photographs
+
+The photographs in `website/photos/` are public domain samples from the table above, exported in version 0.1.0. The small roadmap photos use the unedited samples. Keep an AVIF and JPEG of each export.
+
+| File | Sample | Settings |
+|---|---|---|
+| `grinnell-original` | Grinnell | None |
+| `grinnell-edited` | Grinnell | Temp 6,900, Exposure +0.10, Highlights −30, Shadows +20, Clarity +10, Dehaze +8, Vibrance +25 |
+| `grinnell-mono` | Grinnell | Monochrome, Highlights −25, Shadows +15, Clarity +10, Dehaze +8, B&W mix Aqua −35 and Blue −45 |
+| `strip-0` to `strip-3` | Fifty Mountain | Exposure 0, −1.50, −3.00 and −5.00 |
+
+On wide screens each roadmap entry shows part of the same photograph. In `website/index.html`, set `--from` to the first column, starting at zero, and `--span` to the number of columns it covers. The four widths add up to 24. At 960 pixels or less each feature gets its own frame, dimmed for planned releases.
+
 ## Preview and publish the website
 
 [flowstate.rocks](https://flowstate.rocks/) serves only the static files in `website/`. Preview with `python3 -m http.server 8080 --directory website --bind 127.0.0.1`. The Cloudflare Worker configuration lives in `wrangler.jsonc`. Check the upload with `npx --yes wrangler@4.177.0 deploy --dry-run`. An authorised maintainer can publish the same directory by omitting `--dry-run`. The old address redirects here with the Worker in `website-redirect/`, published the same way with `--config website-redirect/wrangler.jsonc`.
