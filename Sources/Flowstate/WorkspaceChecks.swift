@@ -179,7 +179,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     }
     lib.cancelPresentation()
     // Observation fires just before progress advances to the next file.
-    @MainActor func disconnectAfterFirst() {
+    @MainActor @Sendable func disconnectAfterFirst() {
         _ = withObservationTracking { lib.status } onChange: {
             MainActor.assumeIsolated {
                 if lib.status.hasSuffix(files[0].lastPathComponent) {
