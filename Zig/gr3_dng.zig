@@ -55,19 +55,19 @@ fn readCrop(raw: Ifd) !Crop {
 }
 
 fn long(ifd: Ifd, tag: u16) !u32 {
-    return dng.word(try ifd.read(tag, 4, 1), .little);
+    return dng.word(try ifd.read(tag, 4, 1), ifd.order);
 }
 
 fn longs(ifd: Ifd, tag: u16, comptime expected: []const u32) !bool {
     const bytes = try ifd.read(tag, 4, expected.len);
-    for (expected, 0..) |v, i| if (dng.word(bytes[i * 4 ..], .little) != v) return false;
+    for (expected, 0..) |v, i| if (dng.word(bytes[i * 4 ..], ifd.order) != v) return false;
     return true;
 }
 
 fn sensorLevels(raw: Ifd) ![2]u16 {
     const bytes = try raw.read(50714, 4, 4);
-    const black = dng.word(bytes, .little);
-    for (1..4) |i| if (dng.word(bytes[i * 4 ..], .little) != black) return error.UnsupportedDng;
+    const black = dng.word(bytes, raw.order);
+    for (1..4) |i| if (dng.word(bytes[i * 4 ..], raw.order) != black) return error.UnsupportedDng;
     const white = try long(raw, 50717);
     // Uniform 14-bit RGGB. Digital gain raises the pedestal and
     // reserves roughly one to two pedestals at the bright end.
@@ -80,8 +80,8 @@ fn asShot(root: Ifd) ![3]f64 {
     const bytes = try root.read(50728, 5, 3);
     var neutral: [3]f64 = undefined;
     for (&neutral, 0..) |*value, i| {
-        const num = dng.word(bytes[i * 8 ..], .little);
-        const den = dng.word(bytes[i * 8 + 4 ..], .little);
+        const num = dng.word(bytes[i * 8 ..], root.order);
+        const den = dng.word(bytes[i * 8 + 4 ..], root.order);
         if (num == 0 or num > den or (i == 1 and num != den)) return error.UnsupportedDng;
         // Match the probe's two single-precision roundings (DNG neutral,
         // then LibRaw cam_mul) before recovering the neutral in double.
@@ -93,14 +93,9 @@ fn asShot(root: Ifd) ![3]f64 {
     return neutral;
 }
 
-fn rootIfd(data: []const u8) !Ifd {
-    if (!std.mem.startsWith(u8, data, "II*\x00\x08\x00\x00\x00")) return error.InvalidHeader;
-    return Ifd.init(data, .little, 8);
-}
-
 // Call after parse has verified A/D65 and unity AnalogBalance.
 pub fn cameraProfile(data: []const u8) !@import("dcp.zig").Profile {
-    const root = try rootIfd(data);
+    const root = try Ifd.root(data);
     return .{
         .matrix1 = try dng.colourMatrix(root, 50721),
         .matrix2 = try dng.colourMatrix(root, 50722),
@@ -111,12 +106,12 @@ pub fn cameraProfile(data: []const u8) !@import("dcp.zig").Profile {
 
 // Read EXIF for import defaults or Monochrome contrast after validating the layout.
 pub fn importIso(data: []const u8) !u32 {
-    return dng.sensitivity(try rootIfd(data));
+    return dng.sensitivity(try Ifd.root(data));
 }
 
 pub fn parse(data: []const u8) !Input {
-    const root = try rootIfd(data);
-    const orientation = dng.short(try root.read(274, 3, 1), .little);
+    const root = try Ifd.root(data);
+    const orientation = dng.short(try root.read(274, 3, 1), root.order);
     if (try long(root, 254) != 1 or (orientation != 1 and orientation != 3 and orientation != 6 and orientation != 8) or
         !std.mem.eql(u8, try root.read(271, 2, 30), "RICOH IMAGING COMPANY, LTD.  \x00") or
         !std.mem.eql(u8, try root.read(272, 2, 20), "RICOH GR III       \x00") or
@@ -124,34 +119,33 @@ pub fn parse(data: []const u8) !Input {
         !std.mem.eql(u8, try root.read(50706, 1, 4), "\x01\x02\x00\x00"))
         return error.UnsupportedDng;
 
-    // Use the supplied DCP. Decline additional camera calibration, alternate
-    // white balance, embedded XMP edits and unsupported DNG adjustments.
-    for (root.rows) |*row| switch (dng.short(row, .little)) {
-        254, 256...259, 262, 271...274, 277...279, 282...284, 296, 305, 306, 330, 33432, 34665, 34853 => {},
-        50706, 50708, 50721, 50722, 50727, 50728, 50730...50732, 50734, 50740, 50778, 50779, 50970 => {},
+    // Decline additional calibration and alternate white balance.
+    for (root.rows) |*row| switch (dng.short(row, root.order)) {
+        50706, 50708, 50721, 50722, 50727, 50728, 50730...50732, 50734, 50740, 50778, 50779 => {},
         50707 => {
             const version = dng.word(try root.read(50707, 1, 4), .big);
             if (version < 0x01000000 or version > 0x01020000) return error.UnsupportedDng;
         },
-        else => return error.UnsupportedDng,
+        else => |tag| if (!dng.previewTag(tag)) return error.UnsupportedDng,
     };
     if (!try root.matches(50778, &.{17}) or !try root.matches(50779, &.{21}) or
         !try root.unit(50727, &.{ 1, 1, 1 }) or !try root.unit(50731, &.{1}) or
         !try root.unit(50732, &.{1}) or !try root.unit(50734, &.{1})) return error.UnsupportedDng;
     const exposure = try root.read(50730, 10, 1);
-    const num = std.mem.readInt(i32, exposure[0..4], .little);
-    const den = std.mem.readInt(i32, exposure[4..8], .little);
+    const num = std.mem.readInt(i32, exposure[0..4], root.order);
+    const den = std.mem.readInt(i32, exposure[4..8], root.order);
     if (den <= 0) return error.UnsupportedDng;
     const baseline = @as(f64, @floatFromInt(num)) / @as(f64, @floatFromInt(den));
     if (@abs(baseline) > 4) return error.UnsupportedDng;
 
-    const raw = try Ifd.init(data, .little, dng.word(try root.subIfds(), .little));
+    const raw = try Ifd.init(data, root.order, dng.word(try root.subIfds(), root.order));
     if (try long(raw, 254) != 0) return error.UnsupportedDng;
     // Reject tiles, reordering, linearisation, black deltas and opcodes.
-    for (raw.rows) |*row| switch (dng.short(row, .little)) {
-        254, 256...259, 262, 273, 277...279, 282...284, 296, 33421, 33422 => {},
-        50711, 50713, 50714, 50717...50720, 50733, 50738, 50829, 51022, 51041 => {},
-        else => return error.UnsupportedDng,
+    for (raw.rows) |*row| switch (dng.short(row, raw.order)) {
+        254, 256...259, 262, 273, 277...279, 284, 33421, 33422 => {},
+        50711, 50713, 50714, 50717...50720, 50733, 50738, 50829, 51041 => {},
+        51022 => try raw.optionalOpcodes(51022),
+        else => |tag| if (!dng.descriptive(tag)) return error.UnsupportedDng,
     };
     if (try long(raw, 256) != sensor_width or try long(raw, 257) != sensor_height or
         !try raw.matches(258, &.{14}) or !try raw.matches(259, &.{7}) or
@@ -303,10 +297,17 @@ test "GR III rejects changed layout, calibration and strip bounds" {
     try std.testing.expectError(error.UnsupportedDng, parse(&data));
     data = original;
     data[176] += 1;
-    for ([_]u16{ 51022, 51041 }) |tag| {
+    for ([_]u16{ 700, 51041 }) |tag| {
         dng.field(&data, 430, .little, tag, 4, 1, 1);
         try std.testing.expectEqualSlices(u8, original[656..], (try parse(&data)).payload);
     }
+    dng.field(&data, 430, .little, 51022, 7, 20, 448);
+    @memset(data[448..468], 0);
+    data[451] = 1;
+    data[455] = 99;
+    try std.testing.expectError(error.UnsupportedDng, parse(&data));
+    data[463] = 1;
+    _ = try parse(&data);
     for ([_]u16{ 50974, 51008, 51009, 52547 }) |tag| {
         dng.field(&data, 430, .little, tag, 4, 1, 1);
         try std.testing.expectError(error.UnsupportedDng, parse(&data));
@@ -320,13 +321,26 @@ test "GR III rejects changed layout, calibration and strip bounds" {
     try std.testing.expectError(error.InvalidDirectory, parse(&data));
 }
 
-test "GR III declines embedded XMP and unsupported minimum reader versions" {
+test "GR III ignores descriptive tags but rejects unknown adjustments and unsupported reader versions" {
     var data = fixture();
     data[8] += 1;
     @memmove(data[82..166], data[70..154]);
     dng.field(&data, 370, .little, 50717, 4, 1, 16312);
-    dng.field(&data, 70, .little, 700, 1, 4, 1);
+    const original = fixture();
+    const control = try parse(&original);
+    for ([_]u16{ 270, 315, 700, 33723, 34377, 50966, 50973, 51111, 59932 }) |tag| {
+        dng.field(&data, 70, .little, tag, 1, 4, 1);
+        const input = try parse(&data);
+        try std.testing.expectEqualSlices(u8, control.payload, input.payload);
+        try std.testing.expectEqual(control.neutral, input.neutral);
+    }
+    std.mem.writeInt(u32, data[544..548], 8, .little);
+    try std.testing.expectError(error.InvalidOffset, parse(&data));
+    @memcpy(data[544..548], original[544..548]);
+    dng.field(&data, 70, .little, 65000, 1, 4, 1);
     try std.testing.expectError(error.UnsupportedDng, parse(&data));
+    dng.field(&data, 70, .little, 274, 3, 1, 6);
+    try std.testing.expectError(error.InvalidDirectory, parse(&data));
     @memcpy(data[70..82], data[82..94]);
     dng.field(&data, 82, .little, 50707, 1, 4, 0x201);
     _ = try parse(&data);

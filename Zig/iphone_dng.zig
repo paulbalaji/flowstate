@@ -19,7 +19,7 @@ pub const Input = struct {
 };
 
 fn long(ifd: Ifd, tag: u16) !u32 {
-    return dng.word(try ifd.read(tag, 4, 1), .big);
+    return dng.word(try ifd.read(tag, 4, 1), ifd.order);
 }
 
 // The image and each complete tile are bounded before allocation.
@@ -31,6 +31,7 @@ pub const Tiles = struct {
     th: usize,
     count: usize,
     bytes: []const u8,
+    order: std.lang.Endian,
     offsets: []const u8,
     sizes: []const u8,
 
@@ -42,11 +43,11 @@ pub const Tiles = struct {
         if (w < 8 or h < 8 or w > 65535 or h > 65535 or w * h > 100_000_000 or
             tw == 0 or th == 0 or w % tw != 0 or h % th != 0) return error.InvalidDimensions;
         const count: u32 = @intCast(w / tw * (h / th));
-        const tiles = Tiles{ .width = w, .height = h, .tw = tw, .th = th, .count = count, .bytes = raw.data, .offsets = try raw.read(324, 4, count), .sizes = try raw.read(325, 4, count) };
+        const tiles = Tiles{ .width = w, .height = h, .tw = tw, .th = th, .count = count, .bytes = raw.data, .order = raw.order, .offsets = try raw.read(324, 4, count), .sizes = try raw.read(325, 4, count) };
         var end: usize = 0;
         for (0..count) |i| {
-            const start: usize = dng.word(tiles.offsets[i * 4 ..], .big);
-            const size: usize = dng.word(tiles.sizes[i * 4 ..], .big);
+            const start: usize = dng.word(tiles.offsets[i * 4 ..], raw.order);
+            const size: usize = dng.word(tiles.sizes[i * 4 ..], raw.order);
             if (start < end or size == 0) return error.InvalidOffset;
             _ = dng.region(raw.data, start, size) catch return error.DamagedFile;
             end = start + size;
@@ -55,8 +56,8 @@ pub const Tiles = struct {
     }
 
     pub fn get(self: Tiles, i: usize) []const u8 {
-        const start: usize = dng.word(self.offsets[i * 4 ..], .big);
-        return self.bytes[start..][0..dng.word(self.sizes[i * 4 ..], .big)];
+        const start: usize = dng.word(self.offsets[i * 4 ..], self.order);
+        return self.bytes[start..][0..dng.word(self.sizes[i * 4 ..], self.order)];
     }
 };
 
@@ -85,7 +86,7 @@ pub fn rationals(root: Ifd, tag: u16, comptime T: type, comptime count: u32) ![c
 
 pub fn linearImage(root: Ifd) !Ifd {
     // Ignore any semantic masks, never treat one as a colour image.
-    const raw = try Ifd.init(root.data, .big, dng.word(try root.subIfds(), .big));
+    const raw = try Ifd.init(root.data, root.order, dng.word(try root.subIfds(), root.order));
     if (try long(raw, 254) != 0 or
         !try raw.matches(258, &.{ 10, 10, 10 }) or (!try raw.matches(259, &.{7}) and !try raw.matches(259, &.{52546})) or
         !try raw.matches(262, &.{34892}) or !try raw.matches(277, &.{3}) or
@@ -94,12 +95,13 @@ pub fn linearImage(root: Ifd) !Ifd {
         return error.UnsupportedDng;
 
     // Decline crops, pre-demosaic opcodes, extra transforms and non-unsigned samples.
-    for (raw.rows) |*row| switch (dng.short(row, .big)) {
-        254, 256...259, 262, 277, 284, 322...325, 50712, 50714, 50717, 51022, 51041, 51110, 52525 => {},
+    for (raw.rows) |*row| switch (dng.short(row, raw.order)) {
+        254, 256...259, 262, 277, 284, 322...325, 50712, 50714, 50717, 51041, 51110, 52525 => {},
+        51022 => try raw.optionalOpcodes(51022),
         274 => if (try Rotation.fromRoot(raw) != try Rotation.fromRoot(root)) return error.UnsupportedDng,
         317 => if (!try raw.matches(317, &.{1})) return error.UnsupportedDng,
         339 => if (!try raw.matches(339, &.{ 1, 1, 1 })) return error.UnsupportedDng,
-        else => return error.UnsupportedDng,
+        else => |tag| if (!dng.descriptive(tag)) return error.UnsupportedDng,
     };
     return raw;
 }
@@ -111,25 +113,23 @@ pub export fn sg_iphone_profile_model(bytes: [*]const u8, len: usize) ?[*:0]cons
 }
 
 pub fn parse(data: []const u8) !Input {
-    if (data.len < 8 or !std.mem.startsWith(u8, data, "MM\x00*")) return error.InvalidHeader;
-    const offset: usize = dng.word(data[4..], .big);
-    const root = try Ifd.init(data, .big, offset);
+    const root = try Ifd.root(data);
     const rotation = Rotation.fromRoot(root) catch return error.UnsupportedDng;
-    if (dng.word(data[offset + 2 + root.rows.len * 12 ..], .big) != 0 or
+    const offset: usize = dng.word(data[4..], root.order);
+    if (dng.word(data[offset + 2 + root.rows.len * 12 ..], root.order) != 0 or
         try long(root, 254) != 1 or
         (try root.read(50706, 1, 4))[0] != 1 or
         !std.mem.eql(u8, try root.read(271, 2, 6), "Apple\x00") or
         !std.mem.eql(u8, try root.read(272, 2, 14), "iPhone 18 Pro\x00") or
         !try root.matches(50778, &.{17}) or !try root.matches(50779, &.{21}))
         return error.UnsupportedDng;
-    for (root.rows) |*row| switch (dng.short(row, .big)) {
-        254, 256...259, 262, 271...274, 277...279, 305, 306, 330, 34665, 34853 => {},
+    for (root.rows) |*row| switch (dng.short(row, root.order)) {
         50707 => {
             const version = dng.word(try root.read(50707, 1, 4), .big);
             if (version < 0x01000000 or version > 0x01070000) return error.UnsupportedDng;
         },
         50706, 50708, 50721, 50722, 50727, 50728, 50730, 50732, 50778, 50779, 50935, 50936, 50940 => {},
-        else => return error.UnsupportedDng,
+        else => |tag| if (!dng.previewTag(tag)) return error.UnsupportedDng,
     };
 
     var input: Input = undefined;
@@ -148,7 +148,7 @@ pub fn parse(data: []const u8) !Input {
     const raw = try linearImage(root);
     const bytes = try raw.read(50712, 3, input.lut.len);
     for (&input.lut, 0..) |*entry, i| {
-        entry.* = dng.short(bytes[2 * i ..], .big);
+        entry.* = dng.short(bytes[2 * i ..], raw.order);
         if (i != 0 and entry.* <= input.lut[i - 1]) return error.UnsupportedDng;
     }
     if (input.lut[0] != 0 or input.lut[1023] != 65535) return error.UnsupportedDng;
@@ -283,6 +283,13 @@ test "iPhone checks the optional minimum reader version against DNG 1.7" {
     @memcpy(data[start + 86 ..][0..108], base[82..190]);
     dng.field(&data, start + 74, .big, 50707, 1, 4, 0x01030000);
     _ = try parse(&data);
+    try std.testing.expectError(error.InvalidOffset, parse(data[0 .. data.len - 1]));
+    dng.field(&data, start + 74, .big, 700, 1, 4, 1);
+    try std.testing.expectEqual((try parse(&base)).lut, (try parse(&data)).lut);
+    std.mem.writeInt(u32, data[504..508], start, .big);
+    try std.testing.expectError(error.InvalidOffset, parse(&data));
+    @memcpy(data[504..508], base[504..508]);
+    dng.field(&data, start + 74, .big, 50707, 1, 4, 0x01030000);
     data[start + 82] = 2;
     try std.testing.expectError(error.UnsupportedDng, parse(&data));
 }

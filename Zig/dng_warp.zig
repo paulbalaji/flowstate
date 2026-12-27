@@ -178,19 +178,48 @@ pub fn nefRequiresWarp(data: []const u8) bool {
     return directory(data, order, word(data[4..8], order), true, .nef) catch false;
 }
 
+// TIFF and DNG metadata that never selects a sensor layout or colour transform.
+// XMP (including Develop settings), IPTC and Photoshop resources are opaque.
+pub fn descriptive(tag: u16) bool {
+    return switch (tag) {
+        269, 270, 282, 283, 285, 296, 297, 305, 306, 315, 316, 700 => true,
+        18246, 18249, 33432, 33723, 34377, 34665, 34853, 36867, 36868, 37393, 37510, 40091...40095 => true,
+        50709, 50735, 50736, 50781, 50827, 50828 => true, // Camera, lens and original file
+        50966...50973, 51111, 59932 => true, // Preview settings, digests and padding
+        else => false,
+    };
+}
+
+// Only for IFD0 when the sensor lives in a separate SubIFD.
+pub fn previewTag(tag: u16) bool {
+    return switch (tag) {
+        254, 256...259, 262, 271...274, 277...279, 284, 322...325, 330, 513, 514, 529...532 => true,
+        else => descriptive(tag),
+    };
+}
+
 // The renderer accepts a narrower range of layouts than the preset conflict check.
 pub const Ifd = struct {
     data: []const u8,
     order: Endian,
     rows: []const [12]u8,
 
+    pub fn root(data: []const u8) !Ifd {
+        const order = try byteOrder(data);
+        return init(data, order, word(data[4..], order));
+    }
+
     pub fn init(data: []const u8, order: Endian, offset: usize) !Ifd {
         const rows = try entries(data, order, offset);
-        var previous: u16 = 0;
-        for (rows) |*row| {
+        // Camera and rewritten directories can be unsorted. A repeated
+        // tag is ambiguous even if its first occurrence was out of order.
+        var highest: u16 = 0;
+        for (rows, 0..) |*row, i| {
             const tag = short(row, order);
-            if (tag <= previous) return error.InvalidDirectory;
-            previous = tag;
+            if (tag == 0) return error.InvalidDirectory;
+            if (tag <= highest) {
+                for (rows[0..i]) |*prior| if (short(prior, order) == tag) return error.InvalidDirectory;
+            } else highest = tag;
         }
         return .{ .data = data, .order = order, .rows = rows };
     }
@@ -221,7 +250,27 @@ pub const Ifd = struct {
         const entry = self.find(330) orelse return error.MissingTag;
         const count = word(entry[4..], self.order);
         if (count == 0) return error.InvalidDirectory;
-        return self.read(330, 4, count);
+        const offsets = try self.read(330, 4, count);
+        const here = word(self.data[4..], self.order);
+        const first = word(offsets, self.order);
+        if (first >= here and first < here + 6 + 12 * self.rows.len) return error.InvalidOffset;
+        return offsets;
+    }
+
+    // Only skip well-formed, optional corrections on paths with no
+    // implementation for this list. Opcode streams are always big-endian.
+    pub fn optionalOpcodes(self: Ifd, tag: u16) !void {
+        const entry = self.find(tag) orelse return;
+        const list = try self.read(tag, 7, word(entry[4..], self.order));
+        if (list.len < 4) return error.UnsupportedDng;
+        var rest = list[4..];
+        for (0..word(list, .big)) |_| {
+            if (rest.len < 16 or word(rest[8..], .big) & 1 == 0) return error.UnsupportedDng;
+            const size = word(rest[12..], .big);
+            if (size > rest.len - 16) return error.UnsupportedDng;
+            rest = rest[16 + @as(usize, size) ..];
+        }
+        if (rest.len != 0) return error.UnsupportedDng;
     }
 
     pub fn matches(self: Ifd, tag: u16, comptime expected: []const u16) !bool {
@@ -264,8 +313,8 @@ fn q3Crop(raw: Ifd) ![4]usize {
 }
 
 fn q3Layout(data: []const u8) !Q3 {
-    const order = try byteOrder(data);
-    const main = try Ifd.init(data, order, word(data[4..], order));
+    const main = try Ifd.root(data);
+    const order = main.order;
     const version = try main.read(50706, 1, 4);
     const orientation = short(try main.read(274, 3, 1), order);
     if (version[0] != 1 or version[1] < 3 or (orientation != 1 and orientation != 3 and orientation != 6 and orientation != 8) or

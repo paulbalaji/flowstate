@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Ricoh GR III and iPhone 18 Pro DNGs open after Lightroom or another app saves ratings, keywords or copyright details in the photo.
+
 ## [0.3.0] - 2026-12-27
 
 ### Before you update

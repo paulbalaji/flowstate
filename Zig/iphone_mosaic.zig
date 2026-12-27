@@ -74,33 +74,32 @@ fn unpack(t: phone.Tiles, allocator: Allocator, raw: []u16) !void {
 }
 
 pub fn parse(data: []const u8) !Input {
-    if (data.len < 8 or !std.mem.startsWith(u8, data, "MM\x00*")) return error.InvalidHeader;
-    const root = try dng.Ifd.init(data, .big, dng.word(data[4..], .big));
+    const root = try dng.Ifd.root(data);
     if (!std.mem.eql(u8, try root.read(272, 2, 14), "iPhone 18 Pro\x00") or
         !std.mem.eql(u8, try root.read(271, 2, 6), "Apple\x00") or
         (try root.read(50706, 1, 4))[0] != 1 or !try root.matches(50778, &.{17}) or !try root.matches(50779, &.{21})) return error.UnsupportedDng;
-    const raw = if (root.find(330) != null) try dng.Ifd.init(data, .big, dng.word(try root.subIfds(), .big)) else root;
-    if (dng.word(try raw.read(254, 4, 1), .big) != 0 or !try raw.matches(258, &.{16}) or !try raw.matches(259, &.{7}) or
+    const raw = if (root.find(330) != null) try dng.Ifd.init(data, root.order, dng.word(try root.subIfds(), root.order)) else root;
+    if (dng.word(try raw.read(254, 4, 1), raw.order) != 0 or !try raw.matches(258, &.{16}) or !try raw.matches(259, &.{7}) or
         !try raw.matches(262, &.{32803}) or !try raw.matches(277, &.{1}) or !try raw.matches(284, &.{1}) or
         !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(50710, 1, 3), "\x00\x01\x02") or
         !try raw.matches(50713, &.{ 1, 1 }) or raw.find(51008) != null or raw.find(51009) != null or raw.find(50712) != null or
         !try raw.unit(51125, &.{ 0, 0, 1, 1 }) or !try raw.unit(50718, &.{ 1, 1 })) return error.UnsupportedDng;
     const tiles = try phone.Tiles.init(raw);
     const rect = try raw.read(50829, 4, 4);
-    const top: usize = dng.word(rect, .big);
-    const left: usize = dng.word(rect[4..], .big);
-    const bottom: usize = dng.word(rect[8..], .big);
-    const right: usize = dng.word(rect[12..], .big);
+    const top: usize = dng.word(rect, raw.order);
+    const left: usize = dng.word(rect[4..], raw.order);
+    const bottom: usize = dng.word(rect[8..], raw.order);
+    const right: usize = dng.word(rect[12..], raw.order);
     const size = try raw.read(50720, 4, 2);
-    const width: usize = dng.word(size, .big);
-    const height: usize = dng.word(size[4..], .big);
+    const width: usize = dng.word(size, raw.order);
+    const height: usize = dng.word(size[4..], raw.order);
     if (width < 8 or height < 8 or left + width != right or top + height != bottom or right > tiles.width or bottom > tiles.height or
         !std.mem.allEqual(u8, try raw.read(50719, 4, 2), 0)) return error.UnsupportedCrop;
     const cfa = try raw.read(33422, 1, 4);
     const bggr = std.mem.eql(u8, cfa, "\x02\x01\x01\x00");
     if (!bggr and !std.mem.eql(u8, cfa, "\x00\x01\x01\x02")) return error.UnsupportedCfa;
-    const black = dng.short(try raw.read(50714, 3, 1), .big);
-    const white = dng.short(try raw.read(50717, 3, 1), .big);
+    const black = dng.short(try raw.read(50714, 3, 1), raw.order);
+    const white = dng.short(try raw.read(50717, 3, 1), raw.order);
     if (black >= white or white > 4095) return error.InvalidLevels;
     const neutral = try phone.rationals(root, 50728, u32, 3);
     const baseline = (try phone.rationals(root, 50730, i32, 1))[0];
@@ -115,7 +114,7 @@ pub fn parse(data: []const u8) !Input {
 
 fn opticalCorrections(raw: dng.Ifd, width: usize, height: usize, applied: *Set) ![]const u8 {
     const entry = raw.find(51022) orelse return &.{};
-    const list = raw.read(51022, 7, dng.word(entry[4..], .big)) catch return error.InvalidOpcode;
+    const list = raw.read(51022, 7, dng.word(entry[4..], raw.order)) catch return error.InvalidOpcode;
     if (list.len == 0) return error.InvalidOpcode;
     applied.* = try opcodes(list, width, height, null);
     return list;
@@ -268,7 +267,7 @@ test "Apple lossless Bayer tile predicts each component independently and refuse
     std.mem.swap(u8, &tile[73], &tile[74]);
     // 0, 01, 0, 01 then two one bits. The second table maps 0 to category one.
     @memcpy(tile[86..], "\xff\xda\x00\x0a\x02\x00\x00\x01\x10\x01\x00\x00\x27\xff\xd9");
-    const tiles = phone.Tiles{ .width = 2, .height = 2, .tw = 2, .th = 2, .count = 1, .bytes = &tile, .offsets = "\x00\x00\x00\x00", .sizes = "\x00\x00\x00\x65" };
+    const tiles = phone.Tiles{ .order = .big, .width = 2, .height = 2, .tw = 2, .th = 2, .count = 1, .bytes = &tile, .offsets = "\x00\x00\x00\x00", .sizes = "\x00\x00\x00\x65" };
     var raw: [4]u16 = undefined;
     try unpack(tiles, std.testing.allocator, &raw);
     try std.testing.expectEqual([4]u16{ 2048, 2049, 2048, 2050 }, raw);
