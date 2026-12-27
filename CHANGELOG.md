@@ -36,7 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import starts on Copy for every memory card and USB stick, also when you review a tracked folder. Choose Add there and it says that your photos stay on the card. When it is done, it says whether the photos were added where they are or copied, and to which folder.
 - Import, Export, Find Originals and the other dialogues share one layout. Paths show where they end, and empty views say what to do in one line.
 - Metadata folds. It starts closed in Develop. While you crop, only the crop controls show. Your open panels and the chosen Curve, Mixer and Grading tabs are still there afterwards.
-- The website now shows both workspaces, three versions of a Glacier National Park photograph and the roadmap.
+- The website now shows both workspaces, three versions of Grinnell Glacier with the Colour and Monochrome profiles, and the roadmap.
 - Opening an older catalogue shows progress while flowstate saves a dated backup beside it. The update lists RAW photos that may look different or no longer open. Show the backup in Finder, continue where you were or review affected photos in the grid until you close the catalogue. To go back, open the backup with flowstate 0.2.0.
 - Large catalogues open faster. The first search prepares results in the background.
 - Presets that use Modern 01 now adjust Saturation. B&W 03 adjusts Contrast and B&W Mix. You can change those sliders after applying the preset.

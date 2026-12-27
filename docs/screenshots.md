@@ -40,12 +40,12 @@ done)
 
 ## Website photographs
 
-The photographs in `website/photos/` are public domain samples from the table above, exported in version 0.1.0. The small roadmap photos use the unedited samples. Keep an AVIF and JPEG of each export. Under the strip, the page names the Exposure of each part, and the slider positions beside Grinnell follow the settings below. Change them together.
+The photographs in `website/photos/` are public domain samples from the table above. Grinnell uses flowstate 0.3.0 exports at 1800 × 1200 (AVIF) and 1000 × 666 (JPEG). The strip uses 0.1.0 exports of Fifty Mountain. The small roadmap photos use the unedited samples. Keep the slider positions beside Grinnell and the Exposure labels under the strip in step with these settings.
 
 | File | Sample | Settings |
 |---|---|---|
-| `grinnell-original` | Grinnell | None |
-| `grinnell-edited` | Grinnell | Temp 6,900, Exposure +0.10, Highlights −30, Shadows +20, Clarity +10, Dehaze +8, Vibrance +25 |
+| `grinnell-original` | Grinnell | Colour, as imported |
+| `grinnell-edited` | Grinnell | Colour, Temp 6,900, Exposure +0.10, Highlights −30, Shadows +20, Clarity +10, Dehaze +8, Vibrance +25 |
 | `grinnell-mono` | Grinnell | Monochrome, Highlights −25, Shadows +15, Clarity +10, Dehaze +8, B&W mix Aqua −35 and Blue −45 |
 | `strip-0` to `strip-3` | Fifty Mountain | Exposure 0, −1.50, −3.00 and −5.00 |
 
