@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Strong blue and violet light, as from stage lamps and LED signs, no longer turns black in RAW photos, at any ISO. It can still look darker than in the camera’s JPEG. Previews of all RAW photos are drawn again once, as you scroll to or open them.
+- At high ISO, the grid and Loupe could keep a slightly noisier preview than the photo shows in Develop, if the grid drew it before Add did.
 
 ## [0.5.0] - 2026-12-27
 

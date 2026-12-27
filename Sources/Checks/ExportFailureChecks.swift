@@ -81,6 +81,73 @@ extension Checks {
         }
     }
 
+    // That header at ISO 25600 with noise in the strip, in the lossless JPEG of Zig/gr3_jpeg.zig.
+    static var noisyDNG: Data {
+        get throws {
+            var file = try [UInt8](acceptedDNG), random: UInt32 = 1
+            func patch(_ field: [UInt8], _ value: [UInt8]) throws {
+                guard let at = file.indices.first(where: { file[$0...].starts(with: field) }) else { throw Failure("Changed GR III fixture") }
+                file.replaceSubrange(at + 8..<at + 8 + value.count, with: value)
+            }
+            func le(_ value: Int) -> [UInt8] { (0..<4).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) } }
+            // The first directory again at the end, with both colour matrices.
+            var rows = (0..<Int(file[8])).map { Array(file[10 + $0 * 12..<22 + $0 * 12]) }
+            for (tag, matrix) in [(0x21, [65, -27, -3, -38, 100, 45, -1, 4, 72]), (0x22, [60, -14, -8, -46, 127, 21, -7, 15, 58])] {
+                rows.append([UInt8(tag), 0xc6, 10, 0] + le(9) + le(file.count))
+                file += matrix.flatMap { le($0) + le(100) }
+            }
+            file.replaceSubrange(4..<8, with: le(file.count))
+            file += [UInt8(rows.count), 0] + rows.sorted { ($0[1], $0[0]) < ($1[1], $1[0]) }.joined() + le(0)
+            let start = file.count, counts = [0, 2, 3, 1, 1, 1, 1, 1, 1, 1, 1, 2, 0, 0, 0, 0]
+            let symbols: [UInt8] = [8, 9, 7, 5, 6, 4, 3, 2, 1, 0, 10, 11, 12, 13, 14]
+            var codes = [(bits: UInt64, length: UInt64)](repeating: (0, 0), count: 15), next: UInt64 = 0, used = 0
+            for (length, count) in counts.enumerated() {
+                for symbol in symbols[used..<used + count] {
+                    codes[Int(symbol)] = (next, UInt64(length + 1))
+                    next += 1
+                }
+                used += count
+                next <<= 1
+            }
+            file += [0xff, 0xd8, 0xff, 0xc3, 0, 14, 14, 0x0f, 0xe0, 0x0b, 0xf0, 2, 0, 0x11, 0, 1, 0x11, 0, 0xff, 0xc4, 0, 34, 0]
+            file += counts.map { UInt8($0) } + symbols + [0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xda, 0, 10, 2, 0, 0, 1, 0, 1, 0, 0]
+            file.reserveCapacity(60_000_000)
+            var pending: UInt64 = 0, waiting: UInt64 = 0
+            func write(_ value: UInt64, _ length: UInt64) {
+                pending = pending << length | value
+                waiting += length
+                while waiting >= 8 {
+                    waiting -= 8
+                    let byte = UInt8(truncatingIfNeeded: pending >> waiting)
+                    file.append(byte)
+                    if byte == 0xff { file.append(0) }
+                }
+            }
+            var above = [8192, 8192]
+            for _ in 0..<4064 {
+                var left = above
+                for x in 0..<6112 {
+                    random = random &* 1_664_525 &+ 1_013_904_223
+                    // The masked right edge stays at black.
+                    let value = x < 6078 ? 200 + x / 8 + Int(random >> 22) : 64, change = value - left[x & 1]
+                    let size = Int.bitWidth - abs(change).leadingZeroBitCount
+                    write(codes[size].bits, codes[size].length)
+                    if size > 0 { write(UInt64(change > 0 ? change : change + (1 << size) - 1), UInt64(size)) }
+                    left[x & 1] = value
+                    if x < 2 { above[x] = value }
+                }
+            }
+            if waiting > 0 { write((1 << (8 - waiting)) - 1, 8 - waiting) }
+            file += [0xff, 0xd9]
+            // The strip of the header alone is four bytes at 656.
+            let length = file.count - start
+            try patch([0x11, 1, 4, 0, 1, 0, 0, 0] + le(656), le(start))
+            try patch([0x17, 1, 4, 0, 1, 0, 0, 0] + le(4), le(length))
+            try patch([0x27, 0x88, 3, 0, 1, 0, 0, 0], [0, 100])
+            return Data(file)
+        }
+    }
+
     // A small uncompressed Bayer gradient. Core Image can decode it, but the
     // camera readers reject its layout.
     static func syntheticDNG(model: String, at url: URL) throws {

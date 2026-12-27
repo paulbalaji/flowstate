@@ -145,6 +145,7 @@ extension Checks {
         try await Imaging(previews: previews).renewThumbnail(copy)
         try expect(try redrawn().isEmpty, "a picture from 0.5.0 never becomes a new thumbnail")
 
+        try await noisyPreviewChecks(fields, folder: folder)
         let env = ProcessInfo.processInfo.environment
         try await maskRAWChecks(env["MASK_RAWS"], folder: folder)
         for path in ["Q3_DNG", "GR3_DNG", "A7IV_COMPRESSED_ARW", "ZR_NEF", "IPHONE_DNG", "CANON_CR2",
@@ -152,6 +153,32 @@ extension Checks {
             guard let file = env[path] else { continue }
             try await checkEngine(URL(fileURLWithPath: file), folder: folder)
         }
+    }
+
+    // Add, Grid and Develop can each write a photo's preview file first. At high
+    // ISO Grid once saved a noisier one than Add.
+    private static func noisyPreviewChecks(_ record: [String: Any], folder: URL) async throws {
+        let original = folder.appending(path: "noisy.dng"), data = try noisyDNG
+        try data.write(to: original)
+        var record = record
+        record["url"] = original.absoluteString
+        record["digest"] = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        var photo = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+        photo.edits = photo.initialEdits
+        var files = [Data]()
+        for add in [true, false] {
+            let previews = folder.appending(path: UUID().uuidString)
+            try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: false)
+            let viewer = Imaging(previews: previews)
+            if add { try await viewer.saveLoupe(photo) } else {
+                try expect(try await viewer.prepareEngine(photo) == .ready && viewer.needsFit(photo), "a made-up GR III photo opens at ISO 25600")
+                _ = try await viewer.preview(photo, edge: 640)
+            }
+            guard let file = viewer.engineProxy(photo) else { throw Failure("Missing preview name") }
+            try files.append(Data(contentsOf: file))
+        }
+        try expect(files[0] == files[1], "Add and Grid save the same preview of a noisy RAW")
+        try FileManager.default.removeItem(at: original)
     }
 
     // Neither a preview nor a JPEG may appear in another rendering.
@@ -216,7 +243,9 @@ extension Checks {
         try expect(early.source == .camera, "Add identifies the camera preview")
         let viewer = Imaging(previews: previews)
         _ = try await viewer.prepareEngine(added)
+        let asked = ContinuousClock.now
         let prepared = try await viewer.thumbnail(added)
+        print("Timing \(url.lastPathComponent): first thumbnail in \(asked.duration(to: .now))")
         // Pictures from 0.5.0 can show blue lamps black. Stand in the camera's
         // picture for them and expect a new one, not the old one.
         let drawn = try FileManager.default.contentsOfDirectory(atPath: previews.path).filter { $0.contains(".raw2.") }
@@ -262,7 +291,8 @@ extension Checks {
         try expect(try await engine.prepareEngine(photo) == .ready && engine.hasEngineFrame(photo), "\(name) prepares")
         let colour = try await engine.preview(photo, edge: 2048)
         let opened = started.duration(to: clock.now)
-        do {
+        // A noisy photo's file is reduced after developing, so this comparison doesn't fit it.
+        if !engine.needsFit(photo) {
             // Shrink the RAW render through the same JPEG encoding as a saved preview.
             // Applying finished-picture Whites to the neutral thumbnail gives different pixels.
             var brighter = photo

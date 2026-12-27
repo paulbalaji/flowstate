@@ -112,6 +112,13 @@ package final class EngineFrame: @unchecked Sendable {
         try whole.filtered(edits.rawColour).reduced(edge: 2048).repaired(edits.repairs)
     }
 
+    // The frame for a preview file. Noisy photos are reduced after developing,
+    // as Fit does in Develop once it settles. Add and Grid write the same file,
+    // so both ask here.
+    func forFile(_ edits: Edits) throws -> EngineFrame {
+        needsFit ? try applying(edits) : try preview(edits)
+    }
+
     func repaired(_ record: RepairRecord?) throws -> EngineFrame {
         guard let record else { return self }
         var frame: OpaquePointer?
@@ -647,15 +654,17 @@ extension Imaging {
         var proxy = saved(CGImageSourceCreateWithURL(file as CFURL, nil))
         if proxy == nil {
             let frame: EngineFrame
-            if let prepared = engine.frame(photo) {
+            let prepared = engine.frame(photo)
+            let online = (try? FileStamp(photo.url)).map { !$0.placeholder } ?? false
+            // Develop holds a reduced frame, which is too noisy for the file at high ISO.
+            if let prepared, !prepared.needsFit || !online {
                 frame = prepared
             } else {
                 // A grid cell has no pending Develop frame to replace an As Shot stand-in.
                 let needsWhite = edge == 640 && edits.white != nil
-                guard photo.rendering?.earlier != nil || needsWhite || edits.exposure != 0 || (edits.basic?.whites ?? 0) != 0 ||
-                      (edits.finishing?.luminance ?? 0) != 0 || (edits.finishing?.chroma ?? 0) != 0 || edits.repairs != nil,
-                      let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
-                frame = try EngineFrame(Self.verifiedOriginal(photo)).preview(photo.edits)
+                guard online, prepared != nil || photo.rendering?.earlier != nil || needsWhite || edits.exposure != 0 || (edits.basic?.whites ?? 0) != 0 ||
+                      (edits.finishing?.luminance ?? 0) != 0 || (edits.finishing?.chroma ?? 0) != 0 || edits.repairs != nil else { return nil }
+                frame = try EngineFrame(Self.verifiedOriginal(photo)).forFile(photo.edits)
             }
             let neutral = Self.baked(edits)
             let rendered = try develop(frame, edits: neutral, edge: 2048)
