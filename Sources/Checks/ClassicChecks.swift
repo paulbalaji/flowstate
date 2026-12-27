@@ -59,6 +59,98 @@ extension Checks {
                    report.labels == 1 && report.edits == 1 && report.rules == 1 && plan.left == 1 &&
                    plan.photos.allSatisfy { $0.edits == Edits() } && plan.photos[0].classicNote?.skipped.isEmpty == false,
                    "Classic reads committed WAL ratings and separates folders, copies and unsupported edits without touching source files")
+
+        func expectUnreadable(_ url: URL, _ label: String, wal: Bool = false) async throws {
+            var refusal: String?
+            do {
+                _ = try await destination.reviewClassic(url, existing: [])
+            } catch let error as Failure {
+                refusal = error.errorDescription
+            }
+            let reason = wal ? "Open this catalogue in Lightroom, close it and try again." :
+                "Couldn’t read the Lightroom catalogue. Choose a complete catalogue or backup. Nothing was imported."
+            try expect(refusal == reason, label)
+        }
+
+        // The only five-star rating lives in the WAL. Damage the first
+        // frame's checksum without changing the frame length or WAL header.
+        let damaged = root.appending(path: "Damaged.lrcat")
+        try before[0].write(to: damaged)
+        let wal = URL(fileURLWithPath: damaged.path + "-wal")
+        for byte in [24, 32 + 16, 32 + 8] {
+            var log = before[1]
+            log[byte] ^= 1
+            // A stale salt normally ends the log. A later commit with
+            // current salts proves this is damage within the active log.
+            if byte == 32 + 8 { log.append(before[1].dropFirst(32)) }
+            try log.write(to: wal)
+            try await expectUnreadable(damaged, "Classic refuses a damaged log at byte \(byte) instead of importing stale ratings", wal: true)
+        }
+        var tail = Data(before[1].dropFirst(32))
+        tail[8] ^= 1
+        try (before[1] + tail).write(to: wal)
+        let reused = try await destination.reviewClassic(damaged, existing: [])
+        try expect(reused.photos.first?.rating == 5, "Classic keeps committed ratings before a previous log’s tail")
+
+        try sql("UPDATE Adobe_imageDevelopSettings SET image='broken' WHERE image=1")
+        try await expectUnreadable(source, "Classic refuses orphaned settings instead of silently dropping the edit")
+        try sql("UPDATE Adobe_imageDevelopSettings SET image=1 WHERE image='broken'")
+
+        try sql("UPDATE Adobe_images SET masterImage='broken' WHERE id_local=1")
+        try await expectUnreadable(source, "Classic does not drop an original as a virtual copy of a missing photo")
+        try sql("UPDATE Adobe_images SET masterImage=NULL WHERE id_local=1")
+
+        // Another shoot occupies the exact same path before review.
+        // Test a size mismatch and a date mismatch separately.
+        try sql("UPDATE Adobe_images SET fileWidth=3000,fileHeight=2000 WHERE id_local=1")
+        let mismatch = try await destination.reviewClassic(source, existing: [])
+        try sql("UPDATE Adobe_images SET fileWidth=900,fileHeight=600,captureTime='2026-04-20T05:12:09' WHERE id_local=1")
+        try expect(mismatch.report.mismatched == 1 && mismatch.photos.map(\.id) == [plan.photos[1].id],
+                   "Classic leaves out the wrong photo at the expected path before transferring edits")
+        try sql("UPDATE Adobe_images SET captureTime='2025-11-12T01:02:03' WHERE id_local=1")
+        let otherDay = try await destination.reviewClassic(source, existing: [])
+        try sql("UPDATE Adobe_images SET fileWidth=600,fileHeight=900,captureTime='2026-04-20T06:12:08.900' WHERE id_local=1")
+        let turned = try await destination.reviewClassic(source, existing: [])
+        try sql("UPDATE Adobe_images SET fileWidth=900,fileHeight=600,captureTime='2026-04-20T05:12:09' WHERE id_local=1")
+        try expect(otherDay.report.mismatched == 1 && turned.photos.count == 2,
+                   "Classic distinguishes another shoot from rotation, time zone and rounded seconds")
+
+        // The second catalogue gives the same online file a different ID.
+        let capitalised = root.appending(path: "DCIM/SAMPLE.JPG")
+        if try FileStamp(files[2]) == FileStamp(capitalised) {
+            try sql("UPDATE AgLibraryFile SET baseName='SAMPLE' WHERE id_local=1; UPDATE Adobe_images SET id_global='Z' WHERE id_local=1")
+            let second = try await destination.reviewClassic(source, existing: plan.photos)
+            try sql("UPDATE AgLibraryFile SET baseName='sample' WHERE id_local=1; UPDATE Adobe_images SET id_global='A' WHERE id_local=1")
+            try expect(second.photos.isEmpty, "Classic does not add a second copy of the same original under different capitalisation")
+        }
+
+        for name in ["Café", "Cafe\u{301}"] {
+            let accented = root.appending(path: "DCIM/\(name).JPG")
+            try fixture(at: accented, stripes: false)
+            defer { try? FileManager.default.removeItem(at: accented) }
+            try sql("UPDATE AgLibraryFile SET baseName='\(name)' WHERE id_local=1")
+            let named = try await destination.reviewClassic(source, existing: [])
+            try sql("UPDATE AgLibraryFile SET baseName='sample' WHERE id_local=1")
+            try expect(try named.photos.count == 2 && named.photos[0].rating == 5 &&
+                       FileStamp(named.photos[0].url) == FileStamp(accented),
+                       "Classic keeps the photo and rating under either accent spelling")
+        }
+
+        let alias = root.appending(path: "DCIM/link.JPG")
+        try FileManager.default.linkItem(at: files[2], to: alias)
+        defer { try? FileManager.default.removeItem(at: alias) }
+        try sql("""
+          INSERT INTO AgLibraryFile VALUES(9,1,'link','JPG');
+          INSERT INTO Adobe_images (id_local,id_global,rootFile,rating,pick,captureTime,fileWidth,fileHeight,orientation)
+            VALUES(9,'Later',9,4,0,'',900,600,'AB');
+          INSERT INTO Adobe_imageDevelopSettings VALUES(1,NULL,0,0,NULL,9,'s={ProcessVersion="15.4", Exposure2012=2}');
+          """)
+        let aliases = try await destination.reviewClassic(source, existing: [])
+        try sql("DELETE FROM AgLibraryFile WHERE id_local=9; DELETE FROM Adobe_images WHERE id_local=9; DELETE FROM Adobe_imageDevelopSettings WHERE image=9")
+        try expect(aliases.report.duplicates == 1 && aliases.photos.count == 2 && aliases.photos.last?.rating == 4 &&
+                   aliases.photos.last?.edits.exposure == 2 && aliases.left == 0,
+                   "Classic counts one file once and keeps the later entry’s edits and rating")
+
         // Another addition occupied the second path after review. The first
         // insert and its ledger entry must disappear when the second fails.
         let occupied = try Catalogue(at: root.appending(path: "Occupied"))

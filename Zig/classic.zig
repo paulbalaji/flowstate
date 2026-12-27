@@ -90,6 +90,65 @@ fn metadata(db: *c.sqlite3, report: *Report) !void {
     report.unread = unread;
 }
 
+// The checksum covers the first 24 header bytes, then the first eight
+// bytes of each frame and its page. The stored sums are always big endian.
+const WalChecksum = struct {
+    order: std.builtin.Endian,
+    first: u32 = 0,
+    second: u32 = 0,
+
+    fn add(self: *WalChecksum, bytes: []const u8) void {
+        var rest = bytes;
+        while (rest.len >= 8) : (rest = rest[8..]) {
+            self.first +%= std.mem.readInt(u32, rest[0..4], self.order) +% self.second;
+            self.second +%= std.mem.readInt(u32, rest[4..8], self.order) +% self.first;
+        }
+    }
+
+    fn matches(self: WalChecksum, bytes: *const [8]u8) bool {
+        return self.first == std.mem.readInt(u32, bytes[0..4], .big) and
+            self.second == std.mem.readInt(u32, bytes[4..8], .big);
+    }
+};
+
+fn checkWal(path: [:0]const u8, bytes: c.off_t, plan: *Plan) !void {
+    const stream = c.fopen(path.ptr, "rb") orelse return error.IncompleteWal;
+    defer _ = c.fclose(stream);
+    var header: [32]u8 = undefined;
+    if (c.fread(&header, 1, header.len, stream) != header.len) return error.IncompleteWal;
+    var sum = WalChecksum{ .order = switch (std.mem.readInt(u32, header[0..4], .big)) {
+        0x377f0682 => .little,
+        0x377f0683 => .big,
+        else => return error.IncompleteWal,
+    } };
+    sum.add(header[0..24]);
+    const page = std.mem.readInt(u32, header[8..12], .big);
+    if (!sum.matches(header[24..32]) or std.mem.readInt(u32, header[4..8], .big) != 3007000 or
+        page < 512 or page > 65536 or !std.math.isPowerOfTwo(page) or
+        @mod(bytes - 32, page + 24) != 0) return error.IncompleteWal;
+
+    // A reused log can have an old tail. SQLite stops at the first invalid
+    // frame. Refuse if that would silently hide a commit in this generation.
+    var valid = true;
+    var buffer: [65536 + 24]u8 = undefined;
+    const frame = buffer[0 .. page + 24];
+    var offset: c.off_t = 32;
+    while (offset < bytes) : (offset += page + 24) {
+        if (plan.cancel(plan.context) != 0) return error.Cancelled;
+        if (c.fread(frame.ptr, 1, frame.len, stream) != frame.len) return error.IncompleteWal;
+        if (!std.mem.eql(u8, header[16..24], frame[8..16])) {
+            valid = false;
+            continue;
+        }
+        if (valid) {
+            sum.add(frame[0..8]);
+            sum.add(frame[24..]);
+            valid = std.mem.readInt(u32, frame[0..4], .big) != 0 and sum.matches(frame[16..24]);
+        }
+        if (!valid and std.mem.readInt(u32, frame[4..8], .big) != 0) return error.IncompleteWal;
+    }
+}
+
 fn run(file: [:0]const u8, temp: [:0]const u8, plan: *Plan) !void {
     var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
     defer arena.deinit();
@@ -108,22 +167,31 @@ fn run(file: [:0]const u8, temp: [:0]const u8, plan: *Plan) !void {
     if (before[1] != null) try copy(source.wal, target.wal);
     if (!std.meta.eql(before, try source.inspect())) return error.CatalogueChanged;
     if (before[1]) |wal| {
-        // SQLite can silently ignore an incomplete log and return stale rows.
-        if (wal.bytes > 0) {
-            const stream = c.fopen(target.wal.ptr, "rb") orelse return error.IncompleteWal;
-            defer _ = c.fclose(stream);
-            var header: [32]u8 = undefined;
-            if (c.fread(&header, 1, header.len, stream) != header.len) return error.IncompleteWal;
-            const magic = std.mem.readInt(u32, header[0..4], .big);
-            const page = std.mem.readInt(u32, header[8..12], .big);
-            if ((magic != 0x377f0682 and magic != 0x377f0683) or page < 512 or page > 65536 or
-                !std.math.isPowerOfTwo(page) or @mod(wal.bytes - 32, page + 24) != 0) return error.IncompleteWal;
-        }
+        if (wal.bytes > 0) try checkWal(target.wal, wal.bytes, plan);
     }
     // SQLite NOFOLLOW also rejects the /var alias in the macOS temporary path.
     const private = c.realpath(target.db.ptr, null) orelse return error.CannotCreateSnapshot;
     defer c.free(private);
     try plan.read(std.mem.span(private));
+}
+
+fn seconds(raw: [*:0]const u8, format: [*:0]const u8) ?i64 {
+    var date = std.mem.zeroes(c.struct_tm);
+    if (c.strptime(raw, format, &date) == null) return null;
+    return c.timegm(&date);
+}
+
+// Classic records wall time with fractions of a second. EXIF may round
+// to seconds or use a different time zone. Neither identifies a new file.
+pub export fn sg_classic_match(width: i64, height: i64, capture: [*:0]const u8, w: i64, h: i64, exif: [*:0]const u8, same_path: bool) bool {
+    if (width > 1 and height > 1 and w > 0 and h > 0) {
+        if (!(width == w and height == h) and !(width == h and height == w)) return false;
+    } else if (!same_path) return false;
+    const expected = seconds(capture, "%Y-%m-%dT%H:%M:%S") orelse return same_path;
+    const actual = seconds(exif, "%Y:%m:%d %H:%M:%S") orelse return same_path;
+    const difference = @abs(expected - actual);
+    const offset = difference % (15 * 60);
+    return difference <= 14 * 3600 + 1 and (offset <= 1 or offset >= 15 * 60 - 1);
 }
 
 const Report = extern struct {
@@ -150,6 +218,8 @@ const Report = extern struct {
     credits: usize = 0,
     unread: usize = 0,
     ambiguous: usize = 0,
+    mismatched: usize = 0,
+    duplicates: usize = 0,
 };
 
 const Item = extern struct {
@@ -190,9 +260,9 @@ const summary =
     \\ (SELECT count(*) FROM AgLibraryFolderStack)+(SELECT count(*) FROM AgLibraryCollectionStack)+(SELECT count(*) FROM AgLibraryDuplicateStack),
     \\ (SELECT count(*) FROM AgLibraryKeywordImage),
     \\ (SELECT count(*) FROM AgLibraryIPTC WHERE length(caption)>0),
-    \\ (SELECT count(image)-count(DISTINCT image) FROM Adobe_imageDevelopSettings),
+    \\ (SELECT count(*)-count(DISTINCT i.id_local) FROM Adobe_imageDevelopSettings d LEFT JOIN Adobe_images i ON i.id_local=d.image),
     \\ count(DISTINCT id_global),
-    \\ count(CASE WHEN rating NOT IN (0,1,2,3,4,5) OR pick NOT IN (-1,0,1) THEN 1 END)
+    \\ count(CASE WHEN typeof(masterImage) NOT IN ('null','integer') OR rating NOT IN (0,1,2,3,4,5) OR pick NOT IN (-1,0,1) THEN 1 END)
     \\ FROM Adobe_images
 ;
 
@@ -215,7 +285,7 @@ const rows =
     \\ FROM Adobe_images i LEFT JOIN AgLibraryFile f ON i.rootFile=f.id_local
     \\ LEFT JOIN AgLibraryFolder g ON f.folder=g.id_local LEFT JOIN AgLibraryRootFolder r ON g.rootFolder=r.id_local
     \\ LEFT JOIN Adobe_imageDevelopSettings d ON d.image=i.id_local
-    \\ LEFT JOIN albums a ON a.image=i.id_local WHERE i.masterImage IS NULL ORDER BY i.id_local
+    \\ LEFT JOIN albums a ON a.image=i.id_local WHERE i.masterImage IS NULL ORDER BY i.id_local DESC
 ;
 
 fn safePath(root: []const u8, folder: []const u8, base: []const u8, ext: []const u8) bool {
@@ -314,6 +384,14 @@ const Plan = struct {
             const accepted = self.visit(self.context, &item);
             if (settings != null and (accepted >= 0 or accepted == -4)) report.edits += 1;
             switch (accepted) {
+                -6 => {
+                    report.duplicates += 1;
+                    continue;
+                },
+                -5 => {
+                    report.mismatched += 1;
+                    continue;
+                },
                 -4 => {
                     report.updated += 1;
                     continue;
@@ -339,7 +417,7 @@ const Plan = struct {
             if (item.rating != 0) report.ratings += 1;
             if (item.pick != 0) report.flags += 1;
         }
-        if (report.originals != report.added + report.updated + report.skipped + report.unsupported) return error.InvalidCatalogue;
+        if (report.originals != report.added + report.updated + report.skipped + report.unsupported + report.mismatched + report.duplicates) return error.InvalidCatalogue;
     }
 };
 
@@ -348,6 +426,7 @@ pub export fn sg_classic_plan(file: [*:0]const u8, directory: [*:0]const u8, con
     var plan = Plan{ .context = context, .visit = visit, .cancel = cancel, .report = report };
     run(std.mem.span(file), std.mem.span(directory), &plan) catch |err| {
         return switch (err) {
+            error.IncompleteWal => "Open this catalogue in Lightroom, close it and try again.",
             error.UnknownCatalogueVersion, error.UnrecognisedStructure => "flowstate couldn’t recognise this catalogue. We’ve tested Lightroom Classic 16.1. Nothing was imported.",
             error.CatalogueChanged, error.RollbackJournalPresent => "The catalogue changed while we read it. Close Lightroom Classic and try again.",
             error.CannotCopyCatalogue, error.CannotCreateSnapshot => "Couldn’t copy the Lightroom catalogue. Check access and free space.",

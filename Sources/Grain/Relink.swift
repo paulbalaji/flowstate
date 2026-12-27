@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import ImageIO
+import GrainZig
 
 // A large batch may take seconds to hash. Check both ends again after the
 // last hash, so replacing an early file invalidates the whole proposal.
@@ -70,15 +71,12 @@ extension Photo {
     func pendingMatch(_ file: URL, _ stamp: FileStamp) -> Bool {
         guard let pending, name == file.lastPathComponent, !stamp.placeholder else { return false }
         if classicID != nil {
-            guard let info = Self.properties(at: file), width > 1, height > 1,
-                  info[kCGImagePropertyPixelWidth] as? Int == width,
-                  info[kCGImagePropertyPixelHeight] as? Int == height else { return false }
-            let exif = info[kCGImagePropertyExifDictionary] as? [CFString: Any]
-            if let date = exif?[kCGImagePropertyExifDateTimeOriginal] as? String, !capture.isEmpty {
-                return String(capture.prefix(19)).replacingOccurrences(of: "-", with: ":")
-                    .replacingOccurrences(of: "T", with: " ") == date
-            }
-            return file == url
+            let info = Self.properties(at: file)
+            let exif = info?[kCGImagePropertyExifDictionary] as? [CFString: Any]
+            return sg_classic_match(Int64(width), Int64(height), capture,
+                                    info?[kCGImagePropertyPixelWidth] as? Int64 ?? 0,
+                                    info?[kCGImagePropertyPixelHeight] as? Int64 ?? 0,
+                                    exif?[kCGImagePropertyExifDateTimeOriginal] as? String ?? "", file == url)
         }
         guard let prior = pending.stamp, stamp.size == prior.size,
               !stamp.placeholder, let date = pending.capture, date == Self.captureTime(at: file) else { return false }

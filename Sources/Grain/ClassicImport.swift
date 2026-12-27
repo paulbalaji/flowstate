@@ -14,6 +14,7 @@ package struct ClassicImport: Sendable {
     private final class Builder {
         let known: [String: Bool]
         var paths: Set<PathKey>
+        var files = Set<FileStamp.Identity>()
         var photos = [Photo](), updates = [Photo]()
         var eligible = [String: Photo]()
         var partial = 0, left = 0
@@ -24,6 +25,8 @@ package struct ClassicImport: Sendable {
             self.known = known
             paths = Set(existing.map(\.id))
             for photo in existing {
+                if Task.isCancelled { break }
+                if photo.virtualCopy == nil, let stamp = try? FileStamp(photo.url) { files.insert(stamp.identity) }
                 if let id = photo.classicID, known[id] == false, photo.edits == Edits() {
                     eligible[id] = photo
                 }
@@ -70,14 +73,15 @@ package struct ClassicImport: Sendable {
             }
             let path = String(cString: item.path)
             let url = URL(fileURLWithPath: path, isDirectory: false)
-            guard url.path.utf8.elementsEqual(path.utf8),
+            guard url.path == path,
                   Imaging.extensions.contains(url.pathExtension.lowercased()) else { return -3 }
-            guard paths.insert(PathKey(path)).inserted else { return -2 }
+            guard !paths.contains(PathKey(url.path)) else { return -2 }
             let data = Data(bytes: item.albums, count: strlen(item.albums))
             guard let names = try? decoder.decode(Set<String>.self, from: data),
                   names.allSatisfy({ !$0.utf8.contains(0) }) else { return -1 }
             let stamp = try? FileStamp(url)
             let available = stamp?.placeholder == false
+            if let stamp, files.contains(stamp.identity) { return -6 }
             if !available {
                 let parts = url.pathComponents
                 let volume = parts.count > 2 && parts[1] == "Volumes" ? parts[2] : "This Mac"
@@ -89,6 +93,9 @@ package struct ClassicImport: Sendable {
                               settings: "", correctable: false)
             photo.classicID = source
             photo.pending = Photo.Pending(stamp: available ? stamp : nil, credit: "", capture: capture)
+            if let stamp, available, !photo.pendingMatch(url, stamp) { return -5 }
+            paths.insert(photo.id)
+            if let stamp { files.insert(stamp.identity) }
             photo.flag = item.pick == 1 ? .pick : item.pick == -1 ? .reject : .none
             photo.rating = Int(item.rating)
             photo.albums = names
@@ -110,6 +117,10 @@ package struct ClassicImport: Sendable {
         }, { _ in Task.isCancelled ? 1 : 0 }, &report)
         try Task.checkCancellation()
         if let reason { throw Failure(String(cString: reason)) }
+        // Visit later catalogue entries first so the last version of an
+        // online file wins, then present them in the original order.
+        builder.photos.reverse()
+        builder.updates.reverse()
         return Self(name: url.lastPathComponent, photos: builder.photos, updates: builder.updates,
                     partial: builder.partial, left: builder.left, report: report, offline: builder.offline)
     }

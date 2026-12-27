@@ -61,6 +61,13 @@ struct ClassicSheet: View {
             row("Included", included)
             row("Edits", edits, warning: plan.partial + plan.left > 0)
             row("Left in Lightroom", left, warning: true)
+            if r.mismatched > 0 {
+                Text("\(count(r.mismatched, "file")) \(r.mismatched == 1 ? "doesn’t" : "don’t") match the catalogue.")
+                    .foregroundStyle(Color.warning)
+            }
+            if r.duplicates > 0 {
+                Text("\(count(r.duplicates, "duplicate reference")) skipped.").foregroundStyle(Color.quietInk)
+            }
             row("Offline", offline.joined(separator: "\n"), warning: true)
             if r.offline > 0 {
                 Text("You can rate offline photos. Reconnect the originals to view or export them.")
