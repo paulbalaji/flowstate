@@ -199,10 +199,11 @@ private struct CropPointer: NSViewRepresentable {
     let levelling: Bool
     let settle: (() -> Void) -> Void
     let line: ((from: CGPoint, to: CGPoint)?) -> Void
+    @Environment(\.focusPhoto) private var focusPhoto
 
     func makeNSView(context: Context) -> CropPointerView { CropPointerView(session) }
     func updateNSView(_ target: CropPointerView, context: Context) {
-        (target.map, target.frameNow, target.settle, target.line) = (view, frame, settle, line)
+        (target.map, target.frameNow, target.settle, target.line, target.focusPhoto) = (view, frame, settle, line, focusPhoto)
         if target.levelling != levelling { target.levelling = levelling; target.updateCursor() }
     }
 }
@@ -214,6 +215,7 @@ final class CropPointerView: NSView {
     fileprivate var frameNow: CropFrame?
     fileprivate var settle: (() -> Void) -> Void = { $0() }
     fileprivate var line: ((from: CGPoint, to: CGPoint)?) -> Void = { _ in }
+    fileprivate var focusPhoto: () -> Void = {}
     fileprivate var levelling = false
     /// Where the button went down. The drag starts a few points later, so a click changes nothing.
     private var pressed: (point: CGPoint, drag: CropSession.Drag, centre: CGPoint, scale: Double)?
@@ -248,6 +250,7 @@ final class CropPointerView: NSView {
         guard let map, let drag = drag(at: point, command: event.modifierFlags.contains(.command)) else { return }
         // A slider keeps the keyboard until something else takes it.
         window?.makeFirstResponder(nil)
+        focusPhoto()
         (pressed, last, moving) = ((point, drag, map.middle, map.scale), point, false)
         updateCursor()
     }

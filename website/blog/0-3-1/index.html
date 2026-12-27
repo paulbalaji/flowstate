@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="flowstate 0.3.1 fixes a problem opening RAWs after another app saved metadata. It also opens Nikon ZR portraits the right way up.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-27T08:11:06Z">
+  <meta property="og:url" content="https://flowstate.rocks/blog/0-3-1/">
+  <meta property="og:title" content="When a star rating stops a RAW opening · flowstate 0.3.1">
+  <meta property="og:description" content="flowstate 0.3.1 fixes a problem opening RAWs after another app saved metadata. It also opens Nikon ZR portraits the right way up.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/photos/orientation.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1008">
+  <meta property="og:image:height" content="420">
+  <meta property="og:image:alt" content="A portrait photo standing upright between two landscapes in the flowstate Library">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>When a star rating stops a RAW opening · flowstate 0.3.1</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/0-3-1/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when">flowstate 0.3.1, 27 December 2026</p>
+        <h1 id="title">When a star rating stops a RAW opening</h1>
+      </div>
+      <div>
+        <p>Saving a rating in another app could stop flowstate 0.3.0 opening a photo. A keyword or copyright notice in a DNG could do it too, as could rewriting the details in a CR2. We’ve fixed that in 0.3.1.</p>
+      </div>
+    </section>
+
+    <figure>
+      <picture><source type="image/avif" srcset="/photos/orientation.avif"><img src="/photos/orientation.jpg" fetchpriority="high" width="1008" height="420" alt="A portrait JPEG of Saint Mary Lake upright between two landscape photos in Library"></picture>
+      <figcaption>Saint Mary Lake in Library. The portrait shown here is a JPEG.</figcaption>
+    </figure>
+
+    <section class="prose" aria-labelledby="fixes-title">
+      <h2 id="fixes-title">What’s fixed</h2>
+      <div>
+        <p>The fix covers DNGs from the Ricoh GR III, iPhone 18 Pro ProRAW, CR2s from the EOS 5D Mark IV and the Canon DNG conversions we support.</p>
+        <p>Nikon ZR files marked as portraits now open the right way up. We’ve checked this on rotated copies of landscapes. We still need a portrait straight from the camera.</p>
+        <p>On macOS 15, typing a number into a slider could give the photo a star rating. The number now goes to the slider.</p>
+        <p>The <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.3.1">release notes for 0.3.1</a> have the full list and the download.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

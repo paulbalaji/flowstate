@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Compare Standard, Speckled, Coarse and Night Colour. See how cropping and export size affect the grain.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://flowstate.rocks/features/grain/">
+  <meta property="og:title" content="Add film grain · flowstate">
+  <meta property="og:description" content="Compare Standard, Speckled, Coarse and Night Colour. See how cropping and export size affect the grain.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/photos/grain.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1000">
+  <meta property="og:image:height" content="666">
+  <meta property="og:image:alt" content="Speckled grain on a sunlit cliff at 100% in Develop">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Add film grain · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/features/grain/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/" aria-current="true">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when now"><a href="/blog/0-4-0/">Four types since 0.4.0</a></p>
+        <h1 id="title">Film grain</h1>
+      </div>
+      <p>Add texture to a smooth sky or a clean shadow. Hover over each type in Develop to see it on your photo.</p>
+    </section>
+
+    <section class="strip" id="types" aria-labelledby="types-title">
+      <h2 id="types-title">Four types</h2>
+      <p>The same part of one photo with Amount 60, Size 35 and Roughness 50.</p>
+      <ul>
+        <li>
+          <picture><source type="image/avif" srcset="/photos/grain-standard.avif"><img src="/photos/grain-standard.jpg" fetchpriority="high" width="880" height="660" alt="Clouds over Saint Mary Lake with even grain"></picture>
+          <span><strong>Standard</strong> Even and neutral.</span>
+        </li>
+        <li>
+          <picture><source type="image/avif" srcset="/photos/grain-speckled.avif"><img src="/photos/grain-speckled.jpg" fetchpriority="high" width="880" height="660" alt="The same clouds with small specks"></picture>
+          <span><strong>Speckled</strong> Small separate specks.</span>
+        </li>
+        <li>
+          <picture><source type="image/avif" srcset="/photos/grain-coarse.avif"><img src="/photos/grain-coarse.jpg" fetchpriority="high" width="880" height="660" alt="The same clouds with larger clumps of grain"></picture>
+          <span><strong>Coarse</strong> Larger, softer clumps.</span>
+        </li>
+        <li>
+          <picture><source type="image/avif" srcset="/photos/grain-night.avif"><img src="/photos/grain-night.jpg" fetchpriority="high" width="880" height="660" alt="The same clouds with coarse grain and flecks of colour"></picture>
+          <span><strong>Night Colour</strong> Coarse, with flecks of colour. They turn grey in Monochrome.</span>
+        </li>
+      </ul>
+    </section>
+
+    <section class="prose" id="use" aria-labelledby="use-title">
+      <h2 id="use-title">Choose a type</h2>
+      <div>
+        <p>If Amount is zero, choosing Speckled, Coarse or Night Colour sets it to 25 so the grain shows up. One Undo reverses both changes.</p>
+        <p>Then set Amount, Size and Roughness. Double-click Type to go back to Standard without losing them.</p>
+      </div>
+    </section>
+
+    <figure>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/grain-tall.avif"><source type="image/avif" srcset="/photos/grain.avif"><img src="/photos/grain.jpg" loading="lazy" width="2160" height="1440" alt="Speckled grain on a sunlit cliff at 100% in Develop, with the Grain sliders on the right"></picture>
+      <figcaption>Speckled on Golden Valley at 100%.</figcaption>
+    </figure>
+
+    <section class="prose" id="size" aria-labelledby="size-title">
+      <h2 id="size-title">Grain size after cropping</h2>
+      <div>
+        <p>Export the whole photo and a tight crop at the same dimensions. The grain stays the same size and strength in both. It looks finer in a smaller export.</p>
+        <p>At 100%, a RAW with grain can look softer while you drag another slider. Release it before judging sharpness. If you’re posting online, check an export at the size you’ll use.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="rest" aria-labelledby="rest-title">
+      <h2 id="rest-title">Saving a grain type</h2>
+      <div>
+        <p>Copy, Sync, snapshots and your own presets all keep the grain type. Lightroom presets use Standard for grain, at a strength close to Lightroom’s.</p>
+        <p>flowstate generates the grain. None of the four types comes from a scan of a particular film stock.</p>
+      </div>
+    </section>
+
+    <section class="facts" id="more" aria-labelledby="more-title">
+      <h2 id="more-title">Read next</h2>
+      <ul>
+        <li><strong><a href="/features/glow/">Glow</a></strong> Let bright light spill over its edge.</li>
+        <li><strong><a href="/features/profiles/">Colour and Monochrome</a></strong> Where every photo starts.</li>
+        <li><strong><a href="/features/presets/">Presets</a></strong> Save the type and grain settings.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

@@ -17,8 +17,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Eject a card from the list of sources in Import.
 - Stop during a copy says how many finished copies aren’t in the catalogue yet. The next import adds them without copying again.
 
+## [0.5.1] - 2026-12-27
+
 ### Fixed
 
+- On macOS 27, Esc and ⌘Z now cancel a drag on a slider, the tone curve or a colour wheel, and ⌘Q saves it and quits. In 0.5.0, keys did nothing until you let go.
+- On macOS 27, keys work as soon as you press in the photo with Crop, Heal, a brush or a gradient. In 0.5.0, they did nothing for about half a second.
+- With scroll bars that always show, as with a mouse, **Tone Curve** and **Detail** no longer make flowstate hang at certain heights of a tall window. In 0.5.0, one processor core stayed busy and sliders stopped responding.
+- When you type a number and then drag another slider, ⌘Z undoes one at a time.
 - In Heal, switching apps while you hold **Threshold** brings back its earlier value.
 
 ## [0.5.0] - 2026-12-27
@@ -310,7 +316,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.5.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/paulbalaji/flowstate/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/paulbalaji/flowstate/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/paulbalaji/flowstate/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/paulbalaji/flowstate/compare/v0.3.0...v0.3.1

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Planned for flowstate 0.6.0. Save ratings, crops and supported edits beside copies of your RAW files so you can continue in Lightroom.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://flowstate.rocks/features/lightroom-export/">
+  <meta property="og:title" content="Take your edits to Lightroom · flowstate">
+  <meta property="og:description" content="Planned for flowstate 0.6.0. Save ratings, crops and supported edits beside copies of your RAW files so you can continue in Lightroom.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Sunrise in Glacier National Park above the flowstate name and logo">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Take your edits to Lightroom · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/features/lightroom-export/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/" aria-current="true">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when"><a href="/roadmap/">Planned for 0.6.0</a>, in progress</p>
+        <h1 id="title">Take your edits to Lightroom</h1>
+      </div>
+      <div>
+        <p>You can send someone a TIFF today, but they can’t change the original crop or undo an individual edit. We’ve started work on a way to take individual settings to Lightroom. The plan may change.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="idea-title">
+      <h2 id="idea-title">A small file beside each RAW</h2>
+      <div>
+        <p>flowstate would copy each selected RAW and save a small XMP text file beside it. That file would hold stars, crop, credit, copyright, keywords and edits the two apps have in common. The aim is for Lightroom to apply them when you open the copies. We haven’t tested that yet.</p>
+      </div>
+    </section>
+
+    <figure>
+      <img src="/photos/xmp-sketch.svg" width="824" height="240" alt="A drawing of a copied RAW and an XMP file with stars and sliders, and an arrow to a Lightroom window that shows the same photo, stars and sliders">
+      <figcaption>Sketch of the proposed export. Each copy has its own XMP file.</figcaption>
+    </figure>
+
+    <section class="prose" aria-labelledby="same-title">
+      <h2 id="same-title">Will the colours match?</h2>
+      <div>
+        <p>The two apps handle colour differently, so the same settings won’t give you identical photos. You’d see a list of anything that couldn’t transfer, such as the type of grain.</p>
+        <p>We’ll only release this once the edits look close enough in Lightroom. To find out, we’ll compare the results in Lightroom Classic on all seven cameras.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="safe-title">
+      <h2 id="safe-title">Your originals stay as they are</h2>
+      <div>
+        <p>flowstate won’t write anything beside an original without asking, and it won’t replace an XMP file that’s already there.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="now-title">
+      <h2 id="now-title">What you can do now</h2>
+      <div>
+        <p>Export a 16-bit TIFF to keep working on the finished picture in another editor. The crop and edits are part of the picture.</p>
+        <p>The other direction already works for the edits flowstate supports. <a href="/features/lightroom-import/">Import a Lightroom Classic catalogue</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

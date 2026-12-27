@@ -28,12 +28,11 @@ struct CurvePanel: View {
     let lib: Library
     let photo: Photo
     @Environment(\.finishEdit) private var finishEdit
+    @Environment(\.focusPhoto) private var focusPhoto
     @ViewState private var selected: Int?
     @ViewState private var dragging: Int?
     @ViewState private var startAmount = 0.0
     @ViewState private var splitter: Int?
-    @GestureState private var pressed = false
-    @GestureState private var splitting = false
 
     private var mode: CurveMode { lib.panels.curve }
     private var curve: PointCurve { mode == .region ? value.parametric : value[keyPath: mode.key] }
@@ -121,7 +120,6 @@ struct CurvePanel: View {
                     }
                 }
             }
-            .contentShape(Rectangle())
             .accessibilityRepresentation {
                 if mode != .region {
                     VStack {
@@ -138,16 +136,22 @@ struct CurvePanel: View {
                     }
                 }
             }
-            .photoDrag($pressed) { dragCurve($0, size: geo.size) } reset: { dragging = nil }
-            .pointer(.crosshair, dragging: !pressed ? nil : mode == .region ? .resizeUpDown : .closedHand)
-            .help(mode == .region ? "Drag vertically in a tonal region" : "Click to add a point. Drag a point to move it.")
+            .hold(.crosshair, dragging: mode == .region ? .resizeUpDown : .closedHand,
+                  help: mode == .region ? "Drag vertically in a tonal region" : "Click to add a point. Drag a point to move it.") {
+                dragCurve($0, size: geo.size)
+            } ended: { _ in keep() } reset: { dragging = nil }
         }.aspectRatio(1, contentMode: .fit)
     }
 
-    private func dragCurve(_ event: DragGesture.Value, size: CGSize) {
+    private func keep() {
+        finishEdit()
+        focusPhoto()
+    }
+
+    private func dragCurve(_ event: Press, size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
-        let x = event.location.x / size.width
-        let y = 1 - event.location.y / size.height
+        let x = event.point.x / size.width
+        let y = 1 - event.point.y / size.height
         if mode == .region {
             let fields = [\CurveEdits.shadows, \.darks, \.lights, \.highlights]
             let bounds = value.splits
@@ -204,17 +208,15 @@ struct CurvePanel: View {
                         .position(x: value.splits[index] * width / 100, y: 10)
                 }
             }
-            .frame(width: width, height: 17).contentShape(Rectangle())
-            .photoDrag($splitting) { event in
+            .frame(width: width, height: 17)
+            .hold(.resizeLeftRight, help: "Drag the handles to change the tonal regions") { event in
                 guard width > 0 else { return }
-                let x = event.location.x * 100 / width
+                let x = event.point.x * 100 / width
                 let bounds = value.splits
                 guard let index = splitter ?? (1...3).min(by: { abs(bounds[$0] - x) < abs(bounds[$1] - x) }) else { return }
                 splitter = index
                 moveSplit(index, to: x)
-            } reset: { splitter = nil }
-            .pointer(.resizeLeftRight, dragging: splitting ? .resizeLeftRight : nil)
-            .help("Drag the handles to change the tonal regions")
+            } ended: { _ in keep() } reset: { splitter = nil }
         }.frame(height: 17)
     }
 
