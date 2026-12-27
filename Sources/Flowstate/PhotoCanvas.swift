@@ -1,5 +1,6 @@
 import Grain
 import Metal
+import os
 import SwiftUI
 
 struct PhotoCanvas: NSViewRepresentable {
@@ -24,7 +25,7 @@ package final class PhotoSurface: NSView {
     private let surface = CAMetalLayer()
     private var ready: (frame: CanvasFrame, request: PhotoCanvas)?
     package var frameToDraw: CanvasFrame? { ready?.frame }
-    private var generation = 0
+    private let generation = OSAllocatedUnfairLock(initialState: 0)
     private var submission = 0
     private var presented = 0
     private var clipping = false
@@ -49,7 +50,7 @@ package final class PhotoSurface: NSView {
     package override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     func stop() {
-        generation += 1
+        generation.withLock { $0 += 1 }
         ready = nil
         rendering?.cancel()
         pending = nil
@@ -67,7 +68,7 @@ package final class PhotoSurface: NSView {
         // An Undo, paste or reset supersedes even work already on the GPU.
         // During a drag keep feeding the display between pointer samples.
         if !request.scrubbing {
-            generation += 1
+            generation.withLock { $0 += 1 }
             ready = nil
         }
         edits = request.picture.edits
@@ -77,7 +78,7 @@ package final class PhotoSurface: NSView {
             defer { rendering = nil }
             while let next = pending, !Task.isCancelled {
                 pending = nil
-                let batch = generation
+                let batch = generation.withLock { $0 }
                 #if TIMING
                 let start = CACurrentMediaTime()
                 defer { if next.main { WindowTiming.waited(.canvas, start, CACurrentMediaTime()) } }
@@ -85,7 +86,7 @@ package final class PhotoSurface: NSView {
                 do {
                     let frame = try await next.engine.canvas(next.picture, revision: next.revision)
                     try Task.checkCancellation()
-                    guard generation == batch else { continue }
+                    guard generation.withLock({ $0 == batch }) else { continue }
                     #if TIMING
                     if next.main {
                         answer = WindowTiming.Update(area: .canvas, photo: next.picture.id, input: next.input,
@@ -126,7 +127,7 @@ package final class PhotoSurface: NSView {
     private func redraw() {
         guard let (frame, request) = ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
         submission += 1
-        let draw = submission, batch = generation
+        let draw = submission, batch = generation.withLock { $0 }
         let size = convertToBacking(bounds).size
         // Pan moves this layer in the scroll view. Cap its backing at the
         // source resolution even at 2× on a Retina display. No edit or new
@@ -139,12 +140,14 @@ package final class PhotoSurface: NSView {
         #if TIMING
         if let answer {
             WindowTiming.submitted(answer, drawable)
-            self.answer = nil
         }
         #endif
         let shown: @MainActor @Sendable (Bool) -> Void = { [weak self] visible in
-            guard let self, generation == batch, presented < draw else { return }
+            guard let self, generation.withLock({ $0 == batch }), presented < draw else { return }
             guard visible else { retry(draw); return }
+            #if TIMING
+            if submission == draw { answer = nil }
+            #endif
             presented = draw
             request.changed(.success(frame))
         }
@@ -152,14 +155,15 @@ package final class PhotoSurface: NSView {
             let visible = result.presentedTime > 0
             DispatchQueue.main.async { shown(visible) }
         }
-        let finish: @MainActor @Sendable (Bool) -> Void = { [weak self] success in
-            guard let self, generation == batch else { return }
-            if success { drawable.present() }
-            else { retry(draw) }
-        }
-        command.addCompletedHandler { @Sendable result in
-            let success = result.status == .completed
-            DispatchQueue.main.async { finish(success) }
+        // Present on the Metal callback queue. Waiting for the main run
+        // loop here competes with the next drag sample and holds a drawable.
+        nonisolated(unsafe) let submitted = drawable
+        command.addCompletedHandler { @Sendable [weak self, generation] result in
+            if result.status == .completed {
+                generation.withLock { if $0 == batch { submitted.present() } }
+            } else {
+                DispatchQueue.main.async { self?.retry(draw) }
+            }
         }
         command.commit()
     }

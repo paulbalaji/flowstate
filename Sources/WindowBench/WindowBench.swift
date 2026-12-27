@@ -31,7 +31,9 @@ private let quietTime = 300.0
     }
 
     private static func prepare(_ part: String, _ files: [URL]) async throws {
-        guard ["browse", "edit", "panels"].contains(part), files.count >= 4 else { throw Failure("Usage: timing -- browse|edit|panels PHOTO PHOTO PHOTO PHOTO [...]") }
+        guard part == "raw" ? files.count == 2 : ["browse", "edit", "panels"].contains(part) && files.count >= 4 else {
+            throw Failure("Usage: timing -- raw RAW RAW or browse|edit|panels PHOTO PHOTO PHOTO PHOTO [...]")
+        }
         let manager = FileManager.default
         let root = manager.temporaryDirectory.resolvingSymlinksInPath().appending(path: "flowstate-timing-" + UUID().uuidString)
         let home = root.appending(path: "home"), originals = root.appending(path: "originals")
@@ -52,7 +54,28 @@ private let quietTime = 300.0
         }
         // Fill the grid and filmstrip. Different edits stop these copies sharing a finished thumbnail.
         let masters = photos
-        for index in 0..<max(0, stripPhotos - masters.count) {
+        if part == "raw" {
+            guard masters.allSatisfy(\.isRaw), masters[0].digest != masters[1].digest else {
+                throw Failure("Use two different RAW photos.")
+            }
+            for var photo in masters {
+                photo.virtualCopy = "ten"
+                var basic = BasicEdits()
+                basic.highlights = -30
+                basic.shadows = 24
+                basic.whites = 12
+                basic.blacks = -10
+                basic.texture = 15
+                basic.clarity = 12
+                photo.edits.basic = basic
+                photo.edits.saturation = 1.08
+                photo.edits.vibrance = 0.15
+                photo.edits.contrast = 1.08
+                // Exposure is the tenth control, moved during the drag.
+                photos.append(photo)
+            }
+        }
+        for index in 0..<max(0, stripPhotos - photos.count) {
             var copy = masters[index % masters.count]
             copy.virtualCopy = "timing-\(index)"
             copy.edits.exposure = Double(index + 1) / 500
@@ -67,6 +90,7 @@ private let quietTime = 300.0
             child.environment = ProcessInfo.processInfo.environment.merging([
                 "FLOWSTATE_TIMING_ROOT": root.path, "FLOWSTATE_TIMING_PART": part,
                 "FLOWSTATE_HOME": root.appending(path: "catalogue").path, "FLOWSTATE_BACKGROUND": "1",
+                "SILVERGRAIN_HOME": root.appending(path: "catalogue").path, "SILVERGRAIN_BACKGROUND": "1",
                 "HOME": home.path, "CFFIXED_USER_HOME": home.path
             ]) { $1 }
             try child.run()
@@ -416,6 +440,7 @@ private final class Inbox: NSObject, NSMachPortDelegate, @unchecked Sendable {
         record("Unchanged window", "idle", Gesture(inputs: idle, photo: nil))
 
         switch part {
+        case "raw": try await rawEdits()
         case "edit": try await edit()
         case "panels": try await panels()
         case "open": try await opening()
@@ -442,6 +467,27 @@ private final class Inbox: NSObject, NSMachPortDelegate, @unchecked Sendable {
         }
         _ = try await open { key("d", code: 2) }
         for _ in 1..<masters { record("Next photo in Develop, full preview, warm", "canvas", try await open { arrow(1) }) }
+    }
+
+    private func rawEdits() async throws {
+        _ = try await open { key("d", code: 2) }
+        for index in 0..<4 {
+            if index > 0 { _ = try await open { arrow(1) } }
+            for pass in index < 2 ? ["first", "repeat"] : ["ten controls"] {
+                for slider in index < 2 ? ["Exposure", "Contrast"] : ["Exposure"] {
+                    let gesture = try await drag(slider)
+                    record("\(slider) drag, " + pass, "canvas", gesture)
+                    record("Histogram after the last input of a drag", "histogram",
+                           Gesture(inputs: gesture.inputs.suffix(1), photo: gesture.photo))
+                }
+            }
+        }
+        // Both originals and both virtual copies are now warm.
+        for direction in [-1, 1] {
+            for _ in 0..<3 {
+                record("Step to full preview, warm", "canvas", try await open { arrow(direction) })
+            }
+        }
     }
 
     private func edit() async throws {
@@ -565,12 +611,18 @@ private final class Inbox: NSObject, NSMachPortDelegate, @unchecked Sendable {
                         if let start = frame.requested, (first...last).contains(start) { take(frame, since: start) }
                     }
                 } else {
-                    // Frames are in commit order. If the first answer has no display time, a later one does not stand in for it.
+                    // A surface can retry the same input after a discarded drawable.
+                    // Only count an answer once its pixels reached the display.
                     let answers = frames.filter {
                         $0.area == stage.area && (first...last).contains($0.input) && ($0.complete || stage.partial) &&
                             (gesture.photo == nil || $0.photo == gesture.photo)
                     }
-                    for input in gesture.inputs { take(answers.first { $0.input >= input }, since: input) }
+                    for input in gesture.inputs {
+                        let answer = answers.first { $0.input >= input }
+                        if let answer, answer.presented == 0, stage.area == "canvas" {
+                            take(answers.first { $0.input == answer.input && $0.presented > 0 }, since: input)
+                        } else { take(answer, since: input) }
+                    }
                 }
                 busy += passes.filter { $0.end > first && $0.start < end }.map { $0.end - $0.start }
             }

@@ -77,7 +77,13 @@ private struct DevelopPhoto: View {
     let sampling: ((CGPoint) -> Void)?
     let main: Bool
     let scrubbing: Bool
-    @ViewState private var shown: Edits?
+    // Only picking tools need to observe every displayed edit. The
+    // placeholder leaves once and does not invalidate the view per frame.
+    @Observable final class Display {
+        var edits: Edits?
+    }
+    @ViewState private var display = Display()
+    @ViewState private var shown = false
     @ViewState private var size: CGSize?
     @ViewState private var outdated = false
     @ViewState private var failure: String?
@@ -86,6 +92,20 @@ private struct DevelopPhoto: View {
     var body: some View {
         let broken = engine.engineFailure(photo)
         ZStack {
+            // The first drawable must be visible as soon as Metal presents it.
+            if broken == nil, failure == nil, !shown {
+                if let thumbnail = engine.cachedPreview(photo, edge: 640) {
+                    Image(decorative: thumbnail, scale: 1).resizable().scaledToFit()
+                } else {
+                    Color.clear.overlay { if loading { ProgressView().controlSize(.small) } }
+                        .task {
+                            do {
+                                try await Task.sleep(for: .milliseconds(180))
+                                loading = true
+                            } catch { }
+                        }
+                }
+            }
             if broken == nil {
                 PhotoCanvas(engine: engine, picture: photo, revision: revision, clipping: clipping, main: main,
                             scrubbing: scrubbing, prepared: { dimensions in
@@ -93,7 +113,8 @@ private struct DevelopPhoto: View {
                 }) { result in
                     switch result {
                     case .success(let frame):
-                        if shown != photo.edits { shown = photo.edits }
+                        display.edits = photo.edits
+                        if !shown { shown = true }
                         if outdated != frame.outdated { outdated = frame.outdated }
                         if failure != nil { failure = nil }
                     case .failure(let error): failure = error.localizedDescription
@@ -102,7 +123,7 @@ private struct DevelopPhoto: View {
                 .aspectRatio(size.map { $0.width / $0.height } ?? 1, contentMode: .fit)
                 .opacity(failure == nil ? 1 : 0)
                 .overlay {
-                    if let size, failure == nil, shown == photo.edits {
+                    if let size, failure == nil, cropEditor != nil || sampling != nil, display.edits == photo.edits {
                         if let cropEditor, cropEditor.cropEdits.framing == nil {
                             CropGuide(lib: cropEditor, image: size, id: photo.id)
                         } else if let sampling {
@@ -118,19 +139,7 @@ private struct DevelopPhoto: View {
             if let reason = broken ?? failure {
                 Label(reason, systemImage: "exclamationmark.triangle")
                     .padding(4).background(.black.opacity(0.65)).help(reason)
-            } else if shown == nil {
-                if let thumbnail = engine.cachedPreview(photo, edge: 640) {
-                    Image(decorative: thumbnail, scale: 1).resizable().scaledToFit()
-                } else {
-                    Color.clear.overlay { if loading { ProgressView().controlSize(.small) } }
-                        .task {
-                            do {
-                                try await Task.sleep(for: .milliseconds(180))
-                                loading = true
-                            } catch { }
-                        }
-                }
-            } else if outdated {
+            } else if shown && outdated {
                 Label("Preview out of date", systemImage: "clock.arrow.circlepath")
                     .font(.system(size: 11)).foregroundStyle(.orange)
                     .padding(4).background(.black.opacity(0.65))
