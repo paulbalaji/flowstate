@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Presets are a list in folders. Each one shows what it changes, adapts and skips on the current photo.
+- All photos, Picked, Rejected, Duplicates and collections show how many photos they hold.
+- A Library menu for collections, folders and shooting statistics.
+
 ### Changed
 
 - Tab and Shift-Tab move between controls. Use the arrows to adjust a focused slider. Hold Option with Tab or Shift-Tab to hide the side panels or all panels.
@@ -14,25 +20,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A new wordmark, clearer numbers and file names, and a photograph of Howe Ridge in About flowstate.
 - A darker, flatter look in neutral greys. Changed sliders stand out, and a mark under each one shows its default.
 - The area around the photo starts in Darker Grey. A background you have already chosen stays.
-
-## [0.2.0] - 2026-12-27
-
-### Added
-
-- Adobe Color and Adobe Monochrome in Develop, for [certain files](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras) from all seven cameras, both Canons included. They need Lightroom Classic installed. Previews, thumbnails and JPEGs use the profile and your edits.
-- Temp and Tint in Kelvin with Lightroom's numbers, for photos with an Adobe profile.
-- Presets are a list in folders. Each one shows what it changes, adapts and skips on the current photo.
-- All photos, Picked, Rejected, Duplicates and collections show how many photos they hold.
-- A Library menu for collections, folders and shooting statistics.
-
-### Changed
-
-- **Silvergrain is now called flowstate.** It starts with a new catalogue. The old one stays where it was, and Silvergrain 0.1.0 can still open it.
-- A new icon: the tone curve as an ƒ.
-- Develop draws JPEG, HEIC, PNG and TIFF photos, and RAW files with an Adobe profile, with its own engine. RAW files with other profiles still use Apple's decoder.
-- While an original is offline, its photo can show an older preview, marked as out of date.
-- **Enable Profile Corrections** has no effect with the new Adobe profiles, so it is greyed out there. It still works for RAW files with other profiles.
-- A photo that needs more memory than your Mac has shows an error instead of opening.
 - The left panel is tidier. The Library has photos, folders, collections and filters. Develop has only the navigator, presets, history and collections.
 - A click on a preset changes the current photo, or the whole selection with Auto Sync on. Control-click a preset to apply it to every selected photo.
 - Shooting statistics open from the symbol beside Sort.
@@ -42,6 +29,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import says that Add leaves your files where they are and writes no second file. It goes back to Add when you move from a card to a folder, unless you chose Copy for a folder yourself.
 - Import, Export, Find Originals and the other dialogues share one layout. Paths show where they end, and empty views say what to do in one line.
 - Metadata folds. It starts closed in Develop. While you crop, only the crop controls show.
+
+### Removed
+
+- **Sharpest first** in the Sort menu and the sharpness number under Metadata.
+
+## [0.2.0] - 2026-12-27
+
+### Added
+
+- Adobe Color and Adobe Monochrome in Develop, for [certain files](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras) from all seven cameras, both Canons included. They need Lightroom Classic installed. Previews, thumbnails and JPEGs use the profile and your edits.
+- Temp and Tint in Kelvin with Lightroom's numbers, for photos with an Adobe profile.
+
+### Changed
+
+- **Silvergrain is now called flowstate.** It starts with a new catalogue. The old one stays where it was, and Silvergrain 0.1.0 can still open it.
+- A new icon: the tone curve as an ƒ.
+- Develop draws JPEG, HEIC, PNG and TIFF photos, and RAW files with an Adobe profile, with its own engine. RAW files with other profiles still use Apple's decoder.
+- While an original is offline, its photo can show an older preview, marked as out of date.
+- **Enable Profile Corrections** has no effect with the new Adobe profiles, so it is greyed out there. It still works for RAW files with other profiles.
+- A photo that needs more memory than your Mac has shows an error instead of opening.
 - The pointer shows what a drag will do on sliders, curves, colour wheels and the crop frame.
 
 ### Removed
@@ -50,7 +57,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Lightroom's default sharpening and colour noise reduction. For a similar start, set **Sharpening → Amount** to 40 and **Noise Reduction → Colour** to 25 in Develop. Click **Noise Reduction** to see it.
   - Distortion and vignetting correction with an Adobe profile, for the R6 Mark III and α7 IV.
   - The profile inside iPhone ProRAW files in JPEGs. **File → Export Unedited ProRAW TIFF** still uses it.
-- **Sharpest first** in the Sort menu and the sharpness number under Metadata.
 
 ### Fixed
 
@@ -59,7 +65,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Known limitations
 
 - On very noisy Leica Q3 photos, above ISO 5000, the exported JPEG is a little brighter than what you see in Develop, mostly in the shadows. It shows most with Sharpening or strong edits. We measured up to 3.4 of 255 brightness levels with ordinary edits, 4.2 with Sharpening and 8.5 with every control near its maximum.
-
 ## [0.1.0] - 2026-12-26
 
 First release, for Apple Silicon Macs with macOS 14 or later.
