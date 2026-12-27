@@ -10,6 +10,9 @@ if [[ -z ${ZIG:-} && -x .build/toolchain/bin/python-zig ]]; then
     export ZIG="$PWD/.build/toolchain/bin/python-zig"
 fi
 git fetch --quiet origin "refs/tags/$1:refs/tags/$1"
+# A tag passes only when some run did every job for the same app code. Scripts/ci_jobs.py sees to that.
+[[ $(gh run list --workflow checks.yml --event push --branch "$1" --commit "$(git rev-parse "$1^{commit}")" \
+    --status success --json databaseId --jq length) -gt 0 ]] || fail "CI has not passed on $1"
 
 work=$(mktemp -d)
 trap 'rm -R "$work"' EXIT
