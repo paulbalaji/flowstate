@@ -235,7 +235,7 @@ package final class PhotoSurface: NSView {
             cancelRefinement()
             detail = nil
             guard !view.previewing, !ready.settled,
-                  view.engine.hasEngineFrame(view.picture), view.engine.needsFit(view.picture) else { return }
+                  view.engine.needsFit(view.picture), !view.picture.isRaw || view.engine.hasEngineFrame(view.picture) else { return }
             refining = Task(priority: view.main ? .userInitiated : .utility) { [weak self] in
                 do {
                     // Let navigation pass and give the main picture priority.
@@ -351,8 +351,11 @@ package final class PhotoSurface: NSView {
         let size = convertToBacking(bounds).size
         // A zoomed drawable covers the viewport, never the whole original.
         let fit = view?.zoom == 0
-        let pixels = CGSize(width: min(fit ? CGFloat(frame.width) : .infinity, max(1, size.width.rounded())),
-                            height: min(fit ? CGFloat(frame.height) : .infinity, max(1, size.height.rounded())))
+        // Blend at the incoming resolution. Otherwise the sharper crop
+        // stays small until the very last frame of the fade.
+        let target = fadingFit ?? frame
+        let pixels = CGSize(width: min(fit ? CGFloat(target.width) : .infinity, max(1, size.width.rounded())),
+                            height: min(fit ? CGFloat(target.height) : .infinity, max(1, size.height.rounded())))
         if surface.drawableSize != pixels { surface.drawableSize = pixels }
         guard let drawable = surface.nextDrawable(),
               let command = self.draw(frame, to: drawable.texture) else { retry(draw); return }

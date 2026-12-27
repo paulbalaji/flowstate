@@ -59,6 +59,33 @@ extension Checks {
         let tight = try await viewer.canvas(photo, revision: 0)
         let cropped = try await viewer.preview(photo, edge: 2048)
         try await compareCanvas([(tight, cropped)], clipping: false)
+        // The full photo needs reduction. The crop still has its own native
+        // pixels, including the single-pixel stripes lost in the first frame.
+        let stripes = CGContext(data: nil, width: 4096, height: 512, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: colour, bitmapInfo: layout)!
+        stripes.setFillColor(gray: 1, alpha: 1)
+        stripes.fill(CGRect(x: 0, y: 0, width: 4096, height: 512))
+        stripes.setFillColor(gray: 0, alpha: 1)
+        for x in stride(from: 0, to: 4096, by: 2) {
+            stripes.fill(CGRect(x: x, y: 0, width: 1, height: 512))
+        }
+        let chart = stripes.makeImage()!
+        let url = root.appending(path: "stripes.png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let output = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(output, chart, nil)
+        guard CGImageDestinationFinalize(output) else { throw Failure("Cannot create the stripe chart.") }
+        var striped = try await viewer.ingest(url)
+        for fraction in [0.5, 0.125] {
+            striped.edits.framing = CropFraming(rect: [0, 0, fraction, fraction], angle: 0)
+            let first = try await viewer.canvas(striped, revision: 0)
+            let area = CGRect(x: 0, y: 0, width: 4096 * fraction, height: 512 * fraction)
+            guard viewer.needsFit(striped), let fit = try await viewer.settledCanvas(striped, over: first, main: true),
+                  fit.nativeSize == first.nativeSize, let expected = chart.cropping(to: area) else {
+                throw Failure("Missing crop detail at Fit")
+            }
+            try await compareCanvas([(fit, expected)], clipping: false)
+        }
         // Read the first frame last to catch reuse of a published destination.
         try await compareCanvas(frames.reversed(), clipping: true)
         print("PASS Metal canvas colour, orientation, crop, clipping, histogram and retained frames")

@@ -83,3 +83,44 @@ The largest loss in edge strength at 10% was on the Q3 JPEG. It retained 12.5%. 
 | Q3 RAW | 25% snapped | 2380 | 512 | 39.5 | 15.00 | 70 | 67.80 |
 | Q3 RAW | 50% snapped | 4760 | 1024 | 50.5 | 12.97 | 75 | 55.66 |
 | Q3 RAW | 75% snapped | 7140 | 1536 | 64.0 | 9.01 | 58 | 44.38 |
+
+## Settled Fit
+
+Keep the 2048 px whole photo for drags. Sizing that input to the crop would need 8192 px for the 25% Q3 crop. The live preview accepts at most 4096. For the still frame, the original supplies the pixels and the export stage applies its 2048 px limit to the crop. This also keeps the native scale for sharpening and the delivered scale for grain. The fade uses the incoming resolution and the original photo coordinates throughout.
+
+All 60 crops reached 2048 px or their native long edge. Sharpness was 99.995% to 100.001% of the reduced TIFF. All 30 JPEG crops and six RAW crops matched exactly. The largest RAW mean was under 0.0043 codes, the largest p99 was zero and the largest individual difference was 26. All four uncropped controls reproduced their baseline scores. At 99.99% opacity the final blend differed by at most one code from settled Fit. These were offscreen draws, without window presentation.
+
+At 10%, Compare matched Develop exactly for the crop and the original. All four settled grid tiles matched the same TIFFs reduced to 640 px or native size, whichever was smaller. The saved previews had the correct dimensions. JPEG compression left mean differences of 0.85 to 2.93 and p99 up to 15. Grain at 45 and Sharpening at 100 each stayed within one code of a 2048 px TIFF export. For both effects, neighbour difference RMS divided by residual RMS in green agreed within 0.01% with the export. This measures the spacing of the effect after subtracting the version without it.
+
+## Cost
+
+One fresh viewer per photo and crop, after import. First ends when the moving canvas is ready. Sharp includes that first frame and the refinement. The window also waits 120 ms on opening or 40 ms after a drag and fades over 120 ms with motion enabled. Memory is physical footprint after ten exposure changes and the peak for the process including import. The costs below are absolute, measured in a quiet slot. No cold disk or end-to-end input latency claim.
+
+| Photo | Crop | First ms | Sharp ms | Drag median ms | Slowest ms | Resident MiB | Peak MiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| GR III JPEG | 10% | 120.1 | 270.1 | 1.22 | 1.42 | 625 | 899 |
+| GR III JPEG | 25% | 119.2 | 278.8 | 1.28 | 1.57 | 632 | 915 |
+| GR III JPEG | 50% | 121.1 | 293.6 | 1.66 | 1.78 | 685 | 949 |
+| GR III JPEG | 75% | 120.9 | 302.1 | 2.04 | 2.29 | 701 | 951 |
+| Q3 JPEG | 10% | 239.5 | 653.0 | 1.22 | 1.44 | 1156 | 1965 |
+| Q3 JPEG | 25% | 242.9 | 655.2 | 1.26 | 1.46 | 1186 | 1989 |
+| Q3 JPEG | 50% | 241.3 | 665.0 | 1.64 | 1.80 | 1202 | 1997 |
+| Q3 JPEG | 75% | 244.1 | 668.0 | 2.18 | 2.31 | 1229 | 2018 |
+| GR III RAW | 10% | 265.2 | 315.9 | 1.45 | 1.57 | 404 | 679 |
+| GR III RAW | 25% | 249.2 | 305.2 | 1.55 | 1.71 | 416 | 700 |
+| GR III RAW | 50% | 259.4 | 319.5 | 1.77 | 2.01 | 438 | 723 |
+| GR III RAW | 75% | 252.2 | 322.8 | 2.68 | 2.86 | 464 | 736 |
+| Q3 RAW | 10% | 1103.7 | 1219.9 | 1.47 | 1.59 | 776 | 1469 |
+| Q3 RAW | 25% | 1085.4 | 1204.0 | 1.53 | 1.74 | 790 | 1500 |
+| Q3 RAW | 50% | 1081.4 | 1209.4 | 1.85 | 2.62 | 807 | 1507 |
+| Q3 RAW | 75% | 1076.7 | 1206.5 | 2.28 | 2.47 | 833 | 1521 |
+
+The budget was a typical drag under 35 ms and no drag above 50 ms. Each group covers ten changes per crop per photo at the four requested fractions. Move and Resize change the stored rectangle. Sharpening and Grain vary the amount. Times include rendering the updated Metal texture.
+
+| Change | Frames | Median ms | Slowest ms |
+|---|---:|---:|---:|
+| Exposure | 160 | 1.59 | 2.86 |
+| Move | 160 | 0.75 | 1.8 |
+| Resize | 160 | 0.74 | 1.58 |
+| Sharpen | 160 | 1.52 | 3.81 |
+| Grain | 160 | 1.76 | 5.19 |
