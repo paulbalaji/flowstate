@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- On the website, releases, the roadmap and the install steps now have their own pages.
+
 ## [0.4.0] - 2026-12-27
 
 ### Before you update
