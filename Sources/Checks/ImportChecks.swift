@@ -44,7 +44,7 @@ extension Checks {
             throw Failure("Import ignored a failed catalogue save")
         } catch let error as Failure where error.errorDescription == "Catalogue write refused" {}
         guard let alex = try await batchA.add(a) else { throw Failure("Missing first frame") }
-        try expect(alex.photographer == "Alex" && !alex.tags.contains("Alex"), "embedded artist fallback independent of tags")
+        try expect(alex.photographer == "Alex", "embedded artist fallback")
 
         let batchB = try await ImportBatch(engine: engine, destination: folderB, photographer: "  Taylor  ", library: [alex])
         guard var sam = try await batchB.add(b) else { throw Failure("Missing second frame") }

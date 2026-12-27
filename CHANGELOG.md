@@ -17,6 +17,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The import report distinguishes missing copies from photos that were copied but could not be opened.
 - Copy checks every selected original before opening the photos. Even a photo that cannot be opened is copied, with the reason shown in the report.
 
+### Removed
+
+- Automatic subject labels during import. Searches and smart collections still match filenames, collections and photo details.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

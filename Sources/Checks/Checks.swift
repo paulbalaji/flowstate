@@ -69,7 +69,7 @@ import UniformTypeIdentifiers
         } != nil, "fixture contains readable Develop metadata")
         for path in CommandLine.arguments.dropFirst() {
             let sample = try await engine.ingest(URL(fileURLWithPath: path))
-            print("Sample", sample.format, sample.width, sample.height, sample.tags)
+            print("Sample", sample.format, sample.width, sample.height)
         }
         try Data([0, 1]).write(to: card.appending(path: "file.txt"))
         let files = try await engine.files(in: [root, input])
@@ -131,7 +131,6 @@ import UniformTypeIdentifiers
                    "copy from card and exact duplicate detection")
         try await expectError("copy collision") { _ = try await engine.ingest(input, copyTo: root) }
         try expect(photo.camera == "Test Camera" && photo.matches("camera sample") && photo.settings.contains("1/100"), "EXIF and search")
-        print("Vision labels for synthetic stripes", photo.tags)
         try library.save([photo, plain, copy])
         photo.edits.exposure = 0.7
         photo.edits.warmth = 300

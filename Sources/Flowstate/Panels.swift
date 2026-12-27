@@ -21,11 +21,11 @@ struct Sidebar: View {
                     .overlay(alignment: .leading) {
                         // AppKit draws its own placeholder too dark to read here.
                         if lib.filter.search.isEmpty {
-                            Text("Search photos, tags…").foregroundStyle(Color(white: 0.6)).lineLimit(1)
+                            Text("Search photos…").foregroundStyle(Color(white: 0.6)).lineLimit(1)
                                 .padding(.horizontal, 7).allowsHitTesting(false).accessibilityHidden(true)
                         }
                     }
-                    .accessibilityLabel("Search photos, tags…")
+                    .accessibilityLabel("Search photos…")
                 if lib.develop {
                     Divider().padding(.vertical, 8)
                     PresetPanel(lib: lib)
@@ -329,7 +329,6 @@ struct Inspector: View {
                 }.padding(layout.panelInset).panelSurface()
                 heading("Analysis")
                 VStack(alignment: .leading, spacing: 6) {
-                    detail("Subjects", photo.tags.joined(separator: ", "))
                     if lib.isDuplicate(photo) {
                         Label("Identical file in library", systemImage: "square.on.square").foregroundStyle(Color.selectionInk)
                     }

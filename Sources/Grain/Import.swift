@@ -3,7 +3,6 @@ import CryptoKit
 import Darwin
 import GrainZig
 import ImageIO
-import Vision
 
 extension Photo {
     // Older imports recorded false for every NEF without inspecting its metadata.
@@ -147,8 +146,7 @@ extension Imaging {
     }
 
     func read(_ input: URL, digest: String, photographer: String) throws -> Photo {
-        // A batch may reuse the same executor thread for many files. Drain ImageIO
-        // and Vision's temporary objects before starting the next original.
+        // A batch may reuse the same executor thread for many files. Drain ImageIO’s temporary objects before starting the next original.
         try autoreleasepool {
             try readSource(input, digest: digest, photographer: photographer)
         }
@@ -214,8 +212,6 @@ extension Imaging {
         } else {
             image = try render(decode(input, edge: 2048, lens: true), edits: Edits(), edge: 2048)
         }
-        let sample = try render(CIImage(cgImage: image), edits: Edits(), edge: 512)
-        let tags = Self.classify(sample)
         let camera = tiff[kCGImagePropertyTIFFModel] as? String ?? ""
         let width = properties[kCGImagePropertyPixelWidth] as? Int ?? image.width
         let height = properties[kCGImagePropertyPixelHeight] as? Int ?? image.height
@@ -227,7 +223,7 @@ extension Imaging {
                      camera: camera,
                      lens: exif[kCGImagePropertyExifLensModel] as? String ?? aux[kCGImagePropertyExifAuxLensModel] as? String ?? "",
                      capture: exif[kCGImagePropertyExifDateTimeOriginal] as? String ?? "",
-                     settings: settings.joined(separator: "  ·  "), tags: tags,
+                     settings: settings.joined(separator: "  ·  "),
                      correctable: correctable)
         photo.exif = metadata
         photo.rendering = Rendering()
@@ -243,19 +239,6 @@ extension Imaging {
         photo.photographer = credit.isEmpty ? artist ?? "" : credit
         return photo
     }
-
-    static func classify(_ image: CGImage) -> [String] {
-        let request = VNClassifyImageRequest()
-        do {
-            try VNImageRequestHandler(cgImage: image).perform([request])
-        } catch {
-            // A missing Vision model must not block import.
-            return []
-        }
-        return (request.results ?? []).filter { $0.confidence >= 0.35 }.prefix(6)
-            .map { $0.identifier.replacingOccurrences(of: "_", with: " ") }
-    }
-
 }
 
 // Rebuild the destination index for each import so external changes are visible.
@@ -302,7 +285,7 @@ package actor ImportBatch {
             try Task.checkCancellation()
             guard let stamp = try? FileStamp(url), !stamp.placeholder else { continue }
             var photo = Photo(url: url, digest: UUID().uuidString, width: 1, height: 1,
-                              camera: "", lens: "", capture: "", settings: "", tags: [], correctable: false)
+                              camera: "", lens: "", capture: "", settings: "", correctable: false)
             photo.pending = Photo.Pending(stamp: stamp, credit: credit)
             photo.photographer = credit
             photo.rendering = Rendering()

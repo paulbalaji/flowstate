@@ -137,7 +137,9 @@ extension Checks {
         var later = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: tagged))
         later.rating = 4
         later.photographer = "Sam"
-        try expect(smart.matches(later) && !smart.matches(first), "saved filters match new photos with the requested tag and credit")
+        try expect(!smart.matches(later), "automatic labels cannot put unrelated photos in a saved collection")
+        later.albums.insert("Birds")
+        try expect(smart.matches(later) && !smart.matches(first), "saved filters match new photos with the requested collection and credit")
         later.rating = 5
         try expect(!smart.matches(later), "saved exact rating excludes higher ratings")
         try catalogue.saveFilters([])

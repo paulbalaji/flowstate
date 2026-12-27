@@ -32,7 +32,7 @@ struct Fields {
         r.credit = put(p.photographer)
         r.albums = put(p.albums.joined(separator: "\0"))
         let exif = p.cameraSettings
-        let fields = [p.name, p.camera, p.lens, p.displayCapture, p.settings, p.photographer, exif.serial ?? ""] + p.tags + p.albums
+        let fields = [p.name, p.camera, p.lens, p.displayCapture, p.settings, p.photographer, exif.serial ?? ""] + p.albums
         r.search = put(fields.joined(separator: "\0").folding(options: .caseInsensitive, locale: .current))
         r.camera = put(p.camera.trimmingCharacters(in: .whitespacesAndNewlines))
         if case .text(let body) = MetadataField.body.value(of: p) { r.body = put(body) }

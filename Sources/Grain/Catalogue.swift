@@ -154,7 +154,6 @@ package struct Photo: Identifiable, Codable, Sendable {
     package var cameraSettings: CameraSettings { exif ?? CameraSettings(legacy: settings) }
     var correctedCapture: String?
     package var displayCapture: String { correctedCapture ?? capture }
-    package let tags: [String]
     package let correctable: Bool
     package var requiresLensWarp: Bool?
     var nefWarpChecked: Bool?
