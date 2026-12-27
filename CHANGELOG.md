@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Undo while drawing a mask or moving a repair cancels just that gesture. Releasing the pointer keeps other edits that arrived while you were drawing.
 - Moving on, saving settings or exporting keeps the last stroke even while its preview is still drawing.
 - Snapshots and recovered exports keep painted and Subject masks. Personal presets carry them between catalogues. If a mask is missing, its name appears and the other adjustments still apply.
 

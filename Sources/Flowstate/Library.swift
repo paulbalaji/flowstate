@@ -240,6 +240,15 @@ final class Library {
         cropEdits.turns = Int(sg_rotate(Int32(clamping: cropEdits.turns), Int32(turns)))
     }
 
+    var holdingDrag: Bool { masking && masks.dragging || healing && heal.drag != nil }
+
+    func cancelHeldDrag() {
+        if masking { masks.cancelDrag() }
+        if healing { heal.cancelDrag() }
+    }
+
+    @ObservationIgnored var stagedMasks: (id: Photo.ID, before: MaskRecord?, after: MaskRecord?)?
+
     /// Crop and Heal each take the photo and the panels for themselves.
     var toolOpen: Bool { cropTool || healing }
 
@@ -1113,7 +1122,9 @@ final class Library {
     func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false) {
         guard !reset || keepTool() else { return }
         endPreview()
-        draft = nil
+        // A held pin still owns its staged position while an unrelated
+        // adjustment lands. A changed repair or frame cancels it on save.
+        if heal.drag == nil { draft = nil }
         before = false
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))
         if sync && !reset {
@@ -1648,6 +1659,8 @@ final class Library {
         undo?.registerUndo(withTarget: target) { [weak self] target in
             MainActor.assumeIsolated {
                 guard let library = self else { return }
+                // Native Undo can also arrive through the responder chain.
+                if library.holdingDrag { library.cancelHeldDrag() }
                 do {
                     if catalogueChange, let reason = library.catalogueWait { throw Failure(reason) }
                     try action(library)

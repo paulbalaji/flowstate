@@ -18,7 +18,7 @@ final class HealTool {
     var brush = sg_repair(pin: sg_spot_pin(target: .init(), source: .init(), size: 0.025),
                           feather: 0.5, opacity: 1, clone: false)
 
-    @ObservationIgnored weak var drag: HealInput.SpotView?
+    weak var drag: HealInput.SpotView?
     @ObservationIgnored weak var staged: Library?
 
     @discardableResult

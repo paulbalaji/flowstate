@@ -95,6 +95,7 @@ final class BrushTool {
 
     func photoChanged(in session: MaskSession) {
         guard armed, !matches(session.photo) else { return }
+        if drawing, let source, let photo = session.photo, source.id == photo.id, source.digest == photo.digest { return }
         discard()
         guard case let .paint(mask, part) = target,
               session.selectedIndex == mask, session.selectedPartIndex == part,
@@ -130,8 +131,10 @@ final class BrushTool {
         do {
             let recorder = stroke.recorder
             let photo = try recorder.lift()
-            if photo.edits != source?.edits {
-                session.saveStroke(photo, mask: recorder.mask, part: recorder.part)
+            if let current = session.photo, current.id == photo.id, current.digest == photo.digest, photo.edits != source?.edits {
+                var merged = current
+                merged.edits.masks = MaskSet.merging(current.edits.masks, from: source?.edits.masks, to: photo.edits.masks)
+                session.saveStroke(merged, mask: recorder.mask, part: recorder.part)
                 source = photo
                 guard matches(session.photo) else { discard(); return }
                 target = .paint(recorder.mask, recorder.part)

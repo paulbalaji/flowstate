@@ -194,3 +194,46 @@ private let drawingSize = CGSize(width: 480, height: 320)
     lib.step(1)
     guard lib.current == lib.photos[1].id, try lib.catalogue.load()[0].edits != before else { throw Failure("Step lost the stroke") }
 }
+
+@MainActor func checkDragUndo(_ root: URL) throws {
+    let lib = try localLibrary(root.appending(path: "Undo drag"))
+    let undo = UndoManager()
+    lib.undo = undo
+    lib.change { $0.edits.exposure = 1 }
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.025))
+    let session = lib.masks
+    func hold() throws {
+        lib.send(.gradient(radial: false))
+        session.learnFrame(of: lib.photos[0], portrait: false)
+        guard session.press(at: CGPoint(x: 150, y: 25), in: drawingSize) else { throw Failure("No gradient") }
+        session.pull(to: CGPoint(x: 155, y: 180), in: drawingSize, shift: false)
+        guard lib.holdingDrag, lib.draft?.edits.masks != nil else { throw Failure("No held gradient") }
+    }
+    try hold()
+    lib.cancelHeldDrag()
+    session.release()
+    try paint(lib, release: false)
+    guard lib.holdingDrag else { throw Failure("No held brush") }
+    lib.cancelHeldDrag()
+    session.brush.move(nil, session: session)
+    guard lib.active?.edits.exposure == 1, lib.active?.edits.masks == nil, undo.canUndo else {
+        throw Failure("Cancelling a drag changed the previous edit")
+    }
+    undo.undo()
+    guard lib.active?.edits.exposure == 0 else { throw Failure("Drag left an empty Undo step") }
+    try hold()
+    let subject = try [Float(1), 0, 1, 0].withUnsafeBufferPointer {
+        try MaskSet.subject(nil, mask: nil, combine: .add, width: 2, height: 2, pixels: $0, stride: 2)
+    }
+    lib.change { $0.edits.exposure = 2; $0.edits.masks = subject.record }
+    session.release()
+    guard lib.active?.edits.exposure == 2, lib.active?.edits.masks?.hasSubject == true, session.items.count == 2 else {
+        throw Failure("The released gradient replaced a later adjustment or Subject")
+    }
+    try paint(lib, release: false)
+    lib.change { $0.edits.exposure = 3 }
+    session.brush.move(nil, session: session)
+    guard lib.active?.edits.exposure == 3, session.items.count == 3 else {
+        throw Failure("The released brush lost a stroke or a later adjustment")
+    }
+}

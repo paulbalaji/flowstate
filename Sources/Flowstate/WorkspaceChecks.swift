@@ -137,6 +137,10 @@ import os
         try checkHeal(root)
         print("PASS Heal drag cancellation, current edits, rotation, Undo, Redo and reopening")
         print("PASS Crop opens without a change, Undo per drag, Cancel, Return, selection, Auto Sync and Undo")
+        check("Undo while holding a mask and a late adjustment during a drag") {
+            try checkDragUndo(root)
+            return true
+        }
         check("Copy, step and Export Again finish strokes without a preview") {
             try checkImmediateStroke(root)
             return true
@@ -1454,6 +1458,11 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard let painted = lib.active?.edits, painted.exposure == 0.5, painted.repairs != nil else {
         throw Failure("Painting overwrote a later adjustment")
     }
+    try start(384)
+    guard lib.holdingDrag else { throw Failure("Held Heal pin did not take Undo") }
+    lib.cancelHeldDrag()
+    try event(.leftMouseUp, 390)
+    guard lib.active?.edits == painted, lib.draft == nil, undo.canUndo else { throw Failure("Undo lost a repair") }
     try start(384)
     guard lib.draft?.edits.repairs != painted.repairs else { throw Failure("Pin did not move") }
     lib.send(.escape)

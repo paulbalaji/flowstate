@@ -100,6 +100,13 @@ struct Flowstate: App {
                     Button("Undo") {}.keyboardShortcut("z").disabled(true)
                     Button("Redo") {}.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(true)
                 }
+            } else if let library, library.holdingDrag, !library.editingText {
+                // The in-progress gesture owns Undo until it ends. Leave
+                // both stacks untouched, even when there is no saved edit.
+                CommandGroup(replacing: .undoRedo) {
+                    Button("Undo") { library.cancelHeldDrag() }.keyboardShortcut("z")
+                    Button("Redo") { library.cancelHeldDrag() }.keyboardShortcut("z", modifiers: [.command, .shift])
+                }
             } else if let library, let wait = library.catalogueWait, !library.editingText,
                library.waitsForCatalogue(redo: false) || library.waitsForCatalogue(redo: true) {
                 CommandGroup(replacing: .undoRedo) {

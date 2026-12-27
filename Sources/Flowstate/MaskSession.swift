@@ -118,6 +118,11 @@ final class MaskSession {
     var items: [MaskItem] { read().items }
     /// The photo's masks were made in a newer version. They stay as they are.
     var newer: Bool { read().newer }
+    fileprivate var originalMasks: MaskRecord? {
+        if let drag { return drag.base }
+        return record
+    }
+
     var dragging: Bool { drag != nil || brush.drawing }
     var newBrush: Bool {
         if case .new = brush.target { return true }
@@ -449,18 +454,27 @@ extension Library: MaskHost {
 
     func stage(masks: MaskRecord?) {
         guard let active else { return }
-        var staged = previewPhoto(active)
+        if stagedMasks == nil { stagedMasks = (active.id, self.masks.originalMasks, masks) }
+        else { stagedMasks?.after = masks }
+        var staged = active
         staged.edits.masks = masks
         draft = staged
         before = false
     }
 
     func saveStagedMasks() {
-        guard let active, let draft, draft.id == active.id else { return }
-        if draft.edits == active.edits { self.draft = nil } else { commit(active, draft.edits) }
+        guard let change = stagedMasks else { return }
+        discardStagedMasks()
+        guard let active, change.id == active.id else { return }
+        var edits = active.edits
+        edits.masks = MaskSet.merging(edits.masks, from: change.before, to: change.after)
+        if edits != active.edits { commit(active, edits) }
     }
 
-    func discardStagedMasks() { draft = nil }
+    func discardStagedMasks() {
+        stagedMasks = nil
+        draft = nil
+    }
 
     func uneditedPicture(of photo: Photo) async -> CGSize? {
         // Saved with the photo, so this also answers while the original is offline.
