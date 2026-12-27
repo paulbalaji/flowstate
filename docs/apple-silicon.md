@@ -201,3 +201,25 @@ The final comparison alternated the original and second trial with identical ins
 Full corrected RGB16 Wyhash values matched on L1000161, Nikon_ZR_FX_L, ddddavid_95A1895 and ILCE-7M4_ISO_100_14bits_Compressed_RAW. Excluded pblog_nikon_zr_02 (High Efficiency★, status 12 before correction). The regression test hashes the float output for the four lens fits on synthetic odd crops, both phase grids, four orientations and one, three and five strip jobs. No tuning or Lightroom comparison.
 
 Keep the tap order and separate rounding of products and sums. See the Apple Silicon CPU Optimization Guide 5.0 §§3.5.4 and 3.5.7, the [Arm Neon reference](https://arm-software.github.io/acle/neon_intrinsics/advsimd.html) for FMLA and FRINTM, and [Zig 0.17.1](https://ziglang.org/documentation/0.17.1/#mulAdd) for fused rounding. The M1-targeted build emitted paired multiplies and adds separately.
+
+## Bayer reconstruction on RAW open
+
+For [#140, lead 19](https://github.com/paulbalaji/flowstate/issues/140), measure from sample validation through the last RGB16 write. Include both ZR interpolations and measured-site restoration where used. The table gives median shares of stage wall time across three warm runs per input in a quiet slot, on the same Mac and compiler as the lens test. Timers surround whole passes including worker joins. The two colour passes write alternate rows, red first. Shares are independent medians.
+
+| Input | Stage ms | Check % | Green % | Red rows % | Blue rows % | Restore % |
+|---|---:|---:|---:|---:|---:|---:|
+| Q3 | 167.99 | 8.6 | 48.4 | 21.3 | 21.8 | 0 |
+| ZR | 101.54 | 11.5 | 39.0 | 22.7 | 22.9 | 3.5 |
+| R6 Mark III | 84.94 | 9.5 | 42.5 | 22.8 | 22.3 | 3.0 |
+| α7 IV | 38.18 | 20.5 | 31.8 | 20.4 | 20.4 | 6.9 |
+| 5D Mark IV | 59.33 | 12.1 | 28.1 | 28.2 | 27.7 | 3.7 |
+| GR III | 56.13 | 10.0 | 60.8 | 13.0 | 12.8 | 3.8 |
+| Synthetic 16-bit | 17.04 | 16.7 | 35.9 | 23.8 | 23.4 | 0 |
+
+The four lens inputs above plus dkamera 5D IV 06 and c't GR III ISO 100 used the built-in profile. For the iPhone 18 Pro mosaic path, only a synthetic 4,032 × 3,024 array through the same full-range RGGB call was available. It tests interpolation alone. No personal files, Lightroom comparison or tuning.
+
+Likely limits from the M1-targeted instructions, without hardware counters:
+
+- Green rows spend arithmetic on two directional estimates per unclipped interior colour site in relative mode. Each axis has two square roots and several divisions. Additive mode uses a noise threshold and branches on the edge strength.
+- Red and blue rows both load neighbouring RGB triplets, branch on edge and clipping tests and divide for supported colour ratios. Keep the phase barrier to protect those reads. The timings do not isolate waiting.
+- Sample validation competes with either colour pass on the Sony. The serial loop loads a single 16-bit code and branches on its range. It can check several codes together without writing any pixels.
