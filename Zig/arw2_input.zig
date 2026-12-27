@@ -522,7 +522,7 @@ test "Sony APS-C Bayer crop, sensor bounds and uncompressed strip must agree" {
     try std.testing.expect(input.aps and input.layout == .uncompressed and !input.controlled());
     try std.testing.expectEqual([2]usize{ 4736, 3132 }, input.rawSize());
     try std.testing.expectEqual(aps_crop, input.defaultCrop());
-    try std.testing.expectError(error.InvalidOffset, parse(data[0 .. data.len - 1]));
+    try std.testing.expectError(error.DamagedFile, parse(data[0 .. data.len - 1]));
     for ([_]usize{ 150, 162, 174, 246, 282, 376, 400, 404, 408, 412 }) |i| {
         data[i] ^= 1;
         try std.testing.expectError(error.UnsupportedArw, parse(data));

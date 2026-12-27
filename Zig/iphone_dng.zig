@@ -247,7 +247,7 @@ test "iPhone modules preserve signed calibration and all 48 sensor-order tile sp
         try std.testing.expectEqual(65535, input.lut[1023]);
         for (0..input.tiles.count) |i| try std.testing.expectEqualSlices(u8, data[3164 + i * 8 ..][0..8], input.tiles.get(i));
         // A different profile name does not change the camera samples.
-        data[474] = 'X';
+        data[475] = 'X';
         const renamed = try parse(&data);
         try std.testing.expectEqual(input.lut, renamed.lut);
         try std.testing.expectError(error.UnsupportedDng, @import("iphone_profile.zig").Profile.init(std.testing.allocator, &data, &renamed));
