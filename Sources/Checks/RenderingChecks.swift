@@ -5,6 +5,9 @@ import ImageIO
 import SQLite3
 
 extension Checks {
+    // Stands in for the build that replaces this one.
+    private static let nextVersion = Rendering.current + 1
+
     @MainActor static func renderingChecks(root: URL) async throws {
         let folder = root.appending(path: "Rendering")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
@@ -16,6 +19,56 @@ extension Checks {
         try await lensOnlyChecks(folder)
         try await profileChecks(folder)
         try nameChecks()
+        try await secondVersionChecks(folder)
+    }
+
+    // Version 1 catalogues hold edited JPEG and RAW photos, some with the original away.
+    @MainActor private static func secondVersionChecks(_ folder: URL) async throws {
+        let manager = FileManager.default, cache = folder.appending(path: "Second")
+        let file = folder.appending(path: "Second.silvergrain")
+        let library = try Catalogue.project(file, cache: cache, create: true, rendering: 1)
+        let engine = Imaging(previews: library.previews)
+        var photos = [Photo]()
+        for (index, name) in ["here.jpg", "here.dng", "away.jpg", "away.dng"].enumerated() {
+            let url = folder.appending(path: "second-" + name)
+            if name.hasSuffix("dng") { try syntheticDNG(model: "RICOH GR III", at: url) } else { try fixture(at: url, stripes: index == 0) }
+            // Another byte at the end gives each file its own hash and preview.
+            try (Data(contentsOf: url) + Data([UInt8(index)])).write(to: url)
+            var photo = try await engine.ingest(url)
+            photo.edits = edited(photo)[index % 2].edits
+            photo.edits.basic = BasicEdits()
+            photo.edits.basic?.highlights = -30
+            photo.rating = index + 1
+            photo.albums = ["Set"]
+            photos.append(photo)
+        }
+        try library.save(photos)
+        // As a version 1 build leaves them: its number beside each record, and its preview names.
+        try run(file, #"UPDATE photos SET rendering='{"version":1}'"#)
+        let first = try library.load()
+        for (now, before) in zip(photos, first) {
+            try manager.moveItem(at: library.previews.appending(path: previewFile(now, "1")),
+                                 to: library.previews.appending(path: previewFile(before, "1")))
+        }
+        for photo in first[2...] { try manager.removeItem(at: photo.url) }
+        let before = try storedPhotos(file)
+
+        let copy = folder.appending(path: "SecondCopy.silvergrain")
+        try manager.copyItem(at: file, to: copy)
+        let opened = try Catalogue.project(copy, cache: cache), moved = try opened.loadUpdated()
+        try expect(before.count == 4 && storedPhotos(copy) == before && storedPhotos(file) == before, "the second version changes no record")
+        try expect(moved.map(\.id) == first.map(\.id) && moved.map(\.edits) == photos.map(\.edits) && moved.map(\.rating) == [1, 2, 3, 4] &&
+                   moved.allSatisfy { $0.renderingVersion == 2 && $0.albums == ["Set"] } &&
+                   moved.map(\.rendering?.earlier?.version) == [1, 1, 1, 1] &&
+                   moved.map(\.rendering?.earlier?.edits) == photos.map(\.edits),
+                   "edited JPEG, RAW and offline photos move to the second version with their edits")
+        let next = Imaging(previews: opened.previews)
+        for (index, photo) in moved.enumerated() {
+            for edge in [640, 2048] {
+                let shown = try await next.load(photo, edge: edge)
+                try expect(shown.outdated == (index > 1), "\(photo.name) shows \(index > 1 ? "its older preview, marked" : "a new preview") at \(edge)")
+            }
+        }
     }
 
     // A project exactly as builds before versions wrote it: two columns and no
@@ -44,12 +97,19 @@ extension Checks {
             INSERT INTO photos VALUES('\(source.path)','\(master)'),('\(copyID)','\(proof)');
             """)
 
+        let copy = folder.appending(path: "Moved.silvergrain")
+        try FileManager.default.copyItem(at: file, to: copy)
         let library = try Catalogue.project(file, cache: cache)
+        let written = try library.load()
+        try expect(written.map(\.id) == [source.path, copyID] && written.allSatisfy { $0.renderingVersion == 1 && $0.rendering == nil },
+                   "photos and virtual copies in an existing catalogue have the first version")
         let photos = try library.loadUpdated()
-        try expect(photos.map(\.id) == [source.path, copyID] && photos.allSatisfy { $0.renderingVersion == 1 && $0.rendering == nil },
-                   "photos and virtual copies in an existing catalogue use the first version")
-        let stored = try text(file, "SELECT group_concat(record, '|') FROM (SELECT record FROM photos ORDER BY rowid)")
-        try expect(stored == master + "|" + proof, "opening an existing catalogue rewrites no photo")
+        try expect(photos.map(\.renderingVersion) == [Rendering.current, Rendering.current] && photos.map(\.edits) == written.map(\.edits) &&
+                   photos.map(\.rendering?.earlier?.edits) == written.map(\.edits), "opening it moves both and keeps their edits")
+        let stored = "SELECT group_concat(record || rendering, '|') FROM (SELECT * FROM photos ORDER BY rowid)"
+        let once = try text(file, stored)
+        _ = try Catalogue.project(file, cache: cache).loadUpdated()
+        try expect(try text(file, stored) == once, "opening it again rewrites no photo")
 
         // What main drew from these edits at 880aeb5, before versions existed, on
         // macOS 27.3 (26C62). Mean RGB on a 4 × 4 grid. This covers reading them too.
@@ -70,10 +130,8 @@ extension Checks {
              227, 200, 203, 227, 200, 203, 227, 200, 203, 227, 200, 203
             ]
         ]
-        // The switch must not change these edits either.
-        let copy = folder.appending(path: "Moved.silvergrain")
-        try FileManager.default.copyItem(at: file, to: copy)
-        let moved = try Catalogue.project(copy, cache: cache, rendering: 2).loadUpdated()
+        // The next version must not change these edits either.
+        let moved = try Catalogue.project(copy, cache: cache, rendering: nextVersion).loadUpdated()
         for (n, photo) in (photos + moved).enumerated() {
             let i = n % 2
             let file = try await exported(photo, engine, folder)
@@ -99,8 +157,9 @@ extension Checks {
         try FileManager.default.moveItem(at: offline, to: source)
         let fresh = try await Imaging(previews: library.previews).load(photos[0], edge: 640)
         let photo = previewFile(photos[0], "1")
+        // The older one stays for other projects that may still need it offline.
         try expect(!fresh.outdated && FileManager.default.fileExists(atPath: library.previews.appending(path: photo).path) &&
-                   !FileManager.default.fileExists(atPath: legacy.path), "reconnecting replaces the older preview")
+                   FileManager.default.fileExists(atPath: legacy.path), "reconnecting draws a new preview and keeps the older one")
     }
 
     private static func edited(_ photo: Photo) -> [Photo] {
@@ -136,32 +195,32 @@ extension Checks {
         let before = try text(file, stored)
         try run(file, "CREATE TRIGGER fail BEFORE UPDATE ON photos WHEN NEW.path LIKE 'version:%' BEGIN SELECT RAISE(ABORT, 'injected failure'); END")
         do {
-            _ = try Catalogue.project(file, cache: cache, rendering: 2).loadUpdated()
+            _ = try Catalogue.project(file, cache: cache, rendering: nextVersion).loadUpdated()
             throw Failure("A failed update was ignored")
         } catch let error as Failure where error.localizedDescription.contains("injected failure") {}
         try expect(try text(file, stored) == before, "a failed update reaches the caller and changes no photo")
         try run(file, "DROP TRIGGER fail")
 
-        let moved = try Catalogue.project(file, cache: cache, rendering: 2).loadUpdated()
-        for rows in [moved, try Catalogue.project(file, cache: cache, rendering: 2).load()] {
-            try expect(rows.map(\.renderingVersion) == [2, 2] && rows.map(\.edits) == photos.map(\.edits) &&
-                       rows.map(\.rendering?.earlier?.version) == [1, 1] &&
+        let moved = try Catalogue.project(file, cache: cache, rendering: nextVersion).loadUpdated()
+        for rows in [moved, try Catalogue.project(file, cache: cache, rendering: nextVersion).load()] {
+            try expect(rows.map(\.renderingVersion) == [nextVersion, nextVersion] && rows.map(\.edits) == photos.map(\.edits) &&
+                       rows.map(\.rendering?.earlier?.version) == [Rendering.current, Rendering.current] &&
                        rows.map(\.rendering?.earlier?.edits) == photos.map(\.edits),
                        "one update moves every photo and keeps the earlier edits")
         }
 
         // An older build decodes the record without the version and writes it back.
         try run(file, "UPDATE photos SET record=json_set(json_remove(record,'$.rendering'),'$.rating',4,'$.edits.contrast',1.3)")
-        let returned = try Catalogue.project(file, cache: cache, rendering: 2).load()
-        try expect(returned.map(\.renderingVersion) == [2, 2] && returned.allSatisfy { $0.rating == 4 && $0.edits.contrast == 1.3 } &&
+        let returned = try Catalogue.project(file, cache: cache, rendering: nextVersion).load()
+        try expect(returned.map(\.renderingVersion) == [nextVersion, nextVersion] && returned.allSatisfy { $0.rating == 4 && $0.edits.contrast == 1.3 } &&
                    returned.map(\.rendering?.earlier?.edits) == photos.map(\.edits),
                    "a save from an older build keeps the version, old edits and its own changes")
         // The saved format itself, so a renamed field cannot lose old edits.
         try run(file, """
-            UPDATE photos SET rendering='{"version":2,"earlier":{"version":1,"edits":{"exposure":0.7,"contrast":1.1,\
+            UPDATE photos SET rendering='{"version":\(nextVersion),"earlier":{"version":1,"edits":{"exposure":0.7,"contrast":1.1,\
             "saturation":0.9,"warmth":250,"tint":12,"crop":"1:1","centerX":0.5,"centerY":0.4,"turns":1,"lens":false}}}'
             """)
-        let written = try Catalogue.project(file, cache: cache, rendering: 2).load()[0].rendering?.earlier?.edits
+        let written = try Catalogue.project(file, cache: cache, rendering: nextVersion).load()[0].rendering?.earlier?.edits
         try expect(written?.exposure == 0.7 && written?.tint == 12 && written?.crop == .square && written?.centerY == 0.4 &&
                    written?.lens == false, "earlier edits read back from a saved catalogue")
 
@@ -229,7 +288,7 @@ extension Checks {
                    updated.cachedPreview(photo, edge: 640) == nil,
                    "after a macOS update an offline original shows its older preview, marked")
         var next = photo
-        next.updateRendering(to: 2)
+        next.updateRendering(to: nextVersion)
         let crossed = try await Imaging(previews: cache, rawDecoder: "26A1").load(next, edge: 640)
         try expect(crossed.outdated, "another version's preview is always marked")
         let newer = folder.appending(path: "NewerOnly")
@@ -268,7 +327,7 @@ extension Checks {
         let picture = folder.appending(path: "picture.jpg")
         try fixture(at: picture, stripes: false)
         let jpeg = try await updated.ingest(picture)
-        let existing = cache.appending(path: "\(jpeg.digest)-1.jpg")
+        let existing = cache.appending(path: previewFile(jpeg, "1"))
         try fixture(at: existing, stripes: true)
         let reused = try await Imaging(previews: cache, rawDecoder: "26C3").load(jpeg, edge: 640)
         try expect(!reused.outdated && !close(reused.image, saved(picture, edge: 640)),
@@ -324,14 +383,14 @@ extension Checks {
         for edge in [640, 2048] {
             let kept = try await Imaging(previews: cache).load(photo, edge: edge)
             var moved = photo
-            moved.updateRendering(to: 2)
+            moved.updateRendering(to: nextVersion)
             let after = try await Imaging(previews: cache).load(moved, edge: edge)
             try expect(!kept.outdated && after.outdated && close(kept.image, after.image),
                        "a photo with only lens correction off keeps its picture offline at \(edge)")
         }
     }
 
-    // Nothing on version 1 has a profile, so supply one as the next renderer will.
+    // These photos have no profile, so supply one as the next renderer will.
     @MainActor private static func profileChecks(_ folder: URL) async throws {
         let manager = FileManager.default
         let cache = folder.appending(path: "Profile")
@@ -371,7 +430,7 @@ extension Checks {
         for file in try manager.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil) { try manager.removeItem(at: file) }
         var moved = try await Imaging(previews: cache).ingest(source)
         try manager.removeItem(at: source)
-        moved.updateRendering(to: 2)
+        moved.updateRendering(to: nextVersion)
         let older = try await engine(["ab", "c"]).load(moved, edge: 640)
         try expect(older.outdated, "the first renderer with profiles still finds pictures made without one")
     }
@@ -464,6 +523,14 @@ extension Checks {
         guard sqlite3_open(file.path, &db) == SQLITE_OK, sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else {
             throw Failure(String(cString: sqlite3_errmsg(db)))
         }
+    }
+
+    // Every record in row order without its version. The order of the keys is not
+    // stable between two writes, so sort them before comparing.
+    private static func storedPhotos(_ file: URL) throws -> [String] {
+        let sql = "SELECT json_group_array(json(json_remove(record, '$.rendering'))) FROM (SELECT * FROM photos ORDER BY rowid)"
+        guard let records = try JSONSerialization.jsonObject(with: Data(text(file, sql).utf8)) as? [Any] else { throw Failure("Cannot read the records.") }
+        return try records.map { try String(decoding: JSONSerialization.data(withJSONObject: $0, options: .sortedKeys), as: UTF8.self) }
     }
 
     private static func text(_ file: URL, _ sql: String) throws -> String {

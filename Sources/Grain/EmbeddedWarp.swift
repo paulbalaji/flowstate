@@ -23,7 +23,7 @@ final class EmbeddedWarp {
     func apply(_ filter: CIRAWFilter, url: URL, lens: Bool, edge: Int) -> CIImage? {
         let nikon: Bool
         switch (url.pathExtension.lowercased(), filter.nativeSize.width, filter.nativeSize.height) {
-        case ("dng", 9520, 6336): nikon = false
+        case ("dng", 9520, 6336) where filter.orientation == .up || filter.orientation == .left: nikon = false
         case ("nef", 6048, 4032): nikon = true
         default: return nil
         }

@@ -44,18 +44,14 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var written = [URL]()
     package fileprivate(set) var skipped = [String]()
     package fileprivate(set) var failed = [String]()
-    // JPEGs the Lightroom renderer does not cover yet. Failures are never counted here.
-    package fileprivate(set) var unmatched = 0
 }
 
 extension Photo {
     package var isRaw: Bool { Imaging.raw.contains(url.pathExtension.lowercased()) }
     // Saved settings can be dormant on this photo. Only rendering changes affect pairing.
-    fileprivate var hasDeliveryEdits: Bool { hasDeliveryEdits(except: []) }
-
-    func hasDeliveryEdits(except ignored: Set<EditGroup>) -> Bool {
+    fileprivate var hasDeliveryEdits: Bool {
         let finish = edits.finishing ?? FinishingEdits()
-        return edits.modifiedGroups.subtracting(ignored).contains { group in
+        return edits.modifiedGroups.contains { group in
             switch group {
             case .parametricCurve: edits.curves?.hasParametricAdjustments == true
             case .grading: edits.colour?.hasGrading == true
@@ -67,7 +63,7 @@ extension Photo {
             case .grain: finish.grain > 0
             case .crop: hasDeliveryCrop
             case .lensProfile: correctable
-            case .grayMixer: edits.basic?.profile == .mono
+            case .grayMixer: edits.profile.isMonochrome
             default: true
             }
         }
@@ -90,11 +86,15 @@ extension Photo {
         // Ingest stores sensor dimensions. Only consult EXIF if orientation matters.
         let upright = trims(width, height), sideways = trims(height, width)
         guard upright != sideways else { return upright }
+        guard let orientation = originalOrientation else { return true }
+        return (5...8).contains(orientation) ? sideways : upright
+    }
+
+    var originalOrientation: Int? {
         guard let stamp = try? FileStamp(url), !stamp.placeholder,
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return true }
-        let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
-        return (5...8).contains(orientation) ? sideways : upright
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return nil }
+        return properties[kCGImagePropertyOrientation] as? Int ?? 1
     }
 
     fileprivate var isJPEG: Bool { ["JPG", "JPEG"].contains(format) }
@@ -169,8 +169,7 @@ extension Imaging {
                     if let raw = item.pairedRaw, raw.hasDeliveryEdits, !source.hasDeliveryEdits {
                         source = raw
                     }
-                    let matched = try writeJPEG(source, to: destination, options: options)
-                    if options.lightroom != nil, !matched { report.unmatched += 1 }
+                    try writeJPEG(source, to: destination, options: options)
                     report.renderedJPEG = RenderedJPEG(destination)
                 }
                 report.written.append(destination)

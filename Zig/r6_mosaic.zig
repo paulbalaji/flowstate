@@ -1,9 +1,11 @@
-//! Stored RGGB codes in the upright ISO 100 EOS R6 Mark III lossless DNG.
+//! Stored RGGB codes in the EOS R6 Mark III lossless DNG.
 //! Keep the entire sensor, including the margins outside ActiveArea.
 const std = @import("std");
 const dng = @import("dng_warp.zig");
 const tile = @import("r6_tile.zig");
 const Ifd = dng.Ifd;
+const identity = @import("r6_identity.zig");
+const Levels = identity.Levels;
 
 pub const sensor_width = 7144;
 pub const sensor_height = 4760;
@@ -30,12 +32,12 @@ fn integers(ifd: Ifd, tag: u16, comptime expected: []const u32) !bool {
 pub fn rawIfd(data: []const u8) !Ifd {
     if (!std.mem.startsWith(u8, data, "II*\x00\x08\x00\x00\x00")) return error.InvalidHeader;
     const root = try Ifd.init(data, .little, 8);
-    if (try long(root, 254) != 1 or !try root.matches(274, &.{1}) or
+    if (try long(root, 254) != 1 or
         !std.mem.eql(u8, try root.read(271, 2, 6), "Canon\x00") or
         !std.mem.eql(u8, try root.read(272, 2, model.len), model) or
         !std.mem.eql(u8, try root.read(50708, 2, model.len), model) or
-        !std.mem.eql(u8, try root.read(50706, 1, 4), "\x01\x07\x00\x00") or
-        try dng.importIso(root) != 100) return error.UnsupportedDng;
+        !std.mem.eql(u8, try root.read(50706, 1, 4), "\x01\x07\x00\x00")) return error.UnsupportedDng;
+    _ = try identity.rotated(dng.short(try root.read(274, 3, 1), .little));
 
     const children = try root.read(330, 4, 5);
     const raw = try Ifd.init(data, .little, dng.word(children, .little));
@@ -50,14 +52,20 @@ pub fn rawIfd(data: []const u8) !Ifd {
         50710, 50711, 50713, 50714, 50717...50720, 50733, 50738, 50780, 50829, 51022, 51041 => {},
         else => return error.UnsupportedDng,
     };
+    switch (try sensorLevels(root, raw)) {
+        inline else => |s| {
+            const black = comptime s.black();
+            if (!try integers(raw, 50714, &.{ black, black, black, black }) or
+                !try raw.matches(50717, &.{s.white()})) return error.UnsupportedDng;
+        },
+    }
     if (try long(raw, 254) != 0 or try long(raw, 256) != sensor_width or try long(raw, 257) != sensor_height or
         !try raw.matches(258, &.{16}) or !try raw.matches(259, &.{7}) or !try raw.matches(262, &.{32803}) or
         !try raw.matches(277, &.{1}) or !try raw.matches(284, &.{1}) or
         try long(raw, 322) != side or try long(raw, 323) != side or
         !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(33422, 1, 4), "\x00\x01\x01\x02") or
         !std.mem.eql(u8, try raw.read(50710, 1, 3), "\x00\x01\x02") or !try raw.matches(50711, &.{1}) or
-        !try raw.matches(50713, &.{ 2, 2 }) or !try integers(raw, 50714, &.{ 512, 512, 512, 512 }) or
-        !try raw.matches(50717, &.{13995}) or !try raw.unit(50718, &.{ 1, 1 }) or !try raw.unit(50780, &.{1}) or
+        !try raw.matches(50713, &.{ 2, 2 }) or !try raw.unit(50718, &.{ 1, 1 }) or !try raw.unit(50780, &.{1}) or
         !try integers(raw, 50719, &.{ 10, 10 }) or !try integers(raw, 50720, &.{ 6960, 4640 }))
         return error.UnsupportedDng;
     const active = try raw.read(50829, 4, 4);
@@ -68,6 +76,8 @@ pub fn rawIfd(data: []const u8) !Ifd {
 }
 
 pub const Calibration = struct {
+    levels: Levels,
+    rotated: bool = false,
     neutral: [3]f64,
     diagonal: [3]f64,
     baseline: f64,
@@ -90,6 +100,21 @@ fn rationals(root: Ifd, tag: u16, comptime T: type, comptime count: u32) ![count
 pub fn calibration(data: []const u8) !Calibration {
     if (!std.mem.startsWith(u8, data, "II*\x00\x08\x00\x00\x00")) return error.InvalidHeader;
     const root = try Ifd.init(data, .little, 8);
+    const raw = try Ifd.init(data, .little, dng.word(try root.read(330, 4, 5), .little));
+    var cal = try readCalibration(root, try sensorLevels(root, raw));
+    cal.rotated = try identity.rotated(dng.short(try root.read(274, 3, 1), .little));
+    return cal;
+}
+
+fn sensorLevels(root: Ifd, raw: Ifd) !Levels {
+    const tags = try raw.read(50714, 5, 4);
+    const num = dng.word(tags, .little);
+    const den = dng.word(tags[4..], .little);
+    if (den == 0 or num / den > 65535) return error.UnsupportedDng;
+    return Levels.parse(try dng.importIso(root), @intCast(num / den));
+}
+
+fn readCalibration(root: Ifd, levels: Levels) !Calibration {
     for (root.rows) |*row| switch (dng.short(row, .little)) {
         50729, 52530 => return error.UnsupportedDng, // AsShotWhiteXY or CameraCalibration3
         else => {},
@@ -113,10 +138,13 @@ pub fn calibration(data: []const u8) !Calibration {
     }
     const signature = "com.adobe";
     if (!std.mem.eql(u8, try root.read(50931, 2, signature.len + 1), signature ++ "\x00")) return error.UnsupportedDng;
+    const baseline = (try rationals(root, 50730, i32, 1))[0];
+    if (baseline != levels.baseline()) return error.UnsupportedDng;
     return .{
+        .levels = levels,
         .neutral = neutral,
         .diagonal = .{ first[0], first[4], first[8] },
-        .baseline = (try rationals(root, 50730, i32, 1))[0],
+        .baseline = baseline,
         .signature = signature,
     };
 }
@@ -229,7 +257,7 @@ test "R6 calibration recovers rounded gains and rejects inconsistent metadata" {
     data[282] = 100;
     @memcpy(data[286..], "com.adobe\x00");
 
-    const result = try calibration(&data);
+    const result = try readCalibration(try Ifd.init(&data, .little, 8), .base);
     try std.testing.expectEqual([3]f64{ 0.5, 1, 1024.0 / 1664.0 }, result.neutral);
     try std.testing.expectEqual([3]f64{ 0.9, 1, 1.1 }, result.diagonal);
     try std.testing.expectEqual(@as(f64, 0.26), result.baseline);
@@ -239,9 +267,18 @@ test "R6 calibration recovers rounded gains and rejects inconsistent metadata" {
     for ([_]usize{ 86, 230, 262, 270, 282, 295 }, [_]u8{ 1, 1, 1, 2, 100, 1 }) |i, mask| {
         var bad = data;
         bad[i] ^= mask;
-        try std.testing.expectError(error.UnsupportedDng, calibration(&bad));
+        try std.testing.expectError(error.UnsupportedDng, readCalibration(try Ifd.init(&bad, .little, 8), .base));
     }
+    const root = try Ifd.init(&data, .little, 8);
+    try std.testing.expectError(error.UnsupportedDng, readCalibration(root, .high));
+    data[278] = 36;
+    try std.testing.expectError(error.UnsupportedDng, readCalibration(root, .base));
+    data[278] = 28;
+    try std.testing.expectEqual(0.28, (try readCalibration(root, .high)).baseline);
+    data[278] = 30;
+    try std.testing.expectEqual(0.30, (try readCalibration(root, .low)).baseline);
+    data[278] = 26;
     data[94] = 1;
     data[166] = 1;
-    try std.testing.expectError(error.UnsupportedDng, calibration(&data));
+    try std.testing.expectError(error.UnsupportedDng, readCalibration(try Ifd.init(&data, .little, 8), .base));
 }
