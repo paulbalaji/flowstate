@@ -6,7 +6,7 @@ Zig is the default for new application logic. Keep platform services behind a na
 
 - [build.zig](../build.zig) builds the engine and the [executable entry point](../Zig/main.zig) for Apple Silicon, targeting macOS 14 with M1 instructions and runtime safety checks. SwiftPM builds a static host and the developer tools. The app, tools and checks use the same Zig object.
 - [Portable Zig](../Zig/portable.zig) handles workspace transitions, layout, selection, shortcuts, slider gestures, capture times, histogram bins, focus, colour tables, curves and render planning. It builds without Apple frameworks. [SQLite](../Zig/catalogue.zig) owns the schema, queries, transactions and writer checks. Swift still encodes the existing JSON records. Zig also copies each photo’s `rendering` value into its own column.
-- [Develop sliders](../Sources/Flowstate/DevelopSlider.swift) use Zig geometry and a [Metal shader](../Zig/slider.metal). Objective-C returns the rendered pixels asynchronously. SwiftUI shows the same geometry while waiting and on machines without Metal. This path still copies a small texture for each changed control.
+- [Develop sliders](../Sources/Flowstate/DevelopSlider.swift) use Zig for layout, values and gestures. [SwiftUI draws them](../Sources/Flowstate/SliderRail.swift).
 - SwiftUI and AppKit own the event loop, views, text, accessibility and native dialogs. Swift still owns projects, photo records, history, jobs and parts of the processing pipeline. Apple frameworks provide RAW decoding, colour management, Vision, Core Image and GPU execution. See the [remaining migration](https://github.com/paulbalaji/flowstate/issues/64). Keep imaging research and experiments separate in Neuro.
 
 ## Rendering versions
@@ -47,7 +47,7 @@ codesign --verify --strict .build/flowstate.app
 Scripts/zig.sh bench
 ```
 
-The packaged check opens a temporary catalogue and checks the macOS command bridge. It also samples the Metal output if a device is available. Check the actual Develop window after changing the compositor. A successful shader readback alone cannot verify that controls are visible.
+The packaged check opens a temporary catalogue and checks the macOS command bridge. It also draws the sliders off screen and samples their pixels. Check the actual Develop window after changing a control. Sampled pixels alone cannot verify that it is visible there.
 
 On Linux or macOS, run `zig test Zig/portable.zig -Osafe` to exercise the portable modules alone. The desktop app requires macOS.
 
