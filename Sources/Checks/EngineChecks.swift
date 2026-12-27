@@ -699,7 +699,9 @@ extension Checks {
         _ = try await show(&copy, 4200)
         // A folder in the way makes the next write fail.
         master.edits.white = WhiteBalance(6100, 5)
-        guard let blocked = engine.engineProxy(master) else { throw Failure("FAIL \(name) preview names") }
+        guard var blocked = engine.engineProxy(master) else { throw Failure("FAIL \(name) preview names") }
+        // The grid writes a noisy photo's picture under a name of its own.
+        if engine.needsFit(master) { blocked = URL(fileURLWithPath: blocked.path.replacingOccurrences(of: ".none.raw_", with: ".none.quick_raw_")) }
         try files.createDirectory(at: blocked, withIntermediateDirectories: false)
         _ = try await show(&master, 6100)
         try expect(files.fileExists(atPath: own), "\(name) keeps the last saved picture if the next cannot be written")
