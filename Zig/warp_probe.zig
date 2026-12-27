@@ -52,16 +52,18 @@ pub fn sample4x4(input: [*]const Camera, width: usize, height: usize, c: usize, 
 
 fn sample4x4Strided(input: [*]const Camera, width: usize, height: usize, stride: usize, c: usize, i: usize, j: usize, wx: [4]f64, wy: [4]f64) ?f64 {
     if (i == 0 or i + 2 >= width or j == 0 or j + 2 >= height) return null;
-    var value: f64 = 0;
-    for (wy, 0..) |weight, y| {
-        if (weight == 0) continue;
-        const row = (j + y - 1) * stride;
-        var line: f64 = 0;
-        for (wx, 0..) |w, x| {
-            if (w != 0) line += w * @as(f64, @floatFromInt(input[row + i + x - 1][c]));
-        }
-        value += line * weight;
+    // The full footprint is in bounds even for zero weights. Accumulate
+    // four rows together, keeping the tap order in both directions.
+    const first = input + (j - 1) * stride + (i - 1);
+    const Rows = @Vector(4, f64);
+    var lines: Rows = @splat(0);
+    inline for (wx, 0..) |weight, x| {
+        var column: @Vector(4, u16) = undefined;
+        inline for (0..4) |y| column[y] = (first + y * stride)[x][c];
+        lines += @as(Rows, @splat(weight)) * @as(Rows, @floatFromInt(column));
     }
+    var value: f64 = 0;
+    inline for (wy, 0..) |weight, y| value += lines[y] * weight;
     // Negative cubic lobes can overshoot either end at a hard edge.
     return std.math.clamp(value, 0, 65535);
 }
@@ -110,17 +112,22 @@ pub export fn sg_warp_camera(
 }
 
 // A camera correction reads the full source, including its bicubic
-// margins. Split only the destination. Keep eight float rows per worker.
+// margins. Workers take the next strip as they finish, so one slow
+// worker cannot hold up an entire band of the destination.
 pub fn correct(allocator: std.mem.Allocator, pixels: []Camera, width: usize, context: anytype, comptime project: anytype, comptime code: anytype) !void {
+    const strip = 4;
     const Crop = struct {
         ctx: @TypeOf(context),
         dst: []Camera,
         pitch: usize,
+        next: std.atomic.Value(usize) = .init(0),
 
-        fn rows(self: *const @This(), scratch: []RGB, first: usize, end: usize) !void {
-            var y = first;
-            while (y < end) : (y += 8) {
-                const n = @min(8, end - y);
+        fn rows(self: *@This(), scratch: []RGB, _: usize, _: usize) !void {
+            const height = self.dst.len / self.pitch;
+            while (true) {
+                const y = self.next.fetchAdd(strip, .monotonic);
+                if (y >= height) return;
+                const n = @min(strip, height - y);
                 try project(self.ctx, scratch.ptr, y, n);
                 for (self.dst[y * self.pitch ..][0 .. n * self.pitch], scratch[0 .. n * self.pitch]) |*pixel, v| {
                     inline for (0..3) |c| pixel[c] = code(v[c]);
@@ -128,8 +135,9 @@ pub fn correct(allocator: std.mem.Allocator, pixels: []Camera, width: usize, con
             }
         }
     };
-    const crop = Crop{ .ctx = context, .dst = pixels, .pitch = width };
-    try @import("raw_blocks.zig").run(RGB, allocator, width * 8, pixels.len / width, &crop, Crop.rows);
+    var crop = Crop{ .ctx = context, .dst = pixels, .pitch = width };
+    const count = (pixels.len / width + strip - 1) / strip;
+    try @import("raw_blocks.zig").run(RGB, allocator, width * strip, count, &crop, Crop.rows);
 }
 
 pub fn clipped(value: f64) u16 {
