@@ -710,12 +710,27 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     lib.beginSettings(.copySettings)
     lib.confirmSettings(Set(EditGroup.allCases))
     lib.selected = [first.id, second.id, jpeg.id]
-    grouped { lib.syncImmediately() }
+    try asked { lib.syncImmediately() }
     func edits(_ photo: Photo) -> Edits? { lib.photos.first { $0.id == photo.id }?.edits }
     guard profiles() == synced, edits(second)?.white == WhiteBalance(4000, 12), edits(jpeg)?.warmth == 700,
           edits(jpeg)?.white == nil, lib.status == "Adobe Color isn’t available for 1 photo" else {
         throw Failure("Sync over a photo without Adobe profiles")
     }
+    // Switching Adobe profiles still needs the recipient's own original.
+    let saved = edits(second)
+    try FileManager.default.moveItem(at: second.url, to: parked)
+    grouped {
+        lib.change([first.id]) {
+            $0.edits.profile = .adobeMonochrome
+            $0.edits.white = WhiteBalance(5000, 0)
+        }
+    }
+    lib.selected = [first.id, second.id]
+    try asked { lib.syncImmediately() }
+    guard edits(second) == saved, lib.status == "Adobe Monochrome not applied to 1 offline photo" else {
+        throw Failure("Sync replaced an offline profile or its white balance")
+    }
+    try FileManager.default.moveItem(at: parked, to: second.url)
 }
 
 @MainActor private func checkSettings(_ root: URL) throws {

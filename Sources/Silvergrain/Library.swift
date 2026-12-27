@@ -235,7 +235,7 @@ final class Library {
     // Photos keep their own profile if a change asks for an Adobe one that they
     // cannot use. Its white balance goes with it. Undo restores photos as saved.
     private func skipProfile(_ item: inout Photo, was old: Photo, _ answers: [String: Bool]) -> Skipped? {
-        guard changesEngine(item, was: old) else { return nil }
+        guard needsProfileCheck(item, was: old) else { return nil }
         let supported = viewer.offersEngine(old) ? answers[old.id] : false
         guard supported != true else { return nil }
         let skipped = (profile: item.edits.profile, offline: supported == nil)
@@ -247,8 +247,9 @@ final class Library {
     }
     private typealias Skipped = (profile: Profile, offline: Bool)
 
-    private func changesEngine(_ item: Photo, was old: Photo) -> Bool {
-        item.edits.profile.usesEngine && !old.edits.profile.usesEngine
+    private func needsProfileCheck(_ item: Photo, was old: Photo) -> Bool {
+        item.edits.profile.usesEngine &&
+            (item.edits.profile != old.edits.profile || item.edits.white != old.edits.white)
     }
 
     // The catalogue only knows the camera and ISO. Before a change to an Adobe
@@ -256,7 +257,7 @@ final class Library {
     // thread. True means that `change` runs once they have.
     private func asksOriginals(_ indices: [Int], _ changed: [Photo], then change: @escaping @MainActor ([String: Bool]) -> Void) -> Bool {
         let targets = indices.map { photos[$0] }
-        let unknown = zip(targets, changed).filter { changesEngine($1, was: $0) && viewer.offersEngine($0) }.map(\.0)
+        let unknown = zip(targets, changed).filter { needsProfileCheck($1, was: $0) && viewer.offersEngine($0) }.map(\.0)
         guard !unknown.isEmpty else { return false }
         Task { [weak self, viewer] in
             let answers = await viewer.askOriginals(unknown)
@@ -711,6 +712,12 @@ final class Library {
         let ids = targets ?? selected
         let indices = photos.indices.filter { ids.contains(photos[$0].id) }
         var changed = updated(indices, update), skipped = [Skipped]()
+        // Paste and Sync use updateEdits. A direct edit on a single photo
+        // already using an Adobe profile need not reread the RAW on slider release.
+        if indices.count == 1, let i = indices.first, photos[i].edits.profile.usesEngine {
+            saveChanges(at: indices, changed)
+            return
+        }
         if answers == nil, asksOriginals(indices, changed, then: { [weak self] in self?.change(ids, answers: $0, update) }) { return }
         for (n, i) in indices.enumerated() {
             if let skip = skipProfile(&changed[n], was: photos[i], answers ?? [:]) { skipped.append(skip) }
