@@ -99,7 +99,10 @@ extension Checks {
         try manager.createDirectory(at: linked, withIntermediateDirectories: false)
         try manager.linkItem(at: a, to: linked.appending(path: a.lastPathComponent))
         let alias = try await ImportBatch(engine: engine, destination: linked, photographer: "Alex", library: [])
-        try expect(try await alias.add(a) == nil, "a hard link to the card is not a recovered copy")
+        do {
+            _ = try await alias.add(a)
+            throw Failure("A hard link counted as an independent card copy.")
+        } catch POSIXError.EEXIST {}
 
         let failed = shoot.appending(path: "Failed.jpg")
         let previous = Set(try manager.contentsOfDirectory(atPath: shoot.path))

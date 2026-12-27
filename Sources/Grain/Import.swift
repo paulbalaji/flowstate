@@ -244,7 +244,6 @@ package actor ImportBatch {
     let destination: URL?
     let photographer: String
     var known = [String: String]()
-    var byDigest = [String: [URL]]()
     var candidates = [Int: [URL]]()
     var verified = [String: [(url: URL, stamp: FileStamp)]]()
 
@@ -254,7 +253,6 @@ package actor ImportBatch {
         self.photographer = photographer
         for photo in library {
             known[photo.id] = photo.digest
-            if destination != nil { byDigest[photo.digest, default: []].append(photo.url) }
         }
         if let destination {
             for url in try await engine.files(in: [destination]) {
@@ -274,15 +272,8 @@ package actor ImportBatch {
         }
         var recovery: (url: URL, stamp: FileStamp)?
         if let destination {
-            // A catalogue match may refer to an offline file, replaced bytes, or this
-            // very card. Only another readable copy is grounds to skip a transfer.
-            for match in byDigest[digest] ?? [] where match.path != url.path {
-                do {
-                    if try Imaging.digest(match) == digest { return nil }
-                } catch is CancellationError { throw CancellationError() }
-                catch { continue }
-            }
-            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            guard let source = try FileStamp(url) else { throw Failure("The original is unavailable.") }
+            let size = Int(source.size)
             if let files = candidates[size] {
                 for file in files {
                     guard let stamp = try FileStamp(file) else { continue }
@@ -294,14 +285,20 @@ package actor ImportBatch {
             let target = destination.appending(path: url.lastPathComponent)
             // A prior lookup may have hashed this file for another same-size original.
             // Stale matches cannot justify skipping a transfer.
-            let matches = try verified[digest]?.filter { try FileStamp($0.url) == $0.stamp } ?? []
+            let matches = try verified[digest]?.filter { match in
+                guard match.stamp.identity != source.identity, try FileStamp(match.url) == match.stamp else { return false }
+                var relation = FileManager.URLRelationship.other
+                try FileManager.default.getRelationship(&relation, ofDirectoryAt: destination, toItemAt: match.url)
+                return relation == .contains
+            } ?? []
             if !matches.isEmpty {
                 // A completed copy can outlive a cancelled catalogue save. Recover
                 // only the exact destination, leaving renamed duplicates alone.
-                guard known[target.path] == nil, let match = matches.first(where: { $0.url.path == target.path }),
-                      let source = try FileStamp(url), match.stamp.identity != source.identity else { return nil }
+                guard !matches.contains(where: { known[$0.url.path] == digest }),
+                      let match = matches.first(where: { $0.url.path == target.path }) else { return nil }
                 recovery = match
-            } else if known[target.path] != nil {
+            }
+            if known[target.path] != nil {
                 throw Failure("Another catalogue entry already uses this destination.")
             }
         }
@@ -311,7 +308,9 @@ package actor ImportBatch {
             throw Failure("The destination changed during import.")
         }
         known[photo.id] = digest
-        if destination != nil { byDigest[digest, default: []].append(photo.url) }
+        if destination != nil, recovery == nil, let stamp = try FileStamp(photo.url) {
+            candidates[Int(stamp.size), default: []].append(photo.url)
+        }
         return photo
     }
 }
