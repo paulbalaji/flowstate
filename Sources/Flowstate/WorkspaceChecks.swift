@@ -197,6 +197,18 @@ func checkMixedDeliveries(_ root: URL) throws {
             for stem in stems { expected.append("\(stem)\(suffix).\(ext)") }
         }
         guard names == expected else { throw Failure("Missing or repeated \(format.rawValue) filename") }
+
+        if format == .raw { continue }
+        let jpeg = photos[2], raw = photos[3]
+        var proof = raw
+        proof.virtualCopy = "Proof"
+        proof.edits.profile = .mono
+        for selection in [[proof, jpeg], [jpeg, proof, raw]] {
+            let versions = try options.plan(selection).flatMap(\.filenames)
+            guard versions == ["pair.\(ext)", "pair-2.\(ext)"] else {
+                throw Failure("A virtual copy hid a selected photo or split a RAW and JPEG pair")
+            }
+        }
     }
 }
 
