@@ -68,6 +68,19 @@ extension Checks {
         try manager.copyItem(at: a, to: renamed)
         try manager.copyItem(at: a, to: again.appending(path: renamed.lastPathComponent))
         let resume = try await ImportBatch(engine: engine, destination: again, photographer: "Alex", library: recovered.load())
+        for batch in [resume, retry] {
+            for failDirectory in [false, true] {
+                do {
+                    _ = try await batch.add(a) { fd in
+                        var info = stat()
+                        guard fstat(fd, &info) == 0 else { throw Failure("Invalid retry descriptor") }
+                        if (info.st_mode & S_IFMT == S_IFDIR) == failDirectory { throw POSIXError(.EIO) }
+                        try Imaging.flush(fd)
+                    }
+                    throw Failure("Retry accepted a copy after a failed flush")
+                } catch POSIXError.EIO {}
+            }
+        }
         guard let missing = try await resume.add(a) else { throw Failure("Retry skipped an uncatalogued card copy.") }
         try expect(try missing.url == photo.url && missing.digest == photo.digest && missing.photographer == "Alex" &&
                    Data(contentsOf: a) == bytesA && Data(contentsOf: missing.url) == bytesA,

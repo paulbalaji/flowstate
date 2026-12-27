@@ -277,7 +277,7 @@ package actor ImportBatch {
         }
     }
 
-    package func add(_ url: URL) async throws -> Photo? {
+    package func add(_ url: URL, flush: @Sendable (Int32) throws -> Void = Imaging.flush) async throws -> Photo? {
         let digest = try Imaging.digest(url)
         if let expected = known[url.path] {
             guard digest == expected else {
@@ -306,11 +306,18 @@ package actor ImportBatch {
                 try FileManager.default.getRelationship(&relation, ofDirectoryAt: destination, toItemAt: match.url)
                 return relation == .contains
             } ?? []
-            if !matches.isEmpty {
-                // A completed copy can outlive a cancelled catalogue save. Recover
-                // only the exact destination, leaving renamed duplicates alone.
-                guard !matches.contains(where: { known[$0.url.path] == digest }),
-                      let match = matches.first(where: { $0.url.path == target.path }) else { return nil }
+            if let match = matches.first(where: { known[$0.url.path] == digest })
+                ?? matches.first(where: { $0.url.path == target.path }) ?? matches.first {
+                // A failed directory flush can leave a complete file behind.
+                let file = try FolderDiscovery.openLocal(match.url)
+                defer { try? file.close() }
+                let folder = try FolderDiscovery.openLocal(match.url.deletingLastPathComponent(), directory: true)
+                defer { try? folder.close() }
+                try flush(file.fileDescriptor)
+                try flush(folder.fileDescriptor)
+                guard try FileStamp(match.url) == match.stamp else { throw Failure("The destination changed during import.") }
+                // Recover only an uncatalogued copy at the exact destination.
+                if known[match.url.path] == digest || match.url.path != target.path { return nil }
                 recovery = match
             }
             if known[target.path] != nil {
