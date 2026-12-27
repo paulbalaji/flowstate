@@ -919,8 +919,7 @@ const Destination = struct {
         if (cache == null or cache.?.stage == null) orient(frame, output) catch return 5;
         var picture = stages.Picture{
             .colour_guide = guide,
-            .pivot_ev = frame.pivot_ev,
-            .profile_curve = if (selected) |l| l.curve else null,
+            .camera = .{ .pivot_ev = frame.pivot_ev, .curve = if (selected) |l| l.curve else null },
             .pixels = @as([*]f32, @ptrCast(output.ptr))[0 .. w * h * 3],
             .width = w,
             .height = h,
