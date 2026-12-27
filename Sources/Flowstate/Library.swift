@@ -500,10 +500,11 @@ final class Library {
         let photo: Photo.ID
         let digest: String
         let issue: OriginalIssue?
+        let colour: RawColour
     }
     var engineRequest: EngineRequest? {
         guard comparison == nil, develop || loupe, let photo = active, photo.isRaw, !photo.needsDetails else { return nil }
-        return EngineRequest(photo: photo.id, digest: photo.digest, issue: issue(for: photo))
+        return EngineRequest(photo: photo.id, digest: photo.digest, issue: issue(for: photo), colour: photo.edits.rawColour)
     }
     // Nil while preparing.
     private(set) var engineState: (request: EngineRequest, state: EngineState?)?
@@ -847,7 +848,7 @@ final class Library {
         if sync && !reset {
             apply(edits, raw: photo.isRaw, to: selected, from: photo)
         } else {
-            updateEdits(sync ? selected : [photo.id]) { $0.edits = edits }
+            updateEdits(sync ? selected : [photo.id]) { $0.edits = reset ? $0.initialEdits : edits }
         }
     }
 

@@ -34,7 +34,7 @@ struct SettingsPicker: View {
             if !renaming {
                 settings.disabled(lib.subsetAction != nil || conflict != nil)
                 if saving, let source = lib.sheetSource {
-                    let omitted = source.edits.modifiedGroups.subtracting(groups)
+                    let omitted = source.modifiedGroups.subtracting(groups)
                     HStack {
                         if !omitted.isEmpty {
                             let names = EditGroup.allCases.filter(omitted.contains).map(\.title).joined(separator: ", ")
@@ -42,7 +42,7 @@ struct SettingsPicker: View {
                             Spacer()
                             Button(omitted.count == 1 ? "Include" : "Include changes") { groups.formUnion(omitted) }
                                 .disabled(conflict != nil)
-                        } else if !source.edits.modifiedGroups.isEmpty {
+                        } else if !source.modifiedGroups.isEmpty {
                             Text("All changes included").foregroundStyle(Color.quietInk)
                         }
                     }
@@ -178,9 +178,9 @@ struct SettingsPicker: View {
     @ViewBuilder private var selectionButtons: some View {
         Button("Check all") { groups = Set(EditGroup.allCases) }
         Button("Check none") { groups.removeAll() }
-        Button("Modified") { groups = lib.sheetSource?.edits.modifiedGroups ?? [] }
+        Button("Modified") { groups = lib.sheetSource?.modifiedGroups ?? [] }
             .help("Select only settings that differ from the original defaults")
-        Button("Default") { groups = saving ? lib.sheetSource?.edits.presetGroups ?? [] : EditGroup.standard }
+        Button("Default") { groups = saving ? lib.sheetSource?.presetGroups ?? [] : EditGroup.standard }
             .help(saving ? "Modified settings except White Balance, Exposure, crop and rotation" :
                   "Exclude lens corrections, transform, crop and rotation")
     }

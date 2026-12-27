@@ -79,7 +79,7 @@ package actor Imaging {
         canvasRenderer = renderer
         let frame = try autoreleasepool {
             if photo.isRaw {
-                if let camera = engine.frame(photo.digest) {
+                if let camera = engine.frame(photo) {
                     if livePicture?.camera !== camera {
                         livePicture = nil
                         livePicture = try PicturePreview(camera)
@@ -315,7 +315,7 @@ package actor Imaging {
 
     package nonisolated func cachedPreview(_ photo: Photo, edge: Int, original: Bool = false) -> CGImage? {
         var photo = photo
-        if original { photo.edits = Edits() }
+        if original { photo.edits = photo.initialEdits }
         let edits = photo.edits, source = neutralKey(photo, lens: edits.lens)
         return frames.withLock { cache in
             cache[edge]?.last { $0.source == source && $0.edits == edits }?.image
@@ -396,7 +396,7 @@ package actor Imaging {
                 }
                 // Add may have saved only the embedded thumbnail. It cannot
                 // stand in for edited pixels, metering or a failed online decode.
-                if !geometryOnly, original || photo.edits == Edits(), edge == 2048 || edge == 512,
+                if !geometryOnly, original || photo.edits == photo.initialEdits, edge == 2048 || edge == 512,
                    engineFailure(photo) == nil, (try? FileStamp(photo.url))?.placeholder ?? true,
                    let url = file(Self.key(photo, "embedded")), let image = Self.read(url, edge: edge) {
                     return Preview(image, source: .offline)
@@ -409,17 +409,17 @@ package actor Imaging {
     private func renderPreview(_ photo: Photo, edge: Int, original: Bool, geometryOnly: Bool) throws -> Preview {
         try Task.checkCancellation()
         var photo = photo
-        if original { photo.edits = Edits() }
+        if original { photo.edits = photo.initialEdits }
         if photo.needsDetails { photo = try reference(photo).restoringChanges(from: photo) }
         // Reserve space for the filmstrip and two recent Navigator and Develop
         // frames each. Metering and arbitrary sizes never enter the display cache.
         let display = !geometryOnly && (edge == 640 || edge == 512 || edge == 2048)
         if let reason = engineFailure(photo) { throw Failure(reason) }
         if photo.pendingBalance {
-            if let frame = engine.frame(photo.digest) {
+            if let frame = engine.frame(photo) {
                 photo.resolveBalance(frame.asShotWhite)
             } else if let stamp = try? FileStamp(photo.url), !stamp.placeholder {
-                let frame = try EngineFrame(Self.verifiedOriginal(photo)).reduced(edge: 2048)
+                let frame = try EngineFrame(Self.verifiedOriginal(photo)).applying(photo.edits).reduced(edge: 2048)
                 photo.resolveBalance(frame.asShotWhite)
                 return Preview(try develop(frame, edits: photo.edits, edge: edge, geometryOnly: geometryOnly))
             }
@@ -427,7 +427,7 @@ package actor Imaging {
         if display, let image = cachedPreview(photo, edge: edge) { return Preview(image) }
         // Add saves a quick thumbnail. A prepared RAW or its saved rendering
         // takes precedence, including after the prepared frame is evicted.
-        if edge == 640, !geometryOnly, photo.edits == Edits(),
+        if edge == 640, !geometryOnly, photo.edits == photo.initialEdits,
            (!photo.isRaw || !showsProfile(photo)),
            let url = file(Self.key(photo, "embedded")), let image = Self.read(url, edge: edge) {
             return Preview(image, source: photo.isRaw ? .camera : .rendered)
@@ -442,7 +442,7 @@ package actor Imaging {
             // Switching to the JPEG at exactly zero EV causes a visible jump.
             let edits = photo.edits
             if photo.isRaw {
-                if photo.needsRawPreview(edge: edge), let frame = engine.frame(photo.digest) {
+                if photo.needsRawPreview(edge: edge), let frame = engine.frame(photo) {
                     return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
                 }
                 if photo.needsRawPreview(edge: edge) { cacheable = false }
@@ -465,12 +465,13 @@ package actor Imaging {
                     var remaining = edits
                     remaining.exposure = 0
                     remaining.basic?.whites = 0
+                    remaining.finishing?.chroma = 0
                     remaining.warmth = 0
                     remaining.tint = nil
                     return try develop(CIImage(cgImage: proxy), edits: remaining, edge: edge,
                                        nativeEdge: max(photo.width, photo.height), geometryOnly: geometryOnly)
                 }
-                let frame = try EngineFrame(Self.verifiedOriginal(photo)).reduced(edge: 2048)
+                let frame = try EngineFrame(Self.verifiedOriginal(photo)).applying(photo.edits).reduced(edge: 2048)
                 return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
             }
             if edge == 2048 || edge == 512 {
@@ -558,7 +559,7 @@ package actor Imaging {
     func exportFrame(_ photo: Photo, edge: Int, format: CIFormat, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         try Task.checkCancellation()
         if photo.isRaw {
-            let frame = try EngineFrame(Self.verifiedOriginal(photo))
+            let frame = try EngineFrame(Self.verifiedOriginal(photo)).applying(photo.edits)
             return try develop(frame, edits: photo.edits, edge: edge, format: format, outputSpace: outputSpace)
         }
         let stamp = try FileStamp(photo.url)
@@ -623,7 +624,7 @@ extension Imaging {
     package func nativeSize(_ photo: Photo) -> CGSize? {
         let size: CGSize
         if photo.isRaw {
-            guard let camera = engine.frame(photo.digest) else { return nil }
+            guard let camera = engine.frame(photo) else { return nil }
             size = camera.originalSize
         } else {
             guard let activePicture, activePicture.digest == photo.digest else { return nil }

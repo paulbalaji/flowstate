@@ -10,7 +10,7 @@ extension Edits {
     ]
 
     // The curve points live only for the call. Edge 0 keeps the original size.
-    func withEngineSettings<T>(edge: Int, geometryOnly: Bool = false,
+    func withEngineSettings<T>(edge: Int, geometryOnly: Bool = false, raw: Bool = false,
                                _ body: (UnsafePointer<sg_develop_settings>) throws -> T) rethrows -> T {
         var settings = sg_develop_settings()
         sg_develop_defaults(&settings)
@@ -20,6 +20,8 @@ extension Edits {
         tone(&settings)
         colour(&settings)
         finish(&settings)
+        // RAW colour noise was removed on the sensor grid before the profile.
+        if raw { settings.chroma = 0 }
         let lines = curves.map { [$0.composite, $0.red, $0.green, $0.blue] } ?? []
         let knots = lines.map { $0 == PointCurve() ? [] : $0.knots }
         return try knots.flatMap(\.self).withUnsafeBufferPointer { points in

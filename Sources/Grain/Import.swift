@@ -223,9 +223,9 @@ extension Imaging {
                 guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest else {
                     throw Failure("Original changed during import.")
                 }
-                let camera = try EngineFrame(data)
+                let camera = try EngineFrame(data).applying(.rawDefaults)
                 let frame = try camera.needsFit ? camera : camera.reduced(edge: 2048)
-                image = try develop(frame, edits: Edits(), edge: 2048)
+                image = try develop(frame, edits: .rawDefaults, edge: 2048)
             } else {
                 guard let frame = Self.thumbnail(source, edge: 2048) else { throw Failure("Cannot decode \(input.lastPathComponent) on this Mac.") }
                 image = try context.convert(frame, format: .RGBA8, space: Self.rgb)
@@ -299,6 +299,7 @@ extension Imaging {
                      capture: exif[kCGImagePropertyExifDateTimeOriginal] as? String ?? "",
                      settings: settings.joined(separator: "  ·  "),
                      correctable: correctable)
+        photo.edits = photo.initialEdits
         photo.exif = metadata
         photo.rendering = Rendering()
         let credit = photographer.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -374,6 +375,7 @@ package actor ImportBatch {
             guard let stamp = try? FileStamp(url), !stamp.placeholder else { continue }
             var photo = Photo(url: url, digest: UUID().uuidString, width: 1, height: 1,
                               camera: "", lens: "", capture: "", settings: "", correctable: false)
+            photo.edits = photo.initialEdits
             photo.pending = Photo.Pending(stamp: stamp, credit: credit)
             photo.photographer = credit
             photo.rendering = Rendering()

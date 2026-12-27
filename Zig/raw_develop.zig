@@ -70,6 +70,7 @@ pub const Prepared = struct {
     white: u16 = 0,
     rotation: @import("raw_rotation.zig").Rotation = .none,
     reduced: bool = false,
+    source: ?*const Prepared = null,
     meter: tone.Meter = .{},
     he_iso: u16 = 0,
     sony_detail: bool = false,
@@ -382,6 +383,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
     if (bytes == null or out == null or w == null or h == null) return 1;
     const frame = allocator.create(Prepared) catch return 5;
     frame.model = .q3;
+    frame.source = null;
     frame.colour = .{};
     frame.raw = &.{};
     frame.cube = null;
@@ -466,8 +468,43 @@ pub export fn sg_raw_camera(frame: *const Prepared) [*:0]const u8 {
     return @tagName(frame.model);
 }
 
+// Borrow the immutable native frame. The optional new plane is the only
+// extra storage. Both profiles and the preview reduce from this same grid.
+pub export fn sg_raw_colour(src: *const Prepared, amount: f32, detail: f32, smoothness: f32, out: *?*Prepared) c_int {
+    if (src.reduced or src.source != null or src.input.imported) return 2;
+    for ([_]f32{ amount, detail, smoothness }) |value| if (!(value >= 0 and value <= 100)) return 8;
+    const dst = allocator.create(Prepared) catch return 5;
+    dst.* = src.*;
+    dst.source = src;
+    if (amount > 0) {
+        const pixels = src.pixels(src.colour);
+        const w = src.sensorWidth();
+        if (src.noise orelse raw_noise.estimateCamera(pixels, w)) |model| {
+            const t = cameraTransform(src, .{}) catch {
+                allocator.destroy(dst);
+                return 4;
+            };
+            var weights: [3]f32 = undefined;
+            for (&weights, 0..) |*v, i| v.* = @floatCast(t.forward[3 + i] / t.neutral[i]);
+            const settings = stages.Settings{ .chroma = amount, .chroma_detail = detail, .smoothness = smoothness };
+            const plane = @import("raw_chroma.zig").filter(allocator, pixels, w, model, weights, t.neutral, &settings) catch {
+                allocator.destroy(dst);
+                return 5;
+            };
+            if (plane) |data| dst.colour.storage = data;
+        }
+    }
+    out.* = dst;
+    return 0;
+}
+
 pub export fn sg_raw_release(frame: ?*Prepared) void {
     const f = frame orelse return;
+    if (f.source) |src| {
+        if (f.colour.storage.ptr != src.colour.storage.ptr) allocator.free(f.colour.storage);
+        allocator.destroy(f);
+        return;
+    }
     if (f.model == .canon5d4) {
         if (f.model.canon5d4.shadows.storage) |storage| allocator.free(storage);
     }
@@ -578,6 +615,7 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
     dst.width = w;
     dst.height = h;
     dst.reduced = true;
+    dst.source = null;
     if (src.rotation != .half) dst.rotation = .none;
     dst.spread = null;
     dst.noise_curve = null;
@@ -2442,5 +2480,44 @@ test "only Q3 previews average noisy colours in linear light after the point cur
             const expected = sdr.proPhoto(mean);
             try t.expect(@max(expected, pair[1][c]) - @min(expected, pair[1][c]) < 257);
         }
+    }
+}
+
+test "changing RAW colour noise never accumulates and a reduced frame owns its result" {
+    const w = 48;
+    var pixels: [w * w]Camera = undefined;
+    for (&pixels, 0..) |*p, i| {
+        p.* = if (i % 2 == 0) .{ 7200, 12000, 6800 } else .{ 4800, 12000, 9200 };
+    }
+    const original = pixels;
+    const src = Prepared{
+        .model = .gr3,
+        .camera_profile = measured.eos5d4,
+        .colour = .{ .storage = &pixels },
+        .width = w,
+        .height = w,
+        .neutral = .{ 0.5, 1, 0.625 },
+        .baseline = 0,
+        .noise = .{ .a = @splat(0.001), .b = @splat(1e-6) },
+    };
+    var previous: u16 = 65535;
+    var first: [w * w]Camera = undefined;
+    for ([_]f32{ 0, 10, 25, 50, 100, 25, 0 }, 0..) |amount, i| {
+        var result: ?*Prepared = null;
+        try std.testing.expectEqual(0, sg_raw_colour(&src, amount, 50, 50, &result));
+        const data = result.?.colour.storage;
+        const spread = data[0][0] - data[1][0];
+        if (i <= 4) try std.testing.expect(spread < previous);
+        previous = spread;
+        if (amount == 0) try std.testing.expectEqualSlices(Camera, &original, data);
+        if (i == 2) first = data[0..first.len].*;
+        if (i == 5) try std.testing.expectEqualSlices(Camera, &first, data);
+        var small: ?*Prepared = null;
+        try std.testing.expectEqual(0, sg_raw_reduce(result, w / 2, w / 2, &small));
+        const expected = (@as(f32, @floatFromInt(data[0][0])) + @as(f32, @floatFromInt(data[1][0]))) / 2;
+        sg_raw_release(result);
+        defer sg_raw_release(small);
+        try std.testing.expectEqual(expected, small.?.colour.averages[0][0]);
+        try std.testing.expectEqualSlices(Camera, &original, &pixels);
     }
 }

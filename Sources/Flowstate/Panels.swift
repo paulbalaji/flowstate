@@ -37,7 +37,7 @@ struct Inspector: View {
     private var displayed: Photo {
         var item = lib.cropPreview(photo)
         if let preview = lib.previewEdits(for: photo) { item.edits = preview }
-        else if lib.develop && lib.before { item.edits = Edits() }
+        else if lib.develop && lib.before { item.edits = item.initialEdits }
         return item
     }
 
@@ -94,7 +94,7 @@ struct Inspector: View {
                     DraftContent {
                         Button { lib.commit(photo, Edits(), reset: true) } label: {
                             Text("Reset").frame(maxWidth: .infinity)
-                        }.disabled(edits == Edits())
+                        }.disabled(edits == photo.initialEdits)
                     }
                 }
                 .buttonStyle(PanelActionStyle()).padding(.horizontal, 10).frame(height: layout.footer)

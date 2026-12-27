@@ -73,7 +73,7 @@ struct FrameView: View {
             var picture: Photo {
                 var copy = photo
                 if let preview { copy.edits = preview }
-                else if before { copy.edits = Edits() }
+                else if before { copy.edits = copy.initialEdits }
                 return copy
             }
             DevelopPhoto(engine: engine, photo: picture, revision: originalRevision, clipping: clipping,
@@ -338,7 +338,7 @@ private struct Thumbnail: View {
                 rendered = (request, result, originalRevision)
                 // Leave embedded thumbnails alone while browsing. Once edited
                 // or opened in Develop, share the settled picture when idle.
-                if !result.outdated, photo.edits != Edits() || engine.hasEngineFrame(photo), engine.needsFit(photo) {
+                if !result.outdated, photo.edits != photo.initialEdits || engine.hasEngineFrame(photo), engine.needsFit(photo) {
                     try await Task.sleep(for: .milliseconds(600))
                     if let image = try await engine.settledThumbnail(photo) {
                         try Task.checkCancellation()

@@ -12,7 +12,8 @@ struct DetailPanel: View {
 
     func amount(_ title: String, _ key: WritableKeyPath<FinishingEdits, Double>,
                 maximum: Double = 100, colors: [Color] = []) -> DevelopSlider {
-        DevelopSlider(title, value: $value[dynamicMember: key], range: 0...maximum, colors: colors)
+        DevelopSlider(title, value: $value[dynamicMember: key], range: 0...maximum,
+                      neutral: key == \.chroma ? photo.initialEdits.finishing?.chroma ?? 0 : 0, colors: colors)
     }
 
     var body: some View {

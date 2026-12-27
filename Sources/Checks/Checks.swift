@@ -85,7 +85,7 @@ import UniformTypeIdentifiers
         try await colourChecks(engine: engine)
         try await grayMixerPixelChecks(engine: engine)
         try await finishingChecks(engine: engine)
-        try syncChecks()
+        try syncChecks(photo)
         try sliderChecks()
         try layoutChecks()
         try await shortcutChecks()
@@ -301,10 +301,8 @@ import UniformTypeIdentifiers
         try Data(xml.utf8).write(to: xmp)
         guard let preset = Preset.discover(in: [xmp]).presets.first else { throw Failure("Missing paired preset.") }
         var negative = dng, renderedSibling = jpeg
-        negative.edits = Edits()
-        renderedSibling.edits = Edits()
-        preset.apply(to: &negative)
-        preset.apply(to: &renderedSibling)
+        negative.edits = negative.initialEdits
+        renderedSibling.edits = renderedSibling.initialEdits
         var paired = ExportOptions()
         func checkJPEGPreference(_ label: String) async throws {
             for (index, pair) in [[negative, renderedSibling], [renderedSibling, negative]].enumerated() {
@@ -315,6 +313,9 @@ import UniformTypeIdentifiers
                            "\(label) keeps the JPEG when the RAW has no visible edits")
             }
         }
+        try await checkJPEGPreference("default")
+        preset.apply(to: &negative)
+        preset.apply(to: &renderedSibling)
         try await checkJPEGPreference("detail")
         // Presets often retain subordinate controls even when the effect is off.
         let inactive = """

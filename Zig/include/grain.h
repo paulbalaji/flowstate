@@ -62,6 +62,9 @@ typedef struct {
 } sg_raw_input;
 int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, const sg_raw_input *options, sg_raw_frame **out,
                        size_t *width, size_t *height);
+// Filter native colour before reducing or rendering. Keep source alive until
+// sg_raw_release(*out). Pass zero chroma in subsequent Develop settings.
+int32_t sg_raw_colour(const sg_raw_frame *source, float amount, float detail, float smoothness, sg_raw_frame **out);
 // Area-average to smaller dimensions. Round the short edge to the nearest pixel.
 // For built-in profiles, release the source after reduction. The preview
 // owns its camera averages and never retains the full frame. Use a distinct output slot.

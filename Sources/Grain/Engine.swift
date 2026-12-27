@@ -17,7 +17,18 @@ package struct UnsupportedByEngine: LocalizedError {
     package var errorDescription: String? { "This camera or RAW format isn’t supported yet." }
 }
 
+package struct RawColour: Equatable, Sendable {
+    var amount: Float = 0
+    var detail: Float = 50
+    var smoothness: Float = 50
+}
+
 extension Edits {
+    package var rawColour: RawColour {
+        guard let f = finishing, f.chroma != 0 else { return RawColour() }
+        return RawColour(amount: Float(f.chroma), detail: Float(f.chromaDetail), smoothness: Float(f.smoothness))
+    }
+
     package var profile: Profile {
         get { basic?.profile ?? .colour }
         set {
@@ -36,6 +47,9 @@ package final class EngineFrame: @unchecked Sendable {
     let originalSize: CGSize
     var nativeEdge: Int { Int(max(originalSize.width, originalSize.height)) }
     private let asShot: sg_raw_settings
+    let colour: RawColour
+    // Only a filtered native plane borrows its source's calibration.
+    private let source: EngineFrame?
 
     init(_ raw: Data) throws {
         try Task.checkCancellation()
@@ -60,16 +74,33 @@ package final class EngineFrame: @unchecked Sendable {
             sg_raw_release(frame)
             throw Failure("Could not read this photo’s white balance.")
         }
+        source = nil
+        colour = RawColour()
         originalSize = CGSize(width: w, height: h)
         (handle, width, height, asShot) = (frame, w, h, settings)
     }
 
-    private init(_ source: EngineFrame, handle: OpaquePointer, width: Int, height: Int) {
+    private init(_ source: EngineFrame, handle: OpaquePointer, width: Int, height: Int, filtered: RawColour? = nil) {
+        self.source = filtered == nil ? nil : source
+        colour = filtered ?? source.colour
         originalSize = source.originalSize
         (self.handle, self.width, self.height, asShot) = (handle, width, height, source.asShot)
     }
 
     deinit { sg_raw_release(handle) }
+
+    // Recalculate from the original on a change, never from an earlier pass.
+    func applying(_ edits: Edits) throws -> EngineFrame {
+        let next = edits.rawColour
+        if colour == next { return self }
+        let base = source ?? self
+        if next.amount == 0 { return base }
+        var frame: OpaquePointer?
+        guard sg_raw_colour(base.handle, next.amount, next.detail, next.smoothness, &frame) == 0, let frame else {
+            throw Failure("Could not reduce colour noise in this RAW photo.")
+        }
+        return EngineFrame(base, handle: frame, width: width, height: height, filtered: next)
+    }
 
     // What As Shot means for this photo.
     package var asShotWhite: WhiteBalance { WhiteBalance(asShot.temperature, asShot.tint) }
@@ -124,7 +155,7 @@ package final class EngineFrame: @unchecked Sendable {
     func image(_ edits: Edits, edge: Int, geometryOnly: Bool) throws -> CGImage {
         let profile = edits.profile.isMonochrome ? SG_MONOCHROME : SG_COLOUR
         var settings = settings(edits)
-        return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly) { develop in
+        return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly, raw: true) { develop in
             settings.develop = develop
             return try Imaging.engineImage(width, height, develop) { output, w, h in
                 let status = sg_raw_profile(handle, Int32(profile), output.baseAddress, w, h, &settings)
@@ -154,7 +185,7 @@ private final class NativeGuides: @unchecked Sendable {
         guard !Task.isCancelled else { return nil }
         let box = sg_region(x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
         var settings = camera.settings(edits)
-        return edits.withEngineSettings(edge: 0) { develop in
+        return edits.withEngineSettings(edge: 0, raw: true) { develop in
             settings.develop = develop
             guard let handle = sg_guides_prepare(camera.handle, &settings, box) else { return nil }
             return NativeGuides(camera, rect, edits, handle)
@@ -164,7 +195,7 @@ private final class NativeGuides: @unchecked Sendable {
     @concurrent func complete() async {
         guard !Task.isCancelled else { return }
         var settings = camera.settings(edits)
-        edits.withEngineSettings(edge: 0) { develop in
+        edits.withEngineSettings(edge: 0, raw: true) { develop in
             settings.develop = develop
             _ = sg_guides_complete(handle, &settings)
         }
@@ -172,7 +203,7 @@ private final class NativeGuides: @unchecked Sendable {
 
     func texture(_ edits: Edits, device: MTLDevice) throws -> CIImage? {
         var settings = camera.settings(edits)
-        return try edits.withEngineSettings(edge: 0) { develop in
+        return try edits.withEngineSettings(edge: 0, raw: true) { develop in
             settings.develop = develop
             return try PicturePreview.image(device, width: Int(rect.width), height: Int(rect.height)) {
                 sg_guides_texture(handle, &settings, $0)
@@ -184,7 +215,7 @@ private final class NativeGuides: @unchecked Sendable {
         let w = Int(rect.width), h = Int(rect.height)
         var pixels = Data(count: w * h * 8)
         var settings = camera.settings(edits)
-        let ok = edits.withEngineSettings(edge: 0) { develop in
+        let ok = edits.withEngineSettings(edge: 0, raw: true) { develop in
             settings.develop = develop
             return pixels.withUnsafeMutableBytes { buffer in
                 sg_guides_render(handle, &settings, buffer.bindMemory(to: UInt16.self).baseAddress)
@@ -215,7 +246,7 @@ package actor EngineQueue {
     private var preparingGuides = false
 
     package func prepareGuides(_ photo: Photo, rect: CGRect) async {
-        guard let original, original.digest == photo.digest, !Task.isCancelled, !preparingGuides else { return }
+        guard let original, original.digest == photo.digest, original.frame.colour == photo.edits.rawColour, !Task.isCancelled, !preparingGuides else { return }
         preparingGuides = true
         defer { preparingGuides = false }
         if guides?.rect != rect || guides?.edits != photo.edits {
@@ -230,7 +261,7 @@ package actor EngineQueue {
     }
 
     package func guidedImage(_ photo: Photo, rect: CGRect) throws -> CGImage? {
-        guard original?.digest == photo.digest, let guides, guides.rect == rect else { return nil }
+        guard original?.digest == photo.digest, original?.frame.colour == photo.edits.rawColour, let guides, guides.rect == rect else { return nil }
         return try guides.image(photo.edits)
     }
 
@@ -240,9 +271,9 @@ package actor EngineQueue {
     // Draw the section on the original's serial queue, sharing the
     // thread-safe context and immutable pipelines of the visible frame.
     package func dragDetail(_ photo: Photo, rect: CGRect, over base: CanvasFrame) throws -> CanvasFrame? {
-        guard let original, original.digest == photo.digest, max(rect.width, rect.height) <= 4096 else { return nil }
+        guard let original, original.digest == photo.digest, original.frame.colour == photo.edits.rawColour, max(rect.width, rect.height) <= 4096 else { return nil }
         let image: CIImage
-        if photo.edits.withEngineSettings(edge: 0, { sg_preview_local(original.frame.width, original.frame.height, $0) }) {
+        if photo.edits.withEngineSettings(edge: 0, raw: true, { sg_preview_local(original.frame.width, original.frame.height, $0) }) {
             if section?.rect != rect {
                 section = (rect, try PicturePreview(original.frame, region: rect))
             }
@@ -265,8 +296,14 @@ package actor EngineQueue {
 
     private func native(_ photo: Photo, keep: Bool = true) throws -> EngineFrame {
         if keep { retainOnly(photo.digest) }
-        if let original, original.digest == photo.digest { return original.frame }
-        let frame = try EngineFrame(Imaging.verifiedOriginal(photo))
+        let frame: EngineFrame
+        if let original, original.digest == photo.digest {
+            if original.frame.colour == photo.edits.rawColour { return original.frame }
+            if keep { guides = nil; section = nil }
+            frame = try original.frame.applying(photo.edits)
+        } else {
+            frame = try EngineFrame(Imaging.verifiedOriginal(photo)).applying(photo.edits)
+        }
         try Task.checkCancellation()
         if keep, frame.width * frame.height <= 65_000_000 { original = (photo.digest, frame) }
         return frame
@@ -290,9 +327,17 @@ package actor EngineQueue {
 
     package static let limit = 6
 
+    nonisolated func frame(_ photo: Photo) -> EngineFrame? {
+        frame(photo.digest, colour: photo.edits.rawColour)
+    }
+
     package nonisolated func frame(_ digest: String) -> EngineFrame? {
+        frame(digest, colour: nil)
+    }
+
+    private nonisolated func frame(_ digest: String, colour: RawColour?) -> EngineFrame? {
         cache.withLock { cache in
-            guard let index = cache.frames.firstIndex(where: { $0.digest == digest }) else { return nil }
+            guard let index = cache.frames.firstIndex(where: { $0.digest == digest && (colour == nil || $0.frame.colour == colour) }) else { return nil }
             let entry = cache.frames.remove(at: index)
             cache.frames.append(entry)
             return entry.frame
@@ -304,7 +349,7 @@ package actor EngineQueue {
 
     func prepare(_ photo: Photo) throws -> EngineState {
         try Task.checkCancellation()
-        if frame(photo.digest) != nil { return .ready }
+        if frame(photo) != nil { return .ready }
         if unsupported(photo.digest), let reason = failure(photo.digest) { return .failed(reason) }
         guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return .offline }
         do {
@@ -380,7 +425,7 @@ extension Imaging {
         try await engine.prepare(photo)
     }
 
-    package nonisolated func hasEngineFrame(_ photo: Photo) -> Bool { engine.frame(photo.digest) != nil }
+    package nonisolated func hasEngineFrame(_ photo: Photo) -> Bool { engine.frame(photo) != nil }
 
     // Why nothing can be drawn for this photo.
     package nonisolated func engineFailure(_ photo: Photo) -> String? {
@@ -388,7 +433,7 @@ extension Imaging {
     }
 
     package nonisolated func showsProfile(_ photo: Photo) -> Bool {
-        !photo.isRaw || engine.frame(photo.digest) != nil ||
+        !photo.isRaw || engine.frame(photo) != nil ||
             engineProxy(photo).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
     }
 
@@ -422,7 +467,7 @@ extension Imaging {
 
     package nonisolated func needsFit(_ photo: Photo) -> Bool {
         guard photo.isRaw, !photo.needsDetails, !photo.pendingBalance else { return false }
-        return engine.frame(photo.digest)?.needsFit ?? sg_raw_needs_fit(nil, photo.cameraSettings.iso ?? 0)
+        return engine.frame(photo)?.needsFit ?? sg_raw_needs_fit(nil, photo.cameraSettings.iso ?? 0)
     }
 
     package func settledCanvas(_ photo: Photo, over base: CanvasFrame, main: Bool) async throws -> CanvasFrame? {
@@ -490,7 +535,7 @@ extension Imaging {
         var proxy = saved(CGImageSourceCreateWithURL(file as CFURL, nil))
         if proxy == nil {
             let frame: EngineFrame
-            if let prepared = engine.frame(photo.digest) {
+            if let prepared = engine.frame(photo) {
                 frame = prepared
             } else {
                 // A grid cell has no pending Develop frame to replace an As Shot stand-in.
@@ -498,7 +543,7 @@ extension Imaging {
                 guard photo.rendering?.earlier != nil || needsWhite || edits.exposure != 0 || (edits.basic?.whites ?? 0) != 0 ||
                       (edits.finishing?.luminance ?? 0) != 0 || (edits.finishing?.chroma ?? 0) != 0,
                       let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
-                frame = try EngineFrame(Self.verifiedOriginal(photo)).reduced(edge: 2048)
+                frame = try EngineFrame(Self.verifiedOriginal(photo)).applying(photo.edits).reduced(edge: 2048)
             }
             let neutral = Self.baked(edits)
             let data = try jpeg(develop(frame, edits: neutral, edge: 2048), quality: 0.94)
@@ -551,7 +596,7 @@ extension EngineQueue {
         let w = Int(size.width), h = Int(size.height)
         let box = sg_region(x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
         var pixels = Data(count: box.width * box.height * 8)
-        let result = photo.edits.withEngineSettings(edge: 0) { develop in
+        let result = photo.edits.withEngineSettings(edge: 0, raw: camera != nil) { develop in
             pixels.withUnsafeMutableBytes { buffer in
                 let target = buffer.bindMemory(to: UInt16.self).baseAddress
                 if let camera {
