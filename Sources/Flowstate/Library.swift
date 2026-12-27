@@ -47,6 +47,7 @@ enum Sheet: String, Identifiable {
 @MainActor @Observable
 final class Library {
     let catalogue: Catalogue
+    private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
     let viewer: Imaging
     let worker: Imaging
     private let model = PhotoModel()
@@ -644,6 +645,15 @@ final class Library {
         // Only edited, unfinished references survive an interrupted Add.
         // Resume their checked read before the original audit starts.
         resumeAdding()
+        pressure.setEventHandler { [weak self] in
+            guard let self else { return }
+            let photo = active
+            Task { [viewer, worker] in
+                await viewer.trimCaches(keeping: photo)
+                await worker.trimCaches(keeping: nil)
+            }
+        }
+        pressure.activate()
         #if TIMING
         WindowTiming.current = { [unowned self] in current?.value }
         #endif

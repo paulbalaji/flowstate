@@ -23,7 +23,7 @@ pub fn moments(rgb: RGB) @Vector(2, f32) {
 // Keep the vertical sums starting on exactly the same worker boundaries.
 // A rolling plane retains the two overlapping radii of unedited samples.
 fn bands(width: usize, height: usize) usize {
-    return if (width * height > 8 * 1024 * 1024 and develop.stripCount(width, height) % 8 == 0) 8 else 1;
+    return if (width * height > 8 * 1024 * 1024 and develop.stripCount(width, height) % 12 == 0) 12 else 1;
 }
 
 pub fn windowRows(width: usize, height: usize, radius: usize) usize {

@@ -54,8 +54,10 @@ package final class EngineFrame: @unchecked Sendable {
     init(_ raw: Data) throws {
         try Task.checkCancellation()
         var frame: OpaquePointer?, w = 0, h = 0
+        var input = sg_raw_input()
+        input.built_in = true
         let status = raw.withUnsafeBytes { bytes in
-            sg_raw_prepare(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, nil, &frame, &w, &h)
+            sg_raw_prepare(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &input, &frame, &w, &h)
         }
         if status != 0, raw.withUnsafeBytes({ sg_raw_damaged($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }) {
             throw Failure("This RAW file is damaged or incomplete.")
@@ -287,6 +289,14 @@ package actor EngineQueue {
         } else { return nil }
         try Task.checkCancellation()
         return try CanvasFrame(renderer: base.renderer, context: base.context, image: image)
+    }
+
+    // The native photo and its live drag stay available, even offline.
+    func trimCaches(keeping photo: Photo?) {
+        fits.removeAll { $0.digest != photo?.digest || $0.edits != photo?.edits }
+        cache.withLock { cache in
+            cache.frames.removeAll { $0.digest != photo?.digest || $0.frame.colour != photo?.edits.rawColour }
+        }
     }
 
     package func retainOnly(_ digest: String?) {

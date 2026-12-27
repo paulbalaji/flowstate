@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Develop uses less memory for large RAW photos. When your Mac runs low on memory, flowstate releases cached previews while keeping the current photo open.
 - The grid shows how many photos are selected, even when only one is selected. The Export button calls out a single selection among several photos. Copy, Paste and Sync confirm what they did.
 - Save Preset lists changes left out of your preset. Include them in one click. Saving your first preset keeps the presets you were browsing in view.
 - Import and Export make it clearer how to use the current folder. An empty catalogue no longer numbers blank spaces or offers photo navigation.
