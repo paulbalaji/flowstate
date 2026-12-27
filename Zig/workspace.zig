@@ -73,7 +73,11 @@ export fn sg_workspace_send(s: *Workspace, cmd: shortcut.Command) bool {
 
 fn send(s: *Workspace, cmd: shortcut.Command) bool {
     switch (cmd.action) {
-        .grid, .loupe, .develop => s.open(cmd.action),
+        .grid, .loupe, .develop => {
+            // In Develop, D goes back from a tool to the photo.
+            sg_end_tools(s);
+            s.open(cmd.action);
+        },
         .grid_style => s.grid_style = (s.grid_style % 3 + 1) % 3,
         .info => s.info = (s.info % 3 + 1) % 3,
         .full => s.full = !s.full,

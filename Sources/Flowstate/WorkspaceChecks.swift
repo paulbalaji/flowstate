@@ -1347,6 +1347,30 @@ func checkMixedDeliveries(_ root: URL) throws {
     undo.undo()
     guard !undo.canUndo, lib.photos.map(\.edits) == original else { throw Failure("Undo crops kept by leaving") }
     lib.send(.develop)
+    let exits: [(String, () throws -> Void)] = [
+        ("arrow keys", { lib.step(1) }), ("Shift and arrow keys", { lib.step(1, extend: true) }),
+        ("a click in the filmstrip", { lib.select(second) }), ("a Command-click", { lib.select(second, modifiers: .command) }),
+        ("G", { try key("g") }), ("E", { try key("e") }), ("D", { try key("d") }), ("W", { try key("w") }),
+        ("Export", { lib.sheet = .export }), ("Copy Settings", { lib.sheet = .copySettings })
+    ]
+    for (name, leave) in exits {
+        for changed in [true, false] {
+            lib.send(.develop)
+            lib.select(first)
+            try key("r")
+            if changed { drag(.resize([.right]), -40, 0) }
+            try step(leave)
+            lib.sheet = nil
+            let saved = try catalogue.load().map(\.edits)
+            guard (saved[0] != original[0]) == changed, Array(saved[1...]) == Array(original[1...]), lib.photos.map(\.edits) == saved,
+                  undo.canUndo == changed, !lib.cropTool || !["G", "E", "D", "W"].contains(name) else { throw Failure("Leaving Crop with \(name)") }
+            if changed { undo.undo() }
+            guard !undo.canUndo, try catalogue.load().map(\.edits) == original else { throw Failure("Undo after leaving Crop with \(name)") }
+            undo.removeAllActions()
+            if lib.cropTool { try key("\u{1b}") }
+        }
+    }
+    lib.send(.develop)
     lib.select(imported)
     try key("r")
     drag(.move, 30, 10)
