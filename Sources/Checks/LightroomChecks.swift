@@ -401,6 +401,7 @@ extension Checks {
 
                 let copy = try LightroomCopy(photo, data: raw)
                 guard !copy.notes.changed.contains(where: { $0.contains("credit") }) else { throw Failure("credit reported as kept") }
+                if photo.photographer.isEmpty, photo.copyright != nil, words != nil, copy.raw.range(of: Data("Theirs".utf8)) != nil { throw Failure("cleared text is still in the file") }
                 let file = try copy.sidecar ?? packet(copy.raw)
                 var (again, xml) = try read(file, url, orientation: 1)
                 var sent = photo.edits

@@ -37,6 +37,8 @@ const Directory = struct {
         if (count > 1024 or start + xmp.len > std.math.maxInt(u32)) return invalid;
         const copy = try alloc.alloc(u8, start + xmp.len);
         @memcpy(copy[0..data.len], data);
+        // Nothing points at the old packet any more, but it can hold a name that was cleared.
+        if (self.packet.len != 0) @memset(copy[@intFromPtr(self.packet.ptr) - @intFromPtr(data.ptr) ..][0..self.packet.len], 0);
         if (offset != data.len) copy[data.len] = 0;
         std.mem.writeInt(u32, copy[4..8], @intCast(offset), order);
         std.mem.writeInt(u16, copy[offset..][0..2], @intCast(count), order);
@@ -91,6 +93,7 @@ test "replacing XMP on a big-endian copy preserves the next IFD and rejects a tr
     defer alloc.free(second);
     const result = try Directory.read(second);
     try std.testing.expectEqualSlices(u8, "<second/>", result.packet);
+    try std.testing.expect(std.mem.indexOf(u8, second, "<first/>") == null);
     try std.testing.expectEqualSlices(u8, original.next, result.next);
     try std.testing.expectEqual(3, result.rows.len);
     try std.testing.expectEqual(8, tiff.short(result.rows[0][8..], result.order));

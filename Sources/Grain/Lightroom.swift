@@ -113,6 +113,8 @@ package struct LightroomCopy {
                 sg_bytes_free(pointer.assumingMemoryBound(to: UInt8.self), count)
             }), replaced)
         }
+        // Blanking the old metadata must never reach into the picture.
+        guard Imaging.dngDigest(photo.url, copy) == photo.dngDigest else { throw Self.unreadable }
         raw = copy
         // The name can also be outside the XMP, where it can't be removed.
         if named, photo.photographer.isEmpty, CGImageSourceCreateWithData(copy as CFData, Imaging.referenceOptions(photo.url)).map(Self.namesArtist) == true {
