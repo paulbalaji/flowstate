@@ -90,7 +90,7 @@ pub export fn sg_workspace_layout(width: f64, height: f64, show_left: u32, show_
         .gap = gap,
         // A landscape 3:2 photo fills the width of the panel between its margins.
         .navigator = @min(@round(@max(0, left - 20) / 1.5), @max(64, @round(h * 0.25 - 61))),
-        .header = std.math.clamp(@round(h * 0.056), 33, 46),
+        .header = std.math.clamp(@round(h * 0.056), 33, 36),
         .toolbar_height = 32,
         .toolbar_spacing = if (compact) 6 else 11,
         .thumbnail_rail = if (compact) 64 else 88,
@@ -212,7 +212,7 @@ test "minimum, compact breakpoint and large screen limits" {
     try std.testing.expect(sg_workspace_layout(965, 580, 1, 1).compact_toolbar == 1);
     try std.testing.expect(sg_workspace_layout(966, 580, 1, 1).compact_toolbar == 0);
     const large = sg_workspace_layout(3600, 2160, 1, 1);
-    try std.testing.expect(large.left == 260 and large.right == 350 and large.strip == 126 and large.header == 46);
+    try std.testing.expect(large.left == 260 and large.right == 350 and large.strip == 126 and large.header == 36);
 }
 
 test "grid fills the available width and rounds midpoint ties upwards" {

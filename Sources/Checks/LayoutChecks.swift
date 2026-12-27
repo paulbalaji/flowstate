@@ -54,7 +54,7 @@ extension Checks {
         try expect(compact.compactToolbar && compact.toolbarSpacing == 6 && compact.thumbnailRail == 64 &&
                    compact.canvas == 364 && compact.header == 33 &&
                    !regular.compactToolbar && regular.toolbarSpacing == 11 && regular.thumbnailRail == 88 &&
-                   regular.header == 46 && regular.toolbarHeight == 32 &&
+                   regular.header == 36 && regular.toolbarHeight == 32 &&
                    regular.canvas == 790 && regular.navigator == 163,
                    "compact and standard toolbar metrics share the canvas decision")
         try expect(compact.stripCell == CGSize(width: 50, height: 50) &&

@@ -177,6 +177,7 @@ struct Workspace: View {
     @FocusState private var browsing: Bool
     @FocusedValue(\.slider) private var sliderFocused
     @ViewState private var tabbing = false
+    @ViewState private var stageSize = CGSize.zero
     private var state: sg_workspace { lib.workspace }
     @ViewState private var secondary = SecondaryPreview()
     @ViewState private var selectedAdjustment: AdjustmentTarget?
@@ -262,6 +263,7 @@ struct Workspace: View {
                         } else { stage }
                     }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .onGeometryChange(for: CGSize.self) { $0.size } action: { stageSize = $0 }
                         .contentShape(Rectangle()).focusable().focusEffectDisabled().focused($browsing)
                         .overlay {
                             if tabbing && browsing {
@@ -284,7 +286,7 @@ struct Workspace: View {
                 }
             }
             if !state.full {
-                status.padding(.horizontal, layout.stripInset).frame(height: layout.statusHeight)
+                status.padding(.horizontal, Style.edge).frame(height: layout.statusHeight)
                 if state.strip, lib.current != nil { filmstrip(layout) }
             }
         }
@@ -349,10 +351,10 @@ struct Workspace: View {
             } label: { Glyph(.photo) }
                 .buttonStyle(ToolButtonStyle(active: single && !lib.compare)).help("Loupe").accessibilityLabel("Loupe")
             if single {
-                Button { lib.send(.compare) } label: { Glyph(.compare) }
+                Button { lib.send(.compare) } label: { Glyph(stacked ? .compareStacked : .compare) }
                     .buttonStyle(ToolButtonStyle(active: lib.compare)).help("Before and after (Y)").accessibilityLabel("Before and after")
-                Button { lib.send(.before) } label: { Text(lib.before ? "Show edits" : "Original").padding(.horizontal, 7) }
-                    .buttonStyle(ToolButtonStyle(active: lib.before, word: true, width: nil))
+                Button { lib.send(.before) } label: { Text("Before").padding(.horizontal, 7) }
+                    .buttonStyle(ToolButtonStyle(active: lib.before, word: true, width: nil)).help("Show the photo without your edits" + (lib.develop ? " (\\)" : ""))
                 Spacer()
                 if lib.sampling && !layout.compactToolbar { Text("Click a neutral area").foregroundStyle(Color.quietInk) }
                 // Both choices, so the lit one says how the photo is shown. Works with the side panels closed.
@@ -379,8 +381,12 @@ struct Workspace: View {
         .background(Color.panel)
     }
 
-    private var scopeTitle: String {
-        return lib.scope.title
+    private var scopeTitle: String { lib.scope.title }
+
+    /// The way Compare splits this photo, so its symbol shows what a click brings.
+    private var stacked: Bool {
+        guard let photo = lib.active else { return false }
+        return WorkspaceLayout.Comparison(size: stageSize, width: photo.width, height: photo.height, turns: photo.edits.turns).stacked
     }
 
     var status: some View {
@@ -388,7 +394,7 @@ struct Workspace: View {
             HStack(spacing: 0) {
                 Button { lib.step(-1) } label: { Image(systemName: "chevron.left") }.help("Previous photo (←)").accessibilityLabel("Previous photo")
                 Button { lib.step(1) } label: { Image(systemName: "chevron.right") }.help("Next photo (→)").accessibilityLabel("Next photo")
-            }.font(.system(size: Style.small, weight: .medium)).buttonStyle(ToolButtonStyle(width: 22)).padding(.leading, -7)
+            }.font(.system(size: Style.small, weight: .medium)).buttonStyle(ToolButtonStyle(width: 22)).padding(.leading, -8)
             Text(scopeTitle).lineLimit(1).truncationMode(.middle).padding(.trailing, 9)
                 .help(lib.selectedFolder ?? scopeTitle)
             Text(photoCountLabel(lib.visible.count) + (lib.selected.count > 1 ? ", \(lib.selected.count) selected" : ""))
@@ -459,14 +465,13 @@ struct Workspace: View {
                         interactiveTile(photo) {
                             FilmstripCell(engine: lib.viewer, photo: photo, issue: lib.issue(for: photo), number: index + 1,
                                           current: lib.current == photo.id, selected: lib.selected.contains(photo.id),
-                                          side: layout.stripCell.width, originalRevision: lib.revision(for: photo), receding: lib.develop,
+                                          side: layout.stripCell.width, originalRevision: lib.revision(for: photo),
                                           waiting: lib.awaitingExport.contains(photo.id))
                         }
                     }
-                }
+                }.padding(.horizontal, Style.edge - FilmstripCell.inset(layout.stripCell.width))
             }
             .frame(height: layout.stripCell.height)
-            .padding(.horizontal, layout.stripInset)
             .padding(.top, layout.stripGap)
             .padding(.bottom, layout.stripInset)
             .background(Color.well)
@@ -486,12 +491,13 @@ struct Workspace: View {
                                                : AnyLayout(HStackLayout(spacing: layout.gap))
                     split {
                         if lib.compare {
-                            FrameView(engine: lib.viewer, photo: photo, edge: 2048, originalRevision: lib.revision(for: photo), before: true)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity).overlay(alignment: .topLeading) { Text("Before").photoPlate().padding(4) }
+                            FrameView(engine: lib.viewer, photo: photo, edge: 2048, originalRevision: lib.revision(for: photo), before: true,
+                                      plate: "Before")
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                         let frame = FrameView(engine: lib.viewer, photo: lib.cropPreview(photo, showFullFrame: true), edge: 2048,
                                               originalRevision: lib.revision(for: photo), before: lib.before && !lib.compare,
-                                              clipping: lib.clipping, openingIn: lib,
+                                              clipping: lib.clipping, openingIn: lib, plate: lib.compare ? "After" : nil,
                                               cropEditor: lib.cropTool ? lib : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil)
                         Group {
@@ -533,7 +539,7 @@ struct Workspace: View {
                         ScrollView {
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: grid.gap), count: grid.columns), spacing: grid.gap) {
                                 ForEach(lib.visible) { item in
-                                    interactiveTile(item) { tile(item, height: grid.height) }.id(item.id)
+                                    interactiveTile(item) { tile(item, height: grid.height, stars: grid.cell >= 190) }.id(item.id)
                                 }
                             }.padding(grid.inset)
                         }
@@ -580,7 +586,7 @@ struct Workspace: View {
         }.padding(3)
     }
 
-    func tile(_ item: Photo, height: CGFloat) -> some View {
+    func tile(_ item: Photo, height: CGFloat, stars: Bool) -> some View {
         let current = lib.current == item.id, selected = lib.selected.contains(item.id)
         // Photos lie on the table without a card each. Selecting one puts a mount behind it.
         let text = current || selected ? Color.active : .restInk
@@ -602,8 +608,10 @@ struct Workspace: View {
                     Text(item.name).font(.fileName(Style.small)).truncationMode(.middle).lineLimit(1).help(item.name)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if item.developed { Glyph(.adjust, size: 11, label: "Developed") }
-                    Text(String(repeating: "★", count: item.rating)).font(.system(size: Style.caption))
-                        .fixedSize(horizontal: true, vertical: false)
+                    // Narrow frames count the stars, so the name keeps its room.
+                    if item.rating > 0 {
+                        Text(stars ? String(repeating: "★", count: item.rating) : "\(item.rating)★").font(.figures(Style.caption)).fixedSize()
+                    }
                     // Its own column, so names, stars and flags each line up down the grid.
                     ZStack { FlagMark(flag: item.flag, size: 11) }.frame(width: 11)
                 }.font(.system(size: Style.small)).foregroundStyle(text).frame(height: 23)

@@ -46,6 +46,8 @@ extension Photo {
 }
 
 struct FilmstripCell: View {
+    /// The space around the frame, which the mount of the current photo fills.
+    static func inset(_ side: CGFloat) -> CGFloat { max(3, (side * 0.06).rounded()) }
     let engine: Imaging
     let photo: Photo
     let issue: OriginalIssue?
@@ -54,9 +56,6 @@ struct FilmstripCell: View {
     let selected: Bool
     let side: CGFloat
     let originalRevision: Int
-    /// In Develop the other photos step back a little until the pointer is on them, but never so far
-    /// that one looks like a darker edit.
-    var receding = false
     var waiting = false
     @ViewState private var hovering = false
 
@@ -65,7 +64,7 @@ struct FilmstripCell: View {
         // Nothing but a problem with the original sits on the photo.
         let margin = min(18, max(12, (side * 0.21).rounded()))
         let text = (margin * 0.6).rounded()
-        let inset = max(3, (side * 0.06).rounded())
+        let inset = Self.inset(side)
         let rating = min(5, max(0, photo.rating))
         let imported = photo.edits.framing != nil
         let cropped = imported || photo.edits.crop != .original
@@ -79,7 +78,7 @@ struct FilmstripCell: View {
         VStack(spacing: 0) {
             FrameView(engine: engine, photo: photo, edge: 640, originalRevision: originalRevision)
                 .labelStyle(.iconOnly)
-                .opacity(waiting ? 0.32 : current || hovering ? 1 : photo.flag == .reject ? 0.4 : receding && !selected ? 0.85 : 1)
+                .opacity(waiting ? 0.32 : current || hovering ? 1 : photo.flag == .reject ? 0.4 : 1)
                 .overlay(alignment: .bottomLeading) {
                     if photo.virtualCopy != nil {
                         // A turned corner, as Lightroom users know it.

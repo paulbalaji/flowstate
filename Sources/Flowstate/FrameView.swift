@@ -40,6 +40,8 @@ struct FrameView: View {
     var before = false
     var clipping = false
     var openingIn: Library?
+    /// A word on the photo itself, not on the space around it.
+    var plate: String?
     var cropEditor: Library?
     var sampling: ((CGPoint) -> Void)?
     @ViewState private var rendered: (request: Request, image: CGImage, outdated: Bool, revision: Int, profiled: Bool)?
@@ -103,6 +105,7 @@ struct FrameView: View {
             if let image {
                 Image(decorative: image, scale: 1).resizable().scaledToFit()
                     .modifier(FirstOpening(library: openingIn, id: photo.id))
+                    .overlay(alignment: .topLeading) { if let plate { Text(plate).photoPlate().padding(4) } }
                     .overlay { if clipping { ClippingOverlay(image: image) } }
                     .overlay {
                         if let cropEditor, !before, error == nil,
