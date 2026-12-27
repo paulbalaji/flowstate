@@ -36,6 +36,7 @@ const Record = extern struct {
     flag: u8,
     master_length: usize,
     updated: bool = false,
+    raw_review: bool = false,
 };
 
 const Value = extern struct {
@@ -113,6 +114,7 @@ const Photo = struct {
                 } else return false;
             },
             7 => if (!r.updated) return false,
+            8 => if (!r.raw_review) return false,
             else => {},
         }
         if (q.credit.length != 0 and !equal(p.text(r.credit), q.credit.read(bytes))) return false;
@@ -183,6 +185,19 @@ const Model = struct {
         }
     }
 };
+
+// A catalogue can identify a camera and a container without mounting the
+// drive. Only the decoder can verify compression, crop and file integrity.
+export fn sg_known_raw(camera: [*:0]const u8, format: [*:0]const u8) bool {
+    const model = std.mem.trim(u8, std.mem.span(camera), " ");
+    const file = std.mem.span(format);
+    const dng = equal(file, "DNG");
+    if (equal(model, "Canon EOS 5D Mark IV")) return dng or equal(file, "CR2");
+    if (equal(model, "Canon EOS R6 Mark III")) return dng or equal(file, "CR3");
+    if (equal(model, "NIKON ZR")) return equal(file, "NEF");
+    if (equal(model, "ILCE-7M4")) return equal(file, "ARW");
+    return dng and (equal(model, "LEICA Q3") or equal(model, "RICOH GR III") or equal(model, "IPHONE 18 PRO"));
+}
 
 export fn sg_model_create() ?*Model {
     const m = alloc.create(Model) catch return null;

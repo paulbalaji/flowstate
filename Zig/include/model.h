@@ -14,7 +14,7 @@ typedef struct {
     int64_t rating;
     uint8_t flag;
     size_t master_length;
-    bool updated;
+    bool updated, raw_review;
 } sg_record;
 typedef struct { sg_span text; double number; uint8_t kind; } sg_value;
 typedef struct { sg_value low, high; uint8_t field; } sg_constraint;
@@ -24,8 +24,9 @@ typedef struct {
     uint8_t scope, ordering;
     bool exact, recursive;
 } sg_query;
-enum { SG_ALL, SG_PICKS, SG_REJECTS, SG_DUPLICATES, SG_UNAVAILABLE, SG_FOLDER, SG_ALBUM, SG_UPDATED };
+enum { SG_ALL, SG_PICKS, SG_REJECTS, SG_DUPLICATES, SG_UNAVAILABLE, SG_FOLDER, SG_ALBUM, SG_UPDATED, SG_RAW_REVIEW };
 enum { SG_ADDED, SG_TIME, SG_RATING };
+bool sg_known_raw(const char *camera, const char *format);
 sg_model *sg_model_create(void);
 void sg_model_destroy(sg_model *model);
 // Existing slots keep their identity even when a file moves. Append in order.

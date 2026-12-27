@@ -38,7 +38,17 @@ The same RAW files work in Develop, JPEG export and [TIFF export](#export-tiffs)
 | Sony α7 IV | Tested from 100 to 6400, also 25600 uncompressed | Full-size lossless or uncompressed ARW | Landscape or portrait |
 | Sony α7 IV | Tested from 100 to 2500 | Full-size compressed ARW | Landscape or portrait |
 | Ricoh GR III | Any that the file records. Tested from 100 to 51200 | Original DNG. Not the GR IIIx | Landscape or portrait |
-| iPhone 18 Pro | Any | ProRAW DNG with lossless JPEG or JPEG XL compression, or Bayer DNG with lossless JPEG compression | Landscape or portrait |
+| iPhone 18 Pro | Tested up to 12500 | ProRAW DNG with lossless JPEG or JPEG XL compression, or Bayer DNG with lossless JPEG compression | Landscape or portrait |
+
+The ISO ranges above show which files we opened and checked. They do not promise a colour match. Of 13 photos we set aside, none matched Lightroom closely in both profiles in Develop and export. Monochrome exports came closest.
+
+- **Leica Q3** · We compared 47 photos up to ISO 100000 and found that from ISO 25000, shadows tended to look greener and yellower in Colour exports and pinker in Develop.
+- **Canon EOS R6 Mark III** · 31 full-size RAW photos up to ISO 12800. Develop and exports still tended to look a little darker.
+- **Canon EOS 5D Mark IV** · Four original RAW photos up to ISO 8000. The ISO 8000 export looked slightly lighter.
+- **Nikon ZR** · Of eight photos from one flight at ISO 1600 to 4000, the two at ISO 1600 and 2200 had lighter shadows in both Develop and exports.
+- **Sony α7 IV** · Of 13 photos up to ISO 25600, some looked brighter in black and white exports, while two compressed RAWs at ISO 1600 and 2500 were brighter in Colour in both Develop and exports.
+- **Ricoh GR III** · 46 photos up to ISO 51200. Lighter midtones often looked brighter in Develop and exports. All six photos from ISO 1600 upwards showed the same test chart.
+- **iPhone 18 Pro** · No high ISO photos compared with Lightroom. Our checks up to ISO 12500 cannot tell us how closely colour or grain matches.
 
 On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. If a Bayer DNG needs a lens correction that flowstate cannot apply, it still opens with the earlier corrections. Later corrections are skipped. Front camera files and colour accuracy on the newer file types remain unverified.
 
@@ -117,8 +127,8 @@ Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You ch
 
 In the unreleased build, save export settings as a preset. For existing filenames, skip, add a number or confirm replacement. The summary shows which files finished. Under Metadata, click Credit to set the photographer, copyright and keywords for a selection. You can include them in JPEGs and TIFFs.
 
-- Exports render from the original, so highlights and colour can differ from the preview.
-- Set a prefix and starting number, or keep the original names. Existing files are skipped.
+- Develop, previews and exports use the same profiles. Exports render from the original, so highlights and colour can differ from the preview.
+- Set a prefix and starting number, or keep the original names. By default, existing files are skipped.
 - Set the long edge. Smaller photos are not enlarged.
 - Set a size limit in KB. The app lowers quality to as little as 10% to fit. If that is not enough, the photo fails and its dimensions stay the same.
 - JPEGs are sRGB. JPEGs and TIFFs leave out the camera’s EXIF and your Develop settings. RAWs are exact copies, including any location or edits already inside them.
@@ -138,7 +148,9 @@ Resized, recompressed or slightly cropped pictures can give several possible mat
 
 ## Projects and backups
 
-The first time you open an older catalogue, flowstate saves a backup beside it. If edited photos may look different, **Show photos** lists them in the grid. Offline RAW photos keep their previous previews with a warning. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
+The first time you open an older catalogue, flowstate saves a dated backup beside it. To go back, open the backup with your previous version of flowstate.
+
+**Show photos** opens **After update** in the grid. **Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the catalogue or quit flowstate. Offline and unsupported RAW photos keep any saved previews with a warning. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
 
 Work in the default catalogue or make a separate `.flowstate` project with ⌘N. Edits save as you work, only in the catalogue. If something else changes an open project, saving stops until you reopen it. The app never writes sidecars or changes your originals.
 

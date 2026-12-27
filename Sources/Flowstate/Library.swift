@@ -17,7 +17,7 @@ struct CollectionItem: Codable, Transferable {
 }
 
 enum Scope: Hashable {
-    case all, picks, rejects, duplicates, unavailable, updated, folder(String), album(String)
+    case all, picks, rejects, duplicates, unavailable, updated, rawReview, folder(String), album(String)
 
     var title: String {
         switch self {
@@ -26,7 +26,8 @@ enum Scope: Hashable {
         case .rejects: "Rejected"
         case .duplicates: "Duplicates"
         case .unavailable: "Unavailable"
-        case .updated: "Updated edits"
+        case .updated: "After update"
+        case .rawReview: "Check RAW support"
         case .folder(let path): FolderRow.label(path)
         case .album(let name): name
         }
@@ -336,11 +337,13 @@ final class Library {
     /// The photos of the last export that have no file yet.
     private(set) var exporting = [Photo.ID: ExportMark]()
     var status = "Ready"
-    private(set) var upgrade: (count: Int, backup: URL)?
+    private(set) var upgrade: Catalogue.Upgrade?
     private var pendingBalances = [String: [Int]]()
 
     func showUpdated() {
+        let show = upgrade?.count ?? 0
         upgrade = nil
+        guard show > 0 else { return }
         send(.grid)
         clearFilters()
         scope = .updated
@@ -530,7 +533,8 @@ final class Library {
         viewer = Imaging(previews: catalogue.previews)
         if let change = catalogue.upgrade {
             model.updated = IndexSet(change.slots)
-            upgrade = (change.slots.count, change.backup)
+            model.rawReview = IndexSet(change.rawReview)
+            upgrade = change
         }
         worker = Imaging(previews: catalogue.previews)
         trackedFolders = try catalogue.trackedFolders()
@@ -583,7 +587,8 @@ final class Library {
                 }
             }
         }
-        var counts: [Scope: Int] = [.all: photos.count, .updated: model.updated.count, .picks: 0, .rejects: 0, .duplicates: 0]
+        var counts: [Scope: Int] = [.all: photos.count, .updated: model.updated.count,
+                                    .rawReview: model.rawReview.count, .picks: 0, .rejects: 0, .duplicates: 0]
         var named = Set<String>(), people = Set<String>()
         for photo in photos {
             if photo.flag == .pick { counts[.picks, default: 0] += 1 }
@@ -646,6 +651,7 @@ final class Library {
         case .duplicates: (SG_DUPLICATES, "")
         case .unavailable: (SG_UNAVAILABLE, "")
         case .updated: (SG_UPDATED, "")
+        case .rawReview: (SG_RAW_REVIEW, "")
         case .album(let name): (SG_ALBUM, name)
         case .folder(let path): (SG_FOLDER, path)
         }
@@ -756,12 +762,11 @@ final class Library {
             updateEdits(Set(replacements.keys)) { photo in
                 if let value = replacements[photo.id] { photo.edits = value }
             }
-            let kind = raw ? "finished" : "RAW"
             var message = ""
             if skipped > 0 {
                 message = raw && edits.relativeBalance
                     ? "White Balance skipped for \(photoCountLabel(skipped)). Connect the original and copy again."
-                    : "White Balance skipped for \(skipped) \(kind) photo\(skipped == 1 ? "" : "s")."
+                    : "White Balance skipped for \(photoCountLabel(skipped))."
             }
             reportSkipped(all.count - slots.count, after: message)
         } catch { self.error = error.localizedDescription }
@@ -952,7 +957,7 @@ final class Library {
     private func saveChanges(at indices: [Int], _ changed: [Photo]) {
         guard !indices.isEmpty else { return }
         do {
-            let inverse = try undo.map { _ in try model.inverse(photos, slots: indices) }
+            let inverse = try undo.map { _ in try model.inverse(photos, slots: indices, replacingWith: changed) }
             try catalogue.save(changed)
             if let inverse {
                 registerUndo { library in
@@ -1410,6 +1415,7 @@ extension Library {
         let saved = try catalogue.remove(removed)
         let survivors = photos.count - removed.count
         let updated = model.updated.intersection(IndexSet(slots))
+        let rawReview = model.rawReview.intersection(IndexSet(slots))
         model.remove(slots)
         for slot in slots.reversed() { photos.remove(at: slot) }
         if copyOnly, selected.contains(first.id) {
@@ -1454,8 +1460,10 @@ extension Library {
             for (slot, photo) in zip(slots, records) {
                 library.photos.insert(photo, at: slot)
                 library.model.updated.shift(startingAt: slot, by: 1)
+                library.model.rawReview.shift(startingAt: slot, by: 1)
             }
             library.model.updated.formUnion(updated)
+            library.model.rawReview.formUnion(rawReview)
             library.index(moved: true, changed: slots, restoring: ids)
             if library.model.find(records[0].id, visible: true) != nil { library.select(records[0]) }
             library.monitor?.request()

@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Set and search credit, copyright and keywords for a selection. Suggestions keep finished keywords. JPEGs and TIFFs include these details by default if a selected photo has a credit or copyright.
 
 - Support for full-size Canon EOS R6 Mark III C-RAW, uncompressed Sony α7 IV and iPhone 18 Pro ProRAW with JPEG XL compression.
-- **Colour** and **Monochrome** for every photo, with no Lightroom installation needed. Imported presets show the adapted profile and skipped settings.
+- **Colour** and **Monochrome** for supported RAW files and JPEG, HEIC, PNG and TIFF photos, with no Lightroom installation needed. Imported presets show the adapted profile and skipped settings.
 - Temp in Kelvin and Tint for RAW photos.
 - **TIFF** in the Export dialog: 16-bit files with your edits and crop, in ProPhoto RGB, Display P3 or sRGB, one photo or a batch.
 - Press C in Library to compare two to six photos. Use Left and Right to change the candidate and Return to put it first.
@@ -53,10 +53,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import, Export, Find Originals and the other dialogues share one layout. Paths show where they end, and empty views say what to do in one line.
 - Metadata folds. It starts closed in Develop. While you crop, only the crop controls show. Your open panels and the chosen Curve, Mixer and Grading tabs are still there afterwards.
 - The website now shows both workspaces, three versions of a Glacier National Park photograph and the roadmap.
-- Opening an older catalogue saves a backup beside it. If edited photos may look different, you can review them together in the grid. Open the updated catalogue with this version or later.
+- Opening an older catalogue saves a dated backup beside it. The update lists RAW photos that may look different or no longer open. Review affected photos in the grid until you close the catalogue. To go back, open the backup with your previous version of flowstate.
 - Large catalogues open faster. The first search prepares results in the background.
 - Presets that use Modern 01 now adjust Saturation. B&W 03 adjusts Contrast and B&W Mix. You can change those sliders after applying the preset.
-- Develop, previews and export use the same profiles. Older edits can look different. RAW support is limited to [these cameras and file types](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras).
+- Develop, previews and exports use the same profiles. Exports render from the original, so highlights and colour can differ from the preview. Older edits can look different. RAW support is limited to [these cameras and file types](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras).
 - Lens corrections are automatic.
 - The eyedropper sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing.
 - **Auto** exposure and **Auto** white balance give different results. Exposure aims for a mid-tone average, ignores clipped areas and holds back when highlights would clip. White balance goes by the colours that are already close to neutral.
@@ -71,6 +71,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Removed
 
 - Automatic subject labels during import. Searches and smart collections still match filenames, collections and photo details.
+- RAW support for cameras outside the [seven listed models](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras). These photos stay in your catalogue. You can still rate and flag them and see saved previews marked out of date.
+- Standard, Vivid and Soft in Develop. Earlier edits now use Colour.
 - Lens Profile in Copy and Sync. Automatic corrections stay on, and you can still copy manual adjustments.
 - **Sharpest first** and the sharpness score. Import no longer measures sharpness.
 - **File → Export Unedited TIFF**. Use **TIFF** in the Export dialog, which keeps your edits. The unedited iPhone ProRAW TIFF has no replacement.
@@ -92,14 +94,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Replacing an export keeps the previous file in the Trash or, if unavailable, beside the new file with a number.
 - Export numbers saved presets with matching names and prevents new duplicates.
 - Background searches no longer redirect credit, collection, capture time, export or Find Originals actions to different photos.
-
+- Changing photos closes the Profile and White Balance menus. A late choice can no longer change the next photo.
+- Undoing a rating or flag after reconnecting a drive keeps the photo’s white balance.
+- Offline copies keep their own colour or black and white preview.
+- The review after an update includes RAW photos with sharpening or noise reduction switched off and their JPEG companions. Exporting a pair may now use the JPEG instead.
+- You can drag Colour noise reduction all the way to zero with the panel folded. RAW Temp shows settings up to 50,000 K.
+- Sync counts photos that need the original before white balance can be copied.
 - Presets that ask for automatic white balance no longer copy Temp and Tint from the original photo. Press ⇧⌘U to set white balance for the current photo.
 - A preset with sharpening and noise reduction at zero no longer switches a paired JPEG export to the RAW.
 - Export keeps virtual copies separate from the original RAW and JPEG pair.
 - RAW thumbnails show a synced white balance even before you open the photo in Develop.
 - Auto no longer applies to photos selected while it is working or discards a slider adjustment you started in the meantime.
 - Import and export now flag incomplete JPEGs that could appear to open with part of the photo missing.
-- Keyboard adjustments to Temp and Tint keep working when you switch between RAW and finished photos.
+- Keyboard adjustments to Temp and Tint keep working when you switch between RAW and JPEG, HEIC, PNG or TIFF photos.
+- Canon EOS R6 Mark III CR3 photos open a little brighter while keeping detail in highlights.
 - Leica Q3 photos with odd-sized digital zoom crops and more high ISO photos from the Leica Q3 and Canon EOS R6 Mark III now open. This includes ISO 100000 on the Q3.
 - Full-size Canon EOS 5D Mark IV photos converted to lossless DNG can now open.
 - More Nikon ZR, Sony α7 IV and Ricoh GR III photos open, including those with missing lens corrections. Lens Corrections shows which corrections were applied.
@@ -107,7 +115,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - High Efficiency Nikon files and Canon multiple exposures now say why they cannot open.
 - You can now export photos, copy them from a card and back up your catalogue to exFAT and FAT32 drives. You can also replace existing exports on those drives and on Mac OS Extended drives.
 - Sync and Paste skip white balance if an older RAW adjustment still needs its offline original.
-- Sync and Paste keep each photo’s white balance when copying between RAW and finished photos. Other settings still transfer.
+- Sync and Paste keep each photo’s white balance when copying between RAW and JPEG, HEIC, PNG or TIFF photos. Other settings still transfer.
 - A black and white profile imported on its own can now switch a photo to Monochrome.
 - Older RAW Temp and Tint adjustments now start from each photo’s As Shot values. Offline photos wait until the original is back.
 - Develop more closely matches the brightness of exported photos from both Canons, the Leica Q3, Ricoh GR III and Sony α7 IV in noisy shadows. Differences can remain with strong edits.
@@ -126,13 +134,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Strong Dehaze now fades smoothly into white.
 - Resized exports no longer gain an extra row or column along the short edge.
 - Raising Exposure on a JPEG, HEIC, PNG or TIFF keeps more sky colour and highlight detail. Auto uses the same adjustment.
-
-### Removed
-
-- **Sharpest first** in the Sort menu and the sharpness number under Metadata.
-
-### Fixed
-
 - A number typed into a slider goes to the photo you typed it for, also when you click another photo before Return, and with Auto Sync on.
 - A dialogue changes the photos it was opened with, even if the selection changes behind it. **Show Photos in Subfolders** waits until it closes.
 - The Photographer filter shows with one photographer when other photos have none.

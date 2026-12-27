@@ -95,6 +95,7 @@ package final class PhotoModel {
     package func beginSearch() { sg_model_begin_search(model) }
     package var search: PhotoSearch?
     package var updated = IndexSet()
+    package var rawReview = IndexSet()
     package func update(_ photos: [Photo], at slots: [Int], searchable: Bool = false,
                         restoring: [UInt64]? = nil, folder: (Int) -> String = { _ in "" }) {
         guard !slots.isEmpty else { return }
@@ -102,6 +103,7 @@ package final class PhotoModel {
         let rows = slots.map {
             var row = fields.record(photos[$0], folder: folder($0), searchable: searchable)
             row.updated = updated.contains($0)
+            row.raw_review = rawReview.contains($0)
             return row
         }
         precondition(restoring == nil || restoring?.count == rows.count)
@@ -113,6 +115,8 @@ package final class PhotoModel {
         for slot in slots.reversed() {
             updated.remove(slot)
             updated.shift(startingAt: slot + 1, by: -1)
+            rawReview.remove(slot)
+            rawReview.shift(startingAt: slot + 1, by: -1)
         }
         sg_model_remove(model, slots, slots.count)
         count -= slots.count
@@ -188,32 +192,39 @@ package final class PhotoModel {
 extension PhotoModel {
     package final class Inverse {
         fileprivate let action: OpaquePointer
-        fileprivate let count: Int
+        fileprivate let restoresEdits: [Bool]
 
-        fileprivate init(action: OpaquePointer, count: Int) {
+        fileprivate init(action: OpaquePointer, restoresEdits: [Bool]) {
             self.action = action
-            self.count = count
+            self.restoresEdits = restoresEdits
         }
 
         deinit { sg_inverse_destroy(action) }
     }
 
-    package func inverse(_ photos: [Photo], slots: [Int]) throws -> Inverse {
+    package func inverse(_ photos: [Photo], slots: [Int], replacingWith changes: [Photo]) throws -> Inverse {
         let data = Array(try JSONEncoder().encode(slots.map { photos[$0] }))
         guard let action = sg_inverse_create(model, slots, slots.count, data, data.count) else {
             throw Failure("Cannot save the previous edits.")
         }
-        return Inverse(action: action, count: slots.count)
+        let restoresEdits = zip(slots, changes).map { photos[$0].edits != $1.edits }
+        return Inverse(action: action, restoresEdits: restoresEdits)
     }
 
     package func resolve(_ inverse: Inverse, in photos: [Photo]) throws -> ([Int], [Photo]) {
-        var slots = [Int](repeating: 0, count: inverse.count)
+        var slots = [Int](repeating: 0, count: inverse.restoresEdits.count)
         var length = 0
-        guard let data = sg_inverse_resolve(model, inverse.action, &slots, inverse.count, &length) else {
+        guard let data = sg_inverse_resolve(model, inverse.action, &slots, inverse.restoresEdits.count, &length) else {
             throw Failure("A photo is no longer in this project.")
         }
         let values = try JSONDecoder().decode([Photo].self, from: Data(bytes: data, count: length))
-        return (slots, zip(slots, values).map { photos[$0].restoringChanges(from: $1) })
+        return (slots, slots.indices.map { index in
+            let current = photos[slots[index]]
+            var restored = current.restoringChanges(from: values[index])
+            // A drive can reconnect and resolve As Shot between a rating and its undo.
+            if !inverse.restoresEdits[index] { restored.edits = current.edits }
+            return restored
+        })
     }
 
     package func remember(_ edits: Edits, at slot: Int) {

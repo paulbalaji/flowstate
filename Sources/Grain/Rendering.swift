@@ -98,15 +98,15 @@ package struct PreviewKey: Hashable, Sendable {
     // The version of a file that shows this same picture from another decoder,
     // profile revision or older renderer. Names from before versions existed,
     // such as digest-edge-1.jpg, are the first version from an unknown macOS.
-    // An older renderer had other profiles, so only compare those within a version.
-    package func version(ofOlder name: String) -> Int? {
+    package func version(ofOlder name: String, profile: String? = nil) -> Int? {
         guard name.hasPrefix(digest + "-"), name.hasSuffix(".jpg") else { return nil }
         let parts = name.dropFirst(digest.count + 1).dropLast(4).split(separator: ".", omittingEmptySubsequences: false)
         guard let last = parts.last, last == picture else { return nil }
-        if parts.count == 1 { return 1 }
+        if parts.count == 1 { return profile == nil ? 1 : nil }
         guard parts.count == 4, parts[0].first == "v", let found = Int(parts[0].dropFirst()), found <= version,
               found < 3 || parts[2] == "none"
         else { return nil }
+        if let profile, !parts[2].hasPrefix(Self.token(profile) + "_") { return nil }
         return found
     }
 

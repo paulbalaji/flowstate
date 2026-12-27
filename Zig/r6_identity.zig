@@ -23,6 +23,7 @@ pub const Levels = struct {
     iso: u32,
     black: u16,
     white: u16,
+    headroom_ev: f64 = 0,
 
     pub fn parse(iso: u32, black: u16, white: u16) !Levels {
         if (iso == 0 or iso == 65535 or iso == 0xffffffff) return error.UnsupportedCamera;
@@ -88,7 +89,11 @@ fn sensorLevels(color: []const u8, iso: u32) !Levels {
     const white = short(color, 661);
     // Version 66 reserves about 6% above normal white for speculars.
     if (@abs(@as(i32, white) * 1000 - @as(i32, normal) * 1060) > normal) return error.UnsupportedLevels;
-    return Levels.parse(iso, black, white);
+    var levels = try Levels.parse(iso, black, white);
+    // The mosaic retains speculars. Meter diffuse tones against the
+    // recorded normal white, with the pedestal removed from both spans.
+    levels.headroom_ev = @log2(@as(f64, @floatFromInt(white - black)) / @as(f64, @floatFromInt(normal - black)));
+    return levels;
 }
 
 fn asShot(color: []const u8) ![3]f64 {

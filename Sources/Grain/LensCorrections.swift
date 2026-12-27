@@ -23,7 +23,7 @@ package enum LensCorrections: Equatable, Sendable {
 
     package func summary(for profile: Profile) -> String {
         switch self {
-        case .notRAW: return "Lens profiles are for RAW photos."
+        case .notRAW: return "Automatic lens corrections need the original RAW file. You can adjust this photo manually."
         case .offline: return "Connect the original to see its lens corrections."
         case .unreadable: return "flowstate can’t read lens corrections from this file."
         case .found(let carried, let applied):

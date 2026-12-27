@@ -278,7 +278,15 @@ package final class Catalogue {
     package let projectURL: URL?
     private let rendering: Int
     private var schemaBackup: URL?
-    package private(set) var upgrade: (slots: Set<Int>, backup: URL)?
+    package struct Upgrade {
+        package let slots: Set<Int>
+        package let rawReview: Set<Int>
+        package let changedRAW: [String: Int]
+        package let uncertainRAW: [String: Int]
+        package let backup: URL
+        package var count: Int { slots.count }
+    }
+    package private(set) var upgrade: Upgrade?
 
     package convenience init(at root: URL) throws {
         try self.init(file: root.appending(path: "Catalogue.sqlite"), cache: root, project: false, create: true, rendering: Rendering.current)
@@ -350,14 +358,33 @@ package final class Catalogue {
         defer { schemaBackup = nil }
         upgrade = nil
         var photos = [Photo](), changes = [Photo]()
-        var affected = Set<Int>()
+        var affected = Set<Int>(), formerPairs = Set<PathKey>(), rawReview = Set<Int>()
+        var changedRAW = [String: Int](), uncertainRAW = [String: Int]()
         try readPhotos { original, record in
             var photo = original
             if photo.renderingVersion < rendering {
                 var profile: String?
                 if photo.renderingVersion < 3 && rendering >= 3 {
+                    if photo.isRaw {
+                        affected.insert(photos.count)
+                        let model = photo.camera.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if sg_known_raw(model.uppercased(), photo.format) {
+                            changedRAW[model, default: 0] += 1
+                        } else {
+                            rawReview.insert(photos.count)
+                            uncertainRAW[model.isEmpty ? "Unknown camera" : model, default: 0] += 1
+                        }
+                    }
                     let fields = try JSONSerialization.jsonObject(with: record) as? [String: Any]
                     let edits = fields?["edits"] as? [String: Any]
+                    // A zero amount once let users turn off the decoder's default.
+                    // Keep this evidence in the upgrade review, never in new edits.
+                    if photo.isRaw, let detail = edits?["finishing"] as? [String: Any],
+                       ["disableRawSharpening", "disableRawLuminanceNoiseReduction", "disableRawColorNoiseReduction"]
+                        .contains(where: { detail[$0] as? Bool == true }) {
+                        affected.insert(photos.count)
+                        if photo.virtualCopy == nil { formerPairs.insert(PathKey(photo.url.deletingPathExtension().path)) }
+                    }
                     profile = (edits?["basic"] as? [String: Any])?["profile"] as? String ?? "Standard"
                 }
                 photo.updateRendering(to: rendering, previousProfile: profile)
@@ -370,9 +397,16 @@ package final class Catalogue {
             photos.append(photo)
         }
         if !changes.isEmpty {
+            if !formerPairs.isEmpty {
+                for (slot, item) in photos.enumerated() where item.virtualCopy == nil && item.isJPEG &&
+                    formerPairs.contains(PathKey(item.url.deletingPathExtension().path)) {
+                    affected.insert(slot)
+                }
+            }
             let backup = try schemaBackup ?? backupBeforeUpdate(to: rendering)
             try save(changes)
-            if !affected.isEmpty { upgrade = (affected, backup) }
+            upgrade = Upgrade(slots: affected, rawReview: rawReview, changedRAW: changedRAW,
+                              uncertainRAW: uncertainRAW, backup: backup)
         }
         return photos
     }
