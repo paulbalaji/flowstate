@@ -6,16 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
+### Before you update
+
+- In 0.2.0, choose **File → Back Up Catalogue…** and back up your originals separately. Older edits can look different. Export any versions you want to keep.
+- Check the [seven cameras and file types](https://github.com/paulbalaji/flowstate/blob/v0.3.0/README.md#required-raw-cameras). **RAWs from other cameras no longer open.**
+- When 0.3.0 updates your catalogue, it saves a dated backup beside it. To go back, open a copy of that backup in [flowstate 0.2.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.2.0). It won’t include edits made since the update.
+
 ### Added
 
 - Support for full-size Canon EOS R6 Mark III C-RAW, uncompressed Sony α7 IV and iPhone 18 Pro ProRAW with JPEG XL compression.
-- **Colour** and **Monochrome** for supported RAW files and JPEG, HEIC, PNG and TIFF photos, with no Lightroom installation needed. Imported presets show the adapted profile and skipped settings.
-- Temp in Kelvin and Tint for RAW photos.
-- **TIFF** in the Export dialog: 16-bit files with your edits and crop, in ProPhoto RGB, Display P3 or sRGB, one photo or a batch.
-- Presets are a list in folders. Each one shows what it changes, adapts and skips on the current photo.
+- Edit supported RAWs, JPEGs, HEICs, PNGs and TIFFs without Lightroom Classic. Press V to switch between **Colour** and **Monochrome**.
+- Set RAW Temp in Kelvin and adjust Tint.
+- Export one photo or a batch as 16-bit **TIFFs** in ProPhoto RGB, Display P3 or sRGB, with your edits and crop intact.
+- Presets sit in folders. Each shows what it changes, which profile it adapts and what it skips on the current photo.
 - All photos, Picked, Rejected, Duplicates and collections show how many photos they hold.
 - A Library menu for collections, folders and shooting statistics.
-- Hold the eye on a Develop panel to see the photo without that panel. Only panels that change the photo have one.
+- Hold the eye on a Develop panel to see the photo without its adjustments.
 
 ### Changed
 
@@ -37,10 +45,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import, Export, Find Originals and the other dialogues share one layout. Paths show where they end, and empty views say what to do in one line.
 - Metadata folds. It starts closed in Develop. While you crop, only the crop controls show. Your open panels and the chosen Curve, Mixer and Grading tabs are still there afterwards.
 - The website now shows both workspaces, three versions of Grinnell Glacier with the Colour and Monochrome profiles, and the roadmap.
-- Opening an older catalogue shows progress while flowstate saves a dated backup beside it. The update lists RAW photos that may look different or no longer open. Show the backup in Finder, continue where you were or review affected photos in the grid until you close the catalogue. To go back, open the backup with flowstate 0.2.0.
+- You can follow the progress of a catalogue update. Choose **Show backup in Finder** to find the backup or **Show photos** to review photos that may look different or no longer open. The review stays available until you close the catalogue.
 - Large catalogues open faster. The first search prepares results in the background.
 - Presets that use Modern 01 now adjust Saturation. B&W 03 adjusts Contrast and B&W Mix. You can change those sliders after applying the preset.
-- Develop, previews and exports use the same profiles. Exports render from the original, so highlights and colour can differ from the preview. Older edits can look different. RAW support is limited to [these cameras and file types](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras).
+- Develop, previews and exports use the same profiles. Exports start from the original, so highlights and colour can differ from the preview.
 - Lens corrections are automatic.
 - The eyedropper sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing.
 - **Auto** exposure and **Auto** white balance give different results. Exposure aims for a mid-tone average, ignores clipped areas and holds back when highlights would clip. White balance goes by the colours that are already close to neutral.
@@ -54,12 +62,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
-- RAW support for cameras outside the [seven listed models](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras). These photos stay in your catalogue. You can still rate and flag them and see saved previews marked out of date.
-- Standard, Vivid and Soft in Develop. Earlier edits now use Colour.
+- RAW support outside the seven cameras. You can still rate, flag and tag these photos in your catalogue. Saved previews are marked out of date.
+- Adobe profiles, Standard, Vivid and Soft in Develop. Earlier black and white edits open in Monochrome and the rest in Colour.
 - Lens Profile in Copy and Sync. Automatic corrections stay on, and you can still copy manual adjustments.
 - **Sharpest first** and the sharpness score. Import no longer measures sharpness.
 - **File → Export Unedited TIFF**. Use **TIFF** in the Export dialog, which keeps your edits. The unedited iPhone ProRAW TIFF has no replacement.
-- Adobe profiles in Develop and the need for Lightroom Classic. Choose Colour or Monochrome instead.
 
 ### Fixed
 
@@ -88,7 +95,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Sync and Paste keep each photo’s white balance when copying between RAW and JPEG, HEIC, PNG or TIFF photos. Other settings still transfer.
 - A black and white profile imported on its own can now switch a photo to Monochrome.
 - Older RAW Temp and Tint adjustments now start from each photo’s As Shot values. Offline photos wait until the original is back.
-- Develop more closely matches the brightness of exported photos from both Canons, the Leica Q3, Ricoh GR III and Sony α7 IV in noisy shadows. Differences can remain with strong edits.
+- On both Canons, the Leica Q3, Ricoh GR III and Sony α7 IV, noisy shadows in Develop are closer in brightness to exports. Strong edits can still differ. [High ISO comparisons with Lightroom](https://github.com/paulbalaji/flowstate/blob/v0.3.0/README.md#required-raw-cameras)
 - Grid and filmstrip previews use the same Exposure and Whites adjustments for RAW photos as Develop.
 - Offline photos keep their earlier previews, marked out of date. Editing one photo keeps the saved previews of copies in other projects.
 - Batch edits skip RAW photos that can’t be shown. You can still flag, rate and tag them.
@@ -168,6 +175,7 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.2.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/paulbalaji/flowstate/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/paulbalaji/flowstate/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/paulbalaji/flowstate/releases/tag/v0.1.0
