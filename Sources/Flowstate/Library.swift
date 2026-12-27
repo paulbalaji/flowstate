@@ -75,6 +75,8 @@ final class Library {
                 if (cropTool || sampling) && originalOffline { endTools() }
                 heldPanel = nil
                 opening = nil
+                if let matchStatus, status == matchStatus { status = "Ready" }
+                matchStatus = nil
                 if let current, develop || loupe || workspace.full { opened.insert(current) }
             }
             if develop { recordDevelopPhoto() }
@@ -498,6 +500,8 @@ final class Library {
     /// The photos of the last export that have no file yet.
     private(set) var exporting = [Photo.ID: ExportMark]()
     var status = "Ready" { didSet { exportedFolder = nil } }
+    /// Find Exported Edit says this about one photo only.
+    @ObservationIgnored var matchStatus: String?
     private(set) var upgrade: Catalogue.Upgrade?
     private var pendingBalances = [String: [Int]]()
 

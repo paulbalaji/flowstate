@@ -366,6 +366,13 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
     try waitForJob(library, "Find Original did not finish")
     guard let hit = library.originalSearch?.matches.first, hit.exact, library.develop, library.active?.id == copy.id,
           library.active?.edits.exposure == -1 else { throw Failure("Lookup changed or lost the current edit") }
+    let found = library.status
+    library.select(original)
+    let elsewhere = library.status
+    library.select(copy)
+    guard found.hasPrefix("Exported from this photo"), elsewhere == "Ready", library.status == "Ready", library.active?.id == copy.id else {
+        throw Failure("The export's message stayed for another photo: \(found), \(elsewhere)")
+    }
     let undo = UndoManager()
     undo.groupsByEvent = false
     library.undo = undo
