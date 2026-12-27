@@ -30,6 +30,10 @@ extension Imaging {
     // A card copy can use names relative to its open folder. Projects may
     // instead move from a private staging folder on the same volume.
     static func publishExclusive(_ staged: String, to destination: String, in directory: Int32 = AT_FDCWD) throws {
+        // ExFAT can't delete a file under its usual name after a composed
+        // accent went through the fallback below. Spell names as macOS does.
+        let staged = String(cString: FileManager.default.fileSystemRepresentation(withPath: staged))
+        let destination = String(cString: FileManager.default.fileSystemRepresentation(withPath: destination))
         if renameatx_np(directory, staged, directory, destination, UInt32(RENAME_EXCL)) == 0 { return }
         let code = errno
         guard code == ENOTSUP || code == EOPNOTSUPP else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
