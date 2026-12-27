@@ -577,6 +577,12 @@ export fn sg_model_query(m: *Model, q: Query, bytes: [*]const u8, ranges: [*]con
     return n;
 }
 
+// A grid that is empty while its search text is read shows nothing, so nothing has a place in it.
+export fn sg_model_hide(m: *Model) void {
+    for (m.photos.items) |*p| p.visible = absent;
+    m.matched = 0;
+}
+
 export fn sg_model_matched(m: *const Model) usize {
     return m.matched;
 }

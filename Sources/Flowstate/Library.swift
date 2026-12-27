@@ -971,7 +971,7 @@ final class Library {
         default: break
         }
         if scope == position.scope, let id = position.photo, let slot = model.find(id),
-           photos[slot].digest == position.digest { revealStackMember(id) }
+           photos[slot].digest == position.digest { reveal([id]) }
         if scope == position.scope, let index = visibleIndex(position.photo),
            visible[index].digest == position.digest {
             select(visible[index])
@@ -1098,9 +1098,9 @@ final class Library {
 
     func refresh() {
         // Never expose the previous grid to Select All while text is pending.
-        visible = searchPending ? VisiblePhotos() : VisiblePhotos(photos, slots: query().slots)
-        // Compare can keep judging a photo after a mark filters it out.
-        if comparison != nil || (keepingCandidate && selected.count == 1 && active != nil) { return }
+        visible = searchPending ? model.hideAll() : VisiblePhotos(photos, slots: query().slots)
+        // Compare can keep judging a photo after a mark filters it out, but not after Undo puts it into a closed stack.
+        if comparison != nil || (keepingCandidate && selected.count == 1 && active != nil && closedStack(current) == nil) { return }
         if searchPending {
             selected.removeAll()
             current = nil
@@ -1117,9 +1117,9 @@ final class Library {
             // Undoing a promotion or clearing a filter can fold the active
             // frame away. Stay on its stack instead of jumping to row one.
             if let id = current, selected.contains(id), !next.contains(id),
-               let info = activeStack, !info.expanded, visibleIndex(photos[info.top].id) != nil {
-                current = photos[info.top].id
-                next.insert(photos[info.top].id)
+               let slot = closedStack(id), let top = model.stack(at: slot)?.top {
+                current = photos[top].id
+                next.insert(photos[top].id)
             }
             selected = next
         }
@@ -1150,8 +1150,36 @@ final class Library {
         reconcileAnchor()
     }
 
+    /// The photo's slot, if a closed stack hides it from the grid.
+    private func closedStack(_ id: Photo.ID?) -> Int? {
+        guard !searchPending, let slot = model.find(id), let info = model.stack(at: slot), !info.expanded, slot != info.top else { return nil }
+        return slot
+    }
+
+    /// Opens the stacks these photos are in and returns those that the grid shows then. Everything that selects by
+    /// identity goes through here, so that a key never reaches a photo nobody sees.
+    @discardableResult
+    func reveal(_ ids: Set<Photo.ID>) -> Set<Photo.ID> {
+        let closed = ids.compactMap(closedStack)
+        for slot in closed { model.expand(at: slot, true) }
+        if !closed.isEmpty { refresh() }
+        return ids.filter { visibleIndex($0) != nil }
+    }
+
+    /// Selects those of the photos that the grid can show. The selection stays if it can show none.
+    @discardableResult
+    func select(_ ids: Set<Photo.ID>, current first: Photo.ID? = nil) -> Bool {
+        let shown = reveal(ids)
+        guard let place = visibleIndex(first.flatMap { shown.contains($0) ? $0 : nil }) ?? model.positions(shown, visible: true).first
+        else { return false }
+        select(visible[place])
+        guard current == visible[place].id else { return false }
+        selected = shown
+        return true
+    }
+
     func select(_ photo: Photo, modifiers: NSEvent.ModifierFlags = [], extending: Bool = false) {
-        guard !searchPending else { return }
+        guard !searchPending, !reveal([photo.id]).isEmpty else { return }
         burstOffer = nil
         comparison = nil
         if keepingCandidate, model.find(current, visible: true) == nil { selected.removeAll() }
@@ -2319,15 +2347,9 @@ final class Library {
         guard let summary = exportSummary else { return }
         let ids = Set(summary.groups.flatMap { $0.items.map { $0.source.id } })
         exportSummary = nil
-        var slots = model.positions(ids, visible: true)
-        if slots.count != ids.count {
-            recall(SavedFilter(name: ""))
-            slots = model.positions(ids, visible: true)
-        }
-        guard let first = slots.first else { return }
+        if reveal(ids).count != ids.count { recall(SavedFilter(name: "")) }
         send(.grid)
-        select(visible[first])
-        selected = Set(slots.map { visible[$0].id })
+        select(ids)
     }
 
     func export(_ batch: DeliveryBatch) {
@@ -2533,9 +2555,10 @@ extension Library {
         let survivors = photos.count - removed.count
         let updated = model.updated.intersection(IndexSet(slots))
         let rawReview = model.rawReview.intersection(IndexSet(slots))
+        let follow = parent != nil && selected.contains(first.id) && !reveal([parentKey]).isEmpty
         model.remove(slots)
         for slot in slots.reversed() { photos.remove(at: slot) }
-        if parent != nil, selected.contains(first.id) {
+        if follow {
             current = parentKey
             selected.insert(parentKey)
         }
@@ -2665,12 +2688,6 @@ extension Library {
 
     var activeStack: sg_stack? { stack(current) }
     var statisticsPhotos: [Photo] { model.allMatches(visible) }
-
-    func revealStackMember(_ id: Photo.ID) {
-        guard let slot = model.find(id), let info = model.stack(at: slot), !info.expanded, slot != info.top else { return }
-        model.expand(at: slot, true)
-        refresh()
-    }
 
     func toggleStack(_ id: Photo.ID) {
         guard canStack, let slot = model.find(id), let info = model.stack(at: slot), !info.partial else { return }
@@ -2914,9 +2931,7 @@ extension Library {
         index(moved: !slots.isEmpty, changed: changes.map(\.0))
         scope = before.scope
         filter = before.filter
-        selected = before.selected
-        current = before.current
-        refresh()
+        select(before.selected, current: before.current)
         startMonitoring()
         status = "Import undone"
         registerUndo(catalogueChange: true) { library in

@@ -1,6 +1,10 @@
 const std = @import("std");
 const capture = @import("capture.zig");
 const Span = @import("model.zig").Span;
+const alloc = std.heap.c_allocator;
+
+// The last shot given out in each stack. Several bursts can join the same one.
+const Last = std.AutoHashMapUnmanaged([16]u8, u32);
 
 const Frame = extern struct {
     source: Span,
@@ -43,7 +47,7 @@ fn timestamp(date: []const u8, fraction: []const u8) i64 {
 
 // Only a run with a loose fresh frame is worth a suggestion. If part of it is stacked already, the rest
 // joins behind that stack's last shot, so its top and order stay. Two stacks in one run were made on purpose.
-fn suggest(run: []Frame, group: usize) void {
+fn suggest(run: []Frame, group: usize, given: *Last) void {
     var fresh = false;
     var stacked: ?Frame = null;
     for (run) |f| {
@@ -55,7 +59,7 @@ fn suggest(run: []Frame, group: usize) void {
     }
     if (!fresh) return;
     if (stacked) |s| {
-        var last = s.last;
+        const last = given.getOrPutValue(alloc, s.stack, s.last) catch @panic("out of memory");
         var i: usize = 0;
         while (i < run.len) {
             const shot = run[i].shot;
@@ -63,8 +67,8 @@ fn suggest(run: []Frame, group: usize) void {
             var rank: u32 = 0;
             while (end < run.len and run[end].shot == shot) : (end += 1) rank = @max(rank, run[end].rank);
             if (rank == 0) {
-                last += 1;
-                rank = last;
+                last.value_ptr.* += 1;
+                rank = last.value_ptr.*;
             }
             for (run[i..end]) |*f| f.shot = rank;
             i = end;
@@ -82,6 +86,8 @@ export fn sg_bursts(bytes: [*]const u8, rows: [*]Frame, count: usize, manual: bo
         f.group = 0;
     }
     std.mem.sort(Frame, frames, Order{ .bytes = bytes }, Order.less);
+    var given: Last = .empty;
+    defer given.deinit(alloc);
     var i: usize = 0;
     var start: usize = 0;
     var shots: usize = 0;
@@ -100,7 +106,7 @@ export fn sg_bursts(bytes: [*]const u8, rows: [*]Frame, count: usize, manual: bo
             if (!valid or (shots > 0 and (!std.mem.eql(u8, first.source.read(bytes), frames[i - 1].source.read(bytes)) or
                 first.time - frames[i - 1].time > 350000)))
             {
-                if (shots >= 3) suggest(frames[start..i], start + 1);
+                if (shots >= 3) suggest(frames[start..i], start + 1, &given);
                 start = i;
                 shots = 0;
             }
@@ -120,7 +126,7 @@ export fn sg_bursts(bytes: [*]const u8, rows: [*]Frame, count: usize, manual: bo
         if (shots >= 2) for (frames) |*f| {
             f.group = 1;
         };
-    } else if (shots >= 3) suggest(frames[start..], start + 1);
+    } else if (shots >= 3) suggest(frames[start..], start + 1, &given);
 }
 
 test "a later import joins the stack its burst is in, and only new frames cause a suggestion" {
@@ -148,4 +154,21 @@ test "a later import joins the stack its burst is in, and only new frames cause 
             try std.testing.expectEqual(case.ranks[f.slot], f.shot);
         }
     }
+}
+
+test "two bursts that join one stack get shots of their own" {
+    const text = "2026:02:01 10:00:002026:02:01 10:00:09cam012345";
+    var frames: [6]Frame = undefined;
+    for (&frames, 0..) |*f, i| {
+        const digit: Span = .{ .start = 41 + i, .length = 1 };
+        const stacked = i % 3 == 0;
+        f.* = .{ .source = .{ .start = 38, .length = 3 }, .stem = digit, .date = .{ .start = 19 * (i / 3), .length = 19 }, .fraction = digit, .slot = i, .kind = 1, .stack = @splat(@intFromBool(stacked)), .rank = if (stacked) @intCast(i / 3 + 1) else 0, .last = if (stacked) 2 else 0, .fresh = true, .time = 0, .group = 0, .shot = 0 };
+    }
+    sg_bursts(text, &frames, frames.len, false);
+    var ranks: [6]usize = undefined;
+    for (frames) |f| {
+        try std.testing.expect(f.group != 0);
+        ranks[f.slot] = f.shot;
+    }
+    try std.testing.expectEqualSlices(usize, &.{ 1, 3, 4, 2, 5, 6 }, &ranks);
 }

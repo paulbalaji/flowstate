@@ -166,6 +166,12 @@ package final class PhotoModel {
         }
     }
 
+    /// The grid with nothing in it. No lookup finds a place in the previous one.
+    package func hideAll() -> VisiblePhotos {
+        sg_model_hide(model)
+        return VisiblePhotos()
+    }
+
     package func duplicate(_ digest: String) -> Bool { sg_model_duplicate(model, digest) }
 
     package func identities(_ keys: [Photo.ID]) throws -> [UInt64] {
@@ -319,7 +325,7 @@ package struct StackPlan {
     /// Suggests only what brings one of the `fresh` photos into a stack, or without them any of the photos.
     package init(_ photos: [Photo], slots: [Int], manualTop: Int? = nil, model: PhotoModel? = nil, fresh: Set<Int>? = nil) {
         var fields = Fields()
-        var last = [UUID: UInt32](), listed = Set(slots)
+        var last = [UUID: UInt32](), listed = Set(slots), growing = Set<UUID>()
         let stacked = slots.filter { model?.stack(at: $0) != nil }
         for slot in stacked where last[photos[slot].stack!.id] == nil {
             let members = model!.members(at: slot)
@@ -355,7 +361,7 @@ package struct StackPlan {
             let id: UUID
             if let known = run.first(where: { $0.rank != 0 }) {
                 id = UUID(uuid: known.stack)
-                grown += 1
+                if growing.insert(id).inserted { grown += 1 }
                 joining += loose.count
             } else {
                 id = UUID()

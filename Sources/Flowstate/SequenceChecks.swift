@@ -331,7 +331,7 @@ private enum Action: CaseIterable {
             }
             if let message = lib.error { throw Failure(message) }
             // What nobody sees must not be selected, or the next action would reach it.
-            guard lib.selected.allSatisfy({ lib.visibleIndex($0) != nil }) else { throw Failure("A hidden photo is selected") }
+            guard lib.selected.union([lib.current].compactMap { $0 }).allSatisfy({ lib.visibleIndex($0) != nil }) else { throw Failure("A hidden photo is selected") }
             if step % 10 == 0 { try verify() }
         }
     } catch {

@@ -101,14 +101,12 @@ import SwiftUI
         case .escape, .grid, .comparePhotos:
             let chosen = lib.photos[stack ? slots[0] : index(0)].id
             lib.comparison = nil
-            lib.selected = original
-            lib.selected.insert(chosen)
-            lib.current = chosen
-            lib.refresh()
+            // A mark can have taken the photo out of the filter. The grid then moves on.
+            if !lib.select(original.union([chosen]), current: chosen) { lib.refresh() }
             lib.send(.grid)
         case .develop, .loupe:
             lib.comparison = nil
-            if stack, let id = lib.current { lib.revealStackMember(id) }
+            if let id = lib.current { lib.reveal([id]) }
             lib.keepingCandidate = true
             lib.send(action)
         case .space, .zoom: state.zoom.toggle()

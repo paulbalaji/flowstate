@@ -260,6 +260,7 @@ import os
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
         check("Import waits for its button, Escape leaves nothing behind, and a review outlives its window") { try checkImportScreen(root) }
         check("Bursts from Add, Copy, a later import and one after Stop become a stack only on request") { try checkBurstImport(root) }
+        check("No key reaches a photo that a closed stack hides, however it was selected") { try checkHiddenPhotos(root) }
         check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
         check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
         check("a changed folder cannot redirect an export or retry") { try checkExportDestination(root, replace: false) }
@@ -1701,6 +1702,9 @@ let menuCheck = "--check-menu"
     let lib = try Library(catalogue: catalogue)
     lib.filter.search = "wanted"
     lib.index()
+    guard lib.visible.isEmpty, lib.photos.allSatisfy({ lib.visibleIndex($0.id) == nil }) else {
+        throw Failure("An empty grid still finds photos")
+    }
     lib.selected = Set(lib.visible.map(\.id))
     lib.mark { $0.rating = 4 }
     guard try catalogue.load().dropFirst().allSatisfy({ $0.rating == 0 }) else { throw Failure("Pending search rated a hidden photo") }
@@ -1708,6 +1712,25 @@ let menuCheck = "--check-menu"
     guard lib.visible.map(\.id) == [wanted.id] else { throw Failure("Refresh lost the search") }
     lib.mark { $0.rating = 5 }
     guard try catalogue.load().filter({ $0.rating != 0 }).map(\.id) == [wanted.id], lib.active?.rating == 5 else { throw Failure("Search targeted the wrong photo") }
+
+    // The first search starts as Add ends. Offering to stack must not read the empty grid.
+    let folder = root.appending(path: "Pending files")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let files = try (0..<12).map { i in
+        let file = folder.appending(path: "wanted-\(i).jpg")
+        try (workspaceJPEG() + Data([UInt8(i)])).write(to: file)
+        return file
+    }
+    let more = try Catalogue(at: root.appending(path: "Pending more"))
+    try more.save([wanted, hidden] + (0..<20000).map { _ in hidden.copyVersion() })
+    let adding = try Library(catalogue: more)
+    adding.ingest(files, destination: nil, photographer: "")
+    try waitFor("Add did not start") { adding.incoming?.added.count == 12 || adding.job == nil }
+    guard adding.job != nil else { throw Failure("Add ended before the search") }
+    adding.filter.search = "wanted"
+    try waitFor("Add did not finish") { adding.job == nil }
+    try waitFor("Search did not finish") { adding.visible.count == 13 }
+    guard adding.error == nil else { throw Failure(adding.error ?? "") }
 }
 
 func checkMixedDeliveries(_ root: URL) throws {
