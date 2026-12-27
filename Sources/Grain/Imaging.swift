@@ -246,11 +246,21 @@ package actor Imaging {
         guard !Self.raw.contains(url.pathExtension.lowercased()),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw failed }
         try Self.checkJPEG(source)
-        if edge > 0 {
-            guard let image = Self.thumbnail(source, edge: edge) else { throw failed }
-            return CIImage(cgImage: image)
+        // Even at the original dimensions an ImageIO thumbnail can change JPEG colours.
+        if edge == 0 || CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString {
+            guard let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { throw failed }
+            if edge == 0 || max(image.extent.width, image.extent.height) <= CGFloat(edge) { return image }
         }
-        guard let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { throw failed }
+        guard let image = Self.thumbnail(source, edge: edge) else { throw failed }
+        return CIImage(cgImage: image)
+    }
+
+    func savedPicture(_ url: URL) throws -> CGImage {
+        let decoded = try decodePicture(url, edge: 2048)
+        try Task.checkCancellation()
+        guard let image = context.createCGImage(decoded, from: decoded.extent, format: .RGBA8, colorSpace: Self.rgb) else {
+            throw Failure("Could not create the image.")
+        }
         return image
     }
 
@@ -500,11 +510,7 @@ package actor Imaging {
         guard try Self.digest(photo.url) == photo.digest else {
             throw Failure.changedOriginal
         }
-        let decoded = try decodePicture(photo.url, edge: 2048)
-        try Task.checkCancellation()
-        guard let frame = context.createCGImage(decoded, from: decoded.extent, format: .RGBA8, colorSpace: Self.rgb) else {
-            throw Failure("Could not create the image.")
-        }
+        let frame = try savedPicture(photo.url)
         try Task.checkCancellation()
         // Apply edits to the same thumbnail on the first request and after a cache hit.
         guard let data = try? jpeg(frame, quality: 0.94),

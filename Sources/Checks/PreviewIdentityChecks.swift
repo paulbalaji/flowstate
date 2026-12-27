@@ -37,6 +37,9 @@ extension Checks {
                    engine.cachedPreview(edited, edge: 640, original: true) === tile,
                    "edited and Before requests cannot reuse the wrong pixels")
         let full = try await engine.preview(edited, edge: 2048)
+        guard let original = CIImage(contentsOf: source) else { throw Failure("Missing JPEG fixture") }
+        let export = try await engine.develop(original, edits: edited.edits, edge: 0, nativeEdge: 0)
+        try expect(try matches(full, export), "a JPEG that fits without resizing keeps its export pixels in Develop")
         let repeated = try await engine.preview(edited, edge: 2048)
         try expect(full === repeated && engine.cachedPreview(photo, edge: 2048) == nil,
                    "Develop and detail share a completed render only for matching edits")

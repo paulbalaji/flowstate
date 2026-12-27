@@ -208,8 +208,8 @@ extension Imaging {
             throw Failure("Invalid or unsupported image.")
         }
         let image: CGImage
-        try Self.checkJPEG(source)
         if bytes != nil {
+            try Self.checkJPEG(source)
             guard let embedded = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
@@ -227,8 +227,7 @@ extension Imaging {
                 let frame = try camera.needsFit ? camera : camera.reduced(edge: 2048)
                 image = try develop(frame, edits: Edits(), edge: 2048)
             } else {
-                guard let frame = Self.thumbnail(source, edge: 2048) else { throw Failure("Cannot decode \(input.lastPathComponent) on this Mac.") }
-                image = try context.convert(frame, format: .RGBA8, space: Self.rgb)
+                image = try savedPicture(input)
             }
         }
         let corrections = bytes.flatMap { Self.raw.contains(input.pathExtension.lowercased()) ? LensCorrections.read($0) : nil }
