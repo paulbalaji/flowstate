@@ -291,7 +291,7 @@ pub const Curve = struct {
         return std.math.lerp(levels[i], levels[i + 1], x - @as(f64, @floatFromInt(i)));
     }
 
-    pub fn apply(self: *const Curve, response: *const @import("profile_render.zig").Response, table: *tone.Table, matrix: [3]Linear, neutral: [3]f64, ramp: f64, edits: *const @import("develop.zig").Settings) void {
+    pub fn apply(self: *const Curve, table: *@import("profile_render.zig").Response, matrix: [3]Linear, neutral: [3]f64, ramp: f64, edits: *const @import("develop.zig").Settings) void {
         // Project native RGB covariance through the current white balance,
         // exposure and colour matrix. Share the mean channel variance across
         // the response to preserve neutral colours.
@@ -317,14 +317,15 @@ pub const Curve = struct {
             sd.* = @sqrt(@max(0, @reduce(.Add, sum * projected)) / (3 * @max(n, 1)));
         }
         // Convert neutral scene light back to sensor codes. Integrate the
-        // two sides of the response before any per-pixel work on the GPU.
+        // two sides of the response before drawing the picture.
+        const response = table.*;
         const scale = 65535 * (neutral[0] + neutral[1] + neutral[2]) / (3 * ramp);
         for (table, 0..) |*value, i| {
             const x = @as(f64, @floatFromInt(i)) / (table.len - 1);
             const pos = @min(255, @max(0, @sqrt(scale * x) - 0.5));
             const lo: usize = @intFromFloat(pos);
             const sd = std.math.lerp(sigma[lo], sigma[@min(255, lo + 1)], pos - @as(f64, @floatFromInt(lo)));
-            value.* = @floatCast((sample(response, x - sd) + sample(response, x + sd)) / 2);
+            value.* = (sample(&response, x - sd) + sample(&response, x + sd)) / 2;
         }
     }
 };

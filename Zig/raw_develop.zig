@@ -82,6 +82,15 @@ pub const Prepared = struct {
     cube: ?*preview.Cube = null,
     cache: ?*PreviewCache = null,
 
+    // Auto and the eyedropper take smaller pictures from the Develop
+    // frame. Their response still describes the original reduction.
+    pub fn copyNoiseCurve(self: *const Prepared) !?*preview.Curve {
+        const curve = self.noise_curve orelse return null;
+        const copy = try allocator.create(preview.Curve);
+        copy.* = curve.*;
+        return copy;
+    }
+
     fn sensorWidth(self: *const Prepared) usize {
         return self.rotation.size(self.width, self.height)[0];
     }
@@ -583,6 +592,12 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
         dst.cache = allocator.create(PreviewCache) catch null;
         if (dst.cache) |cache| cache.* = .{};
     }
+    if (src.colour.averages.len != 0) {
+        dst.noise_curve = src.copyNoiseCurve() catch {
+            sg_raw_release(dst);
+            return 5;
+        };
+    }
     const result = if (src.colour.averages.len != 0)
         Reduction(Linear).apply(src, dst, src.colour.averages, dst.colour.averages)
     else
@@ -641,7 +656,7 @@ fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, tar
     if (!edits.valid()) return 8;
     const choice = std.enums.fromInt(Selection, selection) orelse return 8;
     var response: profile.Response = undefined;
-    var job = profileJob(frame, edits, &response, output) catch return 4;
+    var job = profileJob(frame, edits, &response, output, null) catch |err| return if (err == error.InvalidAmount) 8 else 4;
     if (output.len == 0) {
         job.rgba = @as([*]Pixel, @ptrCast(target.data.?))[0 .. frame.width * frame.height];
     }
@@ -653,7 +668,7 @@ fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, tar
     return target.finish(frame, output, null, null, develop_settings, null, .texture);
 }
 
-pub fn profileJob(frame: *const Prepared, edits: Settings, response: *profile.Response, output: []Linear) !sdr.Render {
+pub fn profileJob(frame: *const Prepared, edits: Settings, response: *profile.Response, output: []Linear, matrix: ?*[3]Linear) !sdr.Render {
     const calibration = if (frame.model == .iphone and std.mem.eql(u8, frame.model.iphone.model, wb.iphone_models[2]))
         measured.telephoto
     else
@@ -662,7 +677,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, response: *profile.Re
     // Only the DNG baseline comes from the file. Keep the comparison
     // profiles' exposure assumptions out of our camera calibration.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;
-    return .{
+    const job = sdr.Render{
         .camera = frame.colour.storage,
         .averages = frame.colour.averages,
         .rgba = &.{},
@@ -674,6 +689,25 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, response: *profile.Re
         .treatment = .prophoto,
         .response = response,
     };
+    // Metal also needs the matrix for each pixel. Develop needs it here
+    // only to project the reduced frame's noise through the same response.
+    if (matrix != null or frame.noise_curve != null) {
+        var columns: [3]Linear = undefined;
+        for (0..3) |c| {
+            var unit = [3]f64{ 0, 0, 0 };
+            unit[c] = job.ramp / 65535;
+            const column = try @import("dcp_matrix.zig").applyForward(job.transform.forward, job.transform.neutral, unit);
+            for (0..3) |r| columns[r][c] = @floatCast(column[r]);
+        }
+        if (matrix) |out| out.* = columns;
+        if (frame.noise_curve) |curve| {
+            const settings = edits.develop orelse &stages.Settings{};
+            if (!(settings.luminance >= 0 and settings.luminance <= 100 and settings.chroma >= 0 and settings.chroma <= 100))
+                return error.InvalidAmount;
+            curve.apply(response, columns, job.transform.neutral, job.ramp, settings);
+        }
+    }
+    return job;
 }
 
 pub const Settings = extern struct {
