@@ -142,6 +142,16 @@ import os
                 return true
             }
         }
+        if hasSession {
+            check("a double-click opens a photo from the grid") {
+                try checkGridClicks(root)
+                return true
+            }
+            check("a double-click resets a glow") {
+                try checkGlowClicks(root)
+                return true
+            }
+        }
         if try checkGlow(root) { print("PASS Glow rows select, hide, delete and undo one step at a time") }
         print("PASS Crop opens without a change, Undo per drag, Cancel, Return, selection, Auto Sync and Undo")
         for offline in [true, false] {
@@ -627,11 +637,12 @@ private final class PointerWindow: NSWindow {
     override var isKeyWindow: Bool { key }
     override var mouseLocationOutsideOfEventStream: NSPoint { mouse }
 
-    func click(_ point: CGPoint) throws {
+    /// Two clicks in a row are a double-click.
+    func click(_ point: CGPoint, count: Int = 1) throws {
         mouse = point
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        for (click, type) in (1...count).flatMap({ [($0, NSEvent.EventType.leftMouseDown), ($0, .leftMouseUp)] }) {
             guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
+                windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: click, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
             sendEvent(event)
             try nextTurn("The window did not process the click")
             contentView?.layoutSubtreeIfNeeded()
@@ -1623,6 +1634,48 @@ func checkMixedDeliveries(_ root: URL) throws {
     undo.undo()
     guard try catalogue.load().first?.edits == photo.edits else { throw Failure("Undo after hiding and deleting a glow") }
     return true
+}
+
+/// A single click acts at once, also where a second one means something else.
+@MainActor private func checkGridClicks(_ root: URL) throws {
+    let lib = try localLibrary(root.appending(path: "Grid clicks"))
+    lib.send(.grid)
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
+    let spoken = try SpokenView(Workspace(lib: lib, projects: Projects(library: lib), canvasShade: .constant(Style.canvasShade)), in: window)
+    window.orderBack(nil)
+    defer { spoken.close() }
+    let photo = lib.photos[1]
+    try waitFor("No photo in the grid") { spoken.frame(photo.name).width > 0 }
+    let tile = window.convertFromScreen(spoken.frame(photo.name)), place = CGPoint(x: tile.midX, y: tile.midY)
+    try window.click(place)
+    guard lib.current == photo.id, !lib.loupe else { throw Failure("A click at \(place) does not select the photo at once") }
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: NSEvent.doubleClickInterval + 0.1))
+    guard !lib.loupe else { throw Failure("One click opened Loupe") }
+    try window.click(place, count: 2)
+    guard lib.current == photo.id, lib.loupe else { throw Failure("A double-click at \(place) does not open Loupe") }
+}
+
+@MainActor private func checkGlowClicks(_ root: URL) throws {
+    let lib = try localLibrary(root.appending(path: "Glow clicks"))
+    var list = sg_glow_list()
+    for style in [1, 3] as [UInt32] { _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), style) }
+    (list.entries.0.range, list.entries.1.range) = (70, 80)
+    let glows = GlowList(list)
+    lib.change { $0.edits.glow = glows }
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 300, height: 1600), styleMask: .borderless, backing: .buffered, defer: false)
+    let panel = try SpokenView(PanelHost(lib: lib).environment(lib), in: window)
+    window.orderBack(nil)
+    defer { panel.close() }
+    try waitFor("Glow rows") { panel.contains("Delete Motion") }
+    let row = window.convertFromScreen(panel.frame("Motion")), place = CGPoint(x: row.midX, y: row.midY)
+    try window.click(place)
+    guard lib.selectedGlow == 3, lib.photos[0].edits.glow == glows else { throw Failure("A click at \(place) does not choose Motion alone") }
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: NSEvent.doubleClickInterval + 0.1))
+    guard lib.photos[0].edits.glow == glows else { throw Failure("One click reset Motion") }
+    try window.click(place, count: 2)
+    guard let after = lib.photos[0].edits.glow?.value, after.entries.0.range == 70, after.entries.1.range == 50, after.entries.1.amount == 0 else {
+        throw Failure("A double-click at \(place) does not reset Motion alone: \(lib.photos[0].edits.glow?.glows ?? [])")
+    }
 }
 
 @MainActor private func checkGlowTarget(_ root: URL) throws {

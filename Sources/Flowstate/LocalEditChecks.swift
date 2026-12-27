@@ -50,7 +50,7 @@ import SwiftUI
 
 private let drawingSize = CGSize(width: 480, height: 320)
 
-@MainActor private func localLibrary(_ root: URL, count: Int = 2) throws -> Library {
+@MainActor func localLibrary(_ root: URL, count: Int = 2) throws -> Library {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let catalogue = try Catalogue(at: root.appending(path: "Project"))
     guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 480, pixelsHigh: 320, bitsPerSample: 8,
