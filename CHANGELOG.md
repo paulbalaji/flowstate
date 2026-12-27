@@ -21,6 +21,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - In Masking, ↑ and ↓ now move a slider after you click its name. They used to choose another mask.
 
+## [0.5.2] - 2026-12-27
+
+### Fixed
+
+- An edited RAW photo whose drive is disconnected shows a preview with most of its edits again, marked **Preview out of date**, instead of **Preview unavailable**. Exposure, white balance, noise reduction and repairs come back with the drive.
+- In rare cases, flowstate quit when a drive with RAW photos went away at the wrong moment: while opening a photo with **Profile** showing in the Lens panel, while copying to that drive, or while using **Locate Original…** for a photo that was never fully added.
+- On macOS 15, a file on a damaged card that claimed an impossible size could make flowstate quit in Import. It now has no thumbnail.
+
 ## [0.5.1] - 2026-12-27
 
 ### Fixed
@@ -320,7 +328,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.5.1...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/paulbalaji/flowstate/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/paulbalaji/flowstate/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/paulbalaji/flowstate/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/paulbalaji/flowstate/compare/v0.3.1...v0.4.0

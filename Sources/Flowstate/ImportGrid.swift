@@ -115,7 +115,7 @@ final class ImportSelection {
 
 // A single decoder bounds simultaneous reads from a card. A new scan gets a
 // new cache, since two cards can mount at exactly the same path.
-private actor ImportPreviews {
+actor ImportPreviews {
     private let images = NSCache<NSURL, CGImage>()
 
     init() {
@@ -127,7 +127,9 @@ private actor ImportPreviews {
         guard !Task.isCancelled else { return nil }
         if let image = images.object(forKey: url as NSURL) { return image }
         return autoreleasepool {
-            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            // A damaged card can claim any size. ImageIO on macOS 15 crashes from 141 TB.
+            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 1 << 40,
+                  let source = CGImageSourceCreateWithURL(url as CFURL, nil),
                   let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                     kCGImageSourceCreateThumbnailFromImageIfAbsent: CardImport.volume(containing: url) == nil,
                     kCGImageSourceCreateThumbnailWithTransform: true,

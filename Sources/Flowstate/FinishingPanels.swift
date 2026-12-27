@@ -112,12 +112,13 @@ struct LensPanel: View {
             }
         }
         .task(id: Source(url: photo.url, revision: originalRevision)) {
-            let url = photo.url
-            // A network drive can stall. Never read the original on the main thread.
-            let result = await Task.detached { LensCorrections(url) }.value
+            let result = await Self.read(photo.url)
             if !Task.isCancelled { corrections = result }
         }
     }
+
+    // A network drive can stall. Never read the original on the main thread, and stop when the photo changes.
+    @concurrent private static func read(_ url: URL) async -> LensCorrections { LensCorrections(url) }
 }
 
 struct TransformPanel: View {
