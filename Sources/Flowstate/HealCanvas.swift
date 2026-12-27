@@ -258,7 +258,10 @@ struct HealInput: NSViewRepresentable {
             } catch { input.lib.status = error.localizedDescription }
         }
 
-        override func mouseUp(with event: NSEvent) {
+        override func mouseUp(with event: NSEvent) { release() }
+
+        /// The stroke or pin as it is on screen becomes the repair.
+        func release() {
             guard let input, input.lib.heal.drag === self else { return }
             let lib = input.lib
             defer { lib.heal.cancelDrag(); updateCursor() }
@@ -270,6 +273,8 @@ struct HealInput: NSViewRepresentable {
                     lib.heal.selected = index
                 } catch { lib.status = error.localizedDescription; return }
             }
+            // Saving can filter this photo out. The stroke is over by then.
+            lib.heal.drag = nil
             lib.heal.finish(lib)
         }
 

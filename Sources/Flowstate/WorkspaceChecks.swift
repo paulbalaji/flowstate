@@ -1381,16 +1381,43 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard let painted = lib.active?.edits, painted.exposure == 0.5, painted.repairs != nil else {
         throw Failure("Painting overwrote a later adjustment")
     }
-    for exit in [WorkspaceShortcut.escape, .crop, .heal, .navigate(1, extend: false)] {
-        try start(384)
-        guard lib.draft?.edits.repairs != painted.repairs else { throw Failure("Pin did not move") }
-        if !lib.send(exit) { lib.select(other); lib.select(photo) }
-        guard lib.draft == nil, exit != .escape || lib.healing else { throw Failure("Heal did not cancel \(exit)") }
-        if !lib.healing { lib.send(.heal) }
-        try event(.leftMouseDragged, 395)
-        try event(.leftMouseUp, 395)
-        guard lib.active?.edits == painted, lib.draft == nil else { throw Failure("Cancelled pin saved after \(exit)") }
+    try start(384)
+    guard lib.draft?.edits.repairs != painted.repairs else { throw Failure("Pin did not move") }
+    lib.send(.escape)
+    guard lib.draft == nil, lib.healing else { throw Failure("Escape did not stop the drag") }
+    try event(.leftMouseDragged, 395)
+    try event(.leftMouseUp, 395)
+    guard lib.active?.edits == painted, lib.draft == nil else { throw Failure("Cancelled pin was saved") }
+    // Every other way out keeps the pin where it is, and a stroke as far as it was painted.
+    let exits: [(String, () -> Void)] = [
+        ("Crop", { lib.send(.crop) }), ("Heal", { lib.send(.heal) }), ("Return", { lib.send(.finishTool) }),
+        ("G", { lib.send(.grid) }), ("E", { lib.send(.loupe) }), ("D", { lib.send(.develop) }),
+        ("arrow keys", { lib.step(1) }), ("a click in the filmstrip", { lib.select(other) }),
+        ("a filter", { lib.filter.stars = 1; lib.filter.stars = 0 }),
+        ("quitting", { NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil) })
+    ]
+    let projects = Projects(library: lib)
+    defer { withExtendedLifetime(projects) {} }
+    for (name, leave) in exits {
+        for x in [384, 200] {
+            lib.select(photo)
+            lib.send(.develop)
+            if !lib.healing { lib.send(.heal) }
+            undo.beginUndoGrouping()
+            try start(x)
+            leave()
+            undo.endUndoGrouping()
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+            guard lib.draft == nil, lib.heal.drag == nil else { throw Failure("Heal is still dragging after \(name)") }
+            let kept = try catalogue.load().first?.edits
+            guard kept != painted, kept?.repairs?.count == (x == 384 ? 1 : 2), lib.photos[0].edits == kept else { throw Failure("Leaving Heal with \(name) lost the repair") }
+            undo.undo()
+            guard try catalogue.load().first?.edits == painted else { throw Failure("Undo after leaving Heal with \(name)") }
+        }
     }
+    lib.select(photo)
+    lib.send(.develop)
+    if !lib.healing { lib.send(.heal) }
     undo.beginUndoGrouping()
     try start(290)
     lib.mark { $0.edits.turns = 1 }

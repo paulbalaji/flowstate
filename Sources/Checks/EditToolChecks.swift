@@ -165,16 +165,16 @@ extension Checks {
         photo.edits.framing = CropFraming(rect: [0.1, 0.1, 0.9, 0.9], angle: 3)
         var copy = photo
         copy.virtualCopy = "copy"
-        copy.snapshots = [EditSnapshot(name: "Clean", edits: photo.edits)]
+        copy.snapshots = [Photo.Snapshot(name: "Clean", edits: photo.edits)]
         let folder = root.appending(path: "Repairs")
         func reopened() throws -> [Photo] { try Catalogue(at: folder).load().sorted { ($0.virtualCopy ?? "") < ($1.virtualCopy ?? "") } }
         try Catalogue(at: folder).save([photo, copy])
         var saved = try reopened()
-        try expect(saved.map(\.edits) == [photo.edits, photo.edits] && saved[1].snapshots == copy.snapshots, "repairs reopen on a photo, a copy and in a snapshot")
+        try expect(saved.map(\.edits) == [photo.edits, photo.edits] && saved[1].snapshots?.map(\.edits) == [photo.edits], "repairs reopen on a photo, a copy and in a snapshot")
         for i in saved.indices { saved[i].edits = saved[i].initialEdits }
         try Catalogue(at: folder).save(saved)
         let reset = try reopened()
-        try expect(reset.allSatisfy { $0.edits.repairs == nil && $0.edits.framing == nil } && reset[1].snapshots == copy.snapshots,
+        try expect(reset.allSatisfy { $0.edits.repairs == nil && $0.edits.framing == nil } && reset[1].snapshots?.map(\.edits) == [photo.edits],
                    "a reset removes repairs and the crop for good and leaves the snapshot alone")
     }
 }

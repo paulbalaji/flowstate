@@ -24,11 +24,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Free crop. Drag a corner or an edge, drag inside the frame to move the photo and outside it to turn the photo. The lock keeps the shape.
 - An Angle slider and a straighten tool in Crop. Draw a line along the horizon and the photo turns to match.
 - Crops and angles imported from Lightroom open in the crop tool, where you can change them.
+- Press Q in Develop to heal or clone small spots. Paint over dust, adjust the source or use Show Spots to find marks. A repair stays in place when you crop, turn or straighten the photo.
 
 ### Changed
 
 - The crop menu lists each shape once: Original, 1:1, 4:5, 2:3, 16:9 and Custom. Press X to switch between landscape and portrait.
-- An unfinished crop is kept when you go to another photo, tool or project, or quit. Only Escape and Cancel discard it. Export, Copy and Sync use the crop on screen.
+- An unfinished crop or repair is kept when you go to another photo, tool or project, or quit. Only Escape and Cancel discard one. Export, Copy and Sync use the crop on screen.
 - A crop now stays in place when you use Transform, as in Lightroom. Photos that have both an angled or imported crop and Transform settings will look different.
 - When your Mac runs low on memory, flowstate releases cached previews while keeping the current photo open.
 - The grid shows how many photos are selected, even when only one is selected. The Export button calls out a single selection among several photos. Copy, Paste and Sync confirm what they did.

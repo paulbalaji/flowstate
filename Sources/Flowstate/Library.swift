@@ -229,8 +229,7 @@ final class Library {
         guard toolOpen else { return true }
         guard WorkspaceKeys.finishEntry() else { return false }
         if healing {
-            // A stroke or pin still under the mouse is not a repair yet. A slider in the panel is.
-            if heal.drag != nil { heal.cancelDrag() } else { heal.finish(self) }
+            if let drag = heal.drag { drag.release() } else { heal.finish(self) }
             return error == nil
         }
         crop.release()
@@ -927,6 +926,8 @@ final class Library {
         }
         let retained = model.positions(selected, visible: true)
         if retained.count != selected.count, finishTyping() { refresh(); return }
+        // The mark that filters the photo out leaves its unfinished repair with it.
+        if retained.count != selected.count, heal.drag != nil || heal.staged != nil, keepTool() { refresh(); return }
         if retained.count != selected.count { selected = Set(retained.map { visible[$0].id }) }
         reconcileAnchor()
     }
