@@ -37,6 +37,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- You can keep typing in Search when the results change without flagging or rating photos.
+- A slider drag stops if the photo changes, even with Auto Sync on. Clicking the handle without moving it keeps the arrow keys on the slider.
 - After dragging a slider or switching photos, Left and Right move between photos again. Space zooms even when a slider has focus.
 - During export, filmstrip numbers and ratings stay bright. For a RAW and JPEG pair, the photo used for export dims.
 - Profile notices and badges respect Reduce Transparency.

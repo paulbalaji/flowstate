@@ -80,7 +80,7 @@ import SQLite3
         print("PASS text contrast on every surface, including the filmstrip during export, also with Increase Contrast")
         try checkProfilePlates(root)
         print("PASS profile notice and badge use the photo plate")
-        print(try checkSliderKeys(root) ? "PASS slider focus, Space and culling without stray edits" : "SKIP slider keys · no macOS GUI session")
+        print(try checkSliderKeys(root) ? "PASS live search, slider focus, Space, culling and interrupted Auto Sync drags" : "SKIP slider keys · no macOS GUI session")
         try checkPanelPreview()
         try checkImportMode()
         print("PASS panel eyes that always change the photo, and none where nothing would")
@@ -1476,7 +1476,9 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     guard hasSession else { return false }
     _ = NSApplication.shared
     let catalogue = try Catalogue(at: root.appending(path: "SliderKeys"))
-    let photos = try (0...2).map { try workspacePhoto(root.appending(path: "slider-\($0).jpg"), bytes: Data([UInt8($0)])) }
+    let photos = try (0...2).map {
+        try workspacePhoto(root.appending(path: "slider-\($0).jpg"), bytes: Data([UInt8($0)]), camera: $0 == 1 ? "XP5" : "")
+    }
     try catalogue.save(photos)
     let lib = try Library(catalogue: catalogue)
     lib.send(.develop)
@@ -1505,15 +1507,32 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
         if window.firstResponder is NSTextView || keys.handle?(event) != true { window.sendEvent(event) }
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
     }
+    func mouse(_ type: NSEvent.EventType, _ point: CGPoint) throws {
+        window.mouse = host.convert(point, to: nil)
+        guard let event = NSEvent.mouseEvent(with: type, location: window.mouse, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
+        window.sendEvent(event)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    }
     let arrow: NSEvent.ModifierFlags = [.numericPad, .function]
-    let original = lib.photos.map(\.edits)
-    // Keyboard navigation can include buttons. Find an adjustable control by its effect.
+    var failures = [String]()
+    // Keyboard navigation can include buttons. Find Exposure by its effect.
     for _ in 0..<32 {
         try press(48, "\t")
         try press(126, "\u{f700}", arrow)
-        if lib.photos.map(\.edits) != original { break }
+        if lib.active?.edits.exposure != 0 { break }
     }
-    guard lib.current == photos[0].id, lib.photos.map(\.edits) != original else { throw Failure("Tab did not reach a slider") }
+    guard lib.current == photos[0].id, lib.active?.edits.exposure == 0.1,
+          let slider = window.firstResponder as? NSView else { throw Failure("Tab did not reach Exposure") }
+    try press(125, "\u{f701}", arrow)
+    let frame = slider.convert(slider.bounds, to: host)
+    let row = SliderScale.row
+    let thumb = CGPoint(x: frame.midX + (row.label_width - row.field_width) / 2, y: frame.midY)
+    try mouse(.leftMouseDown, thumb)
+    try mouse(.leftMouseUp, thumb)
+    try press(126, "\u{f700}", arrow)
+    if lib.active?.edits.exposure != 0.1 || lib.draft != nil { failures.append("Thumb click lost keyboard adjustment") }
     try press(49, " ")
     guard lib.workspace.zoom else { throw Failure("Space did not zoom with a focused slider") }
     let edited = lib.photos.map(\.edits)
@@ -1522,6 +1541,61 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     guard lib.photos[0].flag == .pick, lib.current == photos[2].id, lib.photos.map(\.edits) == edited else {
         throw Failure("Arrow edited another photo after Shift-P")
     }
+
+    // Start with canvas focus. A key must neither navigate nor nudge the slider during a drag.
+    lib.select(photos[0])
+    lib.selected = [photos[0].id, photos[1].id]
+    lib.autoSync = true
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    let moved = CGPoint(x: thumb.x + 20, y: thumb.y)
+    try mouse(.leftMouseDown, thumb)
+    try mouse(.leftMouseDragged, moved)
+    guard let draft = lib.draft, draft.id == photos[0].id, draft.edits.exposure != edited[0].exposure else {
+        throw Failure("Exposure drag did not start")
+    }
+    try press(124, "\u{f703}", arrow)
+    try press(23, "5")
+    if lib.current != photos[0].id || lib.draft?.edits != draft.edits || lib.photos.contains(where: { $0.rating != 0 }) {
+        failures.append("Photo keys interrupted the drag")
+    }
+    // Another source can still change the photo. Keep both selected for Auto Sync.
+    lib.current = photos[1].id
+    lib.selected = [photos[0].id, photos[1].id]
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    let end = CGPoint(x: moved.x + 12, y: moved.y)
+    try mouse(.leftMouseDragged, end)
+    let resumed = lib.draft != nil
+    try mouse(.leftMouseUp, end)
+    if resumed || lib.draft != nil || lib.photos.map(\.edits) != edited { failures.append("Drag crossed photos with Auto Sync") }
+
+    // A fresh drag still commits to the pair and releases the arrows.
+    try mouse(.leftMouseDown, thumb)
+    try mouse(.leftMouseDragged, moved)
+    try mouse(.leftMouseUp, moved)
+    let synced = lib.photos.map(\.edits)
+    try press(124, "\u{f703}", arrow)
+    if synced[0].exposure == edited[0].exposure || synced[1].exposure == edited[1].exposure ||
+        synced[2] != edited[2] || lib.current != photos[2].id || lib.photos.map(\.edits) != synced {
+        failures.append("Auto Sync or Right after release")
+    }
+
+    let layout = WorkspaceLayout(size: host.bounds.size, leftVisible: true, rightVisible: true)
+    // Search lives in the Library, below the navigator and its heading.
+    lib.send(.grid)
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+    let search = CGPoint(x: layout.left / 2, y: layout.header + Style.headerHeight + layout.navigator + Style.groupGap + 12)
+    try mouse(.leftMouseDown, search)
+    try mouse(.leftMouseUp, search)
+    guard window.firstResponder is NSTextView else { throw Failure("Search did not start") }
+    try press(7, "x")
+    guard lib.current == photos[1].id, lib.filter.search == "x" else { throw Failure("Search did not exclude the active photo") }
+    let match = lib.active
+    try press(35, "p")
+    try press(23, "5")
+    if lib.filter.search != "xp5" || lib.active?.flag != match?.flag || lib.active?.rating != match?.rating {
+        failures.append("Search typed a flag or rating")
+    }
+    if !failures.isEmpty { throw Failure(failures.joined(separator: ", ")) }
     return true
 }
 

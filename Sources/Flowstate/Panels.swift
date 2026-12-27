@@ -94,7 +94,6 @@ struct Inspector: View {
         .toggleStyle(StudioToggleStyle())
         .environment(\.inspectorLayout, layout)
         .foregroundStyle(Color.ink).background(Color.panel)
-        .onChange(of: photo.id) { lib.draft = nil }
         .onDisappear { lib.draft = nil }
     }
 

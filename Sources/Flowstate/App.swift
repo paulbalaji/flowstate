@@ -217,7 +217,7 @@ struct Workspace: View {
         }
         .background(Color.well)
         .environment(\.focusPhoto, focusPhoto)
-        .background(WorkspaceKeys(presenting: lib.presenting, handle: handle))
+        .background(WorkspaceKeys(focus: lib.keyboard, presenting: lib.presenting, handle: handle))
         .onAppear { lib.undo = undo }
         .task(id: lib.engineRequest) { await lib.prepareEngine() }
         .onDisappear { secondary.panel?.close() }
@@ -246,12 +246,19 @@ struct Workspace: View {
                 .padding(Style.margin).frame(width: 420).dialogueSurface()
             }
         }
+        .environment(lib.keyboard)
         .onChange(of: lib.presenting) { browsing = !lib.presenting }
-        .onChange(of: lib.current) { focusPhoto() }
+        .onChange(of: lib.current) {
+            if keyOwner == .slider { focusPhoto() }
+        }
+    }
+
+    private var keyOwner: WorkspaceKeys.Focus.Owner {
+        lib.keyboard.owner(slider: sliderFocused == true, browsing: browsing)
     }
 
     private func focusPhoto() {
-        guard !lib.presenting else { return }
+        guard !lib.presenting, keyOwner != .external else { return }
         tabbing = false
         browsing = true
     }
@@ -659,6 +666,8 @@ struct Workspace: View {
             if !event.isARepeat { lib.cancelPresentation() }
             return true
         }
+        let owner = keyOwner
+        if owner == .drag { return true }
         // SwiftUI can keep Tab on the canvas. Use AppKit's key loop, which
         // skips hidden and disabled controls and honours Keyboard navigation.
         if event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
@@ -673,8 +682,8 @@ struct Workspace: View {
                                                   develop: lib.develop, single: single, cropping: lib.cropTool)
         else { return false }
         // The local monitor sees key events before SwiftUI controls.
-        if case .navigate = key, sliderFocused == true { return false }
-        if key == .space && !browsing && sliderFocused != true { return false }
+        if case .navigate = key, owner == .slider { return false }
+        if key == .space && owner != .photo && owner != .slider { return false }
         tabbing = false
         if event.isARepeat && !key.allowsRepeat { return true }
         if key == .ingest {
