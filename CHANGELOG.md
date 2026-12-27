@@ -43,6 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Transparent areas in PNG and TIFF photos stay white in previews, including after exposure changes. TIFF exports keep their transparency.
 - JPEG photos up to 2048 pixels on the long edge keep their colours in Develop and saved previews.
 - Photos smaller than 64 pixels on both sides now open at 100% with noise reduction applied.
 - Develop reports persistent display failures and marks transparent PNG and TIFF photos as previews when full-size detail is unavailable.

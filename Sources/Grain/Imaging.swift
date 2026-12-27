@@ -283,6 +283,19 @@ package actor Imaging {
         return frame
     }
 
+    // Composite after the edits, in the same sRGB space as JPEG delivery.
+    private static func onWhite(_ image: CGImage) throws -> CGImage {
+        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        guard let canvas = CGContext(data: nil, width: image.width, height: image.height,
+                                     bitsPerComponent: 8, bytesPerRow: 0, space: rgb,
+                                     bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { throw Failure("Cannot draw the preview.") }
+        canvas.setFillColor(gray: 1, alpha: 1)
+        canvas.fill(bounds)
+        canvas.draw(image, in: bounds)
+        guard let result = canvas.makeImage() else { throw Failure("Cannot draw the preview.") }
+        return result
+    }
+
     // A picture as its JPEG shows it, on the same background.
     package func flattened(_ image: CGImage) throws -> CGImage {
         guard let source = CGImageSourceCreateWithData(try jpeg(image, quality: 1) as CFData, nil),
@@ -483,10 +496,12 @@ package actor Imaging {
                 let frame = try EngineFrame(Self.verifiedOriginal(photo)).reduced(edge: 2048)
                 return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
             }
-            if edge == 2048 || edge == 512 {
+            let mayHaveAlpha = ["PNG", "TIF", "TIFF"].contains(photo.format)
+            if edge == 2048 || edge == 512 || (edge == 640 && mayHaveAlpha && edits != Edits()) {
                 if let picture = try picturePreview(photo) {
-                    return try develop(picture, edits: edits, edge: edge, nativeEdge: max(photo.width, photo.height),
-                                       geometryOnly: geometryOnly)
+                    let frame = try develop(picture, edits: edits, edge: edge, nativeEdge: max(photo.width, photo.height),
+                                            geometryOnly: geometryOnly)
+                    return try mayHaveAlpha ? Self.onWhite(frame) : frame
                 }
                 cacheable = false
             }
