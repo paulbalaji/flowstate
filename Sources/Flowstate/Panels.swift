@@ -29,6 +29,7 @@ struct Sidebar: View {
                 if lib.develop {
                     Divider().padding(.vertical, 8)
                     PresetPanel(lib: lib)
+                    SnapshotPanel(lib: lib)
                     if let photo = lib.active, let steps = lib.history(photo.id), !steps.isEmpty {
                         Divider().padding(.vertical, 6)
                         Button { history.toggle() } label: {

@@ -613,6 +613,12 @@ struct Workspace: View {
         .onTapGesture { lib.select(item, modifiers: NSEvent.modifierFlags) }
         .draggable(CollectionItem(id: item.id, url: item.url))
         .contextMenu {
+            Button("Create Virtual Copy") { lib.select(item); lib.createCopy() }.disabled(!lib.canVersion)
+            Button(item.virtualCopy == nil ? "Remove Photo from Catalogue…" : "Remove Virtual Copy…") {
+                lib.select(item)
+                lib.askToRemove()
+            }.disabled(!lib.canVersion)
+            Divider()
             Button("Adjust capture time…") { if !lib.selected.contains(item.id) { lib.select(item) }; lib.sheet = .time }
             Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
             Button("Locate Original…") { lib.locateOriginal(item) }.disabled(projects.busy)

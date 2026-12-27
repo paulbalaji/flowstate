@@ -1,0 +1,125 @@
+import Foundation
+import Grain
+
+@MainActor func checkVersions(_ root: URL) throws {
+    let cache = root.appending(path: "Versions")
+    let catalogue = try Catalogue(at: cache)
+    let url = cache.appending(path: "Wedding.jpg"), bytes = Data([3, 2, 1])
+    var photo = try workspacePhoto(url, bytes: bytes)
+    photo.edits.exposure = 1
+    photo.editKeywords("Dress", replacing: [])
+    let raw = try workspacePhoto(cache.appending(path: "Wedding.DNG"), bytes: Data([4]))
+    try catalogue.save([photo, raw])
+    let library = try Library(catalogue: catalogue)
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    library.undo = undo
+    func step(_ action: () -> Void) throws {
+        undo.beginUndoGrouping()
+        action()
+        undo.endUndoGrouping()
+        if let error = library.error { throw Failure(error) }
+    }
+    library.showOriginalIssues([url: .offline])
+    library.scope = .unavailable
+    try step { library.createCopy() }
+    guard let copy = library.active, copy.virtualCopy != nil, copy.url == url, copy.edits == photo.edits,
+          library.visible.map(\.id) == [photo.id, copy.id], library.unavailableCount == 2,
+          !FileManager.default.fileExists(atPath: url.path) else { throw Failure("Offline virtual copy") }
+    undo.undo()
+    guard library.unavailableCount == 1, try catalogue.load().count == 2 else { throw Failure("Undo virtual copy") }
+    undo.redo()
+    library.scope = .all
+    try step {
+        library.change([copy.id]) {
+            $0.rating = 5
+            $0.flag = .pick
+            $0.editKeywords("Bride", replacing: ["Dress"])
+        }
+    }
+    for order in [Ordering.added, .time, .rating] {
+        library.ordering = order
+        guard library.visible.map(\.id) == [photo.id, copy.id, raw.id],
+              !library.isDuplicate(photo), library.photos.first?.keywords == ["Dress"] else {
+            throw Failure("Copy order or independent metadata")
+        }
+    }
+    library.scope = .picks
+    library.filter.stars = 5
+    library.filter.search = "bride"
+    let end = Date(timeIntervalSinceNow: 5)
+    while library.visible.isEmpty, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    guard library.visible.map(\.id) == [copy.id], library.counts(for: .camera).values.reduce(0, +) == 1 else {
+        throw Failure("Filtered virtual copy")
+    }
+    library.clearFilters()
+    library.scope = .all
+    library.select(copy)
+    library.send(.develop)
+    try step { library.beginSnapshot(); library.saveSnapshot(" ") }
+    guard let snapshot = library.active?.snapshots?.first, !snapshot.name.isEmpty else { throw Failure("Missing snapshot") }
+    try step { library.beginSnapshot(snapshot); library.saveSnapshot("Delivered") }
+    try step { library.monochrome() }
+    guard let mono = library.active?.edits, mono.profile.isMonochrome, !library.photos[0].edits.profile.isMonochrome,
+          let saved = try Catalogue(at: cache).load().last, saved.snapshots?.first?.name == "Delivered",
+          saved.keywords == ["Bride"], saved.rating == 5, saved.flag == .pick else { throw Failure("Reopening versions") }
+    library.selected = [copy.id, raw.id]
+    library.autoSync = true
+    try step { library.applySnapshot(snapshot) }
+    guard library.active?.edits == photo.edits, library.photos[1].edits == raw.edits else { throw Failure("Snapshot leaked") }
+    undo.undo()
+    guard library.active?.edits == mono else { throw Failure("Snapshot Undo") }
+    try step { library.deleteSnapshot(snapshot) }
+    guard try catalogue.load().last?.snapshots == nil else { throw Failure("Snapshot returned after deletion") }
+    undo.undo()
+    try step { library.resetBasic(.tone) }
+    guard library.active?.edits.exposure == 0, library.photos[0].edits.exposure == 1 else { throw Failure("Reset copy") }
+    undo.undo()
+    library.beginSettings(.copySettings)
+    library.confirmSettings([.exposure])
+    library.select(raw)
+    try step { library.paste() }
+    guard library.active?.edits.exposure == 1 else { throw Failure("Paste from copy") }
+    undo.undo()
+    library.select(copy)
+    library.selected = [copy.id, raw.id]
+    try step { library.syncImmediately() }
+    guard library.photos[1].edits.exposure == 1 else { throw Failure("Sync from copy") }
+    undo.undo()
+    let xmp = cache.appending(path: "Preset.xmp")
+    try Data("""
+        <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+          <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:Exposure2012="2"/>
+        </r:RDF>
+        """.utf8).write(to: xmp)
+    guard let preset = Preset.discover(in: [xmp]).presets.first else { throw Failure("Missing preset") }
+    try step { library.change { preset.apply(to: &$0) } }
+    guard library.photos.map(\.edits.exposure) == [1, 2, 2] else { throw Failure("Preset targets") }
+    var options = ExportOptions()
+    options.format = .both
+    guard try options.plan([photo, copy, raw, raw.copyVersion()]).map(\.filenames) ==
+        [["Wedding.jpg", "Wedding.DNG"], ["Wedding-2.jpg"], ["Wedding-3.jpg", "Wedding-3.DNG"]] else {
+        throw Failure("Copies broke RAW pairing or numbering")
+    }
+    try bytes.write(to: url)
+    try step { library.askToRemove(); library.confirmRemoval() }
+    guard try catalogue.load().map(\.id) == [photo.id, raw.id], try Data(contentsOf: url) == bytes else {
+        throw Failure("Copy removal affected original")
+    }
+    undo.undo()
+    undo.undo()
+    guard library.active?.edits == mono, library.active?.snapshots?.first?.id == snapshot.id else {
+        throw Failure("Undo after restoring a copy")
+    }
+    library.select(photo)
+    library.askToRemove()
+    guard library.sheetSelection.count == 2 else { throw Failure("Missing family in confirmation") }
+    try step { library.confirmRemoval() }
+    guard try catalogue.load().map(\.id) == [raw.id], try Data(contentsOf: url) == bytes else {
+        throw Failure("Original removal affected a file or left an orphan")
+    }
+    undo.undo()
+    guard try catalogue.load().count == 3, library.photos.last?.snapshots?.first?.id == snapshot.id else {
+        throw Failure("Undo family removal")
+    }
+}

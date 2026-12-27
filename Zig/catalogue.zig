@@ -455,7 +455,7 @@ fn preserve(a: std.mem.Allocator, old: Json, new: *Json, parent: []const u8, def
                 changed = true;
             }
         } else if (!listed(parent, "mixer grading primaries grayMixer") and
-            !listed(key, "focus virtualCopy exif correctedCapture requiresLensWarp nefWarpChecked rendering earlier serial focalLength aperture iso shutter tint white vibrance framing sensorOrientation grayMixer disableRawSharpening disableRawLuminanceNoiseReduction disableRawColorNoiseReduction"))
+            !listed(key, "focus virtualCopy snapshots creditKeywords copyright exif correctedCapture requiresLensWarp nefWarpChecked rendering earlier serial focalLength aperture iso shutter tint white vibrance framing sensorOrientation grayMixer disableRawSharpening disableRawLuminanceNoiseReduction disableRawColorNoiseReduction"))
         {
             try new.object.put(a, key, prior);
             changed = true;
@@ -472,6 +472,16 @@ fn mergeRecord(a: std.mem.Allocator, prior: []const u8, record: [:0]const u8, de
     if (old != .object or new != .object or neutral != .object) return error.InvalidRecord;
     if (!try preserve(a, old, &new, "photo", neutral)) return record;
     return a.dupeSentinel(u8, try std.json.Stringify.valueAlloc(a, new, .{}), 0);
+}
+
+// Only catalogue rows are removed. The caller supplies the complete family
+// for an original, or one key for a virtual copy.
+pub export fn sg_catalogue_remove(self: *Catalogue, keys: [*:0]const u8, count: usize) i32 {
+    self.begin("DELETE FROM photos WHERE path IN (SELECT value FROM json_each(?))") catch return -1;
+    defer self.rollback();
+    self.put(&.{keys}) catch return -1;
+    if (c.sqlite3_changes64(self.db) != count) return status(self.fail("The selection changed. Try again."));
+    return status(self.commit());
 }
 
 pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize) i32 {

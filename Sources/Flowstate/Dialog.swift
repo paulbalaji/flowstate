@@ -53,6 +53,8 @@ struct Dialog: View {
     var title: String {
         switch sheet {
         case .ingest, .statistics, .findOriginals, .copySettings, .syncSettings, .export: ""
+        case .snapshot: lib.editingSnapshot == nil ? "New snapshot" : "Rename snapshot"
+        case .removePhoto: lib.sheetSource?.virtualCopy == nil ? "Remove photo from catalogue?" : "Remove virtual copy?"
         case .album: "New collection"
         case .credit: "Credit and keywords"
         case .time: "Adjust capture time"
@@ -97,10 +99,14 @@ struct Dialog: View {
 
     private func actions(_ plan: TimePlan?) -> some View {
         HStack {
-            Text("\(lib.sheetSelection.count) selected").font(.figures(Style.body)).foregroundStyle(Color.quietInk)
+            if sheet == .snapshot || sheet == .removePhoto {
+                Text(lib.sheetSource?.name ?? "").lineLimit(1).truncationMode(.middle).foregroundStyle(Color.quietInk)
+            } else {
+                Text("\(lib.sheetSelection.count) selected").font(.figures(Style.body)).foregroundStyle(Color.quietInk)
+            }
             Spacer()
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
-            Button("Save") {
+            Button(sheet == .removePhoto ? "Remove" : "Save") {
                 submit(plan)
             }.buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction).disabled(!valid(plan))
         }
@@ -132,6 +138,14 @@ struct Dialog: View {
         VStack(alignment: .leading, spacing: Style.groupGap) {
             switch sheet {
             case .ingest, .statistics, .findOriginals, .copySettings, .syncSettings, .export: EmptyView()
+            case .snapshot:
+                TextField("Snapshot name", text: $name).onAppear { name = lib.snapshotName }
+            case .removePhoto:
+                if lib.sheetSource?.virtualCopy != nil {
+                    Text("Only this copy and its snapshots will be removed. The original and other copies stay in the catalogue.")
+                } else {
+                    Text("This removes the photo, all its virtual copies (\(max(0, lib.sheetSelection.count - 1))) and their snapshots from the catalogue. The original file stays on disk.")
+                }
             case .album, .rename:
                 TextField("Collection name", text: $name)
                     .onAppear { if sheet == .rename { name = lib.scope.title } }
@@ -167,7 +181,7 @@ struct Dialog: View {
         case .time: plan != nil
         case .rename: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !lib.albums.contains(name.trimmingCharacters(in: .whitespacesAndNewlines))
         case .album: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        case .credit: true
+        case .credit, .snapshot, .removePhoto: true
         }
     }
 
@@ -176,6 +190,8 @@ struct Dialog: View {
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
         switch sheet {
         case .ingest, .statistics, .findOriginals, .copySettings, .syncSettings, .export: break
+        case .snapshot: lib.saveSnapshot(value)
+        case .removePhoto: lib.confirmRemoval()
         case .album: lib.change(lib.sheetTargets) { $0.albums.insert(value) }
         case .time:
             if let plan { lib.change(plan.targets) { plan.correction.apply(to: &$0) } }

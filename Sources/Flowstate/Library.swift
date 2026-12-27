@@ -38,7 +38,7 @@ enum Ordering: String, CaseIterable {
 
 enum Sheet: String, Identifiable {
     case ingest, export, album, credit, time, rename, statistics, findOriginals
-    case copySettings, syncSettings
+    case copySettings, syncSettings, snapshot, removePhoto
     var id: String { rawValue }
 }
 
@@ -192,11 +192,15 @@ final class Library {
         else { sheet = nil }
     }
 
+    private(set) var editingSnapshot: Photo.Snapshot?
     var sheet: Sheet? {
         didSet {
             subsetAction = nil
             // A background search can change the visible selection while a dialogue is open.
             switch sheet {
+            case .snapshot, .removePhoto:
+                sheetSource = active
+                sheetSelection = active.map { [$0] } ?? []
             case .album, .credit, .time, .export, .findOriginals, .copySettings, .syncSettings:
                 sheetSelection = selection
                 sheetSource = active
@@ -239,10 +243,15 @@ final class Library {
         originalRevision &+= 1
         guard issues != originalIssues else { return }
         originalIssues = issues
+        indexAvailability()
+        if scope == .unavailable { refresh() }
+    }
+
+    private func indexAvailability() {
+        let issues = originalIssues
         let missing = photos.indices.filter { issues[photos[$0].url] != nil }
         model.offline(missing.filter { $0 < model.count })
         unavailableCount = missing.count
-        if scope == .unavailable { refresh() }
     }
 
     func profiles(for photo: Photo) -> [Profile] {
@@ -386,7 +395,7 @@ final class Library {
             let snapshot = photos
             Task { [weak self] in
                 let search = await Task.detached(priority: .userInitiated) { PhotoSearch(snapshot) }.value
-                guard let self else { return }
+                guard let self, model.search == nil else { return }
                 model.search = search
                 if !filter.search.isEmpty { refresh() }
             }
@@ -442,6 +451,7 @@ final class Library {
         model.update(photos, at: changed, searchable: searchStarted, folder: folders.folder)
         model.update(photos, at: Array(model.count..<photos.count), searchable: searchStarted, folder: folders.folder)
         if rebuild {
+            if changed.isEmpty, !originalIssues.isEmpty { indexAvailability() }
             if let path = selectedFolder { folders.reveal(path) }
             folderRows = folders.rows(recursive: includeSubfolders)
             if moved, let path = selectedFolder {
@@ -1003,5 +1013,127 @@ final class Library {
             if let newTitle { photo.albums.insert(newTitle) }
         }
         if let newTitle, albums.contains(newTitle) { scope = .album(newTitle) }
+    }
+}
+
+extension Library {
+    var canVersion: Bool { active != nil && !presenting && draft == nil && !cropTool && job == nil }
+
+    func createCopy() {
+        guard canVersion, WorkspaceKeys.finishEntry(), let photo = active else { return }
+        insertVersions([photo.copyVersion()])
+    }
+
+    func askToRemove() {
+        guard canVersion, WorkspaceKeys.finishEntry(), let photo = active else { return }
+        sheet = .removePhoto
+        sheetSelection = photo.virtualCopy == nil ? photos.filter { PathKey($0.url.path) == photo.id } : [photo]
+    }
+
+    func confirmRemoval() {
+        guard sheet == .removePhoto else { return }
+        let items = sheetSelection
+        sheet = nil
+        do { try removeVersions(model.identities(items.map(\.id))) }
+        catch { self.error = error.localizedDescription }
+    }
+
+    private func removeVersions(_ ids: [UInt64]) throws {
+        let slots = ids.compactMap(model.slot).sorted()
+        guard slots.count == ids.count, !slots.isEmpty else { throw Failure("The selection changed. Try again.") }
+        let removed = slots.map { photos[$0] }
+        let original = removed[0].virtualCopy == nil ? nil : model.find(PathKey(removed[0].url.path))
+        let parent = try original.flatMap { try model.identities([photos[$0].id]).first }
+        try catalogue.remove(removed)
+        model.remove(slots)
+        let keys = Set(removed.map(\.id))
+        photos.removeAll { keys.contains($0.id) }
+        if searchStarted { model.search = PhotoSearch(photos) }
+        if original != nil, let first = removed.first, selected.contains(first.id) {
+            current = PathKey(first.url.path)
+            selected.insert(PathKey(first.url.path))
+        }
+        index(moved: true)
+        monitor?.request()
+        undo?.registerUndo(withTarget: self) { library in
+            MainActor.assumeIsolated {
+                var records = removed
+                if let parent, let slot = library.model.slot(parent) {
+                    records[0] = records[0].rejoining(library.photos[slot])
+                }
+                library.insertVersions(records, restoring: ids)
+            }
+        }
+    }
+
+    private func insertVersions(_ items: [Photo], restoring: [UInt64]? = nil) {
+        do {
+            guard items.allSatisfy({ model.find($0.id) == nil }) else {
+                throw Failure("A photo already occupies this place in the catalogue.")
+            }
+            try catalogue.save(items)
+            photos.append(contentsOf: items)
+            index()
+            if let restoring { model.restoreIDs(restoring) }
+            let ids = try model.identities(items.map(\.id))
+            if scope == .duplicates && restoring == nil { scope = .all }
+            if model.find(items[0].id, visible: true) != nil { select(items[0]) }
+            undo?.registerUndo(withTarget: self) { library in
+                MainActor.assumeIsolated {
+                    do { try library.removeVersions(ids) }
+                    catch { library.error = error.localizedDescription }
+                }
+            }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func beginSnapshot(_ snapshot: Photo.Snapshot? = nil) {
+        guard develop, canVersion, WorkspaceKeys.finishEntry() else { return }
+        editingSnapshot = snapshot
+        sheet = .snapshot
+    }
+
+    var snapshotName: String {
+        if let editingSnapshot { return editingSnapshot.name }
+        let taken = Set(sheetSource?.snapshots?.map(\.name) ?? [])
+        var n = taken.count + 1
+        while taken.contains("Snapshot \(n)") { n += 1 }
+        return "Snapshot \(n)"
+    }
+
+    func saveSnapshot(_ name: String) {
+        guard sheet == .snapshot, let source = sheetSource else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = trimmed.isEmpty ? snapshotName : trimmed
+        let editing = editingSnapshot
+        sheet = nil
+        change([source.id]) { photo in
+            if let editing {
+                guard let i = photo.snapshots?.firstIndex(where: { $0.id == editing.id }) else { return }
+                photo.snapshots?[i].name = title
+            } else {
+                var saved = photo.snapshots ?? []
+                saved.append(.init(name: title, edits: source.edits))
+                photo.snapshots = saved
+            }
+        }
+    }
+
+    func deleteSnapshot(_ snapshot: Photo.Snapshot) {
+        guard canVersion, let current else { return }
+        change([current]) { photo in
+            photo.snapshots?.removeAll { $0.id == snapshot.id }
+            if photo.snapshots?.isEmpty == true { photo.snapshots = nil }
+        }
+    }
+
+    func applySnapshot(_ snapshot: Photo.Snapshot) {
+        guard canVersion, WorkspaceKeys.finishEntry(), var photo = active,
+              let i = model.find(photo.id), photo.snapshots?.contains(where: { $0.id == snapshot.id }) == true,
+              photo.edits != snapshot.edits else { return }
+        // A saved state belongs to one version, even with Auto Sync on or the original offline.
+        before = false
+        photo.edits = snapshot.edits
+        saveChanges(at: [i], [photo])
     }
 }

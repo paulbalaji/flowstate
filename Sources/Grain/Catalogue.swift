@@ -150,6 +150,33 @@ package struct Photo: Identifiable, Codable, Sendable {
     // Versions share source bytes and preview storage, but edit independently.
     // An absolute path always starts with /, so a version cannot shadow a master.
     package var virtualCopy: String?
+    package struct Snapshot: Codable, Identifiable, Sendable {
+        package let id: UUID
+        package var name: String
+        package let edits: Edits
+
+        package init(name: String, edits: Edits) {
+            self.id = UUID()
+            self.name = name
+            self.edits = edits
+        }
+    }
+    package var snapshots: [Snapshot]?
+
+    package func copyVersion() -> Photo {
+        var copy = self
+        copy.virtualCopy = UUID().uuidString
+        copy.snapshots = nil
+        return copy
+    }
+
+    package func rejoining(_ original: Photo) -> Photo {
+        precondition(virtualCopy != nil && original.digest == digest)
+        var copy = self
+        copy.url = original.url
+        return copy
+    }
+
     package var id: PathKey { PathKey(catalogueKey) }
     var catalogueKey: String {
         guard let virtualCopy else { return url.path }
@@ -377,6 +404,11 @@ package final class Catalogue {
         defer { try? FileManager.default.removeItem(at: temporary) }
         try Task.checkCancellation()
         try FileManager.default.moveItem(at: temporary, to: url)
+    }
+
+    package func remove(_ photos: [Photo]) throws {
+        let keys = try JSONEncoder().encode(photos.map(\.catalogueKey))
+        try check(sg_catalogue_remove(db, String(decoding: keys, as: UTF8.self), photos.count))
     }
 
     package func save(_ photos: [Photo]) throws {

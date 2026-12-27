@@ -112,6 +112,13 @@ Crops use fixed shapes such as 3:2, 4:5, 16:9 and square. Press X while cropping
 
 If two cameras disagree on the time, right-click selected photos and choose **Adjust capture time…**. The originals’ EXIF does not change.
 
+### Keep several versions
+
+- Select a photo and press **⌘'** to make a virtual copy. It shares the original file and starts with the same edits, rating, flag and keywords. Change them independently. Copies sit beside the original with a label in the grid and a folded corner in the filmstrip.
+- In Develop, press **⌘N** or click **+** beside **Snapshots**. Keep the suggested name or type your own. Click a name to apply those edits to that version alone, even with Auto Sync on. Undo takes you back in one step. Use **…** to rename or delete a snapshot.
+- Right-click to remove a copy or remove the original and all its copies from the catalogue. The file stays on disk. Removing a version removes its snapshots too.
+- Export gives each selected virtual copy its own name. Only the original RAW and camera JPEG pair up.
+
 ### Share Develop settings
 
 Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You choose which settings to include and can save that list as a subset. Lens corrections, Transform, crop and rotation start unchecked. **Auto Sync** applies each change to every selected photo and switches off when you leave Develop. **Match Total Exposures** (⌥⇧⌘M) evens out a sequence using shutter speed, aperture and ISO. It skips photos with missing data or whose Exposure would pass ±5, and cannot account for changing light. One Undo restores the whole batch.
@@ -134,7 +141,7 @@ Select photos and click the pencil beside **Credit** under **Metadata**. Set the
 
 ## Projects and backups
 
-Work in the default catalogue or make a separate `.flowstate` project with ⌘N. Edits save as you work, only in the catalogue. If something else changes an open project, saving stops until you reopen it. The app never writes sidecars or changes your originals.
+Work in the default catalogue or make a separate `.flowstate` project with ⌘N in Library. Edits save as you work, only in the catalogue. If something else changes an open project, saving stops until you reopen it. The app never writes sidecars or changes your originals.
 
 **File → Back Up Catalogue…** saves edits, ratings and collections, **not your photographs**. **File → Restore Catalogue…** opens a backup as a new project. Opening the backup with ⌘O edits the backup itself. Close a project before moving its file. **Export Catalogue Metadata** writes every photo’s details, even those hidden by filters, and cannot be restored. Keep both files private. They contain file paths and can include camera serial numbers. A catalogue that a newer flowstate has updated won’t open in this version, so back up before you update.
 
@@ -172,7 +179,7 @@ Also open:
 
 - Wider ISO, compression and lens coverage on the seven cameras.
 - [Masks](https://github.com/paulbalaji/flowstate/issues/52), [healing](https://github.com/paulbalaji/flowstate/issues/22), and [free crop and a straighten tool](https://github.com/paulbalaji/flowstate/issues/51).
-- [Compare](https://github.com/paulbalaji/flowstate/issues/46), [colour labels](https://github.com/paulbalaji/flowstate/issues/47) and [snapshots and virtual copies](https://github.com/paulbalaji/flowstate/issues/50).
+- [Compare](https://github.com/paulbalaji/flowstate/issues/46) and [colour labels](https://github.com/paulbalaji/flowstate/issues/47).
 - [Output sharpening and watermarks](https://github.com/paulbalaji/flowstate/issues/55).
 
 Not planned: tethering, merging HDR and panoramas, face search, maps, print, books, slideshows and web galleries. The [north star](docs/north-star.md) says why.

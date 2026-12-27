@@ -224,7 +224,7 @@ extension ExportOptions {
         let inputs = selection.map { photo in
             let root = photo.url.deletingPathExtension()
             let stem = root.lastPathComponent
-            return sg_delivery_source(id: fields.raw(photo.catalogueKey), family: fields.raw(root.path),
+            return sg_delivery_source(id: fields.raw(photo.catalogueKey), family: fields.raw(photo.virtualCopy == nil ? root.path : photo.catalogueKey),
                                       camera: fields.put(photo.camera), capture: fields.put(photo.capture),
                                       stem: fields.raw(stem), folded: fields.put(stem.lowercased()),
                                       raw: photo.isRaw, jpeg: photo.isJPEG)

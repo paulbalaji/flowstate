@@ -70,7 +70,7 @@ struct Fields {
         r.shutter = exif.shutter ?? 0
         r.rating = Int64(p.rating)
         r.flag = p.flag == .pick ? 1 : p.flag == .reject ? 2 : 0
-        r.copy = p.virtualCopy != nil
+        r.master_length = p.virtualCopy == nil ? 0 : p.url.path.utf8.count
         return r
     }
 
@@ -100,6 +100,21 @@ package final class PhotoModel {
         let rows = slots.map { fields.record(photos[$0], folder: folder($0), searchable: searchable) }
         sg_model_update(model, fields.bytes, rows, slots, rows.count)
         count = max(count, (slots.max() ?? -1) + 1)
+    }
+
+    package func remove(_ slots: [Int]) {
+        sg_model_remove(model, slots, slots.count)
+        count -= slots.count
+        search = nil
+    }
+
+    package func restoreIDs(_ ids: [UInt64]) {
+        sg_model_restore_ids(model, ids, ids.count)
+    }
+
+    package func slot(_ id: UInt64) -> Int? {
+        let slot = sg_model_slot(model, id)
+        return slot < 0 ? nil : slot
     }
 
     package func offline(_ slots: [Int]) {

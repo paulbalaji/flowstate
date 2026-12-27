@@ -13,7 +13,7 @@ typedef struct {
     double focal, aperture, iso, shutter;
     int64_t rating;
     uint8_t flag;
-    bool copy;
+    size_t master_length;
 } sg_record;
 typedef struct { sg_span text; double number; uint8_t kind; } sg_value;
 typedef struct { sg_value low, high; uint8_t field; } sg_constraint;
@@ -29,6 +29,9 @@ sg_model *sg_model_create(void);
 void sg_model_destroy(sg_model *model);
 // Existing slots keep their identity even when a file moves. Append in order.
 void sg_model_update(sg_model *model, const uint8_t *bytes, const sg_record *records, const size_t *slots, size_t count);
+void sg_model_remove(sg_model *model, const size_t *slots, size_t count);
+void sg_model_restore_ids(sg_model *model, const uint64_t *ids, size_t count);
+size_t sg_model_slot(sg_model *model, uint64_t id);
 void sg_model_offline(sg_model *model, const size_t *slots, size_t count);
 // Output capacity is the catalogue size. A facet query also writes frequencies.
 size_t sg_model_query(sg_model *model, sg_query query, const uint8_t *bytes,
