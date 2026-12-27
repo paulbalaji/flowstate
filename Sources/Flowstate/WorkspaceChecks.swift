@@ -46,6 +46,8 @@ import SQLite3
         try checkImportMode()
         try checkReferenceEdits(root)
         print("PASS pending edits survive Add, Undo and Redo")
+        try checkCopyRetry(root)
+        print("PASS interrupted Copy opens a shared destination once")
         try checkCopyFamilies(root)
         print("PASS repeated names and sidecars stay together on retry")
         try checkSecondCopy(root)
@@ -173,7 +175,7 @@ private func checkImportMode() throws {
     guard !mode.copy else { throw Failure("Import copies by default") }
     mode.open(card: false)
     guard !mode.copy else { throw Failure("Import copies photos from a folder") }
-    mode.open(card: true)
+    mode.open(card: true, reviewing: true)
     guard mode.copy else { throw Failure("Import adds photos from a card without copying them") }
     mode.open(card: false)
     guard !mode.copy else { throw Failure("Import still copies after going from a card to a folder") }
@@ -253,6 +255,17 @@ private func checkImportMode() throws {
             guard try Catalogue(at: project).load().contains(where: { $0.needsDetails && $0.rating == 5 }) else {
                 throw Failure("Lost an edit before Add completed")
             }
+            if !undoFirst {
+                // Open a separate copy of the saved project, as after a crash.
+                let copy = root.appending(path: UUID().uuidString)
+                let saved = try Catalogue(at: copy)
+                try saved.save(interrupted.photos.filter(\.hasPendingEdits))
+                let reopened = try Library(catalogue: saved)
+                defer { reopened.stopMonitoring() }
+                while reopened.job != nil, Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001)) }
+                guard let recovered = try saved.load().first, recovered.rating == 5, recovered.digest == hash,
+                      !recovered.needsDetails else { throw Failure("Add did not finish a saved edit after reopening") }
+            }
             if undoFirst {
                 history.undo()
                 guard try !Catalogue(at: project).load().contains(where: \.needsDetails) else {
@@ -297,6 +310,23 @@ private func checkImportMode() throws {
         }
         print("PASS Add left exactly one original in the folder and on the test volume")
     }
+}
+
+@MainActor private func checkCopyRetry(_ root: URL) throws {
+    let out = root.appending(path: "Retry")
+    let lib = try Library(catalogue: Catalogue(at: out))
+    defer { lib.stopMonitoring() }
+    let files = ["one", "two", "Retry"].map { root.appending(path: "\($0)/same.jpg") }
+    let bytes = try Data(contentsOf: root.appending(path: "References/frame-1.jpg"))
+    for file in files {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try bytes.write(to: file)
+    }
+    lib.ingest(Array(files.prefix(2)), destination: out, photographer: "")
+    let end = Date(timeIntervalSinceNow: 10)
+    while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    guard lib.job == nil, lib.error == nil, lib.photos.map(\.url) == [files[2]],
+          try lib.catalogue.load().map(\.url) == [files[2]] else { throw Failure("Duplicate rows after Copy retry") }
 }
 
 @MainActor private func checkCopyFamilies(_ root: URL) throws {
@@ -352,7 +382,14 @@ private func checkImportMode() throws {
     let second = URL(fileURLWithPath: path)
     try refuse(out, second)
     if let source = ProcessInfo.processInfo.environment["FLOWSTATE_TEST_CARD"] {
-        try refuse(missing, second, cards: [URL(fileURLWithPath: source)])
+        let card = URL(fileURLWithPath: source)
+        try refuse(missing, second, cards: [card])
+        for folder in [card, second, out] {
+            do {
+                _ = try CardImport.checkDrives(folder, nil, cards: [card])
+                throw Failure("The primary copy shares a drive with the card")
+            } catch let error as Failure where error.errorDescription == "Choose another drive for the first copy." {}
+        }
     }
 }
 

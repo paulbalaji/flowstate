@@ -13,7 +13,8 @@ struct ImportMode: Equatable {
         self.copy = copy
     }
 
-    mutating func open(card: Bool) {
+    mutating func open(card: Bool, reviewing: Bool = false) {
+        if reviewing { asked = false }
         fromCard = card
         copy = card || asked
     }
@@ -159,18 +160,16 @@ struct ImportWorkspace: View {
         lib.offeredCard = nil
         lib.importCards = cards
         message = nil
-        if review {
-            importing = ImportMode()
-            byPhotographer = false
-            selection.review(roots, folderCount: folders.count)
-            return
-        }
         let wasCopying = copy
-        importing.open(card: !cards.isEmpty)
+        importing.open(card: !cards.isEmpty, reviewing: review)
         if wasCopying, !copy { byPhotographer = false }
         if !cards.isEmpty {
             byPhotographer = true
             if destination == nil { destination = lib.lastCardDestination }
+        }
+        if review {
+            selection.review(roots, folderCount: folders.count)
+            return
         }
         if roots.count == 1, first.path == "/" || first.standardizedFileURL == URL.homeDirectory.standardizedFileURL {
             selection.scan([])
@@ -204,8 +203,8 @@ struct ImportWorkspace: View {
         if copy {
             guard let destination else { return }
             do {
+                _ = try CardImport.checkDrives(destination, second, cards: lib.importCards)
                 if let second {
-                    _ = try CardImport.checkDrives(destination, second, cards: lib.importCards)
                     backup = try CardImport.prepare(in: second, photographer: byPhotographer ? name : nil, cards: lib.importCards)
                 }
                 folder = try CardImport.prepare(in: destination, photographer: byPhotographer ? name : nil,

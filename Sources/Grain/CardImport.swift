@@ -69,25 +69,31 @@ package enum CardImport {
         }
     }
 
-    package static func checkDrives(_ first: URL, _ second: URL, cards: Set<URL>) throws -> Bool {
+    package static func checkDrives(_ first: URL, _ second: URL?, cards: Set<URL>, sources: Set<URL> = []) throws -> Bool {
         let session = DASessionCreate(nil)
         func drive(_ url: URL) -> Drive {
             var drive = Drive()
             if let session { drive.trace(url, session: session) }
             return drive
         }
-        let backup = drive(second)
-        var separate = backup.complete && !backup.devices.isEmpty
-        for other in [first] + cards {
-            let source = drive(other)
-            var a = stat(), b = stat()
-            let sameVolume = stat(other.path, &a) == 0 && stat(second.path, &b) == 0 && a.st_dev == b.st_dev
-            guard !sameVolume, source.devices.isDisjoint(with: backup.devices) else {
-                throw Failure("Choose another drive for the second copy.")
+        func distinct(_ folder: URL, from others: Set<URL>, copy: String) throws -> Bool {
+            guard !others.isEmpty else { return true }
+            let target = drive(folder)
+            var separate = target.complete && !target.devices.isEmpty
+            for other in others {
+                let source = drive(other)
+                var a = stat(), b = stat()
+                let sameVolume = stat(other.path, &a) == 0 && stat(folder.path, &b) == 0 && a.st_dev == b.st_dev
+                guard !sameVolume, source.devices.isDisjoint(with: target.devices) else {
+                    throw Failure("Choose another drive for the \(copy) copy.")
+                }
+                separate = separate && source.complete && !source.devices.isEmpty
             }
-            separate = separate && source.complete && !source.devices.isEmpty
+            return separate
         }
-        return separate
+        let separate = try distinct(first, from: cards, copy: "first")
+        guard let second else { return separate }
+        return try distinct(second, from: cards.union(sources).union([first]), copy: "second") && separate
     }
 
     // Previewing an import never creates a folder.

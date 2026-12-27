@@ -72,12 +72,12 @@ extension Imaging {
         let temporary = destination.deletingLastPathComponent().appending(path: ".\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: temporary) }
         try write(temporary)
-        try rename(temporary, to: destination)
+        try rename(temporary.path, to: destination.path)
     }
 
-    private static func rename(_ temporary: URL, to destination: URL) throws {
+    private static func rename(_ temporary: String, to destination: String, in directory: Int32 = AT_FDCWD) throws {
         try Task.checkCancellation()
-        guard renamex_np(temporary.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
+        guard renameatx_np(directory, temporary, directory, destination, UInt32(RENAME_EXCL)) == 0 else {
             let code = errno
             if code == ENOTSUP {
                 throw Failure("This drive cannot protect existing files from being replaced. Choose another destination.")
@@ -95,42 +95,41 @@ extension Imaging {
 
     // The exclusive lock covers creation through publication. A retry may
     // only unlink an abandoned regular file with our entire staging name.
-    static func clearPartials(in folder: URL) throws {
+    static func clearPartials(in folder: URL, directory: Int32) throws {
         for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) {
             guard name.hasPrefix(".flowstate-"), name.hasSuffix(".partial"),
                   let id = UUID(uuidString: String(name.dropFirst(11).dropLast(8))),
                   name == ".flowstate-\(id.uuidString).partial" else { continue }
-            let path = folder.appending(component: name).path
             var info = stat()
-            guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { continue }
-            let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_EXLOCK | O_CLOEXEC)
+            guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { continue }
+            let fd = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_EXLOCK | O_CLOEXEC)
             guard fd >= 0 else { continue }
             defer { close(fd) }
             var current = stat()
             guard fstat(fd, &current) == 0, current.st_dev == info.st_dev, current.st_ino == info.st_ino else { continue }
-            if unlink(path) != 0 && errno != ENOENT { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            if unlinkat(directory, name, 0) != 0 && errno != ENOENT { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         }
     }
 
     @discardableResult
-    package static func copyVerified(_ source: URL, to destination: URL, expected: String,
+    package static func copyVerified(_ source: URL, to destination: URL, expected: String, in handle: FileHandle? = nil,
                                      flush: (Int32) throws -> Void = Imaging.flush,
                                      copy: ((FileHandle) throws -> Void)? = nil) throws -> FileStamp {
         try Task.checkCancellation()
         let folder = destination.deletingLastPathComponent()
-        let directory = open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-        guard directory >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        defer { close(directory) }
+        let parent = try handle ?? FolderDiscovery.openLocal(folder, directory: true)
+        defer { withExtendedLifetime(parent) {} }
+        let directory = parent.fileDescriptor
         let input = try FolderDiscovery.openLocal(source)
         defer { try? input.close() }
         _ = try FileStamp(descriptor: input.fileDescriptor)
         let temporary = folder.appending(component: ".flowstate-\(UUID().uuidString).partial")
-        let fd = open(temporary.path, O_CREAT | O_EXCL | O_RDWR | O_EXLOCK | O_NONBLOCK | O_CLOEXEC, 0o600)
+        let fd = openat(directory, temporary.lastPathComponent, O_CREAT | O_EXCL | O_RDWR | O_EXLOCK | O_NONBLOCK | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         var published = false
         defer {
-            if !published { unlink(temporary.path) }
+            if !published { unlinkat(directory, temporary.lastPathComponent, 0) }
             try? file.close()
         }
         if let copy { try copy(file) }
@@ -143,7 +142,7 @@ extension Imaging {
         guard try digest(file) == expected else { throw Failure("Source changed. Copy discarded.") }
         let changed = Failure("The destination changed during import.")
         guard try FileStamp(descriptor: fd) == verified, try FileStamp(temporary) == verified else { throw changed }
-        try rename(temporary, to: destination)
+        try rename(temporary.lastPathComponent, to: destination.lastPathComponent, in: directory)
         published = true
         try flush(directory)
         // Rename can advance ctime. Only take the new ctime from the same open file.
@@ -296,10 +295,28 @@ package actor ImportBatch {
     private var unavailable: String?
     private var receipts = [URL: FileStamp]()
 
-    package func recheck() -> [String] {
-        receipts.compactMap { url, stamp in
-            (try? FileStamp(url)) == stamp ? nil : "\(url.path) · The checked copy changed or disappeared."
-        }.sorted()
+    private var directory: FileHandle?
+    private var queued = Set<FileStamp.Identity>()
+
+    // Keep the folder open across drive validation, transfer and the last
+    // check. A replaced path cannot redirect publication or a retry.
+    private func checkFolder(_ folder: URL) throws -> dev_t {
+        var opened = stat(), current = stat()
+        guard let directory, fstat(directory.fileDescriptor, &opened) == 0,
+              lstat(folder.path, &current) == 0, opened.st_dev == current.st_dev,
+              opened.st_ino == current.st_ino else { throw Failure("The destination changed during import.") }
+        return opened.st_dev
+    }
+
+    package var copiedPhotos: Int {
+        Set(receipts.compactMap { url, stamp in url.pathExtension.lowercased() == "xmp" ? nil : stamp.identity }).count
+    }
+
+    package func recheck() -> [URL] {
+        let device = try? destination.map(checkFolder)
+        return receipts.compactMap { url, stamp in
+            device == stamp.identity.device && (try? FileStamp(url)) == stamp ? nil : url
+        }.sorted { $0.path < $1.path }
     }
     var known = [Photo.ID: String]()
     var candidates = [Int: [URL]]()
@@ -314,7 +331,9 @@ package actor ImportBatch {
         }
         if let destination {
             do {
-                try Imaging.clearPartials(in: destination)
+                let parent = try FolderDiscovery.openLocal(destination, directory: true)
+                directory = parent
+                try Imaging.clearPartials(in: destination, directory: parent.fileDescriptor)
                 for url in try await engine.files(in: [destination]) {
                     let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                     candidates[size, default: []].append(url)
@@ -513,7 +532,7 @@ package actor ImportBatch {
             do {
                 let name = drive === self ? file.name : file.backupName ?? file.name
                 let item = try await drive.transfer(file.url, source: stamp, digest: digest, name: name, exact: file.exact)
-                if drive === self { primary = item }
+                if drive === self, let item, queued.insert(item.stamp.identity).inserted { primary = item }
             } catch is CancellationError { throw CancellationError() }
             catch {
                 let path = drive.destination?.path ?? ""
@@ -541,6 +560,7 @@ package actor ImportBatch {
         let target = destination?.appending(component: name) ?? url
         var recovery: (url: URL, stamp: FileStamp)?
         if let destination {
+            let device = try checkFolder(destination)
             let size = Int(source.size)
             if let files = candidates[size] {
                 for file in files {
@@ -558,7 +578,7 @@ package actor ImportBatch {
             // A prior lookup may have hashed this file for another same-size original.
             // Stale matches cannot justify skipping a transfer.
             let matches = try verified[digest]?.filter { match in
-                if exact && match.stamp != targetStamp { return false }
+                if match.stamp.identity.device != device || (exact && match.stamp != targetStamp) { return false }
                 guard match.stamp.identity != source.identity, try FileStamp(match.url) == match.stamp else { return false }
                 var relation = FileManager.URLRelationship.other
                 try FileManager.default.getRelationship(&relation, ofDirectoryAt: destination, toItemAt: match.url)
@@ -589,7 +609,7 @@ package actor ImportBatch {
             }
         }
         if destination != nil, recovery == nil {
-            let stamp = try Imaging.copyVerified(url, to: target, expected: digest, flush: flush)
+            let stamp = try Imaging.copyVerified(url, to: target, expected: digest, in: directory, flush: flush)
             receipts[target] = stamp
             verified[digest, default: []].append((target, stamp))
         }

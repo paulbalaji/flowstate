@@ -57,7 +57,7 @@ extension Checks {
         let checked = try await audit.copy(plan.items[0], second: nil)
         try bytesB.write(to: photo.url, options: .atomic)
         let changedCopies = await audit.recheck()
-        try expect(checked.failures.isEmpty && changedCopies == ["\(photo.url.path) · The checked copy changed or disappeared."],
+        try expect(checked.failures.isEmpty && changedCopies == [photo.url],
                    "a replaced duplicate cannot count as a safe copy at the end of import")
         try bytesA.write(to: photo.url, options: .atomic)
 
@@ -79,6 +79,17 @@ extension Checks {
                        && Data(contentsOf: conflict) == bytesB && Data(contentsOf: good) == bytesA,
                        "a failed drive reports the conflict without blocking the other copy")
         }
+
+        let swapped = shoot.appending(path: "Swapped"), otherFolder = shoot.appending(path: "Other")
+        for folder in [swapped, otherFolder] { try manager.createDirectory(at: folder, withIntermediateDirectories: false) }
+        let checkedFolder = try await ImportBatch(engine: engine, destination: swapped, photographer: "", library: [])
+        try manager.removeItem(at: swapped)
+        try manager.createSymbolicLink(at: swapped, withDestinationURL: otherFolder)
+        do {
+            _ = try await checkedFolder.transfer(a)
+            throw Failure("Copy followed a replacement destination")
+        } catch let error as Failure where error.errorDescription == "The destination changed during import." {}
+        try expect(try manager.contentsOfDirectory(atPath: otherFolder.path).isEmpty, "no copy in a redirected folder")
 
         let staging = shoot.appending(path: "Staging")
         try manager.createDirectory(at: staging, withIntermediateDirectories: false)

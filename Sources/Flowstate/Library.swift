@@ -407,6 +407,10 @@ final class Library {
         savedFilters = try catalogue.savedFilters()
         photos = try catalogue.loadUpdated()
         index()
+        // Only edited, unfinished references survive an interrupted Add.
+        // Resume their checked read before the original audit starts.
+        let unfinished = photos.filter(\.needsDetails).map(\.url)
+        if !unfinished.isEmpty { ingest(unfinished, destination: nil, photographer: "") }
     }
 
     func loadPresets(adding urls: [URL] = []) {
@@ -956,16 +960,16 @@ final class Library {
                 return
             }
             let backup: ImportBatch?
-            var separate = true
+            var volumes = Set<URL>()
             if let second {
                 let sources = Set(files.map { $0.deletingLastPathComponent() })
-                let volumes = Set(sources.map { (try? $0.resourceValues(forKeys: [.volumeURLKey]).volume) ?? $0 })
-                separate = try CardImport.checkDrives(destination, second, cards: volumes.union(importCards))
+                volumes = Set(sources.map { (try? $0.resourceValues(forKeys: [.volumeURLKey]).volume) ?? $0 })
                 backup = try await ImportBatch(engine: worker, destination: second, photographer: photographer, library: photos)
             } else { backup = nil }
+            let separate = try CardImport.checkDrives(destination, second, cards: importCards, sources: volumes)
             let plan = try await batch.plan(files, second: backup)
-            let queue = try JobQueue(plan.items.map { $0.url.absoluteString })
-            var added = 0
+            var completed = 0
+            var added = Set<URL>()
             var failures = plan.failures
             var first: Photo?
             defer {
@@ -982,19 +986,18 @@ final class Library {
             // Finish the entire transfer before opening even the first photo.
             // From this point on only the checked copies need to be available.
             var ready = [ImportBatch.Original]()
-            while let key = queue.next(), let file = URL(string: key) {
-                status = "Copying \(queue.progress.completed+1) of \(queue.progress.total)  ·  \(file.lastPathComponent)"
+            for planned in plan.items {
+                let file = planned.url
+                status = "Copying \(completed + 1) of \(plan.items.count)  ·  \(file.lastPathComponent)"
                 do {
+                    try Task.checkCancellation()
                     try await discovery?.validateAddition(file)
-                    let planned = plan.items[queue.progress.completed]
                     let result = try await batch.copy(planned, second: backup)
                     if let item = result.item, !planned.sidecar { ready.append(item) }
                     failures.append(contentsOf: result.failures)
-                    if !result.failures.isEmpty { queue.finish(failed: 1) }
-                    else if result.item == nil { queue.finish(skipped: 1) }
-                    else { queue.finish(written: 1) }
                 } catch is CancellationError { break }
-                catch { queue.finish(failed: 1); failures.append("\(file.path) · \(error.localizedDescription)") }
+                catch { failures.append("\(file.path) · \(error.localizedDescription)") }
+                completed += 1
             }
             let transferFailures = failures.count
             for (i, item) in ready.enumerated() {
@@ -1009,28 +1012,29 @@ final class Library {
                         photos.append(photo)
                     }
                     if first == nil { first = photo }
-                    added += 1
-                    if added == 1 || added % 25 == 0 { index() }
+                    added.insert(photo.url)
+                    if added.count == 1 || added.count % 25 == 0 { index() }
                 } catch is CancellationError { break }
                 catch { failures.append("\(file.path) · \(error.localizedDescription)") }
             }
             let notAdded = failures.count - transferFailures
             var changed = await batch.recheck()
+            added.subtract(changed)
             if let backup { changed += await backup.recheck() }
-            failures.append(contentsOf: changed)
+            failures += changed.map { "\($0.path) · The checked copy changed or disappeared." }
             let failed = transferFailures + changed.count
-            let unchecked = queue.progress.total - queue.progress.completed
-            let total = files.count
+            let unchecked = plan.items.count - completed
+            let total = await batch.copiedPhotos
             let qualifier = omitted == 0 ? "" : "selected "
             let drives = backup == nil ? "" : (separate ? " on both drives" : " in both folders")
             if Task.isCancelled || unchecked > 0 {
                 status = "Cancelled with \(unchecked) files unchecked and \(failed) failed checks."
-                for file in plan.items.dropFirst(queue.progress.completed) {
+                for file in plan.items.dropFirst(completed) {
                     failures.append("\(file.url.path) · Cancelled before verification.")
                 }
             } else if failed > 0 {
                 let reason = failures.first?.components(separatedBy: " · ").last ?? "Check the import report."
-                status = "Copy incomplete (\(failed) failed checks, \(added) imported) · \(reason)"
+                status = "Copy incomplete (\(failed) failed checks, \(added.count) imported) · \(reason)"
             } else {
                 let subject = total == 1 ? "1 \(qualifier)photo is" : "All \(total) \(qualifier)photos are"
                 var details = [String]()
@@ -1039,7 +1043,7 @@ final class Library {
                 let note = details.isEmpty ? "" : ", \(details.joined(separator: ", "))"
                 status = "\(subject) copied and checked\(drives)\(note)."
             }
-            if !separate { status += " flowstate can’t tell whether the second copy is on a separate drive." }
+            if !separate { status += " flowstate can’t tell whether the drives are separate." }
             if !failures.isEmpty || error != nil {
                 error = ([error, status].compactMap { $0 } + failures).joined(separator: "\n")
             }
