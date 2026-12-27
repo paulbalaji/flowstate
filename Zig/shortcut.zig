@@ -15,6 +15,7 @@ pub const Action = enum(u8) {
     balance = 10,
     mono = 11,
     compare = 12,
+    compare_photos = 50,
     zoom = 13,
     before = 14,
     navigate = 15,
@@ -28,6 +29,7 @@ pub const Action = enum(u8) {
     toolbar = 23,
     rate = 24,
     flag = 25,
+    label = 51,
     star = 26,
     rotate = 27,
     select_all = 28,
@@ -48,8 +50,6 @@ pub const Action = enum(u8) {
     match_total_exposures = 43,
     swap_crop_aspect = 44,
     accept_crop = 45,
-    compare_photos = 46,
-    label = 47,
     _,
 };
 

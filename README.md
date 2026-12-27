@@ -101,9 +101,11 @@ Run `Scripts/install.sh` to install or update the copy in `/Applications`.
 ## First shoot
 
 1. **Import** with ⇧⌘I. **Add** is the default. It leaves your files where they are and writes no second file. **Copy** puts them in one folder, checks each copy and skips exact duplicates already copied into that folder. Inserting a card also offers to import it.
-2. **Cull** in Grid (G) or Loupe (E). Press 1 to 5 to rate, 0 to clear, P to pick, X to reject and U to unflag. Hold Shift to move to the next photo. Filter by rating, camera, lens, exposure or time, then drag photos into collections or save the search as a smart collection.
+2. **Cull** in Grid (G), Loupe (E) or Compare (C). Press 1 to 5 to rate, 0 to clear, P to pick, X to reject and U to unflag. Use 6 to 9 for red, yellow, green and blue. Repeat a colour to clear it. Hold Shift to move to the next photo. Filter by rating, camera, lens, exposure or time, then drag photos into collections or save the search as a smart collection.
 3. **Develop** with D. Press R to crop, W for white balance, V for Monochrome, J for clipping, `\` for the original and Y for before and after. Click a slider’s name, then use `+` and `−` to change it. Double-click the name to reset it.
 4. **Export** with ⇧⌘E. Choose JPEGs, original RAWs or both. Only selected photos are exported.
+
+In Library, press **C** to compare the selection or one photo and its neighbour. Up to six photos fit on screen. Left and Right step through candidates while the first photo stays put. Press Return to swap the active candidate with the first photo. Up and Down move the highlight. Flags, stars and labels apply only to the highlighted photo. Press G to return to the selection with your choice active.
 
 Tab moves to the next control and Shift-Tab goes back. Use the arrow keys on a focused slider, with Shift for larger steps or Option for fine adjustments. Press Esc to cancel a drag on a slider, the tone curve or a colour wheel. After a drag or a change of photo, Left and Right move between photos again. Space opens Loupe or toggles zoom, even on a focused slider.
 
@@ -166,7 +168,7 @@ Use your own three paths. Keep the project outside the originals and the catalog
 - **0.2.1 planned** · Bring JPEGs closer to what you see in Develop at high ISO, especially in noisy shadows. Use [Colour and Monochrome](https://github.com/paulbalaji/flowstate/issues/74) without Lightroom Classic.
 - **0.2.2 or 0.3.0 planned** · Support [every ISO on all seven cameras](https://github.com/paulbalaji/flowstate/issues/126).
 - **0.3.0 planned** · Use the GPU to update the photo faster as you drag a slider.
-- **Later** · Once every ISO works, [try reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127). Other plans include [masks](https://github.com/paulbalaji/flowstate/issues/52), [free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [healing](https://github.com/paulbalaji/flowstate/issues/22), [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) and [finding the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124).
+- **Later** · Once every ISO works, [try reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127). Other plans include [Compare](https://github.com/paulbalaji/flowstate/issues/46) and [colour labels](https://github.com/paulbalaji/flowstate/issues/47) in Library, [masks](https://github.com/paulbalaji/flowstate/issues/52), [free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [healing](https://github.com/paulbalaji/flowstate/issues/22), [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) and [finding the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124).
 
 Not planned: tethering, merging HDR and panoramas, face search, maps, print, books, slideshows and web galleries. The [north star](docs/north-star.md) says why.
 

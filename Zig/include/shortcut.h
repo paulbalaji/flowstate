@@ -23,6 +23,7 @@ typedef enum sg_action : uint8_t {
     SG_ACTION_BALANCE = 10,
     SG_ACTION_MONO = 11,
     SG_ACTION_COMPARE = 12,
+    SG_ACTION_COMPARE_PHOTOS = 50,
     SG_ACTION_ZOOM = 13,
     SG_ACTION_BEFORE = 14,
     SG_ACTION_NAVIGATE = 15,
@@ -36,6 +37,7 @@ typedef enum sg_action : uint8_t {
     SG_ACTION_TOOLBAR = 23,
     SG_ACTION_RATE = 24,
     SG_ACTION_FLAG = 25,
+    SG_ACTION_LABEL = 51,
     SG_ACTION_STAR = 26,
     SG_ACTION_ROTATE = 27,
     SG_ACTION_SELECT_ALL = 28,
@@ -55,9 +57,7 @@ typedef enum sg_action : uint8_t {
     SG_ACTION_SYNC_IMMEDIATE = 42,
     SG_ACTION_MATCH_TOTAL_EXPOSURES = 43,
     SG_ACTION_SWAP_CROP_ASPECT = 44,
-    SG_ACTION_ACCEPT_CROP = 45,
-    SG_ACTION_COMPARE_PHOTOS = 46,
-    SG_ACTION_LABEL = 47
+    SG_ACTION_ACCEPT_CROP = 45
 } sg_action;
 
 typedef struct {

@@ -54,10 +54,23 @@ import Grain
     guard lib.selected == [order[0], order[3]], lib.current == order[3], lib.active?.flag == Flag.none,
           try catalogue.load().allSatisfy({ $0.colourLabel == nil }) else { throw Failure("Lost selection or marks on return") }
 
+    // A filter can hide either member of the pair while it is being judged.
+    lib.selected = [order[0]]
+    lib.current = order[0]
+    lib.filter = SavedFilter(name: "", stars: 0, exact: true)
+    try key("c")
+    guard let hidden = lib.active?.id else { throw Failure("No candidate under a rating filter") }
+    try key("2")
+    try key("9")
+    guard !lib.visible.contains(where: { $0.id == hidden }), lib.active?.id == hidden,
+          lib.active?.colourLabel == .blue else { throw Failure("A filtered candidate lost its next mark") }
+    try key("g")
+    lib.filter = SavedFilter(name: "")
+    lib.current = order[3]
     lib.selected = Set(order)
     try key("c")
     guard let burst = lib.comparison, burst.state.count == 6 else { throw Failure("Lost the burst") }
-    var seen = Set<String>()
+    var seen = Set<Photo.ID>()
     for _ in order {
         let warm = Set(burst.upcoming.map(\.index))
         for i in 0..<6 { seen.insert(lib.photos[burst.index(i)].id) }
@@ -68,4 +81,8 @@ import Grain
     guard seen == Set(order) else { throw Failure("Unreachable burst frames") }
     try key("g")
     guard lib.selected == Set(order), lib.current == order[3] else { throw Failure("Lost the burst selection") }
+    try key("9")
+    guard lib.photos.allSatisfy({ $0.colourLabel == .blue }) else { throw Failure("Mixed colour labels inverted") }
+    try key("9")
+    guard try catalogue.load().allSatisfy({ $0.colourLabel == nil }) else { throw Failure("Labels reappeared on disk") }
 }
