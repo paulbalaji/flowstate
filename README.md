@@ -105,7 +105,7 @@ Run `Scripts/install.sh` to install or update the copy in `/Applications`.
 3. **Develop** with D. Press R to crop, W for white balance, V for Monochrome, J for clipping, `\` for the original and Y for before and after. Click a slider’s name, then use `+` and `−` to change it. Double-click the name to reset it.
 4. **Export** with ⇧⌘E. Choose JPEGs, original RAWs or both. Only selected photos are exported.
 
-Tab moves to the next control and Shift-Tab goes back. Use the arrow keys on a focused slider, with Shift for larger steps or Option for fine adjustments. After a drag or a change of photo, Left and Right move between photos again. Space opens Loupe or toggles zoom, even on a focused slider.
+Tab moves to the next control and Shift-Tab goes back. Use the arrow keys on a focused slider, with Shift for larger steps or Option for fine adjustments. Press Esc to cancel a slider drag. After a drag or a change of photo, Left and Right move between photos again. Space opens Loupe or toggles zoom, even on a focused slider.
 
 F shows the photo full view, Option-Tab hides the side panels, Option-Shift-Tab hides all panels and F5 to F8 toggle each panel. Right-click the photo in Loupe or Develop to change the **Background Colour** from Darker Grey. See the [full shortcut list](docs/lightroom-coverage.md#mac-shortcuts).
 

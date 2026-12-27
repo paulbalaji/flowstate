@@ -83,7 +83,7 @@ struct DevelopSlider: View {
     @Environment(\.targetAdjustment) private var targetAdjustment
     @Environment(\.activeAdjustment) private var activeAdjustment
     @Environment(\.basicWidth) private var basicWidth
-    @Environment(WorkspaceKeys.Focus.self) private var keyboard
+    @Environment(Library.self) private var lib
     @ViewState private var token: UUID?
     @ViewState private var drag = SliderScale.Drag()
     @GestureState private var pressed = false
@@ -186,6 +186,10 @@ struct DevelopSlider: View {
                         SliderEntry(label: label, scale: scale) { amount in
                             editing = false
                             if let amount { commit(amount) }
+                            // Let AppKit finish moving to the next responder first.
+                            DispatchQueue.main.async {
+                                if let window = lib.keyboard.view?.window, window.firstResponder === window { focusPhoto() }
+                            }
                         }
                         .pointer(.iBeam)
                     } else {
@@ -228,9 +232,14 @@ struct DevelopSlider: View {
             .frame(width: size.width, height: size.height)
     }
 
+    private var ownsDrag: Bool {
+        guard let current = lib.keyboard.drag else { return false }
+        return current.id == token && !current.cancelled
+    }
+
     private func release() {
         guard let token else { return }
-        if keyboard.drag == token { keyboard.drag = nil }
+        if lib.keyboard.drag?.id == token { lib.cancelSlider() }
         self.token = nil
         drag = SliderScale.Drag()
     }
@@ -238,18 +247,18 @@ struct DevelopSlider: View {
     private func slide(width: Double?) -> some Gesture {
         DragGesture(minimumDistance: 0).updating($pressed) { _, state, _ in state = true }.onChanged { event in
             if token == nil {
-                token = UUID()
-                keyboard.drag = token
+                token = lib.beginSlider()
                 focused = true
             }
-            guard keyboard.drag == token else { return }
+            guard ownsDrag else { return }
             if let next = scale.update(&drag, value: value, startX: event.startLocation.x,
                                        x: event.location.x, width: width, fine: NSEvent.modifierFlags.contains(.shift)) {
                 value = next
             }
         }.onEnded { _ in
             defer { release() }
-            guard let token, keyboard.drag == token else { return }
+            guard ownsDrag else { return }
+            lib.keyboard.drag = nil
             switch drag.end(scrub: width == nil) {
             case .commit:
                 finishEdit()
