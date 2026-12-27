@@ -6,11 +6,43 @@ struct SettingsPicker: View {
     let syncing: Bool
     @ViewState var groups: Set<EditGroup>
 
+    @ViewState var presetName = ""
+    @ViewState var folder = ""
+    @ViewState private var conflict: Preset?
+    @FocusState private var enteringPreset: Bool
+    private var renaming: Bool { lib.sheet == .renamePreset }
+    private var saving: Bool { lib.sheet == .savePreset || renaming }
+    private var action: String {
+        if renaming { return "Rename or Move" }
+        if saving { return lib.editingPreset == nil ? "Save" : "Update" }
+        return syncing ? "Sync" : "Copy"
+    }
+
     @ViewState private var subsets = SettingsSubsets()
     @ViewState private var name = ""
     @FocusState private var editingName: Bool
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if renaming {
+                Text("Rename or Move Preset").font(.system(size: Style.title, weight: .medium)).padding(Style.margin)
+            } else {
+                header
+            }
+            if saving { presetFields.disabled(conflict != nil) }
+            Hairline()
+            if !renaming {
+                settings.disabled(lib.subsetAction != nil || conflict != nil)
+                Hairline()
+            }
+            footer
+        }
+        .font(.system(size: 12)).buttonStyle(StudioButtonStyle())
+        .toggleStyle(StudioToggleStyle()).frame(width: renaming ? 540 : 676)
+        .dialogueSurface()
+    }
+
+    private var header: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 if let source = lib.sheetSource {
@@ -18,7 +50,7 @@ struct SettingsPicker: View {
                         .frame(width: 72, height: 48).background(Color.well)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(syncing ? "Sync settings" : "Copy settings")
+                        Text(saving ? "\(action) Preset" : syncing ? "Sync settings" : "Copy settings")
                             .font(.system(size: Style.title, weight: .medium))
                         Text(source.name).font(.fileName(Style.body)).truncationMode(.middle).foregroundStyle(Color.quietInk)
                     }
@@ -29,7 +61,7 @@ struct SettingsPicker: View {
                     Text(count == 1 ? "To 1 other photo" : "To \(count) other photos")
                         .fixedSize().foregroundStyle(Color.ink)
                 }
-                subsetMenu.disabled(lib.subsetAction != nil)
+                if !saving { subsetMenu.disabled(lib.subsetAction != nil) }
             }
             .lineLimit(1).padding(.horizontal, Style.margin).padding(.vertical, 9)
             if syncing, groups.contains(.whiteBalance), let source = lib.sheetSource {
@@ -41,34 +73,65 @@ struct SettingsPicker: View {
                         .foregroundStyle(.secondary).padding(.bottom, 8)
                 }
             }
-            Hairline()
-            HStack(alignment: .top, spacing: 0) {
-                column {
-                    field(.profile)
-                    section("Basic", [.whiteBalance, .exposure, .contrast, .highlights, .shadows,
-                                      .whites, .blacks, .texture, .clarity, .dehaze, .vibrance, .saturation])
+        }
+    }
+
+    private var presetFields: some View {
+        let folders = Set(lib.personal.presets.map(\.group)).union(["My Presets"]).sorted()
+        return HStack(spacing: 8) {
+            Text("Name")
+            StudioField("Preset name", text: $presetName)
+                .focused($enteringPreset).onAppear { enteringPreset = true }
+            Text("Folder").padding(.leading, 8)
+            StudioField("New folder", text: $folder)
+            Menu {
+                ForEach(folders, id: \.self) { title in
+                    Button(title) { folder = title }
                 }
-                column {
-                    section("Curve", [.parametricCurve, .pointCurve])
-                    field(.mixer)
-                    field(.grayMixer)
-                    field(.grading)
-                    field(.grain)
-                    field(.calibration)
-                    section("Detail", [.sharpening, .luminanceNoise, .colorNoise])
-                }
-                column {
-                    section("Lens Corrections", [.distortion, .lensVignette])
-                    field(.transform)
-                    field(.vignette)
-                    field(.crop)
-                }
+                Divider()
+                Button("New Folder…") { folder = "" }
+            } label: { Image(systemName: "folder") }
+                .fixedSize().help("Choose a folder or type a new name")
+        }
+        .padding(.horizontal, Style.margin).padding(.bottom, Style.margin)
+    }
+
+    private var settings: some View {
+        HStack(alignment: .top, spacing: 0) {
+            column {
+                field(.profile)
+                section("Basic", [.whiteBalance, .exposure, .contrast, .highlights, .shadows,
+                                  .whites, .blacks, .texture, .clarity, .dehaze, .vibrance, .saturation])
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .disabled(lib.subsetAction != nil)
-            .padding(.vertical, 14).background(Color.panel)
-            Hairline()
-            HStack(spacing: 6) {
+            column {
+                section("Curve", [.parametricCurve, .pointCurve])
+                field(.mixer)
+                field(.grayMixer)
+                field(.grading)
+                field(.grain)
+                field(.calibration)
+                section("Detail", [.sharpening, .luminanceNoise, .colorNoise])
+            }
+            column {
+                section("Lens Corrections", [.distortion, .lensVignette])
+                field(.transform)
+                field(.rotation)
+                field(.vignette)
+                field(.crop)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 14).background(Color.panel)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 6) {
+            if let conflict {
+                Text("Replace “\(conflict.name)” in “\(conflict.group)”?").lineLimit(1).truncationMode(.middle)
+                Spacer()
+                Button("Cancel") { self.conflict = nil }.keyboardShortcut(.cancelAction)
+                Button("Replace", role: .destructive) { save(replacing: conflict) }
+            } else {
                 switch lib.subsetAction {
                 case .name(let original):
                     nameEditor(original)
@@ -81,23 +144,34 @@ struct SettingsPicker: View {
                         lib.subsetAction = nil
                     }
                 case nil:
-                    Button("Check all") { groups = Set(EditGroup.allCases) }
-                    Button("Check none") { groups.removeAll() }
-                    Button("Modified") { groups = lib.sheetSource?.edits.modifiedGroups ?? [] }
-                        .help("Select only settings that differ from the original defaults")
-                    Button("Default") { groups = EditGroup.standard }
-                        .help("Exclude lens corrections, transform, crop and rotation")
+                    if !renaming { selectionButtons }
                     Spacer(minLength: 8)
                     Button("Cancel") { lib.cancelPresentation() }.keyboardShortcut(.cancelAction)
-                    Button(syncing ? "Sync" : "Copy") { lib.confirmSettings(groups) }
-                        .buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
-                        .disabled(groups.isEmpty)
+                    Button(action) {
+                        if saving { save(replacing: nil) }
+                        else { lib.confirmSettings(groups) }
+                    }
+                    .buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
+                    .disabled(!renaming && groups.isEmpty || saving &&
+                              (presetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                               folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                 }
-            }.padding(Style.margin)
-        }
-        .font(.system(size: 12)).buttonStyle(StudioButtonStyle())
-        .toggleStyle(StudioToggleStyle()).frame(width: 676)
-        .dialogueSurface()
+            }
+        }.padding(Style.margin)
+    }
+
+    @ViewBuilder private var selectionButtons: some View {
+        Button("Check all") { groups = Set(EditGroup.allCases) }
+        Button("Check none") { groups.removeAll() }
+        Button("Modified") { groups = lib.sheetSource?.edits.modifiedGroups ?? [] }
+            .help("Select only settings that differ from the original defaults")
+        Button("Default") { groups = saving ? lib.sheetSource?.edits.presetGroups ?? [] : EditGroup.standard }
+            .help(saving ? "Modified settings except White Balance, Exposure, crop and rotation" :
+                  "Exclude lens corrections, transform, crop and rotation")
+    }
+
+    private func save(replacing: Preset?) {
+        conflict = lib.savePreset(name: presetName, folder: folder, groups: groups, replacing: replacing)
     }
 
     private var subsetMenu: some View {

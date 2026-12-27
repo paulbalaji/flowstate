@@ -1,0 +1,70 @@
+import Grain
+import SwiftUI
+
+// Every open catalogue sees saves immediately. A slow scan started before
+// a write must never put the old list back.
+@MainActor @Observable
+final class PersonalPresets {
+    static let shared = PersonalPresets(root: Projects.home.appending(path: "Presets"))
+    let store: PresetStore
+    private(set) var presets = [Preset]()
+    private(set) var failures = [String]()
+    private var scan: Task<Void, Never>?
+
+    init(root: URL) { store = PresetStore(root: root) }
+
+    func reload() {
+        scan?.cancel()
+        scan = Task {
+            let result = await Task.detached(priority: .userInitiated) { [store] in store.scan() }.value
+            guard !Task.isCancelled else { return }
+            presets = result.presets
+            failures = result.failures
+        }
+    }
+
+    func changed(_ preset: Preset, deleted: Bool = false) {
+        presets.removeAll { $0.id == preset.id }
+        if !deleted { presets.append(preset) }
+        reload()
+    }
+}
+
+extension Library {
+    func beginPreset(_ original: Preset? = nil, rename: Bool = false) {
+        guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, rename || active != nil,
+              original == nil || original?.saved != nil else { return }
+        editingPreset = original
+        sheet = rename ? .renamePreset : .savePreset
+    }
+
+    func savePreset(name: String, folder: String, groups: Set<EditGroup>, replacing: Preset?) -> Preset? {
+        guard sheet == .savePreset || sheet == .renamePreset, error == nil else { return nil }
+        let source = sheet == .savePreset ? sheetSource : nil
+        if let source, active?.id != source.id || active?.edits != source.edits {
+            sheet = nil
+            error = "The photo or its settings changed. Review the photo and try again."
+            return nil
+        }
+        do {
+            let saved = try personal.store.save(name: name, folder: folder, edits: source?.edits, raw: source?.isRaw ?? false,
+                                                groups: groups, original: editingPreset, replacing: replacing)
+            personal.changed(saved)
+            if appliedPreset?.preset == saved.id { appliedPreset = nil }
+            savedFolder = saved.group
+            sheet = nil
+        } catch let conflict as PresetConflict { return conflict.existing }
+        catch { self.error = error.localizedDescription }
+        return nil
+    }
+
+    func deletePreset(_ preset: Preset, restoring: Bool = false) {
+        do {
+            if restoring { try personal.store.restore(preset) }
+            else { try personal.store.trash(preset) }
+            personal.changed(preset, deleted: !restoring)
+            registerUndo { $0.deletePreset(preset, restoring: !restoring) }
+            undo?.setActionName("Delete Preset")
+        } catch { self.error = error.localizedDescription }
+    }
+}

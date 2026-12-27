@@ -212,7 +212,9 @@ struct Inspector: View {
                 MixerPanel(value: colourEdits, monochrome: monochrome, tab: $lib.panels.mixer)
             }
             section("Colour Grading") { GradingPanel(value: colourEdits, selected: $lib.panels.grading) }
-            section("Grain", open: true) { GrainPanel(value: staged(\.finishing, FinishingEdits())) }
+            section("Grain", open: true) {
+                GrainPanel(lib: lib, type: grainType, value: staged(\.finishing, FinishingEdits())).id(photo.id)
+            }
             section("Detail") {
                 DetailPanel(value: staged(\.finishing, FinishingEdits()), lib: lib, photo: displayed)
             }
@@ -233,6 +235,8 @@ struct Inspector: View {
         }
     }
 
+    var grainType: Binding<GrainType> { setting(\.grainType) }
+
     private var basic: some View {
         let values = staged(\.basic, BasicEdits())
         let rainbow = Color.railRainbow
@@ -240,7 +244,8 @@ struct Inspector: View {
             let mono = values.wrappedValue.profile.isMonochrome
             named("Profile", edited: values.wrappedValue.profile != .colour) {
                 StudioPicker("Profile", selection: setting(\.profile), options: Profile.allCases, inline: .leading,
-                             edited: values.wrappedValue.profile != .colour) { $0.title }
+                             edited: values.wrappedValue.profile != .colour,
+                             hover: { lib.hover(.profile($0), inside: $1) }) { $0.title }
                     .id(photo.id)
                 Button { lib.monochrome() } label: { Text("B&W").padding(.horizontal, 6) }
                     .buttonStyle(ToolButtonStyle(active: mono, word: true, width: nil, height: 20)).help("Black and white (V)")

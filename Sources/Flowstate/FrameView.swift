@@ -45,6 +45,7 @@ struct FrameView: View {
     /// A word on the photo itself, not on the space around it.
     var plate: String?
     var scrubbing = false
+    var preview: Edits?
     var cropEditor: Library?
     var sampling: ((CGPoint) -> Void)?
     var zoom = 0
@@ -71,11 +72,12 @@ struct FrameView: View {
         } else {
             var picture: Photo {
                 var copy = photo
-                if before { copy.edits = Edits() }
+                if let preview { copy.edits = preview }
+                else if before { copy.edits = Edits() }
                 return copy
             }
             DevelopPhoto(engine: engine, photo: picture, revision: originalRevision, clipping: clipping,
-                         cropEditor: before ? nil : cropEditor, sampling: sampling, main: edge == 2048, scrubbing: scrubbing,
+                         cropEditor: before ? nil : cropEditor, sampling: sampling, main: edge == 2048, scrubbing: scrubbing, previewing: preview != nil,
                          zoom: zoom, centre: centre, toggleZoom: toggleZoom, openingIn: openingIn, plate: plate)
                 .id(source)
         }
@@ -91,6 +93,7 @@ private struct DevelopPhoto: View {
     let sampling: ((CGPoint) -> Void)?
     let main: Bool
     let scrubbing: Bool
+    let previewing: Bool
     let zoom: Int
     let centre: Binding<CGPoint>
     let toggleZoom: (() -> Void)?
@@ -120,7 +123,7 @@ private struct DevelopPhoto: View {
                 if let thumbnail = engine.cachedPreview(photo, edge: 640) {
                     Image(decorative: thumbnail, scale: 1).resizable().scaledToFit()
                 } else {
-                    Color.clear.overlay { if loading { ProgressView().controlSize(.small) } }
+                    Color.clear.overlay { if loading && !previewing { ProgressView().controlSize(.small) } }
                         .task {
                             do {
                                 try await Task.sleep(for: .milliseconds(180))
@@ -167,7 +170,7 @@ private struct DevelopPhoto: View {
 
     private func canvas(_ dimensions: CGSize, _ pixels: CGRect) -> some View {
         PhotoCanvas(engine: engine, picture: photo, revision: revision, clipping: clipping, main: main,
-                    scrubbing: scrubbing, viewport: pixels, canvas: dimensions, zoom: native == nil ? 0 : zoom,
+                    scrubbing: scrubbing, previewing: previewing, viewport: pixels, canvas: dimensions, zoom: native == nil ? 0 : zoom,
                     prepared: { preview, full in
             if size != preview { size = preview }
             if native != full { native = full }
