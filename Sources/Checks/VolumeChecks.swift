@@ -38,7 +38,10 @@ extension Checks {
             var pending: DeliveryBatch?
             var options = ExportOptions()
             options.prefix = "Pending"
-            let identified = try volume.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString != nil
+            func identifier() throws -> String? {
+                try URL(fileURLWithPath: volume.path).resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
+            }
+            let original = try identifier()
             do {
                 pending = try await engine.prepareExport([photo], catalogue: [], folder: volume, options: options)
                 deliveryTime += try await ContinuousClock().measure {
@@ -63,6 +66,8 @@ extension Checks {
                        stopped.failed == ["Pending-0001.jpg · “FSTEST” is disconnected. Reconnect it and try again. Originals are safe. No partial file was exported."],
                        "\(format) never delivers into a bare mount folder after ejection \(stopped.failed)")
             try disk("attach", "-quiet", "-nobrowse", "-noautoopen", "-mountpoint", volume.path, image.path)
+            // macOS 15 gives a FAT32 drive a new identifier on every mount.
+            let returned = try identifier(), identified = original != nil && returned == original
             let again = pending.retry([stopped])
             let resumed: DeliveryReport?
             if let again { resumed = try await engine.export(again)[0] } else { resumed = nil }
@@ -74,13 +79,14 @@ extension Checks {
             }
             try disk("detach", volume.path)
             try manager.removeItem(at: image)
+            try expect(identified || format.hasPrefix("MS-DOS"), "\(format) keeps its identifier when it reconnects")
             if identified {
                 try expect(resumed?.failed == [] && arrived,
                            "\(format) carries on after the same drive reconnects \(resumed?.failed ?? [])")
             } else {
                 try expect(resumed?.failed == ["Pending-0001.jpg · “FSTEST” was disconnected. Start the export again. Originals are safe. No partial file was exported."] &&
                            !arrived && restarted?.failed == [] && restarted?.written.count == 1,
-                           "\(format) has no identifier, so a drive that returns needs a new export \(resumed?.failed ?? [])")
+                           "\(format) changed its identifier, so a drive that returns needs a new export \(resumed?.failed ?? [])")
             }
         }
         print("Export and replacement checks across all four file systems took \(deliveryTime)")
