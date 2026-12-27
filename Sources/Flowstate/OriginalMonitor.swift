@@ -28,6 +28,7 @@ extension Library {
     private var pendingDiscovery = false
     private let events = FolderEvents()
     private var watch: Task<Void, Never>?
+    private var baseline: NSObjectProtocol?
     private var task: Task<Void, Never>?
     private var pending = false
     private var force = false
@@ -36,6 +37,16 @@ extension Library {
         self.library = library
         discovery = FolderDiscovery(excluding: library.catalogue.previews)
         audit = OriginalAudit(cache: library.catalogue.previews, project: library.catalogue.projectURL, receipts: receipts)
+        baseline = NotificationCenter.default.addObserver(forName: OriginalAudit.baseline, object: nil, queue: nil) { [weak self] note in
+            guard let update = note.object as? OriginalAudit.Update else { return }
+            Task { @MainActor in
+                guard let library = self?.library, library.monitor === self,
+                      let photo = library.photos.first(where: { $0.url == update.url }),
+                      photo.digest == update.old, photo.dngDigest == nil else { return }
+                do { _ = try library.applyDNGUpdates([update.url: update]) }
+                catch { library.error = error.localizedDescription }
+            }
+        }
         watchFolders()
     }
 
@@ -49,6 +60,7 @@ extension Library {
     }
 
     func stop() {
+        if let baseline { NotificationCenter.default.removeObserver(baseline) }
         watch?.cancel()
         Task { [events] in await events.stop() }
         cancelDiscovery()
@@ -126,15 +138,18 @@ extension Library {
         library.checkingOriginals = true
         task = Task(priority: .utility) { [weak self, photos = library.photos, audit] in
             do {
-                let issues = try await audit.scan(photos, verifyAll: verifyAll) { [weak self] early in
+                let (issues, updates) = try await audit.review(photos, verifyAll: verifyAll) { [weak self] early in
                     guard !Task.isCancelled, let library = self?.library, library.canUpdateOriginals else { return }
                     library.showOriginalIssues(library.originalIssues.merging(early) { _, new in new })
                 }
                 guard !Task.isCancelled, let self, let library = self.library else { return }
                 if library.canUpdateOriginals {
+                    let changed = try library.applyDNGUpdates(updates)
                     library.showOriginalIssues(issues)
                     try await library.resolveBalances()
-                    if verifyAll {
+                    if changed {
+                        library.status = "Metadata changed outside flowstate. Your edits are unchanged."
+                    } else if verifyAll {
                         library.status = "Last check · " + (issues.isEmpty ? "All originals verified" : "\(issues.count) unavailable")
                     }
                 } else {

@@ -207,6 +207,7 @@ extension Imaging {
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
             throw Failure("Invalid or unsupported image.")
         }
+        var dngDigest: String?
         let image: CGImage
         try Self.checkJPEG(source)
         if bytes != nil {
@@ -217,12 +218,14 @@ extension Imaging {
                 kCGImageSourceShouldCacheImmediately: true
             ] as CFDictionary) else { throw Failure("Cannot open the preview for \(input.lastPathComponent).") }
             image = embedded
+            if let bytes { dngDigest = Self.dngDigest(input, bytes) }
         } else {
             if Self.raw.contains(input.pathExtension.lowercased()) {
                 let data = try Self.readCameraFile(input, limit: Self.originalLimit)
                 guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest else {
                     throw Failure("Original changed during import.")
                 }
+                dngDigest = Self.dngDigest(input, data)
                 let camera = try EngineFrame(data).applying(.rawDefaults)
                 let frame = try camera.needsFit ? camera : camera.reduced(edge: 2048)
                 image = try develop(frame, edits: .rawDefaults, edge: 2048)
@@ -235,6 +238,7 @@ extension Imaging {
         let correctable = bytes == nil ? Self.supportsLensCorrection(input) : corrections?.adjustable == true
         var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer, correctable: correctable,
                                  width: image.width, height: image.height)
+        photo.dngDigest = dngDigest
         photo.picture = Picture(image)?.signature
         let preview = bytes == nil ? (photo.isRaw ? Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
         if let file = file(preview) {

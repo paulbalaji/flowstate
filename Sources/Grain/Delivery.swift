@@ -227,7 +227,10 @@ package struct DeliveryReport: Sendable {
         guard !data.isEmpty else { throw Failure("The exported file is empty.") }
         let digest = Data(SHA256.hash(data: data))
         let expected = digest.map { String(format: "%02x", $0) }.joined()
-        if output.kind == .original && expected != output.source.digest { throw Failure.changedOriginal }
+        if output.kind == .original {
+            guard expected == output.source.digest else { throw Failure.changedOriginal }
+            Imaging.recordBaseline(output.source, data)
+        }
         try Task.checkCancellation()
         let temporary = url.deletingLastPathComponent().appending(path: ".\(UUID())")
         let directory = parent.fileDescriptor

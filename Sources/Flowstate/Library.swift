@@ -502,6 +502,20 @@ final class Library {
         viewer.canEdit(photo, issue: issue(for: photo))
     }
 
+    func applyDNGUpdates(_ updates: [URL: OriginalAudit.Update]) throws -> Bool {
+        guard !updates.isEmpty else { return false }
+        let slots = photos.indices.filter { updates[photos[$0].url] != nil }
+        let changes = try catalogue.acceptDNGUpdates(updates, for: slots.map { photos[$0] })
+        guard !changes.isEmpty else { return false }
+        let changed = zip(slots, changes).contains { photos[$0].digest != $1.digest }
+        for (slot, photo) in zip(slots, changes) { photos[slot] = photo }
+        if changed {
+            pendingBalances = Dictionary(grouping: photos.indices.filter { photos[$0].pendingBalance }) { photos[$0].digest }
+            index(changed: slots)
+        }
+        return changed
+    }
+
     func showOriginalIssues(_ issues: [URL: OriginalIssue]) {
         // A drive can go offline and return during one edit, while the
         // monitor is paused. Retry provisional RAW frames even then.
@@ -1895,7 +1909,7 @@ extension Library {
             var existing = library.model.find(parentKey)
             if let parent {
                 guard let slot = library.model.slot(parent) ?? existing,
-                      library.photos[slot].digest == first.digest else {
+                      library.model.slot(parent) == slot || library.photos[slot].digest == first.digest else {
                     throw Failure("The original for this virtual copy is missing or has changed.")
                 }
                 records[0] = first.rejoining(library.photos[slot])

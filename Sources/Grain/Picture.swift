@@ -67,7 +67,7 @@ extension Catalogue.Journal {
         if !owners.isEmpty {
             let items = Dictionary(uniqueKeysWithValues: photos.lazy.filter { owners.contains($0.id) }.map { ($0.id, $0) })
             for record in records {
-                guard let photo = items[PathKey(record.owner)], photo.digest == record.photo.digest,
+                guard let photo = items[PathKey(record.owner)], photo.digest == (record.ownerDigest ?? record.photo.digest),
                       photo.virtualCopy == record.photo.virtualCopy else {
                     throw Failure("The original changed. Reopen the catalogue and try again.")
                 }

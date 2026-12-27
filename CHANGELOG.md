@@ -59,6 +59,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Stop Tracking and Locate Folder act on the chosen folder even when two names look identical.
 - **Before** keeps showing the original on both displays while you browse presets, profiles and grain types.
 - Typing a filename prefix in Export stays responsive with thousands of photos selected.
+- Keep editing and exporting supported DNGs after another app saves metadata, when flowstate can verify the picture is unchanged.
 - Develop reports persistent display failures and marks transparent PNG and TIFF photos as previews when full-size detail is unavailable.
 - The grid toolbar fits the smallest window. In narrow windows, open Shooting Statistics from the Library menu.
 - When every file is skipped, Export says nothing was exported.
