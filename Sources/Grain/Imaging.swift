@@ -92,6 +92,7 @@ extension Edits {
 }
 
 package actor Imaging {
+    private var livePicture: PicturePreview?
     private var canvasRenderer: CanvasFrame.Renderer?
     private var lastCanvas: (id: String, digest: String, revision: Int, edits: Edits, frame: CanvasFrame)?
 
@@ -101,9 +102,26 @@ package actor Imaging {
            lastCanvas.revision == revision, lastCanvas.edits == photo.edits { return lastCanvas.frame }
         let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
         canvasRenderer = renderer
-        let picture = try load(photo, edge: 2048)
-        let frame = try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
-                                    outdated: picture.outdated)
+        let frame = try autoreleasepool {
+            if !photo.isRaw, let source = try picturePreview(photo) {
+                if livePicture?.source !== source {
+                    livePicture = nil
+                    let samples = try proPhoto(source, Int(source.extent.width), Int(source.extent.height))
+                    livePicture = try PicturePreview(source, samples: samples, nativeEdge: max(photo.width, photo.height))
+                }
+                if let livePicture, livePicture.opaque {
+                    let image = try livePicture.render(photo.edits, device: renderer.queue.device)
+                    return try CanvasFrame(renderer: renderer, context: context, image: image, outdated: false)
+                }
+            } else {
+                livePicture = nil
+            }
+            // RAW treatments, saved proxies and transparent pixels need their
+            // export stages. Never retry a failed live edit with different pixels.
+            let picture = try load(photo, edge: 2048)
+            return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
+                                   outdated: picture.outdated)
+        }
         lastCanvas = (photo.id, photo.digest, revision, photo.edits, frame)
         return frame
     }

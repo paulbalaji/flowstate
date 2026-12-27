@@ -2,6 +2,7 @@
 //! as the export path. The native boundary only dispatches Metal commands.
 const std = @import("std");
 const d = @import("develop.zig");
+const rgb_source = @import("rgb_develop.zig");
 const raw = @import("raw_develop.zig");
 const gamut = @import("gamut.zig");
 const sdr = @import("sdr_profile.zig");
@@ -57,7 +58,7 @@ fn pair(v: @Vector(2, f64)) [2]f32 {
 const Metal = opaque {};
 extern fn sg_metal_available() bool;
 extern fn sg_metal_prepare(usize, usize, ?[*]sdr.Linear, *[*]f32, *[*]Pixel, **Tables) ?*Metal;
-extern fn sg_metal_render(*Metal, *const [11]usize, [*]const Pass, usize, *f64) bool;
+extern fn sg_metal_render(*Metal, *const [11]usize, [*]const Pass, usize, *f64, ?*anyopaque) bool;
 extern fn sg_metal_release(*Metal) void;
 
 const Pass = extern struct {
@@ -319,6 +320,7 @@ const Colour = extern struct {
     vals_count: u32 = 0,
     grid: u32 = 0,
     count: u32,
+    profile_saturation: f32 = 1,
 };
 
 const Source = extern struct {
@@ -336,6 +338,7 @@ const Preview = struct {
     frame: ?*const raw.Prepared,
     linear: bool,
     previous: ?raw.Settings = null,
+    rgb_profile: ?[2]f32 = null,
     cells: [2]f64 = .{ 0, 0 },
     reject: f32 = 0,
     grain_size: [2]usize = .{ 0, 0 },
@@ -373,6 +376,14 @@ const Preview = struct {
             if (options.monochrome) flags |= 1 << 25;
             if (frame.reverse) flags |= 1 << 26;
             try self.camera(frame, options);
+        } else if (options.custom_white) {
+            const light = try rgb_source.lighting(.{ .exposure_ev = options.exposure_ev, .temperature = options.temperature, .tint = options.tint });
+            if (light) |columns| {
+                for (columns, 0..) |column, c| {
+                    inline for (0..3) |r| t.camera_matrix[r][c] = column[r];
+                }
+                flags |= 1 << 29;
+            }
         }
         if (!std.meta.eql(s.calibration, @TypeOf(s.calibration){})) {
             try s.calibration.validate();
@@ -425,6 +436,13 @@ const Preview = struct {
             .hues = s.calibration.hue,
             .sat = s.calibration.saturation,
         };
+        // Finished-picture profiles apply contrast and saturation ahead of
+        // Calibration. Reuse the RAW tone table since these are exclusive.
+        if (self.rgb_profile) |profile| {
+            tone.build(&t.camera_tone, null, tone.middle, .{ .contrast = profile[0] }, true);
+            data.profile_saturation = 1 + profile[1] / 100;
+            flags |= 1 << 30;
+        }
         if (s.profile) |profile| {
             if (profile.colour) |map| {
                 if (map.bytes.len > t.hsv.len) return error.InvalidProfile;
@@ -456,7 +474,7 @@ const Preview = struct {
         var src: u32 = 0;
         if (s.highlights != 0 or s.shadows != 0) {
             // Camera, Calibration, Contrast, endpoints and creative profile.
-            const early = 2 | 4 | 8 | 16 | (0xfff << 15);
+            const early = 2 | 4 | 8 | 16 | (0xfff << 15) | (3 << 29);
             plan.sizes[3] = self.width * self.height * 12;
             plan.add("colour", flags & early, self.width, self.height, .{ 0, 3, 0, 0 }, data);
             try plan.local(self.width, self.height, s);
@@ -570,7 +588,18 @@ const Preview = struct {
         plan.add("deliver", flags, g.width, g.height, .{ input, 1, if (s.grain != 0) 10 else 0, 0 }, data);
     }
 
-    fn render(self: *Preview, options: raw.Settings, seconds: *f64) !void {
+    fn submit(self: *Preview, plan: *Plan, seconds: *f64, target: ?*anyopaque) !void {
+        if (target != null) {
+            const final = &plan.passes[plan.count - 1];
+            final.features |= 1 << 28;
+            // Finished-picture export encodes ProPhoto directly. Only the
+            // camera pipeline and explicit destinations compress gamut.
+            if (self.frame == null and !self.linear) final.features |= 1 << 31;
+        }
+        if (!sg_metal_render(self.metal, &plan.sizes, &plan.passes, plan.count, seconds, target)) return error.Metal;
+    }
+
+    fn render(self: *Preview, options: raw.Settings, seconds: *f64, target: ?*anyopaque) !void {
         if (!(@abs(options.exposure_ev) <= 5)) return error.InvalidAmount;
         const s = if (options.develop) |settings| settings.* else d.Settings{};
         var plan = Plan{};
@@ -592,14 +621,14 @@ const Preview = struct {
         {
             self.previous = null;
             try self.colour(&plan, options, s, 1, true);
-            if (!sg_metal_render(self.metal, &plan.sizes, &plan.passes, plan.count, seconds)) return error.Metal;
+            try self.submit(&plan, seconds, target);
             return;
         }
         plan.sizes[4] = w * h * 12;
         if (@backingInt(first) < @backingInt(restart.Stage.texture)) try self.colour(&plan, options, s, 4, false);
         if (@backingInt(first) < @backingInt(restart.Stage.distortion)) self.spatial_slot = try plan.spatial(w, h, self.edge, s);
         try self.finish(&plan, s, self.spatial_slot, first);
-        if (!sg_metal_render(self.metal, &plan.sizes, &plan.passes, plan.count, seconds)) return error.Metal;
+        try self.submit(&plan, seconds, target);
         try self.edits.remember(s);
         self.edits.stage = .grain;
         self.previous = camera_settings;
@@ -634,8 +663,40 @@ pub export fn sg_preview_prepare(w: usize, h: usize, edge: usize, source: ?*cons
 }
 
 pub export fn sg_preview_render(p: *Preview, options: *const raw.Settings, seconds: *f64) ?[*]const Pixel {
-    p.render(options.*, seconds) catch return null;
+    p.render(options.*, seconds, null) catch return null;
     return p.output;
+}
+
+// Decode once into the shared input with the same table as export. Alpha
+// needs a separate geometry plane and stays with the RGBA export stages.
+pub export fn sg_preview_decode(input: [*]f32, source: [*]const Pixel, w: usize, h: usize) bool {
+    if (w == 0 or h == 0 or @max(w, h) > 4096) return false;
+    const pixels = source[0 .. w * h];
+    for (pixels) |pixel| if (pixel[3] != 65535) return false;
+    var picture = d.Picture{ .pixels = input[0 .. w * h * 3], .width = w, .height = h, .full_long_edge = @max(w, h) };
+    const job = rgb_source.Source{ .pixels = pixels, .light = null };
+    d.parallel(&picture, &job, rgb_source.Source.rows) catch return false;
+    return true;
+}
+
+pub export fn sg_preview_texture(p: *Preview, settings: *const raw.Settings, target: *anyopaque) bool {
+    var seconds: f64 = undefined;
+    p.render(settings.*, &seconds, target) catch return false;
+    return true;
+}
+
+pub export fn sg_rgb_texture(p: *Preview, settings: *const rgb_source.Settings, target: *anyopaque) bool {
+    if (p.frame != null) return false;
+    const profile: ?[2]f32 = if (settings.profile) |s| .{ s.contrast, s.saturation } else null;
+    if (!std.meta.eql(profile, p.rgb_profile)) p.previous = null;
+    p.rgb_profile = profile;
+    return sg_preview_texture(p, &.{
+        .exposure_ev = settings.exposure_ev,
+        .temperature = settings.temperature,
+        .tint = settings.tint,
+        .custom_white = settings.temperature != 6500 or settings.tint != 0,
+        .develop = settings.develop,
+    }, target);
 }
 
 pub export fn sg_preview_release(p: ?*Preview) void {

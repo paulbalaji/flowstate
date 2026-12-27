@@ -63,3 +63,46 @@ package final class CanvasFrame: @unchecked Sendable {
         return command
     }
 }
+
+// Only Imaging accesses this mutable preview. Source identity changes on
+// re-decode, including replacement of an original at the same URL.
+final class PicturePreview {
+    let source: CIImage
+    private let handle: OpaquePointer
+    private let width, height: Int
+    let opaque: Bool
+
+    init(_ source: CIImage, samples: [UInt16], nativeEdge: Int) throws {
+        self.source = source
+        width = Int(source.extent.width)
+        height = Int(source.extent.height)
+        var input: UnsafeMutablePointer<Float>?
+        guard let prepared = sg_preview_prepare(width, height, max(nativeEdge, width, height), nil, &input) else {
+            throw Failure("Could not prepare the preview.")
+        }
+        handle = prepared
+        opaque = sg_preview_decode(input, samples, width, height)
+    }
+
+    deinit { sg_preview_release(handle) }
+
+    func render(_ edits: Edits, device: MTLDevice) throws -> CIImage {
+        try edits.withEngineSettings(edge: 2048) { develop in
+            var w = 0, h = 0
+            guard sg_develop_size(width, height, develop, &w, &h) == 0 else { throw Failure("Could not apply these settings.") }
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Unorm, width: w, height: h, mipmapped: false)
+            descriptor.storageMode = .private
+            descriptor.usage = [.shaderRead, .shaderWrite]
+            guard let space = Imaging.proPhotoSpace(), let target = device.makeTexture(descriptor: descriptor) else {
+                throw Failure("Could not create the preview.")
+            }
+            let ok = edits.withPictureSettings(develop) { settings in
+                sg_rgb_texture(handle, &settings, Unmanaged.passUnretained(target as AnyObject).toOpaque())
+            }
+            guard ok, let image = CIImage(mtlTexture: target, options: [.colorSpace: space]) else {
+                throw Failure("Could not draw the preview.")
+            }
+            return image.transformed(by: CGAffineTransform(translationX: 0, y: CGFloat(h)).scaledBy(x: 1, y: -1))
+        }
+    }
+}

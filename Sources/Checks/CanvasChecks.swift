@@ -29,7 +29,16 @@ extension Checks {
             photo.edits.turns = turn
             photo.edits.exposure = -Double(turn) / 3
             photo.edits.contrast = 1 + Double(turn) / 10
-            if turn == 2 { photo.edits.crop = .square }
+            if turn == 1 {
+                photo.edits.warmth = 1000
+                photo.edits.tint = 18
+                photo.edits.profile = .vivid
+            }
+            if turn == 2 {
+                photo.edits.crop = .square
+                photo.edits.profile = .soft
+                photo.edits.basic?.highlights = -20
+            }
             let frame = try await viewer.canvas(photo, revision: 0)
             let reference = try await viewer.preview(photo, edge: 2048)
             frames.append((frame, reference))

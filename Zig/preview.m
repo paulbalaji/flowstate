@@ -109,9 +109,14 @@ void *sg_metal_prepare(size_t bytes, size_t tables, void *samples,
     }
 }
 
-bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size_t count, double *seconds) {
+bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size_t count, double *seconds, void *target) {
     @autoreleasepool {
         SGPreview *picture = (__bridge SGPreview *)handle;
+        id<MTLTexture> texture = (__bridge id<MTLTexture>)target;
+        if (texture && (count == 0 || texture.width != passes[count - 1].width ||
+                        texture.height != passes[count - 1].height ||
+                        texture.pixelFormat != MTLPixelFormatRGBA16Unorm ||
+                        !(texture.usage & MTLTextureUsageShaderWrite))) return false;
         for (unsigned i = 3; i < 11; ++i) {
             if (sizes[i] <= picture->buffers[i].length) continue;
             picture->buffers[i] = [library.device newBufferWithLength:sizes[i] options:MTLResourceStorageModePrivate];
@@ -128,6 +133,7 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
                 [encoder endEncoding];
                 return false;
             }
+            if (texture && i == count - 1) [encoder setTexture:texture atIndex:0];
             [encoder setComputePipelineState:state];
             for (unsigned j = 0; j < 4; ++j)
                 [encoder setBuffer:picture->buffers[pass->slots[j]] offset:0 atIndex:j];

@@ -324,7 +324,7 @@ extension Imaging {
     }
 
     // Colour management in and out. Core Image changes nothing else here.
-    private func proPhoto(_ picture: CIImage, _ width: Int, _ height: Int) throws -> [UInt16] {
+    func proPhoto(_ picture: CIImage, _ width: Int, _ height: Int) throws -> [UInt16] {
         guard let space = Self.proPhotoSpace() else { throw Failure("Could not read the image.") }
         return try [UInt16](unsafeUninitializedCapacity: width * height * 4) { pixels, count in
             guard let address = pixels.baseAddress else { throw Failure("Could not read the image.") }

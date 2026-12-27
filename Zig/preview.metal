@@ -3,6 +3,7 @@ using namespace metal;
 #pragma STDC FP_CONTRACT OFF
 
 constant uint features [[function_constant(0)]];
+constant bool canvas = (features & (1u << 28)) != 0;
 typedef packed_float3 RGB;
 struct Span {
     uint first, last;
@@ -25,6 +26,7 @@ struct Colour {
     float exposure, vibrance, saturation, tint;
     RGB hues, sat;
     uint huesCount, satsCount, valsCount, grid, count;
+    float profileSaturation;
 };
 
 float low(float3 v) {
@@ -249,7 +251,8 @@ float3 deliverColour(float3 rgb, device const Tables &t) {
     return saturate(convertToTarget(compress<true>(rgb, t), t));
 }
 ushort4 encode(float3 v, device const Tables &t) {
-    v = deliverColour(v, t);
+    if (features & (1u << 31)) v = saturate(v);
+    else v = deliverColour(v, t);
     if (features & (1 << 27)) return ushort4(ushort3(round(v * 65535)), 65535);
     float3 x = sqrt(v) * 4096;
     return ushort4(
@@ -405,15 +408,22 @@ float3 camera(float3 codes, device const Tables &t, bool mono) {
 }
 
 kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
-
+                   texture2d<float, access::write> target [[texture(0), function_constant(canvas)]],
                    device const Tables &t [[buffer(4)]], constant Colour &p [[buffer(5)]],
                    uint2 pos [[thread_position_in_grid]]) {
     uint i = pos.y * p.width + pos.x;
     float3 v = src[(features & (1 << 26)) ? p.count - i - 1 : i];
     if (features & 2)
         v = camera(v, t, (features & (1 << 25)) != 0);
+    else if (features & (1u << 29))
+        v = transform(t.cameraMatrix, v);
     else
         v *= p.exposure;
+    if (features & (1u << 30)) {
+        for (uint c = 0; c < 3; ++c) v[c] = lookup(t.cameraTone, v[c], false);
+        float y = grey(v);
+        v = y + (v - y) * p.profileSaturation;
+    }
     if (features & 4) v = calibrate(v, p);
     if (features & (1 << 15)) v = profileHSV(v, t, p);
     if (features & (1 << 17)) v = composite(t.profilePoint[0], v, true);
@@ -448,7 +458,9 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
                 v[c] = x * (1 + k) / (1 + x * k);
             }
         }
-    if (features & 1)
+    if (canvas)
+        target.write(float4(encode(v, t)) / 65535.f, pos);
+    else if (features & 1)
         ((device ushort4 *)dst)[i] = encode(v, t);
     else
         ((device RGB *)dst)[i] = v;
@@ -1159,6 +1171,7 @@ kernel void grainField(device float2 *field [[buffer(0)]], device const Tables &
     field[pos.y * p.width + pos.x] = v;
 }
 kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[buffer(1)]],
+                    texture2d<float, access::write> target [[texture(0), function_constant(canvas)]],
                     device const float2 *field [[buffer(2)]], device const Tables &t [[buffer(4)]],
                     constant Effects &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
     uint i = pos.y * p.width + pos.x;
@@ -1170,7 +1183,8 @@ kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[b
         float3 fade = min(1.f, p.taper * min(root, 1 - root));
         v += (amount.x + amount.y) * root * (1 + 1.6f * sqrt(root)) * fade;
     }
-    dst[i] = encode(v, t);
+    if (canvas) target.write(float4(encode(v, t)) / 65535.f, pos);
+    else dst[i] = encode(v, t);
 }
 
 // The source texture holds sRGB codes in photo order, top row first.

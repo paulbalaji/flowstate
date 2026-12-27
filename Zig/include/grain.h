@@ -168,6 +168,13 @@ typedef struct {
     bool (*cancelled)(void); // As in sg_raw_settings
 } sg_rgb_settings;
 
+// Decode opaque ProPhoto samples once into the prepared input. False for
+// transparency. Draw into a caller-owned, writable RGBA16Unorm MTLTexture
+// of the exact edited size. The command has completed when the call returns.
+bool sg_preview_decode(float *input, const uint16_t *source, size_t width, size_t height);
+bool sg_preview_texture(sg_preview *preview, const sg_raw_settings *settings, void *target);
+bool sg_rgb_texture(sg_preview *preview, const sg_rgb_settings *settings, void *target);
+
 // Same Develop stages for a finished RGB picture. Source and output are
 // tightly packed ProPhoto RGBA16 with premultiplied alpha and must not
 // overlap. Geometry moves the alpha too, no other edit changes it. Query

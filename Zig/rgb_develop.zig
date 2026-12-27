@@ -100,7 +100,7 @@ const to_xyz = [9]f64{
 // Exposure and white balance as one matrix, or null when neither moved. The
 // picture is already balanced, so 6500 K and 0 mean as it is. Scaling the
 // Bradford cones moves the chosen white to that point.
-fn lighting(edits: Settings) !?[3]@Vector(3, f32) {
+pub fn lighting(edits: Settings) !?[3]@Vector(3, f32) {
     const gain = @exp2(edits.exposure_ev);
     if (gain == 1 and edits.temperature == 6500 and edits.tint == 0) return null;
     const from = try wb.sliderCones(edits.temperature, edits.tint);
@@ -124,11 +124,11 @@ fn encodeRows(output: []Pixel, picture: *stages.Picture, first: usize, end: usiz
     }
 }
 
-const Source = struct {
+pub const Source = struct {
     pixels: []const Pixel,
     light: ?[3]@Vector(3, f32),
 
-    fn rows(self: *const Source, picture: *stages.Picture, first: usize, end: usize) void {
+    pub fn rows(self: *const Source, picture: *stages.Picture, first: usize, end: usize) void {
         const table = &sdr.tables().decode;
         for (picture.rows(first, end), self.pixels[first * picture.width .. end * picture.width]) |*rgb, pixel| {
             for (rgb, pixel[0..3]) |*v, code| v.* = @floatCast(table[code]);
