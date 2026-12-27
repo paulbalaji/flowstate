@@ -756,7 +756,9 @@ struct Workspace: View {
                                 ForEach(0..<rows, id: \.self) { row in
                                     let start = row * grid.columns
                                     HStack(spacing: grid.gap) {
-                                        ForEach(items[start..<min(start + grid.columns, items.count)]) { item in
+                                        // Reuse the cells when filtering. Each thumbnail keys its work by photo.
+                                        ForEach(start..<min(start + grid.columns, items.count), id: \.self) { index in
+                                            let item = items[index]
                                             interactiveTile(item) { tile(item, height: grid.height, stars: grid.cell >= 190) }
                                                 .frame(width: grid.cell)
                                         }
