@@ -25,6 +25,16 @@ fn oneOf(s: Str, choices: []const Str) bool {
 }
 
 fn classify(s: Str) Selection {
+    // Camera Matching chart, Nikon ZR. Blue and Sepia retain a single
+    // tint. Pink and Red retain differences between source hues.
+    if (oneOf(s, &.{
+        "Camera Binary",
+        "Camera Blue",
+        "Camera Carbon",
+        "Camera Charcoal",
+        "Camera Graphite",
+        "Camera Sepia",
+    })) return .monochrome;
     if (oneOf(s, &.{ "adobeMonochrome", "Black and White", "Black & White" })) return .monochrome;
     var words = std.mem.tokenizeAny(u8, s, " -_()/\t");
     var neutral = false;
@@ -66,20 +76,19 @@ test "Lightroom Classic 16.1 profile names and saved catalogue values select the
     }
     const cases = [_]struct { Selection, []const Str }{
         .{ .monochrome, &.{
-            "mono",                 "adobeMonochrome",                  "Adobe Monochrome",                  "Adaptive B&W",                   "B&W",                               "Apple ProRAW Monochrome", "Apple ProRAW Monochrome v2",
-            "B&W Blue Filter",      "B&W Green Filter",                 "B&W Red Filter",                    "B&W Orange Filter",              "B&W Yellow Filter",                 "B&W Blue Filter v2",      "B&W Green Filter v2",
-            "B&W Red Filter v2",    "B&W Orange Filter v2",             "B&W Yellow Filter v2",              "Camera BW",                      "Camera Deep Tone Monochrome",       "Camera Flat Monochrome",  "Camera Hard Monotone",
-            "Camera Monochrome",    "Camera Monochrome (Green Filter)", "Camera Monochrome (Orange Filter)", "Camera Monochrome (Red Filter)", "Camera Monochrome (Yellow Filter)", "Camera Monochrome HDR",   "Camera Monotone",
-            "Camera Soft Monotone",
+            "mono",                             "adobeMonochrome",                   "Adobe Monochrome",               "Adaptive B&W",                      "B&W",                    "Apple ProRAW Monochrome", "Apple ProRAW Monochrome v2",
+            "B&W Blue Filter",                  "B&W Green Filter",                  "B&W Red Filter",                 "B&W Orange Filter",                 "B&W Yellow Filter",      "B&W Blue Filter v2",      "B&W Green Filter v2",
+            "B&W Red Filter v2",                "B&W Orange Filter v2",              "B&W Yellow Filter v2",           "Camera Binary",                     "Camera Blue",            "Camera Carbon",           "Camera Charcoal",
+            "Camera Graphite",                  "Camera Sepia",                      "Camera BW",                      "Camera Deep Tone Monochrome",       "Camera Flat Monochrome", "Camera Hard Monotone",    "Camera Monochrome",
+            "Camera Monochrome (Green Filter)", "Camera Monochrome (Orange Filter)", "Camera Monochrome (Red Filter)", "Camera Monochrome (Yellow Filter)", "Camera Monochrome HDR",  "Camera Monotone",         "Camera Soft Monotone",
         } },
         .{ .neutral, &.{ "soft", "Adobe Neutral", "Camera Neutral", "Camera NT", "Camera Faithful", "Camera Flat", "Camera Flat HDR", "Linear" } },
         .{ .colour, &.{
-            "standard",       "vivid",           "adobeColor",           "Unknown",                   "Color",       "Adobe Color",           "Adobe Landscape", "Adobe Portrait",      "Adobe Standard",
-            "Adobe Vivid",    "Adaptive Color",  "Apple ProRAW",         "Apple ProRAW v2",           "Camera FL",   "Camera Flexible Color", "Camera IN",       "Camera Landscape",    "Camera Negative Film",
-            "Camera PT",      "Camera Portrait", "Camera Positive Film", "Camera Rich Tone Portrait", "Camera SH",   "Camera ST",             "Camera Standard", "Camera Standard HDR", "Camera VV",
-            "Camera VV2",     "Camera Vivid",    "Camera Binary",        "Camera Bleach",             "Camera Blue", "Camera Carbon",         "Camera Charcoal", "Camera Denim",        "Camera Dramatic",
-            "Camera Dream",   "Camera Graphite", "Camera Melancholic",   "Camera Morning",            "Camera Pink", "Camera Pop",            "Camera Pure",     "Camera Red",          "Camera Sepia",
-            "Camera Silence", "Camera Somber",   "Camera Sunday",        "Camera Toy",
+            "standard",    "vivid",           "adobeColor",           "Unknown",                   "Color",           "Adobe Color",           "Adobe Landscape",    "Adobe Portrait",      "Adobe Standard",
+            "Adobe Vivid", "Adaptive Color",  "Apple ProRAW",         "Apple ProRAW v2",           "Camera FL",       "Camera Flexible Color", "Camera IN",          "Camera Landscape",    "Camera Negative Film",
+            "Camera PT",   "Camera Portrait", "Camera Positive Film", "Camera Rich Tone Portrait", "Camera SH",       "Camera ST",             "Camera Standard",    "Camera Standard HDR", "Camera VV",
+            "Camera VV2",  "Camera Vivid",    "Camera Bleach",        "Camera Denim",              "Camera Dramatic", "Camera Dream",          "Camera Melancholic", "Camera Morning",      "Camera Pink",
+            "Camera Pop",  "Camera Pure",     "Camera Red",           "Camera Silence",            "Camera Somber",   "Camera Sunday",         "Camera Toy",
         } },
     };
     for (cases) |case| for (case[1]) |name| try std.testing.expectEqual(Mapping{ .selection = case[0], .replaced = true }, map(.{ .profile = name }));
