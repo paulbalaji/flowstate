@@ -2019,7 +2019,7 @@ final class Library {
         }
     }
 
-    func ingest(_ files: [URL], destination: URL?, second: URL? = nil, subfolder: String? = nil, listed: [URL]? = nil, safe: Set<URL> = [],
+    func ingest(_ files: [URL], destination: URL?, second: URL? = nil, subfolder: String? = nil, listed: [URL]? = nil, known: Set<URL> = [],
                 photographer: String, reviewing: Bool = false, saved: CardImport.Destination? = nil,
                 tracking: URL? = nil) {
         let discovery = reviewing ? monitor?.discovery : nil
@@ -2040,14 +2040,16 @@ final class Library {
             let generation = jobGeneration
             var folder: URL?, other: URL?, sources = Set<URL>(), parent: CardImport.Destination?, waiting = 0
             let cards = importCards
+            // With a second copy, a photo that the project has goes only to the second drive. Without one, a tick means copy it anyway.
+            let owned = second == nil ? [] : known, wanted = second == nil ? known : []
             if let destination {
                 let copies = try await CardImport.prepareCopies(destination, second: second,
-                    photographer: subfolder, saved: saved, cards: cards, files: files)
+                    photographer: subfolder, saved: saved, cards: cards, files: files, owned: owned)
                 folders.made = copies.made
                 (folder, other, sources, parent) = (copies.folder, copies.second, copies.sources, copies.parent)
                 try Task.checkCancellation()
             }
-            let batch = try await ImportBatch(engine: worker, destination: folder, photographer: photographer, library: photos)
+            let batch = try await ImportBatch(engine: worker, destination: folder, photographer: photographer, library: photos, audit: originalRecords)
             try Task.checkCancellation()
             incoming = ([], folder != nil)
             defer { if generation == jobGeneration { incoming = nil } }
@@ -2064,14 +2066,14 @@ final class Library {
             try Task.checkCancellation()
             let separate = try await batch.checkDrives(second: backup, cards: cards, sources: sources)
             try Task.checkCancellation()
-            let plan = try await batch.plan(files, second: backup) { [self] checked, total in
+            let plan = try await batch.plan(files, second: backup, wanted: wanted) { [self] checked, total in
                 guard generation == jobGeneration else { return }
                 status = "Checking \(checked.formatted()) of \(total.formatted()) earlier \(total == 1 ? "copy" : "copies")"
             }
             try Task.checkCancellation()
             var completed = 0
             let listed = listed ?? files
-            var safety = CardSafety(safe, plan: plan)
+            var safety = CardSafety(wanted, plan: plan)
             var added = Set<URL>()
             var failures = plan.failures
             var first: Photo?
@@ -2199,6 +2201,7 @@ final class Library {
             failures += changed.map { "\($0.path) · The checked copy changed or disappeared." }
             let failed = transferFailures + changed.count
             let left = safety.left(of: files)
+            let place = await batch.heldPhotos ? "in the project" : "there"
             let total = await batch.copiedPhotos, copied = max(await batch.newPhotos, await backup?.newPhotos ?? 0)
             guard generation == jobGeneration else { return }
             let qualifier = listed.count == files.count ? "" : "selected "
@@ -2214,12 +2217,12 @@ final class Library {
             } else {
                 let subject = total == 1 ? "1 \(qualifier)photo is" : "All \(total) \(qualifier)photos are"
                 var details = [String]()
-                if copied > 0, copied < total { details.append("\(total - copied) \(total - copied == 1 ? "was" : "were") already there") }
+                if copied > 0, copied < total { details.append("\(total - copied) \(total - copied == 1 ? "was" : "were") already \(place)") }
                 let unticked = safety.left(of: listed)
                 if unticked > 0 { details.append("\(unticked) left unselected") }
                 if notAdded > 0 { details.append("\(notAdded) could not be added") }
                 let note = details.isEmpty ? "" : ", \(details.joined(separator: ", "))"
-                status = "\(subject) \(copied == 0 && total > 0 ? "already there and checked again" : "copied and checked")\(drives)\(note)."
+                status = "\(subject) \(copied == 0 && total > 0 ? "already \(place) and checked again" : "copied and checked")\(drives)\(note)."
                 if failures.isEmpty, total > 0, let parent {
                     try catalogue.remember(parent, for: photographer)
                 }

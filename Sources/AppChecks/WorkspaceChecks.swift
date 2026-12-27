@@ -262,6 +262,7 @@ import os
         check("File → Import… and ⌘I open Import in the running app") { try checkAppMenu(root) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
         check("Nobody is told that a photo is off the card before everything that belongs to it is") { try checkCardSafety(root) }
+        check("A card that comes back for another folder brings only its new photos") { try checkCardTwice(root) }
         check("The Lens panel never describes another photo") { try checkLensText(root) }
         check("the window opens at the next start, also after it was closed and with macOS set to keep windows") { try checkReopening(root) }
         check("Import waits for its button, Escape leaves nothing behind, and a review outlives its window") { try checkImportScreen(root) }
@@ -1461,9 +1462,9 @@ let menuCheck = "--check-menu"
     try click("Import…")
     try waitFor("Import does not say what is already in the catalogue") { spoken.texts.contains("3 photos are already in the catalogue") }
     guard spoken.contains("Import"), !spoken.isSelected("1.jpg") else { throw Failure("Import offers photos that are already in the catalogue") }
-    try click("Select photos already in the catalogue")
+    try click("Select photos already in the project")
     guard spoken.contains("Import 3 photos"), spoken.isSelected("1.jpg") else { throw Failure("Photos in the catalogue cannot be ticked") }
-    try click("Deselect photos already in the catalogue")
+    try click("Deselect photos already in the project")
     guard !spoken.isSelected("1.jpg") else { throw Failure("Photos in the catalogue cannot be unticked again") }
     try click("3.jpg")
     try stage.click("1.jpg", modifiers: .shift)
@@ -1525,7 +1526,8 @@ let menuCheck = "--check-menu"
     guard (stage.window.firstResponder as? NSTextView)?.string == "Bob S" else { throw Failure("The photographer's name lost a key") }
     try stage.click("Import 3 photos")
     try waitFor("The copy did not finish") { lib.job == nil }
-    guard try Set(manager.contentsOfDirectory(atPath: picked.path)) == ["1.jpg", "2.jpg", "3.jpg"] else {
+    // The project already has the first one.
+    guard try Set(manager.contentsOfDirectory(atPath: picked.path)) == ["2.jpg", "3.jpg"] else {
         throw Failure("Correcting the photographer's name changes where the photos go")
     }
 
@@ -1635,21 +1637,96 @@ let menuCheck = "--check-menu"
     }
 }
 
+/// A photo with its own capture time, and an XMP file if asked.
+@MainActor private func cardPhoto(_ url: URL, _ n: Int, xmp: Bool = false) throws -> URL {
+    guard let source = try CGImageSourceCreateWithData(workspaceJPEG() as CFData, nil),
+          let target = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil) else { throw Failure("No photo") }
+    let date = String(format: "2026:01:12 09:%02d:%02d", n / 60, n % 60)
+    CGImageDestinationAddImageFromSource(target, source, 0, [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: date]] as CFDictionary)
+    guard CGImageDestinationFinalize(target) else { throw Failure("No photo") }
+    if xmp { try Data(url.lastPathComponent.utf8).write(to: url.deletingPathExtension().appendingPathExtension("xmp")) }
+    return url
+}
+
+/// The same card goes in twice, for two folders.
+@MainActor private func checkCardTwice(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Card twice", directoryHint: .isDirectory)
+    let card = base.appending(path: "Card", directoryHint: .isDirectory), dcim = card.appending(path: "DCIM", directoryHint: .isDirectory)
+    let day = base.appending(path: "Day", directoryHint: .isDirectory)
+    let drop1 = day.appending(path: "DROP 1", directoryHint: .isDirectory), drop2 = day.appending(path: "DROP 2", directoryHint: .isDirectory)
+    for folder in [dcim, drop1, drop2] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
+    let first = try cardPhoto(base.appending(path: "first.jpg"), 0)
+    let stage = try ImportStage(base.appending(path: "Project"), photo: first), lib = stage.lib, spoken = stage.spoken
+    defer { stage.close() }
+    func names(_ folder: URL) throws -> Set<String> { try Set(manager.contentsOfDirectory(atPath: folder.path)) }
+    func done(_ what: String) throws {
+        try waitFor("\(what) did not finish") { lib.job == nil && !lib.checkingOriginals }
+        guard lib.error == nil else { throw Failure("\(what): \(lib.error ?? "")") }
+    }
+    // One has an XMP file. Another gets a number, because its name is taken.
+    let early = try (1...5).map { try cardPhoto(dcim.appending(path: "\($0).jpg"), $0, xmp: $0 == 1) }
+    try Data([1]).write(to: drop1.appending(path: "2.jpg"))
+    lib.ingest(early, destination: drop1, photographer: "")
+    try done("DROP 1")
+    guard try names(drop1) == ["1.jpg", "1.xmp", "2.jpg", "2-2.jpg", "3.jpg", "4.jpg", "5.jpg"] else { throw Failure("DROP 1 has \(try names(drop1))") }
+    // Import then starts in the folder of the day.
+    lib.ingest([try cardPhoto(base.appending(path: "other.jpg"), 99)], destination: day, photographer: "")
+    try done("The day")
+
+    for i in 6...10 { _ = try cardPhoto(dcim.appending(path: "\(i).jpg"), i, xmp: i == 6) }
+    let late: Set = ["6.jpg", "6.xmp", "7.jpg", "8.jpg", "9.jpg", "10.jpg"], count = lib.photos.count
+    try stage.open(card, "Import 5 photos")
+    guard spoken.texts.contains("5 photos are already in DROP 1"), !spoken.isSelected("1.jpg"), !spoken.isSelected("2.jpg"), spoken.isSelected("6.jpg") else {
+        throw Failure("Import does not say what is in DROP 1: \(spoken.texts)")
+    }
+    try stage.click("Copy")
+    try waitFor("DROP 2 is not offered") { spoken.contains("DROP 2") }
+    try stage.click("DROP 2")
+    try waitFor("DROP 2 was not chosen: \(spoken.texts)") { spoken.texts.contains { $0.hasPrefix("DROP 2, 5 photos") } }
+    try stage.click("Import 5 photos")
+    try done("DROP 2")
+    guard try names(drop2) == late, lib.photos.count == count + 5 else { throw Failure("DROP 2 has \(try names(drop2)), project \(lib.photos.count)") }
+
+    // Even without the marks, contents tell that DROP 1 has them.
+    lib.ingest(early, destination: drop2, photographer: "")
+    try done("DROP 2 again")
+    guard try names(drop2) == late, lib.photos.count == count + 5, lib.status == "All 5 photos are already in the project and checked again." else {
+        throw Failure("DROP 1 was copied again: \(try names(drop2)), \(lib.status)")
+    }
+
+    // The drive with DROP 1 goes away and comes back.
+    let away = base.appending(path: "Away")
+    try manager.moveItem(at: drop1, to: away)
+    try stage.open(card, "Import 5 photos")
+    guard spoken.texts.contains("5 photos are already in DROP 2"), spoken.isSelected("1.jpg"), !spoken.isSelected("6.jpg") else {
+        throw Failure("Import trusts a drive that is away: \(spoken.texts)")
+    }
+    try stage.click("Cancel")
+    try manager.moveItem(at: away, to: drop1)
+    lib.monitor?.request()
+    try done("The drive")
+
+    // Someone who ticks them wants them in DROP 2.
+    lib.offeredCard = card
+    try stage.click("Import…")
+    try waitFor("Import does not name both folders") { spoken.texts.contains("10 photos are already in DROP 1 and DROP 2") }
+    try stage.click("Select photos already in the project")
+    try stage.click("Copy")
+    try waitFor("DROP 2 was not kept: \(spoken.texts)") { spoken.texts.contains { $0.hasPrefix("DROP 2, 10 photos") } }
+    try stage.click("Import 10 photos")
+    try done("Select them")
+    guard try names(drop2) == late.union(["1.jpg", "1.xmp", "2.jpg", "3.jpg", "4.jpg", "5.jpg"]), lib.photos.count == count + 10 else {
+        throw Failure("Select them left DROP 2 with \(try names(drop2)), \(lib.status)")
+    }
+    return true
+}
+
 @MainActor private func checkCardSafety(_ root: URL) throws -> Bool {
     let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Card safety", directoryHint: .isDirectory)
     let card = base.appending(path: "DCIM", directoryHint: .isDirectory), shoot = base.appending(path: "Shoot", directoryHint: .isDirectory)
     for folder in [card, shoot] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
-    /// A photo with a capture time and an XMP file.
-    func shot(_ name: String, _ n: Int) throws -> URL {
-        let url = card.appending(path: name + ".jpg")
-        guard let source = try CGImageSourceCreateWithData(workspaceJPEG() as CFData, nil),
-              let target = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil) else { throw Failure("No photo") }
-        let date = String(format: "2026:01:12 09:%02d:%02d", n / 60, n % 60)
-        CGImageDestinationAddImageFromSource(target, source, 0, [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: date]] as CFDictionary)
-        guard CGImageDestinationFinalize(target) else { throw Failure("No photo") }
-        try Data(name.utf8).write(to: card.appending(path: name + ".xmp"))
-        return url
-    }
+    func shot(_ name: String, _ n: Int) throws -> URL { try cardPhoto(card.appending(path: name + ".jpg"), n, xmp: true) }
     let few = try ["a", "b", "c"].enumerated().map { try shot($1, $0) }
     let lib = try Library(catalogue: Catalogue(at: base.appending(path: "Project")))
     defer { lib.stopMonitoring() }

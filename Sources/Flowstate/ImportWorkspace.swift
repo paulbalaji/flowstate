@@ -155,8 +155,10 @@ struct ImportWorkspace: View {
         .task(id: room) {
             shortage = nil
             let files = selection.selectedFiles
+            // Only the second drive gets photos that the project already has.
+            let first = second == nil ? files : files.filter { selection.known[$0] == nil }
             for folder in room.folders where shortage == nil {
-                let found = await CardImport.shortage(files, in: folder, photographer: subfolder)
+                let found = await CardImport.shortage(folder == destination ? first : files, in: folder, photographer: subfolder)
                 guard !Task.isCancelled else { return }
                 shortage = found
             }
@@ -338,7 +340,7 @@ struct ImportWorkspace: View {
         guard !copy || destination != nil && shortage == nil else { return }
         lib.ingest(selection.selectedFiles, destination: copy ? destination : nil, second: copy ? second : nil,
                    subfolder: subfolder,
-                   listed: selection.files, safe: selection.safe,
+                   listed: selection.files, known: Set(selection.known.keys),
                    photographer: credit, reviewing: reviewing, saved: saved, tracking: track && !copy ? trackable : nil)
         lib.sheet = nil
     }

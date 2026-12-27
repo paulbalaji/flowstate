@@ -72,13 +72,13 @@ package actor OriginalAudit {
 
     /// The originals that are still the files in the catalogue, from the last audit and without reading them.
     /// One that the audit has yet to read isn't among them.
-    package func intact(_ photos: [Photo]) -> Set<URL> {
+    package func intact(_ photos: [Photo]) -> [URL: FileStamp] {
         let known = load()
-        var volumes = [dev_t: String](), found = Set<URL>()
+        var volumes = [dev_t: String](), found = [URL: FileStamp]()
         for photo in photos {
             guard let stamp = try? FileStamp(photo.url) else { continue }
             let key = Self.key(photo.url, stamp, &volumes)
-            if !key.volume.isEmpty, known[key] == photo.digest { found.insert(photo.url) }
+            if !key.volume.isEmpty, known[key] == photo.digest { found[photo.url] = stamp }
         }
         return found
     }

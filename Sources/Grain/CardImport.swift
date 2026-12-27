@@ -73,7 +73,7 @@ package enum CardImport {
     }
 
     @concurrent package static func prepareCopies(_ first: URL, second: URL?, photographer: String?, saved: Destination?,
-                                                   cards: Set<URL>, files: [URL]) async throws -> Copies {
+                                                   cards: Set<URL>, files: [URL], owned: Set<URL> = []) async throws -> Copies {
         if let saved {
             guard saved.folder == first, await saved.available() else {
                 throw Failure("The saved destination is unavailable. Choose the folder again.")
@@ -90,7 +90,7 @@ package enum CardImport {
         }
         _ = try checkDrives(first, second, cards: cards, sources: sources)
         for folder in [first, second].compactMap({ $0 }) {
-            if let shortage = await shortage(files, in: folder, photographer: photographer) { throw Failure(shortage + ".") }
+            if let shortage = await shortage(folder == first ? files.filter { !owned.contains($0) } : files, in: folder, photographer: photographer) { throw Failure(shortage + ".") }
         }
         var made = [URL]()
         func folder(in shoot: URL) throws -> URL {

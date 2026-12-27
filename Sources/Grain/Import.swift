@@ -353,6 +353,92 @@ package actor ImportBatch {
     /// The files on the card that each copy stands for.
     private var origins = [URL: Set<URL>]()
 
+    /// Copies that the project has outside this destination, or that an earlier import left on the second drive.
+    private struct Held { let place: URL, stamp: FileStamp, hash: String }
+    private let audit: OriginalAudit?
+    private var originals = [String: [Photo]]()
+    private var families = [[URL]]()
+    private var wanted = Set<URL>()
+    private var owned = [Int: [URL: Held]]()
+    private var filled = [Int: Bool]()
+    private var held = OriginalAudit.Receipts()
+
+    private func hold(_ files: [URL: Held]) {
+        for (file, copy) in files {
+            held[copy.place] = (copy.stamp, copy.hash)
+            origins[copy.place, default: []].insert(file)
+        }
+    }
+
+    /// What the project has of a family in other folders, or nothing if the family has to be copied. Nobody wants the
+    /// same photos again because the card comes back and goes to another folder. This compares contents.
+    private func elsewhere(_ family: Int) async -> [URL: Held] {
+        if let known = owned[family] { return known }
+        var found = [URL: Held]()
+        if families.indices.contains(family), wanted.isDisjoint(with: families[family]) { found = await find(families[family]) ?? [:] }
+        owned[family] = found
+        hold(found)
+        return found
+    }
+
+    private func find(_ files: [URL]) async -> [URL: Held]? {
+        guard let destination else { return nil }
+        let inside = destination.standardizedFileURL.pathComponents
+        var found = [URL: Held]()
+        for file in files where file.pathExtension.lowercased() != "xmp" {
+            guard let source = try? FileStamp(file), let hash = try? digest(file, stamp: source) else { return nil }
+            for photo in originals[hash] ?? [] where found[file] == nil {
+                let url = photo.url
+                guard !url.standardizedFileURL.pathComponents.starts(with: inside),
+                      CardImport.removable(containing: url.deletingLastPathComponent()) == nil,
+                      let stamp = try? FileStamp(url), !stamp.placeholder, stamp.identity != source.identity else { continue }
+                var same = await audit?.intact([photo])[url] == stamp
+                if !same { same = (try? digest(url, stamp: stamp)) == hash }
+                if same { found[file] = Held(place: url, stamp: stamp, hash: hash) }
+            }
+            guard found[file] != nil else { return nil }
+        }
+        guard let sidecars = CardSafety.sidecars(files.filter { $0.pathExtension.lowercased() == "xmp" }, beside: found.values.map(\.place)) else { return nil }
+        for (file, place) in sidecars {
+            guard let stamp = try? FileStamp(place), let hash = try? digest(place, stamp: stamp) else { return nil }
+            found[file] = Held(place: place, stamp: stamp, hash: hash)
+        }
+        return found
+    }
+
+    /// Whether this drive has the family too, in a folder with the same name as the one that has the first copy.
+    private func has(_ family: Int, _ first: [URL: Held]) -> Bool {
+        if let known = filled[family] { return known }
+        let found = mirror(first)
+        filled[family] = found != nil
+        hold(found ?? [:])
+        return found != nil
+    }
+
+    private func mirror(_ first: [URL: Held]) -> [URL: Held]? {
+        guard let destination, let device = try? checkFolder(destination),
+              let photo = first.first(where: { $0.key.pathExtension.lowercased() != "xmp" })?.value.place else { return nil }
+        let place = photo.deletingLastPathComponent(), names = place.pathComponents.dropFirst().suffix(4)
+        var base = destination.standardizedFileURL
+        while true {
+            var info = stat()
+            guard stat(base.path, &info) == 0, info.st_dev == device else { return nil }
+            for start in names.indices {
+                let folder = names[start...].reduce(base) { $0.appending(component: $1, directoryHint: .isDirectory) }
+                var found = [URL: Held]()
+                for (file, copy) in first where folder.path != place.path {
+                    let url = folder.appending(component: copy.place.lastPathComponent)
+                    guard let stamp = try? FileStamp(url), stamp.size == copy.stamp.size, stamp.identity.device == device,
+                          (try? digest(url, stamp: stamp)) == copy.hash else { break }
+                    found[file] = Held(place: url, stamp: stamp, hash: copy.hash)
+                }
+                if found.count == first.count { return found }
+            }
+            guard base.path != "/" else { return nil }
+            base = base.deletingLastPathComponent()
+        }
+    }
+
     package func sources(of copies: [URL]) -> Set<URL> { copies.reduce(into: []) { $0.formUnion(origins[$1] ?? []) } }
 
     private var directory: DestinationDirectory?
@@ -372,8 +458,11 @@ package actor ImportBatch {
         return try CardImport.checkDrives(destination, second?.destination, cards: cards, sources: sources)
     }
 
+    /// Whether some photos were left out because the project has them in another folder.
+    package var heldPhotos: Bool { !held.isEmpty }
+
     package var copiedPhotos: Int {
-        Set(receipts.compactMap { url, receipt in url.pathExtension.lowercased() == "xmp" ? nil : receipt.stamp.identity }).count
+        Set(receipts.merging(held) { made, _ in made }.compactMap { url, receipt in url.pathExtension.lowercased() == "xmp" ? nil : receipt.stamp.identity }).count
     }
 
     package func recheck() -> [URL] {
@@ -387,18 +476,24 @@ package actor ImportBatch {
             }
             if current != receipt.stamp { receipts[url] = (current, receipt.hash) }
         }
+        for (url, copy) in held {
+            guard let current = try? copy.stamp.refreshed(url, digest: copy.hash) else { failures.append(url); continue }
+            held[url] = (current, copy.hash)
+        }
         return failures.sorted { $0.path < $1.path }
     }
     var known = [Photo.ID: String]()
     var candidates = [Int: [URL]]()
     var verified = [String: [(url: URL, stamp: FileStamp)]]()
 
-    package init(engine: Imaging, destination: URL?, photographer: String, library: [Photo]) async throws {
+    package init(engine: Imaging, destination: URL?, photographer: String, library: [Photo], audit: OriginalAudit? = nil) async throws {
         self.engine = engine
         self.destination = destination
         self.photographer = photographer
+        self.audit = audit
         for photo in library {
             known[photo.id] = photo.digest
+            if photo.virtualCopy == nil, !photo.needsDetails { originals[photo.digest, default: []].append(photo) }
         }
         if let destination {
             do {
@@ -597,7 +692,8 @@ package actor ImportBatch {
         return stems
     }
 
-    package func plan(_ files: [URL], second: ImportBatch? = nil,
+    /// `wanted` are copied even if the project has them in another folder.
+    package func plan(_ files: [URL], second: ImportBatch? = nil, wanted: Set<URL> = [],
                       progress: @MainActor @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> Plan {
         var failures = [String]()
         // A reviewed Add opens just the selected originals in place. Only
@@ -608,6 +704,7 @@ package actor ImportBatch {
             }, failures: [])
         }
         let groups = try Self.families(files, failures: &failures)
+        (families, self.wanted, owned) = (groups, wanted, [:])
         var primary: [String]?, backup: [String]?
         if let destination { primary = try await names(groups, in: destination, progress: progress) }
         if let folder = second?.destination { backup = try await names(groups, in: folder, progress: progress) }
@@ -646,9 +743,11 @@ package actor ImportBatch {
     package func copy(_ file: File, second: ImportBatch?) async throws -> (item: Original?, failures: [String]) {
         guard let stamp = try FileStamp(file.url) else { throw Failure("The original is unavailable.") }
         let digest = try self.digest(file.url, stamp: stamp)
+        let owned = await elsewhere(file.family)
+        if let second, !owned.isEmpty, await second.has(file.family, owned) { return (nil, []) }
         var primary: Original?
         var failures = [String]()
-        for drive in [self, second].compactMap({ $0 }) {
+        for drive in [owned.isEmpty ? self : nil, second].compactMap({ $0 }) {
             try Task.checkCancellation()
             do {
                 let name = drive === self ? file.name : file.backupName ?? file.name

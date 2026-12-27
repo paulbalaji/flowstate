@@ -14,7 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Import selects a connected card and shows the destination, selection size and free space together. It doesn’t start a copy that won’t fit. Click a folder to use it.
-- Photos that are already in the catalogue are marked in Import and start without a tick, as long as the original and its XMP file on your drive haven’t changed. **Select them** ticks them all. With a second copy, every photo is ticked and checked again.
+- When a card comes back for another folder, Import leaves out the photos that the project already has. They say where they are, such as **Already in DROP 1**, and start without a tick. **Select them** ticks them all. A photo stays ticked if its drive is away, or if its original or XMP file there has changed.
+- With a second copy, photos that the project already has are only added to the second drive, and only if they’re missing there.
 - Shift-click in Import ticks or unticks every photo from the last one you clicked.
 - Eject a card from the list of sources in Import.
 - Stop during a copy says how many finished copies aren’t in the catalogue yet. The next import adds them without copying again, and counts them while it checks them.

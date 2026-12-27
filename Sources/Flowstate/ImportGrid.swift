@@ -8,19 +8,20 @@ final class ImportSelection {
     private(set) var scanning = false
     private(set) var error: String?
     private(set) var folderCount = 0
-    /// Photos that no longer need their card. They are marked and start without a tick.
-    private(set) var safe = Set<URL>()
-    private(set) var safeSelected = false
-    private var imported = Set<URL>()
-    /// Nothing says whether an earlier import made a second copy, so every photo has to be checked for one.
+    /// Photos that the project already has. They are marked and start without a tick.
+    private(set) var known = [URL: CardSafety.Copy]()
+    private(set) var knownSelected = false
+    private(set) var places = ""
+    /// Nothing says whether an earlier import made a second copy. With a tick, Import adds only the ones that are missing.
     var secondCopy = false {
-        didSet { if secondCopy != oldValue { mark() } }
+        didSet { if secondCopy != oldValue { selectKnown(secondCopy) } }
     }
 
-    private func mark() {
-        select(imported, secondCopy)
-        safe = secondCopy ? [] : imported
-        safeSelected = false
+    private static func places(_ copies: some Collection<CardSafety.Copy>) -> String {
+        let folders = Set(copies.map { $0.folder == nil ? "" : $0.url.deletingLastPathComponent().path })
+        guard folders.count > 1 else { return copies.first?.folder ?? "the catalogue" }
+        let names = Set(copies.map { $0.folder ?? "the catalogue" }).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        return names.count == 1 ? names[0] : names.count == 2 ? names[0] + " and " + names[1] : "\(names.count) folders"
     }
 
     /// How far a scan is: the files it has found, then what it says about them.
@@ -83,14 +84,14 @@ final class ImportSelection {
         (exceptions, exceptionBytes) = (changed, bytes)
     }
 
-    func selectSafe(_ enabled: Bool) {
-        select(safe, enabled)
-        safeSelected = enabled
+    func selectKnown(_ enabled: Bool) {
+        select(known.keys, enabled)
+        knownSelected = enabled
     }
 
     func selectAll(_ enabled: Bool) {
         included = enabled
-        safeSelected = enabled
+        knownSelected = enabled
         exceptions.removeAll()
         anchor = nil
         exceptionBytes = 0
@@ -108,8 +109,7 @@ final class ImportSelection {
     func reset(folderCount: Int = 0) {
         cancel()
         files = []
-        safe = []
-        imported = []
+        known = [:]
         progress = nil
         found = 0
         totalBytes = nil
@@ -137,20 +137,21 @@ final class ImportSelection {
         scanning = true
         let listing = listing, photos = lib.photos
         // Apart from the audit under way, which can take minutes.
-        let audit = OriginalAudit(cache: lib.catalogue.previews, project: lib.catalogue.projectURL)
+        let audit = lib.originalRecords
         task = Task { [weak self] in
             do {
                 let found = try await Self.discover(roots) { count in
                     Task { @MainActor in if let self, self.listing == listing { self.found = count } }
                 }
-                let imported = try await CardSafety.imported(found, in: photos, audit: audit) { checked, total in
+                let known = try await CardSafety.imported(found, in: photos, audit: audit) { checked, total in
                     guard !Task.isCancelled else { return }
                     self?.progress = "Comparing \(checked.formatted()) of \(total.formatted()) with the catalogue…"
                 }
                 try Task.checkCancellation()
                 self?.files = found
-                self?.imported = imported
-                self?.mark()
+                self?.known = known
+                self?.places = Self.places(known.values)
+                if let self { selectKnown(secondCopy) }
             } catch {
                 guard !Task.isCancelled else { return }
                 self?.error = error.localizedDescription
@@ -220,14 +221,15 @@ struct ImportGrid: View {
                 }
                 .buttonStyle(StudioButtonStyle()).padding(.horizontal, Style.edge).frame(height: 36).background(Color.panel)
             }
-            if !selection.safe.isEmpty {
-                let count = selection.safe.count, selected = selection.safeSelected
+            if !selection.known.isEmpty {
+                let count = selection.known.count, selected = selection.knownSelected
+                let text = "\(count) \(count == 1 ? "photo is" : "photos are") already in \(selection.places)"
+                    + (selection.secondCopy ? ". Import only adds missing second copies." : "")
                 HStack(spacing: 6) {
-                    Text("\(count) \(count == 1 ? "photo is" : "photos are") already in the catalogue")
-                        .font(.figures(Style.body)).foregroundStyle(Color.quietInk).lineLimit(1)
+                    Text(text).font(.figures(Style.body)).foregroundStyle(Color.quietInk).lineLimit(1).help(text)
                     Spacer(minLength: 0)
-                    Button(selected ? "Deselect them" : "Select them") { selection.selectSafe(!selected) }
-                        .accessibilityLabel(selected ? "Deselect photos already in the catalogue" : "Select photos already in the catalogue")
+                    Button(selected ? "Deselect them" : "Select them") { selection.selectKnown(!selected) }
+                        .accessibilityLabel(selected ? "Deselect photos already in the project" : "Select photos already in the project")
                 }
                 .buttonStyle(StudioButtonStyle()).padding(.horizontal, Style.edge).frame(height: 36).background(Color.panel)
             }
@@ -266,7 +268,7 @@ private struct ImportTile: View {
     @ViewState private var failed = false
 
     var body: some View {
-        let checked = selection.isSelected(url), safe = selection.safe.contains(url)
+        let checked = selection.isSelected(url), copy = selection.known[url]
         Button { selection.click(url, range: NSApp.currentEvent?.modifierFlags.contains(.shift) == true) } label: {
             VStack(spacing: 0) {
                 Color.clear.aspectRatio(1.5, contentMode: .fit)
@@ -284,10 +286,10 @@ private struct ImportTile: View {
                     Image(systemName: checked ? "checkmark.square" : "square").font(.system(size: 13))
                     VStack(alignment: .leading, spacing: 0) {
                         ViewThatFits(in: .vertical) {
-                            if !safe { Text(url.lastPathComponent).fixedSize(horizontal: false, vertical: true) }
+                            if copy == nil { Text(url.lastPathComponent).fixedSize(horizontal: false, vertical: true) }
                             Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
                         }.font(.fileName(Style.body))
-                        if safe { Text("In catalogue").font(.system(size: Style.small)).lineLimit(1) }
+                        if let copy { Text("Already in " + (copy.folder ?? "the catalogue")).font(.system(size: Style.small)).lineLimit(1).truncationMode(.middle) }
                     }.frame(maxHeight: 30)
                     Spacer(minLength: 0)
                 }.foregroundStyle(checked ? Color.active : .restInk).frame(height: 36)
@@ -296,8 +298,8 @@ private struct ImportTile: View {
             .background(checked ? Color.selected : .clear).contentShape(Rectangle())
         }
         .buttonStyle(BareButtonStyle()).accessibilityLabel(url.lastPathComponent)
-        .accessibilityAddTraits(checked ? .isSelected : []).accessibilityValue(safe ? "In catalogue" : "")
-        .help(failed ? "Preview unavailable · \(url.path)" : url.path)
+        .accessibilityAddTraits(checked ? .isSelected : []).accessibilityValue(copy.map { "Already in " + ($0.folder ?? "the catalogue") } ?? "")
+        .help((failed ? "Preview unavailable · " : "") + url.path + (copy.map { $0.folder == nil ? "" : "\nAlready in \($0.url.path)" } ?? ""))
         .task(id: url) {
             let preview = await selection.previews.thumbnail(url)
             guard !Task.isCancelled else { return }
