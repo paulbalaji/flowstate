@@ -167,7 +167,10 @@ final class Library {
     private(set) var copyGroups = EditGroup.standard
     private(set) var copied: (edits: Edits, groups: Set<EditGroup>)?
     private var pendingSettings: (source: String, edits: Edits, selection: Set<String>)?
-    var history = [String: [Edits]]()
+    func history(_ key: String) -> [Edits]? {
+        _ = photos
+        return model.history(key)
+    }
     var draft: Photo?
 
     func previewPhoto(_ item: Photo) -> Photo {
@@ -259,13 +262,15 @@ final class Library {
         let targets = indices.map { photos[$0] }
         let unknown = zip(targets, changed).filter { changesEngine($1, was: $0) && viewer.offersEngine($0) }.map(\.0)
         guard !unknown.isEmpty else { return false }
+        let identities = indices.map { model.identity(at: $0) }
         Task { [weak self, viewer] in
             let answers = await viewer.askOriginals(unknown)
             guard let self else { return }
             // An edit made in the meantime must not be overwritten, and a slider
             // still held down would overwrite this change when it is let go.
-            let ids = Set(targets.map(\.id)), now = photos.filter { ids.contains($0.id) }
-            guard now.map(\.edits) == targets.map(\.edits), !now.contains(where: { $0.id == draft?.id }) else {
+            let now = identities.compactMap { model.resolve($0) }.map { photos[$0] }
+            guard now.map(\.id) == targets.map(\.id), now.map(\.edits) == targets.map(\.edits),
+                  !now.contains(where: { $0.id == draft?.id }) else {
                 status = "The photos changed. Try again."
                 return
             }
@@ -530,10 +535,25 @@ final class Library {
         draft = nil
         before = false
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))
-        change(sync ? selected : [photo.id]) { item in
-            if item.id == photo.id || reset { item.edits = edits }
-            else { item.edits.sync(from: photo.edits, to: edits) }
+        if sync && !reset {
+            apply(edits, to: selected, from: photo)
+        } else {
+            change(sync ? selected : [photo.id]) { $0.edits = edits }
         }
+    }
+
+    private func apply(_ edits: Edits, to targets: Set<String>, groups: Set<EditGroup> = [], from source: Photo? = nil) {
+        let slots = model.positions(targets)
+        guard !slots.isEmpty else { return }
+        do {
+            let recipients = slots.filter { photos[$0].id != source?.id }
+            let values = try edits.applying(to: recipients.map { photos[$0].edits }, groups: groups, previous: source?.edits)
+            var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
+            if let source { replacements[source.id] = edits }
+            updateEdits(targets) { photo in
+                if let value = replacements[photo.id] { photo.edits = value }
+            }
+        } catch { self.error = error.localizedDescription }
     }
 
     func resetBasic(_ group: BasicGroup) {
@@ -544,18 +564,8 @@ final class Library {
         updateEdits(sync ? selected : [photo.id]) { $0.edits.reset(group) }
     }
 
-    private func updateEdits(_ targets: Set<String>, answers: [String: Bool]? = nil, _ update: @escaping (inout Photo) -> Void) {
-        let found = model.positions(targets)
-        var changed = updated(found, update), skipped = [Skipped]()
-        if answers == nil, asksOriginals(found, changed, then: { [weak self] in self?.updateEdits(targets, answers: $0, update) }) { return }
-        defer { report(skipped) }
-        for (n, i) in found.enumerated() {
-            if let skip = skipProfile(&changed[n], was: photos[i], answers ?? [:]) { skipped.append(skip) }
-        }
-        let edited = zip(found, changed).filter { photos[$0].edits != $1.edits }
-        guard !edited.isEmpty else { return }
-        before = false
-        saveChanges(at: edited.map(\.0), edited.map(\.1))
+    private func updateEdits(_ targets: Set<String>, _ update: @escaping (inout Photo) -> Void) {
+        change(targets, editsOnly: true, update)
     }
 
     private func updated(_ indices: [Int], _ update: (inout Photo) -> Void) -> [Photo] {
@@ -655,7 +665,7 @@ final class Library {
     }
 
     private func syncSettings(from source: Photo, groups: Set<EditGroup>) {
-        updateEdits(selected.subtracting([source.id])) { $0.edits.apply(source.edits, groups: groups) }
+        apply(source.edits, to: selected.subtracting([source.id]), groups: groups)
     }
 
     func beginSettings(_ action: Sheet) {
@@ -686,7 +696,7 @@ final class Library {
     func paste() {
         guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, let copied, let current else { return }
         let batch = sg_mark_selection(workspace) || sg_sync_selection(workspace, selected.contains(current))
-        updateEdits(batch ? selected : [current]) { $0.edits.apply(copied.edits, groups: copied.groups) }
+        apply(copied.edits, to: batch ? selected : [current], groups: copied.groups)
     }
 
     func applyPrevious() {
@@ -706,29 +716,37 @@ final class Library {
         select(next, extending: extend)
     }
 
-    func change(_ targets: Set<String>? = nil, answers: [String: Bool]? = nil, _ update: @escaping (inout Photo) -> Void) {
+    func change(_ targets: Set<String>? = nil, editsOnly: Bool = false, answers: [String: Bool]? = nil, _ update: @escaping (inout Photo) -> Void) {
         let ids = targets ?? selected
         let indices = model.positions(ids)
         var changed = updated(indices, update), skipped = [Skipped]()
-        if answers == nil, asksOriginals(indices, changed, then: { [weak self] in self?.change(ids, answers: $0, update) }) { return }
+        if answers == nil, asksOriginals(indices, changed, then: { [weak self] in self?.change(ids, editsOnly: editsOnly, answers: $0, update) }) { return }
         for (n, i) in indices.enumerated() {
             if let skip = skipProfile(&changed[n], was: photos[i], answers ?? [:]) { skipped.append(skip) }
         }
-        saveChanges(at: indices, changed)
+        if editsOnly {
+            let edited = zip(indices, changed).filter { photos[$0].edits != $1.edits }
+            if !edited.isEmpty {
+                before = false
+                saveChanges(at: edited.map(\.0), edited.map(\.1))
+            }
+        } else { saveChanges(at: indices, changed) }
         report(skipped)
     }
 
     private func saveChanges(at indices: [Int], _ changed: [Photo]) {
         guard !indices.isEmpty else { return }
         do {
-            let prior = indices.map { photos[$0] }
+            let inverse = try undo.map { _ in try model.inverse(photos, slots: indices) }
             try catalogue.save(changed)
-            undo?.registerUndo(withTarget: self) { library in
-                MainActor.assumeIsolated {
-                    let restored = zip(indices, prior).map { i, old in
-                        library.photos[i].restoringChanges(from: old)
+            if let inverse {
+                undo?.registerUndo(withTarget: self) { library in
+                    MainActor.assumeIsolated {
+                        do {
+                            let (slots, records) = try library.model.resolve(inverse, in: library.photos)
+                            library.saveChanges(at: slots, records)
+                        } catch { library.error = error.localizedDescription }
                     }
-                    library.saveChanges(at: indices, restored)
                 }
             }
             for (i, p) in zip(indices, changed) {
@@ -740,7 +758,7 @@ final class Library {
                         priorCrop.apply(photos[i].edits, groups: [.crop])
                         if priorCrop != p.edits { pendingCrop = nil }
                     }
-                    history[p.id] = Array(([photos[i].edits] + (history[p.id] ?? [])).prefix(20))
+                    model.remember(photos[i].edits, at: i)
                 }
                 photos[i] = p
             }
@@ -802,7 +820,6 @@ final class Library {
             if previousDevelopID == old.id { previousDevelopID = updated.id }
             if current == old.id { current = updated.id }
             if draft?.id == old.id { draft = nil }
-            history[updated.id] = history.removeValue(forKey: old.id)
             moved.append(i)
             photos[i] = updated
         }

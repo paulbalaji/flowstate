@@ -129,6 +129,7 @@ const Model = struct {
     ids: std.AutoHashMapUnmanaged(u64, usize) = .empty,
     digests: std.StringHashMapUnmanaged(usize) = .empty,
     next: u64 = 1,
+    recent: std.AutoHashMapUnmanaged(u64, Recent) = .empty,
 
     fn update(m: *Model, bytes: [*]const u8, records: []const Record, slots: []const usize) !void {
         for (records, slots) |input, slot| {
@@ -175,6 +176,9 @@ export fn sg_model_destroy(m: *Model) void {
     for (m.photos.items) |p| alloc.free(p.data);
     var keys = m.digests.keyIterator();
     while (keys.next()) |key| alloc.free(key.*);
+    var recent = m.recent.valueIterator();
+    while (recent.next()) |entry| entry.deinit();
+    m.recent.deinit(alloc);
     m.photos.deinit(alloc);
     m.keys.deinit(alloc);
     m.ids.deinit(alloc);
@@ -258,4 +262,65 @@ export fn sg_model_query(m: *Model, q: Query, bytes: [*]const u8, ranges: [*]con
         for (slots[0..n], 0..) |slot, i| m.photos.items[slot].visible = i;
     }
     return n;
+}
+
+// UndoManager owns the lifetime and grouping of actions. Each action holds a
+// batch of stable identities and the value snapshots from before the write.
+const Inverse = struct {
+    ids: []u64,
+    snapshots: Text,
+};
+
+export fn sg_inverse_create(m: *const Model, slots: [*]const usize, count: usize, data: [*]const u8, length: usize) ?*Inverse {
+    const action = alloc.create(Inverse) catch return null;
+    const ids = alloc.alloc(u64, count) catch {
+        alloc.destroy(action);
+        return null;
+    };
+    for (ids, slots[0..count]) |*id, slot| id.* = m.photos.items[slot].id;
+    action.* = .{ .ids = ids, .snapshots = alloc.dupe(u8, data[0..length]) catch {
+        alloc.free(ids);
+        alloc.destroy(action);
+        return null;
+    } };
+    return action;
+}
+
+export fn sg_inverse_destroy(action: *Inverse) void {
+    alloc.free(action.snapshots);
+    alloc.free(action.ids);
+    alloc.destroy(action);
+}
+
+export fn sg_inverse_resolve(m: *const Model, action: *const Inverse, slots: [*]usize, count: usize, length: *usize) ?[*]const u8 {
+    if (action.ids.len != count) return null;
+    for (action.ids, slots[0..count]) |id, *slot| slot.* = m.ids.get(id) orelse return null;
+    length.* = action.snapshots.len;
+    return action.snapshots.ptr;
+}
+
+const Recent = struct {
+    edits: std.ArrayList(Text) = .empty,
+
+    fn deinit(self: *Recent) void {
+        for (self.edits.items) |data| alloc.free(data);
+        self.edits.deinit(alloc);
+    }
+};
+
+export fn sg_history_push(m: *Model, slot: usize, data: [*]const u8, length: usize) void {
+    const entry = m.recent.getOrPut(alloc, m.photos.items[slot].id) catch @panic("out of memory");
+    if (!entry.found_existing) entry.value_ptr.* = .{};
+    const edits = &entry.value_ptr.edits;
+    if (edits.items.len == 20) alloc.free(edits.pop().?);
+    edits.insert(alloc, 0, alloc.dupe(u8, data[0..length]) catch @panic("out of memory")) catch @panic("out of memory");
+}
+
+export fn sg_history(m: *const Model, slot: usize, length: *usize) ?[*]u8 {
+    const history = m.recent.get(m.photos.items[slot].id) orelse return null;
+    const records = std.mem.join(alloc, ",", history.edits.items) catch @panic("out of memory");
+    defer alloc.free(records);
+    const result = std.mem.concat(alloc, u8, &.{ "[", records, "]" }) catch @panic("out of memory");
+    length.* = result.len;
+    return result.ptr;
 }

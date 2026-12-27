@@ -130,3 +130,48 @@ package final class PhotoModel {
         return !model.query(filter).slots.isEmpty
     }
 }
+
+extension PhotoModel {
+    package final class Inverse {
+        fileprivate let action: OpaquePointer
+        fileprivate let count: Int
+
+        fileprivate init(action: OpaquePointer, count: Int) {
+            self.action = action
+            self.count = count
+        }
+
+        deinit { sg_inverse_destroy(action) }
+    }
+
+    package func inverse(_ photos: [Photo], slots: [Int]) throws -> Inverse {
+        let data = Array(try JSONEncoder().encode(slots.map { photos[$0] }))
+        guard let action = sg_inverse_create(model, slots, slots.count, data, data.count) else {
+            throw Failure("Cannot save the previous edits.")
+        }
+        return Inverse(action: action, count: slots.count)
+    }
+
+    package func resolve(_ inverse: Inverse, in photos: [Photo]) throws -> ([Int], [Photo]) {
+        var slots = [Int](repeating: 0, count: inverse.count)
+        var length = 0
+        guard let data = sg_inverse_resolve(model, inverse.action, &slots, inverse.count, &length) else {
+            throw Failure("A photo is no longer in this project.")
+        }
+        let values = try JSONDecoder().decode([Photo].self, from: Data(bytes: data, count: length))
+        return (slots, zip(slots, values).map { photos[$0].restoringChanges(from: $1) })
+    }
+
+    package func remember(_ edits: Edits, at slot: Int) {
+        guard let data = try? JSONEncoder().encode(edits) else { return }
+        sg_history_push(model, slot, Array(data), data.count)
+    }
+
+    package func history(_ key: String) -> [Edits]? {
+        guard let slot = find(key) else { return nil }
+        var length = 0
+        guard let bytes = sg_history(model, slot, &length) else { return nil }
+        defer { sg_bytes_free(bytes, length) }
+        return try? JSONDecoder().decode([Edits].self, from: Data(bytesNoCopy: bytes, count: length, deallocator: .none))
+    }
+}

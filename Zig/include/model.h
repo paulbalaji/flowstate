@@ -38,4 +38,13 @@ uint64_t sg_model_identity(const sg_model *model, size_t slot);
 size_t sg_model_resolve(const sg_model *model, uint64_t identity);
 size_t sg_model_positions(const sg_model *model, const uint8_t *bytes, const sg_span *keys, size_t count, bool visible, size_t *out);
 bool sg_model_duplicate(const sg_model *model, const char *digest);
+// Group replacement, Auto Sync or modified controls on one encoded batch.
+uint8_t *sg_edits(const uint8_t *data, size_t count, size_t *size);
+typedef struct sg_inverse sg_inverse;
+sg_inverse *sg_inverse_create(const sg_model *model, const size_t *slots, size_t count, const uint8_t *data, size_t length);
+void sg_inverse_destroy(sg_inverse *action);
+// Borrows the snapshots from action. Resolves every identity or returns NULL.
+const uint8_t *sg_inverse_resolve(const sg_model *model, const sg_inverse *action, size_t *slots, size_t count, size_t *length);
+void sg_history_push(sg_model *model, size_t slot, const uint8_t *data, size_t length);
+uint8_t *sg_history(const sg_model *model, size_t slot, size_t *length);
 #endif
