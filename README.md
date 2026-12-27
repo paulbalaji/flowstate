@@ -121,11 +121,12 @@ Select photos and click the pencil beside **Credit** under **Metadata**. Set the
 
 - Exports render from the original, so highlights and colour can differ from the preview.
 - Choose **Save as…** to name your export settings. Pick a preset to reuse, update, rename or delete it. Always choose the destination separately.
-- Set a prefix and starting number, or keep the original names. Existing files are skipped.
+- Set a prefix and starting number, or keep the original names. For existing files, **Skip** is the default. **Add a number** keeps both versions and gives paired files the same suffix. **Replace after asking** shows one confirmation per batch. Originals in the catalogue, links and folders are protected.
+- When the batch ends, check the counts and reasons for skipped or failed files. **Show in Finder** opens the destination.
 - Set the long edge. Smaller photos are not enlarged.
 - Set a size limit in KB. flowstate lowers quality to as little as 10% to fit. If that is not enough, the photo fails and its dimensions stay the same.
 - JPEGs are sRGB. Choose **Include credit, copyright and keywords** to add these details to JPEGs and TIFFs. Both formats leave out location, camera serial numbers and Develop settings. RAWs are exact copies, including any location or edits already inside them.
-- For a selected RAW and JPEG pair, flowstate develops the JPEG unless only the RAW has edits.
+- For a selected RAW and JPEG pair, JPEG export uses the camera JPEG unless only the RAW has edits. TIFF export uses the RAW. Credit, copyright and keywords come from the photo used for the export.
 - With JPEGmini Pro installed, you can open finished JPEGs there. flowstate remembers this choice and cannot confirm the compression. **Check JPEGmini’s save settings first**, because it may replace your exports.
 
 ## Projects and backups

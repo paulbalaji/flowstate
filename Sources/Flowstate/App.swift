@@ -160,6 +160,26 @@ struct Workspace: View {
                 }.id(sheet)
             }
         }
+        .studioOverlay(presented: lib.exportSummary != nil, cancel: lib.cancelPresentation) {
+            if let summary = lib.exportSummary {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Export complete").font(.headline)
+                    Text(summary.counts).monospacedDigit()
+                    Text(summary.folder.path).lineLimit(2).truncationMode(.middle).foregroundStyle(.secondary)
+                    if !summary.details.isEmpty {
+                        StudioForm { Text(summary.details.joined(separator: "\n")).textSelection(.enabled) }
+                            .frame(maxHeight: 240)
+                    }
+                    HStack {
+                        Button("Show in Finder") { NSWorkspace.shared.open(summary.folder) }
+                        Spacer()
+                        Button("Done", action: lib.cancelPresentation).keyboardShortcut(.defaultAction)
+                            .buttonStyle(StudioButtonStyle(primary: true))
+                    }
+                }
+                .buttonStyle(StudioButtonStyle()).padding(20).frame(width: 460).background(Color.panel).border(.black)
+            }
+        }
         .studioOverlay(presented: lib.error != nil, cancel: lib.cancelPresentation) {
             if let error = lib.error {
                 VStack(alignment: .leading, spacing: 14) {

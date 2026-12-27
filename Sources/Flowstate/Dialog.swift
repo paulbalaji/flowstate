@@ -197,6 +197,8 @@ private struct ExportPanel: View {
     @ViewState private var collapsed = Set<String>()
     @AppStorage("openExportsInJPEGmini") private var rememberJPEGmini = false
     @ViewState private var jpegminiAvailable = false
+    @ViewState private var checking: Task<Void, Never>?
+    @ViewState private var confirmation: DeliveryBatch?
 
     private var renaming: Bool { !options.prefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var includesJPEG: Bool { options.format.includesJPEG }
@@ -257,7 +259,9 @@ private struct ExportPanel: View {
                             Text(destination?.path ?? "Select a destination on the left")
                                 .lineLimit(2).truncationMode(.middle).help(destination?.path ?? "Choose a folder")
                         }
-                        row("Existing files") { Text("Skip").foregroundStyle(.secondary) }
+                        row("Existing files") {
+                            StudioPicker("Existing files", selection: $options.conflict, options: ExportConflict.allCases) { $0.rawValue }
+                        }
                     }
                     section("File Naming") {
                         row("Prefix") {
@@ -294,21 +298,47 @@ private struct ExportPanel: View {
                 Text("\(lib.selected.count) selected").foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
-                Button("Export") {
+                Button(checking == nil ? "Export" : "Checking…") {
                     guard let destination, let export = plan.options else { return }
-                    if includesJPEG && jpegminiAvailable { rememberJPEGmini = options.jpegmini }
-                    lib.sheet = nil
-                    lib.export(to: destination, options: export, openInJPEGmini: sendJPEGs)
+                    checking = Task {
+                        defer { checking = nil }
+                        do {
+                            let batch = try await lib.worker.prepareExport(lib.selection, catalogue: lib.photos,
+                                                                          folder: destination, options: export)
+                            try Task.checkCancellation()
+                            if batch.replacements.isEmpty { startExport(batch) }
+                            else { confirmation = batch }
+                        } catch is CancellationError { }
+                        catch { lib.error = error.localizedDescription }
+                    }
                 }
                 .buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
                 .disabled(destination == nil || plan.options == nil)
             }
         }
         .padding(14)
+        .disabled(checking != nil)
+        .onDisappear { checking?.cancel() }
+        .alert("Replace existing files?", isPresented: Binding(get: { confirmation != nil }, set: {
+            if !$0 { confirmation = nil }
+        }), presenting: confirmation) { batch in
+            Button("Cancel", role: .cancel) {}
+            Button("Replace", role: .destructive) { startExport(batch) }
+        } message: { batch in
+            let names = batch.replacements
+            Text("\(names.count) in \(batch.folder.path)\n" + names.prefix(5).joined(separator: "\n") +
+                 (names.count > 5 ? "\n… and \(names.count - 5) more" : ""))
+        }
         .onAppear {
             jpegminiAvailable = JPEGmini.application != nil
             options.jpegmini = jpegminiAvailable && rememberJPEGmini
         }
+    }
+
+    private func startExport(_ batch: DeliveryBatch) {
+        if includesJPEG && jpegminiAvailable { rememberJPEGmini = batch.options.jpegmini }
+        lib.sheet = nil
+        lib.export(batch, openInJPEGmini: sendJPEGs)
     }
 
     private static let edges: [Int?] = [0, 1280, 2048, 3000, 4096, 6000, nil]

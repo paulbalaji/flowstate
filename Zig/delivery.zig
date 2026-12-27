@@ -170,20 +170,9 @@ pub export fn sg_delivery_number(stem: [*:0]const u8, number: usize, out: [*]u8,
     return (std.fmt.bufPrint(out[0..capacity], "{s}-{d}", .{ std.mem.span(stem), number }) catch return 0).len;
 }
 
-const ExportSettings = struct {
-    format: []const u8,
-    space: []const u8,
-    quality: f64,
-    maxJPEGBytes: ?i64 = null,
-    longEdge: i64,
-    prefix: []const u8,
-    startNumber: i64,
-    padSequence: bool,
-    includeCredit: bool,
-    conflict: []const u8,
-    jpegmini: bool,
-};
-
+// Preserve the complete settings object without a second schema or
+// converting sequence numbers through floating point.
+const ExportSettings = std.json.Value;
 const ExportPreset = struct { name: []const u8, settings: ExportSettings };
 const PresetChange = struct {
     presets: []const ExportPreset,
@@ -223,10 +212,27 @@ pub export fn sg_delivery_presets(input: [*]const u8, len: usize, output: [*]u8,
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const change = std.json.parseFromSliceLeaky(PresetChange, a, input[0..len], .{}) catch return 0;
+    const change = std.json.parseFromSliceLeaky(PresetChange, a, input[0..len], .{ .parse_numbers = false }) catch return 0;
     const updated = applyPreset(a, change) catch |err| return if (err == error.Duplicate) -1 else 0;
     const data = std.json.Stringify.valueAlloc(a, updated, .{}) catch return 0;
     if (data.len > capacity) return 0;
     @memcpy(output[0..data.len], data);
     return @intCast(data.len);
+}
+
+// A full RAW render can already occupy most of the export memory budget.
+// Overlap only smaller JPEG deliveries, never two large renders or TIFFs.
+pub export fn sg_delivery_workers(jpeg: bool, edge: usize, pixels: usize) usize {
+    return if (jpeg and edge > 0 and edge <= 3000 and pixels <= 37_000_000) 2 else 1;
+}
+
+// The sole completion point for a published file. The source is the actual
+// render choice after resolving a JPEG and RAW pair. Keep the edit and export
+// snapshots here, independent of changes made since the batch started.
+pub export fn sg_delivery_finish(photo_id: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, path: [*:0]const u8, original: bool, bytes: [*]const u8, count: usize, fingerprint: *[32]u8) bool {
+    std.debug.assert(photo_id[0] != 0 and edits[0] == '{' and settings[0] == '{');
+    std.crypto.hash.sha2.Sha256.hash(bytes[0..count], fingerprint, .{});
+    // Only finished, rendered JPEGs may go to the post-processor.
+    return !original and std.mem.endsWith(u8, std.mem.span(path), ".jpg") and
+        count >= 2 and bytes[0] == 0xff and bytes[1] == 0xd8;
 }

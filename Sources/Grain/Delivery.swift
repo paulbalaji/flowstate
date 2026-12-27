@@ -27,9 +27,12 @@ package enum ExportSpace: String, CaseIterable, Codable, Sendable {
 
 package struct Delivery: Sendable {
     fileprivate struct Output: Sendable {
-        let source: Photo
-        let name: String
+        var source: Photo
+        var name: String
         let kind: Kind
+        var replacing: FileStamp?
+        var skip: String?
+        var problem: String?
     }
     fileprivate enum Kind { case jpeg, tiff, original }
 
@@ -43,15 +46,15 @@ package struct Delivery: Sendable {
 // the entire batch, since another app may replace an early file meanwhile.
 package struct RenderedJPEG: Sendable {
     private let url: URL
-    private let stamp: FileStamp?
+    private let stamp: FileStamp
 
-    fileprivate init(_ output: URL) {
+    fileprivate init(_ output: URL, stamp: FileStamp) {
         url = output
-        stamp = try? FileStamp(output)
+        self.stamp = stamp
     }
 
     package func verifiedURL() throws -> URL {
-        guard let stamp, !stamp.placeholder, try FileStamp(url) == stamp,
+        guard !stamp.placeholder, try FileStamp(url) == stamp,
               url.standardizedFileURL.resolvingSymlinksInPath() == url.standardizedFileURL else {
             throw Failure("The exported file \(url.lastPathComponent) changed. Post-processing stopped.")
         }
@@ -64,6 +67,26 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var written = [URL]()
     package fileprivate(set) var skipped = [String]()
     package fileprivate(set) var failed = [String]()
+    package fileprivate(set) var fingerprints = [URL: Data]()
+
+    // No history is stored. Pass the exact edit that drew the file, even if
+    // the selection or the edits have changed while it was exporting.
+    fileprivate mutating func finish(_ url: URL, source: Photo, options: ExportOptions, original: Bool) throws {
+        let edits = String(decoding: try JSONEncoder().encode(source.edits), as: UTF8.self)
+        let settings = String(decoding: try JSONEncoder().encode(options), as: UTF8.self)
+        let stamp = try FileStamp(url)
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        var digest = [UInt8](repeating: 0, count: 32)
+        guard !data.isEmpty else { throw Failure("The exported file is empty.") }
+        let jpeg = data.withUnsafeBytes { raw in
+            sg_delivery_finish(source.id, edits, settings, url.path, original,
+                               raw.bindMemory(to: UInt8.self).baseAddress, raw.count, &digest)
+        }
+        guard let stamp, try FileStamp(url) == stamp else { throw Failure("File changed after export.") }
+        if jpeg { renderedJPEG = RenderedJPEG(url, stamp: stamp) }
+        fingerprints[url] = Data(digest)
+        written.append(url)
+    }
 }
 
 extension Photo {
@@ -154,7 +177,7 @@ extension ExportOptions {
             var name = base
             var suffix = 2
             while !used.insert(name.lowercased()).inserted {
-                name = "\(base)-\(suffix)"
+                name = try numbered(base, suffix)
                 suffix += 1
             }
             if format.includesJPEG { item.outputs.append(.init(source: render, name: name + ".jpg", kind: .jpeg)) }
@@ -168,32 +191,152 @@ extension ExportOptions {
     }
 }
 
+package struct DeliveryBatch: Sendable {
+    fileprivate var plans: [Delivery]
+    package let folder: URL
+    package let options: ExportOptions
+    package var replacements: [String] {
+        plans.flatMap { $0.outputs.compactMap { $0.replacing == nil ? nil : $0.name } }
+    }
+    package var count: Int { plans.count }
+}
+
+private func numbered(_ stem: String, _ number: Int) throws -> String {
+    var bytes = [UInt8](repeating: 0, count: stem.utf8.count + 21)
+    let count = sg_delivery_number(stem, number, &bytes, bytes.count)
+    guard count > 0 else { throw Failure("Could not number the exported files.") }
+    return String(decoding: bytes.prefix(count), as: UTF8.self)
+}
+
 extension Imaging {
+    // Snapshot existing files before the single confirmation. Never extend
+    // permission to another file which appears while a batch is running.
+    package func prepareExport(_ selection: [Photo], catalogue: [Photo], folder: URL, options: ExportOptions) throws -> DeliveryBatch {
+        let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
+        var plans = try options.plan(selection)
+        var paths = Set<String>(), originals = Set<FileStamp.Identity>()
+        if options.conflict == .replace {
+            for photo in catalogue + selection {
+                try Task.checkCancellation()
+                let path = photo.url.standardizedFileURL.resolvingSymlinksInPath()
+                if paths.insert(path.path.lowercased()).inserted, let stamp = try FileStamp(path) {
+                    originals.insert(stamp.identity)
+                }
+            }
+        }
+        var reserved = Set(plans.flatMap(\.filenames).map { $0.lowercased() })
+        for i in plans.indices {
+            try Task.checkCancellation()
+            let outputs = plans[i].outputs
+            guard let first = outputs.first else { continue }
+            let stem = (first.name as NSString).deletingPathExtension
+            var suffix = 1
+            // Keep both halves of a RAW + JPEG pair together when numbering.
+            retry: while true {
+                let base = suffix == 1 ? stem : try numbered(stem, suffix)
+                var resolved = [Delivery.Output]()
+                for var output in outputs {
+                    let name = base + "." + (output.name as NSString).pathExtension
+                    let url = folder.appending(path: name, directoryHint: .notDirectory)
+                    var info = stat()
+                    let exists = lstat(url.path, &info) == 0
+                    if !exists && errno != ENOENT {
+                        output.problem = "Cannot check this destination."
+                        resolved.append(output)
+                        continue
+                    }
+                    let linked = info.st_nlink != 1 || info.st_mode & S_IFMT != S_IFREG
+                    let original = paths.contains(url.path.lowercased()) ||
+                        (exists && originals.contains(.init(device: info.st_dev, inode: info.st_ino)))
+                    let occupied = exists || (suffix > 1 && reserved.contains(name.lowercased()))
+                    output.name = name
+                    switch Int(sg_delivery_conflict(options.conflict == .number, options.conflict == .replace,
+                                                    occupied, original, !linked)) {
+                    case SG_NUMBER: suffix += 1; continue retry
+                    case SG_ORIGINAL: output.skip = "Original photo protected."
+                    case SG_SKIP: output.skip = "Already exists."
+                    case SG_LINK: output.skip = "Cannot replace links or folders."
+                    case SG_REPLACE:
+                        guard let stamp = try FileStamp(url), !stamp.placeholder,
+                              stamp.identity == FileStamp.Identity(device: info.st_dev, inode: info.st_ino) else {
+                            output.skip = "File changed or unavailable."
+                            resolved.append(output)
+                            continue
+                        }
+                        output.replacing = stamp
+                    default: break
+                    }
+                    resolved.append(output)
+                }
+                plans[i].outputs = resolved
+                for output in resolved { reserved.insert(output.name.lowercased()) }
+                break
+            }
+        }
+        return DeliveryBatch(plans: plans, folder: folder, options: options)
+    }
+
+    private func write(_ output: Delivery.Output, destination: URL, options: ExportOptions) throws {
+        switch output.kind {
+        case .original: try Self.copyVerified(output.source.url, to: destination, expected: output.source.digest)
+        case .tiff: try writeTIFF(output.source, to: destination, options: options)
+        case .jpeg:
+            try writeJPEG(output.source, to: destination, options: options)
+        }
+    }
+
+    private func replace(_ expected: FileStamp, at destination: URL, write: (URL) throws -> Void) throws {
+        let temporary = destination.deletingLastPathComponent().appending(path: ".\(UUID().uuidString)")
+        try write(temporary)
+        var discard = true
+        defer { if discard { try? FileManager.default.removeItem(at: temporary) } }
+        try Task.checkCancellation()
+        var info = stat()
+        guard lstat(destination.path, &info) == 0, info.st_nlink == 1, info.st_mode & S_IFMT == S_IFREG,
+              try FileStamp(destination) == expected else { throw Failure("File changed since confirmation.") }
+        // An atomic exchange preserves the displaced file. If another writer
+        // won the race after the check, put their file back before returning.
+        guard renamex_np(temporary.path, destination.path, UInt32(RENAME_SWAP)) == 0 else {
+            throw Failure("Cannot safely replace this file.")
+        }
+        guard lstat(temporary.path, &info) == 0, info.st_dev == expected.identity.device,
+              info.st_ino == expected.identity.inode, info.st_nlink == 1 else {
+            discard = renamex_np(temporary.path, destination.path, UInt32(RENAME_SWAP)) == 0
+            if !discard { throw Failure("File changed. Recover the previous file from \(temporary.path).") }
+            throw Failure("File changed since confirmation.")
+        }
+    }
+
     package func deliver(_ item: Delivery, folder: URL, options: ExportOptions) throws -> DeliveryReport {
         try Task.checkCancellation()
         var report = DeliveryReport()
         if let name = item.missingRaw { report.skipped.append("\(name) · No RAW selected.") }
-        for output in item.outputs {
+        for var output in item.outputs {
             try Task.checkCancellation()
             let destination = folder.appending(path: output.name)
-            if FileManager.default.fileExists(atPath: destination.path) {
-                report.skipped.append("\(output.name) · Already exists.")
+            if let problem = output.problem {
+                report.failed.append("\(output.name) · \(problem)")
+                continue
+            }
+            if let skip = output.skip {
+                report.skipped.append("\(output.name) · \(skip)")
                 continue
             }
             do {
-                switch output.kind {
-                case .original: try Self.copyVerified(output.source.url, to: destination, expected: output.source.digest)
-                case .tiff: try writeTIFF(output.source, to: destination, options: options)
-                case .jpeg:
-                    // Resolving an exact-fit crop may read EXIF. Keep it off the export panel.
-                    var source = output.source
-                    if let raw = item.pairedRaw, raw.hasDeliveryEdits, !source.hasDeliveryEdits {
-                        source = raw
-                    }
-                    try writeJPEG(source, to: destination, options: options)
-                    report.renderedJPEG = RenderedJPEG(destination)
+                if output.kind == .jpeg, let raw = item.pairedRaw, raw.hasDeliveryEdits, !output.source.hasDeliveryEdits {
+                    output.source = raw
                 }
-                report.written.append(destination)
+                if let stamp = output.replacing {
+                    try replace(stamp, at: destination) {
+                        try write(output, destination: $0, options: options)
+                    }
+                } else if FileManager.default.fileExists(atPath: destination.path) {
+                    report.skipped.append("\(output.name) · Already exists.")
+                    continue
+                } else {
+                    try write(output, destination: destination, options: options)
+                }
+                try report.finish(destination, source: output.source, options: options, original: output.kind == .original)
             } catch is CancellationError { throw CancellationError() }
             catch { report.failed.append("\(output.name) · \(error.localizedDescription)") }
         }
@@ -222,6 +365,41 @@ extension Imaging {
             let image = try develop(frame, edits: photo.edits, edge: options.longEdge, format: .RGBA16, outputSpace: space)
             try Task.checkCancellation()
             try writeRenderedTIFF(image, to: destination, credit: options.includeCredit ? photo : nil)
+        }
+    }
+}
+
+extension Imaging {
+    // Each Imaging actor serialises its own decoder. Submit one more item
+    // only when that actor has released the previous render.
+    package nonisolated func export(_ batch: DeliveryBatch,
+                                    progress: @MainActor @Sendable (Int) -> Void = { _ in }) async throws -> [DeliveryReport] {
+        let options = batch.options
+        let pixels = batch.plans.flatMap(\.outputs).map {
+            let size = $0.source.width.multipliedReportingOverflow(by: $0.source.height)
+            return size.overflow ? Int.max : size.partialValue
+        }.max() ?? 0
+        let workers = sg_delivery_workers(options.format == .jpeg, options.longEdge, pixels)
+        return try await withThrowingTaskGroup(of: (Int, Imaging, DeliveryReport).self) { group in
+            var results = [DeliveryReport](repeating: DeliveryReport(), count: batch.count)
+            var next = 0, finished = 0
+            func submit(_ worker: Imaging) {
+                let i = next
+                next += 1
+                group.addTask {
+                    (i, worker, try await worker.deliver(batch.plans[i], folder: batch.folder, options: options))
+                }
+            }
+            for i in 0..<min(workers, batch.count) {
+                submit(i == 0 ? self : Imaging(previews: previews, lightroom: lightroom))
+            }
+            while let (index, worker, report) = try await group.next() {
+                results[index] = report
+                finished += 1
+                if next < batch.count { submit(worker) }
+                await progress(finished)
+            }
+            return results
         }
     }
 }

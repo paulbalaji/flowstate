@@ -61,4 +61,56 @@ extension Checks {
             }
         }
     }
+
+    static func conflictChecks(_ source: Photo, engine: Imaging, folder: URL) async throws {
+        let files = FileManager.default
+        let root = folder.appending(path: "conflicts")
+        try files.createDirectory(at: root, withIntermediateDirectories: false)
+        let existing = root.appending(path: "Job-0001.jpg")
+        let old = Data("previous".utf8)
+        var options = ExportOptions()
+        options.prefix = "Job"
+        options.conflict = .replace
+        func prepare(_ others: [Photo] = [], _ directory: URL? = nil) async throws -> DeliveryBatch {
+            try await engine.prepareExport([source], catalogue: others, folder: directory ?? root, options: options)
+        }
+        let original = try Data(contentsOf: source.url)
+        for hard in [false, true] {
+            if hard { try files.linkItem(at: source.url, to: existing) }
+            else { try files.createSymbolicLink(at: existing, withDestinationURL: source.url) }
+            let guarded = try await prepare()
+            let reports = try await engine.export(guarded)
+            let reason = hard ? "Original photo protected." : "Cannot replace links or folders."
+            try expect(try guarded.replacements.isEmpty && reports[0].skipped == ["Job-0001.jpg · " + reason]
+                       && Data(contentsOf: source.url) == original, "protected original through a \(hard ? "hard" : "symbolic") link")
+            try files.removeItem(at: existing)
+        }
+        try files.copyItem(at: source.url, to: existing)
+        let other = try await engine.ingest(existing)
+        let alias = folder.appending(path: "linked-folder")
+        try files.createSymbolicLink(at: alias, withDestinationURL: root)
+        options.prefix = "job"
+        let protected = try await prepare([other], alias)
+        let guarded = try await engine.export(protected)
+        try expect(try protected.replacements.isEmpty && guarded[0].skipped == ["job-0001.jpg · Original photo protected."]
+                   && Data(contentsOf: existing) == original, "unselected catalogue photo protected across folder alias and case")
+        options.prefix = "Job"
+        try old.write(to: existing)
+        let replacement = try await prepare()
+        try expect(replacement.replacements == ["Job-0001.jpg"], "ordinary output needs confirmation")
+        try Data([9]).write(to: existing, options: .atomic)
+        let stale = try await engine.export(replacement)
+        try expect(try stale[0].failed == ["Job-0001.jpg · File changed since confirmation."]
+                   && Data(contentsOf: existing) == Data([9]), "confirmation cannot replace a later arrival")
+        let success = try await engine.export(prepare())
+        try expect(try success[0].written.count == 1 && Data(contentsOf: existing).count > 500,
+                   "approved replacement publishes a finished JPEG")
+        options.conflict = .number
+        let numbered = try await engine.export(prepare())
+        try expect(numbered[0].written.first?.lastPathComponent == "Job-0001-2.jpg", "numbering preserves existing files")
+        options.conflict = .replace
+        options.prefix = ""
+        let same = try await prepare([], source.url.deletingLastPathComponent())
+        try expect(same.replacements.isEmpty, "same-folder export cannot replace its own source")
+    }
 }

@@ -175,10 +175,11 @@ final class Library {
         if let draft, draft.id == item.id { return draft }
         return item
     }
-    var presenting: Bool { sheet != nil || error != nil }
+    var presenting: Bool { sheet != nil || error != nil || exportSummary != nil }
 
     func cancelPresentation() {
         if error != nil { error = nil }
+        else if exportSummary != nil { exportSummary = nil }
         else if subsetAction != nil { subsetAction = nil }
         else { sheet = nil }
     }
@@ -858,31 +859,34 @@ final class Library {
             .flatMap { Bundle(url: $0)?.resourceURL }
     }
 
-    func export(to folder: URL, options: ExportOptions, openInJPEGmini: Bool = false) {
-        let items = selection
+    struct ExportSummary {
+        let folder: URL
+        let counts: String
+        let details: [String]
+    }
+    var exportSummary: ExportSummary?
+
+    func export(_ batch: DeliveryBatch, openInJPEGmini: Bool) {
         run { [self] in
-            let plans = try options.plan(items)
-            var written = 0, skipped = [String](), failures = [String]()
-            var rendered = [RenderedJPEG]()
-            for (i, plan) in plans.enumerated() {
-                try Task.checkCancellation()
-                status = "Exporting \(i+1) of \(plans.count)"
-                let report = try await worker.deliver(plan, folder: folder, options: options)
-                if openInJPEGmini, let jpeg = report.renderedJPEG { rendered.append(jpeg) }
-                written += report.written.count
-                skipped += report.skipped
-                failures += report.failed
+            status = "Exporting 0 of \(batch.count)"
+            let results = try await worker.export(batch) { [self] finished in
+                status = "Exporting \(finished) of \(batch.count)"
             }
+            let written = results.reduce(0) { $0 + $1.written.count }
+            let skipped = results.flatMap(\.skipped)
+            let failures = results.flatMap(\.failed)
+            var details = failures + skipped
             status = "\(written) exported  ·  \(skipped.count) skipped  ·  \(failures.count) failed"
-            if !rendered.isEmpty {
+            let rendered = results.compactMap(\.renderedJPEG)
+            if openInJPEGmini && !rendered.isEmpty {
                 try Task.checkCancellation()
                 do {
                     try await JPEGmini.open(rendered)
                     status += "  ·  Sent \(rendered.count) to JPEGmini"
                 } catch is CancellationError { throw CancellationError() }
-                catch { failures.insert("JPEGmini handoff failed. \(error.localizedDescription)", at: 0) }
+                catch { details.insert("JPEGmini handoff failed. \(error.localizedDescription)", at: 0) }
             }
-            if !failures.isEmpty || !skipped.isEmpty { error = (failures + skipped).prefix(8).joined(separator: "\n") }
+            exportSummary = ExportSummary(folder: batch.folder, counts: status, details: details)
         }
     }
 
