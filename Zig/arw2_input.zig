@@ -195,8 +195,7 @@ pub fn parse(bytes: []const u8) !Input {
     const length = try long(raw, 279);
     if (start < sub + 6 + 12 * raw.rows.len or
         start < first + 6 + 12 * root.rows.len) return error.UnsupportedArw;
-    const payload = try tiff.region(bytes, start, length);
-    root.data = bytes[0..start];
+    root.data = bytes[0..@min(start, bytes.len)];
     raw.data = root.data;
 
     if (try long(root, 254) != 1 or !try root.matches(274, &.{1}) or
@@ -212,6 +211,8 @@ pub fn parse(bytes: []const u8) !Input {
         !std.mem.eql(u8, try raw.read(33422, 1, 4), "\x00\x01\x01\x02") or
         !try raw.matches(0x7310, &black) or !try raw.matches(50717, &.{white}))
         return error.UnsupportedArw;
+    // Another camera can use any other strip. Here it must be complete.
+    const payload = tiff.region(bytes, start, length) catch return error.DamagedFile;
     const origin = try raw.read(50719, 4, 2);
     const size = try raw.read(50720, 4, 2);
     if (tiff.word(origin, .little) != crop[0] or tiff.word(origin[4..], .little) != crop[1] or
@@ -289,7 +290,7 @@ test "ARW2 borrows one full strip and reads unsorted curve, white balance and IS
     try std.testing.expectEqual([3]f64{ 0.5, 1, 0.25 }, input.neutral);
     try std.testing.expectEqual(250, input.iso);
     try std.testing.expectError(error.MissingTag, input.lateralCA());
-    try std.testing.expectError(error.InvalidOffset, parse(data[0 .. data.len - 1]));
+    try std.testing.expectError(error.DamagedFile, parse(data[0 .. data.len - 1]));
     for (0..header.len) |n| {
         if (parse(data[0..n])) |_| return error.ExpectedRejection else |_| {}
     }

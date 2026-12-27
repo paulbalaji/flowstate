@@ -229,10 +229,13 @@ extension Checks {
         try expect(end || (cast.max() ?? 255) - (cast.min() ?? 0) <= 4, "\(name) eyedropper makes its area neutral or stops at the end")
 
         // Export and preview take the same route at different sizes.
-        for (exposure, white, stack) in [(0.0, nil, 0), (1, nil, 0), (0.5, WhiteBalance(4000, 20), 0),
-                                         (0, WhiteBalance(2000, 150), 0), (0.3, nil, 1), (0.3, nil, 2), (0.3, nil, 3)] {
+        for (profile, exposure, white, stack) in [
+            (Profile.adobeColor, 0.0, nil, 0), (.adobeColor, 1, nil, 0), (.adobeColor, 0.5, WhiteBalance(4000, 20), 0),
+            (.adobeColor, 0, WhiteBalance(2000, 150), 0), (.adobeColor, 0.3, nil, 1), (.adobeColor, 0.3, nil, 2),
+            (.adobeColor, 0.3, nil, 3), (.adobeMonochrome, 0, nil, 0), (.adobeMonochrome, 1, nil, 0)
+        ] {
             photo.edits = Edits()
-            photo.edits.profile = .adobeColor
+            photo.edits.profile = profile
             if stack > 0 { edited(&photo.edits) }
             if stack == 1 { photo.edits.finishing?.sharpen = 0 }
             if stack == 3 { costly(&photo.edits) }
@@ -243,14 +246,39 @@ extension Checks {
             let preview = try await engine.preview(photo, edge: 2048)
             let exported = try await exportedJPEG(photo, engine: engine, folder: folder, edge: max(preview.width, preview.height))
             let mean = try difference(preview, exported)
-            let label = "\(name) at \(exposure) EV, \(white.map { "\($0.temperature) K and tint \($0.tint)" } ?? "As Shot"), \(["no other control", "several controls", "several controls and Sharpening", "every control"][stack])"
+            let label = "\(name) \(profile.title) at \(exposure) EV, \(white.map { "\($0.temperature) K and tint \($0.tint)" } ?? "As Shot"), \(["no other control", "several controls", "several controls and Sharpening", "every control"][stack])"
             print("Export against preview \(label): mean \(mean.size), shift \(mean.shift) of 255")
             // The preview is reduced before the tone curve and the export after it.
             // Fine contrast differs a little. The brightness as a whole must not.
             try expect(matches(mean, stack == 3 ? .maximum : stack == 2 ? .sharpened : .ordinary), "\(label) export matches its Develop preview")
         }
 
+        try await checkDamaged(photo, engine: engine, folder: folder)
         return engine.engine.frame(photo.digest)
+    }
+
+    // A copy that lost its last bytes, or its second half, shows why in Develop
+    // and gets no JPEG from another decoder.
+    private static func checkDamaged(_ photo: Photo, engine: Imaging, folder: URL) async throws {
+        let raw = try Data(contentsOf: photo.url)
+        var copies = [raw.prefix(raw.count - 2), raw.prefix(raw.count / 2)]
+        if photo.format == "DNG", photo.camera.contains("GR III") {
+            // Its JPEG has markers that random bytes break.
+            let start = raw.count * 3 / 5
+            copies.append(raw.prefix(start) + Data(repeating: 0xff, count: 4096) + raw.dropFirst(start + 4096))
+        }
+        for (index, cut) in copies.enumerated() {
+            let url = folder.appending(path: "damaged-\(index)").appendingPathExtension(photo.url.pathExtension)
+            try cut.write(to: url)
+            defer { try? FileManager.default.removeItem(at: url) }
+            var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photo)) as? [String: Any] ?? [:]
+            record["url"] = url.absoluteString
+            record["digest"] = SHA256.hash(data: cut).map { String(format: "%02x", $0) }.joined()
+            let damaged = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+            let state = try await engine.prepareEngine(damaged)
+            guard case .failed(let reason) = state, reason.contains("damaged") else { throw Failure("FAIL a cut \(photo.camera): \(state)") }
+            try await checkRefused(damaged, reason: reason, engine: engine, folder: folder)
+        }
     }
 
     // An ordinary edit.

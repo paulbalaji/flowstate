@@ -39,6 +39,8 @@ extension Imaging {
         let raw = try readCameraFile(photo.url, limit: originalLimit)
         let digest = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
         guard digest == photo.digest else { throw Failure("Original changed since import. \(purpose) skipped.") }
+        let damaged = raw.withUnsafeBytes { sg_raw_damaged($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+        guard !damaged else { throw Failure("This RAW file is damaged or incomplete.") }
         try Task.checkCancellation()
         return raw
     }
@@ -50,7 +52,7 @@ extension Imaging {
             // Reject other DNG layouts before reserving the 48 MP output buffer.
             switch sg_iphone_import_check(source, bytes.count) {
             case 0: break
-            case 1: throw UnsupportedOriginal("Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro.")
+            case 1: throw Failure("Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro.")
             default: throw Failure("Invalid embedded profile in iPhone 18 Pro DNG.")
             }
         }

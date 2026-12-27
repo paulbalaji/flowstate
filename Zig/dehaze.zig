@@ -92,8 +92,13 @@ const Haze = struct {
             0.1 + 0.67 * y + 1.3 * v - 0.7 * (gap + spread) + 1.3 * dark + 0.35 * bright + a * (0.24 * v - 0.11)
         else
             -0.53 + 2 * y + 0.08 * v + 0.34 * gap - 1.68 * spread + 1.8 * (dark + bright) - a * (0.34 + 3.6 * v);
-        // Scale light relative to the remaining headroom to hold both endpoints.
-        const ratio = 1 / (y + (1 - y) * @exp(a * @max(0, density)));
+        // Smooth the guide in skies, reverting to the pixel near edges.
+        // Limit the correction by the pixel's own headroom at white.
+        const delta = m - y;
+        const guide = if (a > 0) y + delta / (1 + 1000 * delta * delta + 60 * spread * spread) else y;
+        const square = guide * guide;
+        const headroom = if (a > 0) @min(1 - square * square * square, 12 * (1 - y)) else 1;
+        const ratio = 1 / (guide + (1 - guide) * @exp(a * headroom * @max(0, density)));
         return veil(rgb, ratio, @exp(a * std.math.clamp(chroma, -1, 2.5)));
     }
 };
@@ -127,5 +132,21 @@ test "strong dehaze keeps saturated colours in gamut and in channel order" {
         for (pic.rows(0, 1)) |rgb| {
             try std.testing.expect(0 < rgb[0] and rgb[0] < rgb[1] and rgb[1] < rgb[2] and rgb[2] < 1);
         }
+    }
+}
+
+test "positive dehaze approaches white continuously and preserves headroom" {
+    var pixels: [1024][3]f32 = undefined;
+    var pic = develop.Picture{ .pixels = @ptrCast(&pixels), .width = pixels.len, .height = 1, .full_long_edge = pixels.len };
+    for ([_]f32{ 0.94, 0.5 }) |background| {
+        @memset(&pixels, @splat(background));
+        const ramp = pixels[510..515];
+        for (ramp, [_]f32{ 0.99999, 0.999999, 1, 1.000001, 1.2 }) |*rgb, grey| rgb.* = @splat(grey);
+        try apply(&pic, .{ .dehaze = 100 }, std.testing.allocator);
+        try std.testing.expect(ramp[0][0] < ramp[1][0] and ramp[1][0] <= ramp[2][0]);
+        try std.testing.expectApproxEqAbs(@as(f32, 1), ramp[1][0], 0.000003);
+        try std.testing.expectEqual(@as(f32, 1), ramp[2][0]);
+        try std.testing.expectApproxEqAbs(@as(f32, 1.000001), ramp[3][0], 1e-7);
+        try std.testing.expectApproxEqAbs(@as(f32, 1.2), ramp[4][0], 2e-7);
     }
 }

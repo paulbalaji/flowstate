@@ -882,7 +882,7 @@ final class Library {
         let items = selection
         run { [self] in
             let plans = try options.plan(items)
-            var written = 0, unmatched = 0, skipped = [String](), failures = [String]()
+            var written = 0, skipped = [String](), failures = [String]()
             var rendered = [RenderedJPEG]()
             for (i, plan) in plans.enumerated() {
                 try Task.checkCancellation()
@@ -890,12 +890,10 @@ final class Library {
                 let report = try await worker.deliver(plan, folder: folder, options: options)
                 if openInJPEGmini, let jpeg = report.renderedJPEG { rendered.append(jpeg) }
                 written += report.written.count
-                unmatched += report.unmatched
                 skipped += report.skipped
                 failures += report.failed
             }
             status = "\(written) exported  ·  \(skipped.count) skipped  ·  \(failures.count) failed"
-            if unmatched > 0 { status += "  ·  \(unmatched) \(unmatched == 1 ? "JPEG" : "JPEGs") not matched to Lightroom" }
             if !rendered.isEmpty {
                 try Task.checkCancellation()
                 do {

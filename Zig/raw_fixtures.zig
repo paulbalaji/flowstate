@@ -8,7 +8,7 @@ pub fn mosaicDng(q3: bool) ![]u8 {
     // single category-12 difference darkens one Bayer phase to its right.
     const mosaic = @import("q3_mosaic.zig");
     const count: usize = if (q3) mosaic.sensor_width * mosaic.sensor_height else gr3.sensor_width * gr3.sensor_height;
-    const offset: usize = if (q3) 1376 else 656;
+    const offset: usize = if (q3) 1376 else 680;
     const payload = count / 8 + 2 * 1200 + @as(usize, if (q3) 66 else 72) + 2;
     const data = try std.testing.allocator.alloc(u8, offset + payload);
     errdefer std.testing.allocator.free(data);
@@ -37,8 +37,15 @@ pub fn mosaicDng(q3: bool) ![]u8 {
     } else {
         data[0..660].* = gr3.fixture();
         data[54] = 6;
+        dng.field(data, 250, .little, 273, 4, 1, @intCast(offset));
         dng.field(data, 286, .little, 279, 4, 1, @intCast(payload));
-        @memset(data[656..660], 0);
+        // Make room for the EXIF directory with the ISO.
+        data[8] += 1;
+        @memmove(data[82..166], data[70..154]);
+        dng.field(data, 70, .little, 34665, 4, 1, 660);
+        @memset(data[656..680], 0);
+        data[660] = 1;
+        dng.field(data, 662, .little, 34855, 3, 1, 200);
     }
     const jpeg = data[offset..];
     _ = try std.fmt.hexToBytes(jpeg, if (q3) "ffd8ffc3000e0e18c812a002001100011100ffc4002200" else "ffd8ffc3000e0e0fe00bf002001100011100ffc4002200");

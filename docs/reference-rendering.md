@@ -807,6 +807,85 @@ field by up to 6.21 L*. The new limit kept outward excursions below
 No step reversed. The two worst pairs also stayed flat in the
 central half of the image at four slopes and two sizes.
 
+#### Choosing where each adjustment starts
+
+We used all eight photos above for this iteration, including the
+four earlier comparisons. Fixed transitions at 0.45 and 0.38 in
+square-root luminance halved change error in only 19 of 32 sampled
+edits. The revised estimate uses mean `m` and standard deviation `s`
+of the same light values. The Highlights transition is
+`1.6m − s + 0.06` bounded to 0.08–0.74. The Shadows transition is
+`0.4m + s` bounded to 0.18–0.58. A wider distribution extends each
+control further across the tones at the same slider gain.
+
+This is a photographic estimate. On the two earlier charts with
+identical central steps and different outer columns, Highlights +50
+increased from +0.87 to +4.12 L* at the left probe, well short of
+Classic's +11.57 to +17.08. Shadows +50 fell from +4.91 to +2.32 L*
+where Classic rose from +0.42 to +1.21. These charts rule out an
+exact match to Classic's metering.
+
+At native resolution the estimate halved change error on 30 of
+32 tuning edits. GR III 41 and R6 Mark III 03 at Highlights +50
+improved by 47.84% and 48.95%. All 32 beat the original app.
+Compared with the first pyramid, ten edits regressed, including all
+four on the 5D Mark IV. The four-edit mean rose from 0.499 to 0.541
+ΔE00 there and from 0.717 to 0.735 on the ZR. R6 Mark III 05 lost
+an absolute pass at Highlights +50. All 288 edited tiles aligned
+and all pixels were retained. No independent validation is claimed.
+
+| Control at ±50 | App mean change ΔE00 | First pyramid mean change ΔE00 | Revised mean change ΔE00 | Change passes | Absolute passes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Highlights | 1.780 | 0.783 | 0.640 | 14/16 | 8/16 |
+| Shadows | 2.368 | 0.902 | 0.634 | 16/16 | 9/16 |
+
+#### Checking the transitions on 14 more photos
+
+We compared the previous and revised transitions on two public RAWs per
+camera. Other tests had used these photos. None informed the slider fit.
+Both versions used the same guide with the flat step correction, identical
+starting pixels and Classic 16.1 Adobe Color references. Each camera mean
+weights eight edits equally, Highlights and Shadows at ±50 on both frames.
+
+| Camera | Previous mean change ΔE00 | Revised mean change ΔE00 | Revised absolute passes |
+| --- | ---: | ---: | ---: |
+| Ricoh GR III | 0.830 | 0.635 | 3/8 |
+| Sony α7 IV | 0.945 | 1.014 | 2/8 |
+| Canon EOS 5D Mark IV | 1.695 | 1.179 | 1/8 |
+| Nikon ZR | 1.413 | 1.474 | 0/8 |
+| iPhone | 0.639 | 0.501 | 8/8 |
+| Leica Q3 | 0.697 | 0.816 | 4/8 |
+| Canon EOS R6 Mark III | 1.560 | 1.035 | 4/8 |
+| All | 1.111 | 0.951 | 22/56 |
+
+We rejected the revised estimate. It reduced error on 37 of 56 edits and
+four of seven cameras. Sony, Nikon and Leica regressed. Fine texture also changed the
+transition when reducing an image for preview. We restored the
+previous mean and tail estimates and kept the step correction.
+We retained every
+pixel, including one displaced tile on the second R6 Mark III frame at
+reset and in each edit. All 14 repeated resets matched exactly.
+
+We excluded a separate set of 18 synthetic distribution charts from this
+decision. The repeats were exact but 16 charts differed from the first
+by up to 0.00775 in square-root Y at the centre probes, above the 0.001
+tolerance for comparing identical steps across charts.
+
+#### Visual check with Colour
+
+We also reviewed 1440 px previews of sky, skin, backlight, night,
+foliage and an interior. Each had Highlights, Shadows, Whites and
+Blacks applied separately at ±50 and ±100. These 96 edits used
+Silvergrain Colour. They are separate from the Adobe Color scores.
+
+Shadows +100 washed out the roof in the backlit scene and flattened
+faces and foliage. Above +50 the lift now increases more slowly,
+reaching three quarters of the former maximum at +100. With the rejected spread estimate, the
+backlit frame’s first percentile fell from 15.44 to 7.38 L*.
+The six reset and six +50 Shadows previews were unchanged. We kept
+the full range of Whites and Blacks, including the raised black
+point at Blacks +100.
+
 ### Contrast in Develop
 
 We predicted how Adobe Monochrome responded to Contrast on two EOS R6 Mark III frames held out for this test, Photography Blog ISO 100 CR3s 04 and 16. The test needed three Adobe Color exports of **each frame** and its Monochrome reset. The app still lacks an independent pivot estimate.

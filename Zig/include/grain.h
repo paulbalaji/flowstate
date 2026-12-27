@@ -43,6 +43,7 @@ bool sg_q3_profile_v2(const uint8_t *dcp, size_t len);
 // and, when another interpolation is needed, a copy of the compressed RAW.
 // ProRAW may also retain its embedded profile. The caller may release
 // the input bytes when preparation returns.
+// 1 means another camera or layout, 5 a damaged file, 9 a missing or unusable ISO.
 // On success (0) the caller owns *out. Release each handle once, after
 // outstanding reads finish. On failure *out is unchanged.
 typedef struct sg_raw_frame sg_raw_frame;
@@ -194,9 +195,9 @@ int32_t sg_rgb_look(const uint16_t *source, size_t width, size_t height,
 // camera profile to load, or returns NULL when the file is unsupported.
 bool sg_raw_offered(const char *model, int64_t iso);
 const char *sg_raw_profile_name(const uint8_t *bytes, size_t len);
-
-// Original CR3 with a measured RF lens table. Does not decode the mosaic.
-bool sg_r6_lens_supported(const uint8_t *bytes, size_t len);
+// A file from a supported camera whose picture is cut short. The checks above
+// decline it like another layout, so ask this first.
+bool sg_raw_damaged(const uint8_t *bytes, size_t len);
 
 bool sg_r6_dimensions(const uint8_t *bytes, size_t len, size_t *width, size_t *height);
 const char *sg_iphone_profile_model(const uint8_t *bytes, size_t len);

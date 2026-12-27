@@ -45,12 +45,6 @@ fn correctionLens(file: cr3.Frame) !@import("r6_lens.zig").Lens {
     return @import("r6_lens.zig").fit(file.lens);
 }
 
-export fn sg_r6_lens_supported(bytes: [*]const u8, len: usize) bool {
-    const file = cr3.read(bytes[0..len]) catch return false;
-    _ = correctionLens(file) catch return false;
-    return true;
-}
-
 // Keep the extra four columns and two rows outside ActiveArea used in
 // the original CR3 interpolation. Both offsets preserve the RGGB phase.
 fn reconstruct(allocator: std.mem.Allocator, raw: []u16, cal: mosaic.Calibration) ![]Pixel {

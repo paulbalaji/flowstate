@@ -18,7 +18,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Enable Profile Corrections** has no effect with the new Adobe profiles, so it is greyed out there. It still works for RAW files with other profiles.
 - A photo that needs more memory than your Mac has shows an error instead of opening.
 - Unedited TIFF exports now support more ISO settings on the seven cameras, including Leica Q3 files up to ISO 50,000. iPhone ProRAW colour exports use the full precision of the camera’s white balance.
+- Highlights and Shadows keep flat areas even beside strong edges. Large Shadows lifts preserve more contrast in dark areas.
+- Texture, sharpening and noise reduction have revised strengths. Dehaze preserves detail near white without darkening clear scenes as much.
+- Positive Clarity brings out detail without shifting the brightness of a plain grey image.
 - The pointer shows what a drag will do on sliders, curves, colour wheels and the crop frame.
+
+### Removed
+
+- **Match Lightroom** in Export. Choose **Adobe Color** under Profile in Develop instead. You see the result before you export, and your edits are kept. Three things no longer come with it:
+  - Lightroom's default sharpening and colour noise reduction. For a similar start, set **Sharpening → Amount** to 40 and **Manual Noise Reduction → Colour** to 25 in Develop.
+  - Distortion and vignetting correction with an Adobe profile, for the R6 Mark III and α7 IV.
+  - The profile inside iPhone ProRAW files in JPEGs. **File → Export Unedited ProRAW TIFF** still uses it.
+
+### Fixed
+
+- Colour Mixer adjustments preserve more shadow detail and reduce unwanted brightness shifts when you lower saturation in presets.
+- A damaged or incomplete RAW file with an Adobe profile now says so instead of being reported as unsupported.
+- Strong negative Clarity keeps neighbouring dark tones in order against a bright background.
+- Strong Dehaze now fades smoothly into white.
 
 ## [0.1.0] - 2026-12-26
 
