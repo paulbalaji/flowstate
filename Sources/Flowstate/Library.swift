@@ -317,6 +317,7 @@ final class Library {
     @ObservationIgnored private var resumeHover = ContinuousClock.now
     private var trial: Photo?
     private(set) var presetTrial: PresetTrial?
+    private(set) var appliedTrial: PresetTrial?
 
     var canTryPreset: Bool {
         !presenting && comparison == nil && job == nil && !searchPending && !selected.isEmpty &&
@@ -328,6 +329,7 @@ final class Library {
         let items = model.positions(selected, visible: true).map { visible[$0] }
         guard !items.isEmpty else { return }
         endPreview()
+        appliedTrial = nil
         presetTrial = PresetTrial(items, viewer: viewer, issues: originalIssues, preset: preset)
     }
 
@@ -339,15 +341,14 @@ final class Library {
     func applyTrial() {
         guard let session = presetTrial, session.summary.can_apply, let preset = session.pinned,
               pointerChoice == nil, error == nil, job == nil, !searchPending else { return }
-        var slots = [Int](), changes = [Photo]()
-        var stale = [Photo.ID: String]()
+        var slots = [Int](), changes = [Photo](), outdated = Set<Photo.ID>()
         for index in session.positions {
-            let original = session.items[index], change = session.plan[index]
-            let id = original.id
-            guard selected.contains(id), model.find(id, visible: true) != nil, let slot = model.find(id),
-                  photos[slot].edits == original.edits, photos[slot].digest == original.digest,
-                  issue(for: original) == nil, canEdit(photos[slot]), original.localStamp == change.stamp else {
-                stale[id] = "Photo changed or unavailable"
+            let shown = session.items[index], change = session.plan[index]
+            // The original can change or go away while the monitor waits for Try to close.
+            guard selected.contains(shown.id), model.find(shown.id, visible: true) != nil, let slot = model.find(shown.id),
+                  photos[slot].edits == shown.edits, photos[slot].digest == shown.digest, photos[slot].url == shown.url,
+                  issue(for: shown) == nil, canEdit(photos[slot]), shown.localStamp == change.stamp else {
+                outdated.insert(shown.id)
                 continue
             }
             var photo = photos[slot]
@@ -355,20 +356,31 @@ final class Library {
             slots.append(slot)
             changes.append(photo)
         }
-        guard stale.isEmpty else {
-            session.failed(stale)
-            session.message = "Selection changed. Check the photos before applying."
-            return
-        }
-        let activeBefore = active
+        guard outdated.isEmpty else { session.outdated(outdated); return }
+        let previous = active
         saveEdits(at: slots, changes)
         guard error == nil else { return }
-        if let activeBefore, let edited = changes.first(where: { $0.id == activeBefore.id }) {
-            appliedPreset = AppliedPreset(preset: preset.id, photo: edited.id, before: activeBefore.edits)
+        if let previous, let edited = changes.first(where: { $0.id == previous.id }) {
+            appliedPreset = AppliedPreset(preset: preset.id, photo: edited.id, before: previous.edits)
             appliedPreset?.follow(edited.edits)
         }
-        cancelPresentation()
-        status = "Applied \(preset.name) to \(photoCountLabel(changes.count))"
+        let unread = session.items.indices.filter { session.plan[$0].skip == .unread && !session.excluded.contains(session.items[$0].id) }
+        if !unread.isEmpty { readOrientation(of: unread.map { session.items[$0] }) }
+        reportSkipped(session.count(.offline, .unreadable), unread: unread.count,
+                      after: "Applied \(preset.name) to \(photoCountLabel(changes.count)).")
+        appliedTrial = session
+        endTrial()
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(30))
+            if self?.appliedTrial === session { self?.appliedTrial = nil }
+        }
+    }
+
+    private func endTrial() {
+        guard let session = presetTrial else { return }
+        session.close()
+        presetTrial = nil
+        endPreview()
     }
 
     private func cancelDwell() {
@@ -394,11 +406,18 @@ final class Library {
 
     func hover(_ choice: Choice, inside: Bool = true) {
         guard inside else {
-            if pointerChoice?.matches(choice) == true { endPreview() }
+            guard pointerChoice?.matches(choice) == true else { return }
+            guard presetTrial != nil else { endPreview(); return }
+            // The next row takes over before the whole grid goes back to the preset it keeps.
+            cancelDwell()
+            dwell = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
+                self?.endPreview()
+            }
             return
         }
         guard ContinuousClock.now >= resumeHover, NSEvent.pressedMouseButtons == 0, let photo = active else { return }
-        endPreview()
+        if presetTrial == nil { endPreview() } else { cancelDwell() }
         pointerChoice = choice
         dwell = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
@@ -409,7 +428,7 @@ final class Library {
     }
 
     func preview(_ choice: Choice) {
-        endPreview()
+        if presetTrial == nil { endPreview() } else { cancelDwell() }
         show(choice)
     }
 
@@ -549,11 +568,7 @@ final class Library {
         else if originalSearch != nil { originalSearch = nil }
         else if subsetAction != nil { subsetAction = nil }
         else if upgrade != nil { upgrade = nil }
-        else if let presetTrial {
-            presetTrial.cancel()
-            self.presetTrial = nil
-            endPreview()
-        }
+        else if presetTrial != nil { endTrial() }
         else if sheet == .classicImport { closeClassic() }
         else { sheet = nil }
     }
@@ -779,6 +794,7 @@ final class Library {
 
     var scope = Scope.all {
         didSet {
+            if scope != oldValue { endTrial() }
             if case .folder(let path) = scope {
                 folders.reveal(path)
                 folderRows = folders.rows(recursive: includeSubfolders)

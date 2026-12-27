@@ -43,6 +43,8 @@ struct FrameView: View {
     let edge: Int
     var originalRevision = 0
     var trial: PresetTrial?
+    /// The one just applied. Its pictures stand in until the grid has saved its own.
+    var tried: PresetTrial?
     var photoOpacity = 1.0
     var before = false
     var clipping = false
@@ -79,7 +81,7 @@ struct FrameView: View {
                             profile: before ? .colour : photo.edits.profile,
                             loupeEdits: openingIn?.develop == false ? photo.edits : nil, revision: originalRevision)
         if edge == 640 {
-            Thumbnail(engine: engine, photo: photo, originalRevision: originalRevision, photoOpacity: photoOpacity, trial: trial)
+            Thumbnail(engine: engine, photo: photo, originalRevision: originalRevision, photoOpacity: photoOpacity, trial: trial, tried: tried)
         } else {
             var picture: Photo {
                 var copy = photo
@@ -387,6 +389,7 @@ private struct Thumbnail: View {
     let originalRevision: Int
     let photoOpacity: Double
     let trial: PresetTrial?
+    let tried: PresetTrial?
     private let edge = 640
     @ViewState private var rendered: (request: Request, preview: Imaging.Preview, revision: Int)?
     @ViewState private var failure: (request: Request, reason: String)?
@@ -414,9 +417,11 @@ private struct Thumbnail: View {
                               edits: photo.edits)
         let outdated = rendered?.request == request && rendered?.preview.outdated == true && rendered?.revision != originalRevision
         let ready = outdated ? nil : rendered?.request == request ? rendered?.preview
-            : engine.cachedPreview(photo, edge: edge).map { Imaging.Preview($0) }
+            : trial?.picture(photo) ?? engine.cachedPreview(photo, edge: edge).map { Imaging.Preview($0) }
         // A refreshed original may keep its last matching edit during an audit.
-        let current = ready ?? (rendered?.request.sameSource(as: request) == true ? rendered?.preview : nil)
+        // In Try the last picture stays until the next preset is drawn.
+        let current = ready ?? (rendered?.request.sameSource(as: request) == true || trial != nil && rendered?.request.path == photo.id
+                                ? rendered?.preview : tried?.picture(photo))
         let failed = failure?.request == request ? failure : nil
         // Let upgraded photos ask for their earlier preview even if the new
         // decoder has already refused the original. Keep the refusal visible.
@@ -433,15 +438,9 @@ private struct Thumbnail: View {
         ZStack {
             if let image {
                 Image(decorative: image, scale: 1).resizable().scaledToFit().opacity(photoOpacity)
+                if trial != nil, ready == nil, error == nil { progress(request, shown: true) }
             } else if error == nil || photo.isRaw {
-                Color.clear
-                    .overlay { if error == nil, loading == request { ProgressView().controlSize(.small) } }
-                    .task(id: request) {
-                        do {
-                            try await Task.sleep(for: .milliseconds(180))
-                            loading = request
-                        } catch { /* The frame arrived or the request changed. */ }
-                    }
+                progress(request, shown: error == nil)
             }
             if error == nil, current?.source == .camera {
                 FrameView.profileBadge
@@ -472,7 +471,7 @@ private struct Thumbnail: View {
             do {
                 let result: Imaging.Preview
                 if let ready { result = ready }
-                else if trial != nil { result = try await engine.trialThumbnail(photo) }
+                else if let trial { result = try await draw(trial) }
                 else { result = try await engine.thumbnail(photo) }
                 try Task.checkCancellation()
                 #if TIMING
@@ -480,6 +479,7 @@ private struct Thumbnail: View {
                 #endif
                 failure = nil
                 rendered = (request, result, originalRevision)
+                try? await trial?.prepare(photo)
                 // Leave embedded thumbnails alone while browsing. Once edited
                 // or opened in Develop, share the settled picture when idle.
                 if trial == nil, result.source == .rendered, photo.edits != photo.initialEdits || engine.hasEngineFrame(photo), engine.needsFit(photo) {
@@ -492,10 +492,38 @@ private struct Thumbnail: View {
             } catch {
                 if !Task.isCancelled {
                     failure = (request, error.localizedDescription)
-                    trial?.failed([photo.id: error.localizedDescription])
+                    trial?.failed(photo.id, error.localizedDescription)
                 }
             }
         }
+    }
+
+    private func progress(_ request: Request, shown: Bool) -> some View {
+        Color.clear
+            .overlay { if shown, loading == request { ProgressView().controlSize(.small).photoPlate(4) } }
+            .task(id: request) {
+                do {
+                    try await Task.sleep(for: .milliseconds(180))
+                    loading = request
+                } catch { /* The frame arrived or the request changed. */ }
+            }
+    }
+
+    private func draw(_ trial: PresetTrial) async throws -> Imaging.Preview {
+        var result = try await engine.trialPreview(photo)
+        if result == nil {
+            // Opening the original takes longer. Show the photo as it is until then.
+            if rendered == nil, let i = trial.index[photo.id], let saved = try await engine.savedThumbnail(trial.items[i]) {
+                try Task.checkCancellation()
+                let own = trial.items[i]
+                rendered = (Request(path: own.id, digest: own.digest, originalRevision: 0, edits: own.edits), saved, originalRevision)
+            }
+            result = try await trial.render(photo)
+        }
+        try Task.checkCancellation()
+        guard let result else { throw CancellationError() }
+        trial.remember(result, of: photo)
+        return result
     }
 }
 

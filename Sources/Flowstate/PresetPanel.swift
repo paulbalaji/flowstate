@@ -131,8 +131,7 @@ struct PresetPanel: View {
             let apply = {
                 // Nothing here can be applied, so a click can only say why.
                 guard usable, lib.current != nil else { explain(preset, true); return }
-                if session != nil { lib.pinPreset(preset); return }
-                lib.apply(preset)
+                if session != nil { lib.pinPreset(preset) } else { lib.apply(preset) }
                 let effect = preset.effect(on: lib.active)
                 if preset.adaptedProfile != nil || !effect.adapted.isEmpty || !effect.skipped.isEmpty { explain(preset, true) }
             }

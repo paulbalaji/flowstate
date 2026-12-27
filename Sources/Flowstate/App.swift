@@ -840,24 +840,22 @@ struct Workspace: View {
         var photo = session.items[index]
         let id = photo.id
         let change = session.plan.isEmpty ? nil : session.plan[index]
-        let excluded = session.excluded.contains(id)
-        let reason = session.failures[id] ?? change?.reason
-        let include = !excluded && reason == nil
-        let skipped = change?.skipped ?? []
-        if include, let change { photo.edits = change.edits }
-        let label = excluded ? "Left out" : reason ?? (skipped.isEmpty ? "" : "Skipped " + skipped.joined(separator: ", "))
+        let excluded = session.excluded.contains(id), reason = excluded ? "Left out" : session.reason(index)
+        let missing = change?.missing ?? []
+        if reason == nil, let change { photo.edits = change.edits }
+        let label = reason ?? (missing.isEmpty ? "" : "Without " + missing.joined(separator: ", "))
         return tile(photo, height: grid.height, stars: grid.cell >= 190, trial: session)
             .overlay(alignment: .bottomTrailing) {
                 HStack(spacing: 5) {
                     if !label.isEmpty { Text(label).lineLimit(1) }
-                    if reason == nil { Image(systemName: include ? "checkmark.circle.fill" : "circle") }
+                    if reason == nil || excluded { Image(systemName: excluded ? "circle" : "checkmark.circle.fill") }
                 }
                 .font(.system(size: Style.body)).foregroundStyle(Color.active).photoPlate(4).padding(5)
                 .padding(.bottom, state.grid_style == 0 ? 0 : state.grid_style == 1 ? 23 : 42)
             }
             .contentShape(Rectangle())
             .onTapGesture { session.toggle(id) }
-            .help(label.isEmpty ? "Click to leave out" : label)
+            .help(excluded ? "Click to include" : label.isEmpty ? "Click to leave out" : label)
             .accessibilityValue(label.isEmpty ? "Included" : label)
     }
 
@@ -887,7 +885,7 @@ struct Workspace: View {
         // Photos lie on the table without a card each. Selecting one puts a mount behind it.
         let text = current || selected ? Color.active : .restInk
         return VStack(spacing: 0) {
-            FrameView(engine: lib.viewer, photo: item, edge: 640, originalRevision: lib.revision(for: item), trial: trial)
+            FrameView(engine: lib.viewer, photo: item, edge: 640, originalRevision: lib.revision(for: item), trial: trial, tried: lib.appliedTrial)
                 .labelStyle(.iconOnly)
                 .opacity(trial == nil && item.flag == .reject && !current ? 0.4 : 1)
                 .frame(maxWidth: .infinity).frame(height: height - 5)

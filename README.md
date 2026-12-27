@@ -248,9 +248,9 @@ Even with Auto Sync on, only the active photo previews the change. Copy, export 
 
 ### Try a preset on the selection
 
-In development for 0.6.0. Select photos in Library and click **Try**, or click **Try** beside a preset in Develop. In Compare, press G first. The Grid shows just the selection. Rest the pointer on a preset or use ↑ and ↓ to preview it. Click its name or press Return to keep it in view. Choose **Current** to see your existing edits.
+**In development for 0.6.0.** Select photos in Library and click **Try**, or click **Try** beside a preset in Develop. The Grid shows just those photos. Rest the pointer on a preset or use ↑ and ↓ to see it on all of them, then click it to keep it in view. **Current** shows your saved edits. If you are in Compare, press G first.
 
-Click a photo to leave it out. Click again to include it. Offline and locked photos stay unchanged. Check the count beside **Apply** and any skipped settings. Click **Apply** or press ⌘Return to save the included edits together. ⌘Z undoes the batch. Esc cancels without saving.
+Click a photo to leave it out and click again to include it. **Apply** or ⌘Return saves the rest together, and one ⌘Z takes it all back. Esc leaves without saving anything. Offline photos are skipped, as are photos that change while you look. Each one says why. Masks in a preset are added to the ones a photo already has.
 
 ## Save your own presets
 

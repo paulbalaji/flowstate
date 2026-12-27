@@ -2,8 +2,8 @@ import Grain
 import GrainZig
 import SwiftUI
 
-/// Keep edits by position in the selection as it was when Try opened.
-/// Only the live records at Apply supply ratings, snapshots and other metadata.
+/// The selection as it was when Try opened, and what the preset in view would make of it.
+/// Nothing here is saved. Apply takes the edits and checks each photo in the catalogue again.
 @MainActor @Observable final class PresetTrial {
     let items: [Photo]
     let index: [Photo.ID: Int]
@@ -11,20 +11,44 @@ import SwiftUI
     private let issues: [URL: OriginalIssue]
     private(set) var pinned: Preset?
     private(set) var temporary: Preset?
+    /// Stays on screen until the next preset’s edits are ready, so the grid never flashes back.
     private(set) var plan: [Change] = []
     private(set) var summary = sg_preset_summary()
     private(set) var positions = [Int]()
     private(set) var excluded = Set<Photo.ID>()
     private(set) var failures = [Photo.ID: String]()
+    private var changed = Set<Photo.ID>()
     var message: String?
+    private var planned: Preset.ID?
+    @ObservationIgnored private var plans = [Preset.ID: [Change]]()
     @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var pictures = [(id: Photo.ID, edits: Edits, preview: Imaging.Preview)]()
+    // 24 reduced RAWs take about 200 MB, enough for the rows in view.
+    private static let kept = 24
+    @ObservationIgnored private var originals = [Imaging.TrialOriginal]()
+    @ObservationIgnored private var waiting = [(since: ContinuousClock.Instant, turn: CheckedContinuation<Void, Never>)]()
+    @ObservationIgnored private var turns = 2
+    @ObservationIgnored private var closed = false
     @ObservationIgnored var gridPosition: Double?
+
+    enum Skip: Sendable {
+        case offline, unreadable, unread, unchanged
+
+        var title: String {
+            switch self {
+            case .offline: "Offline"
+            case .unreadable: "Can’t be read"
+            case .unread: "Original not read yet"
+            case .unchanged: "No change"
+            }
+        }
+    }
 
     struct Change: Sendable {
         let edits: Edits
-        let stamp: FileStamp?
-        let reason: String?
-        let skipped: [String]
+        var stamp: FileStamp?
+        var skip: Skip?
+        var missing = [String]()
     }
 
     init(_ items: [Photo], viewer: Imaging, issues: [URL: OriginalIssue], preset: Preset?) {
@@ -37,70 +61,148 @@ import SwiftUI
 
     var showing: Preset? { temporary ?? pinned }
 
-    func cancel() {
+    func close() {
+        closed = true
         work?.cancel()
-        work = nil
+        originals = []
     }
 
     func choose(_ preset: Preset?, temporary preview: Bool = false) {
         let previous = showing?.id
         if !preview { pinned = preset }
         temporary = preview ? preset : nil
+        plans = plans.filter { $0.key == pinned?.id || $0.key == temporary?.id }
         guard showing?.id != previous else { review(); return }
-        cancel()
+        work?.cancel()
         message = nil
-        plan = []
         failures = [:]
+        guard let showing else { show([], of: nil); return }
+        if let ready = plans[showing.id] { show(ready, of: showing.id); return }
         review()
-        guard let showing else { return }
         work = Task { [weak self, items, viewer, issues] in
             do {
                 let result = try await Self.prepare(showing, items: items, viewer: viewer, issues: issues)
                 try Task.checkCancellation()
-                self?.plan = result
-                self?.review()
+                self?.plans[showing.id] = result
+                self?.show(result, of: showing.id)
             } catch {
                 if !Task.isCancelled { self?.message = error.localizedDescription }
             }
         }
     }
 
+    private func show(_ next: [Change], of preset: Preset.ID?) {
+        plan = next
+        planned = preset
+        review()
+    }
+
     @concurrent nonisolated private static func prepare(_ preset: Preset, items: [Photo], viewer: Imaging,
                                                         issues: [URL: OriginalIssue]) async throws -> [Change] {
-        let saved = try preset.saved.map {
-            try $0.edits.applying(to: items, fromRaw: $0.raw, groups: $0.groups, previous: nil).edits
-        }
-        return try items.indices.map { i in
+        try items.map { original in
             try Task.checkCancellation()
-            var photo = items[i]
-            let issue = issues[photo.url]
-            let stamp = photo.localStamp
-            guard issue == nil, stamp != nil, !photo.needsDetails, viewer.canEdit(photo, issue: issue) else {
-                let reason = issue?.badgeTitle ?? (stamp == nil ? "Offline" : "Locked")
-                return Change(edits: photo.edits, stamp: nil, reason: reason, skipped: [])
+            let issue = issues[original.url], stamp = original.localStamp
+            guard issue != .offline, let stamp else { return Change(edits: original.edits, skip: .offline) }
+            guard issue == nil, !original.needsDetails, viewer.canEdit(original, issue: nil) else {
+                return Change(edits: original.edits, skip: .unreadable)
             }
-            var skipped = preset.effect(on: photo).skipped
-            if let saved {
-                photo.edits = saved[i]
-                if let source = preset.saved, source.groups.contains(.masks),
-                   source.edits.masks != photo.edits.masks { skipped.append("Masking") }
-            } else {
-                preset.apply(to: &photo)
-            }
-            let reason = photo.edits == items[i].edits ? "Unchanged" : nil
-            return Change(edits: photo.edits, stamp: stamp, reason: reason, skipped: skipped)
+            // A crop fits only a photo that is known the right way up.
+            guard !preset.needsOrientation(of: original) else { return Change(edits: original.edits, skip: .unread) }
+            var photo = original
+            preset.apply(to: &photo)
+            return Change(edits: photo.edits, stamp: stamp, skip: photo.edits == original.edits ? .unchanged : nil,
+                          missing: preset.missing(on: original, after: photo.edits))
         }
     }
 
     func toggle(_ id: Photo.ID) {
-        guard let i = index[id], excluded.contains(id) || (failures[id] == nil && (plan.isEmpty || plan[i].reason == nil)) else { return }
+        guard let i = index[id], excluded.contains(id) || reason(i) == nil else { return }
         excluded.formSymmetricDifference([id])
         review()
     }
 
-    func failed(_ reasons: [Photo.ID: String]) {
-        failures.merge(reasons) { original, _ in original }
+    /// Why this photo keeps its own edits, apart from being left out.
+    func reason(_ i: Int) -> String? {
+        if changed.contains(items[i].id) { return "Changed since" }
+        return failures[items[i].id] ?? (plan.isEmpty ? nil : plan[i].skip?.title)
+    }
+
+    func failed(_ id: Photo.ID, _ reason: String) {
+        guard failures[id] == nil else { return }
+        failures[id] = reason
         review()
+    }
+
+    /// These no longer match the catalogue. They stay out until Try is opened again.
+    func outdated(_ ids: Set<Photo.ID>) {
+        changed.formUnion(ids)
+        message = ids.count == 1
+            ? "1 photo has changed since you opened Try and is left out. Check the others and apply again."
+            : "\(ids.count) photos have changed since you opened Try and are left out. Check the others and apply again."
+        review()
+    }
+
+    func count(_ skip: Skip...) -> Int {
+        plan.indices.count { i in plan[i].skip.map(skip.contains) == true && !excluded.contains(items[i].id) }
+    }
+
+    /// “3 without White Balance”, or how many miss something when that differs.
+    var partial: String? {
+        guard summary.partial > 0 else { return nil }
+        let missing = Set(positions.map { plan[$0].missing }.filter { !$0.isEmpty })
+        return missing.count == 1 ? "\(summary.partial) without \(missing.first!.joined(separator: ", "))" : "\(summary.partial) in part"
+    }
+
+    /// Draws a picture that no saved preview can give.
+    func render(_ photo: Photo) async throws -> Imaging.Preview {
+        guard Imaging.canReduce(photo) else {
+            return try await opening { try await self.viewer.trialRender(photo) }
+        }
+        return try await viewer.trialRender(photo, from: original(photo))
+    }
+
+    /// Opens a RAW in view while the next preset is being chosen, which then only has to draw it.
+    func prepare(_ photo: Photo) async throws {
+        guard Imaging.canReduce(photo), reason(index[photo.id] ?? 0) == nil else { return }
+        _ = try await original(photo)
+    }
+
+    private func original(_ photo: Photo) async throws -> Imaging.TrialOriginal {
+        func ready() -> Imaging.TrialOriginal? {
+            guard let i = originals.lastIndex(where: { $0.suits(photo) }) else { return nil }
+            originals.append(originals.remove(at: i))
+            return originals.last
+        }
+        if let found = ready() { return found }
+        return try await opening {
+            if let found = ready() { return found }
+            let next = try await self.viewer.openTrial(photo)
+            // Kept even if this preset is no longer wanted. The next one needs the same original.
+            if self.originals.count == Self.kept { self.originals.removeFirst() }
+            if !self.closed { self.originals.append(next) }
+            return next
+        }
+    }
+
+    // Reading a RAW keeps most cores busy, so two at a time. The row that came into
+    // view last goes first, and a quick scroll never waits for photos it has passed.
+    private func opening<T: Sendable>(_ work: () async throws -> T) async throws -> T {
+        if turns == 0 { await withCheckedContinuation { waiting.append((.now, $0)) } } else { turns -= 1 }
+        defer {
+            if let last = waiting.last?.since, let next = waiting.firstIndex(where: { $0.since >= last - .milliseconds(30) }) {
+                waiting.remove(at: next).turn.resume()
+            } else { turns += 1 }
+        }
+        try Task.checkCancellation()
+        return try await work()
+    }
+
+    // Going back to a preset, such as after a glance at another, needs no second drawing.
+    func picture(_ photo: Photo) -> Imaging.Preview? { pictures.last { $0.id == photo.id && $0.edits == photo.edits }?.preview }
+
+    func remember(_ preview: Imaging.Preview, of photo: Photo) {
+        if pictures.count == 48 { pictures.removeFirst() }
+        pictures.append((photo.id, photo.edits, preview))
     }
 
     private func review() {
@@ -111,12 +213,11 @@ import SwiftUI
             return
         }
         let candidates = plan.indices.map { i in
-            let id = items[i].id
-            return sg_preset_candidate(excluded: excluded.contains(id), unavailable: failures[id] != nil,
-                                       changed: plan[i].reason == nil, partial: !plan[i].skipped.isEmpty)
+            sg_preset_candidate(excluded: excluded.contains(items[i].id), unavailable: failures[items[i].id] != nil || changed.contains(items[i].id),
+                                changed: plan[i].skip == nil, partial: !plan[i].missing.isEmpty)
         }
         var indices = [Int](repeating: 0, count: candidates.count)
-        summary = sg_preset_review(candidates, candidates.count, temporary == nil && pinned != nil, &indices)
+        summary = sg_preset_review(candidates, candidates.count, temporary == nil && pinned != nil && planned == pinned?.id, &indices)
         positions = Array(indices.prefix(summary.included))
     }
 }
@@ -127,22 +228,28 @@ struct PresetTrialBar: View {
 
     var body: some View {
         let counts = session.summary
-        HStack(spacing: 12) {
-            Text(session.showing?.name ?? "Current").fontWeight(.medium).truncationMode(.middle)
-            Text(photoCountLabel(session.items.count))
-            if counts.excluded > 0 { Text("\(counts.excluded) left out") }
-            if counts.skipped > 0 { Text("\(counts.skipped) skipped") }
-            if counts.partial > 0 { Text("\(counts.partial) partial").foregroundStyle(Color.warning) }
-            Spacer(minLength: 0)
-            Button("Cancel", action: lib.cancelPresentation).help("Cancel (Esc)")
-            Button(counts.included == 0 ? "Apply" : "Apply \(counts.included)", action: lib.applyTrial)
-                .buttonStyle(StudioButtonStyle(primary: true))
-                .disabled(!counts.can_apply).help("Apply to the included photos (⌘Return)")
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Text(session.showing?.name ?? "Current").fontWeight(.medium).truncationMode(.middle)
+                Text(photoCountLabel(session.items.count)).foregroundStyle(Color.quietInk)
+                if counts.excluded > 0 { Text("\(counts.excluded) left out").foregroundStyle(Color.quietInk) }
+                if counts.skipped > 0 {
+                    Text("\(counts.skipped) skipped").foregroundStyle(Color.warning).help("These photos stay as they are. Each one says why.")
+                }
+                if let partial = session.partial { Text(partial).foregroundStyle(Color.warning).help("Each photo says what it leaves out.") }
+                Spacer(minLength: 0)
+                Button("Cancel", action: lib.cancelPresentation).help("Cancel (Esc)")
+                Button(counts.included == 0 ? "Apply" : "Apply to \(counts.included)", action: lib.applyTrial)
+                    .buttonStyle(StudioButtonStyle(primary: true))
+                    .disabled(!counts.can_apply).help("Apply to the included photos (⌘Return)")
+            }
+            .padding(10)
+            if let message = session.message {
+                Text(message).foregroundStyle(Color.warning).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10).padding(.bottom, 10)
+            }
         }
         .buttonStyle(StudioButtonStyle()).font(.system(size: Style.body))
-        .foregroundStyle(Color.ink).lineLimit(1).padding(10).background(Color.panel)
-        if let message = session.message {
-            Text(message).foregroundStyle(Color.warning).padding(6)
-        }
+        .foregroundStyle(Color.ink).lineLimit(1).background(Color.panel)
     }
 }

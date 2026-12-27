@@ -299,6 +299,22 @@ package struct Preset: Identifiable, Sendable {
         return MaskSet.add(maskRecord, to: own) != nil
     }
 
+    /// A saved crop has to fit the photo, so its sides have to be known.
+    package func needsOrientation(of photo: Photo) -> Bool {
+        guard let saved, saved.groups.contains(.crop), saved.edits.framing != nil, saved.cropSize != nil else { return false }
+        return photo.needsOrientation
+    }
+
+    /// The parts that only some photos go without, such as White Balance from a RAW on a JPEG.
+    package func missing(on photo: Photo, after edits: Edits) -> [String] {
+        let everywhere = effect(on: nil).skipped
+        var parts = effect(on: photo).skipped.filter { !everywhere.contains($0) }
+        if let saved, saved.groups.contains(.masks), saved.edits.masks != nil, photo.edits.masks == edits.masks {
+            parts.append(EditGroup.masks.title)
+        }
+        return parts
+    }
+
     package func apply(to photo: inout Photo) {
         apply(to: &photo.edits, raw: photo.isRaw)
         if let size = saved?.cropSize { photo.adoptCrop(from: size) }
@@ -307,7 +323,11 @@ package struct Preset: Identifiable, Sendable {
 
     package func apply(to edits: inout Edits, raw: Bool = false) {
         if let saved {
-            edits.apply(saved.edits, groups: saved.applicable(raw: raw))
+            let groups = saved.applicable(raw: raw)
+            edits.apply(saved.edits, groups: groups.subtracting([.masks]))
+            if groups.contains(.masks), let masks = saved.edits.masks {
+                edits.masks = MaskSet.add(masks, to: edits.masks) ?? edits.masks
+            }
             return
         }
         if supported.contains("PerspectiveUpright") {

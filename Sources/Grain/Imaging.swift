@@ -144,7 +144,7 @@ package actor Imaging {
     }
 
     let context: CIContext
-    let previews: URL
+    package let previews: URL
     package nonisolated let engine: EngineQueue
     // Bytes of memory in this Mac. Tests make it small.
     nonisolated let memory: UInt64
@@ -193,32 +193,50 @@ package actor Imaging {
         return try await thumbnails.loadThumbnail(photo)
     }
 
-    // Try can read saved pictures but must not publish a proxy or thumbnail.
-    // Only a match for the RAW settings already baked into the proxy is usable.
-    @concurrent package nonisolated func trialThumbnail(_ photo: Photo) async throws -> Preview {
-        try Task.checkCancellation()
-        if let exact = try gridPreview(photo) { return exact }
+    // Try reads saved pictures but never writes one. Nil if this needs the original.
+    @concurrent package nonisolated func trialPreview(_ photo: Photo) async throws -> Preview? {
+        if let exact = try await savedThumbnail(photo) { return exact }
         if let url = try loupeFile(photo), let image = Self.read(url, edge: 640) { return Preview(image) }
-        if photo.edits.masks?.book == nil, !photo.mayHaveAlpha {
-            let url = photo.isRaw ? engineProxy(photo) : file(neutralKey(photo, lens: photo.edits.lens))
-            if let url, let proxy = Self.read(url, edge: photo.edits.needsDetail ? 2048 : 640) {
-                if photo.isRaw { return Preview(try developProxy(proxy, photo: photo, edge: 640, geometryOnly: false)) }
-                return Preview(try develop(CIImage(cgImage: proxy), edits: photo.edits, edge: 640,
-                                           nativeEdge: max(photo.width, photo.height)))
-            }
-        }
-        // Bound memory on a cold scroll by sharing the serial thumbnail worker.
-        return try await thumbnails.coldTrial(photo)
+        guard photo.edits.masks?.book == nil, !photo.mayHaveAlpha else { return nil }
+        // The RAW settings already in a saved picture have to match.
+        let saved = photo.isRaw ? engineProxy(photo) : file(neutralKey(photo, lens: photo.edits.lens))
+        guard let saved, let proxy = Self.read(saved, edge: photo.edits.needsDetail ? 2048 : 640) else { return nil }
+        if photo.isRaw { return Preview(try developProxy(proxy, photo: photo, edge: 640, geometryOnly: false)) }
+        return Preview(try develop(CIImage(cgImage: proxy), edits: photo.edits, edge: 640, nativeEdge: max(photo.width, photo.height)))
     }
 
-    private func coldTrial(_ photo: Photo) async throws -> Preview {
+    @concurrent package nonisolated func savedThumbnail(_ photo: Photo) async throws -> Preview? {
         try Task.checkCancellation()
-        if photo.edits.masks?.book == nil, photo.isRaw {
-            if case .failed(let reason) = try await engine.prepare(photo, keep: false) { throw Failure(reason) }
-            if let frame = engine.frame(photo) {
-                return Preview(try develop(frame, edits: photo.edits, edge: 640))
-            }
+        return try gridPreview(photo)
+    }
+
+    /// A RAW original reduced for grid tiles. It holds every photograph setting open, unlike a saved picture.
+    package struct TrialOriginal: Sendable {
+        fileprivate let frame: EngineFrame
+        fileprivate let digest: String
+
+        /// Colour noise reduction is the one setting that needs the original again.
+        package func suits(_ photo: Photo) -> Bool { digest == photo.digest && frame.colour == photo.edits.rawColour }
+    }
+
+    /// Brush and Subject follow the whole original.
+    package static func canReduce(_ photo: Photo) -> Bool { photo.isRaw && photo.edits.masks?.book == nil }
+
+    @concurrent package nonisolated func openTrial(_ photo: Photo) async throws -> TrialOriginal {
+        try Task.checkCancellation()
+        return try autoreleasepool {
+            var plain = photo.edits
+            plain.repairs = nil
+            return TrialOriginal(frame: try EngineFrame(Self.verifiedOriginal(photo)).preview(plain, edge: 1024), digest: photo.digest)
         }
+    }
+
+    @concurrent package nonisolated func trialRender(_ photo: Photo, from original: TrialOriginal) async throws -> Preview {
+        Preview(try develop(original.frame.repaired(photo.edits.repairs), edits: photo.edits, edge: 640))
+    }
+
+    /// Everything else needs the whole original.
+    @concurrent package nonisolated func trialRender(_ photo: Photo) async throws -> Preview {
         let image = try exportFrame(photo, edge: 640, format: .RGBA8).image
         return Preview(try photo.mayHaveAlpha ? Self.onWhite(image) : image)
     }
