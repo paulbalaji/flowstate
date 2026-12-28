@@ -2161,7 +2161,9 @@ private struct LateField: View {
     try waitFor("No plan for a plain RAW") { batch != nil }
     if let ready = try batch?.get() { lib.export(ready) }
     try waitFor("Export does not ask before replacing") { stage.spoken.contains("Replace") }
-    try stage.click("Replace")
+    // On macOS 26 this click is lost in a window that nobody sees, for a reason not found yet. A real mouse on a window
+    // on the screen reached the button there, so VoiceOver's press stands in for it.
+    if ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 { try stage.spoken.press("Replace") } else { try stage.click("Replace") }
     try waitFor("The plain RAW did not finish") { lib.job == nil && lib.replacement == nil }
     guard lib.exportSummary?.title == "Exported", lib.exportSummary?.details == ["Replaced · raw.CR3 · Previous file kept as raw-2.CR3."],
           try manager.contentsOfDirectory(atPath: plain.path).sorted() == ["raw-2.CR3", "raw.CR3"] else {
