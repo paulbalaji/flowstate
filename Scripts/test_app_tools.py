@@ -63,7 +63,7 @@ class AppToolTests(unittest.TestCase):
         journal.write_bytes(b"recovery")
         refused = subprocess.run([os.environ["RENDER_PAIRS"], *mirror], capture_output=True, text=True)
         self.assertNotEqual(refused.returncode, 0)
-        self.assertIn("A catalogue recovery file already exists here.", refused.stderr)
+        self.assertIn("A project recovery file already exists here.", refused.stderr)
         self.assertEqual(journal.read_bytes(), b"recovery")
         self.assertFalse(project.exists())
         journal.unlink()
