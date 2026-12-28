@@ -157,7 +157,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - uses: actions/upload-artifact@v7
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || hashFiles('.build/preview.metallib') != ''
         with:
           name: shaders
           include-hidden-files: true

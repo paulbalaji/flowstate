@@ -78,7 +78,7 @@ case "$action" in
         compile RenderPairs
         compile Screenshots
         cp "$bin/RenderPairs" "$bin/Screenshots" .build/
-        if [[ ${GITHUB_REF_TYPE:-} == tag ]]; then
+        if [[ ${GITHUB_REF_TYPE:-} == tag || ( -n ${CI:-} && -s $(dirname "$preview")/preview.metallib ) ]]; then
             # Take the library beside the exact object linked into the app.
             cp "$(dirname "$preview")"/preview.{metallib,sha256} .build/
             git rev-parse HEAD > .build/preview.commit
