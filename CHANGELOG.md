@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Nearby detail comes into focus faster as you move around an edited photo at 100% on Macs with 16 GB of memory or more.
+- RAW photos open faster on the Leica Q3, Nikon ZR, Canon EOS R6 Mark III, Canon EOS 5D Mark IV, Sony α7 IV and Ricoh GR III.
+- Grid updates faster after you apply a preset to many RAW photos.
+- Large photos with Highlights, Shadows or Texture applied finish faster in Develop and on export.
+- In Develop, Fit shows high ISO RAW photos sooner and brings in finer detail gradually.
+- Texture and sharpening respond faster at 100% on RAW photos when the colour stays the same.
+
 ## [0.7.0] - 2026-12-28
 
 ### Before you update
@@ -22,14 +31,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Grid updates faster after you apply a preset to many RAW photos.
-- Large photos with Highlights, Shadows or Texture applied finish faster in Develop and on export.
-- Nearby detail comes into focus faster as you move around an edited photo at 100% on Macs with 16 GB of memory or more.
 - flowstate starts with the project you had open last. If its drive isn’t connected or it didn’t finish opening last time, flowstate says so instead of opening it. It used to start with the Default catalogue every time.
 - A new installation starts without a Default catalogue. Yours stays where it is and opens like any other project.
 - The new screen replaces the menu on the project’s name, **Open Recent** and **Return to Default Catalogue**. The other commands from that menu are in the File menu.
 - When you try a preset, the rows you can see in full load first, even after you scroll.
-- RAW photos open faster on the Leica Q3, Nikon ZR, Canon EOS R6 Mark III, Canon EOS 5D Mark IV, Sony α7 IV and Ricoh GR III.
 - Automatic lens corrections run faster on Leica Q3, Nikon ZR, Canon EOS R6 Mark III and Sony α7 IV RAW photos.
 - Flags, stars and other marks no longer crowd each other in the filmstrip, Grid, Compare and Try. The flag is at the top left of the photo, light or dark to suit what is under it. The stack count is at the bottom left and warnings are at the top right. Stars are below the photo, one for each. A rejected photo is dimmed but its X isn’t.
 - The status bar says which photo you are on, such as **42 of 800 photos**. The filmstrip no longer numbers its photos and Grid no longer marks cropped ones. The tooltip in the filmstrip still says both.
@@ -62,8 +67,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Texture and sharpening respond faster at 100% on RAW photos when the colour stays the same.
-- In Develop, Fit shows high ISO RAW photos sooner and brings in finer detail gradually.
 - Import selects a connected card and shows the destination, selection size and free space together. It doesn’t start a copy that won’t fit. Click a folder to use it.
 - When a card comes back for another folder, Import leaves out the photos that the project already has. They say where they are, such as **Already in DROP 1**, and start without a tick. **Select them** ticks them all. A photo stays ticked if its drive is away, or if its original or XMP file there has changed. TIFF and PNG files always start with a tick, and Import leaves out identical ones while it copies.
 - With a second copy, photos that the project already has are only copied to the drive that lacks them.
