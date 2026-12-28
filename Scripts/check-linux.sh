@@ -1,6 +1,6 @@
 #!/bin/bash
 # Compile and link what CI's portable and tools jobs build on Linux. Run before pushing.
-# Not covered: running the tests on Linux, and Swift errors that only macOS 15 reports.
+# The Swift targets follow, with the compiler of CI's Macs. Not covered: running the tests on Linux.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 zig=${ZIG:-.build/toolchain/bin/python-zig}
@@ -23,3 +23,4 @@ fi
     grep -ohE '(load|_library)\("\w+\.zig"\)' Scripts/*.py | cut -d '"' -f 2 | sort -u |
         sed "s|\(.*\)\.zig|build --build-file Zig/build.zig -Dkernel=\1 -Dtarget=$target --search-prefix $out --prefix $out --cache-dir .zig-cache|"
 } | xargs -P 5 -L 1 "$zig"
+Scripts/check-swift.sh
