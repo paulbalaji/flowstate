@@ -832,3 +832,120 @@ M5 Pro, 1,920 × 1,280 centre section, +0.3 EV and contrast, five alternating pa
 | α7 IV ISO 12800 sharpening | 2.31 | 1.28 | 1.95 | 1.08 | 0.0211 | 0.0109 |
 
 All 34 comparisons matched byte for byte, hashing eight slider positions twice per control on a 513 × 327 section of each of 17 RAW inputs from the seven cameras. The set included Canon C-RAW, Dual Pixel and converted DNGs, Sony uncompressed, lossless and both compressed depths, and the two high ISO samples above and in the Fit check. No claim about every supported camera mode or the input-to-display target.
+
+## A shoot on 0.6.0 and the combined speed changes
+
+**Moving to nearby detail on an edited Q3 took 16 ms, down from 583 ms. Getting to 100% in the first place still took 410 ms.** The longest wait was for all 50 Grid pictures to reflect a preset. Applying the edit itself took 3 ms.
+
+For [#140](https://github.com/paulbalaji/flowstate/issues/140) we compared v0.6.0 (`d58fcaa7`) with `344ec194` on a 48 GiB M5 Pro, macOS 27.3.1, Zig 0.17.1 safe and Swift 6.4.4 release. The combined build includes faster lens corrections, Try row scheduling, Bayer reconstruction, local tone and Texture, nearby detail reuse and the earlier Fit reveal. These figures compare whole builds.
+
+**All timings are offscreen.** Five pairs in exclusive slots, alternating order, with separate processes, disposable projects and warm storage. The same probe used the timing build of each host. We checked input digests, dimensions and starting edits. The nearest-rank p95 of five is the sample maximum, a rough guide to the tail. We excluded the setup pilot and kept every measured run.
+
+### What the clock covered
+
+* **Start** runs from project open through the first Library index. Each project had 50 originals and 4,950 virtual copies. Excludes process launch, the project chooser, layout, audit and thumbnail fill.
+* **First and next Fit** use `Imaging.canvas` with default edits through Metal draw completion at 1,920 × 1,280. Both Q3s and both 33 MP Sony JPEGs were ISO 100. The Sony RAWs were ISO 12,800 then 100. Fine detail includes the 120 ms delay and a second draw via `settledCanvas`, excluding blending. **Loupe** reads the next saved 2,048 px Fit separately via `prepareLoupe`, without read-ahead or the subsequent full render.
+* **Drag** starts with the first Exposure change on the second Fit. We scheduled 60 changes from +0.01 to +0.60 EV at 120 Hz, waiting for each draw to complete. **100%** starts on a prepared Fit with +0.3 EV, Contrast, Highlights −30, Shadows +24, Whites +12, Blacks −10, Texture +15, Clarity +12, Vibrance and Saturation. We timed the centre and a 640 px move right through native draw with 160 px of margin. No mask.
+* **Grid** applies +1 EV through `Library.apply` to 15 Q3 and 20 Sony RAWs and 15 JPEGs (five Q3 and ten Sony). All 50 thumbnails were requested together through the last refinement, including its 600 ms delay. A normal viewport may show far fewer tiles. **Try** uses `PresetTrial` with the same preset on twelve distinct photos per set, from an empty preview folder through the last render. The JPEG set had ten Sony and two Leica files.
+* **Export** includes batch preparation, two workers, the catalogue journal and completion via `Library.export`. Twenty full-size sRGB JPEGs at quality 0.92 with the 100% edits, from seven Q3 RAWs, seven Sony RAWs and six Sony JPEGs. **Add** runs `Library.ingest` in place on 100 distinct RAWs (4.90 GB) after selection through catalogue publication and reference verification. Neither includes a dialogue.
+
+### While waiting
+
+These paths follow `FrameView.swift`, `PhotoCanvas.swift` and `Library.swift`. We did not observe the display or measure dropped or stale presentations.
+
+* The project opens before all thumbnails are ready. Add lists files first, then replaces provisional records with verified photos and camera thumbnails. Later large previews and card copying are outside the measurement.
+* Loupe can show an in-memory Fit, thumbnail or camera preview while waiting. Develop can show a saved picture or thumbnail, otherwise the photo area may be empty. On the high ISO Sony, the old opening cover could stay until refinement. The new version can reveal Fit first and blend in detail, except for crops, clipping warnings or Reduce Motion.
+* During a zoom or move, enlarged Fit and any overlapping native tile stay available. Try can dim the previous edit. Grid can keep earlier pictures until replacements arrive. Export reports progress while writing.
+
+### Pixel control
+
+One RAW per required camera, no tuning. All 99 SHA-256 comparisons matched v0.6.0. Seven Fits, one high ISO refinement and four positions each of Texture and Sharpening per camera gave 64 offscreen BGRA8 draws at 513 × 327 px. We also compared 28 native 16-bit sections, including adjacent 193 × 191 tiles and opposite corners, and seven decoded 16-bit TIFFs with the strong edits and rotation in the earlier pan test. This covers only the modes tested.
+
+### Individual photos
+
+| Work | 0.6 median ms | Combined median ms | 0.6 p95 ms | Combined p95 ms |
+|---|---:|---:|---:|---:|
+| Q3, first Fit | 553 | 498 | 824 | 517 |
+| Q3, next saved Loupe | 12.14 | 11.69 | 12.38 | 12.51 |
+| Q3, next Develop Fit | 549 | 490 | 584 | 511 |
+| Q3, first Exposure change | 4.81 | 4.92 | 4.96 | 7.24 |
+| Q3, Exposure updates | 6.59 | 6.59 | 8.45 | 8.70 |
+| Q3, 100% | 585 | 410 | 624 | 426 |
+| Q3, nearby move | 583 | 16 | 611 | 16 |
+| α7 IV, first Fit | 347 | 321 | 374 | 333 |
+| α7 IV, fine detail from open | 571 | 543 | 589 | 547 |
+| α7 IV, next saved Loupe | 12.54 | 12.43 | 12.78 | 12.53 |
+| α7 IV, next Develop Fit | 256 | 229 | 276 | 239 |
+| α7 IV, first Exposure change | 4.87 | 4.80 | 4.90 | 4.88 |
+| α7 IV, Exposure updates | 6.61 | 6.38 | 9.15 | 8.50 |
+| α7 IV, 100% | 333 | 242 | 334 | 246 |
+| α7 IV, nearby move | 325 | 15 | 349 | 15 |
+| JPEG, first Fit | 348 | 342 | 357 | 355 |
+| JPEG, next saved Loupe | 9.23 | 9.31 | 9.89 | 9.65 |
+| JPEG, next Develop Fit | 305 | 305 | 312 | 317 |
+| JPEG, first Exposure change | 3.36 | 4.04 | 4.07 | 4.41 |
+| JPEG, Exposure updates | 4.03 | 4.02 | 6.68 | 6.84 |
+| JPEG, 100% | 428 | 321 | 450 | 331 |
+| JPEG, nearby move | 354 | 258 | 372 | 268 |
+
+The pooled Exposure rows include 300 draws per input per build. Across all 900 scheduled updates per build, no interval to the next completed draw exceeded 16.7 ms. The worst interval rose from 11.51 to 12.72 ms. The p95 gaps exceeded the 8.33 ms budget for 120 Hz on all three inputs, at 9.90 to 9.95 ms on the combined build. A 60 Hz display could still stutter if a frame missed presentation. The JPEG first change slowed by 0.68 ms at the median.
+
+### Project and batches
+
+| Work | 0.6 median ms | Combined median ms | 0.6 p95 ms | Combined p95 ms |
+|---|---:|---:|---:|---:|
+| Open 5,000 entries | 84.03 | 77.73 | 89.72 | 95.96 |
+| Apply preset to 50 | 3.44 | 3.31 | 3.79 | 3.43 |
+| First changed Grid tile | 371 | 345 | 622 | 355 |
+| All 50 before final refinement | 31,247 | 26,634 | 32,355 | 28,080 |
+| All 50 including refinement | 32,596 | 27,924 | 34,320 | 30,087 |
+| Q3, Try first | 872 | 774 | 1,372 | 957 |
+| Q3, Try all 12 | 5,402 | 4,817 | 7,072 | 5,346 |
+| α7 IV, Try first | 355 | 300 | 418 | 374 |
+| α7 IV, Try all 12 | 2,050 | 1,817 | 2,268 | 1,941 |
+| JPEG, Try first | 254 | 258 | 344 | 335 |
+| JPEG, Try all 12 | 1,561 | 1,511 | 1,735 | 1,781 |
+| Export 20 JPEGs | 12,597 | 10,701 | 14,373 | 12,395 |
+| Add 100 RAWs | 5,483 | 5,469 | 5,606 | 5,522 |
+
+Every run completed all 50 changes, verified 100 catalogue records for Add and wrote 20 JPEGs on export. The last v0.6.0 run requested 11 Grid refinements. The other nine requested 12. Keeping only the first four matched pairs gives 32,750 → 28,155 ms, the same conclusion as all five. Both builds shortlist ISO 800 and up when no reduction remains in memory. Only nine of twelve candidates meet the stricter per-camera ISO limits. Whether the reduction is still cached can change the number of requests. We did not trace individual evictions. The first and last tile times include applying the preset. The Try test requests exactly twelve tiles, so it does not exercise competition with a partially visible row.
+
+### Release notes
+
+Median time to see sharp detail on this Mac. Only reductions of at least 20% and 50 ms qualify. Each move starts after the first area is sharp and stays close to it.
+
+| Edited photo | 0.6 ms | Combined ms | Speedup |
+|---|---:|---:|---:|
+| Q3, 100% | 584.5 | 409.7 | 1.43× |
+| Q3, nearby move | 583.1 | 15.7 | 37.22× |
+| α7 IV, 100% | 332.6 | 241.7 | 1.38× |
+| α7 IV, nearby move | 325.2 | 15.0 | 21.64× |
+| JPEG, 100% | 427.7 | 320.9 | 1.33× |
+| JPEG, nearby move | 353.7 | 257.6 | 1.37× |
+
+### Ten longest waits and what to try next
+
+Each row uses the input with the longest median wait for that action on the combined build. The open ends at the first Fit. The fine detail time above includes the open. The first Exposure update fell below all ten. The counts are a planning example for 700 RAWs and 300 JPEGs, including 100 exports, 200 preset changes in groups of 50 and one pass through Loupe. We have no usage telemetry. Avoid summing the times. Background tasks overlap, and most moves in a mixed shoot would be much faster than the JPEG example.
+
+The [#141](https://github.com/paulbalaji/flowstate/issues/141) column is a **GPU estimate**. Suppose the GPU halves the time for eligible work. We assume that work takes 60% of Grid and Try, 40% of export, 50% of opening a RAW and 80% of native detail. Multiply the median by one minus half that share. The earlier Bayer and warp timings suggest that those two stages alone can occupy roughly half a Q3 open. Native detail spends most of its time on whole-photo edits. The batch shares are less certain, especially with two workers. Assume no change for file reads, metadata, compression, catalogue operations or a saved Loupe preview. No complete GPU pipeline was timed.
+
+| Action | Median ms | Example count per 1,000 photos | GPU estimate ms | Possible saving before #141, subject to identical pixels |
+|---|---:|---:|---:|---|
+| Grid after preset, 50 | 27,924 | 4 | 19,547 | Aim for 5.9 s by avoiding second RAW opens and overlapping reduction with tile delivery |
+| JPEG export, 20 | 10,701 | 5 | 8,561 | Test overlapping encoding with preparation within the two-worker budget. A 10% cut saves 1.07 s |
+| Add 100 RAWs | 5,469 | 7 | 5,469 | Check repeated metadata reads and catalogue writes. A 10% cut saves 0.55 s |
+| Try 12 Q3 RAWs | 4,817 | 10 | 3,372 | Aim to save 0.82 s in shared RAW preparation |
+| Open Q3 | 498 | 1 | 373 | A 15% cut in the earlier 421 ms preparation would save about 63 ms |
+| Next Q3 in Develop | 490 | 100 | 368 | Hide up to one preparation on a correct idle read-ahead |
+| Q3 at 100% | 410 | 40 | 246 | A quarter less time in the earlier 173 ms local passes would save 43 ms |
+| Nearby JPEG move | 258 | 80 | 155 | Test sharing the existing quarter with opaque JPEGs. A 50% cut saves 129 ms |
+| Open 5,000 entries | 78 | 1 | 78 | No priority. Even halving this stage saves 39 ms |
+| Next saved Sony Loupe | 12 | 999 | 12 | At most 12 ms for an in-memory hit. Read-ahead already exists |
+
+These are targets or upper bounds. Grid comes first because four batches would spend nearly two minutes on previews. A hundred Q3 steps could cost another 49 seconds. The third experiment targets work shared by Try, Grid and export.
+
+1. **Finish Grid previews sooner.** In `Imaging.loadThumbnail` and `EngineQueue.fit`, count native opens by digest. Thumbnail preparation uses `keep: false`, so refinement can open the same RAW again. Use the known camera threshold to avoid false candidates where metadata permits, then test sharing the verified original through refinement without retaining fifty originals. Pass at ≤22 s median for all 50, first tile ≤350 ms median and no increase in peak memory.
+2. **Prepare the next Develop photo when idle.** Test a single directional neighbour using the existing reduction cache. Yield to an edit or a reversal. Pass at ≤250 ms median to the next Q3 Fit after one second of dwell, over half the prepared frames used and no worse p95 on a 150 ms reversal sequence. A miss still needs the full verified read.
+3. **Reduce cold Try time through shared RAW work.** Trace unpack, Bayer, warp and colour noise with two concurrent opens. Start with the largest remaining pass. Avoid another Try decoder. Pass at ≤4 s median for all twelve Q3s and ≤700 ms to the first tile, with no slower Sony batch or higher peak. A gain here can also help Grid and export.
+
+For all three, repeat the seven-camera pixel controls and check cancellation. Reject stale previews and any change to delivered pixels. The earlier trials rejected three export workers on peak memory and four Try workers on throughput for twelve originals. A live window comparison with Lightroom remains open.
