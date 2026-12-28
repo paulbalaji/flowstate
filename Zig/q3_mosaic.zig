@@ -1,6 +1,7 @@
 // Offline Q3 sensor probe. The GR III uses the same two-component, 14-bit
 // lossless JPEG predictor (T.81 Annex H) with a different header and table.
 const std = @import("std");
+const pages = @import("pages.zig");
 const dng = @import("dng_warp.zig");
 
 const lossless = @import("lossless_jpeg.zig");
@@ -40,8 +41,8 @@ pub const sensor_height = 6344;
 
 pub fn decode(allocator: std.mem.Allocator, data: []const u8) ![]u16 {
     const jpeg = try dng.q3Strip(data);
-    const pixels = try allocator.alloc(u16, sensor_width * sensor_height);
-    errdefer allocator.free(pixels);
+    const pixels = try pages.buffer(allocator, u16, sensor_width * sensor_height);
+    errdefer pages.discard(allocator, pixels);
     try unpack(jpeg, sensor_width, sensor_height, pixels);
     return pixels;
 }

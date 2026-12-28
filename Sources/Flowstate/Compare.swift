@@ -17,8 +17,17 @@ import SwiftUI
         let members = lib.compareStack
         stack = !members.isEmpty
         let order = stack ? members : (selected.count <= 2 ? visible : visible.filter { selected.contains(lib.photos[$0].id) })
-        guard order.count > 1, let first = order.firstIndex(where: { lib.photos[$0].id == current }) else { return nil }
-        let second = order.firstIndex { lib.photos[$0].id != current && selected.contains(lib.photos[$0].id) }
+        guard order.count > 1 else { return nil }
+        let first, second: Int?
+        if !stack, lib.job == nil, selected.count <= 2 {
+            // Compare follows the entire grid here. Its index already knows both positions.
+            first = lib.visibleIndex(current)
+            second = selected.filter { $0 != current }.compactMap { lib.visibleIndex($0) }.min()
+        } else {
+            first = order.firstIndex { lib.photos[$0].id == current }
+            second = order.firstIndex { lib.photos[$0].id != current && selected.contains(lib.photos[$0].id) }
+        }
+        guard let first else { return nil }
         original = selected
         slots = order
         state = sg_compare_start(order.count, first, second ?? order.count, stack ? order.count : selected.count)
@@ -153,7 +162,7 @@ extension Library {
         } else {
             let next = advance ? neighbor(1)?.id : nil
             mark(update)
-            if let next, error == nil, let item = visible.first(where: { $0.id == next }) { select(item) }
+            if let next, error == nil, let index = visibleIndex(next) { select(visible[index]) }
         }
         return true
     }

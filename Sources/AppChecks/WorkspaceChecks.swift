@@ -87,6 +87,7 @@ import os
             try (third.index == 1 ? checkSecondPart : checkThirdPart)(root, check)
             return failures == 0 ? 0 : 1
         }
+        try checkPhotoMemory(root)
         let library = try Library(catalogue: Catalogue.fixture(at: root))
         func key(_ input: String) throws {
             guard let action = WorkspaceShortcut.resolve(input, develop: library.develop,
@@ -127,6 +128,10 @@ import os
         print("PASS mixed credit and keyword edits, catalogue save and Undo")
         check("pending edits survive Add, Undo and Redo, previews end on verification") {
             try checkReferenceEdits(root)
+            return true
+        }
+        check("Stop and a disconnected drive during Add keep only completed photos and pending edits") {
+            try checkAddInterruption(root)
             return true
         }
         try checkImportCulling(root)
@@ -279,7 +284,7 @@ import os
         print("PASS folder tree, scope filters, selection, verified moves and project isolation")
         print(try checkPointer() ? "PASS drag pointers across sliders, release, sheets, focus loss and removal" : "SKIP drag pointers · no macOS GUI session")
         check("Stop and retry a stalled reopen in Develop") { try checkStalledReopen(root) }
-        check("Loupe and Grid draw a photo again when its drive is back, and a virtual copy keeps a preview that only its tile shows") { try checkSavedPictures(root) }
+        check("Loupe and Grid draw a photo again when its drive is back, a virtual copy keeps a preview that only its tile shows, and Grid saves the tile an edit stops at") { try checkSavedPictures(root) }
         check("Compare import targets") { try checkCompareImport(root) }
         check("Undo after cancelled Add") { try checkInterruptedMarks(root, .cancel) }
         check("Undo after abandoning a stalled Add") { try checkInterruptedMarks(root, .abandon) }
@@ -1141,6 +1146,45 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     return true
 }
 
+@MainActor private func checkAddInterruption(_ root: URL) throws {
+    let fm = FileManager.default
+    let bytes = try Data(contentsOf: root.appending(path: "References/frame-1.jpg"))
+    let hash = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+    for cancel in [true, false] {
+        let folder = root.appending(path: UUID().uuidString)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        let files = try (0..<64).map { index in
+            let file = folder.appending(path: "\(index).jpg")
+            try bytes.write(to: file)
+            return file
+        }
+        let db = try Catalogue.fixture(at: root.appending(path: UUID().uuidString))
+        let lib = try Library(catalogue: db)
+        defer { lib.stopMonitoring() }
+        lib.ingest(files, destination: nil, photographer: "")
+        try waitFor("Add did not start committing photos") {
+            lib.incoming?.added.isEmpty == false || lib.job == nil
+        }
+        guard let count = lib.incoming?.added.count, count > 0, count < files.count,
+              lib.unfinished?.left == files.count - count, let last = lib.photos.last, last.needsDetails else {
+            throw Failure("Add lost track of the remaining files")
+        }
+        lib.mark({ $0.rating = 4 }, on: [last.id])
+        // Let reads finish out of order while the catalogue owner is busy.
+        if cancel { lib.stopJob() }
+        else { try fm.moveItem(at: folder, to: root.appending(path: UUID().uuidString)) }
+        try waitFor("Interrupted Add did not finish") { lib.job == nil }
+        let saved = try db.load()
+        guard saved.map(\.id) == lib.photos.map(\.id),
+              saved.dropLast().map(\.url) == Array(files.prefix(count)),
+              saved.dropLast().allSatisfy({ $0.digest == hash && !$0.needsDetails }),
+              saved.last?.id == last.id, saved.last?.needsDetails == true, saved.last?.rating == 4,
+              lib.unfinished == nil, cancel ? lib.error == nil : lib.error?.contains("The original changed during import.") == true else {
+            throw Failure(cancel ? "Stop lost an edit or admitted an outstanding read" : "Add accepted a disconnected photo or lost an edit")
+        }
+    }
+}
+
 private enum Interruption { case cancel, abandon, move }
 
 @MainActor private func checkInterruptedMarks(_ root: URL, _ interruption: Interruption) throws -> Bool {
@@ -1177,8 +1221,13 @@ private enum Interruption { case cancel, abandon, move }
         _ = try VerifiedMove.verify([(live, moved)])
     } else {
         rate([pending.id], 0)
-        if interruption == .abandon { lib.abandonJob() }
-        else { lib.job?.cancel() }
+        if interruption == .abandon {
+            // Exercise the 500 ms deadline without depending on JPEG speed.
+            lib.abandonJob()
+            guard lib.unfinished == nil, !lib.status.contains("drive") else {
+                throw Failure("Stopping Add blamed a healthy drive or left stale progress")
+            }
+        } else { lib.job?.cancel() }
         try waitFor("Add did not stop") { lib.job == nil }
         guard !lib.photos.contains(where: { $0.id == pending.id }) else { throw Failure("Kept a discarded photo") }
         undo.undo()
@@ -5869,6 +5918,45 @@ private func checkImportSafety() throws -> Bool {
     host.rootView = tile(1)
     host.layoutSubtreeIfNeeded()
     try waitFor("The tile of a JPEG stays unavailable after the drive is back") { engine.cachedPreview(lost, edge: 640) != nil }
+
+    // The grid saves that tile, one for each edit it stops at, and a copy keeps its own.
+    let previews = folder.appending(path: "Shared")
+    func tiles() throws -> Set<String> {
+        try Set(FileManager.default.contentsOfDirectory(atPath: previews.path).filter {
+            $0.hasPrefix(lost.digest) && $0.contains(".grid_edits_") && $0.hasSuffix(".jpg")
+        })
+    }
+    try waitFor("The grid saves no picture of an edited JPEG") { (try? tiles().count) == 1 }
+    let first = try tiles(), twin = lost.copyVersion()
+    host.rootView = FrameView(engine: engine, photo: twin, edge: 640)
+    try run("The copy has no tile") { try await Task.sleep(for: .milliseconds(200)); await engine.tilesSaved() }
+    // A busy Mac can take longer than a slider that stopped. Only a quick round counts.
+    for round in 1...5 {
+        try run("The grid is still saving") { await engine.tilesSaved() }
+        let before = try tiles(), start = ContinuousClock.now
+        for step in 1...5 {
+            lost.edits.exposure = 1 + Double(round) / 5 + Double(step) / 50
+            host.rootView = tile(1)
+            try run("The slider stopped") { try await Task.sleep(for: .milliseconds(60)) }
+        }
+        let same = try tiles() == before
+        guard start.duration(to: .now) < .milliseconds(550) else {
+            if round == 5 { print("SKIP Grid writes during a slider drag: all five rounds took at least 550 ms") }
+            continue
+        }
+        guard same else { throw Failure("The grid saves a picture while a slider moves") }
+        break
+    }
+    try waitFor("The grid draws no finished picture after a slider stops") { engine.cachedThumbnail(lost)?.settled == true }
+    try run("The grid is still saving") { await engine.tilesSaved() }
+    guard try tiles().isSuperset(of: first) else { throw Failure("An edit deletes the picture that a copy in Grid shows") }
+    guard try tiles().count == 2 else { throw Failure("The grid saves \(try tiles().count - 1) pictures for one slider") }
+    try FileManager.default.removeItem(at: source)
+    let restarted = Imaging(previews: previews, alone: { true })
+    let reopened = NSHostingView(rootView: FrameView(engine: restarted, photo: lost, edge: 640))
+    window.contentView = reopened
+    reopened.layoutSubtreeIfNeeded()
+    try waitFor("The grid lost the edited JPEG after a restart without its drive") { restarted.cachedThumbnail(lost)?.settled == true }
     return true
 }
 
@@ -6002,7 +6090,25 @@ private func checkImportSafety() throws -> Bool {
     try waitFor("Cannot switch projects while the drive is blocked") { !projects.busy }
     projects.open(otherProject.file)
     try waitFor("Cannot close the old project") { !projects.opening }
-    guard projects.library !== lib, lib.exportSummary == nil else { throw Failure("Unverified export reported") }
+    guard let next = projects.library, next !== lib else { throw Failure("The next project did not open") }
+    guard lib.exportSummary == nil else { throw Failure("Unverified export reported") }
+    // With one slot even a tiny local export has to wait if Trash still owns it.
+    PhotoBudget.memoryPressure(true)
+    defer { PhotoBudget.memoryPressure(false) }
+    let local = root.appending(path: "Local")
+    try FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
+    var delivered: Result<[DeliveryReport], Error>?
+    Task {
+        do {
+            let viewer = next.worker
+            let plan = try await viewer.prepareExport([photos[1]], catalogue: photos, folder: local, options: ExportOptions())
+            delivered = .success(try await viewer.export(plan))
+        } catch { delivered = .failure(error) }
+    }
+    try waitFor("Trash blocked the next export") { delivered != nil }
+    guard try delivered?.get().first?.written == [local.appending(path: photos[1].name)] else {
+        throw Failure("Missing local export")
+    }
     var search: Result<OriginalSearch, Error>?
     Task {
         await job.value

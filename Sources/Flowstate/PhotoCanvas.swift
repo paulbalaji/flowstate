@@ -125,7 +125,8 @@ package final class PhotoSurface: NSView {
         if refresh { detail = nil }
         let changed = refresh || clipping != request.clipping || view?.live !== request.live || view?.viewport != request.viewport ||
             view?.canvas != request.canvas || view?.zoom != request.zoom || view?.scrubbing != request.scrubbing ||
-            view?.hidden != request.hidden || view?.panning != request.panning
+            view?.hidden != request.hidden || view?.panning != request.panning ||
+            view?.editing != request.editing || view?.developing != request.developing || view?.previewing != request.previewing
         #if TIMING
         if request.main, request.zoom > 0, view?.viewport != request.viewport, edits == request.picture.edits {
             answer = WindowTiming.Update(area: .canvas, photo: request.picture.id.value, input: WindowTiming.input,
@@ -144,7 +145,7 @@ package final class PhotoSurface: NSView {
                 }
             }
         }
-        if refresh || request.zoom == 0 || !request.developing {
+        if refresh || !request.developing || request.zoom == 0 && (changed || edits != request.picture.edits) {
             opening?.cancel()
             opening = nil
         }
@@ -251,6 +252,27 @@ package final class PhotoSurface: NSView {
         requested = nil
     }
 
+    // Wait only at Fit. A zoom before the delay gets the usual foreground
+    // read. A zoom during decoding joins that read through opening.
+    private func prepareZoom(_ view: PhotoCanvas) {
+        let photo = view.picture
+        guard view.main, view.developing, !view.hidden, !view.editing, photo.isRaw,
+              !photo.needsDetails, photo.edits.masks == nil, opening == nil else { return }
+        warming?.cancel()
+        warming = Task(priority: .utility) { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            let mac = ProcessInfo.processInfo
+            guard !mac.isLowPowerModeEnabled, mac.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue else { return }
+            let release = await view.engine.startPhoto(photo, .preview)
+            guard let self, !Task.isCancelled else { release(); return }
+            opening = Task(priority: .medium) { [weak self] in
+                defer { release() }
+                await view.engine.engine.prepareZoom(photo)
+                if !Task.isCancelled { self?.opening = nil }
+            }
+        }
+    }
+
     private func refine(fade: Bool = false) {
         guard let view, !view.scrubbing, view.canvas.width > 1, let ready, ready.request.revision == view.revision,
               ready.request.picture.edits == view.picture.edits else {
@@ -261,8 +283,12 @@ package final class PhotoSurface: NSView {
         if view.zoom == 0 {
             cancelRefinement()
             detail = nil
-            guard view.live == nil, !view.previewing, !ready.settled, ready.frame.source == .rendered,
-                  view.engine.needsFit(view.picture), !view.picture.isRaw || view.engine.hasEngineFrame(view.picture) else { return }
+            guard view.live == nil, !view.previewing, ready.frame.source == .rendered else { return }
+            guard view.engine.needsFit(view.picture) else {
+                prepareZoom(view)
+                return
+            }
+            guard !ready.settled, !view.picture.isRaw || view.engine.hasEngineFrame(view.picture) else { return }
             refining = Task(priority: view.main ? .userInitiated : .utility) { [weak self] in
                 do {
                     // Let navigation pass and give the main picture priority.

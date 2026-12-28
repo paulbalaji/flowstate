@@ -191,7 +191,13 @@ extension Checks {
         try Catalogue.fixture(at: folder).save([photo, copy])
         var saved = try reopened()
         try expect(saved.map(\.edits) == [photo.edits, photo.edits] && saved[1].snapshots?.map(\.edits) == [photo.edits], "repairs and glows reopen on a photo, a copy and in a snapshot")
+        let exporting = saved
         for i in saved.indices { saved[i].edits = saved[i].initialEdits }
+        saved[1].flag = .reject
+        saved[1].snapshots?[0].name = "Before reset"
+        try expect(exporting.allSatisfy { $0.edits == photo.edits && $0.flag == photo.flag }
+                   && exporting[1].snapshots?.first?.name == "Clean" && saved[0].flag == photo.flag,
+                   "a reset and changes to a virtual copy leave the photos held for export alone")
         try Catalogue.fixture(at: folder).save(saved)
         let reset = try reopened()
         try expect(reset.allSatisfy { $0.edits.repairs == nil && $0.edits.glow == nil && $0.edits.framing == nil } && reset[1].snapshots?.map(\.edits) == [photo.edits],

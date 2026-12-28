@@ -148,7 +148,7 @@ package struct RepairRecord: Codable, Hashable, Sendable {
         }
     }
 
-    fileprivate func apply(to pixels: UnsafeMutablePointer<UInt16>, width: Int, height: Int, nativeEdge: Int) throws {
+    func apply(to pixels: UnsafeMutablePointer<UInt16>, width: Int, height: Int, nativeEdge: Int) throws {
         let edge = max(nativeEdge, width, height)
         try withSpots { try Self.check(sg_rgb_repair(pixels, width, height, edge, $0)) }
     }
@@ -159,8 +159,9 @@ final class PictureSamples: @unchecked Sendable {
     let pixels: UnsafeMutablePointer<UInt16>
     private let bytes: Int
 
-    convenience init(_ samples: [UInt16]) throws {
-        try self.init(samples.withUnsafeBytes { sg_pages_copy($0.baseAddress, $0.count) }, bytes: samples.count * 2)
+    init(width: Int, height: Int) throws {
+        bytes = width * height * 8
+        pixels = try Imaging.allocatePages(bytes).bindMemory(to: UInt16.self, capacity: bytes / 2)
     }
 
     private init(_ copy: UnsafeMutableRawPointer?, bytes: Int) throws {

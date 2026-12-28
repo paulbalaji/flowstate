@@ -1,5 +1,6 @@
 // Horizontal lossless JPEG predictor for 14- and 16-bit camera mosaics (T.81 Annex H).
 const std = @import("std");
+const pages = @import("pages.zig");
 
 pub const Code = struct {
     total: u5 = 0,
@@ -150,7 +151,9 @@ pub fn decodeF0(lut: *const [256]Code, bytes: []const u8, width: usize, pixels: 
 }
 
 fn horizontal(comptime layout: Layout, comptime max_bits: u4, comptime precision: u5, comptime components: usize, comptime tables: usize, lut: *const [tables][1 << max_bits]Code, entropy: []const u8, width: usize, pixels: []u16) !void {
-    if (precision == 14 and try longScan(layout, max_bits, components, &lut[0], entropy, width, pixels)) return;
+    if (precision == 14 and scanDeltas(layout == .jpeg, max_bits, 0, lut, entropy, @ptrCast(pixels), null)) {
+        return predictRows(layout, components, width, pixels);
+    }
     const height = pixels.len / width;
     const step = layout.rowStep();
     var reader = Scan{ .rest = entropy };
@@ -170,39 +173,56 @@ fn horizontal(comptime layout: Layout, comptime max_bits: u4, comptime precision
     try reader.finish();
 }
 
-// A long single-table scan has no restart markers. Start each range
-// provisionally in the preceding bytes. Replay that overlap from the
-// verified predecessor and accept a range only at an identical bit state.
-// The serial scan remains authoritative if a boundary fails to converge.
-fn longScan(comptime layout: Layout, comptime bits: u4, comptime channels: usize, lut: *const [1 << bits]Code, bytes: []const u8, width: usize, pixels: []u16) !bool {
-    const stuffed = layout == .jpeg;
-    // Reserve at most two differences per expected site. Unusually
-    // dense ranges or insufficient scratch use the normal serial scan.
+// No restart markers. Replay each speculative prefix from its verified
+// predecessor and accept the join only at an identical bit state AND
+// table position. Reduced CR2 repeats two or four Y codes then Cb and Cr.
+// With a single table there is no phase to track. On failure the caller
+// decodes the original stream serially, ignoring all speculative work.
+pub fn scanDeltas(
+    comptime stuffed: bool,
+    comptime bits: u4,
+    comptime luma: usize,
+    lut: *const [if (luma == 0) 1 else 2][1 << bits]Code,
+    bytes: []const u8,
+    differences: []i16,
+    scratch: ?[]i16,
+) bool {
+    const amplitude = if (luma == 0) 14 else 15;
+    const period = if (luma == 0) 1 else luma + 2;
+    const Tables = @TypeOf(lut);
+    // Reduced CR2 lends its empty output buffer. A dense range that
+    // outgrows its share falls back to the normal serial scan.
     const parts = 32;
     const overlap = 512;
-    if (pixels.len < 1024 * 1024 or bytes.len < 4 * parts * overlap) return false;
-    const capacity = 2 * (pixels.len / parts);
+    if (differences.len < 1024 * 1024 or bytes.len < 4 * parts * overlap) return false;
     const allocator = std.heap.page_allocator;
-    const storage = allocator.alloc(i16, parts * capacity) catch return false;
-    defer allocator.free(storage);
+    const storage = scratch orelse pages.buffer(allocator, i16, 2 * differences.len) catch return false;
+    defer if (scratch == null) pages.discard(allocator, storage);
+    const capacity = storage.len / parts;
     const Chunk = struct {
         start: usize,
         prefix: []const u8,
         body: []const u8,
-        codes: *const [1 << bits]Code,
+        codes: Tables,
+        phase: usize = 0,
         deltas: []i16,
         entry: Scan = undefined,
         exit: Scan = undefined,
         dst: []i16 = undefined,
         ready: bool = false,
 
-        fn alignScan(scan: *Scan, input: []const u8, table_: *const [1 << bits]Code, dest: ?[]i16) !usize {
+        inline fn next(scan: *Scan, tables: Tables, index: usize) !i32 {
+            const chroma = luma != 0 and index % period >= luma;
+            return scan.difference(stuffed, bits, amplitude, &tables[@intFromBool(chroma)]);
+        }
+
+        fn alignScan(scan: *Scan, input: []const u8, tables: Tables, offset: usize, dest: ?[]i16) !usize {
             scan.rest = input;
             var n: usize = 0;
             while (true) {
-                try scan.fill(stuffed, @as(u6, bits) + 14);
-                if (scan.available < @as(u6, bits) + 14) break;
-                const diff = scan.difference(stuffed, bits, 14, table_) catch |err| {
+                try scan.fill(stuffed, @as(u6, bits) + amplitude);
+                if (scan.available < @as(u6, bits) + amplitude) break;
+                const diff = next(scan, tables, offset + n) catch |err| {
                     // Only the speculative prefix may start inside a symbol.
                     if (dest != null or err != error.InvalidCode) return err;
                     scan.buffer <<= 1;
@@ -221,12 +241,13 @@ fn longScan(comptime layout: Layout, comptime bits: u4, comptime channels: usize
         fn prepare(chunks: *[parts]@This(), first: usize, end: usize) void {
             ranges: for (chunks[first..end]) |*part| {
                 var scan = Scan{ .rest = &.{} };
-                _ = alignScan(&scan, part.prefix, part.codes, null) catch continue;
+                const prefix_count = alignScan(&scan, part.prefix, part.codes, 0, null) catch continue;
+                part.phase = prefix_count % period;
                 part.entry = scan;
                 scan.rest = part.body;
                 var n: usize = 0;
                 while (scan.rest.len >= 4 and n < part.deltas.len) : (n += 1) {
-                    part.deltas[n] = @intCast(scan.difference(stuffed, bits, 14, part.codes) catch continue :ranges);
+                    part.deltas[n] = @intCast(next(&scan, part.codes, part.phase + n) catch continue :ranges);
                 }
                 if (scan.rest.len >= 4) continue;
                 part.deltas = part.deltas[0..n];
@@ -250,22 +271,28 @@ fn longScan(comptime layout: Layout, comptime bits: u4, comptime channels: usize
     }
     const strips = @import("develop.zig").strips;
     strips(&chunks, parts, parts, Chunk.prepare);
-    const differences: []i16 = @ptrCast(pixels);
     var left = differences;
     var state = Scan{ .rest = &.{} };
     for (&chunks) |*part| {
         if (!part.ready) return false;
         const prefix = bytes[part.start - state.rest.len .. part.start + part.prefix.len];
-        const n = Chunk.alignScan(&state, prefix, lut, left) catch return false;
+        const n = Chunk.alignScan(&state, prefix, lut, differences.len - left.len, left) catch return false;
         left = left[n..];
+        if ((differences.len - left.len) % period != part.phase) return false;
         if (state.buffer != part.entry.buffer or state.available != part.entry.available or left.len < part.deltas.len) return false;
         part.dst = left[0..part.deltas.len];
         left = left[part.deltas.len..];
         state = part.exit;
     }
-    for (left) |*d| d.* = @intCast(state.difference(stuffed, bits, 14, lut) catch return false);
+    for (left, differences.len - left.len..) |*d, i| d.* = @intCast(Chunk.next(&state, lut, i) catch return false);
     state.finish() catch return false;
     strips(&chunks, parts, parts, Chunk.copy);
+    return true;
+}
+
+fn predictRows(comptime layout: Layout, comptime channels: usize, width: usize, pixels: []u16) !void {
+    const stuffed = layout == .jpeg;
+    const strips = @import("develop.zig").strips;
     // A row depends only on its first group of samples. Resolve those
     // vertically in order, then prefix-sum each row independently.
     const Rows = struct {
@@ -303,7 +330,6 @@ fn longScan(comptime layout: Layout, comptime bits: u4, comptime channels: usize
     var rows = Rows{ .data = pixels, .pitch = width };
     strips(&rows, height, @min(height, 64), Rows.predict);
     if (rows.invalid) return error.InvalidSample;
-    return true;
 }
 
 test "continuous scan preserves row predictions and rejects damaged stuffing at a range boundary" {
@@ -325,4 +351,26 @@ test "continuous scan preserves row predictions and rejects damaged stuffing at 
     }
     data[data.len / 2 - 1] = 0xff;
     try std.testing.expectError(error.InvalidStuffing, decodeScan14(8, 2, &dc, data, w, h, pixels));
+}
+
+test "reduced CR2 ranges must agree on the next component even at identical bit positions" {
+    // 00100000 occupies a byte in either table, but gives -95 for
+    // luma (0 + 7 bits) and +32 for chroma (00 + 6 bits).
+    const y = Code.init(1, 7);
+    const c = Code.init(2, 6);
+    const tables = [2][4]Code{ .{ y, y, .{}, .{} }, .{ c, .{}, .{}, .{} } };
+    const size = 32 * 6 * 5500;
+    const bytes = try std.testing.allocator.alloc(u8, size + 36);
+    defer std.testing.allocator.free(bytes);
+    @memset(bytes, 0x20);
+    const deltas = try std.testing.allocator.alloc(i16, bytes.len);
+    defer std.testing.allocator.free(deltas);
+
+    try std.testing.expect(scanDeltas(true, 2, 4, &tables, bytes[0..size], deltas[0..size], null));
+    for (deltas[0..size], 0..) |d, i| {
+        if (d != (if (i % 6 < 4) @as(i16, -95) else 32)) return error.WrongDifference;
+    }
+    // Moving each boundary one byte later gives a false bit match.
+    // The caller must keep decoding serially in this case.
+    try std.testing.expect(!scanDeltas(true, 2, 4, &tables, bytes, deltas, null));
 }

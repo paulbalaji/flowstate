@@ -108,6 +108,8 @@ jobs:
         with:
           compiled: tests
       - name: Test the Zig engine
+        env:
+          MTL_DEBUG_LAYER: '1'
         run: Scripts/zig.sh test-core
 
   native:
@@ -156,6 +158,16 @@ jobs:
           path: ${{ runner.temp }}/app.tar
           if-no-files-found: error
           retention-days: 1
+      - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag' || hashFiles('.build/preview.metallib') != ''
+        with:
+          name: shaders
+          include-hidden-files: true
+          path: |
+            .build/preview.commit
+            .build/preview.sha256
+            .build/preview.metallib
+          if-no-files-found: error
 
   # The rest checks the packaged app, and the library that is in it.
   install-15:

@@ -6,6 +6,20 @@ const darwin = @import("builtin").os.tag.isDarwin();
 extern "c" const mach_task_self_: u32;
 extern "c" fn mach_vm_remap(target: u32, address: *u64, size: u64, mask: u64, flags: c_int, source: u32, from: u64, copy: c_int, current: *c_int, maximum: *c_int, inheritance: c_uint) c_int;
 
+/// For large buffers whose producer writes each sample before it is read.
+/// Avoid filling them with undefined bytes on both allocation and release.
+pub fn buffer(a: std.mem.Allocator, comptime T: type, count: usize) ![]T {
+    const bytes = std.math.mul(usize, count, @sizeOf(T)) catch return error.OutOfMemory;
+    if (bytes == 0) return &.{};
+    const ptr = a.rawAlloc(bytes, .of(T), @returnAddress()) orelse return error.OutOfMemory;
+    return @as([*]T, @ptrCast(@alignCast(ptr)))[0..count];
+}
+
+pub fn discard(a: std.mem.Allocator, memory: anytype) void {
+    if (memory.len == 0) return;
+    a.rawFree(std.mem.sliceAsBytes(memory), .of(@TypeOf(memory[0])), @returnAddress());
+}
+
 /// The caller owns the result and gives it back with release.
 pub fn copy(comptime T: type, source: []const T) ![]T {
     const bytes = std.mem.sliceAsBytes(source);

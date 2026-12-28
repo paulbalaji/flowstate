@@ -41,6 +41,16 @@ extension Imaging {
         }
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
+        return try readFile(file, limit: limit)
+    }
+
+    static func allocatePages(_ count: Int) throws -> UnsafeMutableRawPointer {
+        guard let buffer = mmap(nil, count, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0),
+              buffer != MAP_FAILED else { throw Failure("Not enough memory for the photo.") }
+        return buffer
+    }
+
+    static func readFile(_ file: FileHandle, limit: Int) throws -> Data {
         let descriptor = file.fileDescriptor
         var info = stat()
         guard fstat(descriptor, &info) == 0, info.st_size > 0, info.st_size <= limit else {
@@ -50,8 +60,7 @@ extension Imaging {
         // anonymous pages so the last reader returns them directly to macOS.
         // Never map the original itself. A card can be removed during a read.
         let count = Int(info.st_size)
-        guard let buffer = mmap(nil, count, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0),
-              buffer != MAP_FAILED else { throw Failure("Not enough memory to read the photo.") }
+        let buffer = try allocatePages(count)
         do {
             var offset = 0
             while offset < count {
