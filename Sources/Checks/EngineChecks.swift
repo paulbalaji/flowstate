@@ -285,6 +285,13 @@ extension Checks {
                 try expect(offline.outdated && offline.image.width == 2048, "Loupe borrows the grid's picture while a noisy RAW is offline")
                 try await viewer.saveLoupe(photo)
                 try await panChecks(photo, previews: previews)
+
+                try (data + [0]).write(to: original)
+                do {
+                    _ = try await viewer.brush(photo, target: .new)
+                    throw Failure("FAIL Brush accepted a replaced RAW from the open frame")
+                } catch let error as Failure where error.localizedDescription == "Original changed since import. Locate the original file in Library." {}
+                try data.write(to: original)
             }
             guard let file = viewer.engineProxy(photo) else { throw Failure("Missing preview name") }
             try files.append(Data(contentsOf: file))

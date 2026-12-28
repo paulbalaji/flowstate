@@ -1025,3 +1025,27 @@ This speeds up full-size C-RAW only. Lossless RAW already decodes the four phase
 5D Mark IV mRAW and sRAW decode JPEG ranges in parallel. Each join must match the bit position and the next luma or chroma component.
 The empty RGB buffer holds provisional differences to limit peak memory. Dense ranges and uncertain joins use the serial reader.
 Vertical chroma interpolation finishes before rows convert to RGB in parallel.
+
+## Culling large projects (#140)
+
+Each photo shares its record until the first write. Saving one rating or edit
+copies only the changed record and the list of references. Undo and export
+keep their own values. Reading a whole project has one extra indirection.
+
+Compare uses the Grid index to find one or two selected photos. During Add,
+in a stack or with more photos selected, it searches its own order.
+
+Brush checks the RAW on disk, then reuses the open full frame by digest.
+Follow Edges uses the unfiltered source and the preview keeps the repairs.
+With only a reduced frame available Brush still opens the original.
+A 2,048 px guide visibly lost small gaps in a Q3 stroke.
+
+Passing selection flags into a separate Grid cell made no measurable difference to held arrow keys.
+
+A single brush or Subject already has coverage for every pixel. Reading
+it directly avoids recalculating positions for each overlay sample.
+Gradients and combined masks still use the full calculation.
+
+The Q3 mosaic, camera planes and long lossless JPEG scans write their own
+samples. Skip the extra fills on allocation and release and let workers
+touch the pages as they go. No buffers are retained between photos.

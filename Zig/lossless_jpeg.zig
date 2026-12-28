@@ -1,5 +1,6 @@
 // Horizontal lossless JPEG predictor for 14- and 16-bit camera mosaics (T.81 Annex H).
 const std = @import("std");
+const pages = @import("pages.zig");
 
 pub const Code = struct {
     total: u5 = 0,
@@ -195,8 +196,8 @@ pub fn scanDeltas(
     const overlap = 512;
     if (differences.len < 1024 * 1024 or bytes.len < 4 * parts * overlap) return false;
     const allocator = std.heap.page_allocator;
-    const storage = scratch orelse allocator.alloc(i16, 2 * differences.len) catch return false;
-    defer if (scratch == null) allocator.free(storage);
+    const storage = scratch orelse pages.buffer(allocator, i16, 2 * differences.len) catch return false;
+    defer if (scratch == null) pages.discard(allocator, storage);
     const capacity = storage.len / parts;
     const Chunk = struct {
         start: usize,
