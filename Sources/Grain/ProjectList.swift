@@ -100,6 +100,9 @@ package struct ProjectList: Sendable {
 
     package let folder: URL
     private var saved: Saved
+    // Only this launch can settle an opening it began. During the move a
+    // worker may already have published a newer list when the app quits.
+    private var openingHere = false
     // A failed or interrupted move must leave the earlier entry available to the previous app.
     package var hasEarlier: Bool { saved.projects.contains { $0.file.lastPathComponent == EarlierProject.name } }
     package var records: [ProjectRecord] { saved.projects.filter { $0.file.pathExtension.lowercased() == "flowstate" } }
@@ -131,13 +134,15 @@ package struct ProjectList: Sendable {
     }
 
     package mutating func begin(_ id: ProjectRecord.ID) {
+        openingHere = true
         saved.opening = id
         save()
     }
 
     /// Library is on screen, or opening ended without a crash.
     package mutating func settle() {
-        guard saved.opening != nil else { return }
+        guard openingHere else { return }
+        openingHere = false
         saved.opening = nil
         save()
     }

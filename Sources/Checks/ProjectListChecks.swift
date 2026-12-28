@@ -38,6 +38,12 @@ extension Checks {
         // One write stands for all: a crash leaves the state before or after it.
         projects.begin(a)
         projects = ProjectList(home: home)
+        // The move publishes its list on a worker. Quit before the main actor receives it.
+        var quitting = projects
+        let movedProject = try add(project("Photos"), to: &projects)
+        quitting.settle()
+        projects = ProjectList(home: home)
+        try expect(projects.remove(movedProject) != nil, "quitting during the move keeps Photos on the wall")
         try expect(projects.takeUnfinished()?.id == a && ProjectList(home: home).records.count == 4, "a crash while opening names its project")
         projects = ProjectList(home: home)
         try expect(projects.takeUnfinished() == nil, "only the next start hears of a crash")
