@@ -588,7 +588,10 @@ extension Imaging {
     }
 
     package nonisolated func prepareEngine(_ photo: Photo) async throws -> EngineState {
-        try await engine.prepare(photo)
+        let release = await startPhoto(photo, .screen)
+        defer { release() }
+        try Task.checkCancellation()
+        return try await engine.prepare(photo)
     }
 
     package nonisolated func hasEngineFrame(_ photo: Photo) -> Bool { engine.frame(photo) != nil }
