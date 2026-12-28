@@ -322,7 +322,9 @@ import os
             return true
         }
         check("marks for photos an export did not write") { try checkExportMarks(root) }
-        check("Export with edits for Lightroom keeps both files of a photo and its virtual copy, and Escape keeps nothing") { try checkLightroomExport(root) }
+        check("After export keeps the chosen app in settings and presets") { try checkAfterExport() }
+        check("Return exports from Develop with the name on screen and keeps zoom") { try checkQuickExport(root) }
+        check("Export with edits for Lightroom keeps both files of a photo and its virtual copy, and Escape saves nothing") { try checkLightroomExport(root) }
         check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
         check("small targets reach into the empty space around them") { try checkTargets() }
         // The figures belong to the normal greys, whatever this Mac has switched on.
@@ -2112,6 +2114,71 @@ private struct LateField: View {
     return true
 }
 
+/// Retiring the JPEGmini switch must leave a single handoff choice that Export Again and presets can use.
+@MainActor private func checkAfterExport() throws -> Bool {
+    let defaults = UserDefaults.standard
+    let old = "openExportsInJPEGmini", keys = [old, "afterExport", "recentExportApps"]
+    let saved = keys.map { defaults.object(forKey: $0) }
+    defer { for (key, value) in zip(keys, saved) { defaults.set(value, forKey: key) } }
+    defaults.set(true, forKey: old)
+    AfterExport.migrate()
+    guard defaults.object(forKey: old) == nil, case .application(let chosen) = AfterExport.saved,
+          chosen.identifier == ExportApp.jpegmini.identifier else { throw Failure("The post-processing choice was lost") }
+    var options = ExportOptions()
+    options.afterExport = .application(chosen)
+    let presets = try ExportPreset.change([], name: "Delivery", settings: options)
+    AfterExport.finder.remember()
+    AfterExport.migrate()
+    guard AfterExport.saved == .finder,
+          try ExportPreset.load(JSONEncoder().encode(presets)).first?.settings.action == .application(chosen) else {
+        throw Failure("A previous post-processing choice replaced the current choice or changed the preset")
+    }
+    return true
+}
+
+/// Export from a zoomed photo. Return must use the settings on screen even if the preview is still loading.
+@MainActor private func checkQuickExport(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let base = root.resolvingSymlinksInPath().appending(path: "Quick export")
+    let folder = base.appending(path: "Deliver", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = base.appending(path: "Lake.jpg")
+    try workspaceJPEG().write(to: file)
+    let stage = try Stage(base.appending(path: "Project"), photo: file), lib = stage.lib
+    let previous = lib.previousExport
+    defer { stage.close(); lib.previousExport = previous }
+    var plan: Result<DeliveryBatch.Previous, Error>?
+    Task {
+        do { plan = .success(try await lib.worker.prepareExport(lib.selection, catalogue: lib.photos, folder: folder, options: ExportOptions()).previous) }
+        catch { plan = .failure(error) }
+    }
+    try waitFor("No previous export") { plan != nil }
+    lib.previousExport = try plan?.get()
+    try stage.key(2, "d")
+    try stage.key(6, "z")
+    let photo = lib.current, state = lib.workspace
+    guard lib.develop, state.zoom != 0 else { throw Failure("No zoomed photo") }
+    try stage.key(14, "e", [.command, .shift])
+    try stage.clickField("Filename prefix")
+    try stage.write("edge")
+    guard stage.typed == "edge" else { throw Failure("G, D or E left the prefix field") }
+    try stage.key(36, "\r")
+    try stage.photoHasKeys(after: "Finishing the prefix")
+    guard lib.sheet == .export, lib.job == nil else { throw Failure("Typing Return started an export") }
+    try stage.key(53, "\u{1b}")
+    try stage.key(14, "e", [.command, .shift])
+    try waitFor("Lost the name on returning to Export") { stage.spoken.texts.contains("edge-0001.jpg") }
+    try stage.key(36, "\r")
+    try waitFor("Return left Export open: \(stage.state)") { lib.sheet == nil && lib.job == nil }
+    try stage.photoHasKeys(after: "Export")
+    guard lib.develop, lib.current == photo, lib.workspace.zoom == state.zoom, lib.workspace.sidebar == state.sidebar,
+          lib.workspace.inspector == state.inspector, lib.workspace.strip == state.strip,
+          try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["edge-0001.jpg"] else {
+        throw Failure("Export lost the photo, panels, zoom or file: \(stage.state)")
+    }
+    return true
+}
+
 /// The tick in Export, with the mouse and the keyboard.
 @MainActor private func checkLightroomExport(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
@@ -2150,17 +2217,19 @@ private struct LateField: View {
     lib.previousExport = try plan?.get()
     func open() throws {
         try stage.click(Page.export.rawValue)
-        try waitFor("Export does not offer the last folder: \(stage.spoken.texts)") { stage.spoken.texts.contains(folder.path) && stage.spoken.contains(tick) }
-        try stage.click(tick)
+        try waitFor("Export does not offer the last folder: \(stage.spoken.texts)") { stage.spoken.texts.contains(folder.folderLabel) && stage.spoken.contains(tick) }
     }
     try open()
+    try stage.click(tick)
     try stage.key(53, "\u{1b}")
-    guard lib.sheet == nil, try names().isEmpty, lib.previousExport?.options.includeLightroomEdits == false else { throw Failure("Escape kept the tick or wrote a file") }
+    guard lib.sheet == nil, try names().isEmpty, lib.previousExport?.options.includeLightroomEdits == false else { throw Failure("Escape saved the tick or wrote a file") }
 
     try open()
-    try waitFor("Export is not ready") { stage.spoken.contains("Export 2 photos") }
+    try waitFor("Export is not ready: \(stage.spoken.texts)") {
+        stage.spoken.all().contains { stage.spoken.label($0) == "Export 2 photos" && $0.value(forKey: "accessibilityEnabled") as? Bool == true }
+    }
     try stage.click("Export 2 photos")
-    try waitFor("Export did not start: \(lib.error ?? "")") { lib.sheet == nil }
+    try waitFor("Export did not start: \(stage.spoken.texts) \(lib.error ?? "")") { lib.sheet == nil }
     try waitFor("Export did not finish") { lib.job == nil }
     let written = ["raw-2.CR3", "raw-2.xmp", "raw.CR3", "raw.xmp"]
     guard try names() == written, try exposure("raw.xmp") == "1", try exposure("raw-2.xmp") == "-1",
@@ -2169,6 +2238,7 @@ private struct LateField: View {
                                          "Changed · Check the crop, which was made with Transform on · raw-2.CR3"] else {
         throw Failure("Export wrote \(try names()), \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
     }
+    try stage.click(Page.export.rawValue)
     try stage.click("Done")
     // The saved choice comes back with Export Again, which leaves what is there.
     try Data([1]).write(to: folder.appending(path: "raw.xmp"))
@@ -2176,6 +2246,7 @@ private struct LateField: View {
     try waitFor("Export Again did not finish") { lib.job == nil }
     guard try names() == written, try Data(contentsOf: folder.appending(path: "raw.xmp")) == Data([1]), try Data(contentsOf: raw.url) == bytes,
           lib.exportSummary?.title == "Nothing exported" else { throw Failure("Export Again changed files: \(lib.exportSummary?.title ?? "no summary")") }
+    try stage.click(Page.export.rawValue)
     try stage.click("Done")
 
     // No edits go along here, so Lightroom is no part of it, even when a drive without a Trash keeps the previous file.

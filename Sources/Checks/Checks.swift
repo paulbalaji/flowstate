@@ -308,18 +308,18 @@ import UniformTypeIdentifiers
         numbering.startNumber = .max
         try await expectError("reject batch sequence overflow") { _ = try numbering.plan([jpeg, plain]) }
         let pair = try await engine.deliver(plan[0], folder: folder, options: options)
-        try expect(try raw.renderedJPEG == nil && pair.renderedJPEG?.verifiedURL() == pair.written[0],
+        try expect(try raw.renderedFile == nil && pair.renderedFile?.verifiedURL() == pair.written[0],
                    "only the rendered JPEG in a pair can be opened after export")
         try expect(try pair.written.count == 2 && Data(contentsOf: pair.written[1]) == Data(contentsOf: dng.url),
                    "paired DNG stand-in unchanged")
         let made = try await engine.ingest(pair.written[0])
         try expect(made.width == 240 && made.height == 360, "paired JPEG retains rotation and resize")
         let repeated = try await engine.deliver(plan[0], folder: folder, options: options)
-        try expect(repeated.skipped.count == 2 && repeated.written.isEmpty && repeated.renderedJPEG == nil,
+        try expect(repeated.skipped.count == 2 && repeated.written.isEmpty && repeated.renderedFile == nil,
                    "existing pairs stay out of post-processing")
         let single = try await engine.deliver(plan[1], folder: folder, options: options)
         try expect(single.written.count == 1 && single.skipped.count == 1, "JPEG-only capture in both mode")
-        guard let rendered = single.renderedJPEG else { throw Failure("Missing rendered JPEG") }
+        guard let rendered = single.renderedFile else { throw Failure("Missing rendered JPEG") }
         try Data([5]).write(to: single.written[0], options: .atomic)
         try await expectError("a replaced JPEG is never sent to a post-processor") { _ = try rendered.verifiedURL() }
         options.prefix = "changed"
@@ -434,7 +434,7 @@ import UniformTypeIdentifiers
         try expect(mono.failed.count == 1 && mono.written.isEmpty, "dormant B&W Mix on JPEG keeps the Monochrome RAW")
         let changed = try await engine.prepareExport([jpeg, dng], catalogue: [], folder: folder, options: options)
         let partial = try await engine.export(changed)[0]
-        try expect(try partial.renderedJPEG?.verifiedURL() == partial.written.first && partial.written.count == 1 && partial.failed.count == 1 &&
+        try expect(try partial.renderedFile?.verifiedURL() == partial.written.first && partial.written.count == 1 && partial.failed.count == 1 &&
                    !FileManager.default.fileExists(atPath: folder.appending(path: "changed-0001.DNG").path),
                    "changed RAW fails independently without publishing bad bytes")
         guard let retry = changed.retry([partial]) else { throw Failure("Lost RAW from partial pair") }
@@ -448,7 +448,7 @@ import UniformTypeIdentifiers
         try FileManager.default.removeItem(at: cr3.url)
         options.prefix = "missing"
         let missing = try await engine.deliver(options.plan([cr3])[0], folder: folder, options: options)
-        try expect(missing.failed.count == 2 && missing.written.isEmpty && missing.renderedJPEG == nil, "missing RAW fails both outputs")
+        try expect(missing.failed.count == 2 && missing.written.isEmpty && missing.renderedFile == nil, "missing RAW fails both outputs")
     }
 
     static func checkResizeBorders(engine: Imaging, flat: Photo, folder: URL) async throws {
@@ -491,7 +491,7 @@ import UniformTypeIdentifiers
             var options = settings
             options.prefix = prefix
             let report = try await engine.deliver(options.plan([jpeg])[0], folder: folder, options: options)
-            guard report.failed.isEmpty, let url = try report.renderedJPEG?.verifiedURL(), report.written == [url] else {
+            guard report.failed.isEmpty, let url = try report.renderedFile?.verifiedURL(), report.written == [url] else {
                 throw Failure("Expected a rendered JPEG for \(prefix).")
             }
             return try Data(contentsOf: url)
@@ -513,7 +513,7 @@ import UniformTypeIdentifiers
         minimum.maxJPEGBytes = smallest.count - 1
         minimum.prefix = "below-floor"
         let floor = try await engine.deliver(minimum.plan([jpeg])[0], folder: folder, options: minimum)
-        try expect(floor.failed.count == 1 && floor.written.isEmpty && floor.renderedJPEG == nil,
+        try expect(floor.failed.count == 1 && floor.written.isEmpty && floor.renderedFile == nil,
                    "JPEG size limit never lowers quality below ten percent")
         let limit = (normal.count + smallest.count) / 2
         options.maxJPEGBytes = limit
@@ -529,7 +529,7 @@ import UniformTypeIdentifiers
         options.prefix = "impossible"
         options.maxJPEGBytes = 1
         let report = try await engine.deliver(options.plan([jpeg, dng])[0], folder: folder, options: options)
-        try expect(report.failed.count == 1 && report.renderedJPEG == nil &&
+        try expect(report.failed.count == 1 && report.renderedFile == nil &&
                    !FileManager.default.fileExists(atPath: folder.appending(path: "impossible-0001.jpg").path),
                    "unattainable JPEG limit leaves no output or handoff")
         try expect(try report.written == [folder.appending(path: "impossible-0001.DNG")] &&

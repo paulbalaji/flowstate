@@ -134,7 +134,7 @@ extension Checks {
         var bytes = Data()
         for attempt in 1...40 {
             let fresh = try await deliver(.skip)
-            guard try fresh.renderedJPEG?.verifiedURL() == first else {
+            guard try fresh.renderedFile?.verifiedURL() == first else {
                 throw Failure("\(format) export \(attempt) failed \(fresh.skipped)")
             }
             bytes = try Data(contentsOf: first)

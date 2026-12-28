@@ -30,6 +30,9 @@ struct ExportPresets: View {
                         }
                         return key == current?.name && settings != current?.settings ? key + " (edited)" : key
                     }
+                    if editing == nil { Button("Save as…") { name = ""; editing = .save }.disabled(settings == nil) }
+                }
+                HStack {
                     if let editing {
                         if editing != .delete {
                             StudioField("Preset name", text: $name).accessibilityLabel("Preset name")
@@ -39,7 +42,6 @@ struct ExportPresets: View {
                             .disabled(editing != .delete && name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         Button("Cancel") { self.editing = nil; problem = nil }
                     } else {
-                        Button("Save as…") { name = ""; editing = .save }.disabled(settings == nil)
                         if let current {
                             Button("Update") { save(presets, nil) }.disabled(settings == nil || settings == current.settings)
                             Button("Rename…") { name = current.name; editing = .rename }

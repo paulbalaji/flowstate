@@ -1,6 +1,13 @@
 import SwiftUI
 import Grain
 
+extension URL {
+    var folderLabel: String {
+        let parent = deletingLastPathComponent().lastPathComponent
+        return parent.isEmpty || parent == "/" || parent == "Volumes" ? lastPathComponent : parent + " / " + lastPathComponent
+    }
+}
+
 /// A single-level browser. Only an explicit choice writes the binding, even
 /// when the photographer chooses the directory already on screen.
 struct ImportBrowser: View {

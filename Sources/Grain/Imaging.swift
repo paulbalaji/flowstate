@@ -6,9 +6,24 @@ import Metal
 import os
 import UniformTypeIdentifiers
 
+package struct ExportApp: Sendable, Codable, Hashable {
+    package let identifier: String
+    package let path: String
+
+    package init(identifier: String, path: String) {
+        self.identifier = identifier
+        self.path = path
+    }
+}
+
+package enum AfterExport: Sendable, Codable, Hashable {
+    case nothing, finder, application(ExportApp)
+}
+
 package struct ExportOptions: Sendable, Codable, Equatable {
     package var conflict = ExportConflict.skip
-    package var jpegmini = false
+    package var afterExport: AfterExport?
+    package var action: AfterExport { afterExport ?? .nothing }
     package var format = ExportFormat.jpeg
     package var includeCredit = false
     // Nil in settings saved before 0.7.0.
