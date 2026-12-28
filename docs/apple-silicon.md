@@ -962,24 +962,9 @@ A trace at `28dc3353` counted **76 verified RAW reads for 35 originals** on the 
 
 Only nine of the twelve refinement requests needed new pixels. Three came from the ISO shortlist after eviction. The 600 ms wait starts after the first picture for a quick tile. For a tile that has already spent that long waiting for a place, finish the native render during preparation and save the same reduced preview for offline use. Discard the original straight away. Keep the number of outstanding cold requests within the existing frame limit. Saved tiles bypass that wait, and cancelled requests give up their turn before opening an original. This leaves the foreground canvas queue free between photos.
 
-### Shared RAW preparation
-
-Bayer reconstruction took longer than lens correction on both cameras. With two concurrent opens, the median for a Q3 was 223 ms in reconstruction, 179 ms in the warp, 89 ms unpacking, 50 ms metering and 34 ms reducing. On the α7 IV the corresponding times were 72, 57, 20, 29 and 19 ms. These are elapsed times within one traced Try batch of twelve per camera at `28dc3353`. The Sony reconstruction span includes compacting the mosaic and restoring measured sites. The two opens overlap.
-
-In `Zig/bayer.zig`, a fully supported colour ratio replaces the additive estimate. Skip calculating that unused estimate unless the ratio is within 2⁻³⁰ of a half code, where subtracting and adding the estimate can change rounding. Keep the blend at edges and near clipping. Order the endpoints once for the slope test and skip noise weighting at zero strength.
-
-| Bayer only, ms | Before median | After median | Before p95 | After p95 | Speedup |
-|---|---:|---:|---:|---:|---:|
-| Q3 ISO 100 | 129.42 | 95.47 | 132.24 | 97.72 | 1.36× |
-| Q3 ISO 12,500 | 173.74 | 156.52 | 180.07 | 157.47 | 1.11× |
-| α7 IV ISO 100 | 36.63 | 33.26 | 36.97 | 33.42 | 1.10× |
-| α7 IV ISO 12,800 | 63.38 | 58.84 | 64.44 | 62.29 | 1.08× |
-
-Five timed calls after one warm-up per input and build, from unpacked codes to 16-bit RGB using `q3Relative` and directional `sony`. All four output hashes matched. Unrolling pairs of pixels gave no further gain.
-
 ### From preset to finished pictures
 
-The same offscreen workloads as above, alternating order in quiet slots on the 48 GiB Mac. Both changes together against `28dc3353`. Three pairs except where shown. Times include all requested refinements. With fewer than 20 runs the nearest-rank p95 is the maximum. The figures include every slow run.
+The same offscreen workloads as above, alternating order in quiet slots on the 48 GiB Mac. These historical measurements compare `e768c268` (Grid scheduling and a Bayer shortcut) with `28dc3353`. We kept the Grid change and dropped the shortcut because Try had slower outliers and higher peak memory. The timings include both changes. Three pairs except where shown. Times include all requested refinements. With fewer than 20 runs the nearest-rank p95 is the maximum. The figures include every slow run.
 
 | Work, ms | Before median | After median | Before p95 | After p95 |
 |---|---:|---:|---:|---:|
@@ -999,11 +984,3 @@ The same offscreen workloads as above, alternating order in quiet slots on the 4
 The original 27.9 s workload mixed RAWs and JPEGs. Its median now beats the 22 s target. A separate set of 24 Q3 and 26 α7 IV RAWs still misses it. The first pictures arrived sooner in the full runs. Seven more pairs stopped at the first picture, excluding the edit itself. Those medians moved the other way, from 336 to 349 ms mixed and 614 to 671 ms RAW. Different photos won the race. We cannot establish that the first picture always arrives as soon.
 
 For scrolling, cancel 24 requests after 750 ms and request eight elsewhere. The last initial picture took 64 ms longer, but the first picture and the last refinement both arrived sooner. For opening, request another 15, then open a different Q3 after 500 ms and cancel outstanding requests. The clock stops when the canvas returns.
-
-**Why Try still takes over four seconds.** In a separate 4.26 s trace after the change, twelve Q3s spent 7.28 s in total from unpacking through reduction, including 1.96 s in Bayer reconstruction and 2.04 s in lens correction. Two simultaneous opens would need at least 3.64 s for that work at the measured speeds, leaving just 360 ms for everything else, including verification, drawing and uneven finishing times. Lens correction now took 164 ms at the median, ahead of reconstruction at 154 ms. Other stages also varied between traces. Use the isolated timings above to judge the Bayer change.
-
-Pixel checks matched across seven cameras, including 64 Metal draws, 28 native sections and seven decoded TIFFs. All 50 mixed Grid tiles also matched at the 8 GiB memory setting on the 48 GiB machine. That run peaked at 2,442 MB against 2,812 MB and logged one read for each of the 35 RAWs. In the full timing runs one delayed refinement remained per mixed batch. No physical 8 GiB test.
-
-Seven sliders at Fit and 100%, 60 updates each on the ISO 100 Q3 and ISO 12,800 α7 IV, three and five pairs respectively. All 28 medians of run p95s were within 1 ms, worst increase 0.70 ms. Pooling updates instead, Sony Luminance noise reduction at Fit missed the limit at 9.60 to 10.68 ms. The median of its five p95s fell from 9.52 to 9.30 ms.
-
-Peak physical footprint on the 48 GiB Mac fell from 2,861 to 2,564 MB on the mixed Grid and rose from 1,950 to 1,980 MB on the RAW Grid. Two maxima exceeded the 3% limit. Sony Try rose from 1,075 to 1,172 MB (+9.0%) and export from 4,332 to 4,547 MB (+5.0%). Median peaks rose by 2.3% and 1.5% respectively. Neither worker counts nor Bayer allocations changed. The cause of the higher peaks is unresolved.
