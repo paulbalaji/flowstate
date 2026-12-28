@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-28
+
 ### Before you update
 
 - Export any versions you want to keep. A project with photos that 0.7.0 has opened no longer opens in 0.6.0 or earlier. flowstate first saves a dated backup beside it, with **before v6** in its name. Click **Show backup in Finder** in the message after the update to see it. To go back, open a copy of that backup in [flowstate 0.6.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.6.0). It won’t include edits made since the update.
@@ -391,7 +393,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.6.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/paulbalaji/flowstate/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/paulbalaji/flowstate/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/paulbalaji/flowstate/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/paulbalaji/flowstate/compare/v0.5.0...v0.5.1
