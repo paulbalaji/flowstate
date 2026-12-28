@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Exporting large photos as Display P3 TIFFs uses less memory.
 - Export can process three photos at once when memory allows. The photo you open takes priority over work in the background.
 - Add finishes sooner on the Mac’s internal drive when the Mac has at least 16 GB of memory. You can keep browsing and editing as photos arrive.
 - The mask overlay redraws faster as you paint on large photos.

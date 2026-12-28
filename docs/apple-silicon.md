@@ -1072,3 +1072,7 @@ With Texture active and less than a quarter of the original requested, crop afte
 An editable RAW preview keeps the unbalanced 2,048 px camera samples before repairs. The file binds a checked original, its timestamps, colour noise reduction and rendering version to the compressed data. Unknown or coarse file times, damage and memory pressure take the ordinary path. Each preview uses at most 10 MB, with the oldest removed above 5 GB. A hit defers full reconstruction until native refinement or zoom.
 
 After Add, the same decode makes Loupe and the editable RAW preview, including on noisy photos. Readers take spare places in the shared photo budget at utility priority. Higher priority delayed Develop redraws.
+
+### Export memory
+
+Make the Find Original signature before encoding, converting 256 rows at a time. A 60 MP Display P3 TIFF took 1,318 MB from finished picture through encoding, down from 2,607 MB. Give ImageIO the converted pages for TIFF and write to a page-backed buffer so the publisher can release it directly. Keep the deferred JPEG input because changing it changed the encoder (20.95 to 22.76 MB on the same photo). That leaves 1,142 MB for JPEG, down from 1,431 MB.
