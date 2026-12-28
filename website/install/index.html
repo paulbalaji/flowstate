@@ -40,14 +40,14 @@
       <h1 id="install-title">Install flowstate</h1>
       <div>
         <ol>
-          <li>You’ll need a Mac with Apple Silicon and macOS 14 or later. <a href="https://github.com/paulbalaji/flowstate/releases/download/v0.6.0/flowstate-0.6.0.zip">Download flowstate-0.6.0.zip</a> and open it. Move flowstate to Applications.</li>
+          <li>You’ll need a Mac with Apple Silicon and macOS 14 or later. <a href="https://github.com/paulbalaji/flowstate/releases/download/v0.7.0/flowstate-0.7.0.zip">Download flowstate-0.7.0.zip</a> and open it. Move flowstate to Applications.</li>
           <li>Open flowstate. macOS blocks the first launch because Apple hasn’t notarised the app yet.</li>
           <li>In System Settings, go to Privacy &amp; Security, scroll down to Security and click Open Anyway. You do this once per download. <a href="https://support.apple.com/en-gb/102445">Apple’s guide</a></li>
         </ol>
       </div>
       <div>
         <p>To build from <a href="https://github.com/paulbalaji/flowstate">source</a>, you’ll need Swift 6.2 or later, the macOS SDK, Git and Python 3. <span class="mac">These commands install Zig 0.17.1 in the project folder.</span></p>
-        <pre tabindex="0" aria-label="Build commands"><code>git clone --branch v0.6.0 \
+        <pre tabindex="0" aria-label="Build commands"><code>git clone --branch v0.7.0 \
   https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
@@ -60,7 +60,7 @@ open .build/flowstate.app</code></pre>
     <section id="limits" class="facts" aria-labelledby="limits-title">
       <h2 id="limits-title">Before you rely on it</h2>
       <ul>
-        <li><strong>Back up before you update.</strong> Keep a separate copy of your originals. Photos with Distortion or Transform can crop differently. 0.4.0 can’t open an updated catalogue. To go back, open a copy of the <a href="/features/projects/#restore">dated catalogue backup</a> in your previous version.</li>
+        <li><strong>Back up before you update.</strong> Keep a separate copy of your originals. RAWs with Exposure in a mask can look different. Coming from 0.4.0 or earlier, so can photos with Distortion or Transform. 0.7.0 updates each project when you first open it, and earlier versions can’t open it after that. To go back, open a copy of the <a href="/features/projects/#restore">dated catalogue backup</a> in your previous version.</li>
         <li><strong>Check your camera and file type.</strong> flowstate opens <a href="/features/raw/">specific file types from seven cameras</a>. Nikon ZR High Efficiency and 5D Mark IV multiple exposures still won’t open.</li>
         <li><strong>Check high ISO photos.</strong> Shadow detail and colour can differ from Lightroom. <a href="/features/raw/">See which files we checked</a>.</li>
         <li><strong>Previews can differ from exports.</strong> Both use the same profile. Exports start from the original, so colour and highlights can change.</li>

@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Planned for flowstate 0.7.0. See each project as a block of its own photos, so you can find a shoot even if you’ve forgotten its name.">
+  <meta name="description" content="See every flowstate project as one picture of its own photos. Find a shoot even if you’ve forgotten its name, and open it with a click.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/features/project-wall/">
   <meta property="og:title" content="Find a project by its photos · flowstate">
-  <meta property="og:description" content="Planned for flowstate 0.7.0. See each project as a block of its own photos, so you can find a shoot even if you’ve forgotten its name.">
+  <meta property="og:description" content="See every flowstate project as one picture of its own photos. Find a shoot even if you’ve forgotten its name, and open it with a click.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/features/project-wall/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -38,57 +38,52 @@
   <main>
     <section class="topic" aria-labelledby="title">
       <div>
-        <p class="when"><a href="/roadmap/">Planned for 0.7.0</a>, being built</p>
+        <p class="when now"><a href="/blog/0-7-0/">Since 0.7.0</a></p>
         <h1 id="title">Find a project by its photos</h1>
       </div>
-      <div>
-        <p>You remember the shoot but not what you called the project. We’re building a screen that shows each project as a block of its own photos. It isn’t in the current release and the plan may change.</p>
-      </div>
+      <p>You remember the shoot but not what you called the project. Click the project’s name at the top left or press ⇧⌘O. You’ll see every project as one picture of its own photos.</p>
     </section>
 
     <figure>
-      <img src="/photos/projects-sketch.svg" width="824" height="250" alt="A drawing of three projects as blocks of pictures. Mountains fill the first, a night sky the second and people the third, each with a name and a photo count below">
-      <figcaption>Sketch of the planned screen with three made-up projects.</figcaption>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/projects-wall-tall.avif"><source type="image/avif" srcset="/photos/projects-wall.avif"><img src="/photos/projects-wall.jpg" data-card="0% 0% 1.5" fetchpriority="high" width="2160" height="WH" alt="Eight projects, each a picture made of its own photos, with its name, photo count and dates below"></picture>
+      <figcaption>Eight projects in flowstate. Photos: National Park Service.</figcaption>
     </figure>
 
-    <section class="prose" aria-labelledby="photos-title">
-      <h2 id="photos-title">Which photos you’d see</h2>
+    <section class="prose" id="photos" aria-labelledby="photos-title">
+      <h2 id="photos-title">Which photos you see</h2>
       <div>
-        <p>Up to nine from each project. If a shoot lasted several days, they’d come from as many of those days as possible. Picks come first, then the highest stars, then photos you’ve edited. Rejects stay out.</p>
-        <p>The name, the number of photos and picks, and when you last opened the project would be underneath.</p>
+        <p>Up to nine from each project, spread over the days of the shoot. Photos that look nearly the same appear once. Picks come first, then photos with the most stars, and rejects stay out.</p>
+        <p>Under the picture you see the name, how many photos and picks there are, when they were taken and when you last opened the project.</p>
       </div>
     </section>
 
-    <section class="prose" aria-labelledby="open-title">
-      <h2 id="open-title">When you’d see it</h2>
+    <section class="prose" id="open" aria-labelledby="open-title">
+      <h2 id="open-title">Open a project</h2>
       <div>
-        <p>You’d click the project’s name at the top of the window to see them all, with the last one you opened first. A click on a block would open that project.</p>
-        <p>You wouldn’t have to go through this screen at every start. flowstate would open your last project by itself. It would only show the screen if there’s no last project or it can’t be reached. Today it always starts in the default catalogue.</p>
+        <p>Click it, or use the arrow keys and press Return. You can also type the start of any word in its name. Esc takes you back.</p>
+        <p>flowstate starts with the project you had open last, so you only come here to switch. While flowstate exports, imports or backs up, you can look at the projects but not open another one.</p>
       </div>
     </section>
 
-    <section class="facts" aria-labelledby="decided-title">
-      <h2 id="decided-title">Decided</h2>
+    <section class="facts" id="know" aria-labelledby="know-title">
+      <h2 id="know-title">Good to know</h2>
       <ul>
-        <li><strong>Drives can be away.</strong> The blocks are saved on your Mac. If only the originals are missing, you can still open the project. If the project file is missing, you can’t.</li>
-        <li><strong>Removing isn’t deleting.</strong> You can take a project off the screen. Its file stays where it is.</li>
-        <li><strong>The default catalogue is a project too.</strong> It gets a block like the others and its file doesn’t move.</li>
-        <li><strong>New users start with an empty screen.</strong> It offers New Project and Open Other. Today flowstate starts them in an empty catalogue.</li>
+        <li><strong>Disconnected drives</strong> The project stays on the screen with its picture and the name of the drive to connect.</li>
+        <li><strong>Remove from List</strong> Right-click a project to take it off the screen. Its file stays where it is. ⌘Z brings it back until you leave the screen.</li>
+        <li><strong>A project is missing</strong> Click Open Other… or press ⌘O to add it. Do the same after you copy a project to a new drive.</li>
+        <li><strong>Back up without opening</strong> Right-click a project and choose Back Up… The backup has your edits but no photos.</li>
+        <li><strong>Your earlier photos</strong> If you used flowstate before 0.7.0, they’re in the project called Default catalogue. Its file hasn’t moved.</li>
+        <li><strong>Only on this Mac</strong> The list and its pictures stay here. Nothing about them is saved in the project file.</li>
       </ul>
     </section>
 
-    <section class="prose" aria-labelledby="undecided-title">
-      <h2 id="undecided-title">Still open</h2>
-      <div>
-        <p>We haven’t measured how long a block takes to draw. You shouldn’t have to wait for it when you quit.</p>
-      </div>
-    </section>
-
-    <section class="prose" aria-labelledby="now-title">
-      <h2 id="now-title">What you can do now</h2>
-      <div>
-        <p>File → Open Recent lists your projects by name. <a href="/features/projects/">How projects and backups work</a></p>
-      </div>
+    <section class="facts" id="more" aria-labelledby="more-title">
+      <h2 id="more-title">Read next</h2>
+      <ul>
+        <li><strong><a href="/features/projects/">Projects and backups</a></strong> Start a project and back up your edits.</li>
+        <li><strong><a href="/features/find-exported-edit/">Find the edit behind an export</a></strong> Start from a JPEG you delivered.</li>
+        <li><strong><a href="/shortcuts/">Shortcuts</a></strong> See which keys differ from Lightroom Classic.</li>
+      </ul>
     </section>
   </main>
 
