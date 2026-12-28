@@ -614,3 +614,24 @@ Only **1 of 15** actions could directly reuse the quarter across edits. Sharpeni
 * For Sharpening, keep the quarter and rerun detail. Use the existing stage order in `Zig/develop_cache.zig` to compare effective edits, retaining the source, RAW settings, mask and coverage checks. At ISO 100 that would skip 535.1 ms of measured whole-photo passes and the 13.7 ms save. This is a potential saving, untested across edits.
 * Starting refinement on release has no head start on an immediate move. At ISO 100, even with perfect overlap, the measured whole-photo work after Exposure would need over 281 ms of advance work to fit inside 250 ms. A completed move cost 3.384 CPU seconds. Discarding speculative renders would waste CPU and GPU work. Battery energy was not measured.
 * For all three edits, first investigate faster sums in `Zig/neighbourhood.zig` and `Zig/local_tone_pyramid.zig` while preserving their order. Faster code could still produce identical pixels. This trace only rules out meeting both targets by retaining valid stages.
+
+### Inside Highlights, Shadows and Texture
+
+On `827cffe5` the largest opportunity was idle cores. In a quiet sample of the Q3 Exposure move above (9,520 × 6,336), Texture used about four cores and the middle of the pyramid just one. The final tone pass used 12.6. Process CPU seconds divided by elapsed seconds gives the average including dispatch and waits.
+
+| Work | Wall ms | CPU s | Read MB | Written MB | SIMD instructions / FP instructions |
+|---|---:|---:|---:|---:|---:|
+| First reduction | 7.0 | 0.052 | 724 | 60 | 4/28 |
+| Remaining reductions | 9.5 | 0.009 | 322 | 20 | 0/25 |
+| Expansion through half size | 42.3 | 0.042 | 724 | 80 | 0/26 |
+| Final expansion and tone | 52.0 | 0.656 | 2654 | 724 | 16/136 |
+| Texture horizontal sums | 68.3 | 0.275 | 1449 | 1448 | 59/67 |
+| Vertical sums and Texture adjustment | 136.2 | 0.538 | 4080 | 724 | 55/80 |
+
+Read and write estimates count logical image and guide taps in decimal MB, including repeated samples and the 42 starting rows per vertical strip. They exclude local accumulators, padding and cache effects. These are not DRAM counters. Timers bracket each pass including its joins. The 330.2 ms total also includes scene sampling, allocation and release.
+
+In the Zig 0.17.1 safe Apple M1 object, we counted static floating arithmetic and conversions with vector destinations using `llvm-objdump`, including the shared parent calculation in both expansions. Texture widens six components into three pairs of doubles, then narrows the means. Much of the SIMD here is across channels within a pixel. The final pass calls log2 before its pixel loop, once per worker with a meter. No exponential in these loops.
+
+1. Distribute Texture first. Each of 12 bands launches 48 strips twice but only four strips run the vertical sums. Split independent columns, preserving the first row of each sum.
+2. Reduce and expand independent pyramid rows in parallel, joining between levels.
+3. Only then consider changing the pixel loops. Changing accumulation order or precision risks different output.
