@@ -31,14 +31,29 @@ struct UnfinishedWork {
     var limit = Duration.seconds(10)
     private var busy = false
 
-    /// macOS can remember that the window was closed and start the app without one. Open it as a click in the Dock does.
+    private var launched = false, restored = false
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NotificationCenter.default.addObserver(self, selector: #selector(windowsRestored), name: NSApplication.didFinishRestoringWindowsNotification, object: nil)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        DispatchQueue.main.async {
+        launched = true
+        openWindow()
+    }
+
+    // On a busy Mac this comes after the launch.
+    @objc private func windowsRestored() {
+        restored = true
+        openWindow()
+    }
+
+    /// macOS can remember that the window was closed and start the app without one.
+    private func openWindow() {
+        guard launched, restored else { return }
+        DispatchQueue.main.async { [self] in
             // A minimised or hidden window is there too, and stays as it is.
-            guard !NSApp.windows.contains(where: { $0.styleMask.contains(.titled) }) else { return }
-            let click = NSAppleEventDescriptor(eventClass: kCoreEventClass, eventID: kAEReopenApplication, targetDescriptor: .currentProcess(),
-                                               returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
-            _ = try? click.sendEvent(options: .noReply, timeout: 1)
+            if !NSApp.windows.contains(where: { $0.styleMask.contains(.titled) }) { reopen() }
         }
     }
 

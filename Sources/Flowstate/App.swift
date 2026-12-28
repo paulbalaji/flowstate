@@ -48,8 +48,9 @@ struct Flowstate: App {
     @AppStorage("canvasShade") private var canvasShade = Style.canvasShade
     /// The checks of the menu bar need the running app.
     static var started: ((Projects) -> Void)?
-    /// Ordering a window while macOS is still minimising it would open it. The check of that switches this off.
-    static var ordersWindowBack = true
+    /// Puts the window of a test run behind the others. That would open one that macOS is still minimising, so the check of
+    /// that has its own.
+    static var goBehind = { NSApp.windows.forEach { $0.orderBack(nil) } }
     private var library: Library? { projects.opening ? nil : projects.library }
 
     init() {
@@ -70,6 +71,8 @@ struct Flowstate: App {
 
     var body: some Scene {
         let size = initialSize
+        // Not from the window, as macOS can start the app without one.
+        let _ = quitting.reopen = { openWindow(id: "main") }
         Window("flowstate", id: "main") {
             Group {
                 if MTLCreateSystemDefaultDevice() == nil {
@@ -98,11 +101,10 @@ struct Flowstate: App {
             .preferredColorScheme(.dark).tint(.quietInk).focusEffectDisabled()
             .onAppear {
                 quitting.projects = projects
-                quitting.reopen = { openWindow(id: "main") }
                 // Test runs stay behind whatever is being used on this Mac.
                 if ProcessInfo.processInfo.environment["FLOWSTATE_BACKGROUND"] != nil {
                     NSApp.setActivationPolicy(.accessory)
-                    if Self.ordersWindowBack { DispatchQueue.main.async { NSApp.windows.forEach { $0.orderBack(nil) } } }
+                    DispatchQueue.main.async { Self.goBehind() }
                     return
                 }
                 NSApp.setActivationPolicy(.regular)

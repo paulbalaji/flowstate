@@ -423,7 +423,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
         let place = window.convertFromScreen(frame), scale = Double(bitmap.pixelsWide) / view.bounds.width
         return points(place).compactMap { point in
             bitmap.colorAt(x: Int(point.x * scale), y: Int((view.bounds.height - point.y) * scale))?.usingColorSpace(.sRGB)
-                .map { ($0.redComponent + $0.greenComponent + $0.blueComponent) / 3 }
+                .map { (colour: NSColor) -> Double in Double(colour.redComponent + colour.greenComponent + colour.blueComponent) / 3 }
         }
     }
     func brightness(_ photo: Photo) throws -> Double {

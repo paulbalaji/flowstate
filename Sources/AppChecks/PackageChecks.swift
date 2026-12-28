@@ -79,15 +79,16 @@ import Grain
 
 /// Starts the app in a process of its own, which changes its window and quits.
 let windowCheck = "--check-window"
-private let minimisedStep = "expect it minimised"
+private let closeStep = "close", minimisedStep = "expect it minimised"
+private let windowIdentifier = "com.paulbalaji.flowstate.windowcheck"
 
 @MainActor func checkReopening(_ root: URL) throws -> Bool {
-    // macOS saves the windows of an app by the identifier in its signature. This one is never the user's app.
-    let identifier = "com.paulbalaji.flowstate.windowcheck", bundle = root.appending(path: "Window.app")
+    // macOS keeps the windows and settings of an app by its identifier. This one is never the user's app.
+    let bundle = root.appending(path: "Window.app")
     let folder = bundle.appending(path: "Contents/MacOS"), executable = folder.appending(path: "AppChecks")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try FileManager.default.copyItem(at: Bundle.main.executableURL!, to: executable)
-    try (["CFBundleIdentifier": identifier, "CFBundleExecutable": "AppChecks", "CFBundlePackageType": "APPL"] as NSDictionary)
+    try (["CFBundleIdentifier": windowIdentifier, "CFBundleExecutable": "AppChecks", "CFBundlePackageType": "APPL"] as NSDictionary)
         .write(to: bundle.appending(path: "Contents/Info.plist"))
     let signing = try Process.run(URL(fileURLWithPath: "/usr/bin/codesign"), arguments: ["--force", "--sign", "-", bundle.path])
     signing.waitUntilExit()
@@ -109,48 +110,84 @@ private let minimisedStep = "expect it minimised"
             throw Failure("Start \(starts.count) of \(starts): " + (try String(contentsOf: output, encoding: .utf8)))
         }
     }
+    defer { UserDefaults.standard.removePersistentDomain(forName: windowIdentifier) }
     // Each start finds what the one before it left. The first closes whatever an earlier run left.
-    for step in ["close", "expect a window, minimise", minimisedStep] { try start(step) }
+    for step in [closeStep, "expect a window, minimise", minimisedStep] { try start(step) }
     return true
 }
 
-/// The app that `checkReopening` starts. It keeps its windows between starts, as the user's app does.
-@MainActor func runWindowCheck(_ step: String, home: String) {
-    guard keepSettings(in: URL(fileURLWithPath: home)) else { exit(1) }
-    let settings = URL(fileURLWithPath: home).appending(path: "Settings").path as CFString
-    CFPreferencesSetAppValue("ApplePersistence" as CFString, nil, settings)
+/// The app that `checkReopening` starts. Its settings are not in its home, as in other test runs: before macOS 27, windows
+/// are kept by the identifier that this would replace.
+@MainActor func runWindowCheck(_ step: String) {
+    guard Bundle.main.bundleIdentifier == windowIdentifier else { exit(2) }
+    reportCrashesHere()
     // The setting in macOS that keeps the windows of an app that quits.
-    CFPreferencesSetAppValue("NSQuitAlwaysKeepsWindows" as CFString, true as CFBoolean, settings)
-    Flowstate.ordersWindowBack = step != minimisedStep
-    Flowstate.started = { _ in checkWindow(step) }
+    UserDefaults.standard.set(true, forKey: "NSQuitAlwaysKeepsWindows")
+    let check = WindowCheck(step), order = Flowstate.goBehind
+    Flowstate.goBehind = {
+        if step != minimisedStep { order() }
+        check.behind = true
+        check.note("behind")
+    }
+    for name in [NSApplication.didFinishLaunchingNotification, NSApplication.didFinishRestoringWindowsNotification, NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] {
+        NotificationCenter.default.addObserver(check, selector: #selector(WindowCheck.happened), name: name, object: nil)
+    }
+    Flowstate.started = { _ in
+        Task {
+            do { try await check.run() } catch {
+                print(error.localizedDescription, check.story)
+                exit(1)
+            }
+            // macOS saves the windows on the way out.
+            NSApp.terminate(nil)
+        }
+    }
     Flowstate.main()
 }
 
-@MainActor private func checkWindow(_ step: String) {
-    let minimised = step == minimisedStep
-    func window() -> NSWindow? {
-        NSApp.windows.first { (minimised ? $0.isMiniaturized : $0.isVisible) && $0.frame.width >= WorkspaceLayout.minimum.width }
+@MainActor private final class WindowCheck: NSObject {
+    let step: String, begin = ContinuousClock.now
+    var behind = false, broughtBack = false, story = [String]()
+    /// The launch and what macOS restores, in either order. The app looks for its window in the turn after both.
+    var ready = 0
+    init(_ step: String) { self.step = step }
+
+    var window: NSWindow? { NSApp.windows.first { $0.styleMask.contains(.titled) && $0.frame.width >= WorkspaceLayout.minimum.width } }
+
+    func note(_ text: String) {
+        let state = window.map { $0.isMiniaturized ? "minimised" : $0.isVisible ? "open" : "closed" } ?? "no window"
+        story.append("\(begin.duration(to: .now).formatted(.units(allowed: [.milliseconds]))) \(text), \(state)")
     }
-    Task {
-        for _ in 0..<50 where window() == nil { try await Task.sleep(for: .milliseconds(100)) }
-        if step == "close" {
-            NSApp.windows.first { $0.styleMask.contains(.titled) }?.close()
-            try await Task.sleep(for: .seconds(2))
-            return NSApp.terminate(nil)
+
+    @objc func happened(_ note: Notification) {
+        self.note(note.name.rawValue)
+        guard [NSApplication.didFinishLaunchingNotification, NSApplication.didFinishRestoringWindowsNotification].contains(note.name) else { return }
+        broughtBack = window != nil
+        DispatchQueue.main.async { DispatchQueue.main.async { self.ready += 1 } }
+    }
+
+    func wait(_ failure: String, _ done: () -> Bool) async throws {
+        // Not until a time: a Mac that stops this for a while must not end it.
+        for _ in 0..<1000 where !done() { try await Task.sleep(for: .milliseconds(20)) }
+        guard done() else { throw Failure(failure) }
+    }
+
+    func run() async throws {
+        if step == closeStep {
+            // Nothing to close if an earlier run left none and the app opens none.
+            try? await wait("") { behind && window != nil }
+            window?.close()
+            try await wait("The window does not close") { window?.isVisible != true }
+        } else if step == minimisedStep {
+            try await wait("The window is not minimised again") { ready == 2 && window?.isMiniaturized == true }
+            // Only the launch can have opened it, and that is over.
+            try await Task.sleep(for: .seconds(1))
+            guard window?.isMiniaturized == true else { throw Failure("The app opened the minimised window") }
+        } else {
+            try await wait("No window") { behind && window?.isVisible == true }
+            guard !broughtBack else { throw Failure("macOS did not remember that the window was closed, so this checks nothing") }
+            window?.miniaturize(nil)
+            try await wait("The window cannot be minimised") { window?.isMiniaturized == true }
         }
-        guard let window = window() else {
-            print("no such window, only \(NSApp.windows.map { "visible \($0.isVisible), minimised \($0.isMiniaturized)" })")
-            exit(1)
-        }
-        // Once the app has put its window behind the others.
-        try await Task.sleep(for: .seconds(1))
-        if !minimised { window.miniaturize(nil) }
-        // macOS saves which windows are open a little later. A window that opens again by itself has done so by then.
-        try await Task.sleep(for: .seconds(2))
-        guard window.isMiniaturized else {
-            print("the window did not stay minimised")
-            exit(1)
-        }
-        NSApp.terminate(nil)
     }
 }

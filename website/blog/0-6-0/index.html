@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="In flowstate 0.6.0 you can compare the shots in a burst and pick your favourite. Preview a preset on every selected photo before you apply it.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-28T12:00:00Z">
+  <meta property="og:url" content="https://flowstate.rocks/blog/0-6-0/">
+  <meta property="og:title" content="Show a burst as one thumbnail · flowstate 0.6.0">
+  <meta property="og:description" content="In flowstate 0.6.0 you can compare the shots in a burst and pick your favourite. Preview a preset on every selected photo before you apply it.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/0-6-0/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Show a burst as one thumbnail, flowstate 0.6.0. Part of a picture: Twelve photos in Library. The first is a stack marked 4, and the line above the filmstrip says 3 hidden in stacks">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Show a burst as one thumbnail · flowstate 0.6.0</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/0-6-0/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when">flowstate 0.6.0, 28 December 2026</p>
+        <h1 id="title">Show a burst as one thumbnail</h1>
+      </div>
+      <div>
+        <p>If you took 16 shots of the same bird, you can now stack them so you see just one in Grid. Open the stack to see all 16. You can also preview a preset on every selected photo before you apply it.</p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.6.0/flowstate-0.6.0.zip">Download 0.6.0</a> <span>Free and open source. <a href="#before">Before you update</a></span></p>
+      </div>
+    </section>
+
+    <figure>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/stacks-tall.avif"><source type="image/avif" srcset="/photos/stacks.avif"><img src="/photos/stacks.jpg" data-card="17% 0% 2.2" fetchpriority="high" width="2160" height="1358" alt="Twelve photos in Library. The first is a stack marked 4, and the line above the filmstrip says 3 hidden in stacks"></picture>
+      <figcaption>The 4 tells you how many shots are in the stack. Here we used four copies of the same photo.</figcaption>
+    </figure>
+
+    <section class="beside" aria-labelledby="stacks-title">
+      <div>
+        <h2 id="stacks-title">Stack a burst</h2>
+        <p>If flowstate finds bursts after import, it offers to stack them. Click Stack to accept, or select the shots yourself and press ⌘G.</p>
+        <p>Press S to open or close a stack. To compare the shots, press C on a closed stack. ⌘Return picks the outlined shot and rejects the rest, except for shots you’ve already picked or rated. <a href="/features/stacks/">Using stacks</a></p>
+      </div>
+      <picture><source type="image/avif" srcset="/photos/stacks-open.avif"><img src="/photos/stacks-open.jpg" loading="lazy" width="1580" height="664" alt="The open stack in Grid. Its shots are numbered 1/4 to 4/4"></picture>
+    </section>
+
+    <section class="prose" aria-labelledby="try-title">
+      <h2 id="try-title">Try a preset in Grid</h2>
+      <div>
+        <p>Select photos in Library and click Try. Hover over a preset to see it on all of them. Click the preset, then click any photos you want to leave out. Press ⌘Return to apply it to the rest. One Undo reverses the whole change.</p>
+        <p>RAW previews can take a few seconds if the preset changes exposure or colour. <a href="/features/presets/#try">More about Try</a></p>
+      </div>
+    </section>
+
+    <figure>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/try-preset-tall.avif"><source type="image/avif" srcset="/photos/try-preset.avif"><img src="/photos/try-preset.jpg" loading="lazy" width="2160" height="1162" alt="The preset Evening Warmth on fifteen photos. Fifty Mountain is marked Left out, and the button says Apply to 14"></picture>
+      <figcaption>Evening Warmth on fifteen photos, with one left out.</figcaption>
+    </figure>
+
+    <section class="prose" aria-labelledby="import-title">
+      <h2 id="import-title">A folder for each photographer</h2>
+      <div>
+        <p>Each project now remembers the folder you chose for each photographer. Import shows where the photos will go. You can compare the size of your selection with the free space on the drive. If the photos won’t fit, the copy won’t start.</p>
+        <p>Import leaves photos already in the project unticked and shows which folder they’re in. When you add a folder, tick Track this folder to review new photos before they’re added. <a href="/features/import/">Import options</a></p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="colour-title">
+      <h2 id="colour-title">Colour in RAW photos</h2>
+      <div>
+        <p>Strong blue and violet light no longer turns black at any ISO. It can still look darker than in the camera’s JPEG.</p>
+        <p>In many RAWs shot at ISO 1600 or above, dark skin keeps more of its natural colour. It could turn purple or grey before. Freckles, blush and lips fade less too. Coloured speckles can still show at 100%. <a href="/features/high-iso/">What to check at high ISO</a></p>
+      </div>
+    </section>
+
+    <section class="facts" aria-labelledby="smaller-title">
+      <h2 id="smaller-title">Smaller changes</h2>
+      <ul>
+        <li><strong>Target collection</strong> Right-click the collection you want to add photos to. Choose Set as Target Collection (B). Press B to add selected photos from any folder.</li>
+        <li><strong>Disk space</strong> Previews take up less space. When you edit a photo, the new preview replaces the old one.</li>
+        <li><strong>Shortcuts on macOS 15</strong> After you close Import, shortcuts work on the photo again. They used to go to Search.</li>
+        <li><strong>Masking</strong> Click a slider’s name, then press ↑ or ↓ to adjust it. These keys used to select another mask.</li>
+        <li><strong>Window at start</strong> If you closed the window before quitting, flowstate could start without one. Now it always opens.</li>
+      </ul>
+    </section>
+
+    <section class="facts" id="before" aria-labelledby="before-title">
+      <h2 id="before-title">Before you update</h2>
+      <ul>
+        <li><strong>Back up first.</strong> If you’re updating from 0.5, flowstate won’t make a backup by itself this time. Choose File → Back Up Catalogue… and back up your originals separately.</li>
+        <li><strong>You can go back to 0.5.2.</strong> It still opens your catalogue with all your edits. It shows stacked photos separately and forgets your target collection.</li>
+        <li><strong>Some RAWs will look different.</strong> This affects photos with strong blue or violet light and many shot at ISO 1600 or above. Export any versions you want to keep.</li>
+        <li><strong>RAW previews refresh once.</strong> This happens when you scroll to the photo or open it. If the drive is disconnected, you’ll see the old preview until you reconnect it.</li>
+        <li><strong>Stack older imports by hand.</strong> For photos added before 0.6.0, flowstate didn’t save the exact time it needs to find bursts. Select the shots and press ⌘G.</li>
+        <li><strong>Coming from 0.4.0 or earlier?</strong> Read <a href="/blog/0-5-0/#before">the notes for 0.5.0</a> too.</li>
+      </ul>
+    </section>
+
+    <section class="prose" aria-labelledby="all-title">
+      <h2 id="all-title">Release notes and plans</h2>
+      <div>
+        <p><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.6.0">Full release notes for 0.6.0</a> · <a href="/roadmap/">Roadmap</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>
