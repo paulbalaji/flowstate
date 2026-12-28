@@ -234,33 +234,43 @@
       </div>
     </section>
 
-    <section class="measured" aria-labelledby="path-title">
+    <section class="measured whole" aria-labelledby="path-title">
       <div>
         <h2 id="path-title">How a RAW gets to your screen</h2>
         <p>Three more steps now run on the graphics chip, which works on many pixels at once.</p>
       </div>
       <figure class="path">
-        <p>0.7.0</p>
-        <ol>
-          <li>Unpack the RAW <span>Processor</span></li>
-          <li>Work out the colours <span>Processor</span></li>
-          <li>Lens, metering, colour noise <span>Processor</span></li>
-          <li class="graphics">Profile <span>Graphics chip</span></li>
-          <li>Your edits <span>Processor</span></li>
-          <li>Sharpening <span>Processor</span></li>
-          <li class="graphics">To the screen <span>Graphics chip</span></li>
-        </ol>
-        <p>0.8.0</p>
-        <ol>
-          <li>Unpack the RAW <span>Processor</span></li>
-          <li class="graphics">Work out the colours <span>Graphics chip</span></li>
-          <li class="graphics">Lens, metering, colour noise <span>Graphics chip</span></li>
-          <li class="graphics">Profile <span>Graphics chip</span></li>
-          <li class="graphics">Your edits <span>Graphics chip</span></li>
-          <li>Sharpening <span>Processor</span></li>
-          <li class="graphics">To the screen <span>Graphics chip</span></li>
-        </ol>
-        <figcaption>A Leica Q3 RAW, for the sharp picture at 100% once you stop. A full-size export takes the same steps up to the last. With Glow on, or without Highlights, Shadows, Clarity or Dehaze, its edits stay on the processor. At Fit and while you drag a slider, both versions mostly use the graphics chip already. Neither version copies the RAW for the graphics chip, because the two share their memory. The boxes don’t show time.</figcaption>
+        <div>
+          <p>0.7.0</p>
+          <div role="img" aria-label="The RAW comes from the drive. The processor unpacks it, works out the colours, then does lens, metering and colour noise. The graphics chip applies the profile. The processor applies your edits and sharpening. The graphics chip sends the picture to the screen. Both chips share the memory.">
+            <b>Processor</b><b>Shared memory</b><b>Graphics chip</b>
+            <span>RAW on the drive</span>
+            <span>Unpack the RAW</span>
+            <span>Work out the colours</span>
+            <span>Lens, metering, colour noise</span>
+            <span class="graphics across">Profile</span>
+            <span class="across">Your edits</span>
+            <span>Sharpening</span>
+            <span class="graphics across">To the screen</span>
+            <span class="graphics">Screen</span>
+          </div>
+        </div>
+        <div>
+          <p>0.8.0 <span>Moved to the graphics chip</span></p>
+          <div role="img" aria-label="The RAW comes from the drive. The processor unpacks it. The graphics chip works out the colours, does lens, metering and colour noise, then applies the profile and your edits. The processor applies sharpening. The graphics chip sends the picture to the screen. Both chips share the memory.">
+            <b>Processor</b><b>Shared memory</b><b>Graphics chip</b>
+            <span>RAW on the drive</span>
+            <span>Unpack the RAW</span>
+            <span class="graphics across moved">Work out the colours</span>
+            <span class="graphics moved">Lens, metering, colour noise</span>
+            <span class="graphics">Profile</span>
+            <span class="graphics moved">Your edits</span>
+            <span class="across">Sharpening</span>
+            <span class="graphics across">To the screen</span>
+            <span class="graphics">Screen</span>
+          </div>
+        </div>
+        <figcaption>A Leica Q3 RAW, for the sharp picture at 100% once you stop. The boxes don’t show time. Neither version copies the RAW for the graphics chip, because the two chips share their memory. A full-size export takes the same steps up to the last. With Glow on, or without Highlights, Shadows, Clarity or Dehaze, your edits stay on the processor. At Fit and while you drag a slider, both versions mostly use the graphics chip already.</figcaption>
       </figure>
     </section>
 
