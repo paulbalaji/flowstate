@@ -446,19 +446,24 @@ const small = [3]Table{
     },
 };
 
+// Interpolate fixed steps between the slider anchors. Only an explicit
+// file size limit needs to try more than one quality.
 fn quantisation(quality: f64) [3]Table {
     const q = quality * 100;
     var result: [3]Table = undefined;
-    for (&result, fine, small) |*dst, high, low| {
+    for (&result, fine, small, 0..) |*dst, high, low, channel| {
         for (dst, high, low) |*v, h, l| {
             const a: f64 = @floatFromInt(h);
             const b: f64 = @floatFromInt(l);
+            const compact = @round(if (channel == 0) b * 1.6 else @min(40, b * 1.1));
             const step = if (q >= 92)
                 a * (1 - 0.05 * (q - 92))
             else if (q >= 80)
                 a + (b - a) * ((92 - q) / 12)
+            else if (q >= 70)
+                b + (compact - b) * ((80 - q) / 10)
             else
-                b * (1 + 3.2 * (80 - q) / q);
+                compact * (1 + 3 * (70 - q) / q);
             v.* = @intFromFloat(std.math.clamp(@round(step), 1, 255));
         }
     }
