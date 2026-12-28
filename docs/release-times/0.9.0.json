@@ -3,7 +3,7 @@
   "versions": ["0.8.1", "0.9.0"],
   "settings": ["80%", "92%"],
   "sources": {
-    "export": "v0.8.1 against 038f10ee, both built the same way, five rounds in alternating order after one to warm up, one process per run, nothing else heavy running",
+    "export": "v0.8.1 against 038f10ee, both built the same way, five rounds in alternating order after one to warm up, one process per run, our other heavy jobs paused, export engine without the app window",
     "noise": "v0.8.1 against 038f10ee, four rounds in alternating order, six changes each. The first change is counted on its own",
     "noise-0.7.0": "An earlier run of 0.7.0 against 0.8.0 with the limits for 8 GB, 20 steps of Colour. Leica Q3 128 ms and 394 ms, R6 Mark III 82 ms and 283 ms. First step 124 ms and 384 ms, 80 ms and 270 ms"
   },
@@ -31,18 +31,18 @@
     "processor": {
       "unit": "s",
       "step": 10000,
-      "how": "Medians of five runs on an M5 Pro with 48 GB, for the export alone. This adds up every processor core, so it can be longer than the wait."
+      "how": "Medians of five runs on an M5 Pro with 48 GB, for exporting the same 20 photos. This adds up every processor core, so it can be longer than the wait."
     },
     "memory": {
       "unit": "MB",
       "step": 3000,
-      "how": "The most memory macOS counted for flowstate at once, in the highest of five runs on an M5 Pro with 48 GB."
+      "how": "The most memory macOS counted for flowstate at once, in the highest of five runs on an M5 Pro with 48 GB. The same 20 photos, without a window open."
     },
     "size": {"unit": "MB", "step": 200, "how": "All 20 files together, 14 RAWs and 6 JPEGs with edits, at full size."},
     "left": {
       "unit": "MB",
       "step": 2000,
-      "how": "The memory macOS still counted for flowstate 10 seconds after the last file. Medians of five runs on an M5 Pro with 48 GB."
+      "how": "The memory macOS still counted for flowstate 10 seconds after the last file. Medians of five runs on an M5 Pro with 48 GB. The same 20 photos, without a window open."
     },
     "rows": [
       {"id": "jpeg", "name": "20 JPEGs at the default quality", "processor": [20826.16, 17792.81], "memory": [4226.0, 3532.25], "size": [356.58, 269.6], "includes": "JPEGs at each version’s default, 92% in 0.8.1 and 80% in 0.9.0."},
