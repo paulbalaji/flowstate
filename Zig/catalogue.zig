@@ -303,13 +303,17 @@ pub export fn sg_catalogue_retire(path: [*:0]const u8) bool {
         !scalarEquals(db, "PRAGMA journal_mode=DELETE", "delete") or
         c.sqlite3_exec(db, "BEGIN EXCLUSIVE", null, null, null) != c.SQLITE_OK or
         !stillAtPath(db)) return false;
-    // macOS can keep the shared memory file even after the WAL is gone.
+    // macOS can leave a cold journal or shared memory after recovery.
+    // In DELETE mode with an exclusive lock none of them holds live data.
     var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const shm = std.fmt.bufPrintSentinel(&buffer, "{s}-shm", .{path}, 0) catch return false;
-    return switch (std.c.errno(std.c.unlink(shm.ptr))) {
-        .SUCCESS, .NOENT => std.c.unlink(path) == 0,
-        else => false,
-    };
+    for ([_][]const u8{ "-journal", "-wal", "-shm" }) |suffix| {
+        const file = std.fmt.bufPrintSentinel(&buffer, "{s}{s}", .{ path, suffix }, 0) catch return false;
+        switch (std.c.errno(std.c.unlink(file.ptr))) {
+            .SUCCESS, .NOENT => {},
+            else => return false,
+        }
+    }
+    return std.c.unlink(path) == 0;
 }
 
 // Only a verified copy with no user content can be discarded.
