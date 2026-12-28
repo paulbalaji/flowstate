@@ -720,7 +720,7 @@ extension Imaging {
                     nativeEdge: max(image.width, image.height), geometryOnly: true)
     }
 
-    nonisolated func develop(_ frame: EngineFrame, edits: Edits, edge: Int, geometryOnly: Bool = false,
+    nonisolated func develop(_ frame: consuming EngineFrame, edits: Edits, edge: Int, geometryOnly: Bool = false,
                  format: CIFormat = .RGBA8, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         try Task.checkCancellation()
         try Self.checkMemory(frame.width, frame.height, memory: memory)
@@ -728,6 +728,8 @@ extension Imaging {
             CIImage(cgImage: try frame.image(Edits(), edge: 0, geometryOnly: false))
         }
         let image = try frame.image(edits, edge: edge, geometryOnly: geometryOnly, prepared: prepared)
+        // Export can release the decoded RAW before Core Image allocates the output.
+        _ = consume frame
         try Task.checkCancellation()
         return try context.convert(image, format: format, space: outputSpace)
     }
