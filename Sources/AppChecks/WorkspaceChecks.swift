@@ -1748,6 +1748,20 @@ let menuCheck = "--check-menu"
             projects.remove(projects.list.records[1])
             try await wait("⌘Z doesn’t bring a project back: \(item("Undo Remove from List"))") { projects.list.records.count == 2 || press(6, .maskCommand) && projects.list.records.count == 2 }
             projects.closeWall()
+            // The bar with clicks that come through the app's own queue.
+            guard let window = NSApp.windows.first(where: { $0.styleMask.contains(.titled) && $0.frame.width >= WorkspaceLayout.minimum.width }) else { throw Failure("No window") }
+            let bar = SpokenView(reading: window)
+            @MainActor func click(_ page: Page) async throws {
+                try await wait("The bar has no \(page.rawValue): \(bar.labels)") { bar.frame(page.rawValue).width > 0 }
+                let place = window.convertFromScreen(bar.frame(page.rawValue))
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    guard let event = NSEvent.mouseEvent(with: type, location: CGPoint(x: place.midX, y: place.midY), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
+                    NSApp.postEvent(event, atStart: false)
+                }
+                try await wait("A click on \(page.rawValue) at \(place) of \(window.frame.size) shows \(lib.page.rawValue)") { lib.page == page }
+            }
+            for page in [Page.develop, .library, .export, .develop, .library] { try await click(page) }
             // Import starts here and not in the user's Pictures.
             let card = Projects.home.appending(path: "Card")
             try FileManager.default.createDirectory(at: card.appending(path: "DCIM"), withIntermediateDirectories: true)
@@ -1799,9 +1813,8 @@ let menuCheck = "--check-menu"
 
     init(_ lib: Library) throws {
         self.lib = lib
-        let projects = Projects(library: lib), width = window.frame.width
-        spoken = try SpokenView(VStack(spacing: 0) {
-            TopBar(projects: projects, width: width, reserved: 0, empty: false)
+        let projects = Projects(library: lib)
+        spoken = try SpokenView(BelowTopBar(projects: projects) { _ in
             Workspace(lib: lib, projects: projects, canvasShade: .constant(Style.canvasShade)).modifier(CardMonitor(lib: lib))
         }, in: window)
         window.orderBack(nil)
@@ -6220,6 +6233,13 @@ private final class CountedHost<Content: View>: NSHostingView<Content> {
         // SwiftUI builds its accessibility tree only once somebody asks for it.
         NSApplication.shared.perform(Selector(("accessibilitySetValue:forAttribute:")), with: true, with: "AXEnhancedUserInterface")
         try waitFor("Empty accessibility tree") { !labels.isEmpty }
+    }
+
+    /// What a window of the running app says.
+    init(reading window: NSWindow) {
+        (host, layouts) = (window.contentView ?? NSView(), { 0 })
+        self.window = window
+        NSApplication.shared.perform(Selector(("accessibilitySetValue:forAttribute:")), with: true, with: "AXEnhancedUserInterface")
     }
 
     func close() { window.close() }

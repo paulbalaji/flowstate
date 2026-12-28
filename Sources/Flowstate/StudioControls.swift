@@ -17,7 +17,8 @@ extension View {
             .contentShape(Rectangle())
     }
 
-    func studioOverlay<Panel: View>(presented: Bool, cancel: @escaping () -> Void,
+    /// VoiceOver reads nothing but a modal one, not even the top bar.
+    func studioOverlay<Panel: View>(presented: Bool, modal: Bool = true, cancel: @escaping () -> Void,
                                     @ViewBuilder panel: () -> Panel) -> some View {
         disabled(presented)
             .allowsHitTesting(!presented)
@@ -29,7 +30,7 @@ extension View {
                             .onTapGesture(perform: cancel)
                             .accessibilityHidden(true)
                         panel()
-                            .accessibilityAddTraits(.isModal)
+                            .accessibilityAddTraits(modal ? .isModal : [])
                     }
                 }
             }

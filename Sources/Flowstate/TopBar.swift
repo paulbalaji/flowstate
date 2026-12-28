@@ -59,13 +59,34 @@ extension Library {
     }
 }
 
+/// The window: the bar and what is below it. That learns whether Tab put the keyboard in the bar.
+struct BelowTopBar<Content: View>: View {
+    let projects: Projects
+    /// Neither a project nor the list of them is on screen.
+    var empty = false
+    @ViewBuilder let content: (_ onBar: Bool) -> Content
+    @FocusState private var onBar: Bool
+
+    var body: some View {
+        GeometryReader { area in
+            VStack(spacing: 0) {
+                TopBar(projects: projects, width: area.size.width, reserved: area.safeAreaInsets.top, empty: empty)
+                    .focused($onBar).focusSection()
+                    // A scroll view below reaches into the title bar and would take its clicks.
+                    .zIndex(1)
+                content(onBar).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }.ignoresSafeArea(edges: .top)
+        }
+        .background(Color.well.ignoresSafeArea())
+    }
+}
+
 /// The project, the wordmark and the views, in the row of the window's own buttons.
 struct TopBar: View {
     let projects: Projects
     let width: CGFloat
     /// What macOS keeps free for the window's buttons. Nothing in full screen.
     let reserved: CGFloat
-    /// Neither a project nor the list of them is on screen.
     let empty: Bool
     @Environment(\.controlActiveState) private var window
 

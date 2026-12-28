@@ -43,25 +43,13 @@ func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoC
 struct MainView: View {
     let projects: Projects
     @Binding var canvasShade: Int
-    @FocusState private var onBar: Bool
 
     private var hasMetal: Bool { MTLCreateSystemDefaultDevice() != nil }
     /// Most projects open before anyone could read this.
     private var opening: Bool { projects.opening && (projects.slow || !projects.opensFromWall) }
 
     var body: some View {
-        GeometryReader { area in
-            VStack(spacing: 0) {
-                TopBar(projects: projects, width: area.size.width, reserved: area.safeAreaInsets.top, empty: !hasMetal || opening)
-                    .focused($onBar).focusSection()
-                screen.frame(maxWidth: .infinity, maxHeight: .infinity)
-            }.ignoresSafeArea(edges: .top)
-        }
-        .background(Color.well.ignoresSafeArea())
-    }
-
-    private var screen: some View {
-        Group {
+        BelowTopBar(projects: projects, empty: !hasMetal || opening) { onBar in
             if !hasMetal {
                 ContentUnavailableView("flowstate needs Metal to show photos.", systemImage: "exclamationmark.triangle")
             } else if opening {
@@ -269,7 +257,9 @@ struct Flowstate: App {
         library.toggleFolder(root.path)
         library.scope = .folder(root.path)
     }
-    return Workspace(lib: library, projects: Projects(library: library), canvasShade: .constant(Style.canvasShade)).tint(.quietInk).focusEffectDisabled()
+    let projects = Projects(library: library)
+    return BelowTopBar(projects: projects) { _ in Workspace(lib: library, projects: projects, canvasShade: .constant(Style.canvasShade)) }
+        .tint(.quietInk).focusEffectDisabled()
 }
 
 @MainActor private func cameraCounts(_ counts: [String: Int]) -> some View {
@@ -402,7 +392,7 @@ struct Workspace: View {
                 .padding(Style.margin).frame(width: 420).dialogueSurface()
             }
         }
-        .studioOverlay(presented: lib.sheet != nil, cancel: lib.cancelPresentation) {
+        .studioOverlay(presented: lib.sheet != nil, modal: lib.page == .library || lib.page == .develop, cancel: lib.cancelPresentation) {
             if let sheet = lib.sheet {
                 Group {
                     switch sheet {

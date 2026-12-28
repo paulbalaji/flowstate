@@ -40,14 +40,16 @@ private final class BarWindow: PointerWindow {
         guard frame.width > 0 else { throw Failure("The bar has no \(name): \(view.labels)") }
         return frame
     }
-    func click(_ name: String) throws {
+    func click(_ name: String, at corner: CGPoint? = nil, asks: [String] = []) throws {
         let frame = try place(name)
-        try window.click(CGPoint(x: frame.midX, y: frame.midY))
+        window.asked = []
+        try window.click(corner ?? CGPoint(x: frame.midX, y: frame.midY))
+        guard window.asked == asks else { throw Failure("A click on \(name) asks the window to \(window.asked)") }
         view.host.layoutSubtreeIfNeeded()
     }
     func shows(_ page: Page, _ step: String) throws {
         try waitFor("\(step) shows \(lib.page), not \(page)") { lib.page == page }
-        try waitFor("After \(step) the line isn’t under \(page.rawValue) alone") { words.filter { view.isSelected($0) } == [page.rawValue] }
+        try waitFor("After \(step) the line isn’t under \(page.rawValue) alone: \(view.labels.prefix(30))") { words.filter { view.isSelected($0) } == [page.rawValue] }
     }
     func enabled(_ name: String) -> Bool {
         view.all().contains { view.label($0) == name && $0.value(forKey: "accessibilityEnabled") as? Bool == true }
@@ -80,14 +82,15 @@ private final class BarWindow: PointerWindow {
     try click("Develop")
     try shows(.develop, "Develop")
     let export = try place("Export")
-    try window.click(CGPoint(x: export.maxX - 6, y: export.minY + 1))
+    try click("Export", at: CGPoint(x: export.maxX - 6, y: export.minY + 1))
     try shows(.export, "The corner of Export")
     guard !enabled(forward) else { throw Failure("The project can be left behind Export") }
-    try click(forward)
+    // Off, it is a piece of the empty bar.
+    try click(forward, asks: ["drag"])
     guard !projects.showsWall else { throw Failure("A click behind Export opens the projects") }
     lib.offeredCard = card
     let first = try place("Import")
-    try window.click(CGPoint(x: first.minX + 1, y: first.minY + 1))
+    try click("Import", at: CGPoint(x: first.minX + 1, y: first.minY + 1))
     try shows(.importing, "The corner of Import")
     try click("Develop")
     try shows(.develop, "Develop after Import")
@@ -109,7 +112,6 @@ private final class BarWindow: PointerWindow {
     try usable(Page.allCases, "The end of an export")
 
     // The empty middle, the wordmark in it and the lowest point.
-    guard window.asked.isEmpty else { throw Failure("A click on a word asks the window to \(window.asked)") }
     let empty = [CGPoint(x: 410, y: top - height / 2), CGPoint(x: 470, y: top - height + 1), CGPoint(x: 470, y: top - 6)], setting = WindowGrip.setting
     defer { WindowGrip.setting = setting }
     for (choice, action) in [("Maximize", ["zoom"]), ("Fill", ["zoom"]), (nil, ["zoom"]), ("Minimize", ["minimise"]), ("None", [])] as [(String?, [String])] {
@@ -125,8 +127,8 @@ private final class BarWindow: PointerWindow {
     let project = try place(forward)
     try click(forward)
     try waitFor("The project’s name does not show the others") { projects.showsWall && view.contains(back) }
-    guard try abs(place(back).minX - project.minX) < 0.5, view.texts.contains("Projects"), !view.contains("Develop") else { throw Failure("The bar of the projects says \(view.labels)") }
-    try window.click(CGPoint(x: project.minX + 8, y: project.midY))
+    guard try abs(place(back).minX - project.minX) < 0.5, view.contains("Projects"), !view.contains("Develop") else { throw Failure("The bar of the projects says \(view.labels)") }
+    try click(back, at: CGPoint(x: project.minX + 8, y: project.midY))
     try waitFor("A second click does not go back") { !projects.showsWall && view.contains(forward) }
 
     // Nothing but the bar is ever under the window's buttons.
