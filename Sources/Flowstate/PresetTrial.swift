@@ -219,7 +219,7 @@ import SwiftUI
         }
     }
 
-    private func opening<T: Sendable>(_ id: Photo.ID, _ work: () async throws -> T) async throws -> T {
+    func opening<T: Sendable>(_ id: Photo.ID, _ work: () async throws -> T) async throws -> T {
         try Task.checkCancellation()
         await withCheckedContinuation { turn in
             waiting.append((id, turn))
