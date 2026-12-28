@@ -116,8 +116,6 @@ package struct ProjectList {
 
     /// Before the list, a preview reader or a Finder request can open the file.
     package static func moveDefault(in home: URL, alone: () -> Bool = SavedPreviews.alone) throws {
-        let folder = home.resolvingSymlinksInPath()
-        let old = folder.appending(path: previousName), file = folder.appending(path: defaultName)
         let failed = Failure("Couldn’t update the Default project. Check write permissions and free space, then reopen flowstate.")
         let busy = Failure("Quit the other copy of flowstate before updating the Default project.")
         func exists(_ path: String) throws -> Bool {
@@ -126,17 +124,22 @@ package struct ProjectList {
             guard errno == ENOENT else { throw failed }
             return false
         }
-        guard try !exists(file.path), try exists(old.path) else { return }
-        let directory = open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard try !exists(home.appending(path: defaultName).path), try exists(home.appending(path: previousName).path) else { return }
+        // Foundation can shorten /private/var to /var, which SQLite refuses with NOFOLLOW.
+        guard let resolved = realpath(home.path, nil) else { throw failed }
+        defer { free(resolved) }
+        let folder = String(cString: resolved)
+        let old = folder + "/" + previousName, file = folder + "/" + defaultName
+        let directory = open(resolved, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard directory >= 0 else { throw failed }
         defer { close(directory) }
         guard flock(directory, LOCK_EX | LOCK_NB) == 0 else { throw busy }
-        guard try !exists(file.path) else { return }
+        guard try !exists(file) else { return }
         guard alone() else { throw busy }
-        for suffix in ["-wal", "-shm", "-journal"] where try exists(file.path + suffix) {
+        for suffix in ["-wal", "-shm", "-journal"] where try exists(file + suffix) {
             throw Failure("A recovery file is already beside the Default project. Keep both files and check your backup.")
         }
-        guard sg_catalogue_move_default(old.path, file.path) else { throw failed }
+        guard sg_catalogue_move_default(old, file) else { throw failed }
     }
 
     /// `recents` only counts when there is no list yet, newest first.
