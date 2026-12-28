@@ -127,6 +127,9 @@ void sg_develop_defaults(sg_develop_settings *out);
 // Query the packed output dimensions before applying crop, rotation or resize.
 int32_t sg_develop_size(size_t width, size_t height, const sg_develop_settings *settings,
                         size_t *out_width, size_t *out_height);
+// Whether Transform, Distortion or their crop shows another part of the photo
+// than the given rendering version did.
+bool sg_develop_moved(size_t width, size_t height, const sg_develop_settings *settings, uint32_t version);
 // In place, linear ProPhoto RGB. count is input width * height * 3 floats.
 // The result occupies the first out_width * out_height * 3 floats.
 // full_long_edge is the original long edge in pixels, before preview scaling.

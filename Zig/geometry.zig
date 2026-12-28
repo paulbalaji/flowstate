@@ -19,10 +19,13 @@ const perspective = @import("perspective.zig");
 const Matrix = perspective.Matrix;
 const product = perspective.product;
 
+fn neutral(s: Settings) bool {
+    return s.vertical == 0 and s.horizontal == 0 and s.rotation == 0 and s.aspect == 0 and s.scale == 100 and s.offset_x == 0 and s.offset_y == 0;
+}
+
 // Manual adjustments are relative to the turned frame.
 fn manual(size: Point, s: Settings) Matrix {
-    if (s.vertical == 0 and s.horizontal == 0 and s.rotation == 0 and s.aspect == 0 and s.scale == 100 and s.offset_x == 0 and s.offset_y == 0)
-        return perspective.translate(-size * pair(0.5, 0.5));
+    if (neutral(s)) return perspective.translate(-size * pair(0.5, 0.5));
     const angle = -s.rotation * std.math.pi / 180;
     // In centred unit coordinates the four corners (u,v) = (+/-1,+/-1)
     // move to (u*(a-k*v), v*(b-l*u)). Choose the homogeneous denominator
@@ -215,12 +218,7 @@ pub const Plan = struct {
         if (guided and !perspective.valid(s.upright)) return error.InvalidPicture;
         const frame = Frame.init(source, s);
         const size = if (s.turns % 2 == 0) frame.size else pair(frame.size[1], frame.size[0]);
-        var crop = render.Rect{ .x = 0, .y = 0, .width = size[0], .height = size[1] };
-        if (!framed(s) and s.crop_ratio > 0) {
-            const extent = crop;
-            if (render.sg_render_crop(&extent, s.crop_ratio, s.centre_x, s.centre_y, &crop) != 0 or
-                crop.width < 1 or crop.height < 1) return error.InvalidPicture;
-        }
+        const crop = try cropped(size, s);
         const edge = @max(crop.width, crop.height);
         // Use unsnapped fractions for the aspect of an enlarged crop.
         const fraction = @max(r - l, b - t);
@@ -293,6 +291,50 @@ pub const Plan = struct {
         return src;
     }
 };
+
+fn cropped(size: Point, s: Settings) !render.Rect {
+    var crop = render.Rect{ .x = 0, .y = 0, .width = size[0], .height = size[1] };
+    if (framed(s) or s.crop_ratio <= 0) return crop;
+    const extent = crop;
+    if (render.sg_render_crop(&extent, s.crop_ratio, s.centre_x, s.centre_y, &crop) != 0 or
+        crop.width < 1 or crop.height < 1) return error.InvalidPicture;
+    return crop;
+}
+
+/// Whether the picture that rendering version `version` drew shows another part of
+/// the original now, by more than a pixel. Transform moved the photo inside its crop
+/// up to version 3, and left empty edges up to version 4.
+pub fn moved(w: usize, h: usize, s: Settings, version: u32) !bool {
+    if (version > 4 or (neutral(s) and s.distortion <= 0)) return false;
+    const plan = try Plan.init(w, h, s);
+    const source = pair(@floatFromInt(w), @floatFromInt(h));
+    const centre = source * pair(0.5, 0.5);
+    const frame = Frame.init(source, s);
+    const back = 4 - s.turns % 4;
+    const size = if (s.turns % 2 == 0) frame.size else pair(frame.size[1], frame.size[0]);
+    const crop = try cropped(size, s);
+    const corner = pair(crop.x, size[1] - crop.y - crop.height);
+    const across = frame.direction(.{ 1, 0 }, s.turns);
+    const down = frame.direction(.{ 0, 1 }, s.turns);
+    // Up to version 3 nothing outside the crop could fill its edges.
+    const inside = product(manual(size, s), perspective.translate(corner));
+    if (version <= 3 and !fits(inside, .{ crop.width, crop.height }, .{ 0, 0 }, size * pair(0.5, 0.5) + pair(1, 1))) return true;
+    const before = if (version <= 3)
+        product(perspective.affine(turned(across, back), turned(down, back), frame.centre), inside)
+    else before: {
+        const whole = if (s.turns % 2 == 0) source else pair(source[1], source[0]);
+        const origin = whole * pair(0.5, 0.5) + turned(frame.centre - centre, s.turns) + frame.direction(corner - size * pair(0.5, 0.5), s.turns);
+        const unturn = perspective.affine(turned(.{ 1, 0 }, back), turned(.{ 0, 1 }, back), centre);
+        break :before product(unturn, product(manual(whole, s), perspective.affine(across, down, origin)));
+    };
+    for ([_]f64{ 0, crop.width }) |x| {
+        for ([_]f64{ 0, crop.height }) |y| {
+            const apart = perspective.map(&before, .{ x, y }) - perspective.map(&plan.inverse, .{ x, y });
+            if (!@reduce(.And, @abs(apart) <= pair(1, 1))) return true;
+        }
+    }
+    return false;
+}
 
 fn framed(s: Settings) bool {
     return s.sensor_orientation != 0 or s.straighten != 0 or

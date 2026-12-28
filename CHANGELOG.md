@@ -38,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - When you press B without a target collection, flowstate asks you to set one. The message now goes as soon as you have.
 - When you try a preset that changes Exposure in a mask, **Quick preview** tells you when the highlights are still updating from the original RAW. The photo updates automatically.
 - Raising or lowering Exposure in a mask on a RAW photo can change how bright skies and windows look. Previews are drawn again. Choose **After update** to review photos with saved masks that change Exposure.
+- **After update** lists only the photos that look different. It used to list every edited JPEG, HEIC, PNG and TIFF. If you update from 0.4.0 or earlier, it now also lists RAW photos that Transform or Distortion crops differently.
 - Presets and Lightroom catalogues with a Temp above 10,000 keep it on RAW photos. It used to be skipped.
 - An exported RAW can no longer end up beside another photo’s XMP file, which Lightroom would have applied to it. flowstate skips it and says why, or adds a number.
 

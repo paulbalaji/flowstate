@@ -238,7 +238,7 @@ Resized, recompressed or slightly cropped pictures can give several possible mat
 
 Before updating an older catalogue, flowstate saves a dated backup beside it, with a name such as **Shoot before v6 …**. The backup of the Default catalogue is in a hidden folder. To find it later, click the project’s name, right-click **Default catalogue** and choose **Show in Finder**, or enter `~/Library/Application Support/flowstate` under **Go → Go to Folder…** in Finder. An interrupted update leaves the previous catalogue intact. To go back, open a copy of the backup in your previous version of flowstate. It won’t include later edits.
 
-**Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. Check RAW photos where a mask raises or lowers Exposure. If you update from 0.3.0 or 0.3.1, also check RAW photos with grain, changes to Highlights, Shadows, Whites or Blacks, or a crop together with Transform.
+**Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists the photos that look different after the update, such as RAW photos where a mask raises or lowers Exposure. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
 
 **Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the catalogue or quit flowstate. Offline and unsupported RAW photos keep any saved previews with a warning. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
 
