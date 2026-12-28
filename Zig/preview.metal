@@ -1274,7 +1274,7 @@ float3 mapPoint(device const float3 *base, uint i) {
     if (features == 6) return float3(((device const float2 *)base)[i], 0);
     return base[i];
 }
-kernel void adjustMap(device const RGB *src [[buffer(0)]], device const float3 *base [[buffer(1)]],
+kernel void adjustMap(device RGB *src [[buffer(0)]], device const float3 *base [[buffer(1)]],
                       device RGB *dst [[buffer(2)]], constant Map &p [[buffer(5)]],
                       device const Selection *masks [[buffer(6)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
     pos += origin;
@@ -1286,13 +1286,20 @@ kernel void adjustMap(device const RGB *src [[buffer(0)]], device const float3 *
     bottom += (mapPoint(base, b.y * p.cols + b.x) - bottom) * f.x;
     uint i = pos.y * p.width + pos.x;
     float amount = p.amount;
-    uint key = features == 1 ? Dehaze : Clarity;
+    const uint effect = features & 3;
+    const bool inPlace = features & 8;
+    uint key = effect == 1 ? Dehaze : Clarity;
     if (varies(masks, key)) {
         float v = clamp(masks[0].values[key - 1] + localChanges(masks, pos, 1u << key).value[key], -100.f, 100.f) / 100;
-        if (features == 1 ? v == 0 : features == 2 ? v <= 0 : v >= 0) { dst[i] = src[i]; return; }
-        amount = features ? v : -1.68f * v / (1 - .68f * v);
+        if (effect == 1 ? v == 0 : effect == 2 ? v <= 0 : v >= 0) {
+            if (!inPlace) dst[i] = src[i];
+            return;
+        }
+        amount = effect ? v : -1.68f * v / (1 - .68f * v);
     }
-    dst[i] = surround(src[i], top + (bottom - top) * f.y, amount);
+    float3 adjusted = surround(src[i], top + (bottom - top) * f.y, amount);
+    if (inPlace) src[i] = adjusted;
+    else dst[i] = adjusted;
 }
 
 struct AxisMask {

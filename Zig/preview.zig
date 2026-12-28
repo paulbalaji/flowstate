@@ -320,6 +320,7 @@ const Plan = struct {
     // The two spatial passes never read and write the same Metal
     // argument. Slot 3 is free once the pyramid is reconstructed.
     fn next(src: u32) u32 {
+        if (src == 1) return src;
         return if (src == 5) 3 else 5;
     }
 
@@ -474,14 +475,14 @@ const Plan = struct {
                 self.add("blurMap", 1, cols, 1, .{ temp, guide, 0, 0 }, map);
             }
         }
-        self.add("adjustMap", flag, w, h, .{ src, guide, next(src), 0 }, map);
+        self.add("adjustMap", if (self.native) flag | 8 else flag, w, h, .{ src, guide, next(src), 0 }, map);
         self.limit();
     }
 
     fn spatial(self: *Plan, w: usize, h: usize, edge: usize, s: d.Settings) !u32 {
         const full: f32 = @floatFromInt(edge);
         const scale = if (self.section != null) 1 else @as(f32, @floatFromInt(@max(w, h))) / full;
-        var src: u32 = 4;
+        var src: u32 = if (self.native) 1 else 4;
         const active = self.masks.active;
         if (s.texture != 0 or active.texture != 0) {
             self.window(src, w, h, 0, 21 * scale, @import("texture.zig").strength(s.texture), 0, 0);
@@ -505,6 +506,9 @@ const Plan = struct {
             src = next(src);
             self.sizes[src] = w * h * 12;
         }
+        // Native detail, geometry and finishing run after the scene
+        // has been extracted for the viewport or retained for export.
+        if (self.native) return src;
         if (s.chroma != 0 or s.luminance != 0 or active.noise != 0) {
             if (!(s.smoothness >= 0 and s.smoothness <= 100 and s.chroma >= 0 and s.chroma <= 100 and s.luminance >= 0 and s.luminance <= 100)) return error.InvalidAmount;
             const Noise = extern struct { width: u32, height: u32, scale: f32, chroma: f32, detail: f32, smoothness: f32, luma: f32, luma_detail: f32, contrast: f32, floor: f32 };
