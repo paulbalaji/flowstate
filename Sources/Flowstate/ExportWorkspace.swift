@@ -13,8 +13,16 @@ import Grain
     var kilobytes = "1000"
     var edgePreset: Int? = 0
     var customEdge = "2048"
+    var preset: String?
     var collapsed = Set<String>()
     var initialised = false
+
+    func move(_ step: Int) {
+        let excluded = Set(removed)
+        let strip = ids.filter { !excluded.contains($0) }
+        guard let index = strip.firstIndex(where: { $0 == current }), strip.indices.contains(index + step) else { return }
+        current = strip[index + step]
+    }
 
     func select(_ photos: [Photo], active: Photo.ID?) {
         ids = photos.map(\.id)
@@ -184,7 +192,7 @@ struct ExportWorkspace: View {
     private var settings: some View {
         ScrollView {
             VStack(spacing: 0) {
-                ExportPresets(settings: preview.options, defaults: defaults, managing: $managingPresets, apply: apply)
+                ExportPresets(settings: preview.options, defaults: defaults, managing: $managingPresets, selected: $draft.preset, apply: apply)
                 fileSettings
                 naming
                 location
@@ -311,9 +319,9 @@ struct ExportWorkspace: View {
             do {
                 let batch = try await lib.worker.prepareExport(targets, catalogue: lib.photos, folder: destination, options: export)
                 try Task.checkCancellation()
-                if lib.sheet == .export { lib.export(batch) }
+                if lib.page == .export { lib.export(batch) }
             } catch {
-                if !Task.isCancelled, lib.sheet == .export { lib.error = error.localizedDescription }
+                if !Task.isCancelled, lib.page == .export { lib.error = error.localizedDescription }
             }
         }
     }

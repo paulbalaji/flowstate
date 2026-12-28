@@ -23,7 +23,7 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 
 **Try a preset.** Rest the pointer on a Lightroom preset to preview it. Click the arrow to see which settings flowstate adapts or skips. Colour and Monochrome work without Lightroom, but colours and preset effects can differ.
 
-**Check the shortcuts.** ⌘E opens Export in flowstate. Edits save automatically in the catalogue. ⌘S won’t write them to a sidecar.
+**Check the shortcuts.** ⇧⌘E opens Export in flowstate. Edits save automatically in the catalogue. ⌘S won’t write them to a sidecar.
 
 ## Before you rely on it
 
@@ -128,7 +128,7 @@ Run `Scripts/install.sh` to install or update the copy in `/Applications`.
 1. **Import** with ⇧⌘I. Choose **Add** to leave files in place or **Copy** to save them to another drive. You can start rating photos while Add reads their details.
 2. **Cull** in Grid (G), Loupe (E) or Compare (C). Press 1 to 5 to rate, 0 to clear, P to pick, X to reject and U to unflag. Hold Shift to advance. The flag is at the top left of the photo and the stars are below it. Rejected photos are dimmed. The status bar says which photo you are on, such as **42 of 800 photos**.
 3. **Develop** with D. Press R to crop, W for white balance, V for Monochrome, J for clipping, `\` for the original and Y for before and after. Click a slider’s name, then use `+` and `−` to change it. Double-click the name to reset it.
-4. **Export** with ⇧⌘E. Choose JPEGs, TIFFs, original RAWs or JPEGs with RAWs. Only selected photos are exported.
+4. **Export** with ⇧⌘E. Choose JPEGs, TIFFs, original RAWs or JPEGs with RAWs. Use the filmstrip to check the crop and name of each selected photo. Press Return to export. Escape goes back. Import and Export keep unfinished choices.
 
 ### Import from a card
 
@@ -207,7 +207,7 @@ If Amount is zero, choosing any type except Standard sets it to 25. One Undo tak
 
 ### Name, size and post-process exports
 
-Export reuses your last settings and folder if available. Save export settings as a preset. If a name is taken, skip the file, add a number or confirm replacement. Replace moves the previous file to the Trash or keeps a numbered copy beside the new file. A completed export offers **Show in Finder** on the status line. Skipped or failed files stay in the summary.
+Export reuses your last settings and folder if available. Save export settings as a preset. If a name is taken, skip the file, add a number or confirm replacement. Replace moves the previous file to the Trash or keeps a numbered copy beside the new file. A completed export offers **Show in Finder** on the status line. Open Export to check progress, stop the job or retry failed files.
 
 Under Metadata, click Credit to set the photographer, copyright and keywords for a selection. JPEGs and TIFFs include them by default if a selected photo has a credit or copyright.
 
@@ -218,7 +218,7 @@ Under Metadata, click Credit to set the photographer, copyright and keywords for
 - Set a size limit in KB. The app lowers quality to as little as 10% to fit. If that is not enough, the photo fails and its dimensions stay the same.
 - JPEGs are sRGB. JPEGs and TIFFs leave out location, camera details and Develop settings. They include the capture time shown in Library, including any correction. If the time is unknown, it stays blank. RAWs are exact copies, including any location or edits already inside them, unless you [include edits for Lightroom](#take-edits-to-lightroom).
 - For JPEG export of a RAW and JPEG pair, the JPEG is developed unless only the RAW has edits.
-- With JPEGmini Pro installed, you can open finished JPEGs there. The app remembers this choice and cannot confirm the compression. **Check JPEGmini’s save settings first**, because it may replace your exports.
+- In **After export**, show the new JPEGs or TIFFs in Finder or open them together in an app you choose. Check its save settings first. It may change those files.
 
 If you cancel an export or some files fail, the summary groups missing files by reason. **Try Again** keeps their names and settings and leaves completed files alone. **Show in Library** selects the affected photos so you can locate missing originals or change the export settings. Quitting during an export or a copy asks first.
 

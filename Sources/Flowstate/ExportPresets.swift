@@ -5,9 +5,9 @@ struct ExportPresets: View {
     let settings: ExportOptions?
     let defaults: ExportOptions
     @Binding var managing: Bool
+    @Binding var selected: String?
     let apply: (ExportOptions) -> Void
     @AppStorage("exportPresets") private var stored = Data("[]".utf8)
-    @ViewState private var selected: String?
     @ViewState private var editing: Action?
     @ViewState private var name = ""
     @ViewState private var problem: String?

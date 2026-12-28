@@ -333,8 +333,14 @@ struct Workspace: View {
             let layout = WorkspaceLayout(size: geometry.size, leftVisible: state.sidebar && !state.full,
                                          rightVisible: state.inspector && !state.full && lib.active != nil)
             Group {
-                if lib.sheet == .ingest || lib.sheet == .export { Color.well }
-                else if let trial = lib.presetTrial {
+                if lib.page == .importing { Color.well }
+                else if lib.page == .export {
+                    if lib.exportSummary != nil || lib.exportProgress != nil {
+                        ExportProgress(lib: lib)
+                    } else if let draft = lib.exportDraft {
+                        ExportWorkspace(lib: lib, draft: draft)
+                    }
+                } else if let trial = lib.presetTrial {
                     trySelection(trial, size: geometry.size)
                 } else if let session = lib.comparison {
                     CompareView(lib: lib, session: session)
@@ -412,22 +418,13 @@ struct Workspace: View {
             if let draft = lib.importDraft {
                 ImportWorkspace(lib: lib, projects: projects).id(draft)
                     .accessibilityElement(children: .contain)
-                    .opacity(lib.sheet == .ingest ? 1 : 0)
-                    .disabled(lib.sheet != .ingest).allowsHitTesting(lib.sheet == .ingest)
-                    .accessibilityHidden(lib.sheet != .ingest)
+                    .opacity(lib.page == .importing ? 1 : 0)
+                    .disabled(lib.page != .importing).allowsHitTesting(lib.page == .importing)
+                    .accessibilityHidden(lib.page != .importing)
             }
         }
-        .overlay {
-            if lib.sheet == .export {
-                if lib.exportSummary != nil || lib.exportProgress != nil {
-                    ExportProgress(lib: lib)
-                } else if let draft = lib.exportDraft {
-                    ExportWorkspace(lib: lib, draft: draft)
-                }
-            }
-        }
-        .studioOverlay(presented: lib.sheet != nil && lib.sheet != .ingest && lib.sheet != .export, cancel: lib.cancelPresentation) {
-            if let sheet = lib.sheet {
+        .studioOverlay(presented: lib.dialogue != nil, cancel: lib.cancelPresentation) {
+            if let sheet = lib.dialogue {
                 Group {
                     switch sheet {
                     case .savePreset, .renamePreset:
@@ -439,7 +436,6 @@ struct Workspace: View {
                     case .perspective:
                         if let photo = lib.sheetSource { PerspectiveGuides(lib: lib, drawn: photo) }
                     case .classicImport: ClassicSheet(lib: lib, project: projects.title)
-                    case .ingest, .export: EmptyView()
                     case .findOriginals: FindOriginals(lib: lib)
                     case .statistics: StatisticsSheet(photos: lib.statisticsPhotos, scope: lib.scope.title, dismiss: lib.cancelPresentation)
                     default: Dialog(lib: lib, sheet: sheet)
@@ -1117,18 +1113,20 @@ struct Workspace: View {
             if !event.isARepeat { lib.cancelPresentation() }
             return true
         }
-        if lib.sheet == .export, lib.job == nil, lib.exportSummary == nil, !lib.asking, [36, 76].contains(event.keyCode),
+        if lib.page == .export, lib.job == nil, lib.exportSummary == nil, !lib.asking, [36, 76].contains(event.keyCode),
            event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) {
             if !event.isARepeat { lib.exportAsked = true }
             return true
         }
-        if lib.sheet == .ingest || lib.sheet == .export, !lib.asking, let input = WorkspaceShortcut.input(event),
+        if lib.page == .importing || lib.page == .export, !lib.asking, let input = WorkspaceShortcut.input(event),
            let key = WorkspaceShortcut.resolve(input, modifiers: event.modifierFlags) {
             switch key {
             case .grid, .develop, .loupe:
                 lib.sheet = nil
                 if lib.current != nil { lib.send(key) }
                 lib.keyboard.photoAsked += 1
+            case .navigate(let step, false) where lib.page == .export && lib.job == nil && lib.exportSummary == nil:
+                lib.exportDraft?.move(step)
             case .export: lib.exportSelection()
             case .ingest: lib.show(.importing)
             default: return false

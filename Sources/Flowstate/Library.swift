@@ -648,6 +648,10 @@ final class Library {
     var asking: Bool { presetTrial != nil || upgrade != nil || originalSearch != nil || error != nil || replacement != nil }
     var presenting: Bool { asking || sheet != nil }
 
+    // Pages and dialogues share selection capture and tool confirmation. Only a dialogue covers the workspace.
+    var dialogue: Sheet? { page == .importing || page == .export ? nil : sheet }
+    @ObservationIgnored private var returnTo: Sheet?
+
     func cancelPresentation() {
         if error != nil {
             error = nil
@@ -660,7 +664,11 @@ final class Library {
         else if upgrade != nil { upgrade = nil }
         else if presetTrial != nil { endTrial() }
         else if sheet == .classicImport { closeClassic() }
-        else if sheet == nil, exportSummary != nil { exportSummary = nil }
+        else if sheet == nil, exportSummary != nil { exportSummary = nil; exportBatch = nil }
+        else if let previous = returnTo, job == nil {
+            sheet = previous
+            returnTo = nil
+        }
         else { sheet = nil }
     }
 
@@ -691,6 +699,9 @@ final class Library {
     private(set) var editingSnapshot: Photo.Snapshot?
     var sheet: Sheet? {
         didSet {
+            if oldValue != sheet {
+                returnTo = (oldValue == .ingest && sheet == .export || oldValue == .export && sheet == .ingest) ? oldValue : nil
+            }
             if sheet != nil { burstOffer = nil }
             subsetAction = nil
             // Capture the selection only after committing the active tool.
@@ -2518,21 +2529,23 @@ final class Library {
     func exportSelection() {
         guard canShow(.export) else { return }
         if job == nil {
-            exportDraft?.select(selection, active: current)
+            if let draft = exportDraft, draft.ids != selection.map(\.id) { draft.select(selection, active: current) }
             exportSummary = nil
+            exportBatch = nil
         }
-        sheet = .export
+        show(.export)
     }
 
     func exportAgain() {
         guard job == nil, !presenting, !selected.isEmpty, WorkspaceKeys.finishEntry(), keepTool(), draft == nil else { return }
+        exportSummary = nil
+        exportBatch = nil
         guard let previous = previousExport else {
             exportNotice = "No previous export. Choose a folder."
             sheet = .export
             return
         }
         let targets = selection
-        exportSummary = nil
         run(wait: Self.exportWait) { [self] in
             status = "Checking export folder…"
             unfinished = UnfinishedWork(left: targets.count, total: targets.count)
@@ -2565,6 +2578,7 @@ final class Library {
         guard let summary = exportSummary else { return }
         let ids = Set(summary.groups.flatMap { $0.items.map { $0.source.id } })
         exportSummary = nil
+        exportBatch = nil
         sheet = nil
         if reveal(ids).count != ids.count { recall(SavedFilter(name: "")) }
         send(.grid)
