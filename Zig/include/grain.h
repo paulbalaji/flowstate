@@ -92,6 +92,9 @@ int32_t sg_raw_meter_area(const sg_raw_frame *source, const sg_develop_settings 
                           const double sides[4], sg_raw_frame **out, size_t size[2]);
 const char *sg_raw_camera(const sg_raw_frame *frame);
 void sg_raw_release(sg_raw_frame *frame);
+// Reduced, unrepaired frames only. Pass a null buffer to query the size.
+size_t sg_raw_store(const sg_raw_frame *, size_t native_width, size_t native_height, uint8_t *buffer, size_t size);
+sg_raw_frame *sg_raw_restore(uint8_t *buffer, size_t size, size_t dimensions[4]);
 
 // Zero-initialise for As Shot at 0 EV. For a custom white supply both
 // temperature in K (2000..50000) and tint (-150..150). The As Shot

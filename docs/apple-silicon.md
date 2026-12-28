@@ -1058,3 +1058,17 @@ Repeating the last draw between slider updates spent GPU time without a consiste
 Sharing a command buffer between Develop and display colour conversion raised CPU time on Exposure without consistently reducing latency.
 
 With Texture active and less than a quarter of the original requested, crop after Glow and run Vibrance through Texture on the padded section. This saves work on the first zoom without changing the inputs to the filters. Masks, Clarity, Dehaze and noise reduction after colour processing still need the whole photo.
+
+### Small pictures after import (#140)
+
+- Keep full reconstruction on first open. A 2×2 Q3 reduction and directional green both left coloured speckles. Bilinear interpolation also changed shadows visibly.
+- Keep native high ISO refinement. Averaging before the edits loses detail that noise reduction cannot restore.
+- Keep Try's direct reduction. Halving an odd short edge softens fine lines.
+- Skip half floats and 16-bit square roots above 10 MB per photo. Coarser steps based on noise failed after strong edits.
+- Skip Canon's smaller CRX track and converted DNG preview. The first softened detail and the second left colour patches.
+- Keep full JPEG decoding. Subsampling shifted colours.
+- Grid can draw three JPEGs at once within the shared photo budget. The extra readers go away when the visible requests finish. Uncached filmstrip work waits for a 200 ms pause in Develop redraws to keep sliders responsive.
+
+An editable RAW preview keeps the unbalanced 2,048 px camera samples before repairs. The file binds a checked original, its timestamps, colour noise reduction and rendering version to the compressed data. Unknown or coarse file times, damage and memory pressure take the ordinary path. Each preview uses at most 10 MB, with the oldest removed above 5 GB. A hit defers full reconstruction until native refinement or zoom.
+
+After Add, the same decode makes Loupe and the editable RAW preview, including on noisy photos. Readers take spare places in the shared photo budget at utility priority. Higher priority delayed Develop redraws.

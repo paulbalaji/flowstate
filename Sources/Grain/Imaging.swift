@@ -64,6 +64,7 @@ extension MaskRecord {
 package actor Imaging {
     private var livePicture: PicturePreview?
     private var canvasRenderer: CanvasFrame.Renderer?
+    private var canvasDrawn: ContinuousClock.Instant?
     private var lastCanvas: (id: Photo.ID, digest: String, revision: Int, edits: Edits, frame: CanvasFrame)?
 
     // Grid can reuse the finished Fit texture without keeping the buffers
@@ -72,6 +73,7 @@ package actor Imaging {
         await engine.retainOnly(nil)
         guard !Task.isCancelled else { return }
         discardFocus()
+        canvasDrawn = nil
         livePicture = nil
         activePicture = nil
         activePreview = nil
@@ -155,6 +157,7 @@ package actor Imaging {
             return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
                                    source: picture.source, nativeSize: native || livePicture != nil ? nativeSize(photo) : nil)
         }
+        canvasDrawn = .now
         lastCanvas = (photo.id, photo.digest, revision, photo.edits, frame)
         return frame
     }
@@ -206,7 +209,13 @@ package actor Imaging {
 
     // A missing filmstrip thumbnail can require a full RAW decode. Keep
     // those requests serial, off the actor that serves the visible photo.
-    private lazy var thumbnails = Imaging(previews: previews, memory: memory, saved: saved, sharing: self)
+    private lazy var thumbnails = previewReader()
+    private var jpegReaders = [Imaging]()
+    private var nextReader = 0
+
+    package nonisolated func previewReader() -> Imaging {
+        Imaging(previews: previews, memory: memory, saved: saved, sharing: self)
+    }
 
     // Keep cold requests within the reduced frame cache. Otherwise a long
     // run of JPEGs can delay drawing until every RAW needs decoding again.
@@ -226,14 +235,34 @@ package actor Imaging {
             drawingThumbnails += 1
         }
         defer {
-            if waitingThumbnails.isEmpty { drawingThumbnails -= 1 }
-            else { waitingThumbnails.removeFirst().resume() }
+            if waitingThumbnails.isEmpty {
+                drawingThumbnails -= 1
+                if drawingThumbnails == 0 {
+                    jpegReaders.removeAll()
+                    nextReader = 0
+                }
+            } else { waitingThumbnails.removeFirst().resume() }
         }
         try Task.checkCancellation()
+        // A new canvas frame takes priority over missing filmstrip tiles.
+        // A saved picture has already returned without waiting above.
+        while let canvasDrawn, canvasDrawn + .milliseconds(200) > .now {
+            try await Task.sleep(until: canvasDrawn + .milliseconds(200))
+        }
         // Give the first visible tiles a quick picture. Count only time
         // spent waiting for a place, never time spent decoding the photo.
+        let release = await startPhoto(photo, .grid)
+        defer { release() }
+        try Task.checkCancellation()
         let refine = settle.map { $0 <= .now } ?? false
-        return try await thumbnails.loadThumbnail(photo, refine: refine)
+        guard !photo.isRaw, ["jpg", "jpeg"].contains(photo.url.pathExtension.lowercased()) else {
+            return try await thumbnails.loadThumbnail(photo, refine: refine)
+        }
+        // Keep the RAW queue clear while up to three JPEG decoders draw.
+        if jpegReaders.count < 3 { jpegReaders.append(previewReader()) }
+        let reader = jpegReaders[nextReader]
+        nextReader = (nextReader + 1) % 3
+        return try await reader.loadThumbnail(photo, refine: refine)
     }
 
     // Try reads saved pictures but never writes one. Nil if this needs the original.
@@ -320,8 +349,6 @@ package actor Imaging {
     }
 
     private func loadThumbnail(_ photo: Photo, refine: Bool) async throws -> Preview {
-        let release = await startPhoto(photo, .grid)
-        defer { release() }
         try Task.checkCancellation()
         var tile: CGImage?
         // A cold edit can reach the filmstrip and the canvas together. Share
@@ -359,7 +386,7 @@ package actor Imaging {
 
     private init(previews: URL, memory: UInt64, saved: SavedPreviews, sharing viewer: Imaging?) {
         self.saved = saved
-        engine = viewer?.engine ?? EngineQueue()
+        engine = viewer?.engine ?? EngineQueue(previews: previews)
         frames = viewer?.frames ?? OSAllocatedUnfairLock(initialState: [:])
         unreadable = viewer?.unreadable ?? OSAllocatedUnfairLock(initialState: [])
         self.previews = previews
@@ -372,7 +399,7 @@ package actor Imaging {
     }
 
     init(sharingContextWith worker: Imaging) {
-        engine = EngineQueue()
+        engine = EngineQueue(previews: worker.previews)
         frames = OSAllocatedUnfairLock(initialState: [:])
         unreadable = OSAllocatedUnfairLock(initialState: [])
         context = worker.context
@@ -461,17 +488,23 @@ package actor Imaging {
     // Add can publish the catalogue and its thumbnails before making the
     // same profile previews as Copy. Never write edits under a neutral key.
     package func saveLoupe(_ photo: Photo) async throws {
+        let release = await startPhoto(photo, .preview)
+        defer { release() }
+        try await saveAdmittedLoupe(photo)
+    }
+
+    package func saveAdmittedLoupe(_ photo: Photo) async throws {
         guard !photo.needsDetails, !photo.pendingBalance, let url = try loupeFile(photo),
               !FileManager.default.fileExists(atPath: url.path),
               let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return }
-        let release = await startPhoto(photo, .preview)
-        defer { release() }
         try Task.checkCancellation()
         if photo.needsCropFit || (!photo.isRaw && photo.edits != photo.initialEdits) { return try await keepPreview(photo) }
         try autoreleasepool {
             let image: CGImage
             if photo.isRaw {
-                image = try cameraPreview(Self.verifiedOriginal(photo), edits: photo.edits)
+                let frame = try EngineFrame(Self.verifiedOriginal(photo)).forLoupe(photo.edits)
+                image = try develop(frame, edits: photo.edits, edge: 2048)
+                engine.reductions.write(frame, for: photo, stamp: stamp)
             } else {
                 guard try stamp.verifiedDigest(photo.url) == photo.digest else { throw Failure.changedOriginal }
                 image = try savedPicture(photo.url)

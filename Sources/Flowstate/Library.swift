@@ -1685,7 +1685,10 @@ final class Library {
     private func memoryChanged() {
         conserveMemory = !pressure.data.contains(.normal)
         PhotoBudget.memoryPressure(conserveMemory)
-        Task { [viewer, conserveMemory] in await viewer.engine.memoryPressure(conserveMemory) }
+        Task { [viewer, worker, conserveMemory] in
+            await viewer.engine.memoryPressure(conserveMemory)
+            await worker.engine.memoryPressure(conserveMemory)
+        }
         guard conserveMemory else { return }
         for job in preparing.values { job.cancel() }
         preparing.removeAll()
@@ -2258,15 +2261,25 @@ final class Library {
         if issues != originalIssues { showOriginalIssues(issues) }
         if !receipts.isEmpty || !issues.isEmpty { startMonitoring(receipts: receipts) }
         if !receipts.isEmpty {
-            // Finish visible references first. Read the current edit just
-            // before each write, and let a closed project release its worker.
-            Task(priority: .background) { [weak self] in
-                for file in files where receipts[file] != nil {
-                    guard let self else { return }
-                    guard let i = model.find(PathKey(file.path)) else { continue }
-                    let photo = photos[i]
-                    try? await worker.saveLoupe(photo)
-                    viewer.discardLoupe(photo)
+            // Wait for a place before opening another original. The photo
+            // can be edited, removed or replaced while it waits.
+            Task(priority: .utility) { [weak self] in
+                await withDiscardingTaskGroup { group in
+                    for file in files where receipts[file] != nil {
+                        guard let self, !self.closed, !Task.isCancelled else { group.cancelAll(); return }
+                        let id = PathKey(file.path)
+                        guard let index = self.model.find(id) else { continue }
+                        let pending = self.photos[index]
+                        let release = await self.worker.startPhoto(pending, .preview)
+                        guard !self.closed, !Task.isCancelled, let i = self.model.find(id),
+                              self.photos[i].digest == pending.digest else { release(); continue }
+                        let photo = self.photos[i], worker = self.worker, viewer = self.viewer
+                        group.addTask {
+                            defer { release() }
+                            try? await worker.previewReader().saveAdmittedLoupe(photo)
+                            viewer.discardLoupe(photo)
+                        }
+                    }
                 }
             }
         }
