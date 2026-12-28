@@ -347,7 +347,10 @@ package actor EngineQueue {
 
     // Unmapping a large section on the detail queue delays live edits.
     // Drop its key now and free the pixels at the next settled request.
-    package func invalidatePan() { pan?.id = nil }
+    package func invalidatePan() {
+        if pan?.painted != nil { endPan() }
+        else { pan?.id = nil }
+    }
 
     package func endPan() { pan = nil }
 
@@ -926,7 +929,12 @@ extension EngineQueue {
         // that instead of a second scene, and still check the original.
         if photo.edits.masks?.book != nil {
             if panning, let image = pan?.painted {
-                guard try Imaging.digest(photo.url) == photo.digest else { throw Failure.changedOriginal }
+                do {
+                    guard try Imaging.digest(photo.url) == photo.digest else { throw Failure.changedOriginal }
+                } catch {
+                    endPan()
+                    throw error
+                }
                 return image.cropping(to: rect)
             }
             endPan()
