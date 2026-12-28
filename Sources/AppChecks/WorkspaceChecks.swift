@@ -16,7 +16,9 @@ import os
     // at most one second per turn, as for the blocked replacement below.
     var remaining = Duration.seconds(30)
     var previous = ContinuousClock.now, turns = 0
+    Watchdog.shared.moved()
     while try !ready() {
+        Watchdog.shared.moved()
         turns += 1
         let now = ContinuousClock.now
         remaining -= min(previous.duration(to: now), .seconds(1))
@@ -38,6 +40,7 @@ import os
 // the user's projects, restoring windows or starting the import observers.
 @MainActor func checkMacHost(controls: Bool, packaged: URL? = nil) -> Int32 {
     reportCrashesHere()
+    Watchdog.shared.start()
     OriginalMonitor.settling = .milliseconds(50)
     setvbuf(stdout, nil, _IOLBF, 0) // A log shows each line at its own time, also when a check gets stuck.
     do {
@@ -48,6 +51,8 @@ import os
             CFPreferencesCopyMultiple(nil, "com.paulbalaji.flowstate" as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         }
         guard keepSettings(in: root) else { throw Failure("Cannot keep the settings of a test run apart") }
+        // Projects that a check opens belong on a list of their own.
+        setenv("FLOWSTATE_HOME", root.appending(path: "Home").path, 1)
         let before = saved()
         UserDefaults.standard.set(5, forKey: "canvasShade")
         UserDefaults.standard.synchronize()
@@ -56,12 +61,14 @@ import os
         }
         print("PASS a test run keeps its settings in its own folder")
         if controls {
+            Watchdog.shared.begin("Held controls")
             print(try checkHeldControls(root))
             return 0
         }
         // Each of these says what it found, so one run shows every failure.
         var failures = 0
         func check(_ name: String, _ body: () throws -> Bool) {
+            Watchdog.shared.begin(name)
             do {
                 guard try body() else { throw Failure("This Mac cannot run it") }
                 print("PASS " + name)
@@ -225,6 +232,10 @@ import os
             try checkBrushRepair(root)
             return true
         }
+        check("Fit and Navigator keep the photo during a mask drag and show the last edit") {
+            try checkCanvasDuringDrag(root)
+            return true
+        }
         check("Holding a brush stroke still never starts the settled picture") {
             try checkPausedStroke(root)
             return true
@@ -261,7 +272,7 @@ import os
         print("PASS folder tree, scope filters, selection, verified moves and project isolation")
         print(try checkPointer() ? "PASS drag pointers across sliders, release, sheets, focus loss and removal" : "SKIP drag pointers · no macOS GUI session")
         check("Stop and retry a stalled reopen in Develop") { try checkStalledReopen(root) }
-        check("Loupe drops its old picture when the drive is back, and a virtual copy keeps a preview that only its tile shows") { try checkSavedPictures(root) }
+        check("Loupe and Grid draw a photo again when its drive is back, and a virtual copy keeps a preview that only its tile shows") { try checkSavedPictures(root) }
         check("Compare import targets") { try checkCompareImport(root) }
         check("Undo after cancelled Add") { try checkInterruptedMarks(root, .cancel) }
         check("Undo after abandoning a stalled Add") { try checkInterruptedMarks(root, .abandon) }
@@ -270,6 +281,25 @@ import os
         check("presets for this photo, the selection and Auto Sync, and Undo") { try checkPresetReach(root) }
         check("Try with clicks and keys, a disconnected photo, Quit and one Undo") { try checkTrialScreen(root) }
         check("Try reaches the top of a closed stack, every photo of an open one and nothing hidden") { try checkTrialStacks(root) }
+        check("flowstate starts with the last project, not with one that crashed it, and makes no catalogue by itself") {
+            try checkProjectStart(root)
+            return true
+        }
+        check("Projects: open, go back, type a name and use the arrows with real clicks and keys, and nothing opens during an export") {
+            try checkWall(root)
+        }
+        check("nothing of a project runs or starts once another opens, Back Up holds the switch, and a rejected photo leaves the tile") {
+            try checkSwitching(root)
+            return true
+        }
+        check("work that ends after its project was closed saves nothing, and the last crop is saved before") {
+            try checkLateSaves(root)
+            return true
+        }
+        check("a project that only had its picture drawn is not mistaken for another") {
+            try checkFirstMeeting(root)
+            return true
+        }
         check("What opens takes the keyboard without a click, and not from someone who types") { try checkOpeningKeys(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
@@ -307,6 +337,7 @@ import os
         return true
     }
     check("marks for photos an export did not write") { try checkExportMarks(root) }
+    check("Export with edits for Lightroom keeps both files of a photo and its virtual copy, and Escape keeps nothing") { try checkLightroomExport(root) }
     check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
     check("small targets reach into the empty space around them") { try checkTargets() }
     // The figures belong to the normal greys, whatever this Mac has switched on.
@@ -328,6 +359,8 @@ import os
     check("panel eyes that always change the photo, and none where nothing would") { try checkPanelPreview(); try checkImportMode(); return true }
     check("held panel eyes through edits, Undo, view changes, other photos, windows and release") { try checkHeldPanel(root) }
     check("spoken labels for picks, rejects, crops and edits") { try checkMarkLabels() }
+    check("every mark on a photo has its own corner and stays readable, whatever the photo and the size") { try checkMarkCorners(root) }
+    check("a click on the stack count opens and closes the stack, in Grid and the filmstrip and in the smallest window") { try checkStackCount(root) }
 }
 
 /// Read the pixels a photographer would. An edit shows in brightness and fill, never in another handle.
@@ -674,10 +707,9 @@ private func checkImportMode() throws {
             (.ink, [.well, .panel, .control, .controlHover, .selected]),
             (.active, [.panel, .selected, .mount]), (.warning, [.well, .panel, .selected]), (.danger, [.well, .panel])
         ]
-        // Marks and lines that carry meaning need three to one. The reject mark lies on the mount of a selected photo.
-        for (name, mark, surface) in [("Reject mark on the current photo", Color.mountedDanger, Color.mount), ("Reject mark on a selected photo", .mountedDanger, .selected),
-                                      ("Checkbox and field", .controlEdge, .panel), ("Focus ring", .active, .well),
-                                      ("Slider track", .rail, .panel), ("Slider track under the pointer", .railHover, .panel)] where ratio(mark, surface) < 3 {
+        // Marks and lines that carry meaning need three to one.
+        for (name, mark, surface) in [("Button that deletes", .mountedDanger, .controlHover), ("Checkbox and field", .controlEdge, .panel), ("Focus ring", .active, .well),
+                                      ("Slider track", .rail, .panel), ("Slider track under the pointer", .railHover, .panel)] as [(String, Color, Color)] where ratio(mark, surface) < 3 {
             throw Failure("\(name) below 3 to 1")
         }
         guard luminance(.railHover) > luminance(.rail), luminance(.rail) < luminance(.quietInk) else { throw Failure("Slider track too bright") }
@@ -727,6 +759,8 @@ final class PointerWindow: NSWindow {
     /// `count` is what the system says about a click: two for the second one at the same place in quick succession.
     func send(_ type: NSEvent.EventType, at point: CGPoint, count: Int = 1, modifiers: NSEvent.ModifierFlags = []) throws {
         mouse = point
+        // Before macOS 26 its press waits for a release that would come only after it.
+        if type == .leftMouseDown, contentView?.hitTest(point) is NSButton { throw Failure("macOS draws the button at \(point). Give it a style of the app") }
         guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
         // The app's own queue makes it the current event, as in the app. On macOS 26 the queue can turn
@@ -1277,6 +1311,11 @@ let menuCheck = "--check-menu"
         return try workspacePhoto(url, bytes: data, width: 1600, height: 1067)
     }
     try Catalogue(at: home).save(photos)
+    let other = root.appending(path: "Menu Other.flowstate")
+    _ = try Catalogue.project(other, cache: home, create: true)
+    var listed = ProjectList(home: home)
+    _ = listed.opened(other, identity: ProjectIdentity(at: other), bookmark: nil)
+    _ = listed.opened(listed.defaultFile, identity: ProjectIdentity(at: listed.defaultFile), bookmark: nil)
     app.executableURL = Bundle.main.executableURL
     app.arguments = [menuCheck]
     app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
@@ -1287,6 +1326,407 @@ let menuCheck = "--check-menu"
     guard app.terminationStatus == 0 else {
         throw Failure(String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
     }
+    // It ended like a force quit, long after the project had opened.
+    var list = ProjectList(home: home)
+    guard list.records.map(\.name) == ["Default catalogue", "Menu Other"], list.takeUnfinished() == nil else {
+        throw Failure("A force quit blames a project that had opened")
+    }
+    return true
+}
+
+/// What opens when flowstate starts, and what doesn't.
+@MainActor private func checkProjectStart(_ root: URL) throws {
+    let home = root.appending(path: "Start"), previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
+    guard setenv("FLOWSTATE_HOME", home.path, 1) == 0 else { throw Failure("Cannot isolate project") }
+    defer { if let previous { setenv("FLOWSTATE_HOME", previous, 1) } else { unsetenv("FLOWSTATE_HOME") } }
+    func start(_ name: String) throws -> Projects {
+        let projects = Projects()
+        try waitFor(name) { !projects.opening }
+        return projects
+    }
+    var projects = try start("First launch never settled")
+    guard projects.library == nil, projects.message == nil, projects.list.records.isEmpty,
+          !FileManager.default.fileExists(atPath: home.appending(path: "Catalogue.sqlite").path) else {
+        throw Failure("First launch made a catalogue nobody asked for")
+    }
+    let files = ["A", "B"].map { root.appending(path: "Start \($0).flowstate") }
+    for file in files {
+        projects.open(file, create: true)
+        try waitFor("New project") { !projects.opening }
+        projects.shown()
+    }
+    guard !NSDocumentController.shared.recentDocumentURLs.contains(where: { $0.lastPathComponent.hasPrefix("Start ") }) else {
+        throw Failure("A test run puts its projects on this Mac's list of recent ones")
+    }
+    projects = try start("Last project")
+    guard projects.title == "Start B", projects.list.records.map(\.name) == ["Start B", "Start A"] else {
+        throw Failure("Started with \(projects.title) instead of the last project")
+    }
+    // The app crashed before Library was on screen.
+    projects = try start("After a crash")
+    guard projects.library == nil, projects.message == "Start B didn’t finish opening last time." else {
+        throw Failure("A project that crashes while opening opens again")
+    }
+    // Moved on the same drive, then gone.
+    let moved = root.appending(path: "Start Moved.flowstate")
+    try FileManager.default.moveItem(at: files[1], to: moved)
+    projects = try start("Moved project")
+    projects.shown()
+    guard projects.title == "Start Moved", projects.list.records.map(\.name) == ["Start Moved", "Start A"] else {
+        throw Failure("Lost a moved project")
+    }
+    // Quitting before Library shows is no crash.
+    projects = Projects()
+    NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+    try waitFor("Quit while opening") { !projects.opening }
+    try FileManager.default.removeItem(at: moved)
+    projects.shown()
+    projects = try start("Missing project")
+    guard projects.library == nil, projects.message == "The file of Start Moved wasn’t found.", projects.list.records.count == 2 else {
+        throw Failure("A missing project says \(projects.message ?? "nothing")")
+    }
+    projects.open(projects.list.records[1])
+    try waitFor("Other project") { !projects.opening }
+    guard projects.title == "Start A", projects.message == nil else { throw Failure("Cannot open another project after a missing one") }
+
+    projects.shown()
+
+    // On the list from before it kept pictures.
+    let older = root.appending(path: "Start Older.flowstate"), photo = try workspacePhoto(root.appending(path: "older.jpg"), bytes: Data([9]))
+    try Catalogue.project(older, cache: home, create: true).save([photo])
+    try workspaceJPEG().write(to: home.appending(path: "Previews").appending(path: Imaging.key(photo, "embedded").file!))
+    let bytes = try Data(contentsOf: older)
+    var list = ProjectList(home: home)
+    let entry = list.opened(older, identity: ProjectIdentity(at: older), bookmark: nil)
+    _ = list.opened(files[0], identity: ProjectIdentity(at: files[0]), bookmark: nil)
+    projects = try start("A project after an older one")
+    projects.showWall()
+    projects.look()
+    try waitFor("An older project stays without a picture") { projects.list[entry]?.picture != nil }
+    guard projects.title == "Start A", projects.list[entry]?.summary?.photos == 1, try Data(contentsOf: older) == bytes,
+          FileManager.default.fileExists(atPath: projects.list.picture(entry).path) else { throw Failure("Cannot fill in an older project beside \(projects.title)") }
+}
+
+/// Work that ends after its project was closed. SQLite refuses every change on the closed project's connection,
+/// so only a second connection could get past it. Two places open one: `Projects.prepare` for the next project,
+/// and `Catalogue.backup` for its own copy.
+/// Not in the project and so outside it: saved previews, which every project shares by content, the position in
+/// UserDefaults, and the files of a copy or an export.
+/// `later` is what can come late, from a search for each await and each queued block before a save. A job from
+/// `run` holds the switch, but one that was abandoned goes on.
+@MainActor private func checkLateSaves(_ root: URL) throws {
+    let home = root.appending(path: "Late"), previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
+    guard setenv("FLOWSTATE_HOME", home.path, 1) == 0 else { throw Failure("Cannot isolate project") }
+    defer { if let previous { setenv("FLOWSTATE_HOME", previous, 1) } else { unsetenv("FLOWSTATE_HOME") } }
+    let files = ["One", "Two"].map { root.appending(path: "Late \($0).flowstate") }
+    let photos = try (0..<2).map { i in
+        let photo = try workspacePhoto(root.appending(path: "Late \(i).jpg"), bytes: Data([UInt8(i)]))
+        try Data([UInt8(i)]).write(to: photo.url)
+        return photo
+    }
+    for file in files { try Catalogue.project(file, cache: home, create: true).save(photos) }
+    let projects = Projects()
+    projects.open(files[0])
+    try waitFor("Cannot open the first project") { !projects.opening }
+    projects.shown()
+    guard let first = projects.library else { throw Failure("No project") }
+
+    // Leaving a photo saves its crop a moment later. That is the photographer's own work, so it comes first.
+    first.select(first.photos[0])
+    first.send(.crop)
+    first.cropEdits.crop = .square
+    first.current = photos[1].id
+    projects.open(files[1])
+    let left = try Catalogue.read(files[0], cache: home)[0].edits.crop
+    try waitFor("Cannot open the second project") { !projects.opening }
+    projects.shown()
+    guard projects.library !== first, projects.title == "Late Two" else { throw Failure("\(projects.title) is open") }
+
+    func photo() -> Photo { first.photos[0] }
+    let later: [(String, () throws -> Void)] = [
+        ("Subject in Masking", {
+            first.current = photo().id
+            first.stage(masks: MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","edits":{"exposure":-1},"components":[{"id":"top","shape":{"linear":{"start":[0.1,0.2],"end":[0.5,0.8]}}}]}]}"#))
+            first.saveStagedMasks()
+        }),
+        ("Auto in Transform", { var edits = photo().edits; edits.exposure += 1; first.commit(photo(), edits) }),
+        ("a crop", { var edits = photo().edits; edits.crop = .portrait; first.saveGesture(photo(), edits) }),
+        ("a rating", { first.mark({ $0.rating = 4 }, on: [photo().id]) }),
+        ("a preset", { first.change([photo().id]) { $0.edits.contrast = 20 } }),
+        ("a smart collection", { first.saveFilter(named: "Late") }),
+        ("a tracked folder", { first.includeTrackedFolder(root) }),
+        // What an abandoned Add, the check of originals and a white balance from the RAW engine call.
+        ("the catalogue", { var late = photo(); late.rating = 2; try first.catalogue.save([late]) })
+    ]
+    var written = [String]()
+    for (name, save) in later {
+        let before = try Data(contentsOf: files[0])
+        first.error = nil
+        try? save()
+        if try Data(contentsOf: files[0]) != before { written.append(name) }
+    }
+    guard written.isEmpty, left == .square else {
+        throw Failure("Saved after the project was closed: \(written.joined(separator: ", ")). Its last crop is \(left)")
+    }
+}
+
+/// A project that only had its picture drawn is known by its file from then on.
+@MainActor private func checkFirstMeeting(_ root: URL) throws {
+    let home = root.appending(path: "Meeting"), previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
+    guard setenv("FLOWSTATE_HOME", home.path, 1) == 0 else { throw Failure("Cannot isolate project") }
+    defer { if let previous { setenv("FLOWSTATE_HOME", previous, 1) } else { unsetenv("FLOWSTATE_HOME") } }
+    let files = ["One", "Two", "Three"].map { root.appending(path: "Meeting \($0).flowstate") }
+    for (i, file) in files.enumerated() {
+        // The last one is from an older version, and is updated when it opens.
+        let version = Rendering.current - (i == 2 ? 1 : 0)
+        let photo = try workspacePhoto(root.appending(path: "Meeting \(i).jpg"), bytes: Data([UInt8(i)]), version: version)
+        try Catalogue.project(file, cache: home, create: true, rendering: version).save([photo])
+        try workspaceJPEG().write(to: home.appending(path: "Previews").appending(path: Imaging.key(photo, "embedded").file!))
+    }
+    // As after the update, from macOS's list of recent projects.
+    var list = ProjectList(home: home, recents: files)
+    list.begin(list.records[0].id)
+    list.settle()
+    let projects = Projects()
+    try waitFor("Cannot open the first project") { !projects.opening }
+    projects.shown()
+    projects.showWall()
+    projects.look()
+    func other(_ name: String = "Meeting Two") -> ProjectRecord { projects.list.records.first { $0.name == name }! }
+    try waitFor("The other projects have no picture") { projects.list.records.dropFirst().allSatisfy { $0.picture != nil } }
+    let good = root.appending(path: "Meeting Good.flowstate")
+    projects.backUp(other(), to: good)
+    try waitFor("Back Up never ends") { projects.backingUp == nil }
+    guard FileManager.default.fileExists(atPath: good.path) else { throw Failure("Back Up says \(projects.message ?? "nothing")") }
+    try FileManager.default.removeItem(at: files[1])
+    try Catalogue.project(files[1], cache: home, create: true).save([])
+    let copy = root.appending(path: "Meeting Backup.flowstate")
+    projects.backUp(other(), to: copy)
+    try waitFor("Back Up never ends") { projects.backingUp == nil }
+    projects.open(other())
+    try waitFor("Opening never ends") { !projects.opening }
+    guard projects.title == "Meeting One", !FileManager.default.fileExists(atPath: copy.path) else {
+        throw Failure("Another file is taken for a project that was only looked at")
+    }
+    projects.open(other("Meeting Three"))
+    try waitFor("Opening the older project never ends") { !projects.opening }
+    guard projects.title == "Meeting Three" else { throw Failure("An older project doesn’t open: \(projects.message ?? "")") }
+}
+
+/// Nothing of a project runs once another opens, and nothing else opens during a backup.
+@MainActor private func checkSwitching(_ root: URL) throws {
+    let home = root.appending(path: "Switch"), previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
+    guard setenv("FLOWSTATE_HOME", home.path, 1) == 0 else { throw Failure("Cannot isolate project") }
+    defer { if let previous { setenv("FLOWSTATE_HOME", previous, 1) } else { unsetenv("FLOWSTATE_HOME") } }
+    let files = ["One", "Two"].map { root.appending(path: "Switch \($0).flowstate") }
+    for (i, file) in files.enumerated() {
+        let photo = try workspacePhoto(root.appending(path: "Switch \(i).jpg"), bytes: Data([UInt8(i)]))
+        try Catalogue.project(file, cache: home, create: true).save([photo])
+        try workspaceJPEG().write(to: home.appending(path: "Previews").appending(path: Imaging.key(photo, "embedded").file!))
+    }
+    let projects = Projects()
+    func opened(_ i: Int) throws {
+        try waitFor("Cannot open \(files[i].lastPathComponent)") { !projects.opening }
+        guard projects.file?.lastPathComponent == files[i].lastPathComponent else { throw Failure("\(projects.title) is open instead") }
+        projects.shown()
+    }
+    projects.open(files[0])
+    try opened(0)
+    guard let first = projects.library else { throw Failure("No project") }
+    first.startMonitoring()
+    // An Add that a returning drive continues starts like this.
+    func add() -> Bool {
+        first.run { try await Task.sleep(for: .seconds(60)) }
+        defer { first.job?.cancel(); first.job = nil }
+        return first.job != nil
+    }
+    projects.open(files[1])
+    guard !add(), !first.canUpdateOriginals, first.monitor == nil else { throw Failure("A project starts work while another opens") }
+    projects.stopOpening()
+    guard first.monitor != nil, add() else { throw Failure("A project does nothing after another one was stopped") }
+    projects.open(root.appending(path: "Switch None.flowstate"))
+    try waitFor("Opened nothing") { !projects.opening }
+    guard projects.library === first, first.error != nil, first.monitor != nil else { throw Failure("A project does nothing after another one failed") }
+    first.error = nil
+    first.change([first.photos[0].id]) { $0.rating = 3 }
+    guard try Catalogue.read(files[0], cache: home)[0].rating == 3 else { throw Failure("A project can’t save after another one failed") }
+    projects.open(files[1])
+    try opened(1)
+    first.startMonitoring()
+    guard !add(), first.monitor == nil else { throw Failure("A project starts work after another one opened") }
+
+    // Back Up holds the switch, and Stop lets go of it at once.
+    guard let other = projects.list.records.last, let current = projects.current else { throw Failure("Lost a project") }
+    projects.showWall()
+    let copy = root.appending(path: "Switch Backup.flowstate")
+    projects.backUp(other, to: copy)
+    projects.choose(other)
+    guard !projects.opening, projects.locked == "Finish backing up Switch One before switching projects" else { throw Failure("A project can be opened during Back Up") }
+    try waitFor("Back Up never ends") { projects.backingUp == nil }
+    guard projects.message == "Verified backup · Switch Backup.flowstate", FileManager.default.fileExists(atPath: copy.path) else {
+        throw Failure("Back Up says \(projects.message ?? "nothing")")
+    }
+    projects.backUp(other, to: root.appending(path: "Switch Stopped.flowstate"))
+    projects.stopBackup()
+    guard projects.locked == nil, projects.message == "Stopped backing up Switch One." else { throw Failure("Stop doesn’t end Back Up") }
+    projects.closeWall()
+
+    // Somebody rejects a photo for a reason.
+    projects.draw()
+    try waitFor("The project has no picture") { projects.list[current]?.picture != nil }
+    guard let second = projects.library else { throw Failure("No project") }
+    second.change([second.photos[0].id]) { $0.flag = .reject }
+    projects.showWall()
+    try waitFor("A rejected photo stays on the tile") { projects.list[current]?.picture == nil }
+    try waitFor("The picture of a rejected photo stays on disk") { !FileManager.default.fileExists(atPath: projects.list.picture(current).path) }
+
+    projects.closeWall()
+    second.change([second.photos[0].id]) { $0.flag = .none }
+    projects.draw()
+    try waitFor("The project has no picture again") { projects.list[current]?.picture != nil }
+
+    // A preset in Grid saves no thumbnail. The picture stays, and even without any thumbnail to draw a new one from.
+    let thumbnail = home.appending(path: "Previews").appending(path: Imaging.key(second.photos[0], "embedded").file!)
+    for lost in [false, true] {
+        if lost { try FileManager.default.removeItem(at: thumbnail) }
+        second.change([second.photos[0].id]) { $0.edits.exposure = lost ? 1 : 0.5 }
+        projects.showWall()
+        var drawn = false
+        Task { await projects.drawing?.value; drawn = true }
+        try waitFor("The picture is never drawn") { drawn }
+        guard projects.list[current]?.picture != nil, FileManager.default.fileExists(atPath: projects.list.picture(current).path) else {
+            throw Failure(lost ? "Without thumbnails the picture goes" : "A preset takes the picture away")
+        }
+        projects.closeWall()
+    }
+
+    // Also when quitting straight after.
+    second.change([second.photos[0].id]) { $0.flag = .reject }
+    NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+    let kept = ProjectList(home: home)[current]
+    guard kept?.picture == nil, kept?.summary?.photos == 1 else { throw Failure("A photo rejected before quitting stays on the tile") }
+
+    // Somebody can export into the folder of the pictures. Only the picture of a project that left the list may go.
+    let exported = ["Export.jpg", UUID().uuidString + ".jpg"].map { projects.list.folder.appending(path: $0) }, own = projects.list.picture(other.id)
+    for file in exported { try workspaceJPEG().write(to: file) }
+    func left(_ step: String, own expected: Bool) throws {
+        for file in exported where !FileManager.default.fileExists(atPath: file.path) { throw Failure("\(step) deletes \(file.lastPathComponent)") }
+        guard FileManager.default.fileExists(atPath: own.path) == expected else { throw Failure("\(step) \(expected ? "deletes" : "keeps") the picture of Switch One") }
+    }
+    projects.showWall()
+    projects.closeWall()
+    try left("Leaving Projects", own: true)
+    projects.showWall()
+    projects.remove(other)
+    projects.undoRemove()
+    projects.closeWall()
+    try left("Undo", own: true)
+    projects.showWall()
+    projects.remove(other)
+    try left("Remove from List", own: true)
+    projects.closeWall()
+    try left("Leaving Projects after Remove from List", own: false)
+    let next = Projects()
+    try waitFor("Cannot start again") { !next.opening }
+    try left("The next start", own: false)
+}
+
+/// Every project on one screen, with the mouse and the keyboard.
+@MainActor private func checkWall(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let home = root.appending(path: "Wall"), previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
+    guard setenv("FLOWSTATE_HOME", home.path, 1) == 0 else { throw Failure("Cannot isolate project") }
+    defer { if let previous { setenv("FLOWSTATE_HOME", previous, 1) } else { unsetenv("FLOWSTATE_HOME") } }
+    let names = ["Lake", "Night Sky", "Zoë’s Sunday"], files = names.map { root.appending(path: "Wall \($0).flowstate") }
+    for (i, file) in files.enumerated() {
+        let photo = try workspacePhoto(root.appending(path: "Wall/\(i).jpg"), bytes: Data([UInt8(i)]))
+        try Catalogue.project(file, cache: home, create: true).save([photo])
+    }
+    let projects = Projects()
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
+    let view = try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade))
+        .frame(width: 1320, height: 830).environment(\.controlActiveState, .key), in: window)
+    defer { view.close() }
+    window.orderBack(nil)
+    try waitFor("The first start doesn’t offer a project") { view.contains("New Project…") && view.texts.contains("No projects yet") }
+    for file in files {
+        projects.open(file)
+        try waitFor("Cannot open \(file.lastPathComponent)") { !projects.opening && !projects.showsWall && projects.file?.lastPathComponent == file.lastPathComponent }
+    }
+    func title(_ i: Int) -> String { "Wall " + names[i] }
+    func tile(_ i: Int) -> String? { view.labels.first { $0.hasPrefix(title(i) + ", 1 photo") } }
+    func click(_ name: String) throws {
+        let frame = view.frame(name)
+        guard !frame.isEmpty else { throw Failure("Cannot see \(name)") }
+        try window.click(window.convertPoint(fromScreen: CGPoint(x: frame.midX, y: frame.midY)))
+    }
+    func showWall() throws {
+        try click("\(projects.title), show projects")
+        try waitFor("A click on the project’s name doesn’t show the others") { projects.showsWall && tile(0) != nil && tile(1) != nil && tile(2) != nil }
+    }
+    func key(_ code: UInt16, _ text: String) throws {
+        func find(_ view: NSView) -> WorkspaceKeys.KeyView? {
+            if let view = view as? WorkspaceKeys.KeyView { return view }
+            for inner in view.subviews { if let found = find(inner) { return found } }
+            return nil
+        }
+        guard let keys = window.contentView.flatMap(find), let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: text,
+            charactersIgnoringModifiers: text, isARepeat: false, keyCode: code), keys.handle?(event) == true else { throw Failure("Key \(code) does nothing") }
+        try nextTurn("The key did nothing")
+    }
+    func opens(_ i: Int, _ how: String) throws {
+        try waitFor("\(how) doesn’t open \(names[i])") { !projects.opening && !projects.showsWall && projects.title == title(i) }
+        projects.shown()
+    }
+    try showWall()
+    guard tile(2)?.hasSuffix("Current project") == true, tile(0)?.hasSuffix("Opened today") == true else { throw Failure("The tiles say \(view.labels)") }
+    let library = projects.library
+    try key(53, "\u{1b}")
+    guard !projects.showsWall, projects.library === library else { throw Failure("Escape left the project") }
+    try showWall()
+    try click(tile(2)!)
+    guard !projects.showsWall, projects.library === library else { throw Failure("Choosing the open project read it again") }
+    try showWall()
+    try click(tile(0)!)
+    try opens(0, "A click")
+    // Lake is first now, then Zoë, then Night Sky.
+    try showWall()
+    try key(124, "")
+    try key(124, "")
+    try key(36, "\r")
+    try opens(1, "→ and Return")
+    try showWall()
+    for letter in "sun" { try key(1, String(letter)) }
+    try key(36, "\r")
+    try opens(2, "A typed name")
+
+    // An export goes on behind this screen and holds the project.
+    let lib = projects.library!
+    lib.unfinished = UnfinishedWork(left: 2, total: 3)
+    lib.job = Task { try? await Task.sleep(for: .seconds(60)) }
+    defer { lib.job?.cancel() }
+    try showWall()
+    try click(tile(0)!)
+    projects.choose(projects.list.records[1])
+    guard !projects.opening, projects.library === lib, projects.locked == "Finish exporting before switching projects", view.contains("Stop") else {
+        throw Failure("A project can be left during its export")
+    }
+    try key(53, "\u{1b}")
+    lib.job?.cancel()
+    lib.job = nil
+    lib.unfinished = nil
+
+    // A file that is gone, off the list and back.
+    try showWall()
+    try FileManager.default.removeItem(at: files[0])
+    projects.look()
+    try waitFor("A missing file isn’t named") { view.labels.contains { $0.contains("Project file not found") } }
+    guard let gone = projects.list.records.first(where: { $0.name == title(0) }) else { throw Failure("Lost a project") }
+    projects.remove(gone)
+    try waitFor("Undo is missing") { view.contains("Undo") && projects.list.records.count == 2 }
+    try click("Undo")
+    guard projects.list.records.count == 3 else { throw Failure("Undo doesn’t bring a project back") }
     return true
 }
 
@@ -1294,16 +1734,30 @@ let menuCheck = "--check-menu"
 @MainActor func checkMenu(_ projects: Projects) {
     reportCrashesHere()
     @MainActor func wait(_ failure: @autoclosure () -> String, _ ready: @MainActor () -> Bool) async throws {
-        for _ in 0..<200 {
+        for _ in 0..<100 {
             if ready() { return }
             try await Task.sleep(for: .milliseconds(100))
         }
-        throw Failure("Timed out after 20 s: \(failure())")
+        throw Failure("Timed out after 10 s: \(failure())")
     }
     Task {
         do {
             try await wait("No project") { projects.library != nil && !projects.busy }
             guard let lib = projects.library else { throw Failure("No project") }
+            // As the keyboard makes it, since a made-up ⇧⌘O also counts as ⌘O.
+            @MainActor func press(_ key: CGKeyCode, _ flags: CGEventFlags) -> Bool {
+                NSApp.mainMenu?.items.compactMap(\.submenu).forEach { $0.delegate?.menuNeedsUpdate?($0) }
+                guard let made = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true) else { return false }
+                made.flags = flags
+                return NSEvent(cgEvent: made).map { NSApp.mainMenu?.performKeyEquivalent(with: $0) == true } == true
+            }
+            @MainActor func item(_ title: String) -> String {
+                NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items).first { $0.title == title }.map { "\($0.isEnabled) \($0.keyEquivalent) \($0.keyEquivalentModifierMask.rawValue)" } ?? "none"
+            }
+            try await wait("⇧⌘O doesn’t show the projects: \(item("Projects…")), \(projects.canShowWall)") { projects.showsWall || press(31, [.maskCommand, .maskShift]) && projects.showsWall }
+            projects.remove(projects.list.records[1])
+            try await wait("⌘Z doesn’t bring a project back: \(item("Undo Remove from List"))") { projects.list.records.count == 2 || press(6, .maskCommand) && projects.list.records.count == 2 }
+            projects.closeWall()
             // Import starts here and not in the user's Pictures.
             let card = Projects.home.appending(path: "Card")
             try FileManager.default.createDirectory(at: card.appending(path: "DCIM"), withIntermediateDirectories: true)
@@ -1328,6 +1782,11 @@ let menuCheck = "--check-menu"
                 lib.sheet = nil
             }
             try await checkTrialMenu(lib) { failure, ready in try await wait(failure, ready) }
+            // Library was on screen, so its project no longer counts as opening.
+            try await wait("The app still thinks that its project is opening") {
+                var list = ProjectList(home: Projects.home)
+                return list.takeUnfinished() == nil
+            }
             exit(0)
         } catch {
             print(error.localizedDescription)
@@ -1647,6 +2106,95 @@ private struct LateField: View {
     try waitFor("The review did not finish") { lib.job == nil }
     guard lib.error == nil, try catalogue.load().count == 10, try files() == arrived else {
         throw Failure("Closing the window lost the review: \(lib.error ?? lib.status)")
+    }
+    return true
+}
+
+/// The tick in Export, with the mouse and the keyboard.
+@MainActor private func checkLightroomExport(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Lightroom", directoryHint: .isDirectory)
+    let folder = base.appending(path: "Copies", directoryHint: .isDirectory), tick = "Include edits for Lightroom"
+    try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+    let first = base.appending(path: "first.jpg"), jpeg = try workspaceJPEG()
+    try jpeg.write(to: first)
+    // Export copies a RAW and never decodes it.
+    let bytes = jpeg + Data([1])
+    var raw = try workspacePhoto(base.appending(path: "raw.CR3"), bytes: bytes, width: 24, height: 16)
+    try bytes.write(to: raw.url)
+    raw.edits.exposure = 1
+    var copy = raw
+    copy.virtualCopy = "Second"
+    copy.edits.exposure = -1
+    var film = FinishingEdits()
+    (film.grain, film.grainType, film.vertical) = (20, .coarse, 10)
+    copy.edits.finishing = film
+    copy.edits.crop = .square
+    let stage = try Stage(base.appending(path: "Project"), photo: first, others: [raw, copy]), lib = stage.lib
+    defer { stage.close(); lib.previousExport = nil }
+    lib.selected = [raw.id, copy.id]
+    func names() throws -> [String] { try manager.contentsOfDirectory(atPath: folder.path).sorted() }
+    func exposure(_ name: String) throws -> String? {
+        try XMLDocument(contentsOf: folder.appending(path: name)).nodes(forXPath: "//@*[local-name()='Exposure2012']").first?.stringValue
+    }
+    var options = ExportOptions()
+    (options.format, options.conflict) = (.raw, .replace)
+    var plan: Result<DeliveryBatch.Previous, Error>?
+    Task {
+        do { plan = .success(try await lib.worker.prepareExport([raw], catalogue: lib.photos, folder: folder, options: options).previous) }
+        catch { plan = .failure(error) }
+    }
+    try waitFor("No export plan") { plan != nil }
+    lib.previousExport = try plan?.get()
+    func open() throws {
+        try stage.click("Export…")
+        try waitFor("Export does not offer the last folder: \(stage.spoken.texts)") { stage.spoken.texts.contains(folder.path) && stage.spoken.contains(tick) }
+        try stage.click(tick)
+    }
+    try open()
+    try stage.key(53, "\u{1b}")
+    guard lib.sheet == nil, try names().isEmpty, lib.previousExport?.options.includeLightroomEdits == false else { throw Failure("Escape kept the tick or wrote a file") }
+
+    try open()
+    try waitFor("Export is not ready") { stage.spoken.contains("Export 2 photos") }
+    try stage.click("Export 2 photos")
+    try waitFor("Export did not start: \(lib.error ?? "")") { lib.sheet == nil }
+    try waitFor("Export did not finish") { lib.job == nil }
+    let written = ["raw-2.CR3", "raw-2.xmp", "raw.CR3", "raw.xmp"]
+    guard try names() == written, try exposure("raw.xmp") == "1", try exposure("raw-2.xmp") == "-1",
+          lib.previousExport?.options.writesLightroomEdits == true, lib.previousExport?.options.conflict == .skip,
+          lib.exportSummary?.title == "Exported for Lightroom", lib.exportSummary?.details == ["Left out · Transform · raw-2.CR3", "Changed · Grain uses the Standard type · raw-2.CR3",
+                                         "Changed · Check the crop, which was made with Transform on · raw-2.CR3"] else {
+        throw Failure("Export wrote \(try names()), \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
+    }
+    try stage.click("Done")
+    // The saved choice comes back with Export Again, which leaves what is there.
+    try Data([1]).write(to: folder.appending(path: "raw.xmp"))
+    lib.exportAgain()
+    try waitFor("Export Again did not finish") { lib.job == nil }
+    guard try names() == written, try Data(contentsOf: folder.appending(path: "raw.xmp")) == Data([1]), try Data(contentsOf: raw.url) == bytes,
+          lib.exportSummary?.title == "Nothing exported" else { throw Failure("Export Again changed files: \(lib.exportSummary?.title ?? "no summary")") }
+    try stage.click("Done")
+
+    // No edits go along here, so Lightroom is no part of it, even when a drive without a Trash keeps the previous file.
+    let plain = base.appending(path: "Plain", directoryHint: .isDirectory)
+    try manager.createDirectory(at: plain, withIntermediateDirectories: true)
+    try Data([2]).write(to: plain.appending(path: "raw.CR3"))
+    var batch: Result<DeliveryBatch, Error>?
+    Task {
+        do { batch = .success(try await lib.worker.prepareExport([raw], catalogue: lib.photos, folder: plain, options: options) { _ in throw Failure("No Trash") }) }
+        catch { batch = .failure(error) }
+    }
+    try waitFor("No plan for a plain RAW") { batch != nil }
+    if let ready = try batch?.get() { lib.export(ready) }
+    try waitFor("Export does not ask before replacing") { stage.spoken.contains("Replace") }
+    // On macOS 26 this click is lost in a window that nobody sees, for a reason not found yet. A real mouse on a window
+    // on the screen reached the button there, so VoiceOver's press stands in for it.
+    if ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 { try stage.spoken.press("Replace") } else { try stage.click("Replace") }
+    try waitFor("The plain RAW did not finish") { lib.job == nil && lib.replacement == nil }
+    guard lib.exportSummary?.title == "Exported", lib.exportSummary?.details == ["Replaced · raw.CR3 · Previous file kept as raw-2.CR3."],
+          try manager.contentsOfDirectory(atPath: plain.path).sorted() == ["raw-2.CR3", "raw.CR3"] else {
+        throw Failure("A plain RAW reads \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
     }
     return true
 }
@@ -3233,6 +3781,11 @@ func checkMixedDeliveries(_ root: URL) throws {
     drag(.move, 30, 10)
     NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
     let quit = try catalogue.load()[2].edits.framing
+    drag(.move, 20, 0)
+    projects.showWall()
+    guard projects.showsWall, try catalogue.load()[2].edits.framing != quit else { throw Failure("Showing the projects lost the crop") }
+    projects.closeWall()
+    try key("r")
     drag(.move, -50, 0)
     projects.open(root.appending(path: "Missing.flowstate"))
     try waitFor("The missing project never reported back") { !projects.opening }
@@ -3929,7 +4482,8 @@ func checkMixedDeliveries(_ root: URL) throws {
     library.scope = .folder(archive.deletingLastPathComponent().path)
     library.includeSubfolders = false
     if hasSession { library.heldPanel = "Basic" }
-    projects.open(nil)
+    _ = try Catalogue(at: home)
+    projects.open(projects.list.defaultFile)
     guard projects.opening && projects.busy else { throw Failure("The project opened synchronously") }
     try waitFor("Project did not finish opening") { !projects.opening }
     guard projects.library !== library else { throw Failure("Project did not open") }
@@ -4515,28 +5069,11 @@ func checkMixedDeliveries(_ root: URL) throws {
     return "PASS live search, typed numbers, slider focus, Space, culling and interrupted Auto Sync drags"
 }
 
-/// Sample both ends of the caption, including the frame number which has its own ink.
+/// The stars at the left of the caption and the quiet mark for an edited photo at the right. MarkChecks measures the marks on the photo.
 @MainActor private func checkFilmstrip(_ root: URL, ratio: (Color, Color) -> Double) throws {
     var photo = try workspacePhoto(root.appending(path: "rated.jpg"), bytes: Data())
     photo.rating = 5
-    // The reject mark as drawn, on the mount and beside it.
-    var rejected = photo
-    (rejected.flag, rejected.rating) = (.reject, 0)
-    for (current, surface) in [(true, Color.mount), (false, .selected)] {
-        let cell = FilmstripCell(engine: Imaging(previews: root), photo: rejected, issue: nil, number: 8, current: current, selected: true, side: 100, originalRevision: 0)
-        let renderer = ImageRenderer(content: cell.background(Color.well))
-        renderer.scale = 3
-        guard let image = renderer.cgImage else { throw Failure("No filmstrip image") }
-        let pixels = NSBitmapImageRep(cgImage: image)
-        var best = 0.0
-        for y in (image.height - 54)..<image.height {
-            for x in 0..<image.width {
-                guard let ink = pixels.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), ink.redComponent > ink.greenComponent + 0.15 else { continue }
-                best = max(best, ratio(Color(nsColor: ink), surface))
-            }
-        }
-        guard best >= 3 else { throw Failure(String(format: "Reject mark at %.2f to 1", best)) }
-    }
+    photo.edits.exposure = 1
     let viewer = Imaging(previews: root)
     for (current, selected, surface) in [(true, true, Color.mount), (false, true, .selected), (false, false, .well)] {
         for export in [nil, ExportMark.waiting, .unfinished] {
@@ -4546,14 +5083,12 @@ func checkMixedDeliveries(_ root: URL) throws {
             renderer.scale = 3
             guard let image = renderer.cgImage else { throw Failure("No filmstrip image") }
             let pixels = NSBitmapImageRep(cgImage: image)
-            let half = image.width / 2
-            caption: for start in [0, half] {
+            for (name, columns, least) in [("Stars", 0..<(image.width / 2), 4.5), ("Edited mark", (image.width * 4 / 5)..<image.width, 3.0)] {
+                var best = 0.0
                 for y in (image.height - Int(18 * renderer.scale))..<image.height {
-                    for x in start..<(start + half) {
-                        if let ink = pixels.colorAt(x: x, y: y), ratio(Color(nsColor: ink), surface) >= 4.5 { continue caption }
-                    }
+                    for x in columns { if let ink = pixels.colorAt(x: x, y: y) { best = max(best, ratio(Color(nsColor: ink), surface)) } }
                 }
-                throw Failure("Filmstrip text contrast below 4.5 to 1")
+                guard best >= least else { throw Failure(String(format: "\(name) in the filmstrip at %.2f to 1", best)) }
             }
         }
     }
@@ -5042,6 +5577,22 @@ private func checkImportSafety() throws -> Bool {
     try waitFor("The tile did not appear") { settled.duration(to: .now) > .milliseconds(500) }
     engine.show(next, for: later, new: true)
     guard FileManager.default.fileExists(atPath: shared.path) else { throw Failure("An edit of the photo deletes the preview its copy shows") }
+
+    // The tile of a JPEG without a saved picture, while its drive is away and after it is back.
+    let source = folder.appending(path: "away.jpg"), jpeg = try workspaceJPEG()
+    var lost = try workspacePhoto(source, bytes: jpeg, width: 24, height: 16)
+    lost.edits.exposure = 1
+    func tile(_ revision: Int) -> FrameView { FrameView(engine: engine, photo: lost, edge: 640, originalRevision: revision) }
+    let host = NSHostingView(rootView: tile(0))
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    let gone = ContinuousClock.now
+    try waitFor("The tile did not settle") { gone.duration(to: .now) > .milliseconds(500) }
+    guard engine.cachedPreview(lost, edge: 640) == nil else { throw Failure("The tile drew a photo that is away") }
+    try jpeg.write(to: source)
+    host.rootView = tile(1)
+    host.layoutSubtreeIfNeeded()
+    try waitFor("The tile of a JPEG stays unavailable after the drive is back") { engine.cachedPreview(lost, edge: 640) != nil }
     return true
 }
 
@@ -5067,14 +5618,14 @@ private func checkImportSafety() throws -> Bool {
     defer { sqlite3_close(writer) }
     guard sqlite3_open(folder.appending(path: "Catalogue.sqlite").path, &writer) == SQLITE_OK,
           sqlite3_exec(writer, "BEGIN EXCLUSIVE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot hold project open") }
-    projects.open(nil)
+    projects.open(projects.list.defaultFile)
     try nextTurn("The window did not respond while the catalogue was locked")
     guard projects.opening else { throw Failure("Blocked project read held the window") }
     projects.stopOpening()
     guard !projects.busy, projects.library === current, sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else {
         throw Failure("Stopping a blocked open replaced the current project")
     }
-    projects.open(nil)
+    projects.open(projects.list.defaultFile)
     try waitFor("Reopen did not finish after the drive returned") { !projects.opening }
     guard let lib = projects.library, lib.develop, lib.current == photos[1].id,
           lib.cull(.rate(5, advance: false)), try db.load().map(\.rating) == [0, 5] else {
@@ -5170,9 +5721,10 @@ private func checkImportSafety() throws -> Bool {
         if let previous { setenv("FLOWSTATE_HOME", previous, 1) }
         else { unsetenv("FLOWSTATE_HOME") }
     }
+    _ = try Catalogue(at: root.appending(path: "BlockedSwitch"))
     let projects = Projects(library: lib)
     try waitFor("Cannot switch projects while the drive is blocked") { !projects.busy }
-    projects.open(nil)
+    projects.open(projects.list.defaultFile)
     try waitFor("Cannot close the old project") { !projects.opening }
     guard projects.library !== lib, lib.exportSummary == nil else { throw Failure("Unverified export reported") }
     var search: Result<OriginalSearch, Error>?
@@ -5297,6 +5849,11 @@ private func checkImportSafety() throws -> Bool {
     guard try quit(library, projects, answer: false) == ([], true) else { throw Failure("Quitting asks after an export") }
 
     // Quit as a file is being written, each time with one more finished. Export Again takes the same way out.
+    // Each file that is being written can still be finished, near the end all of them.
+    let atOnce = try result("Export plan") {
+        try await library.worker.prepareExport(library.selection, catalogue: library.photos, folder: folder, options: ExportOptions()).workers(memory: library.worker.memory)
+    }
+    var cutShort = 0
     for attempt in 0..<4 {
         let place = try destination("Quit \(attempt)")
         if attempt == 3 {
@@ -5309,11 +5866,16 @@ private func checkImportSafety() throws -> Bool {
             let hidden = try files(place).map { $0.hasPrefix(".") }
             return hidden.contains(true) && hidden.count { !$0 } >= attempt
         }
+        let left = library.unfinished?.left ?? 0
         let answer = try quit(library, projects, answer: true)
         let count = try whole(place)
-        guard answer.asked.count == 4, answer.ends, library.job == nil, count >= attempt, count < total else { throw Failure("Quit ends with \(count) files, asked \(answer.asked)") }
+        guard answer.asked.count == 4, answer.ends, library.job == nil, count >= attempt, count <= total - left + atOnce else {
+            throw Failure("Quit ends with \(count) files, asked \(answer.asked), \(atOnce) at once")
+        }
+        if count < total { cutShort += 1 }
         library.cancelPresentation()
     }
+    guard cutShort > 0 else { throw Failure("Quit never came before the end of an export") }
 
     // Copying in from a card stops the same way.
     let copies = try destination("Copies")

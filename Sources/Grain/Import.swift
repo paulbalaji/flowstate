@@ -237,6 +237,7 @@ extension Imaging {
         }
         var dngDigest: String?
         var corrections: sg_lens_corrections?
+        var cameraFile: Data?
         let image: CGImage
         if let bytes {
             if CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString {
@@ -262,6 +263,7 @@ extension Imaging {
                 }
                 dngDigest = Self.dngDigest(input, data)
                 corrections = LensCorrections.read(data)
+                cameraFile = data
                 image = try cameraPreview(data, edits: .rawDefaults)
             } else {
                 image = try savedPicture(input)
@@ -270,6 +272,9 @@ extension Imaging {
         var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer, correctable: corrections?.adjustable == true,
                                  width: image.width, height: image.height)
         photo.dngDigest = dngDigest
+        if photo.isRaw, let data = bytes ?? cameraFile, let corrected = LightroomCopy.correctedTime(photo, data) {
+            photo.takeCorrection(corrected, from: data)
+        }
         photo.picture = Picture(image)?.signature
         let preview = bytes == nil ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
         if let file = file(preview) {
@@ -759,7 +764,7 @@ package actor ImportBatch {
 
     package struct Original: Sendable {
         package let source: URL
-        let url: URL
+        package let url: URL
         let digest: String
         let stamp: FileStamp
     }

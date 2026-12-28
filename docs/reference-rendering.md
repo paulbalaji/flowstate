@@ -71,6 +71,64 @@ The highest mean went from 0.254 to 0.275, the highest p95 from 0.506 to
 0.481 and the lowest linear Y SSIM from 0.999897 to 0.999890. These figures
 exclude the embedded Apple import and Adobe Monochrome.
 
+### ProRAW Exposure with Colour and Apple ProRaw
+
+The [three public ProRAW files](#compare-iphone-18-pro-linear-dngs) used
+different profiles in flowstate (`9466db97`) and Lightroom. Classic 16.1,
+process 15.4, reported
+Apple Embedded Color Profile and Apple ProRaw on all 57 exports. These
+were 960 px sRGB JPEGs with sharpening, noise reduction and optional lens
+correction set to zero. The [earlier import scores](raw-profiles.md#compare-an-untouched-iphone-18-pro-import)
+used native TIFFs with sharpening 50 and colour noise reduction 25.
+
+Compare the same reduced camera samples at 0 EV. Colour uses the DNG
+matrices and baseline exposure with the common curve in
+`raw_develop.profileJob`. The embedded comparison (`sg_raw_render` with
+no external profile) uses the phone's spatial gain table and tone curve
+together. All three photos were previously inspected. None passed all
+three parity thresholds with either treatment.
+
+| Rear camera | Colour mean ΔE00 | Embedded mean ΔE00 |
+| --- | ---: | ---: |
+| Main | 14.58 | 1.26 |
+| Ultra wide | 3.41 | 0.92 |
+| Telephoto | 4.10 | 1.53 |
+| Mean | 7.36 | 1.23 |
+
+Adding just the gain to Colour raised the mean to 24.18. Removing gain
+from the embedded treatment gave 16.85. Keep Colour unchanged and label
+the reference profile when reporting differences.
+
+In the +2 EV [gradient](#moving-local-exposure-before-white-recovery),
+measure 100 × 100 px at (400, 36) from the top left. Median Lab chroma
+in Colour and Classic was 19.5 and 28.5 on the main sky, 30.0 and 36.1
+on the ultra wide sky, and 13.4 and 17.1 on telephoto glass. No channel
+reached 1 before the Colour curve in either sky patch. The paler blue
+here occurs below the clipping threshold.
+
+`raw_iphone.Calibration.import` folds Basic Exposure into the baseline
+before `iphone_import.Tone.apply` looks up gain. A diagnostic used the
+same mask weights as Colour and compared two inputs to the table, once
+with the edit and once at baseline. Both multiplied the edited light by
+the resulting gain before the embedded curve. In the main sky patch
+the +2 EV gradient reduced median gain from 2.01 to 1.52 when the lookup
+included the edit. With the same SDR endpoint handling, the following
+means give each photo equal weight.
+
+| Exposure | Colour mean ΔE00 | Embedded, edited lookup mean ΔE00 | Embedded, baseline lookup mean ΔE00 |
+| --- | ---: | ---: | ---: |
+| Gradient +2 EV | 6.77 | 4.63 | 1.61 |
+| Basic −1 EV | 7.30 | 2.53 | 1.41 |
+| Basic +1 EV | 5.98 | 3.16 | 3.38 |
+| Basic +2 EV | 4.32 | 5.95 | 5.94 |
+
+For an Apple ProRaw comparison, sample gain at baseline and apply mask
+Exposure before the embedded curve. This is a candidate for matching
+local edits only. It still gave 81,088 white pixels on the telephoto
+gradient against 26,378 in Classic. Basic +2 EV and a +2 EV mask give
+different targets in Classic. Neither lookup establishes how Classic
+works internally.
+
 ## Verify the required RAW cameras
 
 Use the [seven-camera list](../README.md#required-raw-cameras) for new fixtures and sign-off. Pause other model-specific investigations. Historical captures remain useful controls. Keep all originals, generated scripts, catalogues and reports private.
@@ -1335,6 +1393,122 @@ Both frames came from one shoot. On frame 05 the same treatment
 introduced five new reversals on Monochrome −100 and increased missed
 changes from 688 to 1,483. Count a miss when Lightroom moves more
 than 1 L\* and the prediction moves less than 0.25 L\*.
+
+### RAW Exposure at the white point
+
+At `368116a4`, Basic and a mask covering the whole photo lose highlights
+at different stages. Both work in linear ProPhoto RGB. Basic scales the
+scene before [neutralising saturated sites](../Zig/sdr_profile.zig#L1739).
+The built-in profile [clips each channel to 1](../Zig/sdr_profile.zig#L372)
+before applying the tone curve. When all three reach white, Develop can
+retain their common excess, but the differences between them are gone.
+The [Metal profile](../Zig/preview.metal#L332) uses the same order.
+
+The [mask](../Zig/masks.zig#L361) multiplies the result **after** the
+curve. At +2 EV every channel on both frames was exactly four times
+its reset value before delivery. There is no further highlight roll-off.
+[Output gamut mapping](../Zig/gamut.zig#L136) squeezes the colour towards
+white. In the GR III sunset the red and blue channels already exceed
+green at reset. Where the gradient takes (0.523, 0.427, 0.476) to
+(1.160, 0.948, 1.056), red and blue run out of room before green.
+That leaves a pink band along the edge of the white area.
+
+Use As Shot and Colour, reduce the upright RAW with `sg_raw_reduce`,
+then count pixels with **all three channels above 1** from
+`sg_raw_profile_linear` before encoding. Use a full-strength linear mask
+from (1, 0) to (2, 0). Each column counts pixels across the entire frame.
+
+| Public sample | Pixels | Reset | Basic +1 EV | Mask +1 EV | Basic +2 EV | Mask +2 EV |
+|---|---:|---:|---:|---:|---:|---:|
+| GR III pixls51870_200_1, 800 × 1200 | 960,000 | 2 | 88 | 63,896 | 6,889 | 315,623 |
+| 5D IV Photography Blog 53, 640 × 960 | 614,400 | 0 | 0 | 42,736 | 0 | 176,462 |
+
+Check delivered white separately with `sg_raw_profile`. At +2 EV in
+Basic, 6,825 GR III pixels with all channels below 1 at reset became
+65535 in all three ProPhoto RGB16 channels. The Canon had none. Raising
+local Highlights, Shadows, Whites or Contrast individually to +100 gave
+no such pixels on either photo. These are two diagnostic frames only.
+Matching the mask to Basic alone would still lose colour in the Ricoh sky.
+
+### Moving local Exposure before white recovery
+
+Add mask stops to Basic in scene light. Keep the weights for rebuilding
+white tied to the sensor so a feather cannot move the saturation threshold.
+On reduced noisy photos scale the estimated spread with the light too.
+
+Compare Colour at 960 px
+against Classic 16.1, process 15.4, using full coverage and a linear
+gradient from (0.2, 0.5) to (0.8, 0.5) at −2, −1, +0.5, +1, +2 and +4 EV.
+On seven held-back photos (one per camera), mean ΔE00 over 84 renders
+fell from 5.54 to 2.99. Raising exposure added no pure white sRGB8 pixels
+compared with the previous masks at the same settings.
+
+To check whether darkening turns a pixel white, compare each masked
+render with the same photo at reset. Count positions where all three
+channels reach the maximum and at least one was below it at reset.
+At `9466db97` the count was zero in both sRGB8 and linear sRGB16 across
+84 negative masks (21 previously inspected photos, both shapes at −1
+and −2 EV). The original 3,028 flags compared the 14 held-back negative
+gradients with the previous masks. Every flagged pixel was white at reset.
+The old mask dimmed the result after the curve. With Exposure before the
+curve, a small reduction can leave the scene above white. The largest
+connected patch was a lamp on the α7 IV at −1 EV (1,043 pixels within
+44 × 31 px). Keep the shared exposure stage.
+
+Reproduce the reversal on α7 IV dkamera 06 at pixel (432, 0), counting
+from zero at top left. From +2 to +4 EV the full mask loses 0.00729
+linear sRGB luminance. Basic differs by at most one 16-bit code per
+channel at both stops, so the reversal is present in Basic too. With
+noise averaging disabled on this reduction the pixel stays white at
+both stops. The noise estimate changes the response at the white endpoint
+even when the input to the curve stays clipped. This separate brightness
+reversal remains open.
+
+### Raising RAW Exposure past white
+
+Keep the shared Exposure stage at `99c99788`. We rejected a curve that
+reduced the number of pure white pixels but left much of the same detail
+missing. On the iPhone telephoto at +2 EV, white fell from 8.41% to
+2.17% against Classic's 0.28%. No channel changed by more than five
+codes out of 255 anywhere on that photo.
+
+Use the same 21 previously inspected photos and 960 px Develop comparisons
+as above. On the 14 working photos, select near-neutral pixels with C*
+below 5 and reset L* between 79 and 81. Seven photos had at least 40
+such samples on a two-pixel grid. The median of their median L* values
+in Classic rose to 93.13 at +1 EV and 98.62 at +2 EV. At +2 EV the
+medians ranged from 97.56 to 98.67. Similar responses alone cannot
+establish whether Classic uses the surroundings. In the same lightness
+range, selecting reset C* from 10 to 35 gave median chroma of 14.85 at
+reset, 8.36 at +1 EV and 2.06 at +2 EV across 11 photos.
+
+In the trial, let g be the combined Exposure gain above unity. Keep
+reset whites white. For each extreme channel x in exposed linear
+ProPhoto, set k to the larger of 0.5 and x/g. Leave x unchanged up to
+k. Above k, with r = 1 − k, use
+`1 − r² (2.75 − x) / (r (2.75 − k) + 1.75 (x − k))` until x reaches
+2.75, then use white. Keep the relative middle channel position from
+reset. Limit the noise estimate on reduced frames so that the two
+samples stay equally far from the centre near white.
+
+Score the remaining seven photos once each. The following means weight
+each photo equally. White requires all three sRGB8 channels at 255.
+The brightest tenth uses Classic linear Y at the same exposure.
+
+| Basic | White before (%) | White trial (%) | Classic white (%) | Brightest tenth mean ΔE00 before | Trial | Brightest tenth p95 ΔE00 before | Trial |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| +1 EV | 0.798 | 0.342 | 0.171 | 2.324 | 2.319 | 5.135 | 5.049 |
+| +2 EV | 3.136 | 0.695 | 0.329 | 1.871 | 1.760 | 4.970 | 4.579 |
+
+Over −1, 0, +1 and +2 EV, whole-photo mean or p95 ΔE00 increased on
+9 of 28 renders. The largest increases were 0.00450 and 0.00237
+respectively. At +1 and +2 EV, 9 of 14 full masks and 9 of 14 gradients
+also regressed. No pixel darkened across the sampled stops with Basic
+or a full mask, including the α7 IV lamp. Across the seven held-back
+photos, seven gradient samples lost less than one linear 16-bit
+luminance code each. The noise limit alone changed 3,254 of 13,129,920
+pixels on the 21 reduced photos at reset, by at most two sRGB8 codes.
+Check that endpoint separately before changing the profile.
 
 ### Exposure through zero in Develop
 

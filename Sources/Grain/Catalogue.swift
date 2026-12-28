@@ -1,5 +1,6 @@
 import Foundation
 import GrainZig
+import ImageIO
 import os
 
 package struct Failure: LocalizedError {
@@ -283,6 +284,12 @@ package struct Photo: Identifiable, Codable, Sendable {
     }
     package var format: String { url.pathExtension.uppercased() }
 
+    /// The camera's own time stays in `capture`, even where ImageIO prefers the one in the metadata.
+    mutating func takeCorrection(_ time: String, from data: Data) {
+        if let original = Self.rawTime(data)[kCGImagePropertyExifDateTimeOriginal] { capture = original }
+        if !capture.isEmpty, time != capture { correctedCapture = time }
+    }
+
     // Relinking can change the source URL between an edit and its undo or redo.
     package func restoringChanges(from snapshot: Photo) -> Photo {
         var restored = snapshot
@@ -301,6 +308,8 @@ package struct Photo: Identifiable, Codable, Sendable {
                 restored.photographer = artist
             }
             restored.correctable = correctable
+            // A time can only be corrected here once it is known, so this one came with the file.
+            if snapshot.capture.isEmpty { restored.correctedCapture = correctedCapture }
             restored.requiresLensWarp = requiresLensWarp
             restored.nefWarpChecked = nefWarpChecked
             restored.picture = picture
@@ -424,6 +433,43 @@ package final class Catalogue {
         }
     }
 
+    /// For reading a file that isn't open.
+    private init(reading file: URL, cache: URL) throws {
+        guard !Self.needsRecovery(file) else { throw Failure("This project needs recovery. Open it first.") }
+        self.file = file
+        rendering = Rendering.current
+        projectURL = ProjectList.isDefault(file) ? nil : file
+        previews = cache.appending(path: "Previews")
+        location = WriteLocation(file.deletingLastPathComponent())
+        var handle: OpaquePointer?
+        guard sg_catalogue_read(file.path, projectURL != nil, Int64(rendering), &handle) == 0, let handle else {
+            defer { sg_catalogue_close(handle) }
+            throw location.catalogueFailure(handle)
+        }
+        db = handle
+    }
+
+    /// The photos of a project that isn't open, as an earlier version may have left them.
+    /// Nothing changes on its drive.
+    package static func read(_ file: URL, cache: URL) throws -> [Photo] {
+        var photos = [Photo]()
+        try Catalogue(reading: file, cache: cache).readPhotos { photo, _ in
+            try Task.checkCancellation()
+            photos.append(photo)
+        }
+        return photos
+    }
+
+    private static func needsRecovery(_ file: URL) -> Bool {
+        ["-journal", "-wal", "-shm"].contains { suffix in
+            var info = stat()
+            return lstat(file.path + suffix, &info) == 0
+        }
+    }
+
+    /// Whether this Default catalogue holds nothing at all. True only if that is certain.
+    static func isUntouched(_ file: URL) -> Bool { !needsRecovery(file) && sg_catalogue_untouched(file.path) }
+
     deinit {
         // A project can live on a removable drive. Transfer sole ownership
         // of its final close so a stalled filesystem cannot hold the window.
@@ -434,6 +480,9 @@ package final class Catalogue {
     }
 
     private func failure() -> Failure { location.catalogueFailure(db) }
+
+    /// Nothing can save while another project takes over, and never again once it has.
+    package func hold(_ held: Bool) throws { try check(sg_catalogue_hold(db, held)) }
 
     package func revision() throws -> Int64 {
         let current = sg_catalogue_revision(db)
@@ -469,7 +518,6 @@ package final class Catalogue {
         }
         upgrade = nil
         var photos = [Photo](), changes = [Photo]()
-        var checkCrops = [Int]()
         var affected = Set<Int>(), formerPairs = Set<PathKey>(), rawReview = Set<Int>()
         var changedRAW = [String: Int](), uncertainRAW = [String: Int]()
         try readPhotos { original, record in
@@ -478,11 +526,8 @@ package final class Catalogue {
                 var profile: String?
                 if photo.renderingVersion < 3 && rendering >= 3 {
                     if photo.isRaw {
-                        affected.insert(photos.count)
                         let model = photo.camera.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if sg_known_raw(model.uppercased(), photo.format) {
-                            changedRAW[photo.displayCamera, default: 0] += 1
-                        } else {
+                        if !sg_known_raw(model.uppercased(), photo.format) {
                             rawReview.insert(photos.count)
                             uncertainRAW[model.isEmpty ? "Unknown camera" : photo.displayCamera, default: 0] += 1
                         }
@@ -493,26 +538,16 @@ package final class Catalogue {
                     // Keep this evidence in the upgrade review, never in new edits.
                     if photo.isRaw, let detail = edits?["finishing"] as? [String: Any],
                        ["disableRawSharpening", "disableRawLuminanceNoiseReduction", "disableRawColorNoiseReduction"]
-                        .contains(where: { detail[$0] as? Bool == true }) {
-                        affected.insert(photos.count)
-                        if photo.virtualCopy == nil { formerPairs.insert(PathKey(photo.url.deletingPathExtension().path)) }
+                        .contains(where: { detail[$0] as? Bool == true }), photo.virtualCopy == nil {
+                        formerPairs.insert(PathKey(photo.url.deletingPathExtension().path))
                     }
                     profile = (edits?["basic"] as? [String: Any])?["profile"] as? String ?? "Standard"
                 }
-                if photo.isRaw, photo.renderingVersion == 3 {
-                    let tone = photo.edits.basic ?? BasicEdits()
-                    if tone.highlights != 0 || tone.shadows != 0 || tone.whites != 0 || tone.blacks != 0 ||
-                        (photo.edits.finishing?.grain ?? 0) > 0 || photo.edits.cropsAfterTransform {
-                        affected.insert(photos.count)
-                        changedRAW[photo.displayCamera, default: 0] += 1
-                    }
+                if Rendering.changes(photo, profile: profile, to: rendering) {
+                    affected.insert(photos.count)
+                    if photo.isRaw, !rawReview.contains(photos.count) { changedRAW[photo.displayCamera, default: 0] += 1 }
                 }
                 photo.updateRendering(to: rendering, previousProfile: profile)
-                let changedProfile = profile.map { $0 != "Standard" && $0 != Profile.colour.rawValue } ?? false
-                if !photo.isRaw {
-                    if changedProfile { affected.insert(photos.count) }
-                    else if photo.edits != Edits() { checkCrops.append(photos.count) }
-                }
                 changes.append(photo)
             }
             photos.append(photo)
@@ -526,8 +561,6 @@ package final class Catalogue {
             }
             let backup = try schemaBackup ?? backupBeforeUpdate(to: rendering)
             try save(changes)
-            // Checking orientation can open an original. Finish the schema write first.
-            for slot in checkCrops where photos[slot].hasDeliveryEdits { affected.insert(slot) }
             upgrade = Upgrade(slots: affected, rawReview: rawReview, changedRAW: changedRAW,
                               uncertainRAW: uncertainRAW, backup: backup)
         }

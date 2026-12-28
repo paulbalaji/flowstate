@@ -69,7 +69,8 @@ final class Library {
                 draft = nil
                 // A filter or rating can take the photo away. Its crop is saved once the list has settled.
                 if let oldValue, let pendingCrop, undo?.isUndoing != true, undo?.isRedoing != true {
-                    DispatchQueue.main.async { [weak self] in self?.save(pendingCrop, to: oldValue) }
+                    leftCrops.append((pendingCrop, oldValue))
+                    DispatchQueue.main.async { [weak self] in self?.saveLeftCrops() }
                 }
                 crop.cancelDrag()
                 pendingCrop = nil
@@ -307,7 +308,24 @@ final class Library {
         return false
     }
 
+    /// Crops of photos that were left a moment ago.
+    @ObservationIgnored private var leftCrops = [(edits: Edits, photo: Photo.ID)]()
+
     @discardableResult
+    private func saveLeftCrops() -> Bool {
+        while !leftCrops.isEmpty {
+            let crop = leftCrops.removeFirst()
+            guard save(crop.edits, to: crop.photo) else { return false }
+        }
+        return true
+    }
+
+    /// Before leaving the project or quitting.
+    func keepEverything() -> Bool {
+        let left = saveLeftCrops()
+        return keepTool() && left
+    }
+
     private func save(_ pending: Edits, to id: Photo.ID) -> Bool {
         guard let photo = photos.first(where: { $0.id == id }) else { return true }
         var updated = photo.edits
@@ -710,7 +728,28 @@ final class Library {
     /// The photos of the last import that would make a stack or join one. Gone with the next action, not when
     /// something in the background updates the grid.
     private(set) var burstOffer: (photos: [Photo.ID], earlier: [Photo.ID], label: String)?
-    var status = "Ready" { didSet { exportedFolder = nil } }
+    var status = "Ready" {
+        didSet {
+            exportedFolder = nil
+            statusIsAboutEdit = editing
+            if !editing { otherStatus = status }
+        }
+    }
+    /// Undo and Redo take back what such a message says, so it goes with them. Anything else on the line stays.
+    @ObservationIgnored private var statusIsAboutEdit = false
+    @ObservationIgnored private var otherStatus = "Ready"
+    @ObservationIgnored private var editing = false
+
+    /// Whatever the line says in the same moment is about this edit.
+    private func edited() {
+        guard !editing else { return }
+        editing = true
+        DispatchQueue.main.async { [weak self] in self?.editing = false }
+    }
+    /// Takes `said` off the line, unless something else is there by now. An export that is still running shows how far it is again.
+    private func unsay(_ said: String) {
+        if status == said { status = job == nil ? "Ready" : otherStatus }
+    }
     /// Find Exported Edit says this about one photo only.
     @ObservationIgnored var matchStatus: String?
     private(set) var upgrade: Catalogue.Upgrade?
@@ -727,7 +766,7 @@ final class Library {
     }
 
     private func resolveBalances(for digest: String) throws {
-        guard let slots = pendingBalances[digest], let frame = viewer.engine.frame(digest) else { return }
+        guard !closed, let slots = pendingBalances[digest], let frame = viewer.engine.frame(digest) else { return }
         let changes = updated(slots) { $0.resolveBalance(frame.asShotWhite) }
         try catalogue.save(changes)
         for (i, photo) in zip(slots, changes) { photos[i] = photo }
@@ -941,7 +980,8 @@ final class Library {
     var scanning = false
     weak var undo: UndoManager?
     var ordering = Ordering.added { didSet { burstOffer = nil; refresh() } }
-    var targetCollection: String?
+    var targetCollection: String? { didSet { if targetCollection != nil { unsay(Self.targetHint) } } }
+    private static let targetHint = "Right-click a collection and choose Set as Target Collection"
     var albums = [String]() {
         didSet {
             if let targetCollection, !albums.contains(targetCollection) { self.targetCollection = nil }
@@ -1815,7 +1855,7 @@ final class Library {
     }
 
     private static let catalogueAction = "Catalogue Change"
-    private var historyRevision = 0
+    private(set) var historyRevision = 0
     @ObservationIgnored private var ownUndoStep = false
     var editingText = false
     private static let exportWait = "Finish exporting first"
@@ -1856,6 +1896,7 @@ final class Library {
 
     func registerUndo(catalogueChange: Bool = false, pending: PhotoModel.Inverse? = nil,
                       _ action: @escaping @MainActor (Library) throws -> Void) {
+        edited()
         let target: AnyObject = pending ?? self
         let alone = startUndoStep()
         defer { if alone { endUndoStep() } }
@@ -1863,13 +1904,19 @@ final class Library {
             MainActor.assumeIsolated {
                 guard let library = self else { return }
                 library.burstOffer = nil
+                let said = library.statusIsAboutEdit ? library.status : nil
+                library.edited()
                 // Native Undo can also arrive through the responder chain.
                 if library.holdingDrag { library.cancelHeldDrag() }
                 do {
                     if catalogueChange, let reason = library.catalogueWait { throw Failure(reason) }
                     try action(library)
                 } catch { library.error = error.localizedDescription }
-                guard library.error != nil, let undo = library.undo else { return }
+                guard library.error != nil, let undo = library.undo else {
+                    // Unless the step had something to say itself.
+                    if let said { library.unsay(said) }
+                    return
+                }
                 // Dismissing the error moves the failed group back without writing.
                 undo.registerUndo(withTarget: target) { [weak library] _ in
                     MainActor.assumeIsolated {
@@ -1889,9 +1936,37 @@ final class Library {
     /// Photos an export or a copy has yet to finish, for the question before quitting.
     @ObservationIgnored var unfinished: UnfinishedWork?
 
+    /// Another project opens. A drive that comes back now must not start anything in this one.
+    private(set) var closed = false
+    @ObservationIgnored private var wasMonitoring = false
+
+    /// The only way to another project. Once this is true, no job of this one runs or starts any more,
+    /// and the catalogue refuses whatever still comes in from elsewhere.
+    func close() -> Bool {
+        guard job == nil, !presenting, !drafting, keepEverything() else { return false }
+        masks.cancelSubject()
+        do { try catalogue.hold(true) } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+        wasMonitoring = monitor != nil
+        stopMonitoring()
+        closed = true
+        return true
+    }
+
+    /// The other project didn't open.
+    func reopen() {
+        // From work that was refused in the meantime.
+        error = nil
+        do { try catalogue.hold(false) } catch { self.error = error.localizedDescription }
+        closed = false
+        if wasMonitoring { startMonitoring() }
+    }
+
     /// `finally` runs however the operation ends, and still belongs to the job.
     func run(wait: String? = nil, finally: @escaping @MainActor () async -> Void = {}, _ operation: @escaping @MainActor () async throws -> Void) {
-        guard job == nil else { return }
+        guard job == nil, !closed else { return }
         burstOffer = nil
         jobWait = wait
         unfinished = nil
@@ -2494,7 +2569,8 @@ final class Library {
         let stopped = missing.count { $0.reason == nil }
         let groups = Dictionary(grouping: missing) { $0.reason ?? "Cancelled before export finished." }
         let warnings = results.flatMap(\.recordFailures)
-        var details = warnings + skipped
+        let lightroom = LightroomNotes.summary(results.flatMap(\.lightroom))
+        var details = warnings + lightroom + skipped
         let count = batch.options.format == .both ? (written == 1 ? "1 file" : "\(written) files") : photoCountLabel(written)
         status = "\(count) exported"
         if !skipped.isEmpty { status += "  ·  \(skipped.count) skipped" }
@@ -2521,7 +2597,7 @@ final class Library {
                 else if Task.isCancelled { details.append("Exported · " + url.lastPathComponent) }
             }
         }
-        if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, !handoffFailed, written > 0,
+        if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, lightroom.isEmpty, !handoffFailed, written > 0,
            !results.contains(where: \.retainedPrevious) {
             exportedFolder = batch.folder
             return
@@ -2532,7 +2608,9 @@ final class Library {
         else if written == 0 {
             title = "Nothing exported"
             status = skipped.count == 1 ? "1 photo skipped" : "\(skipped.count) files skipped"
-        } else { title = skipped.isEmpty ? "Exported with warnings" : "Some files skipped" }
+        } else if !skipped.isEmpty { title = "Some files skipped" }
+        else if !warnings.isEmpty { title = "Exported with warnings" }
+        else { title = lightroom.isEmpty ? "Exported" : "Exported for Lightroom" }
         exportSummary = ExportSummary(title: title, folder: batch.folder, counts: status,
                                       groups: groups.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
                                       details: details, retry: batch.retry(results))
@@ -2552,7 +2630,9 @@ final class Library {
     private func addToTarget() {
         guard !presenting, !editingText, !selected.isEmpty, !searchPending, !toolOpen, !masking else { return }
         guard let targetCollection else {
-            status = "Right-click a collection and choose Set as Target Collection"
+            // Like a message about an edit, it goes and leaves what an export says.
+            edited()
+            status = Self.targetHint
             return
         }
         let count = selected.count
@@ -2795,10 +2875,12 @@ extension Library {
     }
 
     var selectionSummary: String {
+        // The filmstrip has no numbers, so this says where you are.
+        let place = visible.count > 1 ? visibleIndex(current).map { "\($0 + 1) of " } ?? "" : ""
         if !searchPending, model.matched > visible.count {
-            return "\(visible.count) shown · \(model.matched - visible.count) hidden in stacks · \(selected.count) selected"
+            return place + "\(visible.count) shown · \(model.matched - visible.count) hidden in stacks · \(selected.count) selected"
         }
-        return photoCountLabel(visible.count) + (visible.count > 1 ? ", \(selected.count) selected" : "")
+        return place + photoCountLabel(visible.count) + (visible.count > 1 ? ", \(selected.count) selected" : "")
     }
 
     /// How many photos a closed stack hides behind this one.
@@ -2816,6 +2898,8 @@ extension Library {
         model.expand(at: slot, !info.expanded)
         select(top)
         refresh()
+        // Undo can take the stack away.
+        edited()
         status = info.expanded ? "\(info.shots) shots · 1 selected" : info.size
     }
 

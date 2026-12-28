@@ -10,7 +10,8 @@ extension Edits {
     ]
 
     // The curve points live only for the call. Edge 0 keeps the original size.
-    package func withEngineSettings<T>(edge: Int, geometryOnly: Bool = false, raw: Bool = false, prepared: MaskSet? = nil,
+    // `everything` also includes what has no effect now, for another app.
+    package func withEngineSettings<T>(edge: Int, geometryOnly: Bool = false, raw: Bool = false, prepared: MaskSet? = nil, everything: Bool = false,
                                _ body: (UnsafePointer<sg_develop_settings>) throws -> T) throws -> T {
         var settings = sg_develop_settings()
         sg_develop_defaults(&settings)
@@ -19,7 +20,7 @@ extension Edits {
         guard !geometryOnly else { return try body(&settings) }
         if let reason = masks?.brushFailure { throw Failure(reason) }
         tone(&settings)
-        colour(&settings)
+        colour(&settings, everything: everything)
         finish(&settings)
         if let glow { settings.glow = glow.value }
         // RAW colour noise was removed on the sensor grid before the profile.
@@ -37,7 +38,7 @@ extension Edits {
                 throw Failure(status == 3 ? "This photo’s masks were made in a newer version of flowstate." : "Could not read the saved masks.")
             }
             // Masks that change nothing must leave the photo exactly as it was.
-            if sg_masks_active(local) { settings.masks = local }
+            if everything || sg_masks_active(local) { settings.masks = local }
         }
         let lines = curves.map { [$0.composite, $0.red, $0.green, $0.blue] } ?? []
         let knots = lines.map { $0 == PointCurve() ? [] : $0.knots }
@@ -96,12 +97,11 @@ extension Edits {
     }
 
     // Monochrome keeps the colour settings for the return to colour.
-    private func colour(_ settings: inout sg_develop_settings) {
-        if !profile.isMonochrome {
+    private func colour(_ settings: inout sg_develop_settings, everything: Bool) {
+        settings.black_and_white = profile.isMonochrome
+        if everything || !profile.isMonochrome {
             settings.vibrance = Float((vibrance ?? 0) * 100)
             settings.saturation = Self.percent((saturation - 1) * 100)
-        } else {
-            settings.black_and_white = true
         }
         guard let colour else { return }
         func controls(_ names: [String], _ values: [String: ColourControl]) -> [sg_control] {
@@ -110,9 +110,10 @@ extension Edits {
                 return sg_control(hue: value.hue, saturation: value.saturation, luminance: value.luminance)
             }
         }
-        if profile.isMonochrome {
+        if everything || profile.isMonochrome {
             Self.fill(&settings.grey_mix, ColourEdits.names.map { Float(colour.grayMixer?[$0] ?? 0) })
-        } else {
+        }
+        if everything || !profile.isMonochrome {
             Self.fill(&settings.mixer, controls(ColourEdits.names, colour.mixer))
         }
         Self.fill(&settings.grading, controls(ColourEdits.zones, colour.grading))

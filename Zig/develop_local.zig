@@ -110,7 +110,7 @@ fn spacing(pic: *const develop.Picture) usize {
 
 // A mask must not change Highlights or Shadows outside its own area.
 // Measure the scene as it is without masks, from the same samples.
-pub fn unmasked(pic: *const develop.Picture, settings: develop.Settings, scratch: std.mem.Allocator) error{ OutOfMemory, InvalidAmount }!Scene {
+pub fn unmasked(pic: *const develop.Picture, settings: develop.Settings, scratch: std.mem.Allocator) !Scene {
     const step = spacing(pic);
     const left = @min(pic.width - 1, step / 2);
     const top = @min(pic.height - 1, step / 2);
@@ -123,11 +123,17 @@ pub fn unmasked(pic: *const develop.Picture, settings: develop.Settings, scratch
     small.width = w;
     small.height = h;
     small.local = .{};
-    for (0..h) |y| {
+    const source = if (pic.camera) |camera| camera.source else null;
+    if (source != null and pic.local.has("exposure")) {
+        // The RAW pixels already include local Exposure. Rebuild only the
+        // scene samples at Basic Exposure, with the same calibration.
+        try source.?.sample(&small, left, top, step);
+        try @import("develop_calibration.zig").apply(&small, settings, scratch);
+    } else for (0..h) |y| {
         const row = pic.rows(top + y * step, top + y * step + 1);
         for (small.rows(y, y + 1), 0..) |*rgb, x| rgb.* = row[left + x * step];
     }
-    try @import("develop_tone.zig").apply(&small, settings, scratch);
+    try @import("develop_tone.zig").controls(&small, settings, scratch);
     return sceneKey(&small);
 }
 

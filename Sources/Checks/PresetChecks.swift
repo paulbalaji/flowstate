@@ -76,6 +76,7 @@ extension Checks {
         </x:xmpmeta>
         """
         try pairedSettings(fixture)
+        try lightroomRoundTrips(fixture, photo: photo)
         try Data(xml.utf8).write(to: fixture)
         try Data("ignored".utf8).write(to: folder.appending(path: "notes.txt"))
         let scan = Preset.discover(in: [root, fixture])

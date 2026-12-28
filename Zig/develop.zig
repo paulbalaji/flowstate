@@ -225,6 +225,11 @@ pub export fn sg_develop_size(width: usize, height: usize, settings: ?*const Set
     return 0;
 }
 
+pub export fn sg_develop_moved(width: usize, height: usize, settings: *const Settings, version: u32) bool {
+    // A photo that can't be drawn is worth a look.
+    return @import("geometry.zig").moved(width, height, settings.*, version) catch true;
+}
+
 pub export fn sg_develop_defaults(out: *Settings) void {
     out.* = .{};
 }

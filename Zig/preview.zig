@@ -553,6 +553,9 @@ const Tables = extern struct {
     camera_matrix: [3]sdr.Linear,
     neutral: sdr.Linear,
     warm_cast: f32,
+    noise_scale: f32,
+    sigma: [256]f32,
+    unfiltered: tone.Table,
     source_tone: tone.Table,
     profile_tone: tone.Table,
     contrast: tone.Table,
@@ -613,9 +616,15 @@ pub const Preview = struct {
 
     fn camera(t: *Tables, frame: *const raw.Prepared, options: raw.Settings) !void {
         if (!options.valid()) return error.InvalidSettings;
-        var response: @import("profile_render.zig").Response = undefined;
+        var response: raw.ProfileTables = undefined;
         const job = try raw.profileJob(frame, options, &response, &.{}, &t.camera_matrix);
-        for (&t.source_tone, response) |*v, x| v.* = @floatCast(x);
+        for (&t.source_tone, response.tone) |*v, x| v.* = @floatCast(x);
+        t.noise_scale = 0;
+        if (job.noise) |noise| {
+            t.noise_scale = @floatCast(noise.scale);
+            for (&t.sigma, noise.sigma) |*v, x| v.* = @floatCast(x);
+            for (&t.unfiltered, noise.response) |*v, x| v.* = @floatCast(x);
+        }
         t.warm_cast = switch (job.sensor.matrix_only) {
             .soften_white => |cast| @floatCast(cast),
             else => -1,
@@ -1093,16 +1102,19 @@ fn profileRect(frame: *const raw.Prepared, options: raw.Settings, output: []sdr.
     const dx = if (frame.width > 1) @as(i32, @intCast(frame.sensorIndex(1, 0))) - first else 0;
     const dy = if (frame.height > 1) @as(i32, @intCast(frame.sensorIndex(0, 1))) - first else 0;
     var plan = Plan{};
+    defer plan.masks.deinit();
+    if (options.develop) |settings| try plan.masks.encode(settings.*, frame.width, frame.height, frame.meter);
+    const bytes = plan.masks.bytes();
     var y: usize = 0;
     while (y < h) : (y += 256) {
         if (options.cancelled) |ask| if (ask()) return error.Cancelled;
         plan.count = 0;
-        plan.add("nativeProfile", 0, w, @min(h - y, 256), .{ 0, 1, 0, 0 }, [6]i32{
+        plan.add("nativeProfile", @intFromBool(plan.masks.active.exposure != 0), w, @min(h - y, 256), .{ 0, 1, 0, 0 }, [6]i32{
             @intCast(frame.sensorIndex(rect.x, rect.y + y)), dx,                                          dy, @intCast(y * w),
             if (grid) @intCast(frame.width - 1) else 0,      if (grid) @intCast(frame.height - 1) else 0,
         });
         var seconds: f64 = 0;
-        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) return error.Metal;
+        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, bytes.ptr, bytes.len, plan.masks.brushes.items.ptr, plan.masks.brushes.items.len, &seconds, null)) return error.Metal;
     }
 }
 
@@ -1821,12 +1833,10 @@ test "a mask at full strength does what the slider for the whole photo does" {
         const nearby = comptime std.mem.eql(u8, name, "highlights") or std.mem.eql(u8, name, "shadows");
         for ([_]f32{ -40, 40 }) |change| for ([_]m.Component{ even, fading }) |shape| for (std.enums.values(Guard.Route)) |route| {
             if (nearby and shape.shape.linear.start[0] != 1) continue;
-            // Exposure on a RAW acts before its profile, a mask after it.
-            if (exposure and route != .rgb and route != .canvas_rgb) continue;
             // Raising Whites follows its own curve in a mask. See develop_tone.zig.
             if (change > 0 and comptime std.mem.eql(u8, name, "whites")) continue;
             var edits = m.Edits{};
-            @field(edits, name) = if (exposure) change / 40 else change;
+            @field(edits, name) = if (exposure) change / 20 else change;
             var set = try m.Set.init(&.{.{ .components = &.{shape}, .edits = edits }});
             defer set.deinit();
             var base = d.Settings{};
@@ -1836,10 +1846,17 @@ test "a mask at full strength does what the slider for the whole photo does" {
                 @field(whole, name) = 10 + change;
             }
             var pictures: [2][w * h]Pixel = undefined;
-            try guard.draw(route, if (exposure) change / 40 else 0, whole, null, &pictures[0]);
+            try guard.draw(route, if (exposure) change / 20 else 0, whole, null, &pictures[0]);
             try guard.draw(route, 0, base, &set, &pictures[1]);
             for (0..h) |y| for (pictures[0][y * w ..][0 .. w / 2 - 1], pictures[1][y * w ..][0 .. w / 2 - 1]) |slider, mask| {
                 for (slider[0..3], mask[0..3]) |a, b| {
+                    if (exposure and route != .rgb and route != .canvas_rgb) {
+                        // On the canvas the slider's gain is part of the camera matrix, worked out on the CPU, and the mask's is exp2 on
+                        // the GPU. Metal lets that differ in its last bits from one GPU to the next. Export works out both on the CPU.
+                        const apart = @max(a, b) - @min(a, b);
+                        try std.testing.expect(apart <= @as(u16, if (route == .canvas_colour or route == .canvas_monochrome) 2 else 0));
+                        continue;
+                    }
                     std.testing.expectApproxEqAbs(linear[a], linear[b], 0.00025) catch |err| {
                         std.debug.print("{s} {d} on {t}, even {}\n", .{ name, change, route, shape.shape.linear.start[0] == 1 });
                         return err;
@@ -1917,15 +1934,19 @@ test "native profile keeps sensor order through the final short tile and stops b
     const output = try allocator.alloc(sdr.Linear, w * h);
     defer allocator.free(output);
     var expected: [w * h]sdr.Linear = undefined;
-    const options = raw.Settings{ .exposure_ev = 0.75 };
-    for (std.enums.values(@TypeOf(frame.rotation))) |rotation| {
+    // The feather crosses the 256-row boundary of the native Metal pass.
+    const m = @import("masks.zig");
+    var mask = try m.Set.init(&.{.{ .components = &.{.{ .shape = .{ .linear = .{ .start = .{ 0, 0.9 }, .end = .{ 0, 1 } } } }}, .edits = .{ .exposure = -1 } }});
+    defer mask.deinit();
+    for ([_]?*m.Set{ null, &mask }) |set| for (std.enums.values(@TypeOf(frame.rotation))) |rotation| {
+        const options = raw.Settings{ .exposure_ev = 0.75, .develop = &.{ .masks = set } };
         frame.rotation = rotation;
         try std.testing.expectEqual(0, raw.sg_raw_profile_linear(&frame, 1, &expected, expected.len * 3, &options));
         try profileNative(&frame, options, output);
         for (expected, output) |a, b| {
             for (a, b) |x, y| try std.testing.expectApproxEqAbs(x, y, 0.00002);
         }
-    }
+    };
     const Stop = struct {
         var polls: usize = 0;
         fn ask() callconv(.c) bool {

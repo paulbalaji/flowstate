@@ -195,7 +195,10 @@ extension Checks {
             let previews = folder.appending(path: UUID().uuidString)
             try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: false)
             let viewer = Imaging(previews: previews)
-            if add { try await viewer.saveLoupe(photo) } else {
+            if add {
+                try await viewer.saveLoupe(photo)
+                try await maskTrialCheck(photo, previews: previews)
+            } else {
                 try expect(try await viewer.prepareEngine(photo) == .ready && viewer.needsFit(photo), "a made-up GR III photo opens at ISO 25600")
                 _ = try await viewer.preview(photo, edge: 640)
                 var edited = photo
@@ -218,6 +221,28 @@ extension Checks {
         }
         try expect(files[0] == files[1], "Loupe shows the same preview of a noisy RAW after Add and after the grid")
         try FileManager.default.removeItem(at: original)
+    }
+
+    @MainActor private static func maskTrialCheck(_ photo: Photo, previews: URL) async throws {
+        var edits = Edits()
+        edits.masks = MaskRecord(json: #"""
+        {"version":1,"masks":[{"id":"sky","edits":{"exposure":-1},
+        "components":[{"id":"a","shape":{"linear":{"start":[0.5,0.2],"end":[0.5,0.6]}}}]}]}
+        """#)
+        let preset = try PresetStore(root: previews.appending(path: "Presets"))
+            .save(name: "Sky", folder: "Test", edits: edits, raw: true, groups: [.masks])
+        let viewer = Imaging(previews: previews)
+        var tried = photo, applied = photo
+        preset.apply(to: &tried)
+        var quick: Imaging.Preview?
+        let saved = try await viewer.trialPreview(tried) { quick = $0 }
+        // A flag on it takes light or dark from what is on screen.
+        guard let quick, quick.tones != nil, saved == nil else { throw Failure("Expected a temporary preview from the saved RAW picture") }
+        let shown = try await viewer.trialRender(tried, from: viewer.openTrial(tried)).image
+        preset.apply(to: &applied)
+        let grid = try await viewer.thumbnail(applied).image
+        try expect(bytes(shown) == bytes(grid) && bytes(shown) != bytes(quick.image),
+                   "Try and Apply draw the same mask Exposure from RAW, replacing the quick preview")
     }
 
     // An edit replaces the picture it drew before, and a new name replaces the old one.
@@ -438,6 +463,16 @@ extension Checks {
 
     }
 
+    /// Scripts/real_files.py compares the numbers of one photo with the last release instead of a limit.
+    static let realFile = CommandLine.arguments.dropFirst().first == "--real-file"
+
+    static func realFileCheck() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await checkEngine(URL(fileURLWithPath: CommandLine.arguments[2]), folder: folder)
+    }
+
     private static func checkEngine(_ url: URL, folder: URL) async throws {
         let previews = folder.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: false)
@@ -591,6 +626,7 @@ extension Checks {
         for x in [0.2, 0.5, 0.8] {
             for y in [0.2, 0.5, 0.8] {
                 let point = CGPoint(x: x, y: y)
+                print("As Shot \(name) at \(x), \(y): RGB \(try patch(colour, at: point))")
                 do {
                     started = clock.now
                     let reading = try await engine.meter(photo, point: point), took = started.duration(to: clock.now)
@@ -656,7 +692,7 @@ extension Checks {
             default: photo.digest == holedRoof && exposure == 1 ? .holes :
                 photo.digest == noisyRaw && white?.temperature == 2000 ? .noisyBlue : .ordinary
             }
-            try expect(matches(mean, limit), "\(label) export matches its Develop preview")
+            if !realFile { try expect(matches(mean, limit), "\(label) export matches its Develop preview") }
         }
         for (space, title) in [(ExportSpace.proPhoto, nil), (.displayP3, "Display P3"), (.sRGB, "sRGB IEC61966-2.1")] {
             photo.edits.exposure = 0.5

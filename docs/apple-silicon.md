@@ -180,3 +180,215 @@ The app already uses ImageIO in `Imaging.jpeg`. I compared the same sRGB BGRA8 p
 | M5 Ultra, 36 CPU cores | 1,200 | 1.94× | 1.9 | 0.46 |
 
 The Bayer scenario extrapolates the measured 8-to-15-worker curve as (cores / 8) raised to 0.44. It ignores differences in core speeds and will overstate gains if scheduling, serial work or memory limits intervene. M1 may still gain from better load balance. The other columns scale 7.43 ms of copies and the 1.8 ms GPU floor by 307 divided by assumed bandwidth. Memory saved is identical across chips. Neither model includes submission overhead. Do not extrapolate codec, SME or Accelerate speedups from bandwidth. Run those locally before selecting a path. Prefer feature checks and one shared implementation over chip-name switches.
+
+## Cold RAW rows in Try and Grid ([#140](https://github.com/paulbalaji/flowstate/issues/140))
+
+Measured on the 48 GiB M5 Pro at `430a8d0f`, Zig 0.17.1 safe and Swift 6.4.4 release.
+Twelve different public RAWs in the same order throughout (ZR, two R6 III,
+three α7 IV, three Q3, two 5D IV and GR III). Storage was warm. Each pair
+alternated in an exclusive timing slot, with one warm-up pair then five pairs.
+Times are medians. CPU includes all threads. RSS is the median process peak
+in decimal MB.
+
+| Two concurrent opens, twelve photos | Before ms | After ms | Before CPU s | After CPU s | Before RSS MB | After RSS MB |
+|---|---:|---:|---:|---:|---:|---:|
+| Data and SHA-256 → verified original | 3387 | 3413 | 35.85 | 35.83 | 1829 | 1685 |
+| No colour noise reduction → import default 25 | 3528 | 3734 | 36.88 | 39.72 | 1685 | 1726 |
+
+The standalone decode used empty edits. Try filters colour noise before
+reducing to 1,024 px. That added 206 ms. The difference between the two
+ways of reading and checking a file was within the spread. These are
+separate paired runs, so their absolute times also vary.
+
+Decoding a quarter of the sites would remove at most 75% of work that
+scales linearly with the number of sites. Even assuming the entire 90%
+decode share scaled that way, the saving would be 67.5% of serial opening
+time. Reading, verification and some unpacking remain. This is an optimistic
+estimate only. Skipping sites changes the picture, so we did not try it.
+
+At 1,320 × 830 with four columns, SwiftUI requested **sixteen** tiles
+while the counter waited for the first twelve. The offscreen test selected
+400 entries cycling the same twelve originals, pinned Exposure +0.60,
+Contrast +24 and Vibrance +28 after 200 ms, and flushed the view when all
+twelve pictures were available. With two opens, preparation had a median
+160 ms head start. Four of five runs still completed thirteen opens. A
+preset change cancels the previous requests, but a decode already running
+can finish while a second request for the same digest starts. The median
+gap from the last required open to the flush was only 22 ms. The old
+one-second difference is not a fixed cost of drawing a preset.
+
+### Keep two opens for a cold Try
+
+| Twelve distinct originals | Two | Up to four |
+|---|---:|---:|
+| First tile ready, ms | 942 | 438 |
+| All twelve ready, ms | 3981 | 3603 |
+| CPU from pin to flush, s | 41.86 | 47.77 |
+| Peak RSS, MB | 2227 | 3135 |
+| Completed opens | 13 | 15 |
+
+Tested up to four opens within a quarter of physical memory, allowing
+32 bytes per source pixel plus 256 MiB per file, with one open on 8 GiB.
+The last tile improved only 1.10×, below the 1.15× gate, with overlapping
+ranges and 41% more peak memory. All twelve tile hashes matched. Rejected
+before slider and scroll checks. The small-memory limit was not tested
+on hardware.
+
+With the **same first twelve** and four more distinct originals in the
+next row, the two-open run finished a median sixteen opens before the
+twelfth tile. It took 4,622 ms, versus 3,734 ms for just the twelve
+standalone opens at the same noise setting. The 888 ms gap includes
+scheduling, overlapping renders and the fourth row. The flush followed
+the last required open by a median 16 ms. These runs explain the scale
+of the earlier gap. They cannot reconstruct the precise order in the
+original trace.
+
+| Sixteen distinct originals | Two | Up to four |
+|---|---:|---:|
+| First tile ready, ms | 932 | 974 |
+| First twelve ready, ms | 4622 | 3799 |
+| CPU from pin to flush, s | 50.61 | 51.96 |
+| Peak RSS, MB | 1990 | 3138 |
+
+Four opens helped throughput here (1.22×). First-tile times overlapped
+and peak memory rose 58%. The twelve-original case still fails the gate.
+
+### Reject retaining recent imports for Try
+
+We tried keeping up to twelve 1,024 px RAW reductions from the most recent import work
+in memory on Macs above 8 GiB. Add saves a camera thumbnail first, then
+makes Loupe in the background. Copy makes Loupe as it reads the new file.
+Neither previously retained a 1,024 px reduction. We averaged Loupe's
+colour-filtered native frame directly to Try's size. Reducing
+the 2,048 px image again would change pixels. Repairs followed as usual.
+
+Reuse requires the same digest, colour noise settings and file stamp.
+A miss takes the usual verified path. Memory pressure clears the reductions.
+There are zero additional bytes on disk. The 1,024 × 683 RGB float plane
+takes 8.39 MB per photo, about 101 MB for twelve, plus metadata.
+
+| Twelve RAWs | Before ms | After ms | Before CPU s | After CPU s | Before RSS MB | After RSS MB |
+|---|---:|---:|---:|---:|---:|---:|
+| Add through camera thumbnails | 851 | 880 | 0.75 | 0.76 | 407 | 407 |
+| Add through all Loupe files | 7456 | 7899 | 41.71 | 44.26 | 2191 | 2259 |
+| Open and render Exposure | 3846 | 105 | 38.89 | 1.21 | 2347 | 2259 |
+| Add through Exposure | 11303 | 8010 | 80.39 | 45.49 | 2347 | 2259 |
+
+These are stage timings. The test listed references, added them, made
+Loupe files in order, then opened and drew two tiles at a time. It excludes
+catalogue writes and window presentation. RSS includes earlier stages.
+All twelve hit in every run. The extra work through Loupe cost 5.9%, but
+the combined time improved 1.41× and CPU fell 43%. The twelve tiles and
+36 saved JPEGs matched byte for byte. A batch that shared a scratch folder
+with a suspended check was discarded and repeated in separate folders.
+
+A separate check matched Grid and edited Try pixel hashes on 27 originals
+across the seven cameras. It included high ISO, 5D IV Dual Pixel, mRAW
+and sRAW, R6 III RAW and C-RAW, both Canons' converted DNGs, Sony's
+compressed, uncompressed and lossless modes and eight ZR sizes or crops.
+The iPhone check covered only lossless JPEG ProRAW. JPEG XL and Bayer DNG
+were not checked. A changed colour noise setting missed the cache on all
+27 files. A synthetic replacement still failed the original check.
+
+Reverted `fb5d349e`. On a shoot of 500 RAWs, every photo pays the
+extra import cost and only the last twelve can benefit. The 5.9% longer
+wait through Loupe outweighs this narrow win.
+
+### Keep a single Grid reader for fresh Add
+
+On the same twelve RAWs, compared one thumbnail actor with two, assigning
+each digest to one actor and keeping both apart from the viewer. Add
+had saved camera thumbnails for all twelve. None needed RAW preparation,
+above the plan's 80% saved-hit cutoff for a second decoder.
+
+| Fresh Add | One ms | Two ms | One CPU s | Two CPU s | One RSS MB | Two RSS MB |
+|---|---:|---:|---:|---:|---:|---:|
+| List, verify and save camera pictures | 826 | 828 | 0.720 | 0.723 | 407 | 407 |
+| Read twelve Grid tiles | 21 | 15 | 0.027 | 0.029 | 408 | 409 |
+| Add through the first twelve tiles | 847 | 844 | 0.747 | 0.752 | 408 | 409 |
+| Ten warm Fit changes with thumbnail requests | 37 | 35 | 0.032 | 0.033 | 794 | 794 |
+
+The test requested thumbnails together after resolving the references.
+Fit changed Contrast while requesting the other eleven thumbnails again.
+The twelve image hashes matched. Reading tiles alone improved 1.40×,
+but saved just 6 ms. The first screen including Add improved 1.00×,
+below the 1.30× gate. Reverted. Investigate reference reads and metadata
+before adding more thumbnail workers. This excludes catalogue publication,
+window presentation and the later background Loupe pass.
+
+### Grid after adding 60 RAWs
+
+Keep Grid as it is. At `2492c98b` we traced Add and selecting the last
+photo as soon as Add finished, in a 1,320 × 830 workspace with 242 pt
+thumbnails. Three full rows of three and the filmstrip accounted for all
+18 distinct photos requested at the start. At the end, Grid also showed
+a sliver of a fourth row. All 30 completed requests after the jump used
+camera thumbnails for the last 18 photos. Twelve appeared in both Grid
+and the filmstrip. We found no earlier rows holding up the destination
+screen. We checked request order only. There was no Grid change to
+measure against the 1.5× target. Sharing reads between Grid and the filmstrip would be a
+different experiment.
+
+### Give full rows priority in Try
+
+The fourth row did intersect the viewport. Its top was at 664 pt and
+the viewport ended at 786 pt. Of each tile's 217 pt, 122 pt were visible.
+The earlier 888 ms difference included the work on these four partially
+visible photos. The previous timer counted only the twelve fully in view.
+
+Rechecked on the same M5 Pro with the first twelve and four distinct
+neighbours above, in a 400-photo selection cycling those sixteen
+originals. Each run used a fresh process and the same saved previews.
+The workspace was 1,320 × 830 pt with 242 pt preferred thumbnails. We
+pinned the same Exposure preset 200 ms after entering Try. The clock
+starts at pinning, so previous reads can already be under way. We polled
+for edited previews and flushed the window at twelve and sixteen.
+These are availability times in a background workspace, excluding screen
+presentation. Zig 0.17.1 safe, Swift 6.4.4 optimised. Medians of five
+alternating pairs after a warm-up pair in exclusive slots, against
+`2492c98b`. CPU and peak RSS are cumulative at each milestone from
+pinning and process launch respectively.
+
+| Ready | Before ms | After ms | Before CPU s | After CPU s | Before RSS MB | After RSS MB |
+|---|---:|---:|---:|---:|---:|---:|
+| First of twelve | 1068 | 138 | 11.09 | 1.12 | 1821 | 1264 |
+| Twelve | 4422 | 3408 | 49.72 | 38.50 | 2190 | 2273 |
+| Sixteen | 4422 | 4441 | 49.72 | 49.57 | 2190 | 2273 |
+
+Keep two concurrent opens. Use the current tile bounds when a slot frees
+up, favouring the pointer and current photo among equally visible tiles.
+A new preset waits for an earlier open of the same photo to finish. An
+additional trace jumped to the end with two opens in flight. Both finished.
+Every subsequent open belonged to the last screen.
+
+All five pairs delivered twelve at least 15% sooner, with a median
+speedup of 1.30×. The first tile arrived sooner in four pairs. The old
+order varied enough to beat the new one once. All sixteen finished
+0.4% later at the median. Median peak RSS rose 3.8%, within the 5% noise
+threshold. Cache limits are unchanged. All sixteen edited tile hashes
+matched in every run.
+
+A separate comparison of the 27 files listed in the import experiment
+matched Grid and edited Try hashes across all seven cameras, with the
+same iPhone exclusions.
+
+## Lens correction on RAW open
+
+For [#140, lead 22](https://github.com/paulbalaji/flowstate/issues/140), the Q3 warp justified a vector trial. It took 169.44 ms of 499.16 ms for RAW preparation on the M5 Pro, above the 100 ms threshold. The untimed warp control took 494.73 ms for preparation.
+
+These are medians of seven alternating runs after one warm-up per build, in an exclusive timing slot on macOS 27.3.1. Zig 0.17.1 safe targeted M1. Each process read the same Fotopolis Q3 ISO 1600 DNG (L1000161, 9,520 × 6,336) before timing `sg_raw_prepare` with the built-in profile. The inner timer covered `warp_probe.correct`, including strip allocation and conversion to RGB16. Neither time includes display or export encoding.
+
+Keep the paired projection with the cubic sampler inlined. Reading contiguous taps and pairing positions alone changed the Q3 warp from 164.47 to 165.50 ms. No body gained 5% in that trial. The second trial also moved the identity check outside the column loop and took the phase from the low five bits of the position in units of 1/32 pixel. The reversed vertical grid still rounds up to phase 32.
+
+The final comparison alternated the original and second trial with identical instrumentation, using the same protocol as above. Peak resident memory is the largest process high-water mark in the seven measured runs, in decimal MB. The warp sped up on all four. The ZR change in total preparation was below the 5% threshold.
+
+| Camera | Warp before ms | Warp after ms | Warp speedup | Prepare before ms | Prepare after ms | Peak before MB | Peak after MB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Q3 | 164.78 | 138.07 | 1.19× | 471.46 | 445.09 | 819.28 | 819.28 |
+| ZR | 53.36 | 39.99 | 1.33× | 224.74 | 218.47 | 380.40 | 380.40 |
+| R6 Mark III | 62.81 | 44.41 | 1.41× | 294.60 | 276.81 | 502.51 | 502.46 |
+| α7 IV | 62.48 | 44.08 | 1.42× | 181.64 | 163.77 | 439.88 | 439.84 |
+
+Full corrected RGB16 Wyhash values matched on L1000161, Nikon_ZR_FX_L, ddddavid_95A1895 and ILCE-7M4_ISO_100_14bits_Compressed_RAW. Excluded pblog_nikon_zr_02 (High Efficiency★, status 12 before correction). The regression test hashes the float output for the four lens fits on synthetic odd crops, both phase grids, four orientations and one, three and five strip jobs. No tuning or Lightroom comparison.
+
+Keep the tap order and separate rounding of products and sums. See the Apple Silicon CPU Optimization Guide 5.0 §§3.5.4 and 3.5.7, the [Arm Neon reference](https://arm-software.github.io/acle/neon_intrinsics/advsimd.html) for FMLA and FRINTM, and [Zig 0.17.1](https://ziglang.org/documentation/0.17.1/#mulAdd) for fused rounding. The M1-targeted build emitted paired multiplies and adds separately.

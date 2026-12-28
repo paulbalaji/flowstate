@@ -115,6 +115,26 @@ const Catalogue = struct {
         , "4");
     }
 
+    /// Opens a file only to read it. Nothing beside it changes either.
+    fn look(self: *Catalogue, path: [*:0]const u8, project: bool) Error!void {
+        if (c.sqlite3_open_v2(path, &self.db, c.SQLITE_OPEN_READONLY, null) != c.SQLITE_OK) return self.fail(open_failure);
+        // The first query of a database with a write-ahead log makes files beside it. Look
+        // through SQLite's own handle: closing another one would drop this process's locks.
+        var file: ?*c.sqlite3_file = null;
+        var versions: [2]u8 = undefined;
+        if (c.sqlite3_file_control(self.db, "main", c.SQLITE_FCNTL_FILE_POINTER, @ptrCast(&file)) != c.SQLITE_OK) return self.fail(open_failure);
+        const methods = (file orelse return self.fail(open_failure)).pMethods orelse return self.fail(open_failure);
+        if (methods.*.xRead.?(file, &versions, versions.len, 18) != c.SQLITE_OK or versions[0] != 1 or versions[1] != 1)
+            return self.fail("This catalogue must be opened first.");
+        if (!scalarEquals(self.db, "PRAGMA application_id", if (project) std.fmt.comptimePrint("{d}", .{application_id}) else "0") or
+            !try self.hasSchema()) return self.fail("This catalogue must be opened first.");
+    }
+
+    fn read(self: *Catalogue, path: [*:0]const u8, project: bool) Error!void {
+        try self.look(path, project);
+        try self.refuseNewer();
+    }
+
     fn connect(self: *Catalogue, path: [*:0]const u8, project: bool, create: bool) Error!void {
         const creation: c_int = if (create) c.SQLITE_OPEN_CREATE else 0;
         const flags = @as(c_int, c.SQLITE_OPEN_READWRITE) | creation;
@@ -257,14 +277,39 @@ fn status(result: Error!void) i32 {
     return 0;
 }
 
-pub export fn sg_catalogue_open(path: [*:0]const u8, project: bool, create: bool, newest: i64, out: *?*Catalogue) i32 {
+fn make(newest: i64, out: *?*Catalogue) ?*Catalogue {
     out.* = null;
     // SQLite's allocator keeps this module independent of how libc is linked.
-    const memory = c.sqlite3_malloc64(@sizeOf(Catalogue)) orelse return -1;
+    const memory = c.sqlite3_malloc64(@sizeOf(Catalogue)) orelse return null;
     const self: *Catalogue = @ptrCast(@alignCast(memory));
     self.* = .{ .newest = newest };
     out.* = self;
-    return status(self.connect(path, project, create));
+    return self;
+}
+
+pub export fn sg_catalogue_open(path: [*:0]const u8, project: bool, create: bool, newest: i64, out: *?*Catalogue) i32 {
+    return status((make(newest, out) orelse return -1).connect(path, project, create));
+}
+
+pub export fn sg_catalogue_read(path: [*:0]const u8, project: bool, newest: i64, out: *?*Catalogue) i32 {
+    return status((make(newest, out) orelse return -1).read(path, project));
+}
+
+// One row of each table at most, however many photos there are.
+pub export fn sg_catalogue_untouched(path: [*:0]const u8) bool {
+    var self: Catalogue = .{ .newest = 0 };
+    defer _ = c.sqlite3_close(self.db);
+    defer c.sqlite3_free(self.owned);
+    self.look(path, false) catch return false;
+    return scalarEquals(self.db,
+        \\SELECT EXISTS(SELECT 1 FROM photos) + EXISTS(SELECT 1 FROM saved_filters)
+        \\ + EXISTS(SELECT 1 FROM catalogue_metadata) + EXISTS(SELECT 1 FROM exports)
+    , "0");
+}
+
+// SQLite itself refuses every change on this connection while it is held.
+pub export fn sg_catalogue_hold(self: *Catalogue, held: bool) i32 {
+    return status(self.exec(if (held) "PRAGMA query_only=1" else "PRAGMA query_only=0"));
 }
 
 pub export fn sg_catalogue_resume_schema(self: *Catalogue) i32 {

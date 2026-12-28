@@ -94,7 +94,7 @@ pub const Rect = extern struct {
 };
 
 const Original = union(enum) {
-    camera: struct { frame: *const raw.Prepared, settings: raw.Settings },
+    camera: raw.Source,
     picture: struct { pixels: []const Pixel, settings: rgb.Settings },
 
     fn coordinate(i: usize, side: usize, origin: usize, grid: bool) usize {
@@ -107,10 +107,10 @@ const Original = union(enum) {
         switch (self) {
             .camera => |src| {
                 const frame = src.frame;
-                pic.camera = .{ .meter = frame.meter };
+                pic.camera = .{ .meter = frame.meter, .source = src };
                 pic.cancelled = src.settings.cancelled;
                 if (preview.nativeAvailable(frame)) return preview.profileSection(frame, src.settings, pic, grid);
-                var response: @import("profile_render.zig").Response = undefined;
+                var response: raw.ProfileTables = undefined;
                 var job = try raw.profileJob(frame, src.settings, &response, pic.rows(0, pic.height), null);
                 if (!grid and frame.rotation == .none and pic.width == size[0]) {
                     job.camera = frame.colour.storage[pic.origin[1] * pic.width ..][0..n];
@@ -128,6 +128,7 @@ const Original = union(enum) {
                         dst.* = frame.colour.storage[frame.sensorIndex(x, y)];
                     }
                 }
+                job.rotation = .none; // Samples are already upright.
                 job.camera = samples;
                 job.width = pic.width;
                 try job.render();

@@ -68,6 +68,13 @@ enum ExportMark {
 struct FilmstripCell: View {
     /// The space around the frame, which the mount of the current photo fills.
     static func inset(_ side: CGFloat) -> CGFloat { max(3, (side * 0.06).rounded()) }
+    /// The space below the frame, for the stars.
+    static func margin(_ side: CGFloat) -> CGFloat { min(18, max(14, (side * 0.21).rounded())) }
+    static func marks(_ photo: Photo, side: CGFloat, surface: Color = .well) -> PhotoMarks {
+        let frame = CGSize(width: side - 2 * inset(side), height: side - margin(side) - inset(side))
+        return PhotoMarks(photo, frame: frame, symbol: (margin(side) * 0.6).rounded(), inset: 2, below: photo.virtualCopy == nil ? 16 : 10, surface: surface)
+    }
+
     let engine: Imaging
     let photo: Photo
     let issue: OriginalIssue?
@@ -82,91 +89,51 @@ struct FilmstripCell: View {
     private var photoOpacity: Double {
         if export == .waiting { return 0.32 }
         if current || hovering { return 1 }
-        return photo.flag == .reject ? 0.4 : 1
+        return photo.flag == .reject ? PhotoMarks.rejected : 1
     }
 
     var body: some View {
-        // The margin under each frame carries its number, flag, rating and edits, as on a contact sheet.
-        // Nothing but a problem with the original sits on the photo.
-        let margin = min(18, max(14, (side * 0.21).rounded()))
-        let mark = (margin * 0.6).rounded()
-        let inset = Self.inset(side)
-        let rating = min(5, max(0, photo.rating))
-        let cropped = photo.edits.cropped
-        let adjusted = photo.developed
-        let details = photo.frameDescription(issue: issue, export: export)
+        let inset = Self.inset(side), surface: Color = current ? .mount : selected ? .selected : .well
+        let marks = Self.marks(photo, side: side, surface: surface)
+        let details = "Frame \(number) · " + photo.frameDescription(issue: issue, export: export)
 
         VStack(spacing: 0) {
-            FrameView(engine: engine, photo: photo, edge: 640, originalRevision: originalRevision, photoOpacity: photoOpacity)
+            FrameView(engine: engine, photo: photo, edge: 640, originalRevision: originalRevision, photoOpacity: photoOpacity,
+                      marks: marks, issue: issue)
                 .labelStyle(.iconOnly)
+                .frame(width: marks.frame.width, height: marks.frame.height)
                 .overlay(alignment: .bottomLeading) {
                     if photo.virtualCopy != nil {
                         // A turned corner, as Lightroom users know it.
                         Path { fold in
                             fold.addLines([.zero, CGPoint(x: 10, y: 10), CGPoint(x: 0, y: 10)])
                             fold.closeSubpath()
-                        }.fill(Color.active).frame(width: 10, height: 10)
+                        }.fill(Color.active).frame(width: 10, height: 10).padding(.bottom, marks.places.lift)
                     }
                 }
-                .overlay(alignment: .topTrailing) {
-                    if let issue {
-                        Image(systemName: issue.badgeSymbol).font(.system(size: mark)).foregroundStyle(Color.warning).photoPlate(2)
-                    }
-                }
-                // A rejected photo is dim too, so waiting says so in the middle. What got no file keeps a mark.
-                .overlay(alignment: export == .unfinished ? .topLeading : .center) {
-                    if let export {
-                        Image(systemName: export.symbol).font(.system(size: mark)).photoPlate(3)
-                            .foregroundStyle(export == .unfinished ? Color.warning : .ink)
-                    }
-                }
-                .padding(.horizontal, inset).padding(.top, inset)
-                .frame(width: side, height: side - margin).clipped()
-            // Flag, rating and edits say more than the number, so in a tiny frame that goes first.
-            ViewThatFits(in: .horizontal) {
-                caption(mark, number: true, rating: rating, cropped: cropped, adjusted: adjusted)
-                caption(mark, number: true, rating: rating, cropped: cropped, adjusted: adjusted, gap: 1)
-                caption(mark, number: false, rating: rating, cropped: cropped, adjusted: adjusted)
-                caption(mark, number: false, rating: rating, cropped: false, adjusted: false)
-            }
-            .padding(.horizontal, inset).frame(width: side, height: margin)
+                .overlay { if let export { marks.export(export) } }
+                .padding(.top, inset)
+            caption(width: marks.frame.width, size: marks.symbol)
+                .frame(width: marks.frame.width, height: Self.margin(side))
         }
+        .frame(width: side)
         .foregroundStyle(current || selected ? Color.active : .restInk)
-        .background(current ? Color.mount : selected ? .selected : .clear)
+        .background(current || selected ? surface : .clear)
         .contentShape(Rectangle()).onHover { hovering = $0 }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Frame \(number), \(details)")
+        .accessibilityLabel(details)
         .accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(current || selected ? .isSelected : [])
         .help(issue.map { details + "\n" + $0.badgeHelp } ?? details)
     }
 
-    private func caption(_ size: CGFloat, number shown: Bool, rating: Int, cropped: Bool, adjusted: Bool, gap: CGFloat = 4) -> some View {
-        HStack(spacing: gap) {
-            // The number only finds the frame. The rating is a judgement, so it reads first.
-            if shown { Text(verbatim: String(number)).font(.figures(Style.small)).foregroundStyle(current ? Color.active : selected ? .ink : .quietInk) }
-            if photo.flag != .none { FlagMark(flag: photo.flag, size: size - 1, mounted: current || selected) }
-            Spacer(minLength: gap - 1)
-            if cropped { Glyph(.crop, size: size) }
-            if adjusted { Glyph(.adjust, size: size) }
-            if rating > 0 {
-                HStack(spacing: 1) {
-                    Text(verbatim: String(rating)).font(.figures(Style.small))
-                    Text("★")
-                }
-            }
-        }.font(.system(size: size)).lineLimit(1)
-    }
-}
-
-/// Picks and rejects differ in shape first. Red only repeats it.
-struct FlagMark: View {
-    let flag: Flag
-    var size: CGFloat = 12
-    var mounted = false
-
-    var body: some View {
-        if flag == .reject { Glyph(.reject, size: size, label: "Rejected").foregroundStyle(mounted ? Color.mountedDanger : .danger) }
-        else if flag == .pick { Glyph(.pick, size: size, label: "Picked") }
+    /// Stars from the left edge, and at the right a quiet mark for an edited photo. The smallest frames only fit five stars.
+    private func caption(width: CGFloat, size: CGFloat) -> some View {
+        let edited = width - size - 4, both = Stars.size(fitting: edited, upTo: size) >= 8
+        return HStack(spacing: 0) {
+            Stars(count: photo.rating, size: Stars.size(fitting: both ? edited : width, upTo: size))
+            Spacer(minLength: 0)
+            if both, photo.developed { Glyph(.adjust, size: size).foregroundStyle(current ? Color.ink : .quietInk) }
+        }
     }
 }

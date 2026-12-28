@@ -249,6 +249,7 @@ const Legacy = struct {
     }
 };
 
+/// `catalogue` is all the settings of one photo, `xmp` and `template` are presets.
 pub const Source = enum(c_int) { strict, xmp, template, catalogue };
 
 pub fn read(arena: Allocator, input: Str, source: Source) !*Node {
@@ -258,7 +259,7 @@ pub fn read(arena: Allocator, input: Str, source: Source) !*Node {
     var reader = Legacy{ .tree = &tree, .rest = data };
     reader.space();
     if (reader.peek() == '<') {
-        if (source == .template or source == .catalogue) return invalid;
+        if (source == .template) return invalid;
         return xml(&tree, data);
     }
     if (source == .xmp) return invalid;

@@ -244,7 +244,7 @@ test "mask drag and overlay agree on the same pixel after framing and orientatio
         try std.testing.expectEqual(0, sg_mask_drag(&view, &g, 1, handles.move, target, false));
         var settings_with_mask = settings;
         const part = if (kind == 1) m.Component{ .shape = .{ .radial = .{ .centre = @as(@Vector(2, f32), @floatCast(g.a.vec())), .radii = @as(@Vector(2, f32), @floatCast(g.b.vec())) } } } else m.Component{ .shape = .{ .linear = .{ .start = @as(@Vector(2, f32), @floatCast(g.a.vec())), .end = @as(@Vector(2, f32), @floatCast(g.b.vec())) } } };
-        var set = try m.Set.init(&.{.{ .components = &.{part}, .edits = .{ .exposure = 1 } }});
+        var set = try m.Set.init(&.{.{ .components = &.{part}, .edits = .{ .exposure = -1 } }});
         defer set.deinit();
         set.orientation = @intCast(orientation);
         settings_with_mask.masks = &set;
@@ -255,8 +255,8 @@ test "mask drag and overlay agree on the same pixel after framing and orientatio
         const data = try std.testing.allocator.alloc(f32, view.width * view.height * 3);
         defer std.testing.allocator.free(data);
         @memset(data, 0.125);
-        // As RAW, where Exposure is a plain gain.
-        var pic = d.Picture{ .pixels = data, .width = view.width, .height = view.height, .full_long_edge = view.width, .camera = .{ .meter = .{ .pivot_ev = 2.5 } } };
+        // Negative Exposure on a finished picture is a plain gain.
+        var pic = d.Picture{ .pixels = data, .width = view.width, .height = view.height, .full_long_edge = view.width };
         var unedited = pic;
         unedited.pixels = try std.testing.allocator.dupe(f32, data);
         const original = unedited.pixels;
@@ -264,7 +264,7 @@ test "mask drag and overlay agree on the same pixel after framing and orientatio
         try d.apply(&unedited, settings, std.testing.allocator);
         try d.apply(&pic, settings_with_mask, std.testing.allocator);
         try std.testing.expectApproxEqAbs(@as(f32, if (kind == 1) 1 else 0.4375), plane[110 * dims[0] + 110], 0.0001);
-        for (plane, 0..) |weight, i| try std.testing.expectApproxEqAbs(unedited.pixels[3 * i] * @exp2(weight), data[3 * i], 0.003);
+        for (plane, 0..) |weight, i| try std.testing.expectApproxEqAbs(unedited.pixels[3 * i] * @exp2(-weight), data[3 * i], 0.003);
     };
 }
 

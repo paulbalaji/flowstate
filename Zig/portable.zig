@@ -10,6 +10,7 @@ comptime {
     _ = @import("curve.zig");
     _ = @import("shortcut.zig");
     _ = @import("layout.zig");
+    _ = @import("flag_ink.zig");
     _ = @import("slider.zig");
     _ = @import("workspace.zig");
     _ = @import("selection.zig");
@@ -20,6 +21,7 @@ comptime {
     _ = @import("delivery.zig");
     _ = @import("colour.zig");
     _ = @import("gray_mix.zig");
+    _ = @import("projects.zig");
 }
 
 test {

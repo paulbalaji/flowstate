@@ -82,6 +82,9 @@ import UniformTypeIdentifiers
         try await cardChecks()
         try await filterChecks(photo, engine: engine)
         try await projectChecks(photo, root: root)
+        try await projectListChecks(photo, root: root)
+        try await projectReadChecks(photo, root: root)
+        try projectPictureChecks(photo, root: root)
         try await backupChecks(root: root)
         try await presetChecks(photo, engine: engine)
         try await curveChecks(engine: engine)
@@ -218,6 +221,9 @@ import UniformTypeIdentifiers
 
         let dng = try standIn(jpeg, at: jpeg.url.deletingPathExtension().appendingPathExtension("DNG"))
         let cr3 = try standIn(plain, at: other.appending(path: "sample.CR3"))
+        try await lightroomDelivery(cr3, engine: engine, folder: folder)
+        try await lightroomThroughAdd(cr3, engine: engine, folder: folder)
+        try await lightroomOriginals(engine, folder: folder)
         var large = try standIn(plain, at: plain.url.deletingPathExtension().appendingPathExtension("DNG"), size: (9520, 6336))
         var small = plain
         small.edits = Edits()
@@ -562,6 +568,7 @@ import UniformTypeIdentifiers
         do {
             if CommandLine.arguments.dropFirst().first == "--brush-timing" { return try await brushTiming() }
             if CommandLine.arguments.dropFirst().first == "--brush-crash" { return try await brushCrash() }
+            if realFile { return try await realFileCheck() }
             if CommandLine.arguments.dropFirst().first == "--subject-only" {
                 try await subjectChecks()
                 return try await subjectFiles()

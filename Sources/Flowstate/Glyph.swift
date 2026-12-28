@@ -9,16 +9,23 @@ struct Glyph: View {
     var size: CGFloat = 16
     /// Read aloud by VoiceOver. Leave it out where the button or cell around the symbol says it.
     var label: String?
+    /// A line around a flag that would be lost on a photo.
+    var outline: Color?
 
-    init(_ name: Name, size: CGFloat = 16, label: String? = nil) {
+    init(_ name: Name, size: CGFloat = 16, label: String? = nil, outline: Color? = nil) {
         self.name = name
         self.size = size
         self.label = label
+        self.outline = outline
     }
+
+    /// Room for the outline. The symbol keeps its place and size.
+    private var margin: CGFloat { outline == nil ? 0 : 1 }
 
     var body: some View {
         Canvas { context, bounds in
-            let unit = bounds.width / 14
+            let unit = size / 14
+            context.translateBy(x: margin, y: margin)
             context.scaleBy(x: unit, y: unit)
             let line = StrokeStyle(lineWidth: size < 13 ? 1.5 : 1.1, lineJoin: .miter)
             let ink = GraphicsContext.Shading.foreground
@@ -55,18 +62,27 @@ struct Glyph: View {
                 context.stroke(frame, with: ink, style: line)
                 context.fill(box(name == .leftPanel ? 1 : 9.5, 1.5, 3.5, 9), with: ink)
             case .pick:
-                stroke([CGPoint(x: 3, y: 0.5), CGPoint(x: 3, y: 11.5)])
                 var flag = Path()
                 flag.addLines([CGPoint(x: 3, y: 1), CGPoint(x: 12, y: 1), CGPoint(x: 9.6, y: 4), CGPoint(x: 12, y: 7), CGPoint(x: 3, y: 7)])
                 flag.closeSubpath()
+                if let outline {
+                    let edge = 0.75 / Double(unit), width = Double(line.lineWidth) + 2 * edge, height = 11 + 2 * edge
+                    context.fill(box(3 - width / 2, 0.5 - edge, width, height), with: .color(outline))
+                    context.stroke(flag, with: .color(outline), style: StrokeStyle(lineWidth: CGFloat(2 * edge), lineJoin: .miter, miterLimit: 3))
+                }
+                stroke([CGPoint(x: 3, y: 0.5), CGPoint(x: 3, y: 11.5)])
                 context.fill(flag, with: ink)
             case .reject:
-                let cross = StrokeStyle(lineWidth: 2.2)
-                for (from, to) in [(CGPoint(x: 3, y: 2), CGPoint(x: 11, y: 10)), (CGPoint(x: 11, y: 2), CGPoint(x: 3, y: 10))] {
-                    var path = Path()
-                    path.addLines([from, to])
-                    context.stroke(path, with: ink, style: cross)
+                func cross(_ colour: GraphicsContext.Shading, _ edge: Double) {
+                    let end = edge * 0.7
+                    for (from, to) in [(CGPoint(x: 3 - end, y: 2 - end), CGPoint(x: 11 + end, y: 10 + end)), (CGPoint(x: 11 + end, y: 2 - end), CGPoint(x: 3 - end, y: 10 + end))] {
+                        var path = Path()
+                        path.addLines([from, to])
+                        context.stroke(path, with: colour, style: StrokeStyle(lineWidth: 2.2 + 2 * edge))
+                    }
                 }
+                if let outline { cross(.color(outline), 0.75 / unit) }
+                cross(ink, 0)
             case .adjust:
                 // Two sliders that have been moved. On a tool it means edit, under a photo it means edited.
                 for (y, x) in [(3.0, 9.6), (9, 4.4)] {
@@ -88,7 +104,7 @@ struct Glyph: View {
                 stroke([CGPoint(x: 0.5, y: 3), CGPoint(x: 10.5, y: 3), CGPoint(x: 10.5, y: 12)])
             }
         }
-        .frame(width: size, height: size * 12 / 14)
+        .frame(width: size + 2 * margin, height: size * 12 / 14 + 2 * margin).padding(-margin)
         .accessibilityElement().accessibilityAddTraits(.isImage)
         .accessibilityLabel(label ?? "").accessibilityHidden(label == nil)
     }

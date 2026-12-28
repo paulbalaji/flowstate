@@ -46,6 +46,9 @@ struct FrameView: View {
     /// The one just applied. Its pictures stand in until the grid has saved its own.
     var tried: PresetTrial?
     var photoOpacity = 1.0
+    /// Set where the photo carries marks. The flag and the warning then keep to their corners.
+    var marks: PhotoMarks?
+    var issue: OriginalIssue?
     var before = false
     var clipping = false
     var stepping = false
@@ -73,15 +76,14 @@ struct FrameView: View {
         let before: Bool
         let profile: Profile
         let loupeEdits: Edits?
-        let revision: Int
     }
 
     var body: some View {
         let source = Source(engine: ObjectIdentifier(engine), path: photo.id, digest: photo.digest, before: before,
                             profile: before ? .colour : photo.edits.profile,
-                            loupeEdits: openingIn?.develop == false ? photo.edits : nil, revision: originalRevision)
+                            loupeEdits: openingIn?.develop == false ? photo.edits : nil)
         if edge == 640 {
-            Thumbnail(engine: engine, photo: photo, originalRevision: originalRevision, photoOpacity: photoOpacity, trial: trial, tried: tried)
+            Thumbnail(engine: engine, photo: photo, originalRevision: originalRevision, photoOpacity: photoOpacity, marks: marks, issue: issue, trial: trial, tried: tried)
         } else {
             var picture: Photo {
                 var copy = photo
@@ -137,6 +139,7 @@ private struct DevelopPhoto: View {
     @ViewState private var source = Imaging.Preview.Source.rendered
     @ViewState private var failure: String?
     @ViewState private var loading = false
+    @ViewState private var placeholder: CGImage?
     @ViewState private var provisional: Imaging.Preview?
 
     // A camera JPEG can be smaller than the original. Keep the same centre
@@ -168,16 +171,21 @@ private struct DevelopPhoto: View {
         ZStack {
             // Hold the saved picture above the canvas until the exact Fit is visible.
             if broken == nil, failure == nil, !shown, zoom == 0, whole == nil, quick == nil {
-                if let thumbnail = opening?.image ?? engine.cachedPreview(photo, edge: 640) {
+                // The next slider sample has no matching thumbnail. A covered window
+                // can wait indefinitely for Metal to present its first drawable.
+                if let thumbnail = opening?.image ?? engine.cachedPreview(photo, edge: 640) ?? placeholder {
                     Image(thumbnail, scale: 1, label: Text(photo.name)).resizable().scaledToFit().accessibilityHidden(true)
                         .allowsHitTesting(false)
+                        .onAppear { placeholder = thumbnail }
                         .zIndex(opening == nil ? 0 : 1)
                         .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 } else {
                     Color.clear.overlay { if loading && !previewing { ProgressView().controlSize(.small) } }
-                        .task {
+                        .task(id: display.frame != nil) {
                             do {
                                 try await Task.sleep(for: .milliseconds(developing ? 1000 : 180))
+                                // No saved preview either. Use the finished pixels once, until presentation.
+                                placeholder = try? display.frame?.picture.image()
                                 loading = true
                             } catch { }
                         }
@@ -358,6 +366,7 @@ private struct DevelopPhoto: View {
             if size != preview { size = preview }
             if native != full { native = full }
             display.frame = (frame, photo.edits)
+            if failure != nil { failure = nil }
         }) { result in
             switch result {
             case .success(let result):
@@ -367,6 +376,7 @@ private struct DevelopPhoto: View {
                 if !shown, zoom == 0 || area != nil || frame.nativeSize == nil || openingIn?.develop != false {
                     let fade = opening != nil && zoom == 0 && !reduceMotion && !scrubbing
                     withAnimation(fade ? .linear(duration: 0.12) : nil) { shown = true }
+                    placeholder = nil
                     provisional = nil
                     if zoom != 0, openingIn?.current == photo.id { engine.discardFocus() }
                 }
@@ -388,11 +398,15 @@ private struct Thumbnail: View {
     let photo: Photo
     let originalRevision: Int
     let photoOpacity: Double
+    let marks: PhotoMarks?
+    let issue: OriginalIssue?
     let trial: PresetTrial?
     let tried: PresetTrial?
     private let edge = 640
     @ViewState private var rendered: (request: Request, preview: Imaging.Preview, revision: Int)?
-    @ViewState private var failure: (request: Request, reason: String)?
+    @ViewState private var draft: (request: Request, preview: Imaging.Preview)?
+    /// With the revision it failed at if the original was away, so that it tries again.
+    @ViewState private var failure: (request: Request, reason: String, away: Int?)?
     @ViewState private var loading: Request?
 
     private struct Work: Equatable {
@@ -417,20 +431,22 @@ private struct Thumbnail: View {
                               edits: photo.edits)
         let outdated = rendered?.request == request && rendered?.preview.outdated == true && rendered?.revision != originalRevision
         let ready = outdated ? nil : rendered?.request == request ? rendered?.preview
-            : trial?.picture(photo) ?? engine.cachedPreview(photo, edge: edge).map { Imaging.Preview($0) }
+            : trial?.picture(photo) ?? engine.cachedThumbnail(photo)
         // A refreshed original may keep its last matching edit during an audit.
         // In Try the last picture stays until the next preset is drawn.
         let current = ready ?? (rendered?.request.sameSource(as: request) == true || trial != nil && rendered?.request.path == photo.id
                                 ? rendered?.preview : tried?.picture(photo))
-        let failed = failure?.request == request ? failure : nil
+        let returned = failure?.request == request && failure?.away.map { $0 != originalRevision } == true
+        let failed = failure?.request == request && !returned ? failure : nil
         // Let upgraded photos ask for their earlier preview even if the new
         // decoder has already refused the original. Keep the refusal visible.
         let broken = photo.rendering?.earlier == nil ? engine.engineFailure(photo) : nil
         let error = broken ?? failed?.reason
-        let image = error != nil && photo.isRaw ? nil : current?.image
+        let quick = trial != nil && ready == nil && draft?.request == request ? draft?.preview : nil, shown = quick ?? current
+        let image = error != nil && photo.isRaw ? nil : shown?.image
         // Its old look is not what the preset does.
-        let waiting = trial != nil && ready == nil && error == nil && loading == request
-        let task = Work(request: request, retry: outdated ? originalRevision : nil)
+        let waiting = trial != nil && ready == nil && quick == nil && error == nil && loading == request
+        let task = Work(request: request, retry: outdated || returned ? originalRevision : nil)
 
         #if TIMING
         let input = WindowTiming.input
@@ -442,15 +458,20 @@ private struct Thumbnail: View {
                 Image(decorative: image, scale: 1).resizable().scaledToFit().opacity(waiting ? 0.4 * photoOpacity : photoOpacity)
             }
             // One timer for both, so that a picture from before the preset doesn’t start it again.
-            if image == nil ? error == nil || photo.isRaw : trial != nil && ready == nil && error == nil {
+            if quick == nil || error != nil, image == nil ? error == nil || photo.isRaw : trial != nil && ready == nil && error == nil {
                 progress(request, shown: error == nil)
             }
-            if error == nil, current?.source == .camera {
+            if let marks {
+                PhotoFlag(photo: photo.id, flag: photo.flag, marks: marks, tones: image == nil ? nil : shown?.tones,
+                          opacity: waiting ? 0.4 * photoOpacity : photoOpacity, dims: trial == nil, missing: image == nil && error != nil)
+                warning(marks, current: error == nil ? shown : nil, quick: quick != nil && error == nil)
+            }
+            if marks == nil, error == nil, current?.source == .camera {
                 FrameView.profileBadge
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .help("Camera preview. Open in Develop to see \(photo.edits.profile.title).")
             }
-            if error == nil, current?.outdated == true {
+            if marks == nil, error == nil, current?.outdated == true {
                 let reason = engine.engineFailure(photo)
                 Label(reason.map { "Preview out of date. " + $0 } ?? "Preview out of date", systemImage: "clock.arrow.circlepath")
                     .font(.system(size: Style.small)).foregroundStyle(Color.warning).photoPlate()
@@ -475,7 +496,7 @@ private struct Thumbnail: View {
                 let result: Imaging.Preview
                 // A copy that finds its picture in memory needs the saved file too. The grid notes that.
                 if let ready { result = trial == nil && photo.isRaw ? (try? await engine.thumbnail(photo)) ?? ready : ready }
-                else if let trial { result = try await draw(trial) }
+                else if let trial { result = try await draw(trial, request: request) }
                 else { result = try await engine.thumbnail(photo) }
                 try Task.checkCancellation()
                 #if TIMING
@@ -488,17 +509,32 @@ private struct Thumbnail: View {
                 // or opened in Develop, share the settled picture when idle.
                 if trial == nil, result.source == .rendered, photo.edits != photo.initialEdits || engine.hasEngineFrame(photo), engine.needsFit(photo) {
                     try await Task.sleep(for: .milliseconds(600))
-                    if let image = try await engine.settledThumbnail(photo) {
+                    if let settled = try await engine.settledThumbnail(photo) {
                         try Task.checkCancellation()
-                        rendered = (request, Imaging.Preview(image), originalRevision)
+                        rendered = (request, settled, originalRevision)
                     }
                 }
             } catch {
+                let away = await engine.originalIsAway(photo)
                 if !Task.isCancelled {
-                    failure = (request, error.localizedDescription)
+                    failure = (request, error.localizedDescription, away ? originalRevision : nil)
                     trial?.failed(photo.id, error.localizedDescription)
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func warning(_ marks: PhotoMarks, current: Imaging.Preview?, quick: Bool) -> some View {
+        let old = current?.outdated == true
+        let preview = old ? "Preview out of date. " + (engine.engineFailure(photo) ?? "Reconnect the original to try updating this preview.")
+            : current?.source == .camera ? "Camera preview. Open in Develop to see \(photo.edits.profile.title)." : nil
+        if let issue {
+            WarningMark(marks: marks, symbol: issue.badgeSymbol, title: issue.badgeTitle,
+                        help: [issue.badgeTitle + " · " + issue.badgeHelp, preview].compactMap { $0 }.joined(separator: "\n"))
+        } else if quick {
+            WarningMark(marks: marks, symbol: "hourglass", title: "Quick preview", help: "Updating from the original RAW photo.", colour: .ink)
+        } else if let preview {
+            WarningMark(marks: marks, symbol: old ? "clock.arrow.circlepath" : "camera.filters", help: preview)
         }
     }
 
@@ -513,13 +549,16 @@ private struct Thumbnail: View {
             }
     }
 
-    private func draw(_ trial: PresetTrial) async throws -> Imaging.Preview {
-        var result = try await engine.trialPreview(photo)
+    private func draw(_ trial: PresetTrial, request: Request) async throws -> Imaging.Preview {
+        defer { if draft?.request == request { draft = nil } }
+        var result = try await engine.trialPreview(photo) { preview in
+            if !Task.isCancelled { draft = (request, preview) }
+        }
         // Without its original a photo keeps its own edits, and looks as it does in Grid.
         if result == nil, await trial.keepsEdits(photo) { result = try await engine.thumbnail(photo) }
         if result == nil {
             // Opening the original takes longer. Show the photo as it is until then.
-            if rendered == nil, let i = trial.index[photo.id], let saved = try await engine.savedThumbnail(trial.items[i]) {
+            if draft == nil, rendered == nil, let i = trial.index[photo.id], let saved = try await engine.savedThumbnail(trial.items[i]) {
                 try Task.checkCancellation()
                 let own = trial.items[i]
                 rendered = (Request(path: own.id, digest: own.digest, originalRevision: 0, edits: own.edits), saved, originalRevision)

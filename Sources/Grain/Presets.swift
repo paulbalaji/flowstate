@@ -378,7 +378,8 @@ package struct Preset: Identifiable, Sendable {
             edits.warmth = 0
             edits.tint = nil
         } else {
-            if let value = controls["Temperature"] { edits.warmth = value }
+            // A finished picture has less room to warm than a RAW.
+            if let value = controls["Temperature"] { edits.warmth = min(value, 3500) }
             if let value = controls["Tint"] { edits.tint = value }
         }
     }

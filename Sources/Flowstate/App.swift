@@ -39,6 +39,36 @@ func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoC
     return UserDefaults.standard.bool(forKey: "testRun")
 }
 
+/// The open project, or every project to choose from.
+struct MainView: View {
+    let projects: Projects
+    @Binding var canvasShade: Int
+
+    var body: some View {
+        Group {
+            if MTLCreateSystemDefaultDevice() == nil {
+                ContentUnavailableView("flowstate needs Metal to show photos.", systemImage: "exclamationmark.triangle")
+            } else if projects.opening, projects.slow || !projects.opensFromWall {
+                // Most projects open before anyone could read this.
+                if projects.slow { OpeningProject(projects: projects) } else { Color.well }
+            } else if let library = projects.library {
+                Group {
+                    if projects.showsWall { Wall(projects: projects) }
+                    else {
+                        Workspace(lib: library, projects: projects, canvasShade: $canvasShade)
+                            .onAppear { DispatchQueue.main.async { projects.shown() } }
+                    }
+                }
+                // The Wall doesn't end what the project is doing.
+                .modifier(CardMonitor(lib: library, hidden: projects.showsWall))
+                .onAppear { library.loadPresets() }
+                .onDisappear { if !projects.opening, library.keepTool() { library.savePosition() } }
+                .id(ObjectIdentifier(library))
+            } else { Wall(projects: projects) }
+        }
+    }
+}
+
 struct Flowstate: App {
     static let help = URL(string: "https://github.com/paulbalaji/flowstate#readme")!
     @NSApplicationDelegateAdaptor private var quitting: Quitting
@@ -51,7 +81,7 @@ struct Flowstate: App {
     /// Puts the window of a test run behind the others. That would open one that macOS is still minimising, so the check of
     /// that has its own.
     static var goBehind = { NSApp.windows.forEach { $0.orderBack(nil) } }
-    private var library: Library? { projects.opening ? nil : projects.library }
+    private var library: Library? { projects.opening || projects.showsWall ? nil : projects.library }
 
     init() {
         // Not from the window: with some homes it never appears in the background.
@@ -74,24 +104,7 @@ struct Flowstate: App {
         // Not from the window, as macOS can start the app without one.
         let _ = quitting.reopen = { openWindow(id: "main") }
         Window("flowstate", id: "main") {
-            Group {
-                if MTLCreateSystemDefaultDevice() == nil {
-                    ContentUnavailableView("flowstate needs Metal to show photos.", systemImage: "exclamationmark.triangle")
-                } else if projects.opening {
-                    VStack {
-                        ProgressView("Opening catalogue…")
-                        Button("Stop", action: projects.stopOpening)
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if let library {
-                    Workspace(lib: library, projects: projects, canvasShade: $canvasShade)
-                        .modifier(CardMonitor(lib: library))
-                        .onAppear { library.loadPresets() }
-                        .onDisappear { if !projects.opening, library.keepTool() { library.savePosition() } }
-                        .id(ObjectIdentifier(library))
-                }
-                else { ContentUnavailableView("Catalogue unavailable", systemImage: "externaldrive.badge.xmark",
-                                               description: Text(projects.startupError ?? "")) }
-            }
+            MainView(projects: projects, canvasShade: $canvasShade)
             .onOpenURL { projects.open($0) }
             .onDisappear { projects.stopOpening() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
@@ -116,7 +129,11 @@ struct Flowstate: App {
             CommandGroup(replacing: .appInfo) {
                 Button("About flowstate") { openWindow(id: "about") }
             }
-            if library?.sheet == .classicImport || library?.presetTrial != nil {
+            if projects.showsWall {
+                CommandGroup(replacing: .undoRedo) {
+                    Button("Undo Remove from List") { projects.undoRemove() }.keyboardShortcut("z").disabled(projects.removed == nil)
+                }
+            } else if library?.sheet == .classicImport || library?.presetTrial != nil {
                 CommandGroup(replacing: .undoRedo) {
                     Button("Undo") {}.keyboardShortcut("z").disabled(true)
                     Button("Redo") {}.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(true)
@@ -136,7 +153,7 @@ struct Flowstate: App {
                 }
             }
             CommandGroup(replacing: .newItem) {
-                ProjectActions(projects: projects).disabled(projects.busy)
+                ProjectActions(projects: projects, library: library)
                 Divider()
                 Button("Import…") { library?.sheet = .ingest }.keyboardShortcut("i")
                     .disabled(projects.busy || library == nil)
@@ -409,12 +426,16 @@ struct Workspace: View {
                     StudioForm {
                         Text("\(names.count) in \(batch.folder.path)\n" + names.prefix(5).joined(separator: "\n") +
                              (names.count > 5 ? "\n… and \(names.count - 5) more" : ""))
+                        if batch.replacedEdits > 0 {
+                            Text("\(photoCountLabel(batch.replacedEdits)) with edits for Lightroom inside. The edits are replaced too.")
+                                .foregroundStyle(Color.active).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     HStack {
                         Spacer()
                         Button("Cancel") { lib.replacement = nil }.keyboardShortcut(.cancelAction)
                         Button("Replace", role: .destructive) { lib.confirmReplacement() }
-                    }
+                    }.buttonStyle(StudioButtonStyle())
                 }.padding(Style.margin).frame(maxWidth: 400).dialogueSurface()
             }
         }
@@ -532,16 +553,12 @@ struct Workspace: View {
     func moduleBar(height: CGFloat) -> some View {
         HStack(spacing: 0) {
             Wordmark().foregroundStyle(Color.quietInk).padding(.trailing, 16)
-            let project = Menu {
-                ProjectActions(projects: projects)
-            } label: {
-                Text(projects.title).lineLimit(1).truncationMode(.middle)
+            Button { projects.showWall() } label: {
+                Text(projects.title).lineLimit(1).truncationMode(.middle).padding(.horizontal, 6)
             }
-            // The arrow follows a short name. A long name is shortened, never the arrow.
-            ViewThatFits(in: .horizontal) { project.fixedSize(); project }
-            .frame(maxWidth: 235, alignment: .leading)
-            .menuStyle(.borderlessButton).tint(.quietInk).focusEffectDisabled(false).disabled(projects.busy)
-            .help(projects.current?.path ?? "Project files and catalogue export")
+            .buttonStyle(ToolButtonStyle(word: true, width: nil)).disabled(!projects.canShowWall)
+            .help("Projects (⇧⌘O)").accessibilityLabel("\(projects.title), show projects")
+            .padding(.leading, -6).frame(maxWidth: 235, alignment: .leading)
             Spacer()
             module("Library", develop: false, height: height).help("Grid (G)")
             module("Develop", develop: true, height: height).help("Develop (D)")
@@ -734,6 +751,36 @@ struct Workspace: View {
         .foregroundStyle(Color.quietInk).background(Color.well)
     }
 
+    func stripCell(_ photo: Photo, number: Int, side: CGFloat) -> some View {
+        FilmstripCell(engine: lib.viewer, photo: photo, issue: lib.issue(for: photo), number: number,
+                      current: lib.current == photo.id, selected: lib.selected.contains(photo.id),
+                      side: side, originalRevision: lib.revision(for: photo), export: lib.exporting[photo.id])
+    }
+
+    /// Outside the cell, which VoiceOver reads as one thing.
+    @ViewBuilder func stripCount(_ photo: Photo, side: CGFloat) -> some View {
+        if photo.stack != nil, lib.exporting[photo.id] == nil {
+            let marks = FilmstripCell.marks(photo, side: side), inset = FilmstripCell.inset(side)
+            stackBadge(photo, marks.places.smallCount ? .small : .compact)
+                .padding(.bottom, marks.places.lift).frame(height: marks.frame.height, alignment: .bottom)
+                .padding(.leading, inset).padding(.top, inset)
+        }
+    }
+
+    /// The tile reads out and offers the same itself.
+    @ViewBuilder func gridCount(_ photo: Photo, grid: WorkspaceLayout.Grid) -> some View {
+        if photo.stack != nil {
+            let marks = gridMarks(photo, grid: grid)
+            stackBadge(photo, marks.places.smallCount ? .small : .full)
+                .padding(.bottom, marks.places.lift).frame(height: marks.frame.height, alignment: .bottom)
+                .padding(.leading, 6).padding(.top, 5).accessibilityHidden(true)
+        }
+    }
+
+    private func gridMarks(_ photo: Photo, grid: WorkspaceLayout.Grid, surface: Color = .well) -> PhotoMarks {
+        PhotoMarks.grid(photo, frame: CGSize(width: max(1, grid.cell - 12), height: max(1, grid.height - 5)), surface: surface)
+    }
+
     func filmstrip(_ layout: WorkspaceLayout) -> some View {
         let items = lib.visible
         return ScrollViewReader { proxy in
@@ -741,15 +788,8 @@ struct Workspace: View {
                 LazyHStack(spacing: layout.stripGap) {
                     ForEach(items.indices, id: \.self) { index in
                         let photo = items[index]
-                        interactiveTile(photo) {
-                            FilmstripCell(engine: lib.viewer, photo: photo, issue: lib.issue(for: photo), number: index + 1,
-                                          current: lib.current == photo.id, selected: lib.selected.contains(photo.id),
-                                          side: layout.stripCell.width, originalRevision: lib.revision(for: photo),
-                                          export: lib.exporting[photo.id])
-                                .overlay(alignment: .topLeading) {
-                                    if lib.exporting[photo.id] == nil { stackBadge(photo, compact: true).padding(3) }
-                                }
-                        }
+                        let side = layout.stripCell.width
+                        interactiveTile(photo) { stripCell(photo, number: index + 1, side: side) } count: { stripCount(photo, side: side) }
                     }
                 }.padding(.horizontal, Style.edge - FilmstripCell.inset(layout.stripCell.width))
             }
@@ -849,10 +889,10 @@ struct Workspace: View {
                                 ForEach(start..<min(start + grid.columns, items.count), id: \.self) { index in
                                     let item = items[index]
                                     if let session, let index = session.index[item.id] {
-                                        trialTile(session, index: index, grid: grid)
+                                        trialTile(session, index: index, grid: grid, height: height)
                                             .frame(width: grid.cell)
                                     } else {
-                                        interactiveTile(item) { tile(item, height: grid.height, stars: grid.cell >= 190) }
+                                        interactiveTile(item) { tile(item, grid: grid) } count: { gridCount(item, grid: grid) }
                                             .frame(width: grid.cell)
                                     }
                                 }
@@ -868,6 +908,7 @@ struct Workspace: View {
                     }
                 }
                 .onChange(of: lib.current, initial: true) { old, id in
+                    session?.current = id
                     if old == id, let position {
                         proxy.scrollTo("grid", anchor: UnitPoint(x: 0, y: position))
                     } else if let id, let index = session == nil ? lib.visibleIndex(id) : session?.index[id] {
@@ -895,7 +936,7 @@ struct Workspace: View {
         }
     }
 
-    private func trialTile(_ session: PresetTrial, index: Int, grid: WorkspaceLayout.Grid) -> some View {
+    func trialTile(_ session: PresetTrial, index: Int, grid: WorkspaceLayout.Grid, height: CGFloat) -> some View {
         var photo = session.items[index]
         let id = photo.id
         let change = session.plan.isEmpty ? nil : session.plan[index]
@@ -905,31 +946,46 @@ struct Workspace: View {
         let label = reason ?? (missing.isEmpty ? "" : "Without " + missing.joined(separator: ", "))
         let shown = reason == nil && missing == session.missingEverywhere ? "" : label
         let hidden = lib.hidden(behind: photo.id), only = hidden == 0 ? "" : "Top of a closed stack, \(photoCountLabel(hidden)) hidden"
-        return tile(photo, height: grid.height, stars: grid.cell >= 190, trial: session)
-            .overlay(alignment: .bottomTrailing) {
-                HStack(spacing: 5) {
-                    if !shown.isEmpty { Text(shown).lineLimit(1) }
-                    if reason == nil || excluded { Image(systemName: excluded ? "circle" : "checkmark.circle.fill") }
-                }
-                .font(.system(size: Style.body)).foregroundStyle(Color.active).photoPlate(4).padding(5)
-                .padding(.bottom, state.grid_style == 0 ? 0 : state.grid_style == 1 ? 23 : 42)
+        return tile(photo, grid: grid, trial: session) {
+            HStack(spacing: 5) {
+                if !shown.isEmpty { Text(shown).lineLimit(1) }
+                if reason == nil || excluded { Image(systemName: excluded ? "circle" : "checkmark.circle.fill") }
             }
+            .font(.system(size: Style.body)).foregroundStyle(Color.active).photoPlate(4)
+        }
             .contentShape(Rectangle())
+            .onGeometryChange(for: Int.self) { area in
+                let frame = area.frame(in: .scrollView)
+                if frame.minY >= 0 && frame.maxY <= height { return 0 }
+                return frame.minY < height && frame.maxY > 0 ? 1 : 2
+            } action: { session.visibility[id] = $0 }
+            .onHover { inside in
+                if inside { session.hovered = id }
+                else if session.hovered == id { session.hovered = nil }
+            }
+            .onDisappear {
+                session.visibility[id] = nil
+                if session.hovered == id { session.hovered = nil }
+            }
             .onTapGesture { session.toggle(id) }
             .help([excluded ? "Click to include" : session.failures[id] ?? (label.isEmpty ? "Click to leave out" : label), only].filter { !$0.isEmpty }.joined(separator: " · "))
             .accessibilityValue([label.isEmpty ? "Included" : label, only].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 
-    @ViewBuilder private func stackBadge(_ photo: Photo, compact: Bool = false) -> some View {
+    private enum StackCount { case full, compact, small }
+
+    @ViewBuilder private func stackBadge(_ photo: Photo, _ style: StackCount = .full) -> some View {
         if photo.stack != nil, let info = lib.stack(photo.id) {
             let label = info.expanded ? "\(info.number)/\(info.shots)" : "\(info.shots)"
             let action = info.partial ? "Some shots are filtered out" : info.expanded ? "Collapse stack" : "Expand stack"
             let badge = HStack(spacing: 3) {
-                if !compact { Image(systemName: "square.stack") }
+                if style == .full { Image(systemName: "square.stack") }
                 Text(label).monospacedDigit()
             }
-            .font(.system(size: compact ? 10 : 12, weight: .semibold))
-            .foregroundStyle(Color.active).fixedSize().photoPlate(compact ? 2 : 4)
+            .font(.system(size: style == .full ? 12 : style == .compact ? 10 : 9, weight: .semibold))
+            .foregroundStyle(Color.active).fixedSize().frame(height: style == .full ? 16 : style == .compact ? 12 : PhotoMarks.smallCount)
+            .padding(style == .full ? 4 : style == .compact ? 2 : 0)
+            .photoPlate(0)
             // In Try stacks stay as they are. A click and the tooltip belong to the photo.
             if lib.presetTrial != nil {
                 badge
@@ -942,57 +998,45 @@ struct Workspace: View {
         }
     }
 
-    private func gridBadges(_ item: Photo) -> some View {
-        HStack(spacing: 3) {
-            stackBadge(item)
-            // The caption carries the flag. Without captions it has to go on the photo.
-            if item.flag != .none, state.grid_style == 0 { FlagMark(flag: item.flag).foregroundStyle(Color.active).photoPlate() }
-            Spacer(minLength: 0)
-            if let issue = lib.issue(for: item) {
-                ViewThatFits(in: .horizontal) {
-                    Label(issue.badgeTitle, systemImage: issue.badgeSymbol).fixedSize()
-                    Image(systemName: issue.badgeSymbol)
-                }
-                .font(.system(size: Style.small, weight: .medium)).foregroundStyle(Color.warning).photoPlate()
-                .accessibilityLabel("\(item.name), \(issue.badgeTitle) original")
-                .help(issue.badgeTitle + " · " + issue.badgeHelp)
-            }
-            if item.edits.cropped {
-                Glyph(.crop, size: 12, label: "Cropped").foregroundStyle(Color.active).photoPlate()
-                    .help("Cropped · Press R to change")
-            }
-        }.padding(3)
+    func tile(_ item: Photo, grid: WorkspaceLayout.Grid, trial: PresetTrial? = nil) -> some View {
+        tile(item, grid: grid, trial: trial) { EmptyView() }
     }
 
-    func tile(_ item: Photo, height: CGFloat, stars: Bool, trial: PresetTrial? = nil) -> some View {
+    /// `corner` is at the bottom right of the photo.
+    private func tile(_ item: Photo, grid: WorkspaceLayout.Grid, trial: PresetTrial?, @ViewBuilder corner: () -> some View) -> some View {
         // In Try every photo counts the same, and the preset would mark nearly all of them as developed.
         let current = trial == nil && lib.current == item.id, selected = lib.selected.contains(item.id)
         // Photos lie on the table without a card each. Selecting one puts a mount behind it.
         let text = current || selected ? Color.active : .restInk
+        let surface: Color = current ? .mount : selected ? .selected : backdrop
+        let marks = gridMarks(item, grid: grid, surface: surface)
+        let details = item.frameDescription(issue: lib.issue(for: item), export: lib.exporting[item.id], trying: trial != nil)
         return VStack(spacing: 0) {
-            FrameView(engine: lib.viewer, photo: item, edge: 640, originalRevision: lib.revision(for: item), trial: trial, tried: lib.appliedTrial)
+            FrameView(engine: lib.viewer, photo: item, edge: 640, originalRevision: lib.revision(for: item), trial: trial, tried: lib.appliedTrial,
+                      photoOpacity: trial == nil && item.flag == .reject && !current ? PhotoMarks.rejected : 1, marks: marks, issue: lib.issue(for: item))
                 .labelStyle(.iconOnly)
-                .opacity(trial == nil && item.flag == .reject && !current ? 0.4 : 1)
-                .frame(maxWidth: .infinity).frame(height: height - 5)
-                .overlay(alignment: .top) { gridBadges(item) }
-                .overlay(alignment: .bottomLeading) {
-                    if item.virtualCopy != nil {
-                        Text(item.copyName ?? "Virtual copy").font(.system(size: Style.small, weight: .medium)).lineLimit(1)
-                            .foregroundStyle(Color.active).photoPlate(3).padding(4)
-                            .help("Virtual copy of \(item.name)")
-                    }
+                .frame(width: marks.frame.width, height: marks.frame.height)
+                .overlay(alignment: .bottom) {
+                    HStack(alignment: .bottom, spacing: 4) {
+                        // In Try the count only shows, and makes room for the words beside it.
+                        if trial != nil { stackBadge(item, marks.places.smallCount ? .small : .full) }
+                        if item.virtualCopy != nil {
+                            Text(item.copyName ?? "Virtual copy").font(.system(size: Style.small, weight: .medium)).lineLimit(1)
+                                .foregroundStyle(Color.active).photoPlate(3)
+                                .help("Virtual copy of \(item.name)")
+                        }
+                        Spacer(minLength: 0)
+                        corner()
+                    }.padding(.bottom, marks.places.lift)
                 }
             if state.grid_style != 0 {
                 HStack(spacing: 5) {
-                    Text(item.name).font(.fileName(Style.small)).truncationMode(.middle).lineLimit(1).help(item.name)
+                    Text(item.name).font(.fileName(Style.small)).truncationMode(.middle).lineLimit(1).help(trial == nil ? details : item.name)
+                        .foregroundStyle(current || selected ? Color.ink : .quietInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if trial == nil, item.developed { Glyph(.adjust, size: 11, label: "Developed") }
-                    // Narrow frames count the stars, so the name keeps its room.
-                    if item.rating > 0 {
-                        Text(stars ? String(repeating: "★", count: item.rating) : "\(item.rating)★").font(.figures(Style.small)).fixedSize()
-                    }
-                    // Its own column, so names, stars and flags each line up down the grid.
-                    ZStack { FlagMark(flag: item.flag, size: 11, mounted: current || selected) }.frame(width: 11)
+                    // In narrow frames the name needs the room.
+                    if trial == nil, grid.cell >= 190, item.developed { Glyph(.adjust, size: 11).foregroundStyle(current ? Color.ink : .quietInk) }
+                    Stars(count: item.rating, size: grid.cell >= 190 ? 10 : 8)
                 }.font(.system(size: Style.small)).foregroundStyle(text).frame(height: 23)
                 if state.grid_style == 2 {
                     Text(item.settings.isEmpty ? item.displayCamera : item.settings)
@@ -1003,9 +1047,9 @@ struct Workspace: View {
             }
         }
         .padding(.horizontal, 6).padding(.top, 5)
-        .background(current ? Color.mount : selected ? .selected : .clear)
+        .background(current || selected ? surface : .clear)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(item.frameDescription(issue: lib.issue(for: item), export: lib.exporting[item.id], trying: trial != nil))
+        .accessibilityLabel(details)
         .accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityAction {
@@ -1018,13 +1062,17 @@ struct Workspace: View {
         }
     }
 
-    private func interactiveTile(_ item: Photo, @ViewBuilder content: () -> some View) -> some View {
-        content().contentShape(Rectangle())
+    /// `count` lies on the tile and not in it, or a double-click on it would open the photo as well. While it can't open
+    /// the stack it belongs to the photo, as a click on it does.
+    func interactiveTile(_ item: Photo, @ViewBuilder content: () -> some View, @ViewBuilder count: () -> some View) -> some View {
+        let opens = lib.canStack && lib.stack(item.id)?.partial == false
+        return content().overlay(alignment: .topLeading) { if !opens { count() } }.contentShape(Rectangle())
         // Select immediately, without waiting for the double-click interval.
         .onTapGesture { lib.select(item, modifiers: NSEvent.modifierFlags) }
         .simultaneousGesture(TapGesture(count: 2).onEnded {
             if !lib.develop && lib.current == item.id { lib.send(.loupe) }
         })
+        .overlay(alignment: .topLeading) { if opens { count() } }
         .draggable(CollectionItem(id: item.id, url: item.url))
         .contextMenu {
             Button("Create Virtual Copy") { lib.select(item); lib.createCopy() }.disabled(!lib.canVersion)

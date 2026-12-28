@@ -60,6 +60,11 @@ pub export fn sg_masks_active(set: ?*const m.Set) bool {
     return false;
 }
 
+pub export fn sg_masks_change_exposure(set: ?*const m.Set) bool {
+    if (set) |s| for (s.masks) |mask| if (mask.active() and mask.edits.exposure != 0) return true;
+    return false;
+}
+
 pub export fn sg_masks_item(set: ?*const m.Set, index: usize, out: *Item) bool {
     const mask = maskAt(set, index) orelse return false;
     out.* = .{ .id = .of(mask.id), .name = .of(mask.name), .kind = if (mask.unsupported) |u| .of(u.kind) else .{}, .locked = mask.unsupported != null, .enabled = mask.enabled, .invert = mask.invert, .amount = mask.amount, .parts = mask.components.len };
@@ -412,7 +417,7 @@ fn placed(a: Allocator, set: *const m.Set, orientation: u8) ![]const m.Mask {
 }
 
 /// The same places on the picture you see, counted along the sides of a file stored another way up.
-fn turned(a: Allocator, parts: []const m.Component, from: u8, to: u8) Allocator.Error![]const m.Component {
+pub fn turned(a: Allocator, parts: []const m.Component, from: u8, to: u8) Allocator.Error![]const m.Component {
     const out = try a.dupe(m.Component, parts);
     for (out) |*part| switch (part.shape) {
         .brush, .subject => {}, // Points already follow the upright image.
