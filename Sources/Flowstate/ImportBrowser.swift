@@ -13,13 +13,22 @@ extension URL {
 struct ImportBrowser: View {
     @Binding var folder: URL
     let title: String
-    // Export and Locate still need a way to confirm their initial directory.
+    // Locate also needs a way to confirm the initial directory.
     var importing = false
     var selected = true
     var other: (() -> Void)?
     var foundCard: ((URL) -> Void)?
 
     var recent = [URL]()
+    var sources = Set<URL>()
+
+    private var cards: [BrowserPlace] {
+        var available = volumes.filter(\.card)
+        for source in sources where !available.contains(where: { $0.url.path == source.path }) {
+            available.append(BrowserPlace(url: source, name: source.lastPathComponent, card: true))
+        }
+        return available
+    }
 
     @ViewState private var history = [URL]()
     @ViewState private var volumes = [BrowserPlace]()
@@ -30,6 +39,7 @@ struct ImportBrowser: View {
     @ViewState private var loading: Task<Void, Never>?
     @ViewState private var revision = 0
     @FocusState private var editingPath: Bool
+    @ViewState private var enteringPath = false
 
     private let notifications = NSWorkspace.shared.notificationCenter
 
@@ -38,6 +48,9 @@ struct ImportBrowser: View {
             HStack(spacing: 3) {
                 SectionTitle(title)
                 Spacer(minLength: 2)
+                if importing {
+                    tool("Go to folder", "folder") { enteringPath = true }
+                }
                 tool("Back", "chevron.left") {
                     if let last = history.last { browse(last, .back) }
                 }.disabled(history.isEmpty)
@@ -45,22 +58,22 @@ struct ImportBrowser: View {
                     .disabled(!selected || folder.path == "/")
                 tool("Refresh folders", "arrow.clockwise") { refresh() }
             }.padding(.leading, Style.edge).padding(.trailing, Style.edge - 7).frame(height: 36)
-            if importing && selected && foundCard == nil {
-                Text(folder.path).font(.fileName(Style.body)).foregroundStyle(Color.quietInk)
-                    .textSelection(.enabled).lineLimit(1).truncationMode(.middle)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Style.edge).padding(.bottom, 8)
-                    .help(folder.path).accessibilityLabel("\(title) folder, \(folder.path)")
-            } else if !importing {
-                currentFolder
+            if !importing { currentFolder }
+            else if enteringPath {
+                pathEntry.onAppear { DispatchQueue.main.async { editingPath = true } }
+            } else if selected, foundCard != nil {
+                Button { enteringPath = true } label: {
+                    Text(folder.folderLabel).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(BareButtonStyle()).padding(.horizontal, Style.edge).padding(.bottom, 8)
+                .help(folder.path).accessibilityLabel("\(title) folder, \(folder.path)")
             }
-
-            if foundCard != nil { pathEntry.help(folder.path) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if let problem { message(problem) }
                     if foundCard != nil {
-                        ForEach(volumes.filter(\.card)) { card in
+                        ForEach(cards) { card in
                             HStack(spacing: 4) {
                                 let dcim = card.url.appending(component: "DCIM", directoryHint: .isDirectory)
                                 SidebarRow(title: card.name, folder: true, symbol: "sdcard",
@@ -71,9 +84,9 @@ struct ImportBrowser: View {
                             }
                         }
                     }
-                    let drives = volumes.filter { foundCard == nil || !$0.card }
-                    if !importing || foundCard != nil { group("Places", BrowserPlace.places) }
+                    let drives = volumes.filter { foundCard == nil || (!$0.card && !sources.contains($0.url)) }
                     if !drives.isEmpty { group(importing ? "Drives" : "Volumes", drives) }
+                    if !importing || foundCard != nil { group("Places", BrowserPlace.places) }
                     if loading != nil { message("Reading folders…") }
                     let folders = importing && !selected && foundCard == nil ? BrowserPlace.places : children
                     if !folders.isEmpty { group("Folders", folders) }
@@ -140,7 +153,7 @@ struct ImportBrowser: View {
                 .accessibilityLabel("Go to \(title.lowercased()) folder")
                 .onSubmit { go() }
                 .submitScope()
-            tool("Go to folder", "arrow.right") { go() }
+            tool("Open folder", "arrow.right") { go() }
         }.padding(.leading, Style.edge).padding(.trailing, Style.edge - 7).padding(.vertical, 6)
     }
 
@@ -210,7 +223,7 @@ struct ImportBrowser: View {
                 children = entries
                 location = url.path
                 displayed = url
-                if navigation != .refresh { folder = url }
+                if navigation != .refresh { enteringPath = false; folder = url }
             } catch {
                 guard !Task.isCancelled else { return }
                 problem = "Can’t open \(url.lastPathComponent). Check the path or choose another folder to grant access."

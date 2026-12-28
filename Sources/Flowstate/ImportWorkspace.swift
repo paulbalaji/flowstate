@@ -44,6 +44,7 @@ struct ImportWorkspace: View {
     @ViewState private var regular: String?
     @ViewState private var addingPerson = false
     @ViewState private var overPeople = false
+    @ViewState private var changing = false
     @ViewState private var second: URL?
     @ViewState private var free: Int64?
     @ViewState private var shortage: String?
@@ -75,7 +76,7 @@ struct ImportWorkspace: View {
 
     private var photographer: some View {
         HStack(spacing: 4) {
-            Text("Photographer")
+            SectionTitle("Photographer")
             TextField("From the photo", text: $name)
                 .textFieldStyle(.plain).focused($enteringCredit).accessibilityLabel("Photographer")
         }
@@ -85,7 +86,7 @@ struct ImportWorkspace: View {
 
     private func photographers(rows: Int) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Photographer").foregroundStyle(Color.quietInk)
+            SectionTitle("Photographer").accessibilityAddTraits(.isHeader)
             PhotographerList(name: $name, adding: $addingPerson, people: people, regular: regular, rows: rows,
                              focused: $choosingCredit, typing: $enteringCredit)
                 .onHover { overPeople = $0 }
@@ -121,9 +122,12 @@ struct ImportWorkspace: View {
     }
 
     private var summary: String {
-        guard let destination, target != nil else { return "Choose a destination folder" }
-        let path = destination.lastPathComponent + (subfolder.map { " / " + $0 } ?? "")
-        var parts = [path, photoCountLabel(selection.selectedCount)]
+        guard let target else { return "Choose a destination folder" }
+        return target.folderLabel + "\n" + capacity
+    }
+
+    private var capacity: String {
+        var parts = [photoCountLabel(selection.selectedCount)]
         if let bytes = selection.selectedBytes { parts.append(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)) }
         if let free { parts.append(ByteCountFormatter.string(fromByteCount: free, countStyle: .file) + " free") }
         return parts.joined(separator: ", ")
@@ -166,9 +170,19 @@ struct ImportWorkspace: View {
     private var copyPanel: some View {
         VStack(alignment: .leading, spacing: 0) {
             Hairline()
-            ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory }, set: { picked = $0 }),
-                          title: "Destination", importing: true, selected: destination != nil)
-            Hairline()
+            SectionTitle("Destination").accessibilityAddTraits(.isHeader).padding(.horizontal, Style.edge).frame(height: 30)
+            HStack {
+                Label(destination?.folderLabel ?? "Choose a folder", systemImage: "folder")
+                    .lineLimit(1).truncationMode(.middle).help(destination?.path ?? "Choose a folder")
+                Spacer(minLength: 0)
+                Button(changing ? "Done" : "Change…") { changing.toggle() }
+                    .accessibilityLabel(changing ? "Close destination folders" : "Change destination")
+            }.padding(.horizontal, Style.edge)
+            if changing {
+                ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory }, set: { picked = $0 }),
+                              title: "Folders", importing: true, selected: destination != nil)
+                    .frame(height: 212)
+            }
             Toggle("Create photographer subfolder", isOn: Binding(
                 get: { byPhotographer }, set: { subfolderChoice = $0 }
             )).disabled(credit.isEmpty).padding(.horizontal, Style.edge).padding(.top, 10)
@@ -176,17 +190,11 @@ struct ImportWorkspace: View {
                 Button("Second copy…") { chooseDestination($second) }
                     .help("Make another checked copy on a different drive")
                 if let second {
-                    Text(second.path).font(.fileName(Style.small)).lineLimit(1).truncationMode(.head).help(second.path)
+                    Text(second.folderLabel).font(.fileName(Style.small)).lineLimit(1).truncationMode(.head).help(second.path)
                     Button { self.second = nil } label: { Image(systemName: "xmark") }
                         .help("Remove second copy").accessibilityLabel("Remove second copy")
                 }
             }.padding(.horizontal, Style.edge).frame(height: 40)
-            Hairline()
-            Text(summary).font(.figures(Style.body)).lineLimit(2).minimumScaleFactor(0.86)
-                .truncationMode(.middle).padding(.horizontal, Style.edge).frame(height: 30)
-                .help([target?.path, summary].compactMap { $0 }.joined(separator: "\n"))
-                .task(id: selection.files.count) { await selection.measure() }
-                .id(selection.listing)
         }
         .background(Color.panel)
         .task(id: destination) {
@@ -247,20 +255,32 @@ struct ImportWorkspace: View {
 
     private func settings(_ height: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            choices(height)
-            if copy { copyPanel }
-            else {
-                if let trackable {
-                    if lib.trackingIncludes(trackable) {
-                        Label("Tracked", systemImage: "checkmark").foregroundStyle(Color.quietInk).padding(Style.edge)
-                    } else {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Toggle("Track this folder", isOn: $track)
-                            Text("New photos wait for your review").foregroundStyle(Color.quietInk)
-                        }.padding(Style.edge)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    choices(height)
+                    if copy { copyPanel }
+                    else {
+                        if let trackable {
+                            if lib.trackingIncludes(trackable) {
+                                Label("Tracked", systemImage: "checkmark").foregroundStyle(Color.quietInk).padding(Style.edge)
+                            } else {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Toggle("Track this folder", isOn: $track)
+                                    Text("New photos wait for your review").foregroundStyle(Color.quietInk)
+                                }.padding(Style.edge)
+                            }
+                        }
                     }
                 }
-                Spacer(minLength: 0)
+            }.scrollBounceBehavior(.basedOnSize)
+            if copy {
+                Hairline()
+                Text(summary).font(.figures(Style.body)).lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, Style.edge).padding(.top, 8)
+                    .help([target?.path, summary].compactMap { $0 }.joined(separator: "\n"))
+                    .task(id: selection.files.count) { await selection.measure() }
+                    .id(selection.listing)
             }
             if let obstacle {
                 Text(obstacle).lineLimit(2).truncationMode(.middle).help(obstacle)
@@ -270,7 +290,7 @@ struct ImportWorkspace: View {
             HStack {
                 Button("Clear") { lib.discardImport() }.help("Discard this import and go back")
                 Button(action: submit) {
-                    Text(selection.selectedCount == 0 ? "Import" : photoCountLabel(selection.selectedCount, verb: "Import")).frame(maxWidth: .infinity)
+                    Text(photoCountLabel(selection.selectedCount, verb: "Import")).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(StudioButtonStyle(primary: true))
                 .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && (target == nil || shortage != nil)))
@@ -285,7 +305,7 @@ struct ImportWorkspace: View {
                     VStack(spacing: 0) {
                         ImportBrowser(folder: Binding(get: { source }, set: { select([$0]) }), title: "Source",
                                       importing: true, selected: !roots.isEmpty, other: chooseFiles, foundCard: useCard,
-                                      recent: lib.recentSources)
+                                      recent: lib.recentSources, sources: lib.importCards)
                         Button("Lightroom catalogue…") { projects.chooseClassic() }
                             .buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).padding(.bottom, Style.edge)
                             .accessibilityLabel("Import Lightroom Catalogue…")
@@ -330,6 +350,7 @@ struct ImportWorkspace: View {
             probing?.cancel()
             checking = false
             selection.reset()
+            lib.importCards = []
             trackable = nil
             reviewing = false
             roots = []

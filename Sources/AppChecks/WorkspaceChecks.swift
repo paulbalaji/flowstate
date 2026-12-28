@@ -2019,8 +2019,6 @@ private struct LateField: View {
         try stage.open(shoot, "Import 3 photos")
         try waitFor("Import does not offer to track the folder") { spoken.contains("Track this folder") }
     }
-    /// The top bar has an Import too.
-    func buttons(_ name: String) -> Int { spoken.all().filter { spoken.label($0) == name }.count }
     func untouched(_ what: String) throws {
         guard lib.job == nil, lib.photos.map(\.url) == [first], lib.photos[0].rating == 0, lib.photos[0].flag == .none,
               lib.trackedFolders.isEmpty, try catalogue.trackedFolders().isEmpty, try catalogue.importDestinations().isEmpty,
@@ -2051,11 +2049,11 @@ private struct LateField: View {
 
     try open()
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didUnmountNotification, object: nil, userInfo: [NSWorkspace.volumeURLUserInfoKey: shoot])
-    try waitFor("Import keeps the photos of a lost drive") { buttons("Import") == 2 && !spoken.contains("Import 3 photos") }
+    try waitFor("Import keeps the photos of a lost drive") { spoken.contains("Import 0 photos") && !spoken.contains("Import 3 photos") }
     guard spoken.texts.contains("Drive disconnected. Choose another source.") || spoken.contains("Drive disconnected. Choose another source.") else {
         throw Failure("Import does not say that the drive is gone")
     }
-    try spoken.press("Import", last: true)
+    try click("Import 0 photos")
     try untouched("A lost drive")
     try click("Clear")
     guard lib.sheet == nil else { throw Failure("Clear does not close Import") }
@@ -2077,7 +2075,7 @@ private struct LateField: View {
     lib.offeredCard = shoot
     try click(Page.importing.rawValue)
     try waitFor("Import does not say what is already in the catalogue") { spoken.texts.contains("3 photos are already in the catalogue") }
-    guard buttons("Import") == 2, !spoken.isSelected("1.jpg") else { throw Failure("Import offers photos that are already in the catalogue") }
+    guard spoken.contains("Import 0 photos"), !spoken.isSelected("1.jpg") else { throw Failure("Import offers photos that are already in the catalogue") }
     try click("Select photos already in the project")
     guard spoken.contains("Import 3 photos"), spoken.isSelected("1.jpg") else { throw Failure("Photos in the catalogue cannot be ticked") }
     try click("Deselect photos already in the project")
@@ -2289,11 +2287,12 @@ private struct LateField: View {
     // Correcting the name keeps the folder and the subfolder choice.
     try stage.open(card, "Import 3 photos")
     try stage.click("Copy")
+    try stage.click("Change destination")
     try waitFor("Copy does not start in the last folder") { stage.spoken.contains("Picked") }
     try stage.clickField("Photographer")
     for (code, text) in [(UInt16(11), "B"), (31, "o"), (11, "b")] { try stage.key(code, text) }
     try stage.click("Picked")
-    try waitFor("The folder was not chosen: \(stage.spoken.texts)") { stage.spoken.texts.contains { $0.hasPrefix("Picked / Bob,") } }
+    try waitFor("The folder was not chosen: \(stage.spoken.texts)") { stage.spoken.texts.contains { $0.hasPrefix("Picked / Bob\n") } }
     try stage.click("Create photographer subfolder")
     try stage.clickField("Photographer")
     for (code, text) in [(UInt16(49), " "), (1, "S")] { try stage.key(code, text) }
@@ -2480,9 +2479,10 @@ private struct LateField: View {
     }
     guard spoken.texts.contains("Import leaves out 1 video and 2 other files") else { throw Failure("Import does not say what it leaves out: \(spoken.texts)") }
     try stage.click("Copy")
+    try stage.click("Change destination")
     try waitFor("DROP 2 is not offered") { spoken.contains("DROP 2") }
     try stage.click("DROP 2")
-    try waitFor("DROP 2 was not chosen: \(spoken.texts)") { spoken.texts.contains { $0.hasPrefix("DROP 2, 5 photos") } }
+    try waitFor("DROP 2 was not chosen: \(spoken.texts)") { spoken.texts.contains { $0.contains("DROP 2\n5 photos") } }
     try stage.click("Import 5 photos")
     try done("DROP 2")
     guard try names(drop2) == late, lib.photos.count == count + 5 else { throw Failure("DROP 2 has \(try names(drop2)), project \(lib.photos.count)") }
@@ -2514,7 +2514,7 @@ private struct LateField: View {
     try waitFor("Import does not name both folders") { spoken.texts.contains("10 photos are already in DROP 1 and DROP 2") }
     try stage.click("Select photos already in the project")
     try stage.click("Copy")
-    try waitFor("DROP 2 was not kept: \(spoken.texts)") { spoken.texts.contains { $0.hasPrefix("DROP 2, 10 photos") } }
+    try waitFor("DROP 2 was not kept: \(spoken.texts)") { spoken.texts.contains { $0.contains("DROP 2\n10 photos") } }
     try stage.click("Import 10 photos")
     try done("Select them")
     guard try names(drop2) == late.union([pair, "1.xmp", "2.jpg", "3.jpg", "4.jpg", "5.jpg"]), lib.photos.count == count + 10 else {
@@ -2576,7 +2576,7 @@ private struct LateField: View {
     try three.click("Copy")
     guard order(three, names.sorted()) == names, spoken.isSelected("From the photo") else { throw Failure("Copy has another order or a choice") }
     try three.click("Ann Lee")
-    try waitFor("One click does not bring back the folder: \(spoken.texts)") { spoken.texts.contains { $0.hasPrefix("Ann’s work / Ann Lee, 2 photos") } }
+    try waitFor("One click does not bring back the folder: \(spoken.texts)") { spoken.texts.contains { $0.hasPrefix("Ann’s work / Ann Lee\n2 photos") } }
     // The keys go on from there, stop at the end and come back.
     try down(three)
     guard spoken.isSelected(long), !spoken.isSelected("Ann Lee") else { throw Failure("↓ does not choose the next one") }
@@ -2689,7 +2689,7 @@ private struct LateField: View {
     expect("Cy Moss", "Add")
     try stage.click("Copy")
     expect("Cy Moss", "From Add to Copy")
-    try waitFor("Cy's folder is not back: \(spoken.texts)") { goes("Shoot / Cy Moss, 1 photo") }
+    try waitFor("Cy's folder is not back: \(spoken.texts)") { goes("Shoot / Cy Moss\n1 photo") }
 
     // Ann's folder is gone. Cy's must not take its place.
     try stage.click("Ann Lee")
@@ -2708,7 +2708,7 @@ private struct LateField: View {
     expect(nil, "Half a name")
     try type([(49, " "), (46, "M"), (31, "o"), (1, "s"), (1, "s")])
     expect("Cy Moss", "A known name, typed")
-    try waitFor("The typed name does not bring back the folder: \(spoken.texts)") { goes("Shoot / Cy Moss, 1 photo") }
+    try waitFor("The typed name does not bring back the folder: \(spoken.texts)") { goes("Shoot / Cy Moss\n1 photo") }
     try stage.click("Add")
     expect("Cy Moss", "From Copy to Add")
 
@@ -6328,9 +6328,9 @@ private final class CountedHost<Content: View>: NSHostingView<Content> {
     func isSelected(_ name: String) -> Bool {
         all().contains { label($0) == name && $0.responds(to: Selector(("isAccessibilitySelected"))) && $0.value(forKey: "accessibilitySelected") as? Bool == true }
     }
-    func press(_ name: String, last: Bool = false) throws {
-        let action = Selector(("accessibilityPerformPress")), named = all().filter { label($0) == name && $0.responds(to: action) }
-        guard let target = last ? named.last : named.first, target.perform(action) != nil else {
+    func press(_ name: String) throws {
+        let action = Selector(("accessibilityPerformPress"))
+        guard let target = all().first(where: { label($0) == name && $0.responds(to: action) }), target.perform(action) != nil else {
             throw Failure("VoiceOver cannot press \(name)")
         }
     }
