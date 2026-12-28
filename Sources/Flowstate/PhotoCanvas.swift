@@ -25,6 +25,12 @@ struct PhotoCanvas: NSViewRepresentable {
     let prepared: (CanvasFrame, CGSize?) -> Void
     let changed: (Result<(CanvasFrame, CGRect?), Error>) -> Void
 
+    // Reveal Fit on presentation when we can blend in finer detail.
+    // Crops can change size and the clipping marks do not blend.
+    var holdForRefinement: Bool {
+        covered && (picture.edits.cropped || clipping || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
     // One strip beyond the tile still contains enlarged preview pixels.
     static func sharpArea(_ viewport: CGRect, tile: CGRect?) -> CGRect? {
         tile?.contains(viewport) == true ? viewport : nil
@@ -262,7 +268,7 @@ package final class PhotoSurface: NSView {
                     guard let self, !Task.isCancelled else { return }
                     // The opening image fades out on presentation. Only blend
                     // here when the reduced frame was itself on screen.
-                    if let frame, self.view?.covered != true {
+                    if let frame, self.view?.holdForRefinement != true {
                         fadingFit = frame
                         try await blend()
                         fadingFit = nil
@@ -374,7 +380,7 @@ package final class PhotoSurface: NSView {
     private func redraw() {
         // macOS drops every frame of a transparent layer.
         guard view?.hidden != true, let (frame, request, _) = ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
-        if view?.zoom == 0, view?.covered == true, refining != nil { return }
+        if view?.zoom == 0, view?.holdForRefinement == true, refining != nil { return }
         submission += 1
         let draw = submission, batch = generation.withLock { $0 }
         let size = convertToBacking(bounds).size

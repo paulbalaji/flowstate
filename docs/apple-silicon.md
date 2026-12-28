@@ -786,3 +786,49 @@ Seven warm runs per build after one warm-up, alternating original, paired green 
 Across one of each real input, the sum of median reconstruction times fell from 511.29 to 446.15 ms with paired green, then to 394.29 ms with the vector check, a combined 1.30× speedup. The 5D IV missed 1.20×. Its additive green bypasses the paired calculation and both colour phases together still take about 63% of reconstruction. A GPU trial would need to preserve those phase dependencies and match the directional estimates.
 
 All 13 full-frame RGB16 Wyhash values matched after each change, including intermediate ZR outputs and restored sites. The synthetic regression covers all four scene offsets on the normalised RGGB grid, mirrored edges, clipped and black samples, two odd heights, a partial direction strip and one, three and five jobs.
+
+## Mixed RAW export admission (#140)
+
+Keep the two-worker limit. An experiment admitted up to three adjacent jobs using 64 bytes per original pixel and a combined budget equal to the two largest originals. A simulation of 100 photos shuffled with seed 140 predicted 11.9% less time. It weighted work by pixel count and used measured two-, three- and four-worker throughput on 24 MP GR III exports. Four workers improved the prediction by only 0.5 percentage points.
+
+On the 48 GiB M5 Pro, the three-worker prototype missed the peak memory requirement in all five alternating pairs after warm-up. Reusing spare workers and limiting the sum of original sizes did not keep the physical footprint flat. These are medians for seven full-size JPEGs at quality 0.92 with common tone, colour, Texture and Clarity edits, in order from R6 Mark III, 5D Mark IV, α7 IV, ZR, GR III, Q3 and iPhone 18 Pro. Each run used a fresh process, the same job queue and delivery calls, without the dialogue or catalogue journal. Peak includes ingest. All seven JPEGs matched byte for byte.
+
+| Per batch | Two workers | Up to three |
+|---|---:|---:|
+| Wall time (s) | 3.542 | 3.143 |
+| CPU time (s) | 30.41 | 30.82 |
+| Median peak (MB) | 3,961 | 4,112 |
+| Highest peak (MB) | 3,995 | 4,124 |
+
+Stop here. Slider latency during export, thermal throttling and a full shoot were not measured.
+
+## Showing high ISO Fit before refinement (#75)
+
+Reveal the first rendered Fit on presentation, then use the existing detail fade. Keep the opening cover for crops, which can change dimensions, and when clipping marks or Reduce Motion prevent a smooth blend.
+
+On the Sony α7 IV ISO 12800 sample, first draw finished 212 ms sooner. The last frame arrived 129 ms later because the fade now runs. Five alternating pairs after warm-up on M5 Pro, medians. This offscreen measurement runs the canvas with a 960 × 640 shared texture in place of a drawable. It includes the delay before refinement and excludes the display compositor. The probe retained every rendered texture for comparison, so its peak is not the app's memory cost.
+
+| Per open | Hold cover | Reveal Fit |
+|---|---:|---:|
+| First draw (ms) | 566 | 354 |
+| Last draw (ms) | 566 | 695 |
+| CPU time (s) | 2.760 | 2.764 |
+| Peak with captures (MB) | 1,060 | 1,153 |
+| Frames retained | 1 | 15 |
+
+The Sony and a 5D Mark IV at ISO 6400 showed no channel reversals during refinement. Every intermediate channel stayed within one 8-bit code of the linear blend of the two endpoints. The final frames matched across 17 inputs from seven cameras.
+
+## Reusing colour at 100% (#75, #140)
+
+Keep the existing colour buffer for a local RAW drag. In an isolated pass test, omitting unchanged colour saved 26–27% of GPU time on Texture and 43–45% on sharpening. Both cleared the 20% threshold. A section now uses the same edit comparison as Fit. Loading a different sensor area, including a larger margin, forces fresh colour. So do changes to colour, a fused pass without an intermediate, a failed render and Glow, which borrows light from the whole photo. No new image buffer is needed.
+
+M5 Pro, 1,920 × 1,280 centre section, +0.3 EV and contrast, five alternating pairs after warm-up. Each run moved one slider through 60 positions. Wall and GPU times are medians of updates 2–60 using the preview buffer API, excluding presentation. CPU includes all 60 and hashing the last output. Peak process footprint including preparation was 824 MB for both builds.
+
+| Camera and slider | Wall before (ms) | Wall after (ms) | GPU before (ms) | GPU after (ms) | CPU before (s/drag) | CPU after (s/drag) |
+|---|---:|---:|---:|---:|---:|---:|
+| Q3 ISO 100 Texture | 3.96 | 2.82 | 3.60 | 2.61 | 0.0217 | 0.0115 |
+| Q3 ISO 100 sharpening | 2.67 | 1.53 | 2.30 | 1.33 | 0.0209 | 0.0112 |
+| α7 IV ISO 12800 Texture | 3.65 | 2.63 | 3.27 | 2.42 | 0.0215 | 0.0113 |
+| α7 IV ISO 12800 sharpening | 2.31 | 1.28 | 1.95 | 1.08 | 0.0211 | 0.0109 |
+
+All 34 comparisons matched byte for byte, hashing eight slider positions twice per control on a 513 × 327 section of each of 17 RAW inputs from the seven cameras. The set included Canon C-RAW, Dual Pixel and converted DNGs, Sony uncompressed, lossless and both compressed depths, and the two high ISO samples above and in the Fit check. No claim about every supported camera mode or the input-to-display target.
