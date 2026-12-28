@@ -50,17 +50,34 @@ pub fn sample4x4(input: [*]const Camera, width: usize, height: usize, c: usize, 
     return sample4x4Strided(input, width, height, width, c, i, j, wx, wy);
 }
 
-fn sample4x4Strided(input: [*]const Camera, width: usize, height: usize, stride: usize, c: usize, i: usize, j: usize, wx: [4]f64, wy: [4]f64) ?f64 {
+const Pair = @Vector(2, f64);
+
+fn pair(value: f64) Pair {
+    return @splat(value);
+}
+
+inline fn sample4x4Strided(input: [*]const Camera, width: usize, height: usize, stride: usize, c: usize, i: usize, j: usize, wx: [4]f64, wy: [4]f64) ?f64 {
     if (i == 0 or i + 2 >= width or j == 0 or j + 2 >= height) return null;
-    // The full footprint is in bounds even for zero weights. Accumulate
-    // four rows together, keeping the tap order in both directions.
+    // Each pair of RGB pixels contains the two wanted samples three
+    // words apart. Load that span without reading beyond the last blue.
+    // Combine two rows at a time, preserving the order of both sums.
     const first = input + (j - 1) * stride + (i - 1);
-    const Rows = @Vector(4, f64);
-    var lines: Rows = @splat(0);
-    inline for (wx, 0..) |weight, x| {
-        var column: @Vector(4, u16) = undefined;
-        inline for (0..4) |y| column[y] = (first + y * stride)[x][c];
-        lines += @as(Rows, @splat(weight)) * @as(Rows, @floatFromInt(column));
+    var lines: [4]f64 = undefined;
+    inline for (.{ 0, 2 }) |y| {
+        const a: [*]const u16 = @ptrCast(&first[y * stride][c]);
+        const b: [*]const u16 = @ptrCast(&first[(y + 1) * stride][c]);
+        var sum: Pair = @splat(0);
+        inline for (.{ 0, 2 }) |x| {
+            const start = x * 3;
+            const top: @Vector(4, u16) = a[start..][0..4].*;
+            const bottom: @Vector(4, u16) = b[start..][0..4].*;
+            const taps = @shuffle(u16, top, bottom, @Vector(4, i32){ 0, -1, 3, -4 });
+            inline for (0..2) |k| {
+                const column: @Vector(2, u16) = .{ taps[2 * k], taps[2 * k + 1] };
+                sum += pair(wx[x + k]) * @as(Pair, @floatFromInt(column));
+            }
+        }
+        lines[y..][0..2].* = sum;
     }
     var value: f64 = 0;
     inline for (wy, 0..) |weight, y| value += lines[y] * weight;
@@ -201,51 +218,61 @@ fn warp(
     for (top..top + rows) |y| {
         const fy: f64 = @floatFromInt(y);
         const dy = fy - cy;
-        for (left..left + columns) |x| {
-            const fx: f64 = @floatFromInt(x);
-            const dx = fx - cx;
-            const r = (dx * dx + dy * dy) / r2;
-            const dst = &output[(y - top) * columns + x - left];
-            for (coeffs, 0..) |p, c| {
-                // A plane with no correction bypasses the filter entirely.
-                // A nonidentity polynomial can still map a pixel exactly
-                // onto the grid and must use its phase-zero neighbours.
-                if (Pixel == Camera and bicubic and p[0] == 1 and p[1] == 0 and p[2] == 0 and p[3] == 0) {
-                    dst[c] = @floatFromInt(input[y * stride + x][c]);
-                    continue;
+        const row = output + (y - top) * columns;
+        for (coeffs, 0..) |p, c| {
+            // Only an identity plane skips the phase-zero neighbours.
+            if (Pixel == Camera and bicubic and p[0] == 1 and p[1] == 0 and p[2] == 0 and p[3] == 0) {
+                const src = input + y * stride + left;
+                for (0..columns) |x| row[x][c] = @floatFromInt(src[x][c]);
+                continue;
+            }
+            var x: usize = 0;
+            while (x < columns) : (x += 2) {
+                const fx = Pair{ @floatFromInt(left + x), @floatFromInt(left + x + 1) };
+                const dx = fx - pair(cx);
+                const r = (dx * dx + pair(dy * dy)) / pair(r2);
+                // Keep the intermediate rounding. Fusing a multiply and add
+                // can move one of the two positions into the next phase.
+                const scale = pair(p[0]) + r * (pair(p[1]) + r * (pair(p[2]) + r * pair(p[3])));
+                const shift = scale - pair(1);
+                const sx = fx + dx * shift;
+                const sy = pair(fy) + pair(dy) * shift;
+                inline for (0..2) |lane| {
+                    if (lane == 0 or x + 1 < columns) {
+                        if (!(scale[lane] > 0) or !std.math.isFinite(scale[lane])) return 1;
+                        const u = sx[lane];
+                        const v = sy[lane];
+                        if (!(u >= 0 and u <= last_x and v >= 0 and v <= last_y)) return 2;
+                        const dst = &row[x + lane][c];
+                        if (Pixel == Camera and bicubic) {
+                            // Scaling by a power of two is exact. The low five
+                            // bits give the phase without a float round trip.
+                            const px: usize = @intFromFloat(u * 32);
+                            const py: usize = @intFromFloat(v * 32);
+                            // Orientation 8 rounds y up, including phase 32.
+                            const ty = if (rotated) @as(usize, @intFromFloat(@ceil((v - @floor(v)) * 32))) else py & 31;
+                            dst.* = @floatCast(sample4x4Strided(input, width, height, stride, c, px >> 5, py >> 5, phases[px & 31], phases[ty]) orelse return 2);
+                        } else {
+                            const i: usize = @intFromFloat(u);
+                            const j: usize = @intFromFloat(v);
+                            const du = u - @floor(u);
+                            const dv = v - @floor(v);
+                            const right = i + @as(usize, @intFromBool(du != 0));
+                            const bottom = j + @as(usize, @intFromBool(dv != 0));
+                            const a = input[j * stride + i];
+                            const b = input[j * stride + right];
+                            const d = input[bottom * stride + i];
+                            const e = input[bottom * stride + right];
+                            if (Pixel == RGBA and (a[3] != 1 or b[3] != 1 or d[3] != 1 or e[3] != 1)) return 3;
+                            const value = if (Pixel == RGBA)
+                                mix(mix(a[c], b[c], du), mix(d[c], e[c], du), dv)
+                            else
+                                mix(mix(@floatFromInt(a[c]), @floatFromInt(b[c]), du), mix(@floatFromInt(d[c]), @floatFromInt(e[c]), du), dv);
+                            if (!std.math.isFinite(value)) return 3;
+                            dst.* = @floatCast(value);
+                        }
+                    }
                 }
-                const scale = p[0] + r * (p[1] + r * (p[2] + r * p[3]));
-                if (!(scale > 0) or !std.math.isFinite(scale)) return 1;
-                // Express displacement relative to the destination so an
-                // identity warp stays exact even with a fractional centre.
-                const sx = fx + dx * (scale - 1);
-                const sy = fy + dy * (scale - 1);
-                if (!(sx >= 0 and sx <= last_x and sy >= 0 and sy <= last_y)) return 2;
-                const i: usize = @intFromFloat(sx);
-                const j: usize = @intFromFloat(sy);
-                const u = sx - @as(f64, @floatFromInt(i));
-                const v = sy - @as(f64, @floatFromInt(j));
-                if (Pixel == Camera and bicubic) {
-                    // Quantise in sensor coordinates. Orientation 8 reverses
-                    // upright y, so flooring the sensor phase rounds y up.
-                    const tx: usize = @intFromFloat(@floor(u * 32));
-                    const ty: usize = @intFromFloat(if (rotated) @ceil(v * 32) else @floor(v * 32));
-                    dst[c] = @floatCast(sample4x4Strided(input, width, height, stride, c, i, j, phases[tx], phases[ty]) orelse return 2);
-                    continue;
-                }
-                const right = i + @as(usize, @intFromBool(u != 0));
-                const bottom = j + @as(usize, @intFromBool(v != 0));
-                const a = input[j * stride + i];
-                const b = input[j * stride + right];
-                const d = input[bottom * stride + i];
-                const e = input[bottom * stride + right];
-                if (Pixel == RGBA and (a[3] != 1 or b[3] != 1 or d[3] != 1 or e[3] != 1)) return 3;
-                const value = if (Pixel == RGBA)
-                    mix(mix(a[c], b[c], u), mix(d[c], e[c], u), v)
-                else
-                    mix(mix(@floatFromInt(a[c]), @floatFromInt(b[c]), u), mix(@floatFromInt(d[c]), @floatFromInt(e[c]), u), v);
-                if (!std.math.isFinite(value)) return 3;
-                dst[c] = @floatCast(value);
             }
         }
     }
@@ -419,4 +446,54 @@ test "high contrast stripes saturate on both camera phase grids, strided and dir
     try testing.expectEqual(65535, sample4x4(&stripes, 4, 4, 0, 1, 1, cubic(0.5), cubic(0)).?);
     for ([_]f64{ -7573.218, std.math.nan(f64), -std.math.inf(f64), 0.5, 1.5, 65535.5, std.math.inf(f64) }, [_]u16{ 0, 0, 0, 0, 2, 65535, 65535 }) |v, expected|
         try testing.expectEqual(expected, quantize(v));
+}
+
+test "camera lens profiles preserve every float through odd crops, strips and rotations" {
+    // Radial fits from public Q3, ZR, R6 Mark III and a7 IV samples.
+    // From fotopolis_L1000161, Nikon_ZR_FX_L, ddddavid_95A1895 and the
+    // ILCE-7M4 ISO 100 14-bit compressed RAW.
+    // Keep the crop corners, the final unpaired column and a short last strip.
+    const profiles = [_]Radial{
+        .{ .{ 0.9997102874459332, -0.054183748633154775, -0.08020577284887227, 0.043826331181022526 }, .{ 0.999265877659388, -0.05308225189021238, -0.0811073473260897, 0.043940101288855615 }, .{ 0.9991384192820073, -0.05201410323640301, -0.08128633555895337, 0.04342493455312281 } },
+        .{ .{ 1.0001907566460528, 0.0002883075429148102, -0.0003094935861921369, 0.00007135074545858356 }, .{ 1, 0, 0, 0 }, .{ 1.0001121330925222, 0.0002819730798888554, -0.0004292975550400207, 0.00009897038886137787 } },
+        .{ .{ 1.0000130364358832, 0.000020547475259491373, -0.000027468972629096094, 0.00003172729786938368 }, .{ 1, 0, 0, 0 }, .{ 0.9999888209064743, 0.00010084730702431639, -0.0001341910693489989, 0.000028548177281360888 } },
+        .{ .{ 0.9998316084009906, -0.0005174903955676587, 0.00013985383954551872, 0.00017605145582161742 }, .{ 1, 0, 0, 0 }, .{ 1.0000975623044113, -0.0002005528140285445, 0.00033614792404019697, -0.00017175933496671003 } },
+    };
+    const w = 119;
+    const h = 79;
+    const Job = struct {
+        source: [*]const Camera,
+        stride: usize,
+        output: [*]RGB,
+        planes: *const Radial,
+        rotated: bool,
+        failed: std.atomic.Value(bool) = .init(false),
+
+        fn rows(self: *@This(), first: usize, end: usize) void {
+            const status = warp(Camera, self.source, w + 6, h + 6, self.stride, self.output + first * w, 3, first + 3, w, end - first, 62.5, 42.5, 76, self.planes, true, self.rotated);
+            if (status != 0) self.failed.store(true, .monotonic);
+        }
+    };
+    var input: [(w + 10) * (h + 6)]Camera = undefined;
+    for (&input, 0..) |*p, i| p.* = .{ @truncate(1777 * i), @truncate(71 * i), @truncate(i * i) };
+    var pixels: [w * h]RGB = undefined;
+    var upright: [w * h]RGB = undefined;
+    const expected = [_]u64{ 0xf3693eacc5b6c228, 0xadb5b56aba256084, 0x6fcb95d8be9e88b9, 0x8ebbc968f1bb8ebc };
+    for (&profiles, 0..) |*planes, index| {
+        for ([_]usize{ 1, 3, 5 }) |workers| {
+            var hash = std.hash.Wyhash.init(0);
+            for ([_]bool{ false, true }) |rotated| {
+                @memset(&pixels, @splat(-1));
+                var job = Job{ .source = &input, .stride = if (index == 2) w + 10 else w + 6, .output = &pixels, .planes = planes, .rotated = rotated };
+                @import("develop.zig").strips(&job, h, workers, Job.rows);
+                try testing.expect(!job.failed.load(.monotonic));
+                // The app turns the corrected sensor plane after filtering.
+                for (std.enums.values(@import("raw_rotation.zig").Rotation)) |rotation| {
+                    rotation.turn(RGB, &pixels, &upright, w);
+                    hash.update(std.mem.sliceAsBytes(&upright));
+                }
+            }
+            try testing.expectEqual(expected[index], hash.final());
+        }
+    }
 }
