@@ -180,3 +180,18 @@ The app already uses ImageIO in `Imaging.jpeg`. I compared the same sRGB BGRA8 p
 | M5 Ultra, 36 CPU cores | 1,200 | 1.94× | 1.9 | 0.46 |
 
 The Bayer scenario extrapolates the measured 8-to-15-worker curve as (cores / 8) raised to 0.44. It ignores differences in core speeds and will overstate gains if scheduling, serial work or memory limits intervene. M1 may still gain from better load balance. The other columns scale 7.43 ms of copies and the 1.8 ms GPU floor by 307 divided by assumed bandwidth. Memory saved is identical across chips. Neither model includes submission overhead. Do not extrapolate codec, SME or Accelerate speedups from bandwidth. Run those locally before selecting a path. Prefer feature checks and one shared implementation over chip-name switches.
+
+## Mixed RAW export admission (#140)
+
+Keep the two-worker limit. An experiment admitted up to three adjacent jobs using 64 bytes per original pixel and a combined budget equal to the two largest originals. A simulation of 100 photos shuffled with seed 140 predicted 11.9% less time. It weighted work by pixel count and used measured two-, three- and four-worker throughput on 24 MP GR III exports. Four workers improved the prediction by only 0.5 percentage points.
+
+On the 48 GiB M5 Pro, the three-worker prototype missed the peak memory requirement in all five alternating pairs after warm-up. Reusing spare workers and limiting the sum of original sizes did not keep the physical footprint flat. These are medians for seven full-size JPEGs at quality 0.92 with common tone, colour, Texture and Clarity edits, in order from R6 Mark III, 5D Mark IV, α7 IV, ZR, GR III, Q3 and iPhone 18 Pro. Each run used a fresh process, the same job queue and delivery calls, without the dialogue or catalogue journal. Peak includes ingest. All seven JPEGs matched byte for byte.
+
+| Per batch | Two workers | Up to three |
+|---|---:|---:|
+| Wall time (s) | 3.542 | 3.143 |
+| CPU time (s) | 30.41 | 30.82 |
+| Median peak (MB) | 3,961 | 4,112 |
+| Highest peak (MB) | 3,995 | 4,124 |
+
+Stop here. Slider latency during export, thermal throttling and a full shoot were not measured.
