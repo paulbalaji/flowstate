@@ -702,16 +702,18 @@ extension Imaging {
         try Task.checkCancellation()
         let width = Int(picture.extent.width), height = Int(picture.extent.height)
         try Self.checkMemory(width, height, memory: memory)
-        var source = try proPhoto(picture, width, height)
-        try edits.repairs?.apply(to: &source, width: width, height: height, nativeEdge: nativeEdge)
+        let bytes = width * height * 8
+        let pages = try Self.allocatePages(bytes)
+        defer { munmap(pages, bytes) }
+        let source = pages.bindMemory(to: UInt16.self, capacity: bytes / 2)
+        try renderProPhoto(picture, width, source)
+        try edits.repairs?.apply(to: source, width: width, height: height, nativeEdge: nativeEdge)
         let prepared = try geometryOnly ? nil : brushMasks(edits, width, height) { picture }
         let image = try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly, prepared: prepared) { develop in
             try (geometryOnly ? Edits() : edits).withPictureSettings(develop) { settings in
                 settings.cancelled = Self.cancelled(width, height)
                 return try Self.engineImage(width, height, develop, alpha: true) { output, w, h in
-                    source.withUnsafeBufferPointer {
-                        sg_rgb_look($0.baseAddress, width, height, max(nativeEdge, width, height), &settings, output.baseAddress, w, h)
-                    }
+                    sg_rgb_look(source, width, height, max(nativeEdge, width, height), &settings, output.baseAddress, w, h)
                 }
             }
         }
@@ -721,12 +723,16 @@ extension Imaging {
 
     // Colour management in and out. Core Image changes nothing else here.
     nonisolated func proPhoto(_ picture: CIImage, _ width: Int, _ height: Int) throws -> [UInt16] {
-        guard let space = Self.proPhotoSpace() else { throw Failure("Could not read the image.") }
-        return try [UInt16](unsafeUninitializedCapacity: width * height * 4) { pixels, count in
+        try [UInt16](unsafeUninitializedCapacity: width * height * 4) { pixels, count in
             guard let address = pixels.baseAddress else { throw Failure("Could not read the image.") }
-            context.render(picture, toBitmap: address, rowBytes: width * 8, bounds: picture.extent, format: .RGBA16, colorSpace: space)
+            try renderProPhoto(picture, width, address)
             count = pixels.count
         }
+    }
+
+    private nonisolated func renderProPhoto(_ picture: CIImage, _ width: Int, _ address: UnsafeMutablePointer<UInt16>) throws {
+        guard let space = Self.proPhotoSpace() else { throw Failure("Could not read the image.") }
+        context.render(picture, toBitmap: address, rowBytes: width * 8, bounds: picture.extent, format: .RGBA16, colorSpace: space)
     }
 
     // Before and After asks for the unedited picture too, so that one replaces nothing.

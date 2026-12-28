@@ -148,7 +148,7 @@ package struct RepairRecord: Codable, Hashable, Sendable {
         }
     }
 
-    fileprivate func apply(to pixels: UnsafeMutablePointer<UInt16>, width: Int, height: Int, nativeEdge: Int) throws {
+    func apply(to pixels: UnsafeMutablePointer<UInt16>, width: Int, height: Int, nativeEdge: Int) throws {
         let edge = max(nativeEdge, width, height)
         try withSpots { try Self.check(sg_rgb_repair(pixels, width, height, edge, $0)) }
     }
