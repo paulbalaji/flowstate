@@ -1240,10 +1240,12 @@ package actor Imaging {
         try Task.checkCancellation()
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
         if photo.isRaw {
-            let data = try Self.verifiedOriginal(photo)
-            let metadata = includeCredit.map { photo.deliveryProperties(includeCredit: $0, raw: data) } ?? [:]
-            let frame = try EngineFrame(data).applying(photo.edits)
-            return (try develop(frame, edits: photo.edits, edge: edge, format: format, outputSpace: outputSpace), metadata)
+            let (frame, metadata) = try autoreleasepool {
+                let data = try Self.verifiedOriginal(photo)
+                let metadata = includeCredit.map { photo.deliveryProperties(includeCredit: $0, raw: data) } ?? [:]
+                return (try EngineFrame(data, exporting: photo.edits.rawColour), metadata)
+            }
+            return (try develop(frame.repaired(photo.edits.repairs), edits: photo.edits, edge: edge, format: format, outputSpace: outputSpace), metadata)
         }
         let original = try FileStamp(photo.url)
         guard try Self.digest(photo.url) == photo.digest, let stamp = original else {

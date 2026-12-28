@@ -401,6 +401,9 @@ Memory pressure, serious heat or Low Power Mode restrict queued work to one phot
 Export allows up to three originals at 64 bytes per pixel before resizing. Replacements stay serial.
 Temporary RGB buffers use anonymous pages to give memory back when each image is released.
 
+Only Develop needs the unfiltered camera pixels to change colour noise reduction again. Export releases them and the file bytes before rendering.
+Releasing the RAW only at sRGB conversion still peaked at 2,662 MB with the 8 GB budget. Lowering Core Image’s memory target reached 2,518 MB. Converting in strips changed 14 of 20 JPEGs.
+
 ### Opening RAWs
 
 Bayer reconstruction pairs neighbouring estimates of green but keeps each site's direction and noise decisions. Check the sample range in blocks before writing RGB.

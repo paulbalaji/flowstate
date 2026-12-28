@@ -70,7 +70,7 @@ package final class EngineFrame: @unchecked Sendable {
         (handle, width, height, asShot) = (frame, dimensions[0], dimensions[1], settings)
     }
 
-    init(_ raw: Data) throws {
+    init(_ raw: Data, exporting colour: RawColour = RawColour()) throws {
         try Task.checkCancellation()
         var frame: OpaquePointer?, w = 0, h = 0
         var input = sg_raw_input()
@@ -95,8 +95,12 @@ package final class EngineFrame: @unchecked Sendable {
             sg_raw_release(frame)
             throw Failure("Could not read this photo’s white balance.")
         }
+        if colour.amount > 0, sg_raw_export_colour(frame, colour.amount, colour.detail, colour.smoothness) != 0 {
+            sg_raw_release(frame)
+            throw Failure("Could not reduce colour noise in this RAW photo.")
+        }
         source = nil
-        colour = RawColour()
+        self.colour = colour
         repairs = nil
         originalSize = CGSize(width: w, height: h)
         (handle, width, height, asShot) = (frame, w, h, settings)
@@ -742,7 +746,7 @@ extension Imaging {
                     nativeEdge: max(image.width, image.height), geometryOnly: true)
     }
 
-    nonisolated func develop(_ frame: consuming EngineFrame, edits: Edits, edge: Int, geometryOnly: Bool = false,
+    nonisolated func develop(_ frame: EngineFrame, edits: Edits, edge: Int, geometryOnly: Bool = false,
                  format: CIFormat = .RGBA8, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         try Task.checkCancellation()
         try Self.checkMemory(frame.width, frame.height, memory: memory)
@@ -750,8 +754,6 @@ extension Imaging {
             CIImage(cgImage: try frame.image(Edits(), edge: 0, geometryOnly: false))
         }
         let image = try frame.image(edits, edge: edge, geometryOnly: geometryOnly, prepared: prepared)
-        // Export can release the decoded RAW before Core Image allocates the output.
-        _ = consume frame
         try Task.checkCancellation()
         return try context.convert(image, format: format, space: outputSpace)
     }
