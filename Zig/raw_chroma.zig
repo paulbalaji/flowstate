@@ -369,7 +369,7 @@ pub fn filter(allocator: std.mem.Allocator, source: []const Pixel, w: usize, mod
     const visible = if (iso >= noise.minimum_measured_iso) 1 else std.math.clamp((grey - 1.5) * 4, 0, 1);
     const strength = std.math.lerp(visible * 0.97, 1, extra) * @min(1, settings.chroma / 25);
     if (strength == 0) return null;
-    const metal = @import("builtin").os.tag == .macos and !@import("builtin").is_test;
+    const metal = @import("builtin").os.tag == .macos and (!@import("builtin").is_test or (camera != null and camera.?.* != null));
     const count = if (metal) 0 else rows * cols;
     const cells = try allocator.alloc(RGB, 2 * count);
     defer allocator.free(cells);
@@ -646,4 +646,43 @@ fn filterMetal(guide: *const Guide, camera: *?*@import("preview.zig").CameraBuff
         }
     }
     try @import("preview.zig").colourCamera(camera, guide.source, guide.pixels, settings, if (guide.high) std.mem.asBytes(&table) else &.{}, guide.high);
+}
+
+test "Metal meters the input before colour noise and lends the filtered plane" {
+    if (comptime @import("builtin").os.tag != .macos) return error.SkipZigTest;
+    const gpu = @import("preview.zig");
+    if (!gpu.sg_metal_available()) return error.SkipZigTest;
+    const allocator = std.heap.page_allocator;
+    const width = 131;
+    const source = try allocator.alloc(Pixel, width * 79);
+    defer allocator.free(source);
+    var gen = std.Random.DefaultPrng.init(39);
+    for (source, 0..) |*p, i| {
+        const y: u16 = @intCast((i / width) * 757);
+        for (p) |*v| v.* = y + gen.random().uintLessThan(u16, 512);
+    }
+    const reference = try @import("develop_tone.zig").estimate(allocator, source, width);
+    var original: ?*gpu.CameraBuffer = null;
+    const meter = try gpu.meterCamera(&original, source, width);
+    defer if (original) |buffer| buffer.release();
+    try std.testing.expect(original != null);
+    try std.testing.expectApproxEqAbs(reference.pivot_ev, meter.pivot_ev, 0.0001);
+    try std.testing.expectApproxEqAbs(reference.bright, meter.bright, 0.000001);
+    try std.testing.expectApproxEqAbs(reference.dark, meter.dark, 0.000001);
+    const model = noise.Model{ .a = @splat(0.0007), .b = @splat(0.00001) };
+    const settings = @import("develop.zig").Settings{ .chroma = 55, .chroma_detail = 63, .smoothness = 37 };
+    for ([_]u32{ 400, 3200 }) |iso| {
+        const weights = [3]f32{ 0.25, 0.5, 0.25 };
+        const white = [3]f64{ 0.45, 1, 0.63 };
+        const expected = (try filter(allocator, source, width, model, weights, white, iso, &settings, null)) orelse return error.NoFilter;
+        defer allocator.free(expected);
+        var filtered = original;
+        const actual = (try filter(allocator, source, width, model, weights, white, iso, &settings, &filtered)) orelse return error.NoFilter;
+        defer allocator.free(actual);
+        try std.testing.expect(filtered != null and filtered != original);
+        defer filtered.?.release();
+        for (expected, actual) |a, b| {
+            for (a, b) |u, v| try std.testing.expect(@abs(@as(i32, u) - v) <= 2);
+        }
+    }
 }
