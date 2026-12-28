@@ -34,7 +34,7 @@ import Grain
 struct ExportWorkspace: View {
     let lib: Library
     @Bindable var draft: ExportDraft
-    @ViewState private var apps = [ExportApp]()
+    @ViewState private var apps = ExportApp.recent
     @ViewState private var checking: Task<Void, Never>?
     @ViewState private var managingPresets = false
     @ViewState private var sample: Result<ExportOptions.Example, Error>?
@@ -282,6 +282,22 @@ struct ExportWorkspace: View {
             || destination != nil && destination != lib.previousExport?.folder
     }
 
+    @ViewBuilder private var appAdvice: some View {
+        if resizes, case .application(let app) = options.action {
+            Text("\(app.name) may change the exported files.").foregroundStyle(Color.quietInk)
+            if app.identifier == ExportApp.jpegmini.identifier, options.format == .jpeg, !draft.limitSize, options.quality < 1 {
+                let tip = "JPEGmini compresses these photos again. Start from 100% for the best result."
+                HStack(spacing: 6) {
+                    Text(tip).accessibilityHidden(true)
+                    Button("Use 100%") {
+                        draft.options.quality = 1
+                        button = true
+                    }.fixedSize().accessibilityValue(tip)
+                }
+            }
+        }
+    }
+
     private var footer: some View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
@@ -292,9 +308,7 @@ struct ExportWorkspace: View {
                     } else { Text(preview.text).lineLimit(1).truncationMode(.middle) }
                     if let warning { Text(warning).foregroundStyle(Color.warning).lineLimit(2).help(warning) }
                 }
-                if resizes, case .application(let app) = options.action {
-                    Text("\(app.name) may change the exported files.").foregroundStyle(Color.active)
-                }
+                appAdvice
             }
             Spacer(minLength: 4)
             if changed {

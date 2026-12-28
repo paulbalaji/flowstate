@@ -2174,6 +2174,17 @@ private struct LateField: View {
           try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["edge-0001.jpg"] else {
         throw Failure("Export lost the photo, panels, zoom or file: \(stage.state)")
     }
+
+    // The KB limit takes precedence. Leave without sending anything to the application.
+    lib.previousExport?.options.afterExport = .application(ExportApp.jpegmini)
+    try stage.key(14, "e", [.command, .shift])
+    try waitFor("The JPEG quality suggestion is missing") { stage.spoken.contains("Use 100%") }
+    try stage.click("Limit JPEG file size")
+    guard !stage.spoken.contains("Use 100%") else { throw Failure("The quality suggestion ignores the size limit") }
+    try stage.click("Limit JPEG file size")
+    try stage.click("Use 100%")
+    guard lib.exportDraft?.options.quality == 1, !stage.spoken.contains("Use 100%") else { throw Failure("Quality did not change") }
+    try stage.key(53, "\u{1b}")
     return true
 }
 
