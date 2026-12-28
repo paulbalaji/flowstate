@@ -19,6 +19,8 @@ typedef struct {
 @end
 
 static id<MTLLibrary> library;
+// Keep the number of competing queues independent of the export worker count.
+static id<MTLCommandQueue> nativeQueue;
 static NSCache<NSString *, id<MTLComputePipelineState>> *pipelines;
 
 static id<MTLComputePipelineState> pipeline(const Pass *pass) {
@@ -67,6 +69,7 @@ void *sg_metal_library(void) {
             library = [device newLibraryWithData:data error:&error];
 #endif
             if (!library) NSLog(@"Develop preview failed: %@", error);
+            nativeQueue = [device newCommandQueue];
             pipelines = [NSCache new];
             pipelines.countLimit = 128;
         });
@@ -81,6 +84,11 @@ bool sg_metal_warm(void) {
         if (!sg_metal_library()) return false;
         const uint32_t canvas = 1u << 28;
         const Pass passes[] = {
+            {"bayerGreen", 1}, {"bayerColour", 1}, {"bayerVotes"}, {"cameraCrop"},
+            {"bayerGreen"}, {"bayerColour"},
+            {"clearMeter"}, {"readMeter"}, {"sumMeter"}, {"groupMeter"}, {"finishMeter"},
+            {"cameraMeans"}, {"cameraRatios"}, {"cameraCoarse"}, {"cameraRestore"},
+            {"cameraRatios", 1}, {"cameraResidual"}, {"cameraDetail"}, {"cameraRestore", 1},
             {"nativeProfile"}, {"colour", canvas | 3}, {"colour", canvas | 1}, {"colour", 2}, {"colour"},
             {"sceneRows"}, {"sceneKey"}, {"sceneKey", 1}, {"reduceGuide"}, {"reduceGuide", 1},
             {"expandGuide"}, {"expandGuide", 1}, {"expandGuide", 2}, {"deliver", canvas},
@@ -94,6 +102,7 @@ bool sg_metal_warm(void) {
             {"resample"}, {"geometry"}, {"geometry", 1}, {"geometry", 2}, {"geometry", 3},
             {"falloff"}, {"falloff", 1}, {"shade"}, {"soften"}, {"soften", 1}, {"grainField"},
             {"deliver", canvas | 1}, {"deliver", canvas | 2}, {"deliver", canvas | 3},
+            {"bayerGreen", 2}, {"bayerGreen", 3},
             {"glowSource"}, {"glowGate"}, {"glowGate", 1}, {"glowGate", 2}, {"glowGate", 3}, {"glowReduce"}, {"glowExpand"},
             {"glowTrail"}, {"glowTrail", 1}, {"glowTrail", 2}, {"glowTrail", 3}, {"glowTrail", 4}, {"glowTrail", 5},
             {"glowRestore"}, {"glowRestore", 1}, {"glowAccumulate"}, {"glowAccumulate", 1}, {"glowFinish"}, {"glowFinish", 1},
@@ -113,26 +122,123 @@ int main(void) {
 // The caller lends complete page allocations until the last command retires.
 static id<MTLBuffer> borrowed(void *data, size_t size) {
     if ((uintptr_t)data % NSPageSize()) return nil;
+    if (NSRoundUpToMultipleOfPageSize(size) > library.device.maxBufferLength) return nil;
     return [library.device newBufferWithBytesNoCopy:data
                                             length:NSRoundUpToMultipleOfPageSize(size)
                                            options:MTLResourceStorageModeShared
                                        deallocator:nil];
 }
 
+// The input and destination are disjoint page allocations. Only green
+// and the optional half-resolution direction votes live between passes.
+typedef struct {
+    uint32_t width, height;
+    int32_t black, white;
+    float red, blue, iso, strength, chroma;
+    uint32_t shared, low;
+} Sensor;
+
+// Scalar kernels take a single row. Each pipeline has its own thread limit.
+static MTLSize groupSize(id<MTLComputePipelineState> state, NSUInteger rows) {
+    NSUInteger limit = state.maxTotalThreadsPerThreadgroup;
+    NSUInteger width = MIN(state.threadExecutionWidth, limit);
+    return MTLSizeMake(width, MIN(rows == 1 ? 1 : 4, limit / width), 1);
+}
+
+static bool completed(id<MTLCommandBuffer> command, const char *pass) {
+    [command commit];
+    [command waitUntilCompleted];
+    if (command.status == MTLCommandBufferStatusCompleted) return true;
+    NSLog(@"Metal %s failed (status %lu): %@", pass, (unsigned long)command.status, command.error);
+    return false;
+}
+
+bool sg_metal_bayer(const uint16_t *raw, uint16_t *rgb, const Sensor *sensor, uint32_t mode) {
+    @autoreleasepool {
+        if (!sg_metal_library()) return false;
+        id<MTLDevice> device = library.device;
+        const NSUInteger w = sensor->width, h = sensor->height;
+        const NSUInteger bytes = w * h * sizeof(uint16_t);
+        // CR2 omits masked rows at the start of the decoded pages.
+        const NSUInteger start = (uintptr_t)raw % NSPageSize();
+        id<MTLBuffer> input = borrowed((void *)((uintptr_t)raw - start), bytes + start);
+        id<MTLBuffer> output = borrowed(rgb, 3 * bytes);
+        id<MTLBuffer> green = [device newBufferWithLength:bytes options:MTLResourceStorageModePrivate];
+        const NSUInteger voteBytes = sensor->shared ? ((w + 1) / 2) * h * sizeof(float) : sizeof(float);
+        id<MTLBuffer> votes = [device newBufferWithLength:voteBytes options:MTLResourceStorageModePrivate];
+        id<MTLCommandQueue> queue = nativeQueue;
+        if (!input || !output || !green || !votes || !queue) return false;
+        const Pass passes[] = {{"bayerVotes"}, {"bayerGreen", mode}, {"bayerColour", mode == 1}};
+        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+            id<MTLCommandBuffer> command = [queue commandBuffer];
+            id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
+            if (!encoder) continue;
+            [encoder setBuffer:input offset:start atIndex:0];
+            [encoder setBuffer:output offset:0 atIndex:1];
+            [encoder setBuffer:green offset:0 atIndex:2];
+            [encoder setBuffer:votes offset:0 atIndex:3];
+            [encoder setBytes:sensor length:sizeof(*sensor) atIndex:4];
+            for (unsigned i = sensor->shared ? 0 : 1; i < 3; ++i) {
+                id<MTLComputePipelineState> state = pipeline(&passes[i]);
+                if (!state) { [encoder endEncoding]; return false; }
+                [encoder setComputePipelineState:state];
+                [encoder dispatchThreads:MTLSizeMake(i == 0 ? (w + 1) / 2 : w, h, 1)
+                   threadsPerThreadgroup:groupSize(state, h)];
+            }
+            [encoder endEncoding];
+            if (completed(command, "Bayer")) return true;
+        }
+        return false;
+    }
+}
+
+bool sg_metal_lens(const uint16_t *source, size_t bytes, uint16_t *target, size_t columns, size_t rows,
+                   const void *map, size_t mapBytes, bool *valid) {
+    @autoreleasepool {
+        if (!sg_metal_library()) return false;
+        id<MTLDevice> device = library.device;
+        id<MTLBuffer> input = borrowed((void *)source, bytes);
+        id<MTLBuffer> output = borrowed(target, columns * rows * 6);
+        id<MTLBuffer> invalid = [device newBufferWithLength:sizeof(uint32_t) options:MTLResourceStorageModeShared];
+        id<MTLCommandQueue> queue = nativeQueue;
+        id<MTLComputePipelineState> state = pipeline(&(Pass){"cameraCrop"});
+        if (!state || !input || !output || !invalid || !queue) return false;
+        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+            id<MTLCommandBuffer> command = [queue commandBuffer];
+            id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
+            if (!encoder) continue;
+            *(uint32_t *)invalid.contents = 0;
+            [encoder setBuffer:input offset:0 atIndex:0];
+            [encoder setBuffer:output offset:0 atIndex:1];
+            [encoder setBytes:map length:mapBytes atIndex:2];
+            [encoder setBuffer:invalid offset:0 atIndex:3];
+            [encoder setComputePipelineState:state];
+            [encoder dispatchThreads:MTLSizeMake(columns, rows, 1) threadsPerThreadgroup:groupSize(state, rows)];
+            [encoder endEncoding];
+            if (completed(command, "cameraCrop")) {
+                *valid = *(uint32_t *)invalid.contents == 0;
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
 void *sg_metal_prepare(size_t bytes, size_t tables, void *samples, size_t sharedBytes, void *linear,
-                       void **pixels, void **output, void **data) {
+                       void **pixels, void **output, void **data, void *camera) {
     @autoreleasepool {
         if (!sg_metal_library()) return NULL;
         SGPreview *picture = [SGPreview new];
-        picture->queue = [library.device newCommandQueue];
+        picture->queue = (linear || samples) ? nativeQueue : [library.device newCommandQueue];
         const size_t sizes[] = {bytes, bytes / 3 * 2, tables};
         if (samples) {
-            picture->buffers[0] = borrowed(samples, sharedBytes);
-            if (!picture->buffers[0]) return NULL;
+            picture->buffers[0] = camera ? (__bridge id<MTLBuffer>)camera : borrowed(samples, sharedBytes);
+            if (picture->buffers[0].contents != samples || picture->buffers[0].length < sharedBytes) return NULL;
         }
         if (linear) {
             picture->buffers[1] = borrowed(linear, bytes);
             if (!picture->buffers[1]) return NULL;
+            if (!samples) picture->buffers[0] = picture->buffers[1];
         }
         for (unsigned i = 0; i < 3; ++i) {
             if (picture->buffers[i]) continue;
@@ -174,7 +280,8 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
             [encoder useResource:coverage(brushes[i]) usage:MTLResourceUsageRead];
         if (selection) [encoder setBuffer:selection offset:0 atIndex:6];
         else {
-            const uint32_t empty[20] = {0};
+            // A full Selection header, even for kernels that only read its flags.
+            const uint32_t empty[5 + 17] = {0};
             [encoder setBytes:empty length:sizeof(empty) atIndex:6];
         }
         [encoder setBuffer:picture->buffers[2] offset:0 atIndex:4];
@@ -192,12 +299,10 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
             [encoder setBytes:pass->parameters length:sizeof(pass->parameters) atIndex:5];
             [encoder setBytes:pass->origin length:sizeof(pass->origin) atIndex:7];
             [encoder dispatchThreads:MTLSizeMake(pass->extent[0], pass->extent[1], 1)
-                threadsPerThreadgroup:MTLSizeMake(32, 4, 1)];
+                threadsPerThreadgroup:groupSize(state, pass->extent[1])];
         }
         [encoder endEncoding];
-        [command commit];
-        [command waitUntilCompleted];
-        if (command.status != MTLCommandBufferStatusCompleted) return false;
+        if (!completed(command, count ? passes[0].name : "Develop")) return false;
         *seconds = command.GPUEndTime - command.GPUStartTime;
         return true;
     }
@@ -206,6 +311,13 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
 // The light of the whole photo, for a section of it.
 void sg_metal_lend(void *handle, void *whole) {
     ((__bridge SGPreview *)handle)->buffers[11] = ((__bridge SGPreview *)whole)->buffers[8];
+}
+
+// Only the camera buffer crosses the boundary. Its scratch and lookup
+// tables retire with the command that produced it.
+void *sg_metal_camera(void *handle, bool filtered) {
+    SGPreview *picture = (__bridge SGPreview *)handle;
+    return (__bridge_retained void *)picture->buffers[filtered ? 1 : 0];
 }
 
 void sg_metal_release(void *handle) {

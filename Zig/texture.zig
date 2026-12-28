@@ -6,7 +6,7 @@ const local = @import("neighbourhood.zig");
 const RGB = local.RGB;
 const Field = @Vector(6, f32);
 
-const radius = 21;
+pub const radius = 21;
 
 pub fn scratchBytes(width: usize, height: usize) usize {
     return width * local.windowRows(width, height, radius) * @sizeOf(Field);

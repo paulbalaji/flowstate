@@ -91,7 +91,7 @@ private struct Thumbnail {
         data = try Data(contentsOf: file)
         let side = 16
         // Reading a JPEG at an eighth of its size is several times faster.
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil), let image = Imaging.thumbnail(source, edge: 80),
+        guard let source = Imaging.previewSource(data), let image = Imaging.thumbnail(source, edge: 80),
               let values = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = values[kCGImagePropertyPixelWidth] as? Double, let height = values[kCGImagePropertyPixelHeight] as? Double,
               width > 0, height > 0,
@@ -132,7 +132,7 @@ extension Imaging {
                 }
                 return every.flatMap { [file($0), beforeLamps($0)] }.compactMap(\.self) + keys.prefix(1).compactMap(file)
             }
-            // The grid draws an edit without saving it. Until Loupe or Develop does, the photo before its edits stands in.
+            // Until the grid has shown an edit, the photo before it stands in.
             let unedited = files([Self.key(photo, "grid"), Self.key(photo, "embedded")])
             let edited = photo.edits == photo.initialEdits ? [] : (try? gridKey(photo)).map { files([$0]) } ?? []
             for (index, file) in (edited + unedited).enumerated() {

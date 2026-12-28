@@ -38,11 +38,7 @@ pub export fn sg_rgb_look(source: ?[*]const Pixel, w: usize, h: usize, full_long
     const pixels = allocator.alloc(f32, area * 3) catch return 5;
     defer allocator.free(pixels);
     var picture = stages.Picture{ .pixels = pixels, .width = w, .height = h, .full_long_edge = full_long_edge, .cancelled = edits.cancelled };
-    var response: tone.Table = undefined;
-    if (edits.exposure_ev > 0) buildExposure(&response, edits.exposure_ev);
-    const job = Source{ .pixels = input, .light = light, .response = if (edits.exposure_ev > 0) &response else null };
-    stages.parallel(&picture, &job, Source.rows) catch return 7;
-    render(&picture, input, output, edits.profile, develop) catch |err| return switch (err) {
+    render(&picture, input, output, edits, develop) catch |err| return switch (err) {
         error.Cancelled => 9,
         error.OutOfMemory => 5,
         else => 7,
@@ -50,13 +46,13 @@ pub export fn sg_rgb_look(source: ?[*]const Pixel, w: usize, h: usize, full_long
     return 0;
 }
 
-fn render(picture: *stages.Picture, input: []const Pixel, output: []Pixel, profile: ?*const stages.Settings, develop: stages.Settings) !void {
-    // The profile is a step of its own, so the sliders keep their whole range.
-    if (profile) |p| try stages.apply(picture, p.*, allocator);
+fn render(picture: *stages.Picture, input: []const Pixel, output: []Pixel, settings: Settings, develop: stages.Settings) !void {
+    const original = @import("region.zig").Original{ .picture = .{ .pixels = input, .settings = settings } };
+    const first = try original.startScene(picture, develop);
     for (input) |pixel| {
         if (pixel[3] != 65535) break;
     } else {
-        try stages.apply(picture, develop, allocator);
+        try stages.applyFrom(picture, develop, allocator, null, first, .calibration);
         return stages.parallel(picture, output, encodeRows);
     }
 
@@ -65,7 +61,7 @@ fn render(picture: *stages.Picture, input: []const Pixel, output: []Pixel, profi
     // way. Vignette and grain follow the crop.
     var before = develop;
     inline for (geometry_fields ++ .{ "vignette", "grain" }) |name| @field(before, name) = @field(stages.Settings{}, name);
-    try stages.apply(picture, before, allocator);
+    try stages.applyFrom(picture, before, allocator, null, first, .calibration);
     const values = try allocator.alloc(f32, picture.pixels.len);
     defer allocator.free(values);
     var alpha = picture.*;

@@ -67,11 +67,15 @@ typedef struct {
     const double *shading_rows; // borrowed during prepare, five doubles per row
     size_t row_count;
 } sg_raw_input;
+// Preparation and colour noise reduction return 14 on a graphics failure.
+#define SG_RAW_GRAPHICS_FAILURE 14
 int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, const sg_raw_input *options, sg_raw_frame **out,
                        size_t *width, size_t *height);
 // Filter native colour before reducing or rendering. Keep source alive until
 // sg_raw_release(*out). Pass zero chroma in subsequent Develop settings.
 int32_t sg_raw_colour(const sg_raw_frame *source, float amount, float detail, float smoothness, sg_raw_frame **out);
+// Apply once to a newly prepared frame owned only by this export.
+int32_t sg_raw_export_colour(sg_raw_frame *frame, float amount, float detail, float smoothness);
 // A frame with the repairs in its own colour, before white balance, exposure and
 // every other control. Works on native and reduced frames. Keep source alive
 // until sg_raw_release(*out). Status as sg_spots_read and sg_spots_choose.
@@ -92,6 +96,9 @@ int32_t sg_raw_meter_area(const sg_raw_frame *source, const sg_develop_settings 
                           const double sides[4], sg_raw_frame **out, size_t size[2]);
 const char *sg_raw_camera(const sg_raw_frame *frame);
 void sg_raw_release(sg_raw_frame *frame);
+// Reduced, unrepaired frames only. Pass a null buffer to query the size.
+size_t sg_raw_store(const sg_raw_frame *, size_t native_width, size_t native_height, uint8_t *buffer, size_t size);
+sg_raw_frame *sg_raw_restore(uint8_t *buffer, size_t size, size_t dimensions[4]);
 
 // Zero-initialise for As Shot at 0 EV. For a custom white supply both
 // temperature in K (2000..50000) and tint (-150..150). The As Shot
@@ -238,16 +245,18 @@ typedef struct {
 // Native rectangles use integer pixels from the top left of the finished crop.
 // Exactly one of camera and picture supplies the original. Output is ProPhoto RGBA16.
 typedef struct { size_t x, y, width, height; } sg_region;
-// Optional for pans. Zero initially. One serial owner must release on
-// any change to the original or edits. Never retain settings pointers.
-typedef struct { float *pixels; sg_region rect; float floor; } sg_scene;
+// Optional for pans. Zero initially except for permission to keep the
+// whole frame. One serial owner must release on any change to the
+// original or edits. Never retain settings pointers.
+typedef struct { float *pixels; sg_region rect; float floor; bool whole; } sg_scene;
 void sg_scene_release(sg_scene *scene);
+// Borrow completed scene maps only for the same original and edits.
+typedef struct sg_guides sg_guides;
 int32_t sg_native_region(const sg_raw_frame *camera, const sg_raw_settings *raw,
                          const uint16_t *picture, const sg_rgb_settings *rgb,
-                         size_t width, size_t height, sg_region region, uint16_t *output, sg_scene *scene);
+                         size_t width, size_t height, sg_region region, uint16_t *output, sg_scene *scene, const sg_guides *maps);
 // One serial owner. Retain the camera until release. Output has the
 // prepared region's dimensions. False means the guides no longer apply.
-typedef struct sg_guides sg_guides;
 sg_guides *sg_guides_prepare(const sg_raw_frame *frame, const sg_raw_settings *raw, sg_region region);
 // The preparing task can complete the deferred scene while the serial
 // owner draws local edits. Keep the handle alive until both finish.

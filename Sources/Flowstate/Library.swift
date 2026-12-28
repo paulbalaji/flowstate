@@ -1029,15 +1029,16 @@ final class Library {
         }
     }
 
-    init(catalogue: Catalogue, loaded: [Photo], folders: [URL], filters: [SavedFilter], prepared: InitialIndex? = nil) {
+    init(catalogue: Catalogue, loaded: [Photo], folders: [URL], filters: [SavedFilter], prepared: InitialIndex? = nil,
+         memory: UInt64 = ProcessInfo.processInfo.physicalMemory) {
         _ = Self.warmPreview
         let initial = prepared ?? InitialIndex(catalogue, loaded)
         self.folders = initial.folders
         model = initial.model
         self.catalogue = catalogue
-        viewer = Imaging(previews: catalogue.previews)
+        viewer = Imaging(previews: catalogue.previews, memory: memory)
         upgrade = catalogue.upgrade
-        worker = Imaging(previews: catalogue.previews)
+        worker = Imaging(previews: catalogue.previews, memory: memory)
         trackedFolders = folders
         savedFilters = filters
         let position = initial.position
@@ -1683,7 +1684,11 @@ final class Library {
 
     private func memoryChanged() {
         conserveMemory = !pressure.data.contains(.normal)
-        Task { [viewer, conserveMemory] in await viewer.engine.memoryPressure(conserveMemory) }
+        PhotoBudget.memoryPressure(conserveMemory)
+        Task { [viewer, worker, conserveMemory] in
+            await viewer.engine.memoryPressure(conserveMemory)
+            await worker.engine.memoryPressure(conserveMemory)
+        }
         guard conserveMemory else { return }
         for job in preparing.values { job.cancel() }
         preparing.removeAll()
@@ -1729,8 +1734,9 @@ final class Library {
     private func prepare(_ photo: Photo, native: Bool) {
         let key = request(photo, native: native)
         guard preparing[key] == nil, viewer.loupePreview(photo, native: native) == nil else { return }
-        preparing[key] = Task(priority: photo.id == current ? .userInitiated : .utility) { [weak self, viewer] in
-            await viewer.prepareLoupe(photo, native: native)
+        let visible = photo.id == current
+        preparing[key] = Task(priority: visible ? .userInitiated : .utility) { [weak self, viewer] in
+            await viewer.prepareLoupe(photo, native: native, visible: visible)
             if !Task.isCancelled { self?.preparing[key] = nil }
         }
     }
@@ -2015,8 +2021,10 @@ final class Library {
         jobGeneration += 1
         self.job = nil
         jobWait = nil
+        unfinished = nil
+        let adding = incoming?.copied == false
         finishAdding()
-        worker = Imaging(previews: catalogue.previews)
+        worker = Imaging(previews: catalogue.previews, memory: viewer.memory)
         exporting = [:]
         if incoming != nil {
             // Keep edited provisional rows for recovery, just as on a crash.
@@ -2029,6 +2037,9 @@ final class Library {
         let names = journal?.pending.sorted().joined(separator: ", ") ?? workingFile ?? ""
         journal = nil
         workingFile = nil
+        // Add never writes the original. Its readers may still be decoding
+        // bytes in memory, so a slow cancellation says nothing about the drive.
+        if adding { status = "Cancelled"; return }
         status = "The drive isn’t responding. " + (names.isEmpty
             ? "Check the files before trying again."
             : "The state of \(names) is unknown. Check before trying again.")
@@ -2165,50 +2176,72 @@ final class Library {
         var changed = [Photo.ID]()
         var receipts = OriginalAudit.Receipts()
         var failures = [String]()
-        while let slot = queue.next() {
-            let file = files[slot]
-            workingFile = file.lastPathComponent
-            unfinished?.left = files.count - queue.progress.completed
-            status = "Adding \(queue.progress.completed+1) of \(files.count)  ·  \(file.lastPathComponent)"
-            do {
-                try Task.checkCancellation()
-                guard let pending = model.find(PathKey(file.path)).map({ photos[$0] }), pending.needsDetails else {
-                    guard try await batch.transfer(file) == nil else { throw Failure("The file became available after scanning. Add it again.") }
-                    queue.finish(skipped: 1)
-                    continue
+        let readers = listed.count == files.count ? await viewer.referenceReaders(listed) : []
+        await withTaskGroup(of: Int.self) { group in
+            var next = 0, ready = Set<Int>()
+            while let slot = queue.next() {
+                let file = files[slot]
+                workingFile = file.lastPathComponent
+                unfinished?.left = files.count - queue.progress.completed
+                status = "Adding \(queue.progress.completed+1) of \(files.count)  ·  \(file.lastPathComponent)"
+                if !readers.isEmpty {
+                    // Bound the window by admissions, even if the first file stalls.
+                    while next < min(slot + readers.count, listed.count) {
+                        let index = next, reader = readers[next % readers.count], photo = listed[next]
+                        group.addTask(priority: .utility) { [viewer] in
+                            await viewer.prepareReference(photo, using: reader)
+                            return index
+                        }
+                        next += 1
+                    }
+                    while ready.remove(slot) == nil, let index = await group.next() { ready.insert(index) }
                 }
-                // An offline Classic reference has no stamp until the drive returns.
-                guard let stamp = await batch.referenceStamp(pending) else {
-                    queue.finish(skipped: 1)
-                    continue
-                }
-                let details = try await viewer.reference(pending)
-                try Task.checkCancellation()
-                guard let i = model.find(pending.id), photos[i].digest == pending.digest, photos[i].pendingStamp == pending.pendingStamp,
-                      pending.pendingStamp != nil || (try? FileStamp(file)) == stamp else {
-                    throw Failure("The photo changed during import.")
-                }
-                var slots = [i]
-                for id in copies[pending.id] ?? [] {
-                    guard let slot = model.find(id), photos[slot].digest == pending.digest else {
+                do {
+                    try Task.checkCancellation()
+                    guard let pending = model.find(PathKey(file.path)).map({ photos[$0] }), pending.needsDetails else {
+                        guard try await batch.transfer(file) == nil else { throw Failure("The file became available after scanning. Add it again.") }
+                        queue.finish(skipped: 1)
+                        continue
+                    }
+                    // An offline Classic reference has no stamp until the drive returns.
+                    guard let stamp = await batch.referenceStamp(pending) else {
+                        queue.finish(skipped: 1)
+                        continue
+                    }
+                    let details = try await viewer.admitReference(pending)
+                    try Task.checkCancellation()
+                    guard let i = model.find(pending.id), photos[i].digest == pending.digest, photos[i].pendingStamp == pending.pendingStamp,
+                          pending.pendingStamp != nil || (try? FileStamp(file)) == stamp else {
                         throw Failure("The photo changed during import.")
                     }
-                    slots.append(slot)
-                }
-                let family = slots.map { details.restoringChanges(from: photos[$0]) }
-                try catalogue.save(family, admission: pending.digest)
-                for (slot, photo) in zip(slots, family) {
-                    if current == photo.id { endPreview() }
-                    photos[slot] = photo
-                    if let pending = draft, pending.id == photo.id { draft = details.restoringChanges(from: pending) }
-                    changed.append(photo.id)
-                }
-                incoming?.added.append(file)
-                receipts[file] = (stamp, details.digest)
-                queue.finish(written: 1)
-                if queue.progress.refresh { index(changed: changed.compactMap { model.find($0) }); changed.removeAll() }
-            } catch is CancellationError { break }
-            catch { queue.finish(failed: 1); failures.append("\(file.path) · \(error.localizedDescription)") }
+                    var slots = [i]
+                    for id in copies[pending.id] ?? [] {
+                        guard let slot = model.find(id), photos[slot].digest == pending.digest else {
+                            throw Failure("The photo changed during import.")
+                        }
+                        slots.append(slot)
+                    }
+                    let family = slots.map { details.restoringChanges(from: photos[$0]) }
+                    try catalogue.save(family, admission: pending.digest)
+                    for (slot, photo) in zip(slots, family) {
+                        if current == photo.id { endPreview() }
+                        photos[slot] = photo
+                        if let pending = draft, pending.id == photo.id { draft = details.restoringChanges(from: pending) }
+                        changed.append(photo.id)
+                    }
+                    incoming?.added.append(file)
+                    receipts[file] = (stamp, details.digest)
+                    queue.finish(written: 1)
+                    if queue.progress.refresh { index(changed: changed.compactMap { model.find($0) }); changed.removeAll() }
+                } catch is CancellationError { break }
+                catch { queue.finish(failed: 1); failures.append("\(file.path) · \(error.localizedDescription)") }
+            }
+        }
+        // An abandoned group can drain after another Add starts. Only
+        // release its own provisional records in that case.
+        guard generation == jobGeneration else {
+            await viewer.finishAdding(listed)
+            return
         }
         unfinished = nil
         await viewer.finishAdding()
@@ -2228,15 +2261,25 @@ final class Library {
         if issues != originalIssues { showOriginalIssues(issues) }
         if !receipts.isEmpty || !issues.isEmpty { startMonitoring(receipts: receipts) }
         if !receipts.isEmpty {
-            // Finish visible references first. Read the current edit just
-            // before each write, and let a closed project release its worker.
-            Task(priority: .background) { [weak self] in
-                for file in files where receipts[file] != nil {
-                    guard let self else { return }
-                    guard let i = model.find(PathKey(file.path)) else { continue }
-                    let photo = photos[i]
-                    try? await worker.saveLoupe(photo)
-                    viewer.discardLoupe(photo)
+            // Wait for a place before opening another original. The photo
+            // can be edited, removed or replaced while it waits.
+            Task(priority: .utility) { [weak self] in
+                await withDiscardingTaskGroup { group in
+                    for file in files where receipts[file] != nil {
+                        guard let self, !self.closed, !Task.isCancelled else { group.cancelAll(); return }
+                        let id = PathKey(file.path)
+                        guard let index = self.model.find(id) else { continue }
+                        let pending = self.photos[index]
+                        let release = await self.worker.startPhoto(pending, .preview)
+                        guard !self.closed, !Task.isCancelled, let i = self.model.find(id),
+                              self.photos[i].digest == pending.digest else { release(); continue }
+                        let photo = self.photos[i], worker = self.worker, viewer = self.viewer
+                        group.addTask {
+                            defer { release() }
+                            try? await worker.previewReader().saveAdmittedLoupe(photo)
+                            viewer.discardLoupe(photo)
+                        }
+                    }
                 }
             }
         }
@@ -2555,7 +2598,7 @@ final class Library {
         defer { if generation == jobGeneration { exporting = exporting.mapValues { _ in .unfinished } } }
         status = "Exporting 0 of \(batch.count)"
         unfinished = UnfinishedWork(left: batch.count, total: batch.count)
-        let results = try await worker.export(batch, journal: journal) { [self] finished, ids, failed in
+        let results = try await viewer.export(batch, journal: journal) { [self] finished, ids, failed in
             guard generation == jobGeneration else { return }
             if !Task.isCancelled {
                 for id in ids { exporting[id] = failed.contains(id) ? .unfinished : nil }

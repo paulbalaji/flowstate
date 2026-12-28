@@ -38,6 +38,9 @@ pub fn build(b: *std.Build) void {
     metal.addFileArg(b.path("Zig/preview.metal"));
     metal.addFileArg(b.path("Zig/preview.m"));
     const preview = metal.addOutputFileArg("preview.o");
+    if (b.option([]const u8, "metallib", "Metal library from the tag's CI run")) |path| {
+        metal.addFileArg(.{ .cwd_relative = path });
+    }
 
     // Use Apple's linker for the SDK's SQLite stubs, including arm64e SDKs.
     const tests = b.addTest(.{ .root_module = core, .emit_object = true });

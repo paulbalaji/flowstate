@@ -215,8 +215,15 @@ pub const Plane = struct {
     }
 
     pub fn at(self: *const Plane, i: usize) f32 {
-        if (self.weights.len == 0) return self.evaluate(i);
-        return @as(f32, @floatFromInt(self.weights[i])) * (1.0 / 65535.0);
+        if (self.weights.len != 0) return @as(f32, @floatFromInt(self.weights[i])) * (1.0 / 65535.0);
+        // A single brush or subject already supplies the weight at each
+        // pixel. It needs neither a position nor a pass over the components.
+        if (self.selections.len == 1 and self.selections[0].coverage.len != 0) {
+            const s = &self.selections[0];
+            const w = @as(f32, @floatFromInt(s.coverage[i])) * (1.0 / 65535.0);
+            return if (s.component.invert) 1 - w else w;
+        }
+        return self.evaluate(i);
     }
 
     pub fn rows(self: *const Plane, first: usize, end: usize) void {

@@ -1,0 +1,221 @@
+//! A reduced camera frame before repairs, white balance and profile.
+//! Only the built-in profiles use these files. Never persist a pointer,
+//! an external profile or the native decoder's intermediate buffers.
+const std = @import("std");
+const raw = @import("raw_develop.zig");
+const measured = @import("camera_profiles.zig");
+const Curve = @import("raw_preview.zig").Curve;
+const Linear = @import("sdr_profile.zig").Linear;
+const phones = @import("dcp_neutral.zig").iphone_models;
+const allocator = std.heap.page_allocator;
+
+const Header = extern struct {
+    width: u32,
+    height: u32,
+    native_width: u32,
+    native_height: u32,
+    iso: u32,
+    body: u8,
+    half_turn: u8,
+    phone: u8,
+    mosaic: u8,
+    neutral: [3]f64,
+    baseline: f64,
+    pivot: f64,
+    bright: f64,
+    dark: f64,
+    first: [9]f64,
+    second: [9]f64,
+    analog: [3]f64,
+    headroom: f64,
+    // Projection into the profile response, including after a further reduction.
+    counts: [256]f64,
+    spread: [256][6]f64,
+};
+
+fn valid(h: *const Header) bool {
+    if (h.width == 0 or h.height == 0 or @max(h.width, h.height) != 2048 or
+        h.native_width <= h.width or h.native_height <= h.height or
+        @max(h.native_width, h.native_height) > 65535 or h.phone >= phones.len) return false;
+    const x = @as(usize, h.width) * h.native_height;
+    const y = @as(usize, h.height) * h.native_width;
+    return @max(x, y) - @min(x, y) <= @max(h.native_width, h.native_height) / 2;
+}
+
+const Codec = struct {
+    width: usize,
+    plane: []Linear,
+    bytes: []u8,
+
+    // Difference red and blue against green, then predict from the left.
+    // Separating the high bytes gives the compressor long runs of zeros.
+    fn encode(s: *const Codec, start: usize, end: usize) void {
+        for (start..end) |y| {
+            var last: [3]i16 = @splat(0);
+            for (y * s.width..(y + 1) * s.width) |i| {
+                var q: [3]i16 = undefined;
+                inline for (0..3) |c| q[c] = @intFromFloat(@sqrt(s.plane[i][c] / 65535.0) * 8191 + 0.5);
+                q[0] -= q[1];
+                q[2] -= q[1];
+                inline for (0..3) |c| {
+                    const delta = q[c] - last[c];
+                    last[c] = q[c];
+                    const v: u16 = @bitCast((delta << 1) ^ (delta >> 15));
+                    s.bytes[3 * i + c] = @truncate(v);
+                    s.bytes[3 * (i + s.plane.len) + c] = @truncate(v >> 8);
+                }
+            }
+        }
+    }
+    fn decode(s: *const Codec, start: usize, end: usize) void {
+        for (start..end) |y| {
+            var last: [3]i16 = @splat(0);
+            for (y * s.width..(y + 1) * s.width) |i| {
+                inline for (0..3) |c| {
+                    const v = @as(u16, s.bytes[3 * i + c]) | (@as(u16, s.bytes[3 * (i + s.plane.len) + c]) << 8);
+                    const delta: i16 = @bitCast((v >> 1) ^ (0 -% (v & 1)));
+                    last[c] +%= delta;
+                }
+                inline for (0..3) |c| {
+                    const code = if (c == 1) last[1] else last[c] +% last[1];
+                    const t: f32 = @as(f32, @floatFromInt(std.math.clamp(code, 0, 8191))) / 8191;
+                    s.plane[i][c] = t * t * 65535;
+                }
+            }
+        }
+    }
+};
+
+pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_height: usize, buffer: ?[*]u8, size: usize) usize {
+    if (!f.reduced or !f.input.built_in or f.source != null or native_width > 65535 or native_height > 65535) return 0;
+    const len = @sizeOf(Header) + 6 * f.colour.averages.len;
+    const ptr = buffer orelse return len;
+    if (size != len) return 0;
+    var h = std.mem.zeroes(Header);
+    h.width = @intCast(f.width);
+    h.height = @intCast(f.height);
+    h.native_width = @intCast(native_width);
+    h.native_height = @intCast(native_height);
+    if (!valid(&h)) return 0;
+    h.body = @backingInt(std.meta.activeTag(f.model));
+    h.half_turn = @intFromBool(f.rotation == .half);
+    h.iso = f.iso;
+    h.neutral = f.neutral;
+    h.baseline = f.baseline;
+    h.pivot = f.meter.pivot_ev;
+    h.bright = f.meter.bright;
+    h.dark = f.meter.dark;
+    if (f.model == .iphone) {
+        const v = f.model.iphone;
+        h.mosaic = @intFromBool(v.bayer);
+        h.first = v.first;
+        h.second = v.second;
+        h.analog = v.analog;
+        for (phones, 0..) |name, i| {
+            if (std.mem.eql(u8, v.model, name)) {
+                h.phone = @intCast(i);
+                break;
+            }
+        } else return 0;
+    } else if (f.model == .r6) {
+        h.headroom = f.model.r6.cal.levels.headroom_ev;
+    } else if (measured.cameras.get(f.model).matrices == null) {
+        const p = f.camera_profile orelse return 0;
+        h.first = p.matrix1 orelse return 0;
+        h.second = p.matrix2 orelse return 0;
+    }
+    if (f.noise_curve) |curve| {
+        for (&h.counts, &h.spread, curve.buckets) |*count, *cov, bucket| {
+            count.* = bucket.count;
+            cov.* = bucket.cov;
+        }
+    }
+    @memcpy(ptr[0..@sizeOf(Header)], std.mem.asBytes(&h));
+    const job = Codec{ .width = f.width, .plane = f.colour.averages, .bytes = ptr[@sizeOf(Header)..len] };
+    @import("develop.zig").strips(&job, f.height, @min(32, f.height), Codec.encode);
+    return len;
+}
+
+pub export fn sg_raw_restore(ptr: [*]u8, len: usize, dims: *[4]usize) ?*raw.Prepared {
+    if (len < @sizeOf(Header)) return null;
+    var h: Header = undefined;
+    @memcpy(std.mem.asBytes(&h), ptr[0..@sizeOf(Header)]);
+    if (!valid(&h) or len != @sizeOf(Header) + 6 * h.width * h.height) return null;
+    const body = std.enums.fromInt(measured.Body, h.body) orelse return null;
+    const f = allocator.create(raw.Prepared) catch return null;
+    f.* = .{
+        .model = switch (body) {
+            .q3 => .q3,
+            .gr3 => .gr3,
+            .zr => .zr,
+            .a7iv => .{ .a7iv = .compressed },
+            .canon5d4 => .{ .canon5d4 = .{ .high_pedestal = false, .orientation = 1, .shadows = .{} } },
+            .r6 => .{ .r6 = .{ .geometry = @import("r6_geometry.zig").uncorrected, .cal = .{
+                .levels = .{ .iso = h.iso, .black = 0, .white = 65535, .headroom_ev = h.headroom },
+                .signature = "",
+                .neutral = h.neutral,
+                .baseline = h.baseline,
+                .diagonal = @splat(1),
+            } } },
+            .iphone => .{ .iphone = .{ .model = phones[h.phone], .bayer = h.mosaic != 0, .first = h.first, .second = h.second, .analog = h.analog, .sites = &.{}, .embedded = null } },
+        },
+        .camera_profile = measured.cameras.get(body).matrices orelse .{ .matrix1 = h.first, .matrix2 = h.second, .illuminant1 = 17, .illuminant2 = 21 },
+        .input = .{ .built_in = true },
+        .width = h.width,
+        .height = h.height,
+        .neutral = h.neutral,
+        .baseline = h.baseline,
+        .iso = h.iso,
+        .rotation = if (h.half_turn != 0) .half else .none,
+        .reduced = true,
+        .meter = .{ .pivot_ev = h.pivot, .bright = h.bright, .dark = h.dark },
+        .full_long_edge = @max(h.native_width, h.native_height),
+    };
+    if (!std.mem.allEqual(f64, &h.counts, 0)) {
+        const curve = allocator.create(Curve) catch {
+            raw.sg_raw_release(f);
+            return null;
+        };
+        for (&curve.buckets, h.counts, h.spread) |*bucket, count, cov| bucket.* = .{ .count = count, .cov = cov };
+        f.noise_curve = curve;
+    }
+    f.colour.averages = allocator.alloc(Linear, f.width * f.height) catch {
+        raw.sg_raw_release(f);
+        return null;
+    };
+    const job = Codec{ .width = f.width, .plane = f.colour.averages, .bytes = ptr[@sizeOf(Header)..len] };
+    @import("develop.zig").strips(&job, f.height, @min(32, f.height), Codec.decode);
+    dims.* = .{ f.width, f.height, h.native_width, h.native_height };
+    return f;
+}
+
+test "a stored reduction preserves alternating saturated colours and half-turn orientation" {
+    const t = std.testing;
+    // Strong opposite colour differences expose lost sign or carry between rows.
+    const strip = [_]Linear{ .{ 0, 65535, 0 }, .{ 65535, 0, 65535 }, .{ 125, 790, 380 }, .{ 49152, 260, 65535 } };
+    var pixels: [4096]Linear = undefined;
+    for (&pixels, 0..) |*p, i| p.* = strip[i % strip.len];
+    const frame = raw.Prepared{
+        .model = .zr,
+        .input = .{ .built_in = true },
+        .reduced = true,
+        .rotation = .half,
+        .width = 2048,
+        .height = 2,
+        .neutral = .{ 0.52, 1, 0.61 },
+        .baseline = 0,
+        .colour = .{ .averages = &pixels },
+    };
+    const bytes = try t.allocator.alloc(u8, sg_raw_store(&frame, 4096, 4, null, 0));
+    defer t.allocator.free(bytes);
+    try t.expectEqual(bytes.len, sg_raw_store(&frame, 4096, 4, bytes.ptr, bytes.len));
+    var dims: [4]usize = undefined;
+    try t.expectEqual(null, sg_raw_restore(bytes.ptr, bytes.len - 1, &dims));
+    const stored = sg_raw_restore(bytes.ptr, bytes.len, &dims) orelse return error.InvalidFrame;
+    defer raw.sg_raw_release(stored);
+    try t.expectEqual([4]usize{ 2048, 2, 4096, 4 }, dims);
+    try t.expectEqual(pixels.len - 1, stored.sensorIndex(0, 0));
+    for (pixels, stored.colour.averages) |before, after| {
+        for (before, after) |want, got| try t.expectApproxEqAbs(want, got, 8);
+    }
+}

@@ -165,18 +165,64 @@ extension KeyedDecodingContainer {
 }
 
 package struct Photo: Identifiable, Codable, Sendable {
+    // A grid snapshot copies a list of references. Swift's copy-on-write
+    // array gives each changed photo its own record, including across tasks.
+    private var record: [Record]
+
+    private struct Record: Codable, Sendable {
+        var stack: Stack?
+        var virtualCopy: String?
+        var copyName: String?
+        // Independent of file paths, including after Locate Original.
+        var classicID: String?
+        var classicNote: Preset.Effect?
+        var snapshots: [Snapshot]?
+        var picture: Data?
+        var url: URL
+        var pending: Pending?
+        var digest: String
+        var dngDigest: String?
+        var width, height: Int
+        var exifOrientation: Int?
+        /// Asked from the original after opening. The file could be another one by now, so this is never saved.
+        @Unsaved var orientationRead: Int?
+        var camera, lens, capture, settings: String
+        var exif: CameraSettings?
+        var correctedCapture: String?
+        var correctable: Bool
+        var requiresLensWarp: Bool?
+        var nefWarpChecked: Bool?
+        var edits = Edits()
+        // Nil in catalogues from before versions existed. Read renderingVersion.
+        var rendering: Rendering?
+        var flag = Flag.none
+        var rating = 0
+        var photographer = ""
+        var copyright: String?
+        var creditKeywords: Keywords?
+        var albums = Set<String>()
+    }
+
+    init(url: URL, digest: String, width: Int, height: Int, camera: String, lens: String,
+         capture: String, settings: String, correctable: Bool) {
+        record = [Record(url: url, digest: digest, width: width, height: height, camera: camera,
+                         lens: lens, capture: capture, settings: settings, correctable: correctable)]
+    }
+
+    package init(from decoder: Decoder) throws { record = [try Record(from: decoder)] }
+    package func encode(to encoder: Encoder) throws { try record[0].encode(to: encoder) }
+
     // Versions share source bytes and preview storage, but edit independently.
     // An absolute path always starts with /, so a version cannot shadow a master.
     package struct Stack: Codable, Equatable, Sendable {
         package let id: UUID
         package var shot: UInt32
     }
-    package var stack: Stack?
-    package var virtualCopy: String?
-    package var copyName: String?
-    // Independent of file paths, including after Locate Original.
-    var classicID: String?
-    package var classicNote: Preset.Effect?
+    package var stack: Stack? { get { record[0].stack } set { record[0].stack = newValue } }
+    package var virtualCopy: String? { get { record[0].virtualCopy } set { record[0].virtualCopy = newValue } }
+    package var copyName: String? { get { record[0].copyName } set { record[0].copyName = newValue } }
+    var classicID: String? { get { record[0].classicID } set { record[0].classicID = newValue } }
+    package var classicNote: Preset.Effect? { get { record[0].classicNote } set { record[0].classicNote = newValue } }
     package struct Snapshot: Codable, Identifiable, Sendable {
         package let id: UUID
         package var name: String
@@ -188,8 +234,8 @@ package struct Photo: Identifiable, Codable, Sendable {
             self.edits = edits
         }
     }
-    package var snapshots: [Snapshot]?
-    var picture: Data?
+    package var snapshots: [Snapshot]? { get { record[0].snapshots } set { record[0].snapshots = newValue } }
+    var picture: Data? { get { record[0].picture } set { record[0].picture = newValue } }
 
     package func copyVersion() -> Photo {
         var copy = self
@@ -223,14 +269,14 @@ package struct Photo: Identifiable, Codable, Sendable {
         return key
     }
 
-    package fileprivate(set) var url: URL
+    package fileprivate(set) var url: URL { get { record[0].url } set { record[0].url = newValue } }
     // Classic imports can start offline. An interrupted Add always has a stamp.
     struct Pending: Codable, Sendable {
         let stamp: FileStamp?
         let credit: String
         var capture: String?
     }
-    var pending: Pending?
+    var pending: Pending? { get { record[0].pending } set { record[0].pending = newValue } }
     package var pendingStamp: FileStamp? { pending?.stamp }
     package var pendingCapture: String? {
         get { pending?.capture }
@@ -242,35 +288,37 @@ package struct Photo: Identifiable, Codable, Sendable {
         return classicID != nil || edits != initialEdits || flag != .none || rating != 0 || !albums.isEmpty
             || correctedCapture != nil || photographer != pending.credit || copyright != nil || !keywords.isEmpty
     }
-    package internal(set) var digest: String
-    package internal(set) var dngDigest: String?
-    package fileprivate(set) var width, height: Int
-    var exifOrientation: Int?
-    /// Asked from the original after opening. The file could be another one by now, so this is never saved.
-    @Unsaved package internal(set) var orientationRead: Int?
-    package fileprivate(set) var camera, lens, capture, settings: String
-    package var exif: CameraSettings?
+    package internal(set) var digest: String { get { record[0].digest } set { record[0].digest = newValue } }
+    package internal(set) var dngDigest: String? { get { record[0].dngDigest } set { record[0].dngDigest = newValue } }
+    package fileprivate(set) var width: Int { get { record[0].width } set { record[0].width = newValue } }
+    package fileprivate(set) var height: Int { get { record[0].height } set { record[0].height = newValue } }
+    var exifOrientation: Int? { get { record[0].exifOrientation } set { record[0].exifOrientation = newValue } }
+    package internal(set) var orientationRead: Int? { get { record[0].orientationRead } set { record[0].orientationRead = newValue } }
+    package fileprivate(set) var camera: String { get { record[0].camera } set { record[0].camera = newValue } }
+    package fileprivate(set) var lens: String { get { record[0].lens } set { record[0].lens = newValue } }
+    package fileprivate(set) var capture: String { get { record[0].capture } set { record[0].capture = newValue } }
+    package fileprivate(set) var settings: String { get { record[0].settings } set { record[0].settings = newValue } }
+    package var exif: CameraSettings? { get { record[0].exif } set { record[0].exif = newValue } }
     package var cameraSettings: CameraSettings { exif ?? CameraSettings(legacy: settings) }
-    var correctedCapture: String?
+    var correctedCapture: String? { get { record[0].correctedCapture } set { record[0].correctedCapture = newValue } }
     package var displayCapture: String { correctedCapture ?? capture }
-    package fileprivate(set) var correctable: Bool
-    package var requiresLensWarp: Bool?
-    var nefWarpChecked: Bool?
-    package var edits = Edits()
-    // Nil in catalogues from before versions existed. Read renderingVersion.
-    package internal(set) var rendering: Rendering?
+    package fileprivate(set) var correctable: Bool { get { record[0].correctable } set { record[0].correctable = newValue } }
+    package var requiresLensWarp: Bool? { get { record[0].requiresLensWarp } set { record[0].requiresLensWarp = newValue } }
+    var nefWarpChecked: Bool? { get { record[0].nefWarpChecked } set { record[0].nefWarpChecked = newValue } }
+    package var edits: Edits { get { record[0].edits } set { record[0].edits = newValue } }
+    package internal(set) var rendering: Rendering? { get { record[0].rendering } set { record[0].rendering = newValue } }
     package typealias Mark = (rating: Int, flag: Flag)
     package var mark: Mark {
         get { (rating, flag) }
         set { (rating, flag) = newValue }
     }
 
-    package var flag = Flag.none
-    package var rating = 0
-    package var photographer = ""
-    package var copyright: String?
-    var creditKeywords: Keywords?
-    package var albums = Set<String>()
+    package var flag: Flag { get { record[0].flag } set { record[0].flag = newValue } }
+    package var rating: Int { get { record[0].rating } set { record[0].rating = newValue } }
+    package var photographer: String { get { record[0].photographer } set { record[0].photographer = newValue } }
+    package var copyright: String? { get { record[0].copyright } set { record[0].copyright = newValue } }
+    var creditKeywords: Keywords? { get { record[0].creditKeywords } set { record[0].creditKeywords = newValue } }
+    package var albums: Set<String> { get { record[0].albums } set { record[0].albums = newValue } }
     package var name: String { url.lastPathComponent }
     package var displayCamera: String {
         let model = camera.trimmingCharacters(in: .whitespacesAndNewlines)

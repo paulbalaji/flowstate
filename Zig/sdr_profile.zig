@@ -1,5 +1,6 @@
 // As-shot SDR exports, using a caller-supplied standalone DCP.
 const std = @import("std");
+const pages = @import("pages.zig");
 const dng = @import("dng_warp.zig");
 const cr2 = @import("cr2_ifd.zig");
 const canon_shadow = @import("canon_shadow.zig");
@@ -95,22 +96,11 @@ pub fn corrected(allocator: std.mem.Allocator, data: []const u8, geometry: [17]f
         try q3.relativeFrame(allocator, data, h > w, neutral, noise, model)
     else
         try q3.cameraFrame(allocator, data, h > w, neutral);
-    defer allocator.free(frame);
-    const camera = try allocator.alloc(Camera, w * h);
-    errdefer allocator.free(camera);
+    defer pages.discard(allocator, frame);
+    const camera = try pages.buffer(allocator, Camera, w * h);
+    errdefer pages.discard(allocator, camera);
     const warp = @import("warp_probe.zig");
-    const Projection = struct {
-        source: []const Camera,
-        grid: [17]f64,
-        width: usize,
-        height: usize,
-
-        fn rows(self: *const @This(), dest: [*][3]f32, y: usize, n: usize) !void {
-            try q3.warpRows(self.source, dest, self.width, self.height, self.grid, y, n, true);
-        }
-    };
-    const projection = Projection{ .source = frame, .grid = geometry, .width = w, .height = h };
-    try warp.correct(allocator, camera, w, &projection, Projection.rows, warp.clipped);
+    try warp.cameraCrop(allocator, frame, camera, w, q3.cameraProjection(geometry, h > w));
     return camera;
 }
 
