@@ -63,6 +63,7 @@ extension MaskSet {
 package struct BrushGuide: Sendable {
     let width, height: Int
     let rgba: [UInt8]?
+    fileprivate var rawDigest: String?
 
     func bind(_ set: OpaquePointer, book: BrushBook?, live: OpaquePointer? = nil) throws {
         defer { withExtendedLifetime(book) {} }
@@ -225,17 +226,20 @@ extension Imaging {
         return set
     }
 
-    private func rawGuide(_ camera: EngineFrame) throws -> BrushGuide {
+    private func rawGuide(_ camera: EngineFrame, digest: String, reusing guide: BrushGuide? = nil) throws -> BrushGuide {
+        if let guide, guide.rawDigest == digest { return guide }
         try checkMemory(camera.width, camera.height)
         // Follow Edges always samples the unfiltered original, before repairs.
-        return try brushGuide(camera.width, camera.height, guided: true) {
+        var result = try brushGuide(camera.width, camera.height, guided: true) {
             CIImage(cgImage: try camera.applying(Edits()).image(Edits(), edge: 0, geometryOnly: false))
         }
+        result.rawDigest = digest
+        return result
     }
 
     package func savedGuide(_ photo: Photo) async throws -> BrushGuide? {
         guard photo.edits.masks?.book?.guided == true else { return nil }
-        if photo.isRaw { return try await rawGuide(engine.brushSource(photo)) }
+        if photo.isRaw { return try await rawGuide(engine.brushSource(photo), digest: photo.digest) }
         guard try Self.digest(photo.url) == photo.digest else { throw Failure("The original has changed since import.") }
         let source = try decodePicture(photo.url)
         let w = Int(source.extent.width), h = Int(source.extent.height)
@@ -243,14 +247,14 @@ extension Imaging {
         return try brushGuide(w, h, guided: true) { source }
     }
 
-    package func brush(_ photo: Photo, target: BrushTarget) async throws -> sending BrushSession {
+    package func brush(_ photo: Photo, target: BrushTarget, guide: BrushGuide? = nil) async throws -> sending BrushSession {
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
         let raw = photo.isRaw ? try await engine.brushSource(photo) : nil
         let renderer = try CanvasFrame.Renderer()
         let session: BrushSession
         let display = CIContext(mtlDevice: renderer.queue.device, options: [.cacheIntermediates: false])
         if let camera = raw {
-            session = try BrushSession(photo, guide: rawGuide(camera), target: target)
+            session = try BrushSession(photo, guide: rawGuide(camera, digest: photo.digest, reusing: guide), target: target)
             let repaired = try camera.applying(photo.edits)
             session.draw = { edits, set, edge in
                 let image = try repaired.image(edits, edge: edge, geometryOnly: false, prepared: set)

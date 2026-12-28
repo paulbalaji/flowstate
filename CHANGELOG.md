@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Export can process three photos at once when memory allows. The photo you open takes priority over work in the background.
 - Add finishes sooner on the Mac’s internal drive when the Mac has at least 16 GB of memory. You can keep browsing and editing as photos arrive.
 - The mask overlay redraws faster as you paint on large photos.
-- Brush and saved masks with Follow Edges respond faster when the full RAW photo is already open.
+- Brush and saved masks with Follow Edges respond faster when the full RAW photo is already open. Switching between brushes on the same RAW is faster too.
 - Compare opens faster in large projects.
 - Rating photos and saving individual edits are faster in large projects.
 - Zooming to 100% and exporting are faster on large photos edited with Highlights, Shadows, Clarity or Dehaze.
