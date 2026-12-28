@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Exporting large photos as Display P3 TIFFs uses less memory.
 - Downloaded releases use precompiled shaders so the first edit after an update can appear sooner.
 - Holding Shift to flag or rate a photo and move on is faster near the end of a large project.
-- Exporting a selection is faster. When memory allows, flowstate exports up to three photos at once and gives priority to the photo you open.
+- Exporting a selection is faster, especially as full-size JPEGs. When memory allows, flowstate exports up to three photos at once and gives priority to the photo you open.
 - Adding a shoot from the internal drive is faster on Macs with at least 16 GB of memory. You can keep browsing and editing as photos arrive.
 - The mask overlay redraws faster as you paint on large photos.
 - Brush and saved masks with Follow Edges respond faster when the full RAW photo is already open. Switching between brushes on the same RAW is faster too.

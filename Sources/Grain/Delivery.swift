@@ -815,7 +815,10 @@ extension Imaging {
         return try autoreleasepool {
             if output.kind == .jpeg {
                 let (image, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA8, includeCredit: options.includeCredit)
-                return (try exportJPEG(image, options: options, metadata: metadata), Picture(image)?.signature)
+                let data = try exportJPEG(image, options: options, metadata: metadata)
+                // Match the same 512 px thumbnail that Find Original compares.
+                let thumbnail = Self.previewSource(data).flatMap { Self.thumbnail($0, edge: 512) }
+                return (data, Picture(thumbnail ?? image)?.signature)
             }
             guard let space = options.space.space, let working = Self.proPhotoSpace() else {
                 throw Failure("\(options.space.rawValue) is unavailable on this Mac.")
