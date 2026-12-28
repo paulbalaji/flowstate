@@ -138,6 +138,21 @@ typedef struct {
     uint32_t shared, low;
 } Sensor;
 
+// Scalar kernels take a single row. Each pipeline has its own thread limit.
+static MTLSize groupSize(id<MTLComputePipelineState> state, NSUInteger rows) {
+    NSUInteger limit = state.maxTotalThreadsPerThreadgroup;
+    NSUInteger width = MIN(state.threadExecutionWidth, limit);
+    return MTLSizeMake(width, MIN(rows == 1 ? 1 : 4, limit / width), 1);
+}
+
+static bool completed(id<MTLCommandBuffer> command, const char *pass) {
+    [command commit];
+    [command waitUntilCompleted];
+    if (command.status == MTLCommandBufferStatusCompleted) return true;
+    NSLog(@"Metal %s failed (status %lu): %@", pass, (unsigned long)command.status, command.error);
+    return false;
+}
+
 bool sg_metal_bayer(const uint16_t *raw, uint16_t *rgb, const Sensor *sensor, uint32_t mode) {
     @autoreleasepool {
         if (!sg_metal_library()) return false;
@@ -167,22 +182,18 @@ bool sg_metal_bayer(const uint16_t *raw, uint16_t *rgb, const Sensor *sensor, ui
                 id<MTLComputePipelineState> state = pipeline(&passes[i]);
                 if (!state) { [encoder endEncoding]; return false; }
                 [encoder setComputePipelineState:state];
-                NSUInteger width = state.threadExecutionWidth;
-                NSUInteger rows = MIN(4, state.maxTotalThreadsPerThreadgroup / width);
                 [encoder dispatchThreads:MTLSizeMake(i == 0 ? (w + 1) / 2 : w, h, 1)
-                   threadsPerThreadgroup:MTLSizeMake(width, rows, 1)];
+                   threadsPerThreadgroup:groupSize(state, h)];
             }
             [encoder endEncoding];
-            [command commit];
-            [command waitUntilCompleted];
-            if (command.status == MTLCommandBufferStatusCompleted) return true;
+            if (completed(command, "Bayer")) return true;
         }
         return false;
     }
 }
 
 bool sg_metal_lens(const uint16_t *source, size_t bytes, uint16_t *target, size_t columns, size_t rows,
-                   const void *map, size_t mapBytes) {
+                   const void *map, size_t mapBytes, bool *valid) {
     @autoreleasepool {
         if (!sg_metal_library()) return false;
         id<MTLDevice> device = library.device;
@@ -202,13 +213,12 @@ bool sg_metal_lens(const uint16_t *source, size_t bytes, uint16_t *target, size_
             [encoder setBytes:map length:mapBytes atIndex:2];
             [encoder setBuffer:invalid offset:0 atIndex:3];
             [encoder setComputePipelineState:state];
-            NSUInteger width = state.threadExecutionWidth;
-            NSUInteger height = MIN(4, state.maxTotalThreadsPerThreadgroup / width);
-            [encoder dispatchThreads:MTLSizeMake(columns, rows, 1) threadsPerThreadgroup:MTLSizeMake(width, height, 1)];
+            [encoder dispatchThreads:MTLSizeMake(columns, rows, 1) threadsPerThreadgroup:groupSize(state, rows)];
             [encoder endEncoding];
-            [command commit];
-            [command waitUntilCompleted];
-            if (command.status == MTLCommandBufferStatusCompleted) return *(uint32_t *)invalid.contents == 0;
+            if (completed(command, "cameraCrop")) {
+                *valid = *(uint32_t *)invalid.contents == 0;
+                return true;
+            }
         }
         return false;
     }
@@ -277,7 +287,7 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
         for (size_t i = 0; i < count; ++i) {
             const Pass *pass = &passes[i];
             id<MTLComputePipelineState> state = pipeline(pass);
-            if (!state || state.maxTotalThreadsPerThreadgroup < 128) {
+            if (!state) {
                 [encoder endEncoding];
                 return false;
             }
@@ -288,12 +298,10 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
             [encoder setBytes:pass->parameters length:sizeof(pass->parameters) atIndex:5];
             [encoder setBytes:pass->origin length:sizeof(pass->origin) atIndex:7];
             [encoder dispatchThreads:MTLSizeMake(pass->extent[0], pass->extent[1], 1)
-                threadsPerThreadgroup:MTLSizeMake(32, 4, 1)];
+                threadsPerThreadgroup:groupSize(state, pass->extent[1])];
         }
         [encoder endEncoding];
-        [command commit];
-        [command waitUntilCompleted];
-        if (command.status != MTLCommandBufferStatusCompleted) return false;
+        if (!completed(command, count ? passes[0].name : "Develop")) return false;
         *seconds = command.GPUEndTime - command.GPUStartTime;
         return true;
     }

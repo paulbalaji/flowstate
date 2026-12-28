@@ -2000,7 +2000,7 @@ kernel void bayerGreen(device const ushort *raw [[buffer(0)]], device ushort *gr
     int code = scaled(int(round(clamp(16 * (value + s.black - 192), 0.f, float(16 * s.white)))), s);
     int original = code;
     if (code < 1024) code = fade(additive(c, h, v, n, true, s), code, code);
-    if (measured > 64511) code = fade(additive(c, h, v, n, false, s), code, 65535 - measured);
+    if (measured > 65535 - 1024) code = fade(additive(c, h, v, n, false, s), code, 65535 - measured);
     if (features >= 2) {
         float gradient = max(abs(h.x - h.y), abs(v.x - v.y));
         float signal = max(1, h.x + h.y + v.x + v.y - 4 * s.black);
@@ -2063,7 +2063,7 @@ inline int diagonalCode(Site a, Site b, Site c, Site d, int g, int m, float n, f
     float ga = abs(a.g - b.g), gb = abs(c.g - d.g), t = g / 8.f + 256;
     float mean = (ac + bc) / 2, weighted = (ac * (gb + t) + bc * (ga + t)) / (ga + gb + 2 * t);
     int code = quant(weighted + strength * (mean - weighted));
-    return m > 64511 ? fade(quant(avg), code, 65535 - m) : code;
+    return m > 65535 - 1024 ? fade(quant(avg), code, 65535 - m) : code;
 }
 }
 
@@ -2221,9 +2221,7 @@ inline float luminance(float3 rgb, constant Filter &f) {
     float y = total(rgb * f.weights);
     float3 corrected = rgb * f.gain;
     float peak = max(max(corrected.r, corrected.g), corrected.b);
-    float share = y / max(1e-30f, peak);
-    float rise = max(0.f, share - .0501f);
-    return peak <= 0 || share >= .0699f ? y : peak * (.06f + rise * rise / .0396f);
+    return lampLight(y, peak);
 }
 
 inline float3 variance(float3 mean, constant Filter &f) {

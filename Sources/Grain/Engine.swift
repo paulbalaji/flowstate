@@ -70,6 +70,11 @@ package final class EngineFrame: @unchecked Sendable {
         (handle, width, height, asShot) = (frame, dimensions[0], dimensions[1], settings)
     }
 
+    private static func graphicsFailure() -> Failure {
+        Logger().error("Metal could not finish RAW processing")
+        return Failure("Couldn’t finish this photo. Try again.")
+    }
+
     init(_ raw: Data, exporting colour: RawColour = RawColour()) throws {
         try Task.checkCancellation()
         var frame: OpaquePointer?, w = 0, h = 0
@@ -78,6 +83,7 @@ package final class EngineFrame: @unchecked Sendable {
         let status = raw.withUnsafeBytes { bytes in
             sg_raw_prepare(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &input, &frame, &w, &h)
         }
+        if status == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
         if status != 0, raw.withUnsafeBytes({ sg_raw_damaged($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }) {
             throw Failure("This RAW file is damaged or incomplete.")
         }
@@ -95,9 +101,13 @@ package final class EngineFrame: @unchecked Sendable {
             sg_raw_release(frame)
             throw Failure("Could not read this photo’s white balance.")
         }
-        if colour.amount > 0, sg_raw_export_colour(frame, colour.amount, colour.detail, colour.smoothness) != 0 {
-            sg_raw_release(frame)
-            throw Failure("Could not reduce colour noise in this RAW photo.")
+        if colour.amount > 0 {
+            let result = sg_raw_export_colour(frame, colour.amount, colour.detail, colour.smoothness)
+            guard result == 0 else {
+                sg_raw_release(frame)
+                if result == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
+                throw Failure("Could not reduce colour noise in this RAW photo.")
+            }
         }
         source = nil
         self.colour = colour
@@ -154,7 +164,9 @@ package final class EngineFrame: @unchecked Sendable {
         let base = source ?? self
         if next.amount == 0 { return base }
         var frame: OpaquePointer?
-        guard sg_raw_colour(base.handle, next.amount, next.detail, next.smoothness, &frame) == 0, let frame else {
+        let status = sg_raw_colour(base.handle, next.amount, next.detail, next.smoothness, &frame)
+        if status == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
+        guard status == 0, let frame else {
             throw Failure("Could not reduce colour noise in this RAW photo.")
         }
         return EngineFrame(base, handle: frame, width: width, height: height, filtered: next)

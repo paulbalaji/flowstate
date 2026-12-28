@@ -461,7 +461,8 @@ Keep JPEG on the deferred Core Image input. Materialising the input changed the 
 
 ### RAW reconstruction
 
-The Mac reconstructs aligned RGGB samples in Metal. Green and direction estimates expire before the lens pass. The rectilinear crop takes the decoder’s stride, active bounds and calibration, with the interpolation phases shared with Zig. Start the first pipelines at launch. A failed command gets one retry with the immutable input, then the photo reports an error. Linux and reference tests keep the Zig implementation. The Metal test includes clipped samples and a mosaic starting partway into a page, as in CR2.
+The Mac reconstructs aligned RGGB samples in Metal. Green and direction estimates expire before the lens pass. The rectilinear crop takes the decoder’s stride, active bounds and calibration, with the interpolation phases shared with Zig. Start the first pipelines at launch. A failed command gets one retry with the immutable input, then the photo reports an error. Linux and reference tests keep the Zig implementation. Threadgroups follow the pipeline’s width and limit. A one-row grid, including the meter reductions, gets a single row per group.
+Compare Metal against Zig with clipped, tiny, wide and odd mosaics starting partway into a page, as in CR2. Check lens sampling in both orientations on a strided crop, including a warp outside the sensor.
 
 Meter the unfiltered camera samples once with an exact histogram of 8 × 8 green sums. Zig reads three numbers for the tone tables. The colour noise passes then write an immutable camera buffer lent directly to native Develop. Repaired or reduced frames have their own storage. No second full-size camera copy is needed for the handoff. Decoding, sensor calibration and the special camera corrections still use the processor.
 

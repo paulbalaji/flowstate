@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- If the graphics chip can’t finish opening a RAW photo, flowstate asks you to try again.
 - After you stop an export, a drive that is slow to move a replaced file to the Trash no longer holds up the next export.
 - Stopping Add while a large JPEG is opening no longer reports a drive failure.
 - A project’s picture shows your edits once you’ve seen them in Grid. After a preset on many photos, it used to show them without it until you opened them in Loupe or Develop.

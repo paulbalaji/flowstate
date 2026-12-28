@@ -67,6 +67,8 @@ typedef struct {
     const double *shading_rows; // borrowed during prepare, five doubles per row
     size_t row_count;
 } sg_raw_input;
+// Preparation and colour noise reduction return 14 on a graphics failure.
+#define SG_RAW_GRAPHICS_FAILURE 14
 int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, const sg_raw_input *options, sg_raw_frame **out,
                        size_t *width, size_t *height);
 // Filter native colour before reducing or rendering. Keep source alive until

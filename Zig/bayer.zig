@@ -1255,10 +1255,14 @@ test "Bayer reconstruction preserves RGB16 across camera modes, phases and strip
 
 test "Metal reconstruction matches Zig across sensor levels and interpolation modes" {
     if (comptime @import("builtin").os.tag != .macos) return error.SkipZigTest;
-    if (!@import("preview.zig").sg_metal_available()) return error.SkipZigTest;
+    try std.testing.expect(@import("preview.zig").sg_metal_available());
+    try compareMetal(67, 265);
+    try compareMetal(2, 2);
+    try compareMetal(8193, 5);
+}
+
+fn compareMetal(width: usize, height: usize) !void {
     const allocator = std.heap.page_allocator;
-    const width = 67;
-    const height = 265;
     // A decoder may skip optical black rows before the active mosaic.
     const storage = try allocator.alloc(u16, width * height + 2);
     defer allocator.free(storage);

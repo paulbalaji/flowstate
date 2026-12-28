@@ -660,6 +660,8 @@ test "Metal meters the input before colour noise and lends the filtered plane" {
     for (source, 0..) |*p, i| {
         const y: u16 = @intCast((i / width) * 757);
         for (p) |*v| v.* = y + gen.random().uintLessThan(u16, 512);
+        // Exercise the luminance floor on a saturated blue lamp as well as grey.
+        if (i % width < 32) p.* = .{ p[0] / 20, p[1] / 6, p[2] };
     }
     const reference = try @import("develop_tone.zig").estimate(allocator, source, width);
     var original: ?*gpu.CameraBuffer = null;
@@ -672,7 +674,7 @@ test "Metal meters the input before colour noise and lends the filtered plane" {
     const model = noise.Model{ .a = @splat(0.0007), .b = @splat(0.00001) };
     const settings = @import("develop.zig").Settings{ .chroma = 55, .chroma_detail = 63, .smoothness = 37 };
     for ([_]u32{ 400, 3200 }) |iso| {
-        const weights = [3]f32{ 0.25, 0.5, 0.25 };
+        const weights = [3]f32{ 0.45, 0.75, -0.055 };
         const white = [3]f64{ 0.45, 1, 0.63 };
         const expected = (try filter(allocator, source, width, model, weights, white, iso, &settings, null)) orelse return error.NoFilter;
         defer allocator.free(expected);

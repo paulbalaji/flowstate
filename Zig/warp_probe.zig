@@ -186,7 +186,38 @@ const Rectilinear = extern struct {
     weights: [33][4]f32,
 };
 
-extern fn sg_metal_lens(source: [*]const Camera, bytes: usize, target: [*]Camera, columns: usize, rows: usize, map: *const Rectilinear, map_bytes: usize) bool;
+extern fn sg_metal_lens(source: [*]const Camera, bytes: usize, target: [*]Camera, columns: usize, rows: usize, map: *const Rectilinear, map_bytes: usize, valid: *bool) bool;
+
+fn metalCrop(source: []const Camera, target: []Camera, columns: usize, map: Projection) !void {
+    if (source.len > std.math.maxInt(i32) / 3 or !(map.radius > 0) or !std.math.isFinite(map.radius)) return error.InvalidWarp;
+    var p = Rectilinear{
+        .width = @intCast(map.width),
+        .height = @intCast(map.height),
+        .stride = @intCast(map.stride),
+        .first = @intCast(map.first),
+        .left = @intCast(map.left),
+        .top = @intCast(map.top),
+        .cx = @floatCast(map.cx),
+        .cy = @floatCast(map.cy),
+        .inv_radius_sq = @floatCast(1 / (map.radius * map.radius)),
+        .rotated = @intFromBool(map.rotated),
+        .coefficients = undefined,
+        .weights = undefined,
+    };
+    for (map.planes, &p.coefficients) |plane, *dst| {
+        if (!(plane[0] > 0)) return error.InvalidWarp;
+        for (plane, dst, 0..) |v, *d, i| {
+            if (!std.math.isFinite(v)) return error.InvalidWarp;
+            d.* = @floatCast(if (i == 0) v - 1 else v);
+        }
+    }
+    for (phases, &p.weights) |phase, *dst| {
+        for (phase, dst) |w, *value| value.* = @floatCast(w);
+    }
+    var valid: bool = undefined;
+    if (!sg_metal_lens(source.ptr, std.mem.sliceAsBytes(source).len, target.ptr, columns, target.len / columns, &p, @sizeOf(Rectilinear), &valid)) return error.Metal;
+    if (!valid) return error.InvalidWarp;
+}
 
 pub fn cameraCrop(allocator: std.mem.Allocator, source: []const Camera, target: []Camera, columns: usize, map: Projection) !void {
     if (columns == 0 or target.len % columns != 0 or map.width == 0 or map.height == 0 or map.stride < map.width or
@@ -194,33 +225,7 @@ pub fn cameraCrop(allocator: std.mem.Allocator, source: []const Camera, target: 
         columns > map.width or map.left > map.width - columns or target.len / columns > map.height or map.top > map.height - target.len / columns)
         return error.InvalidDimensions;
     if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test) {
-        if (source.len > std.math.maxInt(i32) / 3 or !(map.radius > 0) or !std.math.isFinite(map.radius)) return error.InvalidWarp;
-        var p = Rectilinear{
-            .width = @intCast(map.width),
-            .height = @intCast(map.height),
-            .stride = @intCast(map.stride),
-            .first = @intCast(map.first),
-            .left = @intCast(map.left),
-            .top = @intCast(map.top),
-            .cx = @floatCast(map.cx),
-            .cy = @floatCast(map.cy),
-            .inv_radius_sq = @floatCast(1 / (map.radius * map.radius)),
-            .rotated = @intFromBool(map.rotated),
-            .coefficients = undefined,
-            .weights = undefined,
-        };
-        for (map.planes, &p.coefficients) |plane, *dst| {
-            if (!(plane[0] > 0)) return error.InvalidWarp;
-            for (plane, dst, 0..) |v, *d, i| {
-                if (!std.math.isFinite(v)) return error.InvalidWarp;
-                d.* = @floatCast(if (i == 0) v - 1 else v);
-            }
-        }
-        for (phases, &p.weights) |phase, *dst| {
-            for (phase, dst) |w, *value| value.* = @floatCast(w);
-        }
-        if (!sg_metal_lens(source.ptr, std.mem.sliceAsBytes(source).len, target.ptr, columns, target.len / columns, &p, @sizeOf(Rectilinear))) return error.InvalidWarp;
-        return;
+        return metalCrop(source, target, columns, map);
     }
     const Job = struct {
         src: [*]const Camera,
@@ -367,6 +372,42 @@ test "camera phase table matches the cubic polynomial bit for bit" {
         const expected = cubic(@as(f64, @floatFromInt(i)) / 32);
         try testing.expectEqualSlices(u8, std.mem.asBytes(&expected), std.mem.asBytes(&weights));
     }
+}
+
+test "Metal camera crop matches strided Zig sampling and rejects an out-of-bounds warp" {
+    if (comptime @import("builtin").os.tag != .macos) return error.SkipZigTest;
+    const allocator = std.heap.page_allocator;
+    const source = try allocator.alloc(Camera, 13 + 103 * 84);
+    defer allocator.free(source);
+    for (source, 0..) |*pixel, i| pixel.* = .{ @truncate(1777 * i), @truncate(71 * i), @truncate(i * i) };
+    const width = 65;
+    const expected = try allocator.alloc(Camera, width * 61);
+    defer allocator.free(expected);
+    const actual = try allocator.alloc(Camera, expected.len);
+    defer allocator.free(actual);
+    var map = Projection{
+        .width = 96,
+        .height = 84,
+        .stride = 103,
+        .first = 13,
+        .left = 14,
+        .top = 11,
+        .cx = 47.5,
+        .cy = 42,
+        .radius = 64,
+        .planes = .{ .{ 1.015625, -0.03125, 0, 0 }, .{ 1, 0, 0, 0 }, .{ 0.984375, 0.0078125, 0, 0 } },
+    };
+    for ([_]bool{ false, true }) |rotated| {
+        map.rotated = rotated;
+        try cameraCrop(allocator, source, expected, width, map);
+        try metalCrop(source, actual, width, map);
+        for (expected, actual) |pixel, other| {
+            for (pixel, other) |a, b| try std.testing.expect(@abs(@as(i32, a) - b) <= 1);
+        }
+    }
+    map.planes[0][0] = 3;
+    try std.testing.expectError(error.InvalidWarp, cameraCrop(allocator, source, expected, width, map));
+    try std.testing.expectError(error.InvalidWarp, metalCrop(source, actual, width, map));
 }
 
 test "upright and rotated camera phases match direct cubic samples" {
