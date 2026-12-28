@@ -416,6 +416,9 @@ pub export fn sg_catalogue_backup(source: ?[*:0]const u8, project: bool, tempora
     // an interrupted save there. Ordinary backups never write to their source.
     const flags: c_int = if (project) c.SQLITE_OPEN_READONLY else c.SQLITE_OPEN_READWRITE;
     if (c.sqlite3_open_v2(path, &src, flags, null) != c.SQLITE_OK) return -1;
+    // Recovery of the private input must give the same copy before and after
+    // retirement checkpoints the original WAL, including SQLite's change counter.
+    if (!project and !scalarEquals(src, "PRAGMA journal_mode=DELETE", "delete")) return -1;
     // Pin the same committed snapshot for schema validation and the copy.
     if (c.sqlite3_exec(src, "BEGIN; SELECT rowid FROM photos LIMIT 0", null, null, null) != c.SQLITE_OK or
         !scalarEquals(src, "PRAGMA application_id", if (project) std.fmt.comptimePrint("{d}", .{application_id}) else "0") or

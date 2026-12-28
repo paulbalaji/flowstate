@@ -100,7 +100,9 @@ package struct ProjectList: Sendable {
 
     package let folder: URL
     private var saved: Saved
-    package var records: [ProjectRecord] { saved.projects }
+    // A failed or interrupted move must leave the earlier entry available to the previous app.
+    package var hasEarlier: Bool { saved.projects.contains { $0.file.lastPathComponent == EarlierProject.name } }
+    package var records: [ProjectRecord] { saved.projects.filter { $0.file.pathExtension.lowercased() == "flowstate" } }
     private var file: URL { folder.appending(path: "list.json") }
 
     /// `recents` only counts when there is no list yet, newest first.
@@ -116,10 +118,6 @@ package struct ProjectList: Sendable {
             try? FileManager.default.moveItem(at: file, to: folder.appending(path: "list damaged \(UUID().uuidString).json"))
         }
         saved.projects = recents.map(ProjectRecord.init)
-    }
-
-    package mutating func keepProjects() {
-        saved.projects.removeAll { $0.file.pathExtension.lowercased() != "flowstate" }
     }
 
     package subscript(id: ProjectRecord.ID) -> ProjectRecord? { records.first { $0.id == id } }
@@ -146,10 +144,10 @@ package struct ProjectList: Sendable {
 
     /// `replacing` names a tile whose file is gone. Another file by the same name takes its place.
     package mutating func opened(_ file: URL, identity: ProjectIdentity?, bookmark: Data?, replacing id: ProjectRecord.ID? = nil) -> ProjectRecord.ID {
-        let index = records.firstIndex { $0.identity?.volume != nil && $0.identity == identity }
+        let index = saved.projects.firstIndex { $0.identity?.volume != nil && $0.identity == identity }
             // Another project in the same place gets its own tile. Without identifiers the place is all there is.
-            ?? records.firstIndex { $0.file.path == file.path && ($0.matches(identity) || $0.identity?.volume == nil) }
-            ?? records.firstIndex { $0.id == id && $0.file.lastPathComponent == file.lastPathComponent }
+            ?? saved.projects.firstIndex { $0.file.path == file.path && ($0.matches(identity) || $0.identity?.volume == nil) }
+            ?? saved.projects.firstIndex { $0.id == id && $0.file.lastPathComponent == file.lastPathComponent }
         var record = index.map { saved.projects.remove(at: $0) } ?? ProjectRecord(file)
         (record.file, record.identity, record.bookmark, record.opened) = (file, identity, bookmark, .now)
         saved.projects.insert(record, at: 0)
@@ -158,7 +156,7 @@ package struct ProjectList: Sendable {
     }
 
     package mutating func update(_ id: ProjectRecord.ID, _ summary: ProjectSummary) {
-        guard let index = records.firstIndex(where: { $0.id == id }), records[index].summary != summary else { return }
+        guard let index = saved.projects.firstIndex(where: { $0.id == id }), saved.projects[index].summary != summary else { return }
         saved.projects[index].summary = summary
         save()
     }
@@ -169,8 +167,8 @@ package struct ProjectList: Sendable {
     package mutating func update(_ record: ProjectRecord, seen file: URL, _ found: ProjectIdentity) -> ProjectRecord {
         let seen = record.seen(file, found)
         // A slow drive can answer after another file was chosen for the tile.
-        if seen != record, let index = records.firstIndex(where: { $0.id == record.id }),
-           records[index].file == record.file, records[index].identity == record.identity {
+        if seen != record, let index = saved.projects.firstIndex(where: { $0.id == record.id }),
+           saved.projects[index].file == record.file, saved.projects[index].identity == record.identity {
             (saved.projects[index].file, saved.projects[index].identity) = (file, seen.identity)
             save()
         }
@@ -181,7 +179,7 @@ package struct ProjectList: Sendable {
 
     /// The picture itself is already in its place.
     package mutating func update(_ id: ProjectRecord.ID, picture: String?) {
-        guard let index = records.firstIndex(where: { $0.id == id }), records[index].picture != picture else { return }
+        guard let index = saved.projects.firstIndex(where: { $0.id == id }), saved.projects[index].picture != picture else { return }
         saved.projects[index].picture = picture
         save()
     }
@@ -191,7 +189,7 @@ package struct ProjectList: Sendable {
 
     /// Forgets the entry. The project file stays.
     package mutating func remove(_ id: ProjectRecord.ID) -> ProjectRecord? {
-        guard let index = records.firstIndex(where: { $0.id == id }) else { return nil }
+        guard let index = saved.projects.firstIndex(where: { $0.id == id }) else { return nil }
         let record = saved.projects.remove(at: index)
         save()
         return record
@@ -206,21 +204,26 @@ package struct ProjectList: Sendable {
 
     // Entries from before the list keep the order macOS had them in.
     private mutating func sort() {
-        saved.projects = records.enumerated().sorted {
+        saved.projects = saved.projects.enumerated().sorted {
             let (a, b) = ($0.element.opened ?? .distantPast, $1.element.opened ?? .distantPast)
             return a == b ? $0.offset < $1.offset : a > b
         }.map(\.element)
     }
 
     /// Keep the position, opening date and picture when a file changes location.
-    mutating func replace(_ id: ProjectRecord.ID?, with file: URL?) throws {
-        let index = records.firstIndex { $0.id == id }
+    mutating func replaceEarlier(with file: URL?) throws {
+        let index = saved.projects.firstIndex { $0.file.lastPathComponent == EarlierProject.name }
         guard index != nil || file != nil else { return }
         let previous = index.map { saved.projects.remove(at: $0) }
         if let file {
+            let identity = ProjectIdentity(at: file)
+            if let identity, saved.projects.contains(where: { $0.file.path == file.path && $0.identity == identity }) {
+                if previous != nil { try write() }
+                return
+            }
             var record = previous ?? ProjectRecord(file)
             record.file = file
-            record.identity = ProjectIdentity(at: file)
+            record.identity = identity
             record.bookmark = try file.bookmarkData()
             saved.projects.insert(record, at: index ?? saved.projects.count)
         }

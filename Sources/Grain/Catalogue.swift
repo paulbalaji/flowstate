@@ -467,7 +467,7 @@ package final class Catalogue {
         return sg_catalogue_read(file.path, Int64(Rendering.current), &handle) == -2
     }
 
-    private static func needsRecovery(_ file: URL) -> Bool {
+    static func needsRecovery(_ file: URL) -> Bool {
         ["-journal", "-wal", "-shm"].contains { suffix in
             var info = stat()
             return lstat(file.path + suffix, &info) == 0

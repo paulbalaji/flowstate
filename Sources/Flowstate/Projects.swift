@@ -35,18 +35,15 @@ final class Projects {
 
     init(library: Library? = nil) {
         let recents = library != nil ? [] : (Self.recent?.recentDocumentURLs ?? []).filter { ProjectList.wasProject($0) }
-        let saved = ProjectList(home: root, recents: recents)
-        list = saved
-        list.keepProjects()
+        list = ProjectList(home: root, recents: recents)
         if let library { self.library = library }
         else if EarlierProject.exists(in: root) {
             loading = "Photos"
-            loader = Task {
+            loader = Task { [list] in
                 do {
-                    let updated = try await EarlierProject.move(saved, to: Self.projectFolder)
+                    let updated = try await EarlierProject.move(list, to: Self.projectFolder)
                     guard !Task.isCancelled else { return }
-                    list = updated
-                    list.keepProjects()
+                    self.list = updated
                     loader = nil
                     resume()
                 } catch {
@@ -147,7 +144,7 @@ final class Projects {
                     return place
                 }
                 places[record.id] = place
-                if case .ready(let file, let found) = place { list.update(record, seen: file, found) }
+                if !list.hasEarlier, case .ready(let file, let found) = place { list.update(record, seen: file, found) }
             }
         }
         fill()
@@ -158,7 +155,7 @@ final class Projects {
     private var unreadable = Set<ProjectRecord.ID>()
 
     private func fill() {
-        guard filling == nil, !opening,
+        guard filling == nil, !opening, !list.hasEarlier,
               let record = list.records.first(where: { $0.summary == nil && $0.id != current && !unreadable.contains($0.id) }) else { return }
         let root = root, picture = list.picture(record.id)
         // A record that fails is tried again after the next start.

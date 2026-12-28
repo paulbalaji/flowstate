@@ -242,6 +242,8 @@ On first start choose **New Project…** or drop photos, a folder or a card on P
 
 If you added photos without naming a project in an earlier version, look for **Photos.flowstate** in `~/Pictures/flowstate`. **Photos Backup.flowstate** is beside it. If the name is taken, flowstate uses **Photos 2**, **Photos 3** and so on.
 
+If the earlier file is read-only, flowstate leaves it in place. Work in **Photos.flowstate** from then on. If the move stops partway through, open flowstate again to finish it.
+
 Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v6 …**. To go back, open the backup in your previous version of flowstate. If a project needs a newer version, update flowstate to open it.
 
 **Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists the photos that look different after the update, such as RAW photos where a mask raises or lowers Exposure. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.

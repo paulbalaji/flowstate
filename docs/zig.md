@@ -14,7 +14,9 @@
 
 - Originals stay ordinary files at absolute paths. The project holds paths, metadata and edits as JSON records. Projects share the `Previews` folder in `~/Library/Application Support/flowstate`. Previews can be rebuilt while the originals are there.
 - `FLOWSTATE_HOME` isolates the project list, previews, settings and suggested project folder for checks.
-- Before 1.0, `EarlierProject` hands SQLite a private copy of the earlier database and its journal so recovery leaves the source alone. Only a verified project, a saved list entry and a separate backup allow the source to be removed.
+- Before 1.0, `EarlierProject` gives SQLite a private copy of the earlier database and its journal. SQLite copies every page and checks integrity. Missing paint stays a warning on the affected photo.
+- The wall hides the earlier entry but saves it until a checked project takes its place. Only then, with a separate backup, can the old file go. A link leaves its target intact. Read-only originals stay in place.
+- On restart, reuse byte-identical copies without recovery files. To check, interrupt the move after publication and reopen. There should be one project, one backup and no unfinished copy.
 - Export checks the hash of the original before it renders. A photo whose drive is gone can still show its saved preview.
 - A photo keeps its identity while the project is open, also when its path changes.
 

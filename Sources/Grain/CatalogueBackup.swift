@@ -49,7 +49,7 @@ extension Catalogue {
     }
 
     // Use a separate SQLite reader. The open catalogue stays on its own actor.
-    static func snapshot(from source: URL, project: Bool = true, to destination: URL,
+    static func snapshot(from source: URL, to destination: URL,
                          identity: FileStamp.Identity? = nil, verified: Bool = false) throws {
         try Task.checkCancellation()
         guard source.isFileURL, destination.isFileURL, destination.pathExtension.lowercased() == "flowstate" else {
@@ -60,10 +60,21 @@ extension Catalogue {
         try manager.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? manager.removeItem(at: stage) }
         let copy = stage.appending(path: "Copy.flowstate")
+        try sqliteCopy(from: source, project: true, to: copy, identity: identity)
+        try Task.checkCancellation()
+        // SQLite integrity does not imply readable edits. Decode the staged
+        // records without rewriting them, preserving unknown fields.
+        if !verified { try Catalogue.project(copy, cache: stage).verifyBackupRecords() }
+        try Task.checkCancellation()
+        try publishProject(copy, to: destination)
+    }
+
+    /// Both callers supply a private directory. SQLite copies every page and checks the result.
+    static func sqliteCopy(from source: URL, project: Bool, to copy: URL, identity: FileStamp.Identity? = nil) throws {
         try Data().write(to: copy, options: .withoutOverwriting)
         // Foundation can abbreviate /private/var to /var, which SQLite's
         // no-follow open rejects. Resolve the parent before opening the file.
-        guard let directory = realpath(stage.path, nil) else { throw Failure("Cannot access the destination folder.") }
+        guard let directory = realpath(copy.deletingLastPathComponent().path, nil) else { throw Failure("Cannot access the destination folder.") }
         defer { free(directory) }
         let path = String(cString: directory) + "/" + copy.lastPathComponent
         let result = sg_catalogue_backup(source.path, project, path)
@@ -72,12 +83,6 @@ extension Catalogue {
         guard result == 0 else {
             throw Failure("Could not copy and verify the project. Check the source and available space.")
         }
-        try Task.checkCancellation()
-        // SQLite integrity does not imply readable edits. Decode the staged
-        // records without rewriting them, preserving unknown fields.
-        if !verified { try Catalogue.project(copy, cache: stage).verifyBackupRecords() }
-        try Task.checkCancellation()
-        try publishProject(copy, to: destination)
     }
 
     package static func publishProject(_ staged: URL, to destination: URL) throws {
