@@ -118,6 +118,6 @@ Run AppChecks with `FLOWSTATE_BACKGROUND=1` and `FLOWSTATE_HOME` set to a tempor
 
 [ci_jobs.py](../Scripts/ci_jobs.py) decides which jobs a push needs by comparing it with earlier commits that passed. A file without a rule runs everything. A tag needs one run with every job in it, for the same app code.
 
-`AppChecks` and `Checks` run in pieces of similar length, split by `FLOWSTATE_PART`. No check may need what another one leaves behind. If a piece gets much longer than the others, move the start of `checkSecondPart` or `checkThirdPart`, or correct the seconds in [HeldControlChecks.swift](../Sources/AppChecks/HeldControlChecks.swift).
+`AppChecks` and `Checks` run in pieces of similar length, split by `FLOWSTATE_PART`. No check may need what another one leaves behind. In CI the first half of `Checks` must end about when `package` does, since the jobs after it need its Mac. If a piece gets much longer than the others, move the start of `checkSecondPart` or `checkThirdPart`, or correct the seconds in [HeldControlChecks.swift](../Sources/AppChecks/HeldControlChecks.swift).
 
-CI compiles Swift file by file to save time. `Scripts/release.sh` builds the app as one module, runs the workspace and controls checks on it and refuses a tag that CI hasn't passed.
+To save time, CI compiles Swift once for each job, in groups of files and beside the engine, and then only links. [host.sh](../Scripts/host.sh) lists what each job needs. `Scripts/release.sh` builds the app as one module, runs the workspace and controls checks on it and refuses a tag that CI hasn't passed.
