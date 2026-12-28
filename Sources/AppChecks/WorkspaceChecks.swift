@@ -1858,12 +1858,14 @@ let menuCheck = "--check-menu"
         try self.init(Library(catalogue: catalogue))
     }
 
-    init(_ lib: Library) throws {
+    /// `whole` has the projects too.
+    init(_ lib: Library, whole: Bool = false) throws {
         self.lib = lib
         let projects = Projects(library: lib)
-        spoken = try SpokenView(BelowTopBar(projects: projects) { _ in
-            Workspace(lib: lib, projects: projects, canvasShade: .constant(Style.canvasShade)).modifier(CardMonitor(lib: lib))
-        }, in: window)
+        spoken = whole ? try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade)), in: window)
+            : try SpokenView(BelowTopBar(projects: projects) { _ in
+                Workspace(lib: lib, projects: projects, canvasShade: .constant(Style.canvasShade)).modifier(CardMonitor(lib: lib))
+            }, in: window)
         window.orderBack(nil)
         try waitFor("No workspace key monitor") { lib.keyboard.view?.handle != nil && lib.monitor != nil }
     }
@@ -2452,12 +2454,21 @@ private struct LateField: View {
     try stage.click("2.jpg")
     try stage.click("Library")
     stage.close()
-    stage = try Stage(lib)
+    stage = try Stage(lib, whole: true)
     try stage.click("Import")
-    try waitFor("Reopening lost the folder, photographer or ticks") {
-        stage.spoken.contains("Import 2 photos") && !stage.spoken.isSelected("2.jpg") &&
-            stage.spoken.texts.contains { $0.hasPrefix("To Picked / Bob\n") }
+    func kept(_ step: String) throws {
+        try waitFor("\(step) lost the folder, photographer or ticks") {
+            stage.spoken.contains("Import 2 photos") && !stage.spoken.isSelected("2.jpg") &&
+                stage.spoken.texts.contains { $0.hasPrefix("To Picked / Bob\n") }
+        }
     }
+    try kept("Reopening")
+    guard let title = stage.spoken.labels.first(where: { $0.hasSuffix(", show projects") }) else { throw Failure("Import has no project name") }
+    try stage.click(title)
+    let back = "Back to " + title.replacingOccurrences(of: ", show projects", with: "")
+    try waitFor("The project’s name on Import does not show the others") { stage.spoken.contains(back) && !stage.spoken.contains("Import 2 photos") }
+    try stage.click(back)
+    try kept("A look at the projects")
     try stage.click("2.jpg")
     try stage.click("Create photographer subfolder")
     try stage.clickField("Photographer")

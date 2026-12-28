@@ -71,10 +71,16 @@ final class Projects {
     private(set) var slow = false
     private var loadingRecord: ProjectRecord.ID?
     var loadingPicture: URL? { loadingRecord.flatMap { list[$0]?.picture == nil ? nil : list.picture($0) } }
-    var canShowWall: Bool { !showsWall && !opening && library?.presenting == false }
+    /// Import or Export, which keep their choices and come back with the project.
+    private var page: Page?
+    var canShowWall: Bool {
+        guard !showsWall, !opening, let library else { return false }
+        return !library.presenting || library.onTransferPage && !library.asking && library.job == nil
+    }
 
     func showWall() {
         guard canShowWall, let library, library.keepEverything() else { return }
+        if library.onTransferPage { (page, library.sheet) = (library.page, nil) }
         library.savePosition()
         message = nil
         remember()
@@ -83,12 +89,14 @@ final class Projects {
     }
 
     func closeWall() {
-        guard library != nil, !opening else { return }
+        guard let library, !opening else { return }
+        let page = page
         leaveWall()
+        if let page { library.show(page) }
     }
 
     private func leaveWall() {
-        (wall, message) = (false, nil)
+        (wall, message, page) = (false, nil, nil)
         forgetRemoved()
     }
 

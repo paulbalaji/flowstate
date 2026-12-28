@@ -96,11 +96,23 @@ private final class BarWindow: PointerWindow {
     let export = try place("Export")
     try click("Export", at: CGPoint(x: export.maxX - 6, y: export.minY + 1))
     try shows(.export, "The corner of Export")
-    guard !enabled(forward) else { throw Failure("The project can be left behind Export") }
-    // Off, it is a piece of the empty bar.
-    try click(forward, asks: ["drag"])
-    guard !projects.showsWall else { throw Failure("A click behind Export opens the projects") }
     try waitFor("The project’s name looks broken on Export") { try look() == usual }
+    // The projects and back, with everything as it was.
+    guard let draft = lib.exportDraft else { throw Failure("Export has no choices") }
+    (draft.customEdge, draft.kilobytes) = ("1234", "567")
+    try click(forward)
+    try waitFor("The project’s name on Export does not show the others") { projects.showsWall && view.contains(back) }
+    guard projects.locked == nil, !projects.busy else { throw Failure("Export holds the project: \(projects.locked ?? "busy")") }
+    try click(back)
+    try shows(.export, "Back from the projects")
+    guard lib.exportDraft === draft, draft.customEdge == "1234", draft.kilobytes == "567" else { throw Failure("The projects cost Export its choices") }
+    // Not while it works. Then the name is a piece of the empty bar.
+    lib.job = Task { try? await Task.sleep(for: .seconds(60)) }
+    try waitFor("The project can be left behind a running export") { !enabled(forward) }
+    try click(forward, asks: ["drag"])
+    guard !projects.showsWall, try look() == usual else { throw Failure("A click behind a running export opens the projects or dims the name") }
+    lib.job?.cancel()
+    lib.job = nil
     lib.offeredCard = card
     let first = try place("Import")
     try click("Import", at: CGPoint(x: first.minX + 1, y: first.minY + 1))
