@@ -224,7 +224,7 @@ struct ImportGrid: View {
                     }
                     Spacer(minLength: 0)
                     let all = selection.selectedCount == selection.files.count
-                    Button(all ? "None" : "All") { selection.selectAll(!all) }
+                    Button(all ? "Select none" : "Select all") { selection.selectAll(!all) }
                         .accessibilityLabel(all ? "Deselect all photos" : "Select all photos")
                         .help(all ? "Deselect all photos" : "Select all photos")
                 }
@@ -260,13 +260,7 @@ struct ImportGrid: View {
                     Text(selection.folderCount == 0 ? "Choose a folder on the left or drop one here" : "No photos in this folder")
                         .foregroundStyle(Color.quietInk).padding()
                 } else {
-                    ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 4)], spacing: 4) {
-                            ForEach(selection.files, id: \.self) { url in
-                                ImportTile(url: url, selection: selection)
-                            }
-                        }.padding(5)
-                    }.id(ObjectIdentifier(selection.previews))
+                    ImportPhotos(selection: selection).id(selection.listing)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -274,51 +268,208 @@ struct ImportGrid: View {
     }
 }
 
-private struct ImportTile: View {
-    let url: URL
+/// The card can hold thousands of photos. Keep only visible buttons and read their
+/// pictures in screen order, without laying out the grid again as each one arrives.
+private struct ImportPhotos: NSViewRepresentable {
     let selection: ImportSelection
-    @ViewState private var image: CGImage?
-    @ViewState private var failed = false
+    @Environment(\.isEnabled) private var enabled
 
-    var body: some View {
-        let checked = selection.isSelected(url), copy = selection.known[url]
-        // Put together here, because Swift takes too long to check it inside the view.
-        let already: String? = copy.map { "Already in " + ($0.folder ?? "the catalogue") }
-        let place: String = copy.flatMap { $0.folder == nil ? nil : "\nAlready in \($0.url.path)" } ?? ""
-        Button { selection.click(url, range: NSApp.currentEvent?.modifierFlags.contains(.shift) == true) } label: {
-            VStack(spacing: 0) {
-                Color.clear.aspectRatio(1.5, contentMode: .fit)
-                    .overlay {
-                        if let image {
-                            Image(decorative: image, scale: 1).resizable().scaledToFit()
-                                .opacity(checked ? 1 : 0.45)
-                        } else {
-                            Image(systemName: failed ? "exclamationmark.triangle" : "photo")
-                                .foregroundStyle(Color.quietInk)
-                        }
-                    }
-                // The tick belongs to the name, so it never covers the photo.
-                HStack(spacing: 5) {
-                    Image(systemName: checked ? "checkmark.square" : "square").font(.system(size: 13))
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle).font(.fileName(Style.body))
-                        if let already { Text(already).font(.system(size: Style.small)).lineLimit(1).truncationMode(.middle) }
-                    }.frame(maxHeight: 30)
-                    Spacer(minLength: 0)
-                }.foregroundStyle(checked ? Color.active : .restInk).frame(height: 36)
+    func makeNSView(context: Context) -> Scroll {
+        let scroll = Scroll()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.documentView = Sheet()
+        return scroll
+    }
+
+    func updateNSView(_ scroll: Scroll, context: Context) {
+        // Observe ticks even on the first update, before AppKit has sized the clip.
+        scroll.setAccessibilityValue("\(selection.selectedCount) of \(selection.files.count) selected")
+        if scroll.symbols.increased != Contrast.shared.increased { scroll.symbols = Symbols() }
+        scroll.selection = enabled ? selection : nil
+        scroll.refresh()
+    }
+
+    static func dismantleNSView(_ scroll: Scroll, coordinator: ()) {
+        scroll.reading?.cancel()
+    }
+
+    final class Sheet: NSView {
+        override var isFlipped: Bool { true }
+    }
+
+    // Configuring SF Symbols for every tile costs more than the rest of a scroll.
+    @MainActor struct Symbols {
+        let increased = Contrast.shared.increased
+        let tick = icon("checkmark.square", .active)
+        let box = icon("square", .restInk)
+        let photo = icon("photo", .quietInk)
+        let warning = icon("exclamationmark.triangle", .quietInk)
+
+        private static func icon(_ name: String, _ colour: Color) -> NSImage? {
+            let style = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+                .applying(.init(paletteColors: [NSColor(colour)]))
+            return NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(style)
+        }
+    }
+
+    final class Scroll: NSScrollView {
+        var symbols = Symbols()
+        var selection: ImportSelection?
+        var reading: Task<Void, Never>?
+        private var tiles = [Int: Tile]()
+        private var range = 0..<0
+
+        override func reflectScrolledClipView(_ clip: NSClipView) {
+            super.reflectScrolledClipView(clip)
+            refresh()
+        }
+
+        func refresh() {
+            guard let documentView else { return }
+            let rect = contentView.bounds
+            guard let selection, rect.width > 0, rect.height > 0 else {
+                reading?.cancel()
+                range = 0..<0
+                return
             }
-            .padding(.horizontal, 6).padding(.top, 5)
-            .background(checked ? Color.selected : .clear).contentShape(Rectangle())
+            let gap: CGFloat = 4, inset: CGFloat = 5
+            let span = max(1, rect.width - 2 * inset + gap)
+            let columns = max(1, Int(span / (120 + gap)))
+            let width = span / CGFloat(columns) - gap
+            let height = ceil(max(1, width - 12) / 1.5) + 41
+            let files = selection.files, rows = (files.count + columns - 1) / columns
+            let size = CGSize(width: rect.width, height: CGFloat(rows) * (height + gap) + 2 * inset - gap)
+            if documentView.frame.size != size {
+                documentView.setFrameSize(size)
+            }
+            let first = max(0, Int((rect.minY - inset + gap) / (height + gap)))
+            let end = min(files.count, max(0, Int(ceil((rect.maxY - inset) / (height + gap)))) * columns)
+            let visible = min(first * columns, end)..<end
+            for (index, tile) in tiles where !visible.contains(index) {
+                tile.removeFromSuperview()
+                tiles[index] = nil
+            }
+            for index in visible {
+                let tile: Tile
+                if let existing = tiles[index] { tile = existing }
+                else {
+                    tile = Tile(url: files[index], selection: selection, symbols: symbols)
+                    tiles[index] = tile
+                    documentView.addSubview(tile)
+                }
+                tile.frame = CGRect(x: inset + CGFloat(index % columns) * (width + gap),
+                                    y: inset + CGFloat(index / columns) * (height + gap), width: width, height: height)
+                if tile.symbols.increased != symbols.increased { tile.symbols = symbols; tile.needsDisplay = true }
+                tile.checked = selection.isSelected(tile.url)
+            }
+            guard range != visible else { return }
+            range = visible
+            reading?.cancel()
+            let pending = visible.compactMap { tiles[$0] }.filter { $0.image == nil && !$0.failed }
+            let previews = selection.previews
+            reading = Task {
+                for tile in pending {
+                    guard !Task.isCancelled else { return }
+                    let image = await previews.thumbnail(tile.url)
+                    guard !Task.isCancelled else { return }
+                    tile.show(image)
+                }
+            }
         }
-        .buttonStyle(BareButtonStyle()).accessibilityLabel(url.lastPathComponent)
-        .accessibilityAddTraits(checked ? .isSelected : []).accessibilityValue(already ?? "")
-        .help((failed ? "Preview unavailable · " : "") + url.path + place)
-        .task(id: url) {
-            let preview = await selection.previews.thumbnail(url)
-            guard !Task.isCancelled else { return }
-            image = preview
-            failed = preview == nil
+    }
+
+    final class Tile: NSView {
+        let url: URL
+        private let selection: ImportSelection
+        private let already: String?
+        var image: NSImage?
+        var failed = false
+        var checked = false {
+            didSet {
+                guard oldValue != checked else { return }
+                needsDisplay = true
+            }
         }
-        .onDisappear { image = nil }
+
+        var symbols: Symbols
+
+        init(url: URL, selection: ImportSelection, symbols: Symbols) {
+            self.symbols = symbols
+            self.url = url
+            self.selection = selection
+            let copy = selection.known[url]
+            already = copy.map { $0.folder.map { "Already in " + $0 } ?? "In catalogue" }
+            super.init(frame: .zero)
+            wantsLayer = true
+            setAccessibilityElement(true)
+            setAccessibilityRole(.button)
+            setAccessibilityLabel(url.lastPathComponent)
+            setAccessibilityValue(already)
+            let place = copy.flatMap { $0.folder == nil ? nil : "\nAlready in \($0.url.path)" } ?? ""
+            toolTip = url.path + place
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        func show(_ preview: CGImage?) {
+            if let preview { image = NSImage(cgImage: preview, size: .zero) }
+            else { failed = true; toolTip = "Preview unavailable · " + (toolTip ?? url.path) }
+            needsDisplay = true
+        }
+
+        override var acceptsFirstResponder: Bool { NSApp.isFullKeyboardAccessEnabled && (enclosingScrollView as? Scroll)?.selection != nil }
+
+        override func keyDown(with event: NSEvent) {
+            if event.keyCode == 49 { selection.click(url, range: event.modifierFlags.contains(.shift)) }
+            else { super.keyDown(with: event) }
+        }
+
+        override var focusRingMaskBounds: NSRect { bounds }
+        override func drawFocusRingMask() { bounds.fill() }
+
+        override func mouseDown(with event: NSEvent) {}
+        override func mouseUp(with event: NSEvent) {
+            if bounds.contains(convert(event.locationInWindow, from: nil)) {
+                selection.click(url, range: event.modifierFlags.contains(.shift))
+            }
+        }
+
+        override func isAccessibilitySelected() -> Bool { checked }
+
+        override func accessibilityPerformPress() -> Bool {
+            selection.click(url, range: false)
+            return true
+        }
+
+        private static let nameFont = NSFont.fileName(Style.body)
+
+        override func draw(_ dirtyRect: NSRect) {
+            if checked { NSColor(Color.selected).setFill(); bounds.fill() }
+            let ink = NSColor(checked ? Color.active : Color.restInk)
+            func symbol(_ icon: NSImage?, at point: CGPoint) {
+                guard let icon else { return }
+                icon.draw(at: CGPoint(x: point.x - icon.size.width / 2, y: point.y - icon.size.height / 2), from: .zero, operation: .sourceOver, fraction: 1)
+            }
+            let photo = CGRect(x: 6, y: 36, width: bounds.width - 12, height: bounds.height - 41)
+            if let image {
+                let scale = min(photo.width / image.size.width, photo.height / image.size.height)
+                let w = image.size.width * scale, h = image.size.height * scale
+                image.draw(in: CGRect(x: photo.midX - w / 2, y: photo.midY - h / 2, width: w, height: h),
+                           from: .zero, operation: .sourceOver, fraction: checked ? 1 : 0.45)
+            } else {
+                symbol(failed ? symbols.warning : symbols.photo, at: CGPoint(x: photo.midX, y: photo.midY))
+            }
+            symbol(checked ? symbols.tick : symbols.box, at: CGPoint(x: 14, y: 18))
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = .byTruncatingMiddle
+            func line(_ text: String, y: CGFloat, font: NSFont) {
+                (text as NSString).draw(in: CGRect(x: 27, y: y, width: bounds.width - 33, height: 16),
+                                        withAttributes: [.font: font, .foregroundColor: ink, .paragraphStyle: paragraph])
+            }
+            line(url.lastPathComponent, y: already == nil ? 10 : 17, font: Self.nameFont)
+            if let already { line(already, y: 3, font: .systemFont(ofSize: Style.small)) }
+        }
     }
 }

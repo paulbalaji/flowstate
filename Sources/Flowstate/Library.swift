@@ -750,7 +750,7 @@ final class Library {
     var reviewAdditions = [URL]()
     var locatingFolder: URL?
     var reviewingMoves = false
-    // Only a new source, explicit cancellation or a confirmed import ends a draft.
+    // Switching views keeps the draft. A new source, a lost drive or a confirmed import ends it.
     var importDraft: UUID?
     var droppedFiles = [URL]()
     var recentSources = [URL]()

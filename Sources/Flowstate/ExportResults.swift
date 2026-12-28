@@ -8,37 +8,32 @@ struct ExportProgress: View {
 
     var body: some View {
         let batch = lib.exportBatch
-        VStack(spacing: 1) {
-            HStack(spacing: 1) {
-                if let batch {
-                    ExportPicture(lib: lib, photos: batch.pictures, current: $current, options: batch.options,
-                                  names: batch.names, remove: nil, undo: nil)
-                } else {
-                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                if let summary = lib.exportSummary {
-                    ExportResults(lib: lib, summary: summary)
-                } else {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(lib.status).font(.figures(Style.heading))
-                        ProgressView(value: lib.exportProgress)
-                        Text("You can keep editing in Develop.").foregroundStyle(Color.quietInk)
-                        Hairline()
-                        if let batch {
-                            Text(batch.options.format.rawValue)
-                            Text(batch.folder.folderLabel).help(batch.folder.path).font(.fileName(Style.body)).lineLimit(2).truncationMode(.middle)
-                        }
-                        Spacer()
-                    }.padding(Style.margin).frame(width: 300, alignment: .leading).background(Color.panel)
-                }
+        HStack(spacing: 1) {
+            if let batch {
+                ExportPicture(lib: lib, photos: batch.pictures, current: $current, options: batch.options,
+                              names: batch.names, remove: nil, undo: nil)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            if lib.job != nil {
-                HStack {
-                    Text(lib.status).font(.figures(Style.body))
+            if let summary = lib.exportSummary {
+                ExportResults(lib: lib, summary: summary)
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(lib.status).font(.figures(Style.heading))
+                    ProgressView(value: lib.exportProgress)
+                    Text("You can keep editing in Develop.").foregroundStyle(Color.quietInk)
+                    Hairline()
+                    if let batch {
+                        Text(batch.options.format.rawValue)
+                        Text(batch.folder.folderLabel).help(batch.folder.path).font(.fileName(Style.body)).lineLimit(2).truncationMode(.middle)
+                    }
                     Spacer()
-                    if let batch { Button("Show in Finder") { Finder.show(batch.folder) } }
-                    Button("Stop") { lib.stopJob() }
-                }.padding(Style.edge).background(Color.panel)
+                    HStack {
+                        if let batch { Button("Show in Finder") { Finder.show(batch.folder) } }
+                        Spacer()
+                        Button("Stop") { lib.stopJob() }
+                    }
+                }.padding(Style.margin).frame(width: 336, alignment: .leading).background(Color.panel)
             }
         }.background(Color.well).foregroundStyle(Color.ink).font(.system(size: Style.body)).buttonStyle(StudioButtonStyle())
     }
@@ -88,13 +83,14 @@ struct ExportResults: View {
                 Hairline()
             }
             Spacer(minLength: 0)
-            HStack {
-                Button("Show in Finder") { Finder.show(summary.folder) }
-                if summary.retry != nil {
+            if summary.retry != nil {
+                HStack {
+                    Button("Show in Finder") { Finder.show(summary.folder) }
                     Button("Show in Library", action: lib.showMissingExports)
                 }
             }
             HStack {
+                if summary.retry == nil { Button("Show in Finder") { Finder.show(summary.folder) } }
                 Spacer()
                 if summary.retry != nil {
                     Button("Try Again", action: lib.retryExport).disabled(lib.job != nil)

@@ -200,13 +200,14 @@ struct ExportWorkspace: View {
                 postProcessing
                 if let previous = lib.previousExport {
                     section("Previous export") {
-                        Text(previous.options.format.rawValue + "  ·  " + previous.folder.folderLabel)
-                            .lineLimit(1).help(previous.folder.path)
-                        HStack {
-                            Button("Export Again") { lib.sheet = nil; lib.exportAgain() }
-                                .help("Use the current Library selection and the previous settings")
-                            Button("Show in Finder") { Finder.show(previous.folder) }
-                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(previous.options.format.rawValue + "  ·  " + previous.folder.folderLabel)
+                                .lineLimit(1).truncationMode(.middle).help(previous.folder.path)
+                            ViewThatFits(in: .horizontal) {
+                                HStack { previousActions(previous.folder) }
+                                VStack(alignment: .leading) { previousActions(previous.folder) }
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, Self.labelWidth + 6)
                     }
                 }
             }.padding(Style.edge)
@@ -214,6 +215,12 @@ struct ExportWorkspace: View {
         .scrollBounceBehavior(.basedOnSize).background(Color.panel)
         .disabled(checking != nil)
         .onSubmit { lib.keyboard.view?.window?.makeFirstResponder(nil); button = true }
+    }
+
+    @ViewBuilder private func previousActions(_ folder: URL) -> some View {
+        Button("Export Again") { lib.sheet = nil; lib.exportAgain() }
+            .help("Use the current Library selection and the previous settings")
+        Button("Show in Finder") { Finder.show(folder) }
     }
 
     private var exampleName: String {
@@ -243,10 +250,10 @@ struct ExportWorkspace: View {
 
     private var location: some View {
         section("Destination") {
-            HStack {
+            row("Folder") {
                 Text(destination?.folderLabel ?? "None selected")
                     .font(.fileName(Style.body)).lineLimit(1).truncationMode(.head).help(destination?.path ?? "Choose a folder")
-                Spacer()
+                Spacer(minLength: 0)
                 Button("Change…") {
                     let panel = NSOpenPanel()
                     panel.canChooseFiles = false
@@ -395,7 +402,7 @@ struct ExportWorkspace: View {
                         Text("px").foregroundStyle(Color.quietInk)
                     }
                     if draft.edgePreset != nil, draft.edgePreset != 0 {
-                        Text("Don’t enlarge").font(.system(size: 11)).foregroundStyle(Color.quietInk)
+                        Text("Never enlarged").font(.system(size: 11)).foregroundStyle(Color.quietInk)
                     }
                 }
             }
@@ -480,9 +487,11 @@ struct ExportWorkspace: View {
         }
     }
 
+    private static let labelWidth: CGFloat = 76
+
     private func row<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         HStack(spacing: 6) {
-            if !label.isEmpty { Text(label).foregroundStyle(Color.quietInk).frame(width: 76, alignment: .trailing) }
+            if !label.isEmpty { Text(label).foregroundStyle(Color.quietInk).frame(width: Self.labelWidth, alignment: .trailing) }
             content()
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -37,9 +37,7 @@ struct ImportWorkspace: View {
     @ViewState private var checked: (saved: CardImport.Destination, available: Bool)?
     @FocusState private var enteringCredit: Bool
     @FocusState private var choosingCredit: Bool
-    /// The cards whose photographer this window has asked for, and whether it is about to.
-    @ViewState private var askedFor = Set<URL>()
-    @ViewState private var asking = false
+    @FocusState private var onPhotos: Bool
     @ViewState private var people = [String]()
     @ViewState private var regular: String?
     @ViewState private var addingPerson = false
@@ -123,7 +121,7 @@ struct ImportWorkspace: View {
 
     private var summary: String {
         guard let target else { return "Choose a destination folder" }
-        return target.folderLabel + "\n" + capacity
+        return "To " + target.folderLabel + "\n" + capacity
     }
 
     private var capacity: String {
@@ -159,10 +157,6 @@ struct ImportWorkspace: View {
                 if people.isEmpty { photographer } else { photographers(rows: height < 640 ? 2 : 6) }
             }
             .id(copy)
-            .takesKeys(lib.keyboard, when: $asking) {
-                guard lib.sheet == .ingest else { return }
-                if people.isEmpty { enteringCredit = true } else { choosingCredit = true }
-            }
         }
         .padding(Style.edge)
     }
@@ -224,7 +218,7 @@ struct ImportWorkspace: View {
         return copy && destination != nil && target == nil ? "Enter a valid photographer folder name" : nil
     }
 
-    private var empty: some View {
+    private func empty(_ height: CGFloat) -> some View {
         ScrollView {
             VStack(spacing: 12) {
                 Image(systemName: "folder.badge.plus").font(.system(size: 30)).foregroundStyle(Color.quietInk)
@@ -248,9 +242,9 @@ struct ImportWorkspace: View {
                         }
                     }
                 }
-            }.frame(maxWidth: 510).padding(24).frame(maxWidth: .infinity)
+            }.frame(maxWidth: 510).padding(24).frame(maxWidth: .infinity, minHeight: height)
         }
-        .defaultScrollAnchor(.center).scrollBounceBehavior(.basedOnSize)
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     private func settings(_ height: CGFloat) -> some View {
@@ -287,35 +281,40 @@ struct ImportWorkspace: View {
                     .foregroundStyle(message == nil && (shortage == nil || !copy) ? Color.quietInk : Color.warning)
                     .padding(.horizontal, Style.edge)
             }
-            HStack {
-                Button("Clear") { lib.discardImport() }.help("Discard this import and go back")
-                Button(action: submit) {
-                    Text(photoCountLabel(selection.selectedCount, verb: "Import")).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(StudioButtonStyle(primary: true))
-                .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && (target == nil || shortage != nil)))
-            }.padding(Style.edge)
+            Button(action: submit) {
+                Text(photoCountLabel(selection.selectedCount, verb: "Import")).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(StudioButtonStyle(primary: true))
+            .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && (target == nil || shortage != nil)))
+            .padding(Style.edge)
         }.background(Color.panel)
     }
 
     var body: some View {
         GeometryReader { area in
             HStack(spacing: 1) {
-                if !reviewing {
-                    VStack(spacing: 0) {
-                        ImportBrowser(folder: Binding(get: { source }, set: { select([$0]) }), title: "Source",
-                                      importing: true, selected: !roots.isEmpty, other: chooseFiles, foundCard: useCard,
-                                      recent: lib.recentSources, sources: lib.importCards)
-                        Button("Lightroom catalogue…") { projects.chooseClassic() }
-                            .buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).padding(.bottom, Style.edge)
-                            .accessibilityLabel("Import Lightroom Catalogue…")
-                    }
-                    .frame(width: min(220, max(176, area.size.width * 0.16))).background(Color.panel)
+                VStack(spacing: 0) {
+                    ImportBrowser(folder: Binding(get: { source }, set: { select([$0]) }), title: "Source",
+                                  importing: true, selected: !reviewing && !roots.isEmpty, other: chooseFiles, foundCard: useCard,
+                                  recent: lib.recentSources, sources: lib.importCards)
+                    Button("Lightroom catalogue…") { projects.chooseClassic() }
+                        .buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).padding(.bottom, Style.edge)
+                        .accessibilityLabel("Import Lightroom Catalogue…")
                 }
+                .frame(width: min(220, max(176, area.size.width * 0.16))).background(Color.panel)
                 if roots.isEmpty && message == nil {
-                    empty
+                    empty(area.size.height)
                 } else {
                     ImportGrid(selection: selection, checking: checking)
+                        .background {
+                            Color.clear.focusable().focusEffectDisabled().focused($onPhotos)
+                                .takesKeys(lib.keyboard) { if lib.sheet == .ingest { onPhotos = true } }
+                                .onKeyPress(keys: [.tab]) { press in
+                                    guard press.modifiers.isEmpty, !lib.keyboard.reachesAll() else { return .ignored }
+                                    if people.isEmpty { enteringCredit = true } else { choosingCredit = true }
+                                    return .handled
+                                }
+                        }
                     settings(area.size.height).frame(width: min(310, max(260, area.size.width * 0.24)))
                 }
             }
@@ -325,7 +324,7 @@ struct ImportWorkspace: View {
             if dropping { Rectangle().strokeBorder(Color.active, lineWidth: 2).allowsHitTesting(false) }
         }
         .dropDestination(for: URL.self) { urls, _ in
-            guard lib.sheet == .ingest, !reviewing, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
+            guard lib.sheet == .ingest, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
             select(urls)
             return true
         } isTargeted: { dropping = $0 }
@@ -362,7 +361,7 @@ struct ImportWorkspace: View {
             lib.discardImport()
         }
         .onChange(of: lib.sheet) {
-            if lib.sheet != .ingest { enteringCredit = false; choosingCredit = false; asking = false }
+            if lib.sheet != .ingest { enteringCredit = false; choosingCredit = false; onPhotos = false }
         }
         .onChange(of: copy && second != nil, initial: true) { selection.secondCopy = copy && second != nil }
         .onDisappear { probing?.cancel(); selection.cancel() }
@@ -388,6 +387,7 @@ struct ImportWorkspace: View {
     private func select(_ roots: [URL], review: Bool = false) {
         guard let first = roots.first else { return }
         reviewing = review
+        if !review { lib.reviewAdditions = [] }
         track = false
         trackable = nil
         source = first.hasDirectoryPath ? first : first.deletingLastPathComponent()
@@ -416,7 +416,6 @@ struct ImportWorkspace: View {
         lib.importCards = cards
         checking = false
         importing.open(removable: !cards.isEmpty, review: review)
-        if !cards.isEmpty, cards != askedFor { (askedFor, asking) = (cards, true) }
         if review {
             if lib.sheet == .ingest { lib.reviewAdditions = roots }
             selection.review(roots, folderCount: folderCount)

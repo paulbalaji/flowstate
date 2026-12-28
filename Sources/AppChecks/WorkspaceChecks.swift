@@ -310,6 +310,8 @@ import os
         check("What opens takes the keyboard without a click, and not from someone who types") { try checkOpeningKeys(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
+        check("New drives leave the destination folder under the pointer") { try checkFolderUnderPointer(root, source: false) }
+        check("New drives leave the source folder under the pointer") { try checkFolderUnderPointer(root, source: true) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
         check("A photo without its XMP file or with a changed copy counts as new") { try checkKnownPhotos(root) }
         check("A card that comes back for another folder brings only its new photos") { try checkCardTwice(root) }
@@ -1939,19 +1941,26 @@ let menuCheck = "--check-menu"
     }
     let named = try stage(["Ann Lee", "Cy Moss"])
     defer { named.close() }
+    named.lib.keyboard.reachesAll = { false }
     for turn in ["first", "second"] {
         try named.open(card, "Import 2 photos")
         try named.someoneHasKeys(after: "Import, \(turn) time,")
         try named.key(125, "\u{F701}")
+        guard named.spoken.isSelected("From the photo") else { throw Failure("↓ in the grid assigns a photographer") }
+        try named.key(48, "\t")
+        try named.key(125, "\u{F701}")
         try waitFor("↓ does not choose the first name, \(turn) time: \(named.state)") { named.spoken.isSelected("Cy Moss") }
-        try named.click("Clear")
+        try named.click("Library")
         try named.photoHasKeys(after: "Import")
     }
     let empty = try stage([])
     defer { empty.close() }
+    empty.lib.keyboard.reachesAll = { false }
     for turn in ["first", "second"] {
         try empty.open(card, "Import 2 photos")
         try empty.someoneHasKeys(after: "Import without names, \(turn) time,")
+        guard empty.typed == nil else { throw Failure("Import starts typing a photographer") }
+        try empty.key(48, "\t")
         try empty.write("Pax")
         guard empty.typed == "Pax" else { throw Failure("Import does not take a name, \(turn) time: \(empty.state)") }
         // Another panel shows the field then. It must not take the keyboard by itself.
@@ -1959,7 +1968,7 @@ let menuCheck = "--check-menu"
         try empty.click("Copy")
         for _ in 0..<10 { try nextTurn("Copy did not open") }
         guard empty.window.firstResponder === empty.window else { throw Failure("Add and Copy move the keyboard: \(empty.state)") }
-        try empty.click("Clear")
+        try empty.click("Library")
         try empty.photoHasKeys(after: "Import")
         empty.lib.beginPreset()
         try empty.someoneHasKeys(after: "Save Preset, \(turn) time,")
@@ -2095,8 +2104,8 @@ private struct LateField: View {
     }
     try click("Import 0 photos")
     try untouched("A lost drive")
-    try click("Clear")
-    guard lib.sheet == nil else { throw Failure("Clear does not close Import") }
+    try click("Library")
+    guard lib.sheet == nil else { throw Failure("Library does not close Import") }
 
     try open()
     try click("Track this folder")
@@ -2126,7 +2135,7 @@ private struct LateField: View {
     try click("2.jpg")
     try stage.click("3.jpg", modifiers: .shift)
     guard spoken.contains("Import 1 photo"), spoken.isSelected("1.jpg") else { throw Failure("Shift-click does not untick a range") }
-    try click("Clear")
+    try click("Library")
 
     // Closing the window in the middle of a review stops the folder watch, not the import.
     try add(4...9)
@@ -2321,6 +2330,49 @@ private struct LateField: View {
     return true
 }
 
+// A volume listing can finish between aiming at a folder and pressing the mouse.
+@MainActor private func checkFolderUnderPointer(_ root: URL, source: Bool) throws -> Bool {
+    guard hasSession else { return false }
+    let title = source ? "Source" : "Folders"
+    let start = root.appending(path: "Late drives " + title, directoryHint: .isDirectory)
+    let drives = (1...3).map { root.appending(path: "Drive \($0)", directoryHint: .isDirectory) }
+    for i in 1...(source ? 6 : 2) {
+        try FileManager.default.createDirectory(at: start.appending(path: "Folder \(i)"), withIntermediateDirectories: true)
+    }
+    let target = source ? "Folder 6" : "Folder 2"
+    var chosen: URL?
+    let mounts = AsyncStream<[URL]>.makeStream()
+    defer { mounts.continuation.finish() }
+    let browser = ImportBrowser(folder: Binding(get: { start }, set: { chosen = $0 }), title: title,
+                                importing: true, foundCard: source ? { _ in } : nil, mounted: {
+        for await list in mounts.stream { return list }
+        return []
+    })
+    let rect = CGRect(x: -20000, y: -20000, width: source ? 220 : 310, height: source ? 675 : 212)
+    let window = PointerWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+    let spoken = try SpokenView(browser, in: window)
+    defer { spoken.close() }
+    window.orderBack(nil)
+    try waitFor("Missing \(title) folders") { spoken.contains(target) }
+    let before = window.convertFromScreen(spoken.frame(target))
+    let point = CGPoint(x: before.midX, y: before.midY)
+    guard window.contentView?.bounds.contains(point) == true, !spoken.contains("Drive 1") else { throw Failure("No target before the drives") }
+    window.mouse = point
+    guard let move = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                       windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)
+    else { throw Failure("No pointer movement") }
+    window.sendEvent(move)
+    mounts.continuation.yield(drives)
+    try waitFor("Missing drives in \(title)") { spoken.contains("Drive 1") }
+    let after = window.convertFromScreen(spoken.frame(target))
+    try window.click(point)
+    if !after.contains(point) {
+        throw Failure("\(title) moved \(target) from \(before) to \(after) under the pointer")
+    }
+    try waitFor("\(title) chose \(chosen?.lastPathComponent ?? "nothing") instead of \(target)") { chosen?.lastPathComponent == target }
+    return true
+}
+
 @MainActor private func checkImportCopy(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
     let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Import copy", directoryHint: .isDirectory)
@@ -2343,7 +2395,7 @@ private struct LateField: View {
     try stage.clickField("Photographer")
     for (code, text) in [(UInt16(11), "B"), (31, "o"), (11, "b")] { try stage.key(code, text) }
     try stage.click("Picked")
-    try waitFor("The folder was not chosen: \(stage.spoken.texts)") { stage.spoken.texts.contains { $0.hasPrefix("Picked / Bob\n") } }
+    try waitFor("The folder was not chosen: \(stage.spoken.texts)") { stage.spoken.texts.contains { $0.hasPrefix("To Picked / Bob\n") } }
     try stage.click("Create photographer subfolder")
     try stage.clickField("Photographer")
     for (code, text) in [(UInt16(49), " "), (1, "S")] { try stage.key(code, text) }
@@ -2554,7 +2606,7 @@ private struct LateField: View {
     guard spoken.texts.contains("5 photos are already in DROP 2"), spoken.isSelected(pair), !spoken.isSelected("6.jpg") else {
         throw Failure("Import trusts a drive that is away: \(spoken.texts)")
     }
-    try stage.click("Clear")
+    try stage.click("Library")
     try manager.moveItem(at: away, to: drop1)
     lib.monitor?.request()
     try done("The drive")
@@ -2608,14 +2660,14 @@ private struct LateField: View {
     try none.open(plain, "Import 2 photos")
     guard !none.spoken.contains("Someone new…"), none.spoken.contains("Photographer") else { throw Failure("A project without names shows a list") }
     try none.click("Copy")
-    try none.click("Clear")
+    try none.click("Library")
 
     let one = try stage(["Ann Lee"])
     defer { one.close() }
     try one.open(plain, "Import 2 photos")
     guard order(one, ["Someone new…", "Ann Lee", "From the photo"]) == ["From the photo", "Ann Lee", "Someone new…"], one.spoken.isSelected("From the photo"),
           !one.spoken.isSelected("Ann Lee") else { throw Failure("One name: \(one.spoken.labels)") }
-    try one.click("Clear")
+    try one.click("Library")
 
     // Three, the last import by Cy.
     let three = try stage(["Ann Lee", long, "Cy Moss"]), lib = three.lib, spoken = three.spoken
@@ -2627,7 +2679,7 @@ private struct LateField: View {
     try three.click("Copy")
     guard order(three, names.sorted()) == names, spoken.isSelected("From the photo") else { throw Failure("Copy has another order or a choice") }
     try three.click("Ann Lee")
-    try waitFor("One click does not bring back the folder: \(spoken.texts)") { spoken.texts.contains { $0.hasPrefix("Ann’s work / Ann Lee\n2 photos") } }
+    try waitFor("One click does not bring back the folder: \(spoken.texts)") { spoken.texts.contains { $0.hasPrefix("To Ann’s work / Ann Lee\n2 photos") } }
     // The keys go on from there, stop at the end and come back.
     try down(three)
     guard spoken.isSelected(long), !spoken.isSelected("Ann Lee") else { throw Failure("↓ does not choose the next one") }
@@ -2668,7 +2720,7 @@ private struct LateField: View {
     guard order(three, ["Cy Moss", "Ann Lee", "From the photo"]) == ["From the photo", "Ann Lee", "Cy Moss"], spoken.isSelected("From the photo") else {
         throw Failure("The camera chooses someone")
     }
-    try three.click("Clear")
+    try three.click("Library")
 
     // Thirty scroll. The panel keeps its size, also in the smallest window.
     let crowd = (1...30).map { String(format: "Person %02d", $0) }, many = try stage(crowd)
@@ -2740,7 +2792,7 @@ private struct LateField: View {
     expect("Cy Moss", "Add")
     try stage.click("Copy")
     expect("Cy Moss", "From Add to Copy")
-    try waitFor("Cy's folder is not back: \(spoken.texts)") { goes("Shoot / Cy Moss\n1 photo") }
+    try waitFor("Cy's folder is not back: \(spoken.texts)") { goes("To Shoot / Cy Moss\n1 photo") }
 
     // Ann's folder is gone. Cy's must not take its place.
     try stage.click("Ann Lee")
@@ -2748,7 +2800,7 @@ private struct LateField: View {
     let lost = "Saved folder unavailable. Choose a destination."
     try waitFor("Import does not say that the folder is gone: \(spoken.texts)") { goes(lost) || spoken.contains(lost) }
     try stage.click("Import 1 photo")
-    guard lib.sheet == .ingest, lib.job == nil, !goes("Shoot") else { throw Failure("Import goes on without Ann's folder") }
+    guard lib.sheet == .ingest, lib.job == nil, !goes("To Shoot") else { throw Failure("Import goes on without Ann's folder") }
     try stage.click("ann lee")
     expect("ann lee", "The other spelling")
 
@@ -2759,7 +2811,7 @@ private struct LateField: View {
     expect(nil, "Half a name")
     try type([(49, " "), (46, "M"), (31, "o"), (1, "s"), (1, "s")])
     expect("Cy Moss", "A known name, typed")
-    try waitFor("The typed name does not bring back the folder: \(spoken.texts)") { goes("Shoot / Cy Moss\n1 photo") }
+    try waitFor("The typed name does not bring back the folder: \(spoken.texts)") { goes("To Shoot / Cy Moss\n1 photo") }
     try stage.click("Add")
     expect("Cy Moss", "From Copy to Add")
 
@@ -2776,7 +2828,7 @@ private struct LateField: View {
     try stage.photoHasKeys(after: "Escape while typing")
     try stage.open(one, "Import 1 photo")
     expect("From the photo", "Import after Escape")
-    try stage.click("Clear")
+    try stage.click("Library")
     guard wrong.isEmpty else { throw Failure(wrong.joined(separator: " | ")) }
     return true
 }
