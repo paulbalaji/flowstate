@@ -65,8 +65,9 @@ struct ImportWorkspace: View {
     private struct Check: Equatable { let saved: CardImport.Destination?, mount: Int }
     @ViewState private var checked: (saved: CardImport.Destination, available: Bool)?
     @FocusState private var enteringCredit: Bool
-    @FocusState private var choosingCredit: Bool
-    @FocusState private var onPhotos: Bool
+    @FocusState private var hasKeys: Bool
+    private enum Area { case photos, names, newName }
+    @ViewState private var area = Area.photos
     @ViewState private var people = [String]()
     @ViewState private var regular: String?
     @ViewState private var overPeople = false
@@ -102,10 +103,50 @@ struct ImportWorkspace: View {
     private func photographers(rows: Int) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             SectionTitle("Photographer").accessibilityAddTraits(.isHeader)
-            PhotographerList(name: $draft.name, adding: $draft.addingPerson, people: people, regular: regular, rows: rows,
-                             focused: $choosingCredit, typing: $enteringCredit)
+            PhotographerList(name: $draft.name, adding: draft.addingPerson, people: people, regular: regular, rows: rows,
+                             focused: hasKeys && area != .photos, onNew: area == .newName, typing: $enteringCredit,
+                             choose: choose, add: add)
                 .onHover { overPeople = $0 }
         }
+    }
+
+    private func choose(_ person: String) {
+        (draft.addingPerson, draft.name, area) = (false, person, .names)
+        hasKeys = true
+    }
+
+    private func add() {
+        (draft.addingPerson, draft.name, area) = (true, "", .photos)
+        // The field isn't there yet.
+        Task { enteringCredit = true }
+    }
+
+    // Tab and the next arrow can arrive together. Both go to the same view.
+    private func importKey(_ press: KeyPress) -> KeyPress.Result {
+        if press.key == .tab {
+            guard !lib.keyboard.reachesAll() else { return .ignored }
+            if press.modifiers == .shift, area != .photos { area = .photos }
+            else if press.modifiers.isEmpty, area == .photos {
+                if people.isEmpty { enteringCredit = true } else { area = .names }
+            } else { return .ignored }
+            return .handled
+        }
+        guard area != .photos else { return .ignored }
+        switch press.key {
+        case .upArrow, .downArrow:
+            let step = press.key == .upArrow ? -1 : 1
+            let choices = [""] + people
+            if area == .newName {
+                if step < 0 { area = .names }
+            } else if let index = choices.firstIndex(of: credit) {
+                if choices.indices.contains(index + step) { choose(choices[index + step]) }
+                else if step > 0 { area = .newName }
+            } else { choose("") }
+        default:
+            guard area == .newName else { return .ignored }
+            add()
+        }
+        return .handled
     }
 
     private func listPeople() { people = PhotographerList.people(lib.photos, known: lib.credits + destinations.keys) }
@@ -324,15 +365,10 @@ struct ImportWorkspace: View {
                 } else {
                     ImportGrid(selection: selection, checking: draft.checking)
                         .background {
-                            Color.clear.focusable().focusEffectDisabled().focused($onPhotos)
-                                .takesKeys(lib.keyboard) { if lib.sheet == .ingest { onPhotos = true } }
-                                .onKeyPress(keys: [.tab]) { press in
-                                    guard press.modifiers.isEmpty, !lib.keyboard.reachesAll() else { return .ignored }
-                                    if people.isEmpty { enteringCredit = true } else { choosingCredit = true }
-                                    // Apply Tab before an arrow or a letter already waiting in the event queue.
-                                    lib.keyboard.view?.window?.contentView?.layoutSubtreeIfNeeded()
-                                    return .handled
-                                }
+                            Color.clear.focusable().focusEffectDisabled().focused($hasKeys)
+                                .takesKeys(lib.keyboard) { if lib.sheet == .ingest { hasKeys = true } }
+                                .onChange(of: hasKeys) { if !hasKeys { self.area = .photos } }
+                                .onKeyPress(keys: [.tab, .upArrow, .downArrow, .return, .space], action: importKey)
                         }
                     settings(area.size.height).frame(width: min(310, max(260, area.size.width * 0.24)))
                 }

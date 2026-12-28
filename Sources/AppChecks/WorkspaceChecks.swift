@@ -1906,12 +1906,20 @@ let menuCheck = "--check-menu"
         try waitFor("A click on \(name) does not let you type") { self.window.firstResponder is NSTextView }
     }
 
-    func sendKey(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
+    func keyEvent(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)
         else { throw Failure("No key event") }
+        return event
+    }
+
+    func sendKey(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
+        try sendKey(keyEvent(code, text, flags))
+    }
+
+    func sendKey(_ event: NSEvent) throws {
         // Like the key monitor: a field keeps its keys, except for Escape in a dialogue.
-        if try window.firstResponder is NSTextView && code != 53 || !window.handles(event, in: lib) { window.sendEvent(event) }
+        if try window.firstResponder is NSTextView && event.keyCode != 53 || !window.handles(event, in: lib) { window.sendEvent(event) }
     }
 
     func key(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
@@ -1983,13 +1991,35 @@ let menuCheck = "--check-menu"
         guard named.spoken.isSelected("From the photo") else { throw Failure("↓ in the grid assigns a photographer") }
         // Both events can arrive before the next layout.
         let before = named.spoken.layouts()
-        try named.sendKey(48, "\t")
-        try named.key(125, "\u{F701}")
+        let pair = try [named.keyEvent(48, "\t"), named.keyEvent(125, "\u{F701}")]
+        for event in pair.reversed() { NSApp.postEvent(event, atStart: true) }
+        for key in pair {
+            guard let event = NSApp.nextEvent(matching: .keyDown, until: nil, inMode: .default, dequeue: true),
+                  event.window === named.window, event.keyCode == key.keyCode else { throw Failure("Lost a queued key") }
+            try named.sendKey(event)
+        }
         guard named.lib.importDraft?.name == "Cy Moss" else {
             throw Failure("↓ after Tab, \(turn) time: name “\(named.lib.importDraft?.name ?? "no draft")”, layouts \(before) → \(named.spoken.layouts()), \(named.state)")
         }
         try waitFor("Cy Moss is chosen but not ticked, \(turn) time: \(named.state)") { named.spoken.isSelected("Cy Moss") }
-        try named.click("Library")
+        try named.sendKey(48, "\t", .shift)
+        try named.key(125, "\u{F701}")
+        guard named.lib.importDraft?.name == "Cy Moss" else { throw Failure("⇧Tab leaves arrows with the names") }
+        try named.click("From the photo")
+        try named.key(125, "\u{F701}")
+        try named.key(0, "a")
+        guard named.lib.importDraft?.name == "Cy Moss", named.typed == nil else { throw Failure("Click, ↓ and a change the credit") }
+        if turn == "first" {
+            try named.click("Library")
+        } else {
+            try named.key(48, "\t", .shift)
+            named.lib.keyboard.reachesAll = { true }
+            try named.sendKey(48, "\t")
+            try named.key(125, "\u{F701}")
+            guard named.lib.importDraft?.name == "Cy Moss" else { throw Failure("Import takes Tab from Keyboard navigation") }
+            try named.key(53, "\u{1b}")
+            guard named.lib.sheet == nil else { throw Failure("Escape left Import open") }
+        }
         try named.photoHasKeys(after: "Import")
     }
     let empty = try stage([])
