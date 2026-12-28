@@ -9,7 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Start with **New Project…** or drop photos, a folder or a card on Projects. Choose where to save the project. Your originals stay in place.
-- Earlier photos you added without naming a project are in **Photos.flowstate** in `~/Pictures/flowstate`, with **Photos Backup.flowstate** beside it. If the name is taken, look for **Photos 2**. Open the backup in the previous version to go back.
+- Earlier photos you added without naming a project are in **Photos.flowstate** in `~/Pictures/flowstate`, with **Photos Backup.flowstate** beside it. If the name is taken, look for **Photos 2**. If flowstate can’t write to Pictures, both files go in your home folder.
+- You can go back to 0.7.0, 0.8.0 or 0.8.1: it opens **Photos** with your latest edits, so leave the backup alone.
 - Click the project name or press ⇧⌘O to see all projects. Rest the pointer on one to see more of its photos. The largest stays put. Nothing moves with Reduce Motion or Low Power Mode on.
 - Switch between Import, Library, Develop and Export in one bar. Import and Export keep unfinished choices. Drag the space between the buttons to move the window. F5 no longer hides the bar.
 - Import loads visible photos first. Tab to a photographer and press Space to choose them. Select none clears the ticks without leaving Import.
@@ -21,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Grid and the filmstrip now choose the flag colour from the photo even if its preview takes time to load. Grid, the filmstrip and filters remember Command and Shift clicks even when the Mac is busy. If a filter hides every selected photo, Export no longer picks a different one.
+- Flags keep the same colour across thumbnail sizes, even if the preview takes time to load. At 100%, the flag follows the part of the photo behind it. Grid, the filmstrip and filters remember Command and Shift clicks even when the Mac is busy. If a filter hides every selected photo, Export no longer picks a different one.
 - Transparent areas stay white in JPEG exports larger than 4,096 pixels. If the keywords don’t fit in IPTC, the JPEG keeps them in XMP.
 
 ## [0.8.1] - 2026-12-28

@@ -62,8 +62,9 @@ sg_mark_places sg_place_marks(sg_extent frame, sg_extent photo, sg_extent flag, 
 // A flag lies on the photo without a plate, so its colour depends on what is under it.
 enum { SG_FLAG_LIGHT = 1, SG_FLAG_DARK = 2, SG_FLAG_RED = 3 };
 typedef struct { uint8_t ink; bool outlined; } sg_flag_look;
-typedef struct { double x, y, width, height; } sg_flag_area;   // in fractions of the photo
+typedef struct { double x, y, width, height, corner; } sg_flag_area;   // fractions of the photo and corner luminance (-1 at 100%)
 typedef struct { double light, dark, red; } sg_flag_inks;       // relative luminances
+double sg_flag_corner(const uint8_t *rgba, size_t width, size_t height);
 // rgba is a small copy of the photo or NULL. surface is the grey around it and behind a dimmed one, from 0 to 1.
 // other is the opacity a rejected photo has when it is current, or when it isn't. Otherwise the same as opacity.
 // last is how the same flag looked until now, zeroes at first. It keeps the flag from flickering.
