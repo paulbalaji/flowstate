@@ -485,7 +485,7 @@ package actor Imaging {
             if photo.isRaw {
                 let frame = try EngineFrame(Self.verifiedOriginal(photo)).forLoupe(photo.edits)
                 image = try develop(frame, edits: photo.edits, edge: 2048)
-                engine.reductions.save(frame, for: photo, stamp: stamp)
+                engine.reductions.write(frame, for: photo, stamp: stamp)
             } else {
                 guard try stamp.verifiedDigest(photo.url) == photo.digest else { throw Failure.changedOriginal }
                 image = try savedPicture(photo.url)

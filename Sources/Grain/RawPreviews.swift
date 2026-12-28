@@ -57,18 +57,22 @@ final class RawPreviews: Sendable {
         return frame
     }
 
-    // Bound writers across windows. A busy writer, a large frame or a full
-    // drive just means another normal decode next time.
+    // At most one outstanding foreground reduction across windows. Add
+    // already bounds its readers and writes before accepting another photo.
     func save(_ frame: EngineFrame, for photo: Photo, stamp: FileStamp) {
-        guard available, !stamp.placeholder, !stamp.coarseTimes, frame.repairs == nil, frame.colour == photo.edits.rawColour,
-              frame.nativeEdge > 2048, max(frame.width, frame.height) == 2048,
-              let url = file(photo), Self.writer.wait(timeout: .now()) == .success else { return }
-        Task.detached(priority: .background) { self.write(frame, photo, stamp, url) }
+        guard available, Self.writer.wait(timeout: .now()) == .success else { return }
+        Task.detached(priority: .background) {
+            defer { Self.writer.signal() }
+            self.write(frame, for: photo, stamp: stamp)
+        }
     }
 
-    private func write(_ frame: EngineFrame, _ photo: Photo, _ stamp: FileStamp, _ url: URL) {
-        defer { Self.writer.signal() }
-        guard available else { return }
+    func write(_ source: EngineFrame, for photo: Photo, stamp: FileStamp) {
+        // High ISO Loupe draws from the full frame. Reduce that same
+        // decode before releasing it. Other RAWs already fit.
+        guard available, !stamp.placeholder, !stamp.coarseTimes, source.repairs == nil,
+              source.colour == photo.edits.rawColour, source.nativeEdge > 2048, let url = file(photo),
+              let frame = try? source.reduced(edge: 2048), max(frame.width, frame.height) == 2048 else { return }
         let w = Int(frame.originalSize.width), h = Int(frame.originalSize.height)
         let size = sg_raw_store(frame.handle, w, h, nil, 0)
         guard size > 0 else { return }
