@@ -187,7 +187,8 @@ struct FindOriginal: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .focusable().focusEffectDisabled().focused($navigating)
-            .onAppear { navigating = true; proxy.scrollTo(selected) }
+            .takesKeys(lib.keyboard) { navigating = true }
+            .onAppear { proxy.scrollTo(selected) }
             .onKeyPress { key in
                 switch key.key {
                 case .leftArrow: selected = max(0, selected - 1)

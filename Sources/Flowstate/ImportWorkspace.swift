@@ -25,6 +25,8 @@ struct ImportMode: Equatable {
 }
 
 struct ImportWorkspace: View {
+    /// The cards that hold these folders. The checks have none to put in.
+    static var cards = CardImport.sources
     let lib: Library
     @ViewState private var selection = ImportSelection()
     @ViewState private var source = URL.picturesDirectory
@@ -34,6 +36,9 @@ struct ImportWorkspace: View {
     @ViewState private var checked: (saved: CardImport.Destination, available: Bool)?
     @FocusState private var enteringCredit: Bool
     @FocusState private var choosingCredit: Bool
+    /// The cards whose photographer this window has asked for, and whether it is about to.
+    @ViewState private var askedFor = Set<URL>()
+    @ViewState private var asking = false
     @ViewState private var people = [String]()
     @ViewState private var regular: String?
     @ViewState private var addingPerson = false
@@ -142,7 +147,9 @@ struct ImportWorkspace: View {
                 .padding(.horizontal, Style.edge).frame(height: 36).accessibilityAddTraits(.isHeader)
             Group {
                 if people.isEmpty { photographer } else { photographers(rows: height < 640 ? 2 : 6) }
-            }.padding(.horizontal, Style.edge).padding(.bottom, 10)
+            }
+            .takesKeys(lib.keyboard, when: $asking) { if people.isEmpty { enteringCredit = true } else { choosingCredit = true } }
+            .padding(.horizontal, Style.edge).padding(.bottom, 10)
             Hairline()
             ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory }, set: { picked = $0 }),
                           title: "Destination", importing: true, selected: destination != nil)
@@ -313,7 +320,7 @@ struct ImportWorkspace: View {
         message = nil
         checking = true
         probing = Task {
-            let cards = await CardImport.sources(folders)
+            let cards = await Self.cards(folders)
             guard !Task.isCancelled, lib.sheet == .ingest else { return }
             show(roots, cards: cards, folderCount: folders.count, review: review)
             if !review, cards.isEmpty, roots.count == 1, first.hasDirectoryPath,
@@ -331,7 +338,7 @@ struct ImportWorkspace: View {
         lib.importCards = cards
         checking = false
         importing.open(removable: !cards.isEmpty, review: review)
-        if changed && !cards.isEmpty { if people.isEmpty { enteringCredit = true } else { choosingCredit = true } }
+        if !cards.isEmpty, cards != askedFor { (askedFor, asking) = (cards, true) }
         if review {
             selection.review(roots, folderCount: folderCount)
             return

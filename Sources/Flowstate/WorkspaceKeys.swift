@@ -48,6 +48,9 @@ struct WorkspaceKeys: NSViewRepresentable {
             return panel.firstIndex { $0 === focused }.map { (panel, $0) }
         }
 
+        /// Nobody in the window has the keyboard.
+        var free: Bool { view?.window.map { $0.firstResponder === $0 } ?? false }
+
         enum Owner { case drag, slider, photo, control, external }
 
         func owner(slider: Bool, browsing: Bool) -> Owner {

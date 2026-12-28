@@ -263,6 +263,7 @@ import os
         check("presets for this photo, the selection and Auto Sync, and Undo") { try checkPresetReach(root) }
         check("Try with clicks and keys, a disconnected photo, Quit and one Undo") { try checkTrialScreen(root) }
         check("Try reaches the top of a closed stack, every photo of an open one and nothing hidden") { try checkTrialStacks(root) }
+        check("What opens takes the keyboard without a click, and not from someone who types") { try checkOpeningKeys(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
@@ -1395,6 +1396,15 @@ let menuCheck = "--check-menu"
         print("Keyboard after \(step): \((ContinuousClock.now - start) / .milliseconds(1)) ms, at first \(before)")
     }
 
+    /// What opens takes the keyboard without a click.
+    func someoneHasKeys(after step: String) throws {
+        try waitFor("\(step) leaves nobody with the keyboard: \(state)") { window.firstResponder !== window }
+        try nextTurn("The keyboard did not move")
+    }
+
+    func write(_ text: String) throws { for letter in text { try key(0, String(letter)) } }
+    var typed: String? { (window.firstResponder as? NSTextView)?.string }
+
     /// Lists `card` as the source.
     func open(_ card: URL, _ button: String) throws {
         // Import starts in the last card, or else in the user's Pictures.
@@ -1402,6 +1412,92 @@ let menuCheck = "--check-menu"
         try click("Import…")
         if spoken.texts.contains(where: { $0.hasPrefix("Choose a folder on the left") }) { throw Failure("Import asks for a folder that is already chosen") }
         try waitFor("The folder was not listed") { self.spoken.contains(button) }
+    }
+}
+
+/// Each one opens twice, always with the photo holding the keyboard before.
+@MainActor private func checkOpeningKeys(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let base = root.resolvingSymlinksInPath().appending(path: "Opening", directoryHint: .isDirectory), card = base.appending(path: "Card", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: card.appending(path: "DCIM"), withIntermediateDirectories: true)
+    for i in 1...2 { _ = try cardPhoto(card.appending(path: "DCIM/card-\(i).jpg"), 600 + i) }
+    let first = try cardPhoto(base.appending(path: "first.jpg"), 0), real = ImportWorkspace.cards
+    defer { ImportWorkspace.cards = real }
+    ImportWorkspace.cards = { _ in [card] }
+    func stage(_ people: [String]) throws -> Stage {
+        try Stage(base.appending(path: "Project \(people.count)"), photo: first, others: people.enumerated().map { i, person in
+            var photo = try workspacePhoto(base.appending(path: "\(i).jpg"), bytes: Data([UInt8(i), 6]))
+            photo.photographer = person
+            return photo
+        })
+    }
+    let named = try stage(["Ann Lee", "Cy Moss"])
+    defer { named.close() }
+    for turn in ["first", "second"] {
+        try named.open(card, "Import 2 photos")
+        try named.someoneHasKeys(after: "Import, \(turn) time,")
+        try named.key(125, "\u{F701}")
+        try waitFor("↓ does not choose the first name, \(turn) time: \(named.state)") { named.spoken.isSelected("Cy Moss") }
+        try named.click("Cancel")
+        try named.photoHasKeys(after: "Import")
+    }
+    let empty = try stage([])
+    defer { empty.close() }
+    for turn in ["first", "second"] {
+        try empty.open(card, "Import 2 photos")
+        try empty.someoneHasKeys(after: "Import without names, \(turn) time,")
+        try empty.write("Pax")
+        guard empty.typed == "Pax" else { throw Failure("Import does not take a name, \(turn) time: \(empty.state)") }
+        // Another panel shows the field then. It must not take the keyboard by itself.
+        try empty.click("Add")
+        try empty.click("Copy")
+        for _ in 0..<10 { try nextTurn("Copy did not open") }
+        guard empty.window.firstResponder === empty.window else { throw Failure("Add and Copy move the keyboard: \(empty.state)") }
+        try empty.click("Cancel")
+        try empty.photoHasKeys(after: "Import")
+        empty.lib.beginPreset()
+        try empty.someoneHasKeys(after: "Save Preset, \(turn) time,")
+        try empty.write("Mine")
+        guard empty.typed?.hasSuffix("Mine") == true else { throw Failure("Save Preset does not take a name, \(turn) time: \(empty.state)") }
+        empty.lib.cancelPresentation()
+        try nextTurn("Save Preset did not close")
+        try empty.photoHasKeys(after: "Save Preset")
+    }
+    // Someone who clicks into a field in the turn between keeps the keyboard.
+    for clicks in [false, true] {
+        let keyboard = WorkspaceKeys.Focus(), other = NSTextField(frame: CGRect(x: 0, y: 0, width: 80, height: 22))
+        let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 200, height: 100), styleMask: .borderless, backing: .buffered, defer: false)
+        let shown = try SpokenView(LateField(keyboard: keyboard) {
+            window.contentView?.addSubview(other)
+            if clicks { window.makeFirstResponder(other) }
+        }, in: window)
+        defer { shown.close() }
+        try waitFor("The field did not appear") { shown.contains("Late") }
+        for _ in 0..<10 { try nextTurn("The keyboard did not move") }
+        guard window.firstResponder is NSTextView, (other.currentEditor() != nil) == clicks else {
+            throw Failure("A field that appears \(clicks ? "takes the keyboard from someone" : "does not take the keyboard")")
+        }
+    }
+    return true
+}
+
+/// A field that comes later than the window, and what happens in the same turn.
+private struct LateField: View {
+    let keyboard: WorkspaceKeys.Focus
+    let meanwhile: () -> Void
+    @ViewState private var late = false
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        VStack {
+            if late {
+                TextField("", text: .constant("")).accessibilityLabel("Late").focused($typing)
+                    .takesKeys(keyboard) { typing = true }.onAppear(perform: meanwhile)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(WorkspaceKeys(focus: keyboard, presenting: false, suspendHover: {}, handle: { _ in false }))
+        .task { late = true }
     }
 }
 
