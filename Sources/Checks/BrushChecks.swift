@@ -48,7 +48,7 @@ extension Checks {
         do {
             _ = try Catalogue.project(file, cache: folder, rendering: 4)
             throw Failure("Older build opened the brush catalogue")
-        } catch let error as Failure where error.localizedDescription == "A newer version of flowstate updated this catalogue. Open it with that version." {}
+        } catch let error as Failure where error.localizedDescription == "A newer version of flowstate updated this project. Open it with that version." {}
 
         let brush = try await engine.brush(photo, target: .new)
         try brush.down(tip)

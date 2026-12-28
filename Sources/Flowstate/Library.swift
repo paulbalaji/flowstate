@@ -688,7 +688,7 @@ final class Library {
         sheet = nil
         do {
             guard try catalogue.revision() == revision else {
-                throw Failure("The catalogue changed. Check the photos and try again.")
+                throw Failure("The project changed. Check the photos and try again.")
             }
             return true
         } catch { self.error = error.localizedDescription; return false }
@@ -1895,7 +1895,7 @@ final class Library {
         }
     }
 
-    private static let catalogueAction = "Catalogue Change"
+    private static let catalogueAction = "Project Change"
     private(set) var historyRevision = 0
     @ObservationIgnored private var ownUndoStep = false
     var editingText = false
@@ -2182,7 +2182,7 @@ final class Library {
         let generation = jobGeneration
         let listed = try await batch.list(files)
         try Task.checkCancellation()
-        guard listed.allSatisfy({ model.find($0.id) == nil }) else { throw Failure("A photo is already in the catalogue.") }
+        guard listed.allSatisfy({ model.find($0.id) == nil }) else { throw Failure("A photo is already in the project.") }
         try catalogue.reserveOrder(listed)
         defer { if generation == jobGeneration { finishAdding() } }
         photos.append(contentsOf: listed)
@@ -2404,7 +2404,7 @@ final class Library {
                         // Between grid refreshes the newest copies are not indexed yet.
                         if let existing = model.find(photo.id) ?? photos[model.count...].firstIndex(where: { $0.id == photo.id }) {
                             guard photos[existing].digest == photo.digest else {
-                                throw Failure("Another catalogue entry already uses this destination.")
+                                throw Failure("Another project entry already uses this destination.")
                             }
                             return false
                         }
@@ -2729,7 +2729,7 @@ struct ImportReceipt {
         if added == 0 { parts.append(folder == nil ? "No photos added." : "No photos copied.") }
         else if let folder { parts.append("\(photoCountLabel(added)) copied to \(folder.lastPathComponent).") }
         else { parts.append("\(photoCountLabel(added)) added. The \(added == 1 ? "file stays where it is" : "files stay where they are").") }
-        if skipped > 0 { parts.append("\(photoCountLabel(skipped)) already in the catalogue.") }
+        if skipped > 0 { parts.append("\(photoCountLabel(skipped)) already in the project.") }
         if failed > 0 { parts.append("\(photoCountLabel(failed)) failed.") }
         return parts.joined(separator: " ")
     }
@@ -2853,7 +2853,7 @@ extension Library {
                 }
             }
             guard records.allSatisfy({ $0.virtualCopy == nil || library.model.find($0.id) == nil }) else {
-                throw Failure("This virtual copy is already in the catalogue.")
+                throw Failure("This virtual copy is already in the project.")
             }
             try library.catalogue.restore(saved, as: records)
             if !copyOnly, let existing {
@@ -3114,7 +3114,7 @@ extension Library {
         classicDone = false
         classicProgress = 0
         sheet = .classicImport
-        run(wait: "Finish reading the catalogue first") { [self] in
+        run(wait: "Finish reading the Lightroom catalogue first") { [self] in
             do {
                 let plan = try await catalogue.reviewClassic(url, existing: photos)
                 try Task.checkCancellation()
@@ -3208,7 +3208,7 @@ extension Library {
         status = "Import undone"
         registerUndo(catalogueChange: true) { library in
             guard slots.isEmpty || start <= library.photos.count && records.allSatisfy({ library.model.find($0.id) == nil }) else {
-                throw Failure("A photo is already in this catalogue.")
+                throw Failure("A photo is already in this project.")
             }
             let redo = try library.classicChanges(updated, transferred)
             try library.catalogue.restore(saved, as: records, reapplyingEdits: redo.map(\.1))

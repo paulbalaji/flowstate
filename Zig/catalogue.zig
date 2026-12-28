@@ -17,8 +17,8 @@ const save_folders =
     \\ON CONFLICT(key) DO UPDATE SET record=excluded.record
 ;
 const project_schema = std.fmt.comptimePrint("PRAGMA application_id = {d}; {s}", .{ application_id, photos_schema });
-const newer_failure = "A newer version of flowstate updated this catalogue. Open it with that version.";
-const open_failure = "Cannot open the flowstate catalogue.";
+const newer_failure = "A newer version of flowstate updated this project. Open it with that version.";
+const open_failure = "Cannot open the flowstate project.";
 
 const Error = error{Catalogue};
 const Rows = c.sqlite3_stmt;
@@ -72,7 +72,7 @@ const Catalogue = struct {
     fn dataVersion(self: *Catalogue) Error!c_int {
         const query = try self.prepare("PRAGMA data_version");
         defer _ = c.sqlite3_finalize(query);
-        if (c.sqlite3_step(query) != c.SQLITE_ROW) return self.fail("Cannot read catalogue version.");
+        if (c.sqlite3_step(query) != c.SQLITE_ROW) return self.fail("Cannot read project version.");
         return c.sqlite3_column_int(query, 0);
     }
 
@@ -125,9 +125,9 @@ const Catalogue = struct {
         if (c.sqlite3_file_control(self.db, "main", c.SQLITE_FCNTL_FILE_POINTER, @ptrCast(&file)) != c.SQLITE_OK) return self.fail(open_failure);
         const methods = (file orelse return self.fail(open_failure)).pMethods orelse return self.fail(open_failure);
         if (methods.*.xRead.?(file, &versions, versions.len, 18) != c.SQLITE_OK or versions[0] != 1 or versions[1] != 1)
-            return self.fail("This catalogue must be opened first.");
+            return self.fail("This project must be opened first.");
         if (!scalarEquals(self.db, "PRAGMA application_id", if (project) std.fmt.comptimePrint("{d}", .{application_id}) else "0") or
-            !try self.hasSchema()) return self.fail("This catalogue must be opened first.");
+            !try self.hasSchema()) return self.fail("This project must be opened first.");
     }
 
     fn read(self: *Catalogue, path: [*:0]const u8, project: bool) Error!void {
@@ -156,7 +156,7 @@ const Catalogue = struct {
         const existing = scalarEquals(self.db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='photos'", "1");
         if (!existing or !try self.hasSchema()) {
             if (c.sqlite3_db_readonly(self.db, "main") != 0)
-                return self.fail("This catalogue is read-only. Make it writable to open it.");
+                return self.fail("This project is read-only. Make it writable to open it.");
             try self.exec("BEGIN IMMEDIATE");
             self.writing = .schema;
             errdefer self.rollback();
@@ -189,7 +189,7 @@ const Catalogue = struct {
     }
 
     fn checkCurrent(self: *Catalogue) Error!void {
-        if (try self.dataVersion() != self.version) return self.fail("The catalogue changed elsewhere. Reopen it before saving.");
+        if (try self.dataVersion() != self.version) return self.fail("The project changed elsewhere. Reopen it before saving.");
     }
 
     fn beginWrite(self: *Catalogue) Error!void {
@@ -207,7 +207,7 @@ const Catalogue = struct {
     }
 
     fn put(self: *Catalogue, values: []const [*:0]const u8) Error!void {
-        const statement = self.writer orelse return self.fail("No catalogue write is active.");
+        const statement = self.writer orelse return self.fail("No project write is active.");
         // Values are bound without copying, so unbind them before the caller's buffers expire.
         defer {
             _ = c.sqlite3_reset(statement);
@@ -620,7 +620,7 @@ pub export fn sg_catalogue_begin_relink(self: *Catalogue) i32 {
 
 pub export fn sg_catalogue_relink_photo(self: *Catalogue, old: [*:0]const u8, new: [*:0]const u8, url: [*:0]const u8, completed: [*:0]const u8) i32 {
     self.put(&.{ new, url, old, completed }) catch return -1;
-    if (c.sqlite3_changes(self.db) != 1) return status(self.fail("The original is no longer in this catalogue."));
+    if (c.sqlite3_changes(self.db) != 1) return status(self.fail("The original is no longer in this project."));
     return 0;
 }
 
@@ -664,7 +664,7 @@ pub export fn sg_catalogue_reserve(self: *Catalogue, count: i64) i64 {
     }
     const first = @max(self.next_photo, c.sqlite3_column_int64(query, 0) +| 1, 1);
     if (count > std.math.maxInt(i64) - first) {
-        self.fail("The catalogue is full.") catch {};
+        self.fail("The project is full.") catch {};
         return 0;
     }
     self.next_photo = first + count;
@@ -714,7 +714,7 @@ pub export fn sg_catalogue_page(self: *Catalogue, rows: *Rows, length: *usize, d
         if (key == null or n == 0 or std.mem.indexOfScalar(u8, key[0..n], 0) != null or
             std.mem.indexOfScalar(u8, record[0..size], 0) != null)
         {
-            _ = status(self.fail("A photo does not match its catalogue entry."));
+            _ = status(self.fail("A photo does not match its project entry."));
             return null;
         }
         bytes.appendSlice(alloc, key[0..n]) catch @panic("out of memory");
@@ -955,7 +955,7 @@ pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usi
                 if (pending) |expected| {
                     const digest = c.sqlite3_column_text(prior, 1);
                     if (digest == null or c.sqlite3_column_int(prior, 2) == 0 or !std.mem.eql(u8, std.mem.span(digest), std.mem.span(expected)))
-                        return status(self.fail("Another catalogue entry already uses this destination."));
+                        return status(self.fail("Another project entry already uses this destination."));
                 }
                 _ = arena.reset(.retain_capacity);
                 record = mergeRecord(arena.allocator(), std.mem.span(old), record, defaults[0..size]) catch return status(self.fail("Cannot update this photo record."));
@@ -1349,7 +1349,7 @@ test "a commit from another connection blocks later writes" {
         try testing.expectEqual(0, sg_catalogue_commit(second));
     }
     try testing.expectEqual(-1, sg_catalogue_begin_photos(first));
-    try expectMessage("The catalogue changed elsewhere. Reopen it before saving.", first);
+    try expectMessage("The project changed elsewhere. Reopen it before saving.", first);
     try testing.expectEqual(-1, sg_catalogue_save_tracked_folders(first, "[]"));
     try testing.expectEqual(-1, sg_catalogue_begin_relink(first));
     try testing.expectEqual(-1, sg_catalogue_relink_folders(first, "[]"));
@@ -1477,7 +1477,7 @@ test "a read-only catalogue without the version column says so" {
     var handle: ?*Catalogue = null;
     try testing.expectEqual(-1, sg_catalogue_open(path, false, true, 2, &handle));
     defer sg_catalogue_close(handle);
-    try expectMessage("This catalogue is read-only. Make it writable to open it.", handle);
+    try expectMessage("This project is read-only. Make it writable to open it.", handle);
 }
 
 test "a changed original cannot set its own DNG baseline or update only part of a family" {

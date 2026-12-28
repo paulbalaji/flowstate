@@ -33,7 +33,7 @@ extension Library {
         run { [self] in
             status = "Finding exported edit…"
             let result = try await Catalogue.Journal(catalogue).findOriginal(url, in: photos, engine: worker)
-            guard let search = currentSearch(result) else { throw Failure("The catalogue changed. Check the photos and try again.") }
+            guard let search = currentSearch(result) else { throw Failure("The project changed. Check the photos and try again.") }
             if let first = search.matches.first, search.matches.count == 1, first.exact {
                 openMatch(first)
                 if !first.changed { return }
@@ -89,7 +89,7 @@ struct FindOriginal: View {
     private var opened: Bool { results.count == 1 && current?.exact == true }
 
     private var title: String {
-        guard let hit = current else { return "No match in this catalogue" }
+        guard let hit = current else { return "No match in this project" }
         if opened, let date = hit.date { return "Exported from this photo on \(date)" }
         if hit.exact { return opened ? "Matching export" : "\(results.count) matching exports" }
         return results.count == 1 ? "Possible match" : "\(results.count) possible matches"
@@ -120,7 +120,7 @@ struct FindOriginal: View {
                                 .help(hit.photo.url.path)
                         }.frame(minWidth: 0, maxWidth: .infinity)
                     } else {
-                        Text("Try an uncropped version or open the catalogue you exported it from.")
+                        Text("Try an uncropped version or open the project you exported it from.")
                             .foregroundStyle(Color.quietInk).padding(Style.margin).frame(maxWidth: .infinity)
                     }
                 }

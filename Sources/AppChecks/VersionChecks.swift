@@ -265,7 +265,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
     library.change { $0.rating = 5 }
     history.endUndoGrouping()
     library.confirmRemoval()
-    guard library.sheet == nil, library.error == "The catalogue changed. Check the photos and try again.",
+    guard library.sheet == nil, library.error == "The project changed. Check the photos and try again.",
           try db.load().first?.rating == 5 else { throw Failure("Removed a copy edited after confirmation opened") }
     library.cancelPresentation()
     history.beginUndoGrouping()

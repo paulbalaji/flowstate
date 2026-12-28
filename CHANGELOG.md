@@ -2,12 +2,13 @@
 
 All notable changes to flowstate are listed here.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0.0, any release can change how edits look or upgrade the catalogue.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0.0, any release can change how edits look or upgrade a project.
 
 ## [Unreleased]
 
 ### Changed
 
+- Use **Back Up Project…**, **Restore Project…** and **Export Project Metadata…** in the File menu. Only Lightroom uses the word catalogue now.
 - Import and Export fill the window and keep your choices when you switch views. Check the crop in Export or press ⇧⌘E and Return to use the last settings.
 - Import scrolls faster on large cards and loads the visible photos first. Press Tab to choose a photographer. Select none unticks the photos without leaving Import. Source and destination folders stay above the drives.
 - Export marks the current photo as Library does. The destination and previous export line up with the other settings. Stop and Show in Finder stay beside the progress bar.

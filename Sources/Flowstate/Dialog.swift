@@ -56,7 +56,7 @@ struct Dialog: View {
         case .ingest, .classicImport, .perspective, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: ""
         case .smart: "New smart collection"
         case .snapshot: lib.editingSnapshot == nil ? "New snapshot" : "Rename snapshot"
-        case .removePhoto: lib.sheetSource?.virtualCopy == nil ? "Remove photo from catalogue?" : "Remove virtual copy?"
+        case .removePhoto: lib.sheetSource?.virtualCopy == nil ? "Remove photo from project?" : "Remove virtual copy?"
         case .album: "New collection"
         case .credit: "Credit and keywords"
         case .time: "Adjust capture time"
@@ -144,7 +144,7 @@ struct Dialog: View {
                 } else {
                     let copies = max(0, lib.sheetSelection.count - 1)
                     let detail = copies == 0 ? "" : copies == 1 ? "its virtual copy, " : "its \(copies) virtual copies, "
-                    Text("This removes the photo, \(detail)snapshots and export history from the catalogue but keeps the original file on disk.")
+                    Text("This removes the photo, \(detail)snapshots and export history from the project but keeps the original file on disk.")
                 }
             case .album, .rename:
                 StudioField("Collection name", text: $name)

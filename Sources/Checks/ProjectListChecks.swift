@@ -24,18 +24,18 @@ extension Checks {
         let old = root.appending(path: "Old.flowstate"), older = root.appending(path: "Older.flowstate")
         try expect(ProjectList(home: home).records.isEmpty && !manager.fileExists(atPath: home.path), "reading an absent project list writes nothing")
         let standardCatalogue = try Catalogue(at: home)
-        try expect(ProjectList(home: home, recents: [old]).records.map(\.name) == ["Old"], "an empty Default catalogue is not a project")
+        try expect(ProjectList(home: home, recents: [old]).records.map(\.name) == ["Old"], "the list skips an empty Default project")
         // Anything in it counts. Without a tile nobody would find it again.
         try standardCatalogue.saveTrackedFolders([root])
         var early = ProjectList(home: home)
-        try expect(early.records.map(\.name) == ["Default catalogue"], "a Default catalogue that only tracks a folder is a project")
+        try expect(early.records.map(\.name) == ["Default project"], "tracking a folder puts the Default project on the list")
         early.update(early.records[0].id, ProjectSummary([]))
         _ = early.remove(early.records[0].id)
-        try expect(ProjectList(home: home).hidesDefault, "a Default catalogue without photos can be opened again after it was removed")
+        try expect(ProjectList(home: home).hidesDefault, "a Default project without photos can be opened again after it was removed")
         try manager.removeItem(at: list)
         try standardCatalogue.save([sample])
         var projects = ProjectList(home: home, recents: [old, older])
-        try expect(projects.records.map(\.name) == ["Default catalogue", "Old", "Older"], "the first list has the Default catalogue and recent projects")
+        try expect(projects.records.map(\.name) == ["Default project", "Old", "Older"], "the first list has the Default project and recent projects")
 
         // What macOS remembers from before the list. Only the disk of this Mac is asked.
         let remembered = ["/Users/me/A.flowstate", "/Users/me/Gone.flowstate", "/Users/me/.Trash/B.flowstate", "/Users/me/Shoot.lrcat",
@@ -45,7 +45,7 @@ extension Checks {
 
         let a = try add(project("One"), to: &projects), b = try add(project("Two"), to: &projects)
         projects = ProjectList(home: home, recents: [older])
-        try expect(projects.records.map(\.name) == ["Two", "One", "Default catalogue", "Old", "Older"], "last opened comes first after a restart")
+        try expect(projects.records.map(\.name) == ["Two", "One", "Default project", "Old", "Older"], "last opened comes first after a restart")
         // One write stands for all: a crash leaves the state before or after it.
         projects.begin(a)
         projects = ProjectList(home: home)
@@ -57,10 +57,10 @@ extension Checks {
         try expect(ProjectList(home: home)[b] == nil && manager.fileExists(atPath: gone.file.path), "removing forgets the entry and leaves the file")
         projects.restore(gone)
         try expect(ProjectList(home: home).records.first?.id == b, "Undo puts a project back in its place")
-        guard let standard = projects.records.first(where: \.isDefault), projects.remove(standard.id) != nil else { throw Failure("No Default catalogue") }
-        try expect(ProjectList(home: home).hidesDefault && ProjectList(home: home).records.count == 4, "the Default catalogue stays off the list once removed")
+        guard let standard = projects.records.first(where: \.isDefault), projects.remove(standard.id) != nil else { throw Failure("No Default project") }
+        try expect(ProjectList(home: home).hidesDefault && ProjectList(home: home).records.count == 4, "the Default project stays off the list once removed")
         projects.restore(standard)
-        try expect(!ProjectList(home: home).hidesDefault, "Undo brings the Default catalogue back")
+        try expect(!ProjectList(home: home).hidesDefault, "Undo brings the Default project back")
 
         // Moves on the same drive, the Bin, and a drive that is away.
         guard let one = projects[a], let two = projects[b] else { throw Failure("Lost a project") }
@@ -130,7 +130,7 @@ extension Checks {
         let damaged = Data("{\"projects\": [".utf8)
         try damaged.write(to: list)
         projects = ProjectList(home: home, recents: [old])
-        try expect(try projects.records.map(\.name) == ["Default catalogue", "Old"]
+        try expect(try projects.records.map(\.name) == ["Default project", "Old"]
                    && manager.contentsOfDirectory(at: home.appending(path: "Projects"), includingPropertiesForKeys: nil)
                        .filter { $0.lastPathComponent.hasPrefix("list damaged ") }.map { try Data(contentsOf: $0) } == [damaged], "a damaged list is kept aside and started again")
     }

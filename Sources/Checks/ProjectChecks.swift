@@ -25,7 +25,7 @@ extension Checks {
                 _ = try Catalogue.project(a, cache: cache, create: true)
                 throw Failure("New Project reused a recovery file")
             } catch let error as Failure {
-                try expect(try error.errorDescription == "A catalogue recovery file already exists here. Choose a new name."
+                try expect(try error.errorDescription == "A project recovery file already exists here. Choose a new name."
                            && !manager.fileExists(atPath: a.path) && Data(contentsOf: leftover) == contents,
                            "new project preserves orphaned \(suffix)")
             }

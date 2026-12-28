@@ -422,7 +422,7 @@ package final class Catalogue {
         // Drop the write lock for the backup, then reject intervening edits.
         if pending { sg_catalogue_rollback(db) }
         guard let identity = try FileStamp(file)?.identity, atOriginalPath else {
-            throw Failure("The catalogue moved while opening.")
+            throw Failure("The project moved while opening.")
         }
         openedIdentity = identity
         if pending {
@@ -627,7 +627,7 @@ package final class Catalogue {
             let stop = page[offset...].firstIndex(of: 0)!
             let photo = try decoder.decode(Photo.self, from: page[offset..<stop])
             guard photo.url.isFileURL, key.elementsEqual(photo.catalogueKey.utf8) else {
-                throw Failure("A photo does not match its catalogue entry.")
+                throw Failure("A photo does not match its project entry.")
             }
             photos.append((photo, page[offset..<stop]))
             offset = stop + 1
@@ -760,7 +760,7 @@ package final class Catalogue {
             for case let masks? in records {
                 if let reason = masks.brushFailure { throw Failure(reason) }
                 if let book = masks.book {
-                    guard photo.renderingVersion >= sg_brush_version() else { throw Failure("Update this catalogue before painting.") }
+                    guard photo.renderingVersion >= sg_brush_version() else { throw Failure("Update this project before painting.") }
                     books.append(book.handle)
                 } else if let set = try? MaskSet(masks) {
                     _ = try set.saved(nil)

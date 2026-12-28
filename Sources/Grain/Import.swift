@@ -862,12 +862,12 @@ package actor ImportBatch {
                     throw Failure("The destination changed during import.")
                 }
                 if known[PathKey(target.path)] == digest { return nil }
-                guard known[PathKey(match.url.path)] == nil else { throw Failure("Another catalogue entry already uses this destination.") }
+                guard known[PathKey(match.url.path)] == nil else { throw Failure("Another project entry already uses this destination.") }
                 receipts[target] = (checked, digest)
                 recovered = true
             }
             if known[PathKey(target.path)] != nil {
-                throw Failure("Another catalogue entry already uses this destination.")
+                throw Failure("Another project entry already uses this destination.")
             }
         }
         if destination != nil, !recovered {

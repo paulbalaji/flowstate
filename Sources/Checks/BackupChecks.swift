@@ -151,7 +151,7 @@ extension Checks {
             try await project.backup(to: wrong)
             throw Failure("Backed up a different project")
         } catch let error as Failure {
-            try expect(error.errorDescription == "The open catalogue was moved or replaced. Check the file before backing up."
+            try expect(error.errorDescription == "The open project was moved or replaced. Check the file before backing up."
                        && !manager.fileExists(atPath: wrong.path), "backup refuses a valid replacement project")
         }
     }

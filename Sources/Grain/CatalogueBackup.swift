@@ -3,7 +3,7 @@ import Foundation
 import GrainZig
 
 extension Catalogue {
-    private static let moved = Failure("The open catalogue was moved or replaced. Check the file before backing up.")
+    private static let moved = Failure("The open project was moved or replaced. Check the file before backing up.")
 
     @MainActor package func backup(to destination: URL) async throws {
         guard let identity = openedIdentity else { throw Self.moved }
@@ -70,7 +70,7 @@ extension Catalogue {
         if result == -2 { throw moved }
         if let identity, try FileStamp(source)?.identity != identity { throw moved }
         guard result == 0 else {
-            throw Failure("Could not copy and verify the catalogue. Check the source and available space.")
+            throw Failure("Could not copy and verify the project. Check the source and available space.")
         }
         try Task.checkCancellation()
         // SQLite integrity does not imply readable edits. Decode the staged
@@ -85,7 +85,7 @@ extension Catalogue {
         for suffix in ["-journal", "-wal", "-shm"] {
             var info = stat()
             guard lstat(destination.path + suffix, &info) != 0, errno == ENOENT else {
-                throw Failure("A catalogue recovery file already exists here. Choose a new name.")
+                throw Failure("A project recovery file already exists here. Choose a new name.")
             }
         }
         do { try Imaging.publishExclusive(staged.path, to: destination.path) }

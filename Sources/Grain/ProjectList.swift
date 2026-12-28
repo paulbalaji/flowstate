@@ -41,7 +41,7 @@ package struct ProjectRecord: Codable, Identifiable, Equatable, Sendable {
     package init(_ file: URL) { (id, self.file) = (UUID(), file) }
 
     package var isDefault: Bool { ProjectList.isDefault(file) }
-    package var name: String { isDefault ? "Default catalogue" : file.deletingPathExtension().lastPathComponent }
+    package var name: String { isDefault ? "Default project" : file.deletingPathExtension().lastPathComponent }
     /// The name of an external drive. Nil on the startup disk.
     package var drive: String? { ProjectList.drive(of: file) }
 

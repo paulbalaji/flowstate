@@ -28,7 +28,7 @@ final class Projects {
     private(set) var backingUp: (name: String, task: Task<Void, Never>)?
     var busy: Bool { opening || backingUp != nil || library?.job != nil || library?.presenting == true || library?.drafting == true }
     var file: URL? { library?.catalogue.projectURL }
-    var title: String { file?.deletingPathExtension().lastPathComponent ?? "Default catalogue" }
+    var title: String { file?.deletingPathExtension().lastPathComponent ?? "Default project" }
 
     /// The projects macOS remembers. Test runs have a home of their own and neither read nor change them.
     private static var recent: NSDocumentController? { ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] == nil ? .shared : nil }
@@ -269,7 +269,7 @@ final class Projects {
         let db: Catalogue
         if file.path == root.appending(path: "Catalogue.sqlite").path {
             // Opening must not bring back an empty one.
-            guard FileManager.default.fileExists(atPath: file.path) else { throw Failure("The Default catalogue wasn’t found.") }
+            guard FileManager.default.fileExists(atPath: file.path) else { throw Failure("The Default project wasn’t found.") }
             db = try Catalogue(at: root)
         } else {
             let path = create ? file : file.standardizedFileURL.resolvingSymlinksInPath()
@@ -420,10 +420,10 @@ final class Projects {
 
     private static func backupPanel(_ name: String) -> NSSavePanel {
         let panel = NSSavePanel()
-        panel.title = "Back Up Catalogue"
+        panel.title = "Back Up Project"
         panel.allowedContentTypes = [.flowstate]
         panel.nameFieldStringValue = name + " Backup.flowstate"
-        panel.message = "Save a private copy of the catalogue, including edits and file paths. Back up originals separately. Choose a new name."
+        panel.message = "Save a private copy of the project, including edits and file paths. Back up originals separately. Choose a new name."
         return panel
     }
 
@@ -433,7 +433,7 @@ final class Projects {
         guard panel.runModal() == .OK, let destination = panel.url else { return }
         library.run {
             library.workingFile = destination.lastPathComponent
-            library.status = "Backing up catalogue…"
+            library.status = "Backing up project…"
             try await library.catalogue.backup(to: destination)
             try Task.checkCancellation()
             library.status = "Verified backup · \(destination.lastPathComponent)"
@@ -443,7 +443,7 @@ final class Projects {
     func restore() {
         guard !busy else { return }
         let source = NSOpenPanel()
-        source.title = "Restore Catalogue"
+        source.title = "Restore Project"
         source.allowedContentTypes = [.flowstate]
         source.message = "Choose a backup to restore as a separate project."
         guard source.runModal() == .OK, let backup = source.url else { return }
@@ -462,14 +462,14 @@ final class Projects {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = title + ".flowstate.json"
-        panel.title = "Export Catalogue Metadata"
+        panel.title = "Export Project Metadata"
         panel.message = "Includes all photos, file paths, EXIF details and edits. Keep this file private. Choose a new filename."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let records = library.photos
         let filters = library.savedFilters
         library.run {
             library.workingFile = url.lastPathComponent
-            library.status = "Exporting catalogue…"
+            library.status = "Exporting project metadata…"
             let writer = Task.detached(priority: .utility) {
                 try Catalogue.exportMetadata(records, filters: filters, to: url)
             }
@@ -494,7 +494,7 @@ struct ProjectActions: View {
                 .keyboardShortcut("n", modifiers: [.option, .command])
             if let library {
                 Button("Create Virtual Copy") { library.createCopy() }.keyboardShortcut("'").disabled(!library.canVersion)
-                Button(library.active?.virtualCopy == nil ? "Remove Photo from Catalogue…" : "Remove Virtual Copy…") {
+                Button(library.active?.virtualCopy == nil ? "Remove Photo from Project…" : "Remove Virtual Copy…") {
                     library.askToRemove()
                 }.disabled(!library.canVersion)
             }
@@ -504,8 +504,8 @@ struct ProjectActions: View {
         Button("Projects…") { projects.showWall() }.keyboardShortcut("o", modifiers: [.shift, .command]).disabled(!projects.canShowWall)
         Divider()
         Group {
-            Button("Back Up Catalogue…") { projects.backup() }.disabled(library == nil)
-            Button("Restore Catalogue…") { projects.restore() }
+            Button("Back Up Project…") { projects.backup() }.disabled(library == nil)
+            Button("Restore Project…") { projects.restore() }
             Divider()
             if let library {
                 Button("Track Folder…") { library.chooseTrackedFolder() }
@@ -519,7 +519,7 @@ struct ProjectActions: View {
                 if let library, let photo = library.active { library.locateOriginal(photo) }
             }.disabled(library?.current == nil)
             Button("Find Originals…") { library?.sheet = .findOriginals }.disabled(library?.selected.isEmpty != false)
-            Button("Export Catalogue Metadata…") { projects.exportMetadata() }.disabled(library?.photos.isEmpty != false)
+            Button("Export Project Metadata…") { projects.exportMetadata() }.disabled(library?.photos.isEmpty != false)
         }.disabled(projects.busy)
     }
 }

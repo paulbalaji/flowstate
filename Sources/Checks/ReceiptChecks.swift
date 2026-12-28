@@ -61,7 +61,7 @@ extension Checks {
         let other = Catalogue.Journal(try Catalogue(at: root))
         try catalogue.save([original.copyVersion()])
         let refused = try await engine.export(stale, journal: other)[0]
-        try expect(try refused.failed == ["\(file.lastPathComponent) · The catalogue changed elsewhere. Reopen it before saving."] &&
+        try expect(try refused.failed == ["\(file.lastPathComponent) · The project changed elsewhere. Reopen it before saving."] &&
                    refused.replaced.isEmpty && Data(contentsOf: file) == Data([5]), "a stale catalogue leaves the previous export in place")
         // A missing original added since planning still owns its recovery name.
         let reserved = root.appending(path: file.deletingPathExtension().lastPathComponent + "-2.jpg")

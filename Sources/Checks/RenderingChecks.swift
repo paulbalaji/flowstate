@@ -460,7 +460,7 @@ extension Checks {
         do {
             _ = try Catalogue.project(file, cache: folder, rendering: 2)
             throw Failure("Version 2 opened the updated catalogue")
-        } catch let error as Failure where error.localizedDescription == "A newer version of flowstate updated this catalogue. Open it with that version." {}
+        } catch let error as Failure where error.localizedDescription == "A newer version of flowstate updated this project. Open it with that version." {}
     }
 
     private static func recordChecks(_ folder: URL) async throws {
@@ -496,7 +496,7 @@ extension Checks {
         do {
             _ = try Catalogue.project(file, cache: folder).loadUpdated()
             throw Failure("Opened a photo under another key")
-        } catch let error as Failure where error.errorDescription == "A photo does not match its catalogue entry." {}
+        } catch let error as Failure where error.errorDescription == "A photo does not match its project entry." {}
         try expect(try Data(contentsOf: file) == before, "failed open rolls back schema changes")
     }
 
@@ -680,7 +680,7 @@ extension Checks {
                 throw Failure("Opened a newer \(name)")
             } catch {
                 try expect(error.localizedDescription ==
-                           "A newer version of flowstate updated this catalogue. Open it with that version.",
+                           "A newer version of flowstate updated this project. Open it with that version.",
                            "a newer \(name) is refused, found \(error.localizedDescription)")
             }
         }

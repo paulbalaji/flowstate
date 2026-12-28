@@ -38,7 +38,7 @@ struct FindOriginals: View {
                     if locating {
                         if let relocation {
                             Text("Originals  \(results.count)  ·  Folders  \(relocation.folderCount)").font(.figures(Style.body))
-                                .help("Folders with photos from your catalogue, nested ones included")
+                                .help("Folders with photos from your project, nested ones included")
                         }
                     } else if lib.reviewingMoves {
                         Text("Originals  \(lib.possibleMoves.count)").font(.figures(Style.body))
@@ -142,7 +142,7 @@ struct FindOriginals: View {
             Text(problem).foregroundStyle(Color.warning).padding()
         } else if let relocation, relocation.matches.isEmpty {
             VStack(spacing: 7) {
-                Text("No catalogued originals in this folder.").fontWeight(.medium)
+                Text("No originals from this project in this folder.").fontWeight(.medium)
                 Text("Update folder tracks the new place without reconnecting photos.")
                     .foregroundStyle(Color.quietInk)
             }.multilineTextAlignment(.center).padding()

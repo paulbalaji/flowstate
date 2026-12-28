@@ -69,7 +69,7 @@ extension Catalogue.Journal {
             for record in records {
                 guard let photo = items[PathKey(record.owner)], photo.digest == (record.ownerDigest ?? record.photo.digest),
                       photo.virtualCopy == record.photo.virtualCopy else {
-                    throw Failure("The original changed. Reopen the catalogue and try again.")
+                    throw Failure("The original changed. Reopen the project and try again.")
                 }
                 found.append(OriginalMatch(photo: photo, record: record, exact: exact))
             }

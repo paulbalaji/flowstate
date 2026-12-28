@@ -67,7 +67,7 @@ struct ClassicSheet: View {
             row("Edits", edits, warning: plan.partial + plan.left > 0)
             row("Left in Lightroom", left, warning: true)
             if r.mismatched > 0 {
-                Text("\(count(r.mismatched, "file")) \(r.mismatched == 1 ? "doesn’t" : "don’t") match the catalogue.")
+                Text("\(count(r.mismatched, "file")) \(r.mismatched == 1 ? "doesn’t" : "don’t") match the Lightroom catalogue.")
                     .foregroundStyle(Color.warning)
             }
             if r.duplicates > 0 {
@@ -101,7 +101,7 @@ struct ClassicSheet: View {
             } else {
                 HStack {
                     ProgressView().controlSize(.small)
-                    Text("Reading a private copy of the catalogue…")
+                    Text("Reading a copy of your Lightroom catalogue…")
                 }
             }
             Color.rule.frame(height: 1)

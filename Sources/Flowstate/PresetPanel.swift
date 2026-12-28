@@ -284,7 +284,7 @@ extension Library {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
-        panel.title = "Choose develop presets or a catalogue preset folder"
+        panel.title = "Choose presets or a Lightroom preset folder"
         panel.canChooseFiles = true
         panel.allowedContentTypes = Preset.extensions.compactMap { UTType(filenameExtension: $0) }
         if panel.runModal() == .OK { loadPresets(adding: panel.urls) }

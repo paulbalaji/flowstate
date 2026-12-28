@@ -142,7 +142,7 @@ final class ImportSelection {
                 }
                 let known = try await ImportedPhotos.find(found, in: photos, audit: audit) { checked, total in
                     guard !Task.isCancelled else { return }
-                    self?.progress = "Comparing \(checked.formatted()) of \(total.formatted()) with the catalogue…"
+                    self?.progress = "Comparing \(checked.formatted()) of \(total.formatted()) with the project…"
                 }
                 try Task.checkCancellation()
                 self?.files = found
@@ -400,7 +400,7 @@ private struct ImportPhotos: NSViewRepresentable {
             self.url = url
             self.selection = selection
             let copy = selection.known[url]
-            already = copy.map { $0.folder.map { "Already in " + $0 } ?? "In catalogue" }
+            already = copy.map { $0.folder.map { "Already in " + $0 } ?? "In project" }
             super.init(frame: .zero)
             wantsLayer = true
             setAccessibilityElement(true)

@@ -67,7 +67,7 @@ extension Library {
         let panel = NSOpenPanel()
         panel.title = "Track Folder"
         panel.prompt = "Track"
-        panel.message = "Choose a local folder. Review new photos and possible moves before updating the catalogue."
+        panel.message = "Choose a local folder. Review new photos and possible moves before updating the project."
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false

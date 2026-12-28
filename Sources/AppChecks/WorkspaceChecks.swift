@@ -1349,7 +1349,7 @@ let menuCheck = "--check-menu"
     }
     // It ended like a force quit, long after the project had opened.
     var list = ProjectList(home: home)
-    guard list.records.map(\.name) == ["Default catalogue", "Menu Other"], list.takeUnfinished() == nil else {
+    guard list.records.map(\.name) == ["Default project", "Menu Other"], list.takeUnfinished() == nil else {
         throw Failure("A force quit blames a project that had opened")
     }
     return true
@@ -2123,12 +2123,12 @@ private struct LateField: View {
     // The same folder again.
     lib.offeredCard = shoot
     try click(Page.importing.rawValue)
-    try waitFor("Import does not say what is already in the catalogue") { spoken.texts.contains("3 photos are already in the catalogue") }
-    guard spoken.contains("Import 0 photos"), !spoken.isSelected("1.jpg") else { throw Failure("Import offers photos that are already in the catalogue") }
+    try waitFor("Import does not say what is already in the project") { spoken.texts.contains("3 photos are already in the project") }
+    guard spoken.contains("Import 0 photos"), !spoken.isSelected("1.jpg") else { throw Failure("Import offers photos that are already in the project") }
     try click("Select photos already in the project")
-    guard spoken.contains("Import 3 photos"), spoken.isSelected("1.jpg") else { throw Failure("Photos in the catalogue cannot be ticked") }
+    guard spoken.contains("Import 3 photos"), spoken.isSelected("1.jpg") else { throw Failure("Photos in the project cannot be ticked") }
     try click("Deselect photos already in the project")
-    guard !spoken.isSelected("1.jpg") else { throw Failure("Photos in the catalogue cannot be unticked again") }
+    guard !spoken.isSelected("1.jpg") else { throw Failure("Photos in the project cannot be unticked again") }
     try click("3.jpg")
     try stage.click("1.jpg", modifiers: .shift)
     guard spoken.contains("Import 3 photos") else { throw Failure("Shift-click does not tick a range") }
@@ -3089,7 +3089,7 @@ private struct LateField: View {
     stale.ingest([files[0]], destination: out, photographer: "")
     try waitFor("Copy did not finish checking the restored destination") { stale.job == nil }
     guard stale.job == nil, stale.photos.isEmpty,
-          stale.error?.components(separatedBy: " · ").last == "Another catalogue entry already uses this destination.",
+          stale.error?.components(separatedBy: " · ").last == "Another project entry already uses this destination.",
           try lib.catalogue.load().map(\.rating) == [5] else {
         throw Failure("Copy replaced a restored photo")
     }
@@ -3330,11 +3330,11 @@ func checkMixedDeliveries(_ root: URL) throws {
         lib.ingest(files, destination: folder, photographer: "")
         try waitFor("Import did not end") { lib.job == nil }
     }
-    let failures = files.map { "\($0.path) · Destination \(folder.path) · Another catalogue entry already uses this destination." }
+    let failures = files.map { "\($0.path) · Destination \(folder.path) · Another project entry already uses this destination." }
     try runImport()
     guard lib.status.contains("7 failed"),
           lib.error?.components(separatedBy: "\n") == [lib.status, "7 photos · Destination \(folder.path) · " +
-            "Another catalogue entry already uses this destination. (conflict-1.jpg, conflict-2.jpg, conflict-3.jpg and 4 more)"],
+            "Another project entry already uses this destination. (conflict-1.jpg, conflict-2.jpg, conflict-3.jpg and 4 more)"],
           originals.allSatisfy({ !FileManager.default.fileExists(atPath: $0.url.path) }) else {
         throw Failure("Import hid a conflict or changed an existing copy")
     }
@@ -5416,7 +5416,7 @@ private func checkImportSafety() throws -> Bool {
         (ImportReceipt(added: 1, folder: nil, cancelled: false), "1 photo added. The file stays where it is."),
         (ImportReceipt(added: 12, folder: shoot, cancelled: false), "12 photos copied to Harbour."),
         (ImportReceipt(added: 5, skipped: 1, failed: 2, folder: shoot, cancelled: true),
-         "Cancelled. 5 photos copied to Harbour. 1 photo already in the catalogue. 2 photos failed."),
+         "Cancelled. 5 photos copied to Harbour. 1 photo already in the project. 2 photos failed."),
         (ImportReceipt(folder: nil, cancelled: true), "Cancelled. No photos added.")
     ] where receipt.text != text { throw Failure("Import says \(receipt.text)") }
     let card = URL(filePath: "/Volumes/EOS", directoryHint: .isDirectory)

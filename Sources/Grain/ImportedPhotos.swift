@@ -24,8 +24,8 @@ package enum ImportedPhotos {
     /// The folders in a few words, such as DROP 1 and DROP 2.
     package static func places(_ copies: some Collection<Copy>) -> String {
         let folders = Set(copies.map { $0.folder == nil ? "" : $0.url.deletingLastPathComponent().path })
-        guard folders.count > 1 else { return copies.first?.folder ?? "the catalogue" }
-        let names = Set(copies.map { $0.folder ?? "the catalogue" }).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        guard folders.count > 1 else { return copies.first?.folder ?? "the project" }
+        let names = Set(copies.map { $0.folder ?? "the project" }).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         return names.count == 1 ? names[0] : names.count == 2 ? names[0] + " and " + names[1] : "\(names.count) folders"
     }
 

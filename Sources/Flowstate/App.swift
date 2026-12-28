@@ -370,7 +370,7 @@ struct Workspace: View {
         .studioOverlay(presented: lib.upgrade != nil, cancel: lib.cancelPresentation) {
             if let change = lib.upgrade {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Catalogue updated").font(.system(size: Style.title, weight: .medium))
+                    Text("Project updated").font(.system(size: Style.title, weight: .medium))
                     StudioForm {
                         VStack(alignment: .leading, spacing: 10) {
                             if !change.changedRAW.isEmpty || !change.uncertainRAW.isEmpty {
@@ -383,11 +383,11 @@ struct Workspace: View {
                                 cameraCounts(change.uncertainRAW)
                             }
                             if change.count > 0 {
-                                Text("Review affected photos in **After update** until you close this catalogue or quit flowstate.")
+                                Text("Review affected photos in **After update** until you close this project or quit flowstate.")
                             }
                             Text("Photos with Distortion or Transform may crop in slightly to fill the frame. Check their edges.")
                             Text(change.backup.lastPathComponent).font(.fileName(Style.body)).textSelection(.enabled)
-                            Text("Older versions can’t open this catalogue now. To go back, open a copy of the backup with your previous version of flowstate.")
+                            Text("Older versions can’t open this project now. To go back, open a copy of the backup with your previous version of flowstate.")
                         }
                     }
                     HStack {
@@ -1068,7 +1068,7 @@ struct Workspace: View {
         .draggable(CollectionItem(id: item.id, url: item.url))
         .contextMenu {
             Button("Create Virtual Copy") { lib.select(item); lib.createCopy() }.disabled(!lib.canVersion)
-            Button(item.virtualCopy == nil ? "Remove Photo from Catalogue…" : "Remove Virtual Copy…") {
+            Button(item.virtualCopy == nil ? "Remove Photo from Project…" : "Remove Virtual Copy…") {
                 lib.select(item)
                 lib.askToRemove()
             }.disabled(!lib.canVersion)
