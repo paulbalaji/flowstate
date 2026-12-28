@@ -107,12 +107,30 @@ pub fn filter(pic: *Picture, scratch: std.mem.Allocator, op: anytype) !void {
         fn finish(self: @This(), picture: *Picture, first: usize, end: usize) void {
             for (first..end) |y| {
                 const pair = self.coarse.expand(y + picture.origin[1]);
-                for (picture.rows(y, y + 1), 0..) |*rgb, x| {
-                    const v = light(rgb.*);
-                    const guide = Op.remap(v, pair.at(x + picture.origin[0], v));
-                    rgb.* = self.filter_op.adjust(rgb.*, v, guide, y * picture.width + x);
+                const row = picture.rows(y, y + 1);
+                var x: usize = 0;
+                while (x + 4 <= row.len) : (x += 4)
+                    self.adjust(pair, row[x..][0..4], x + picture.origin[0], y * picture.width + x, 4);
+                if (x != row.len) {
+                    // Pad only the short final group. Clamp guide and mask
+                    // indices to its last real pixel, even at a section edge.
+                    var tail: [4][3]f32 = @splat(row[row.len - 1]);
+                    @memcpy(tail[0 .. row.len - x], row[x..]);
+                    self.adjust(pair, &tail, x + picture.origin[0], y * picture.width + x, row.len - x);
+                    @memcpy(row[x..], tail[0 .. row.len - x]);
                 }
             }
+        }
+
+        inline fn adjust(self: @This(), pair: Pair, pixels: *[4][3]f32, x: usize, i: usize, count: usize) void {
+            var samples: @Vector(4, f32) = undefined;
+            var guide: @Vector(4, f32) = undefined;
+            inline for (0..4) |j| {
+                const v = light(pixels[j]);
+                samples[j] = v;
+                guide[j] = Op.remap(v, pair.at(x + @min(j, count - 1), v));
+            }
+            self.filter_op.adjust(pixels, samples, guide, i, count);
         }
     };
     if (pic.guides) |g| if (g.phase != .scene)
