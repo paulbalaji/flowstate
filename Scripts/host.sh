@@ -15,8 +15,8 @@ if [[ $action == timing ]]; then
 fi
 # SwiftPM stops at the first target that does not compile. One run of CI shows the errors of all of them.
 swiftFailed() { [[ -z ${CI:-} ]] || Scripts/check-swift.sh >&2 || true; exit 1; }
-# Zig shows the output of a step only when it ends, so each says how long it took and how many cores it kept busy.
-timed() { local TIMEFORMAT="Building $1 took %R s, %P%% of a core"; time "${@:2}" >&2; }
+# Zig shows the output of a step only when it ends, so each says how long it took and how much processing that was.
+timed() { local TIMEFORMAT="Building $1 took %R s with %U s of processing"; time "${@:2}" >&2; }
 if [[ $action == library ]]; then timed "$3" "${build[@]}" "${@:2}" || swiftFailed; exit; fi
 if [[ $action == icon ]]; then
     xcrun swift Scripts/icon.swift .build/flowstate.iconset
