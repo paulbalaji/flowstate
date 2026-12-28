@@ -13,7 +13,7 @@ struct ExportPicture: View {
     let undo: (() -> Void)?
 
     private struct Request: Equatable {
-        let id: Photo.ID, edits: Edits, format: ExportFormat, space: ExportSpace, edge: Int
+        let id: Photo.ID, digest: String, edits: Edits, format: ExportFormat, space: ExportSpace, edge: Int
     }
     @ViewState private var image: CGImage?
     @ViewState private var problem: String?
@@ -21,8 +21,10 @@ struct ExportPicture: View {
     var body: some View {
         if let photo = photos.first(where: { $0.id == current }) ?? photos.first {
             let original = options.format == .raw
-            let source = paired[photo.id] ?? photo
-            let request = Request(id: source.id, edits: source.edits, format: options.format, space: options.space, edge: options.longEdge)
+            // The pair may have been chosen before Add verified its source.
+            let source = paired[photo.id].flatMap { pair in photos.first { $0.id == pair.id } } ?? photo
+            let request = Request(id: source.id, digest: source.digest, edits: source.edits,
+                                  format: options.format, space: options.space, edge: options.longEdge)
             VStack(spacing: 0) {
                 HStack {
                     Text(photoCountLabel(photos.count)).fontWeight(.medium)
