@@ -125,6 +125,10 @@ Run `Scripts/install.sh` to install or update the copy in `/Applications`.
 
 ## First shoot
 
+These instructions cover the upcoming 0.9.0. For the current download, see the [0.8.0 guide](https://github.com/paulbalaji/flowstate/blob/v0.8.0/README.md#first-shoot).
+
+Choose **New Project…** and save the project. The bar at the top switches between Import, Library, Develop and Export. Drag the space between the project name and the views to move the window.
+
 1. **Import** with ⇧⌘I. Choose **Add** to leave files in place or **Copy** to save them to another drive. You can start rating photos while Add reads their details.
 2. **Cull** in Grid (G), Loupe (E) or Compare (C). Press 1 to 5 to rate, 0 to clear, P to pick, X to reject and U to unflag. Hold Shift to advance. The flag is at the top left of the photo and the stars are below it. Rejected photos are dimmed. The status bar says which photo you are on, such as **42 of 800 photos**.
 3. **Develop** with D. Press R to crop, W for white balance, V for Monochrome, J for clipping, `\` for the original and Y for before and after. Click a slider’s name, then use `+` and `−` to change it. Double-click the name to reset it.
@@ -225,7 +229,7 @@ Under Metadata, click Credit to set the photographer, copyright and keywords for
 - Set the long edge. Smaller photos are not enlarged. With **Grain** on, a tight crop can grow to fit the requested size within the original frame. Full size keeps the crop’s own dimensions. Grain looks finer in smaller exports and stays the same size and strength when you crop at a fixed output size.
 - Set a size limit in KB. The app lowers quality to as little as 10% to fit. If that is not enough, the photo fails and its dimensions stay the same.
 - JPEGs are sRGB. JPEGs and TIFFs leave out location, camera details and Develop settings. They include the capture time shown in Library, including any correction. If the time is unknown, it stays blank. RAWs are exact copies, including any location or edits already inside them, unless you [include edits for Lightroom](#take-edits-to-lightroom).
-- JPEGs put transparent areas on white and keep full colour resolution even with a file size limit. New exports start at 80%. Try 70% for smaller files or 92% for fine detail. At 100%, flowstate still uses the Mac’s highest JPEG quality.
+- JPEGs put transparent areas on white and keep full colour resolution even with a file size limit. New exports start at 80%. Saved settings and presets keep their quality. Double-click the slider to reset it. Try 70% for smaller files or 92% for fine detail. At 100%, flowstate still uses the Mac’s highest JPEG quality.
 - For JPEG export of a RAW and JPEG pair, the JPEG is developed unless only the RAW has edits.
 - In **After export**, show the new JPEGs or TIFFs in Finder or open them together in an app you choose. Check its save settings first. It may change those files.
 
@@ -257,7 +261,7 @@ Before updating an older project, flowstate saves a dated backup beside it, such
 
 **Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the project or quit flowstate. Offline and unsupported RAW photos keep any saved previews with a warning. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
 
-flowstate reopens your last project. If it can’t, you’ll see Projects instead. Click its name at the top left or press ⇧⌘O to see every project as one picture of up to nine of its photos. They are spread over the days of the shoot, and photos that look nearly the same appear once. Picks come first, then photos with the most stars, and rejects stay out. Rest the pointer on a project to see its file path. Click a project to open it, use the arrow keys and Return, or type the start of any word in its name. From 0.9.0, rest the pointer on a project and more of its photos take turns in the picture, unless Reduce Motion or Low Power Mode is on. Esc takes you back. While flowstate exports, imports or backs up, you can look at the list but not switch.
+flowstate reopens your last project. If it can’t, you’ll see Projects instead. Click its name at the top left or press ⇧⌘O to see every project as one picture of up to nine of its photos. They are spread over the days of the shoot, and photos that look nearly the same appear once. Picks come first, then photos with the most stars, and rejects stay out. Click a project to open it, use the arrow keys and Return, or type the start of any word in its name. Rest the pointer on a project to see its file path. After you open it in 0.9.0, more of its photos take turns in the picture unless Reduce Motion or Low Power Mode is on. Esc takes you back. During import, export or backup, you can look at the list from Library or Develop but can’t switch projects. Leave the progress or results view in Export before opening Projects.
 
 **New Project…** (⌥⌘N) makes a new `.flowstate` project and **Open Other…** (⌘O) adds one that isn’t on the list. Right-click a project to show it in Finder, back it up or take it off the list. The file stays where it is, and ⌘Z brings the project back until you leave the screen. The list and its pictures stay on this Mac. If a project’s drive isn’t connected, you still see its picture and the name of the drive. Another drive with the same name isn’t taken for it. On FAT and exFAT drives flowstate can’t tell if another project was put in its place under the same name. If you copied a project to a new drive, add it with **Open Other…**.
 
@@ -357,7 +361,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **0.9.0** · One bar for the window buttons, project, Library and Develop. JPEGs that keep more colour detail, with our own encoder. Colour noise reduction you can see while you drag, or in 0.10.0 if it isn’t ready.
+- **0.9.0** · One bar for the project, Import, Library, Develop and Export. A project of your choice from the first start. JPEGs keep full colour resolution at every quality. Colour noise reduction you can see while you drag, or in 0.10.0 if it isn’t ready.
 - **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36), [removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) once the fills look right, [evening out a shoot](https://github.com/paulbalaji/flowstate/issues/135) once it can match enough photos, and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
 
 Tethering, HDR and panorama merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).
