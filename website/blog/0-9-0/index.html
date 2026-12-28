@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Four views in one bar, a project for every shoot, and JPEGs with full colour detail.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-29T12:00:00Z">
+  <meta property="og:url" content="https://flowstate.rocks/blog/0-9-0/">
+  <meta property="og:title" content="0.9.0 Release Notes · flowstate">
+  <meta property="og:description" content="Four views in one bar, a project for every shoot, and JPEGs with full colour detail.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/0-9-0/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="flowstate 0.9.0. Four views in one bar, a project for every shoot, and JPEGs with full colour detail. Part of a picture: Nine projects side by side, each with photos from the shoot and its name, photo count and dates below">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Four views in one bar, a project for every shoot, and JPEGs with full colour detail.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>0.9.0 Release Notes · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/0-9-0/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when" data-gap="the release date. Set it here, in article:published_time, on the home page, /blog/ and /releases/">29 December 2026</p>
+        <h1 id="title">0.9.0 Release Notes</h1>
+        <p class="line">Four views in one bar, a project for every shoot, and JPEGs with full colour detail.</p>
+      </div>
+      <div>
+        <p>Import and Export are now views of their own beside Library and Develop, instead of windows on top of your photos. Your edits stay as they are.</p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.9.0/flowstate-0.9.0.zip">Download 0.9.0</a> <span>Free and open source. <a href="#before">Before you update</a></span></p>
+      </div>
+    </section>
+
+    <section class="measured whole" aria-labelledby="bar-title">
+      <div>
+        <h2 id="bar-title">One bar instead of two</h2>
+        <p>The project is beside the window buttons, and all four views are on the right. Your photos get the space. Click the project to see the others, or drag the empty part of the bar to move the window.</p>
+      </div>
+      <figure class="tops">
+        <p>0.8.1</p>
+        <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/top-081-tall.avif"><source type="image/avif" srcset="/photos/top-081.avif"><img src="/photos/top-081.jpg" fetchpriority="high" width="2640" height="330" alt="The top of the window in 0.8.1. A title bar sits above a second bar with the project, Library and Develop"></picture>
+        <p>0.9.0</p>
+        <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/top-090-tall.avif"><source type="image/avif" srcset="/photos/top-090.avif"><img src="/photos/top-090.jpg" fetchpriority="high" width="2640" height="330" alt="The top of the window in 0.9.0. One bar has the window buttons, the project and Import, Library, Develop and Export"></picture>
+        <figcaption>Both windows are equally wide. We drew them in the background, so the window buttons are grey.</figcaption>
+      </figure>
+    </section>
+
+    <fieldset class="pick app">
+      <legend>View</legend>
+      <h2>Four views</h2>
+      <p>Export uses the photos you selected in Library. Check each one with ← and →, then press Return. Import and Export keep your choices if you look at something else in between.</p>
+      <input id="import" name="view" type="radio">
+      <input id="library" name="view" type="radio">
+      <input id="develop" name="view" type="radio">
+      <input id="export" name="view" type="radio" checked>
+      <p class="bar">
+        <label for="import">Import</label>
+        <label for="library">Library</label>
+        <label for="develop">Develop</label>
+        <label for="export">Export</label>
+        <a class="one" href="/screenshots/import.jpg" tabindex="-1">Full size</a>
+        <a class="two" href="/screenshots/library.jpg" tabindex="-1">Full size</a>
+        <a class="three" href="/screenshots/develop.jpg" tabindex="-1">Full size</a>
+        <a class="four" href="/screenshots/export.jpg" tabindex="-1">Full size</a>
+      </p>
+      <a class="one" href="/screenshots/import.jpg" aria-label="Import, full size">
+        <picture>
+          <source type="image/avif" srcset="/screenshots/import-1320.avif 1320w, /screenshots/import.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
+          <img src="/screenshots/import-1320.jpg" width="2640" height="1648" loading="lazy"
+               alt="Twelve photos in Import, all ticked, with the source on the left and Add or Copy on the right">
+        </picture>
+      </a>
+      <a class="two" href="/screenshots/library.jpg" aria-label="Library, full size">
+        <picture>
+          <source type="image/avif" srcset="/screenshots/library-1320.avif 1320w, /screenshots/library.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
+          <img src="/screenshots/library-1320.jpg" width="2640" height="1660" loading="lazy"
+               alt="Twelve photos in Library with flags and star ratings. Folders are grouped by day on the left, with camera details on the right">
+        </picture>
+      </a>
+      <a class="three" href="/screenshots/develop.jpg" aria-label="Develop, full size">
+        <picture>
+          <source type="image/avif" srcset="/screenshots/develop-1320.avif 1320w, /screenshots/develop.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
+          <img src="/screenshots/develop-1320.jpg" width="2640" height="1660" loading="lazy"
+               alt="A sunlit cliff in Develop with the histogram and tone sliders on the right and twelve photos in the filmstrip">
+        </picture>
+      </a>
+      <a class="four" href="/screenshots/export.jpg" aria-label="Export, full size">
+        <picture>
+          <source type="image/avif" srcset="/screenshots/export-1320.avif 1320w, /screenshots/export.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
+          <img src="/screenshots/export-1320.jpg" width="2640" height="1648" loading="lazy"
+               alt="The same cliff in Export with six photos in the filmstrip, and format, quality, names and folder on the right">
+        </picture>
+      </a>
+    </fieldset>
+
+    <section class="beside" aria-labelledby="projects-title">
+      <div>
+        <h2 id="projects-title">Every shoot is a project</h2>
+        <p>There’s no default project any more. Choose New Project… or drop photos, a folder or a card on Projects, and pick where to save it. Your originals stay in place.</p>
+        <p>Press ⇧⌘O to see all your projects. Rest the pointer on one to see more of its photos.</p>
+        <p><a href="/features/projects/">Projects and backups</a></p>
+      </div>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/wall-tall.avif"><source type="image/avif" srcset="/photos/wall.avif"><img src="/photos/wall.jpg" data-card="0% 0% 1.4" loading="lazy" width="2160" height="1350" alt="Nine projects side by side, each with photos from the shoot and its name, photo count and dates below"></picture>
+    </section>
+
+    <section class="boasts" aria-label="The biggest gains over 0.8.0">
+        <!-- times: boasts -->
+        <ul>
+          <li><strong>70% less</strong> Memory still in use after 20 TIFFs<span>6,206 MB down to 1,849 MB</span></li>
+          <li><strong>49% less</strong> Peak memory for 20 TIFFs with the limits for 8 GB<span>5,578 MB down to 2,827 MB</span></li>
+          <li><strong>24% less</strong> Size of 20 JPEGs at 80% instead of 92%<span>357 MB down to 270 MB</span></li>
+        </ul>
+        <!-- /times -->
+        <p>On an M5 Pro with 48 GB. For the limits, we made flowstate use only as much memory as it does on a Mac with 8 GB. We haven’t tried it on such a Mac. Expect less from a smaller or older Mac. Gains are rounded down. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.9.0.json">All measurements</a></p>
+    </section>
+
+    <section class="prose" aria-labelledby="noise-title">
+      <h2 id="noise-title">Colour Noise</h2>
+      <div>
+        <p data-gap="the new Colour Noise measurements. The home page, /releases/ and the post for 0.8.0 need a line about them too">[The new measurements go here.]</p>
+      </div>
+    </section>
+
+    <section class="measured" aria-labelledby="export-title">
+      <div>
+        <h2 id="export-title">JPEGs with full colour detail</h2>
+        <p>Below 100% quality, macOS saves the colours of a JPEG at half the resolution. We now write these JPEGs ourselves and keep all of it.</p>
+        <p>New exports start at 80% instead of 92%. The times and sizes here compare these defaults, not the same quality. Settings you’ve saved keep theirs, and at 92% a file can be larger than before.</p>
+        <p><a href="/features/export/">How to export</a></p>
+      </div>
+        <!-- times: export -->
+        <figure class="times bars">
+          <div role="img" aria-label="Export 20 photos as JPEGs, 4.7 s before and 4.0 s now.">
+            <p>Export 20 photos as JPEGs <strong>1.1x faster</strong></p>
+            <div><span>0.8.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>4.7 s</span></div>
+            <div><span>0.9.0</span><svg class="new" width="84.639%"><rect width="100%" height="100%"/></svg><span>4.0 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="21.361%" x2="21.361%" y2="100%"/><text x="21.361%" y="100%" dy="1.4em">1 s</text><line x1="42.722%" x2="42.722%" y2="100%"/><text x="42.722%" y="100%" dy="1.4em">2 s</text><line x1="64.083%" x2="64.083%" y2="100%"/><text x="64.083%" y="100%" dy="1.4em">3 s</text><line x1="85.444%" x2="85.444%" y2="100%"/><text x="85.444%" y="100%" dy="1.4em">4 s</text></svg>
+          </div>
+          <figcaption>Shorter is better. Medians of five runs on an M5 Pro with 48 GB, until the last file was written. 14 RAWs and 6 JPEGs with edits, at full size. 0.8.1 exports the same way as 0.8.0. JPEGs at each version’s default, 92% in 0.8.0 and 80% in 0.9.0.</figcaption>
+        </figure>
+        <!-- /times -->
+    </section>
+
+    <section class="costs" aria-label="What it costs your Mac">
+      <div>
+        <h2>File size</h2>
+        <p>Smaller because of the lower default quality.</p>
+        <!-- times: size -->
+        <figure class="times bars">
+          <div role="img" aria-label="Export 20 photos as JPEGs, 357 MB before and 270 MB now.">
+            <p>Export 20 photos as JPEGs <strong>24% less</strong></p>
+            <div><span>0.8.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>357 MB</span></div>
+            <div><span>0.9.0</span><svg class="new" width="75.607%"><rect width="100%" height="100%"/></svg><span>270 MB</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="28.044%" x2="28.044%" y2="100%"/><text x="28.044%" y="100%" dy="1.4em">100 MB</text><line x1="56.088%" x2="56.088%" y2="100%"/><text x="56.088%" y="100%" dy="1.4em">200 MB</text><line x1="84.133%" x2="84.133%" y2="100%"/><text x="84.133%" y="100%" dy="1.4em">300 MB</text></svg>
+          </div>
+          <figcaption>Shorter is better. All 20 files together. JPEGs at each version’s default, 92% in 0.8.0 and 80% in 0.9.0.</figcaption>
+        </figure>
+        <!-- /times -->
+      </div>
+      <div>
+        <h2>Memory after TIFFs</h2>
+        <p>flowstate now gives most of it back.</p>
+        <!-- times: left -->
+        <figure class="times bars">
+          <div role="img" aria-label="Export 20 photos as TIFFs, 6,206 MB before and 1,849 MB now. The same TIFFs with the limits for 8 GB, 4,263 MB before and 1,015 MB now.">
+            <p>Export 20 photos as TIFFs <strong>70% less</strong></p>
+            <div><span>0.8.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>6,206 MB</span></div>
+            <div><span>0.9.0</span><svg class="new" width="29.796%"><rect width="100%" height="100%"/></svg><span>1,849 MB</span></div>
+            <p>The same TIFFs with the limits for 8 GB <strong>76% less</strong></p>
+            <div><span>0.8.0</span><svg class="old" width="68.689%"><rect width="100%" height="100%"/></svg><span>4,263 MB</span></div>
+            <div><span>0.9.0</span><svg class="new" width="16.356%"><rect width="100%" height="100%"/></svg><span>1,015 MB</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="48.344%" x2="48.344%" y2="100%"/><text x="48.344%" y="100%" dy="1.4em">3,000 MB</text><line x1="96.688%" x2="96.688%" y2="100%"/><text x="96.688%" y="100%" dy="1.4em">6,000 MB</text></svg>
+          </div>
+          <figcaption>Shorter is better. The memory macOS still counted for flowstate 10 seconds after the last TIFF. The bars show the average of two runs of 0.8.0 and one run of 0.9.0. TIFFs in Display P3.</figcaption>
+        </figure>
+        <!-- /times -->
+      </div>
+      <div>
+        <h2>Processor work</h2>
+        <p>This isn’t how long you wait. The bars leave out the graphics chip.</p>
+        <!-- times: processor -->
+        <figure class="times bars">
+          <div role="img" aria-label="Export 20 photos as JPEGs, 19.9 s before and 17.7 s now.">
+            <p>Export 20 photos as JPEGs <strong>10% less</strong></p>
+            <div><span>0.8.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>19.9 s</span></div>
+            <div><span>0.9.0</span><svg class="new" width="89.280%"><rect width="100%" height="100%"/></svg><span>17.7 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="25.164%" x2="25.164%" y2="100%"/><text x="25.164%" y="100%" dy="1.4em">5 s</text><line x1="50.327%" x2="50.327%" y2="100%"/><text x="50.327%" y="100%" dy="1.4em">10 s</text><line x1="75.491%" x2="75.491%" y2="100%"/><text x="75.491%" y="100%" dy="1.4em">15 s</text></svg>
+          </div>
+          <figcaption>Shorter is better. Medians on an M5 Pro with 48 GB. This adds up every processor core, so it can be longer than the wait. JPEGs at each version’s default, 92% in 0.8.0 and 80% in 0.9.0.</figcaption>
+        </figure>
+        <!-- /times -->
+      </div>
+      <div>
+        <h2>Peak memory</h2>
+        <p>The most flowstate used at once.</p>
+        <!-- times: memory -->
+        <figure class="times bars">
+          <div role="img" aria-label="Export 20 photos as JPEGs, 4,218 MB before and 3,754 MB now. Export 20 photos as TIFFs, 7,835 MB before and 4,969 MB now. The same TIFFs with the limits for 8 GB, 5,578 MB before and 2,827 MB now.">
+            <p>Export 20 photos as JPEGs <strong>11% less</strong></p>
+            <div><span>0.8.0</span><svg class="old" width="53.838%"><rect width="100%" height="100%"/></svg><span>4,218 MB</span></div>
+            <div><span>0.9.0</span><svg class="new" width="47.914%"><rect width="100%" height="100%"/></svg><span>3,754 MB</span></div>
+            <p>Export 20 photos as TIFFs <strong>36% less</strong></p>
+            <div><span>0.8.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>7,835 MB</span></div>
+            <div><span>0.9.0</span><svg class="new" width="63.421%"><rect width="100%" height="100%"/></svg><span>4,969 MB</span></div>
+            <p>The same TIFFs with the limits for 8 GB <strong>49% less</strong></p>
+            <div><span>0.8.0</span><svg class="old" width="71.193%"><rect width="100%" height="100%"/></svg><span>5,578 MB</span></div>
+            <div><span>0.9.0</span><svg class="new" width="36.082%"><rect width="100%" height="100%"/></svg><span>2,827 MB</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="51.053%" x2="51.053%" y2="100%"/><text x="51.053%" y="100%" dy="1.4em">4,000 MB</text></svg>
+          </div>
+          <figcaption>Shorter is better. The most memory macOS counted for flowstate at once, in the highest run of each job on an M5 Pro with 48 GB. 0.9.0 exported each set of TIFFs only once. JPEGs at each version’s default, 92% in 0.8.0 and 80% in 0.9.0. TIFFs in Display P3.</figcaption>
+        </figure>
+        <!-- /times -->
+      </div>
+    </section>
+
+    <section class="measured whole" aria-labelledby="path-title">
+      <div>
+        <h2 id="path-title">How a RAW becomes a JPEG</h2>
+        <p>The last two steps used to be done by macOS. Now flowstate does them.</p>
+      </div>
+      <figure class="path">
+        <div>
+          <p>0.8.1 <span class="by">Done by macOS</span></p>
+          <div role="img" aria-label="The RAW comes from the drive. The processor unpacks it. The graphics chip works out the colours, does lens, colour noise and profile, then tone, colour and clarity. The processor does sharpening, crop and grain. macOS converts the picture to sRGB on the graphics chip and writes a JPEG with half the colour detail on the processor. The file goes to the drive. Both chips share the memory.">
+            <b>Processor</b><b>Shared memory</b><b>Graphics chip</b>
+            <span>RAW on the drive</span>
+            <span>Unpack the RAW</span>
+            <span class="graphics across">Work out the colours</span>
+            <span class="graphics">Lens, colour noise, profile</span>
+            <span class="graphics">Tone, colour, clarity</span>
+            <span class="across">Sharpening, crop, grain</span>
+            <span class="graphics across mac">Convert to sRGB</span>
+            <span class="across mac">JPEG, half the colour detail</span>
+            <span>JPEG on the drive</span>
+          </div>
+        </div>
+        <div>
+          <p>0.9.0 <span>Now done by flowstate</span></p>
+          <div role="img" aria-label="The RAW comes from the drive. The processor unpacks it. The graphics chip works out the colours, does lens, colour noise and profile, then tone, colour and clarity. The processor does sharpening, crop and grain. flowstate converts the picture to sRGB on the graphics chip and writes a JPEG with full colour detail on the processor. The file goes to the drive. Both chips share the memory.">
+            <b>Processor</b><b>Shared memory</b><b>Graphics chip</b>
+            <span>RAW on the drive</span>
+            <span>Unpack the RAW</span>
+            <span class="graphics across">Work out the colours</span>
+            <span class="graphics">Lens, colour noise, profile</span>
+            <span class="graphics">Tone, colour, clarity</span>
+            <span class="across">Sharpening, crop, grain</span>
+            <span class="graphics across moved">Convert to sRGB</span>
+            <span class="across moved">JPEG, full colour detail</span>
+            <span>JPEG on the drive</span>
+          </div>
+        </div>
+        <figcaption>A Leica Q3 RAW, exported at full size and below 100% quality. The boxes don’t show time. At 100%, macOS still writes the JPEG. For a TIFF in Display P3 or sRGB, flowstate converts the colours and macOS writes the file. To recognise an export later, 0.8.1 opened the finished JPEG once more. 0.9.0 uses the picture it already has. With Glow on, or without Highlights, Shadows, Clarity or Dehaze, “Tone, colour, clarity” stays on the processor in both versions.</figcaption>
+      </figure>
+    </section>
+
+    <section class="facts" aria-labelledby="smaller-title">
+      <h2 id="smaller-title">Smaller changes</h2>
+      <ul>
+        <li><strong>After an export</strong> Open the finished JPEGs or TIFFs together in Finder or in an app you choose. Export Again remembers it.</li>
+        <li><strong>Edit while it exports</strong> The line under Export fills up as the files are written.</li>
+        <li><strong>Changed your mind?</strong> Remove a photo in Export, and ⌘Z brings it back.</li>
+        <li><strong>Import</strong> The photos you can see load first.</li>
+        <li><strong>Selected photos</strong> In Develop and Loupe, ← and → keep your selection. B adds only the photo in front of you to the target collection.</li>
+        <li><strong>Transparent areas</strong> They stay white in JPEGs larger than 4,096 pixels too.</li>
+      </ul>
+    </section>
+
+    <section class="prose" id="before" aria-labelledby="before-title">
+      <h2 id="before-title">Before you update</h2>
+      <div>
+        <p>If you added photos without naming a project, 0.9.0 moves them once into a project called Photos in Pictures → flowstate. Photos Backup is beside it. If the name was taken, look for Photos 2.</p>
+        <p>If flowstate can’t write to Pictures, the project goes into its own folder instead. You’ll still find it in Projects.</p>
+        <p data-gap="the word that 0.8.0 opens a moved project. The sentence below is ready, so then only delete this attribute">You can go back to 0.7.0, 0.8.0 or 0.8.1: it opens <strong>Photos</strong> with your latest edits, so leave the backup alone. 0.6.0 and earlier can’t open these projects.</p>
+        <p>Updating from 0.6.0 or earlier? Read <a href="/blog/0-7-0/#before">the notes for 0.7.0</a> first.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="all-title">
+      <h2 id="all-title">Release notes and plans</h2>
+      <div>
+        <p><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.9.0">Full release notes for 0.9.0</a> · <a href="/roadmap/">Roadmap</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

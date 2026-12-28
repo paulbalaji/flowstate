@@ -59,20 +59,25 @@ legend, .pick input { position: absolute; width: 1px; height: 1px; overflow: hid
 .bar a { margin-left: auto; padding: .625rem 0; color: var(--text) }
 input:nth-of-type(1):checked ~ * label:nth-of-type(1), input:nth-of-type(1):checked ~ .bar label:nth-of-type(1),
 input:nth-of-type(2):checked ~ * label:nth-of-type(2), input:nth-of-type(2):checked ~ .bar label:nth-of-type(2),
-input:nth-of-type(3):checked ~ * label:nth-of-type(3) { color: var(--bright) }
+input:nth-of-type(3):checked ~ * label:nth-of-type(3), input:nth-of-type(4):checked ~ * label:nth-of-type(4) { color: var(--bright) }
 input:nth-of-type(1):checked ~ * label:nth-of-type(1)::after,
 input:nth-of-type(2):checked ~ * label:nth-of-type(2)::after,
-input:nth-of-type(3):checked ~ * label:nth-of-type(3)::after { background: var(--red) }
+input:nth-of-type(3):checked ~ * label:nth-of-type(3)::after,
+input:nth-of-type(4):checked ~ * label:nth-of-type(4)::after { background: var(--red) }
 input:nth-of-type(1):focus-visible ~ * label:nth-of-type(1),
 input:nth-of-type(2):focus-visible ~ * label:nth-of-type(2),
-input:nth-of-type(3):focus-visible ~ * label:nth-of-type(3) { outline: 2px solid var(--bright); outline-offset: 2px }
+input:nth-of-type(3):focus-visible ~ * label:nth-of-type(3),
+input:nth-of-type(4):focus-visible ~ * label:nth-of-type(4) { outline: 2px solid var(--bright); outline-offset: 2px }
 input:nth-of-type(1):not(:checked) ~ :not(.view) .one, input:nth-of-type(1):not(:checked) ~ .one,
 input:nth-of-type(2):not(:checked) ~ :not(.view) .two, input:nth-of-type(2):not(:checked) ~ .two,
-input:nth-of-type(3):not(:checked) ~ :not(.view) .three { display: none }
+input:nth-of-type(3):not(:checked) ~ :not(.view) .three, input:nth-of-type(3):not(:checked) ~ .three,
+input:nth-of-type(4):not(:checked) ~ :not(.view) .four, input:nth-of-type(4):not(:checked) ~ .four { display: none }
 
 .app h2 + p { max-width: 44rem; margin: 1rem 0 1.25rem }
 .app .bar { margin-bottom: .5rem }
 .app > a { display: block; cursor: zoom-in; outline: 1px solid var(--line) }
+/* The views differ by a few pixels in height. Nothing below them moves. */
+.app > a img { aspect-ratio: 132 / 83; object-fit: contain; object-position: 0 0 }
 .app > a:hover { outline-color: #555 }
 .app > a:focus-visible { outline: 2px solid var(--bright) }
 
@@ -222,7 +227,7 @@ tbody [scope=rowgroup] { padding-top: 1.25rem; color: var(--bright); font-weight
 tbody tr:not(:first-child) > * { border-top: 1px solid var(--line) }
 td:last-child { color: var(--bright) }
 .prose .fine { margin-top: 1.25rem; font-size: .875rem }
-/* What got faster, in words, bars and a table. Scripts/release_times.py draws them. 0.7.0 is grey, 0.8.0 is red. */
+/* What got faster, in words, bars and a table. Scripts/release_times.py draws them. The version before is grey, the new one red. */
 .boasts { padding-top: clamp(2rem, 4vw, 3.5rem) }
 .boasts ul { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.75rem var(--gutter) }
 .boasts strong { display: block; margin-bottom: .5rem; font-size: clamp(1.75rem, 3.6vw, 4rem); line-height: 1.05; letter-spacing: -.04em }
@@ -259,14 +264,19 @@ td:last-child { color: var(--bright) }
 .times p span { display: block; font-size: .875rem; color: var(--text) }
 .costs { display: grid; gap: 3.5rem var(--gutter); grid-template-columns: 1fr 1fr }
 .costs h2 + p { margin: 1rem 0 1.75rem }
+/* The top of the window in two versions. */
+.tops { padding: 0 }
+.tops p { margin: 0 0 .5rem; color: var(--bright); font-weight: 600 }
+.tops picture + p { margin-top: 1.5rem }
 /* The way of a RAW through the Mac. Each chip is a frame, and the memory they share lies in between.
-   It runs across the page, or down it where there is less room. Red marks what moved in 0.8.0. */
+   It runs across the page, or down it where there is less room. Red marks what changed, light grey what macOS did. */
 .whole { grid-template-columns: minmax(0, 1fr); container-type: inline-size }
 .path { padding: 0; font-size: .875rem; line-height: 1.25 }
 .path > div + div { margin-top: 2.5rem }
 .path p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1.25rem; margin: 0 0 .625rem; color: var(--bright); font-size: 1rem; font-weight: 600 }
 .path p span { color: var(--text); font-size: .875rem; font-weight: 400 }
 .path p span::before { content: ""; display: inline-block; width: .75rem; height: .75rem; margin-right: .5rem; vertical-align: -.0625rem; background: var(--red) }
+.path p .by::before { background: #a3a3a3 }
 .path [role] { display: grid }
 .path figcaption { margin-top: 1.25rem; line-height: 1.5 }
 .path b { padding: .5rem .625rem; border: 1px solid #4a4a4a; font-size: .8125rem; font-weight: 400 }
@@ -274,6 +284,7 @@ td:last-child { color: var(--bright) }
 .path [role] span { position: relative; display: flex; align-items: center; padding: .375rem .5rem; background: #333; color: var(--bright) }
 /* Not bold, or a label can wrap differently and the two versions no longer line up. */
 .path [role] .moved { background: var(--red); color: #000 }
+.path [role] .mac { background: #a3a3a3; color: #000 }
 .path [role] span:first-of-type, .path [role] span:last-of-type { background: none; outline: 1px solid #767676; outline-offset: -1px }
 .path span:nth-of-type(1) { --n: 1 }
 .path span:nth-of-type(2) { --n: 2 }
@@ -336,7 +347,7 @@ td:last-child { color: var(--bright) }
 @media (forced-colors: active) {
   .path [role] span { outline: 1px solid; outline-offset: -1px }
   .path [role] span + span::after { background: CanvasText }
-  .path p span::before, .path [role] .moved { forced-color-adjust: none }
+  .path p span::before, .path [role] :is(.moved, .mac) { forced-color-adjust: none }
 }
 /* A few sentences next to a picture. */
 .beside { display: grid; grid-template-columns: 1fr 1.6fr; gap: 1.75rem var(--gutter); align-items: center }
@@ -401,6 +412,7 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .releases > li { grid-template-rows: auto 1fr }
 }
 @media (max-width: 40rem) {
+  .app .bar { gap: 1.125rem }
   /* The footer has this link too. */
   .hub { display: none }
   .slide img { aspect-ratio: 4 / 5; max-height: 62svh; object-position: 50% 50% }

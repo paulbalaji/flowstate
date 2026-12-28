@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="The plan for flowstate 0.9.0 is a window that looks more like a Mac app and JPEGs that keep more colour detail. In 0.10.0 we want to try more work on the GPU. See what’s on hold.">
+  <meta name="description" content="The plan for flowstate 0.10.0 is a mask for skies, better noise reduction at high ISO and less work for each export. See what’s on hold and why.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/roadmap/">
   <meta property="og:title" content="Roadmap · flowstate">
-  <meta property="og:description" content="The plan for flowstate 0.9.0 is a window that looks more like a Mac app and JPEGs that keep more colour detail. In 0.10.0 we want to try more work on the GPU. See what’s on hold.">
+  <meta property="og:description" content="The plan for flowstate 0.10.0 is a mask for skies, better noise reduction at high ISO and less work for each export. See what’s on hold and why.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/roadmap/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -15,7 +15,7 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Roadmap, flowstate">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="The plan for flowstate 0.9.0 is a window that looks more like a Mac app and JPEGs that keep more colour detail. In 0.10.0 we want to try more work on the GPU. See what’s on hold.">
+  <meta name="twitter:description" content="The plan for flowstate 0.10.0 is a mask for skies, better noise reduction at high ISO and less work for each export. See what’s on hold and why.">
   <meta name="theme-color" content="#0e0e0e">
   <title>Roadmap · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/roadmap/">
@@ -45,23 +45,18 @@
       </div>
       <ol class="releases">
         <li id="next">
-          <h2>0.9.0 <span class="when">Planned</span></h2>
-          <ul>
-            <li><strong>Look like a Mac app</strong> Put the window buttons, project, Library and Develop in one bar. The photo gets the space back.</li>
-            <li><strong>JPEGs with more colour detail</strong> Write them ourselves, because macOS halves the colour resolution below 100% quality.</li>
-            <li><strong>Colour noise</strong> See the result while you drag the slider.</li>
-          </ul>
-        </li>
-        <li>
           <h2>0.10.0 <span class="when">Planned</span></h2>
           <ul>
-            <li><strong>Keep the photo on the GPU</strong> Since 0.8.0 it does most of the work on RAWs. Next we’ll try to keep them there until they’re on screen. We’ll switch only if it’s clearly faster and photos look the same.</li>
+            <li><strong><a href="/features/masks/#limits">Sky mask</a></strong> Select the sky with one click, without drawing it.</li>
+            <li><strong><a href="/features/high-iso/">Noise reduction</a></strong> Try a small neural network on high ISO RAWs. It ships only if it keeps the detail that’s in the photo.</li>
+            <li><strong><a href="/features/lens-blur/">Depth for Lens Blur</a></strong> Try a new way to measure it, on the graphics chip. The blur stays on hold until cables and leaves hold up.</li>
+            <li><strong>Less work per export</strong> Do light edits at full size on the graphics chip too. We’ll switch only if sliders stay as quick while photos export.</li>
+            <li><strong>100% while you export</strong> Use less memory for it on Macs with 8 GB.</li>
           </ul>
         </li>
         <li class="later">
           <h2>Later <span class="when">Planned</span></h2>
           <ul>
-            <li><strong><a href="/features/projects/">Projects</a></strong> Drop photos on Projects to name your first shoot and go straight to Import.</li>
             <li><strong><a href="/features/lens-blur/">Lens Blur</a></strong> On hold while cables and backlit leaves still break up.</li>
             <li><strong><a href="/features/remove-objects/">Remove objects</a></strong> On hold. Too many of the filled gaps still look wrong.</li>
             <li><strong><a href="/features/even-out/">Even out a shoot</a></strong> On hold. It can’t match enough photos from real events yet.</li>

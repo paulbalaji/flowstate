@@ -1,0 +1,51 @@
+{
+  "preliminary": true,
+  "versions": ["0.8.0", "0.9.0"],
+  "settings": ["80%", "92%"],
+  "sources": {
+    "export": "0.8.0 at 92% and e6931356 at 80%, five pairs in alternating order after one to warm up",
+    "tiff": "ab555358, with the same sources as 0.8.0, twice. c01b0846 once"
+  },
+  "boasts": {
+    "tiff.left": "Memory still in use after 20 TIFFs",
+    "tiff8.memory": "Peak memory for 20 TIFFs with the limits for 8 GB",
+    "jpeg.size": "Size of 20 JPEGs at 80% instead of 92%"
+  },
+  "charts": {
+    "export": {
+      "rows": ["export"], "unit": "s", "step": 1000,
+      "how": "Medians of five runs on an M5 Pro with 48 GB, until the last file was written. 14 RAWs and 6 JPEGs with edits, at full size. 0.8.1 exports the same way as 0.8.0."
+    }
+  },
+  "work": {
+    "processor": {
+      "unit": "s", "step": 5000,
+      "how": "Medians on an M5 Pro with 48 GB. This adds up every processor core, so it can be longer than the wait."
+    },
+    "memory": {
+      "unit": "MB", "step": 4000,
+      "how": "The most memory macOS counted for flowstate at once, in the highest run of each job on an M5 Pro with 48 GB. 0.9.0 exported each set of TIFFs only once."
+    },
+    "size": {
+      "unit": "MB", "step": 100,
+      "how": "All 20 files together."
+    },
+    "left": {
+      "unit": "MB", "step": 3000,
+      "how": "The memory macOS still counted for flowstate 10 seconds after the last TIFF. The bars show the average of two runs of 0.8.0 and one run of 0.9.0."
+    },
+    "rows": [
+      {"id": "jpeg", "name": "Export 20 photos as JPEGs", "processor": [19870, 17740], "memory": [4218.2, 3754.1], "size": [356.58, 269.60], "includes": "JPEGs at each version’s default, 92% in 0.8.0 and 80% in 0.9.0."},
+      {"id": "tiff", "name": "Export 20 photos as TIFFs", "memory": [7835, 4969], "left": [6205.5, 1849], "includes": "TIFFs in Display P3."},
+      {"id": "tiff8", "name": "The same TIFFs with the limits for 8 GB", "memory": [5578, 2827], "left": [4262.5, 1015], "includes": "TIFFs in Display P3."}
+    ]
+  },
+  "table": [
+    {
+      "name": "Export",
+      "rows": [
+        {"id": "export", "name": "Export 20 photos as JPEGs", "ms": [4681.42, 3962.32], "includes": "JPEGs at each version’s default, 92% in 0.8.0 and 80% in 0.9.0."}
+      ]
+    }
+  ]
+}
