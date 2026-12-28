@@ -400,7 +400,7 @@ private struct ImportPhotos: NSViewRepresentable {
             self.url = url
             self.selection = selection
             let copy = selection.known[url]
-            already = copy.map { "Already in " + ($0.folder ?? "the catalogue") }
+            already = copy.map { $0.folder.map { "Already in " + $0 } ?? "In catalogue" }
             super.init(frame: .zero)
             wantsLayer = true
             setAccessibilityElement(true)
