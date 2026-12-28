@@ -417,3 +417,49 @@ Keeping all 724 MB of the developed Q3 cut the second pan from 663 to 20 ms at I
 ### Reject copying a quarter on one thread
 
 Retaining a nearby quarter instead reduced the Q3 peak increase to 181 MB. At ISO 12,500 the second move fell from 633.92 to 17.24 ms, with 3.380 and 0.012 CPU seconds respectively. Peak footprint through that draw fell from 2,227 to 2,142 MB. But on the α7 IV at ISO 12,800, copying rows on one thread left the first move 3.65% slower across ten pairs, including a repeat because the ranges overlapped. The median rose from 342.03 to 354.52 ms, CPU from 1.796 to 1.802 seconds, with both peaks at 1,356 MB. This exceeded the 3% limit. Reverted `e7ea4bc0`.
+
+### Reject copying the quarter in parallel
+
+`f31f12ec` used the existing strip workers to copy the rows. It cut the wait for a second nearby pan on the Q3 by 97%, well beyond the 40% target. The largest first-move increase was 2.50%. Peak footprint rose by at most 183 MB. **Reverted** because Sharpening p95 at ISO 12,500 on the Q3 rose by 11.99%, above the 5% limit. All three trials are out. The app still computes the full scene on each of these moves.
+
+The trial saved up to a quarter of the unmasked RAW after Dehaze, centred on the requested area, plus the whole-photo noise estimate. A hit required coverage of every pixel needed by the filters and projection. Detail, geometry, vignette, grain and delivery still ran. A longer jump replaced the section. Local edits alone still developed just the requested area and its margin.
+
+The budget was zero below 16 GiB, including 8 GiB. On both 16 and 48 GiB the existing 65 MP limit for one decoded original bounded the quarter to 195 MB at 12 bytes per pixel. The Q3 used 181 MB. The first memory warning released the section and prevented reuse until pressure returned to normal. Leaving 100%, leaving the photo or starting a slider drag also released it. The key included the original digest, the photo or virtual copy and all edits. Masks bypassed reuse.
+
+### Paired measurements of the parallel copy
+
+Apple M5 Pro, 48 GiB, Zig 0.17.1 safe and Swift 6.4.4 release. Alternating original and trial builds in exclusive timing slots. One warm-up pair then five pairs per file. Q3 times varied enough to repeat both ISOs with the order reversed. All ten measured pairs per Q3 file are included below. The stage breakdown above used a separate instrumented build.
+
+Both builds used the same 1,920 × 1,280 viewport, 160 px margin and 640 px horizontal move. Exposure +0.30, Contrast +16, Highlights −30, Shadows +24, Whites +12, Blacks −10, Texture +15, Clarity +12, Vibrance +15, Saturation +8 and default RAW colour noise reduction. Times and CPU are medians per move. Peak is the largest process footprint through each move.
+
+| Camera and ISO | Move | Before ms | Trial ms | Change % | CPU before s | CPU trial s | Peak before MB | Peak trial MB |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Q3 100 | First | 637.58 | 653.5 | 2.5 | 3.412 | 3.428 | 1773 | 1780 |
+| Q3 100 | Second | 635.74 | 17.3 | -97.28 | 3.397 | 0.019 | 1862 | 1780 |
+| Q3 12,500 | First | 642.62 | 655.6 | 2.02 | 3.457 | 3.481 | 2141 | 2140 |
+| Q3 12,500 | Second | 641.65 | 16.74 | -97.39 | 3.453 | 0.019 | 2229 | 2140 |
+| α7 IV 100 | First | 351.76 | 360.4 | 2.46 | 1.838 | 1.866 | 1158 | 1158 |
+| α7 IV 100 | Second | 351.44 | 15.1 | -95.7 | 1.844 | 0.018 | 1279 | 1158 |
+| α7 IV 12,800 | First | 359.48 | 360.79 | 0.36 | 1.849 | 1.873 | 1357 | 1356 |
+| α7 IV 12,800 | Second | 350.23 | 16.18 | -95.38 | 1.854 | 0.019 | 1477 | 1356 |
+
+For each Q3 control we took the median of the p95 times from 60 updates per run, scheduled at up to 120 Hz after preparing the guides. CPU is per 60 updates. Peak includes preparation. Sharpening produced 60 sharp frames per run on both builds, timed through the offscreen draw. Exposure and Texture produced none on either build. Those timings end when Fit is ready to draw.
+
+| ISO | Control | p95 before ms | p95 trial ms | Change % | CPU before s | CPU trial s | Peak before MB | Peak trial MB |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 100 | Exposure | 10.85 | 10.27 | -5.35 | 0.088 | 0.097 | 2154 | 2337 |
+| 100 | Texture | 8.04 | 8.0 | -0.48 | 0.118 | 0.133 | 2154 | 2337 |
+| 100 | Sharpening | 8.92 | 8.54 | -4.29 | 0.128 | 0.144 | 2154 | 2337 |
+| 12,500 | Exposure | 10.55 | 9.33 | -11.53 | 0.087 | 0.093 | 2521 | 2702 |
+| 12,500 | Texture | 7.96 | 7.9 | -0.74 | 0.119 | 0.124 | 2521 | 2702 |
+| 12,500 | Sharpening | 8.25 | 9.24 | 11.99 | 0.129 | 0.131 | 2521 | 2702 |
+
+At ISO 12,500 the Sharpening p95 ranges overlapped (5.70 to 9.03 ms before, 6.85 to 9.85 ms with the trial). The medians missed the limit in both orders. The timings do not establish a cause. The next useful test is to isolate that drag with the section already released, then compare actual presentation times with the same starting conditions.
+
+### Pixel and state checks
+
+For 33 public RAWs, the SHA-256 hashes of 132 native sections and the decoded 16-bit pixels of 33 TIFF exports matched the original build. The sections included adjoining centre patches and opposite corners. Edits included +5 EV, Shadows +100, a steep curve, grain, noise reduction and rotation. No colour tuning or new Lightroom comparison.
+
+Coverage included Q3 60 MP, GR III up to ISO 51,200, α7 IV compressed 12/14-bit, lossless and uncompressed, EOS 5D Mark IV regular, Dual Pixel, mRAW and sRAW, EOS R6 Mark III RAW and C-RAW, converted Canon DNGs, ZR lossless FX/DX sizes and crops, and three iPhone 18 Pro rear cameras in lossless JPEG ProRAW. No ZR High Efficiency, iPhone JPEG XL or Bayer DNG comparison.
+
+A separate 41-step check compared fresh and reused sections through edit changes, Heal, Grain, Glow, masks, virtual copies, Before and After, zoom and photo changes. It simulated memory warnings and 8 and 16 GiB limits. An offline check caught stale exposure at the second move when edit invalidation was disabled. These checks exercised the underlying calls. Physical 8 and 16 GiB Macs and live window interaction remain unchecked.
