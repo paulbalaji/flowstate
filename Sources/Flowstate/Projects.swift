@@ -55,19 +55,17 @@ final class Projects {
             }
         } else { resume() }
         started = true
-        // Closing the window ends the app too.
-        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                // A number typed without Return counts too, even if another app is in front.
-                if let entry = self.library?.keyboard.entry { entry.window?.makeFirstResponder(nil) }
-                _ = self.library?.keepEverything()
-                self.forgetRemoved()
-                self.remember()
-                // Quitting is no crash, however long the drive takes.
-                self.list.settle()
-            }
-        }
+        NotificationCenter.default.addObserver(self, selector: #selector(willTerminate), name: NSApplication.willTerminateNotification, object: nil)
+    }
+
+    @objc private func willTerminate(_ notification: Notification) {
+        // A number typed without Return counts too, even if another app is in front.
+        if let entry = library?.keyboard.entry { entry.window?.makeFirstResponder(nil) }
+        _ = library?.keepEverything()
+        forgetRemoved()
+        remember()
+        // Quitting is no crash, however long the drive takes.
+        list.settle()
     }
 
     private func resume() {

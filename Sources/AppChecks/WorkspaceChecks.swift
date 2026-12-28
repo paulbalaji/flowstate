@@ -76,7 +76,8 @@ import os
                 if took > .seconds(10) { print("SLOW \(took.components.seconds) s · \(name)") }
             }
             do {
-                guard try body() else { throw Failure("This Mac cannot run it") }
+                // These checks drive the run loop themselves. Drain each one's closed windows before the next.
+                guard try autoreleasepool(invoking: body) else { throw Failure("This Mac cannot run it") }
                 print("PASS " + name)
             } catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
         }
