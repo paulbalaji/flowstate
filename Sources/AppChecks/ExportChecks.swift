@@ -238,7 +238,7 @@ private enum ExportExit: String, CaseIterable {
                     lib.keyboard.rows.allObjects.contains { $0.window === stage.window && $0.focused }
                 }
                 try stage.key(124, "\u{f703}")
-                guard lib.exportDraft?.options.quality == 0.93, lib.current == lib.visible[1].id else {
+                guard lib.exportDraft?.options.quality == options.quality + 0.01, lib.current == lib.visible[1].id else {
                     throw Failure("Tab and → did not adjust Quality: \(stage.state), \(lib.exportDraft?.options.quality ?? 0)")
                 }
                 try stage.key(48, "\t")
