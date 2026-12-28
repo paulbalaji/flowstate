@@ -1,10 +1,19 @@
-//! Copies of large buffers that cost only the pages written later.
+//! Large buffers that cost only the pages written.
 const std = @import("std");
 const allocator = std.heap.page_allocator;
 const darwin = @import("builtin").os.tag.isDarwin();
 
 extern "c" const mach_task_self_: u32;
 extern "c" fn mach_vm_remap(target: u32, address: *u64, size: u64, mask: u64, flags: c_int, source: u32, from: u64, copy: c_int, current: *c_int, maximum: *c_int, inheritance: c_uint) c_int;
+
+/// Reserve uninitialised storage without touching every page in safe builds.
+/// Pair with release, even when only part of the buffer was used.
+pub fn reserve(comptime T: type, count: usize) ![]T {
+    if (count == 0) return &.{};
+    const bytes = try std.math.mul(usize, count, @sizeOf(T));
+    const memory = allocator.rawAlloc(bytes, .of(T), @returnAddress()) orelse return error.OutOfMemory;
+    return @as([*]T, @ptrCast(@alignCast(memory)))[0..count];
+}
 
 /// The caller owns the result and gives it back with release.
 pub fn copy(comptime T: type, source: []const T) ![]T {
@@ -18,10 +27,13 @@ pub fn copy(comptime T: type, source: []const T) ![]T {
         if (mach_vm_remap(mach_task_self_, &address, offset + bytes.len, 0, 1, mach_task_self_, @intFromPtr(bytes.ptr) - offset, 1, &protection[0], &protection[1], 1) == 0)
             return @as([*]T, @ptrFromInt(@as(usize, @intCast(address)) + offset))[0..source.len];
     }
-    return allocator.dupe(T, source);
+    const result = try reserve(T, source.len);
+    @memcpy(result, source);
+    return result;
 }
 
 pub fn release(comptime T: type, memory: []const T) void {
+    if (memory.len == 0) return;
     const bytes = std.mem.sliceAsBytes(memory);
     const offset = @intFromPtr(bytes.ptr) % std.heap.pageSize();
     // A checked free first writes over every page, which would copy them all.

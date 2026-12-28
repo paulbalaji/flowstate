@@ -10,6 +10,7 @@ const RGB = patch.RGB;
 const luminance = @import("neighbourhood.zig").luminance;
 const Allocator = std.mem.Allocator;
 const strips = @import("develop.zig").strips;
+const buffers = @import("pages.zig");
 const pages = std.heap.page_allocator;
 
 fn scalar(f: f32) RGB {
@@ -164,10 +165,8 @@ pub fn apply(store: anytype, w: usize, h: usize, full_edge: usize, set: *const r
     if (set.locked) return error.UnknownVersion;
     if (!matchesOriginal(set, w, h, full_edge)) return error.InvalidPicture;
     // Address space for the whole photo. Only the pages a repair visits use memory.
-    const bytes = try std.math.mul(usize, w * h, @sizeOf([3]f32));
-    const memory = pages.rawAlloc(bytes, .of(f32), @returnAddress()) orelse return error.OutOfMemory;
-    defer pages.rawFree(memory[0..bytes], .of(f32), @returnAddress());
-    const pixels = @as([*][3]f32, @ptrCast(@alignCast(memory)))[0 .. w * h];
+    const pixels = try buffers.reserve([3]f32, w * h);
+    defer buffers.release([3]f32, pixels);
     const image = Image{ .pixels = pixels, .width = w, .height = h };
     const window = Window(@TypeOf(store)){ .store = store, .pixels = pixels, .width = w };
     const reach = try pages.alloc([2]patch.Box, set.record.spots.len);
