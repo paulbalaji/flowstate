@@ -83,6 +83,9 @@ bool sg_metal_warm(void) {
         const Pass passes[] = {
             {"bayerGreen", 1}, {"bayerColour", 1}, {"bayerVotes"}, {"cameraCrop"},
             {"bayerGreen"}, {"bayerColour"},
+            {"clearMeter"}, {"readMeter"}, {"sumMeter"}, {"groupMeter"}, {"finishMeter"},
+            {"cameraMeans"}, {"cameraRatios"}, {"cameraCoarse"}, {"cameraRestore"},
+            {"cameraRatios", 1}, {"cameraResidual"}, {"cameraDetail"}, {"cameraRestore", 1},
             {"nativeProfile"}, {"colour", canvas | 3}, {"colour", canvas | 1}, {"colour", 2}, {"colour"},
             {"sceneRows"}, {"sceneKey"}, {"sceneKey", 1}, {"reduceGuide"}, {"reduceGuide", 1},
             {"expandGuide"}, {"expandGuide", 1}, {"expandGuide", 2}, {"deliver", canvas},
@@ -209,15 +212,15 @@ bool sg_metal_lens(const uint16_t *source, size_t bytes, uint16_t *target, size_
 }
 
 void *sg_metal_prepare(size_t bytes, size_t tables, void *samples, size_t sharedBytes, void *linear,
-                       void **pixels, void **output, void **data) {
+                       void **pixels, void **output, void **data, void *camera) {
     @autoreleasepool {
         if (!sg_metal_library()) return NULL;
         SGPreview *picture = [SGPreview new];
         picture->queue = [library.device newCommandQueue];
         const size_t sizes[] = {bytes, bytes / 3 * 2, tables};
         if (samples) {
-            picture->buffers[0] = borrowed(samples, sharedBytes);
-            if (!picture->buffers[0]) return NULL;
+            picture->buffers[0] = camera ? (__bridge id<MTLBuffer>)camera : borrowed(samples, sharedBytes);
+            if (picture->buffers[0].contents != samples || picture->buffers[0].length < sharedBytes) return NULL;
         }
         if (linear) {
             picture->buffers[1] = borrowed(linear, bytes);
@@ -296,6 +299,13 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
 // The light of the whole photo, for a section of it.
 void sg_metal_lend(void *handle, void *whole) {
     ((__bridge SGPreview *)handle)->buffers[11] = ((__bridge SGPreview *)whole)->buffers[8];
+}
+
+// Only the camera buffer crosses the boundary. The queue, scratch and
+// lookup tables retire with the command that produced it.
+void *sg_metal_camera(void *handle, bool filtered) {
+    SGPreview *picture = (__bridge SGPreview *)handle;
+    return (__bridge_retained void *)picture->buffers[filtered ? 1 : 0];
 }
 
 void sg_metal_release(void *handle) {

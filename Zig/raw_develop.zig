@@ -39,6 +39,8 @@ const Plane = struct {
     // Native decoder codes or area averages, in the same units. The
     // reduced handle owns just one plane, including fractional samples.
     storage: []Camera = &.{},
+    // Owned with storage. Derived frames sharing the pages borrow both.
+    buffer: ?*@import("preview.zig").CameraBuffer = null,
     averages: []Linear = &.{},
     floor: f64 = 0,
     pooled: f64 = 0,
@@ -467,7 +469,12 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
 }
 
 fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize) c_int {
-    frame.meter = tone.estimate(allocator, frame.pixels(frame.colour), frame.sensorWidth()) catch {
+    const pixels = frame.pixels(frame.colour);
+    const reading = if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test)
+        @import("preview.zig").meterCamera(&frame.colour.buffer, pixels, frame.sensorWidth())
+    else
+        tone.estimate(allocator, pixels, frame.sensorWidth());
+    frame.meter = reading catch {
         sg_raw_release(frame);
         return 6;
     };
@@ -500,7 +507,7 @@ pub export fn sg_raw_colour(src: *const Prepared, amount: f32, detail: f32, smoo
             var weights: [3]f32 = undefined;
             for (&weights, 0..) |*v, i| v.* = @floatCast(t.forward[3 + i] / t.neutral[i]);
             const settings = stages.Settings{ .chroma = amount, .chroma_detail = detail, .smoothness = smoothness };
-            const plane = @import("raw_chroma.zig").filter(allocator, pixels, w, model, weights, t.neutral, src.iso, &settings) catch {
+            const plane = @import("raw_chroma.zig").filter(allocator, pixels, w, model, weights, t.neutral, src.iso, &settings, &dst.colour.buffer) catch {
                 allocator.destroy(dst);
                 return 5;
             };
@@ -571,6 +578,7 @@ pub export fn sg_raw_repair(src: *const Prepared, set: *const @import("spot_reco
     const dst = allocator.create(Prepared) catch return 4;
     dst.* = src.*;
     dst.source = src;
+    dst.colour.buffer = null;
     dst.cube = null;
     dst.spread = null;
     dst.noise_curve = null;
@@ -593,6 +601,9 @@ pub export fn sg_raw_repair(src: *const Prepared, set: *const @import("spot_reco
 
 pub export fn sg_raw_release(frame: ?*Prepared) void {
     const f = frame orelse return;
+    if (f.colour.buffer) |buffer| {
+        if (f.source == null or f.source.?.colour.buffer != buffer) buffer.release();
+    }
     if (f.source) |src| {
         if (f.colour.storage.ptr != src.colour.storage.ptr) pages.release(Camera, f.colour.storage);
         if (f.colour.averages.ptr != src.colour.averages.ptr) allocator.free(f.colour.averages);
@@ -720,6 +731,7 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
     dst.mosaic = &.{};
     if (dst.model == .canon5d4) dst.model.canon5d4.shadows.storage = null;
     dst.colour.storage = &.{};
+    dst.colour.buffer = null;
     dst.colour.averages = allocator.alloc(Linear, w * h) catch {
         allocator.destroy(dst);
         return 5;

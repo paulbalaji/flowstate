@@ -57,7 +57,13 @@ fn pair(v: @Vector(2, f64)) [2]f32 {
 
 const Metal = opaque {};
 pub extern fn sg_metal_available() bool;
-extern fn sg_metal_prepare(usize, usize, ?*anyopaque, usize, ?[*]sdr.Linear, *[*]f32, *[*]Pixel, **Tables) ?*Metal;
+pub const CameraBuffer = opaque {
+    pub fn release(self: *CameraBuffer) void {
+        if (comptime @import("builtin").os.tag == .macos) sg_metal_release(@ptrCast(self));
+    }
+};
+extern fn sg_metal_camera(*Metal, bool) *CameraBuffer;
+extern fn sg_metal_prepare(usize, usize, ?*anyopaque, usize, ?[*]sdr.Linear, *[*]f32, *[*]Pixel, **Tables, ?*CameraBuffer) ?*Metal;
 extern fn sg_metal_render(*Metal, *const [11]usize, [*]const Pass, usize, [*]const u8, usize, [*]const *anyopaque, usize, *f64, ?*anyopaque) bool;
 extern fn sg_metal_lend(*Metal, *const Metal) void;
 extern fn sg_metal_release(*Metal) void;
@@ -567,6 +573,71 @@ const Plan = struct {
         @memcpy(std.mem.asBytes(&pass.parameters)[0..bytes.len], bytes);
     }
 };
+
+// Keep the camera plane in sensor order. Both colour noise and nativeProfile
+// borrow these same pages, and a retry always reads the untouched input.
+fn cameraPasses(camera: *?*CameraBuffer, plan: *Plan, source: []const [3]u16, destination: ?[][3]u16, table: []const u8) ![3]f32 {
+    var input: [*]f32 = undefined;
+    var output: [*]Pixel = undefined;
+    var data: *Tables = undefined;
+    const src = std.mem.sliceAsBytes(source);
+    const bytes = if (destination) |dst| std.mem.sliceAsBytes(dst).len else 24;
+    const metal = sg_metal_prepare(bytes, @max(16, table.len), @constCast(src.ptr), src.len, if (destination) |dst| @ptrCast(@alignCast(dst.ptr)) else null, &input, &output, &data, camera.*) orelse return error.Metal;
+    defer sg_metal_release(metal);
+    if (table.len != 0) @memcpy(@as([*]u8, @ptrCast(data))[0..table.len], table);
+    var seconds: f64 = 0;
+    for (0..2) |_| {
+        if (sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) {
+            camera.* = sg_metal_camera(metal, destination != null);
+            if (destination != null) return @splat(0);
+            return @as(*const [3]f32, @ptrCast(@alignCast(output))).*;
+        }
+    }
+    return error.Metal;
+}
+
+pub fn meterCamera(camera: *?*CameraBuffer, source: []const [3]u16, width: usize) !tone.Meter {
+    const cols = width / 8;
+    const rows = source.len / width / 8;
+    if (cols * rows == 0) return .{};
+    var plan = Plan{};
+    const bins = 1 << 22;
+    const blocks = bins / 256;
+    const groups = blocks / 128;
+    plan.sizes[3] = bins * 4;
+    plan.sizes[4] = blocks * 8;
+    plan.sizes[5] = groups * 8;
+    plan.add("clearMeter", 0, bins, 1, .{ 3, 0, 0, 0 }, @as(u32, 0));
+    plan.add("readMeter", 0, cols, rows, .{ 0, 3, 0, 0 }, @as(u32, @intCast(width)));
+    plan.add("sumMeter", 0, blocks, 1, .{ 3, 4, 0, 0 }, @as(u32, 0));
+    plan.add("groupMeter", 0, groups, 1, .{ 4, 5, 0, 0 }, @as(u32, 0));
+    plan.add("finishMeter", 0, 1, 1, .{ 3, 4, 5, 1 }, @as(u32, 0));
+    const reading = try cameraPasses(camera, &plan, source, null, &.{});
+    return .{ .pivot_ev = reading[0], .bright = reading[1], .dark = reading[2] };
+}
+
+pub fn colourCamera(camera: *?*CameraBuffer, source: []const [3]u16, destination: [][3]u16, settings: @import("raw_chroma.zig").Filter, clips: []const u8, high: bool) !void {
+    var plan = Plan{};
+    const w = settings.width;
+    const h = settings.height;
+    const cols = (w + 7) / 8;
+    const rows = (h + 7) / 8;
+    const count = @as(usize, cols) * rows;
+    plan.sizes[3] = count * 12;
+    plan.sizes[4] = count * 12;
+    plan.add("cameraMeans", 0, cols, rows, .{ 0, 3, 0, 0 }, settings);
+    plan.add("cameraRatios", @intFromBool(high), cols, rows, .{ 3, 4, 0, 0 }, settings);
+    if (high) {
+        plan.sizes[5] = count * 16;
+        plan.sizes[6] = count * 4;
+        plan.add("cameraResidual", 0, cols, rows, .{ 3, 4, 5, 6 }, settings);
+        plan.add("cameraDetail", 0, cols, rows, .{ 4, 5, 6, 3 }, settings);
+    } else {
+        plan.add("cameraCoarse", 0, cols, rows, .{ 3, 4, 0, 0 }, settings);
+    }
+    plan.add("cameraRestore", @intFromBool(high), w, h, .{ 0, 3, 1, 0 }, settings);
+    _ = try cameraPasses(camera, &plan, source, destination, clips);
+}
 
 // Quadratic spacing resolves the ProPhoto toe to less than half a code.
 // Round-trip every possible camera output, including near-black samples.
@@ -1090,7 +1161,7 @@ pub const Preview = struct {
         if (count > self.capacity) {
             // Grow once, not at every step of the same drag.
             const room = count + count / 4;
-            const metal = sg_metal_prepare(room * 12, @sizeOf(Tables), null, 0, null, &self.input, &self.output, &self.tables) orelse return error.Metal;
+            const metal = sg_metal_prepare(room * 12, @sizeOf(Tables), null, 0, null, &self.input, &self.output, &self.tables, null) orelse return error.Metal;
             sg_metal_release(self.metal);
             self.metal = metal;
             self.capacity = room;
@@ -1141,7 +1212,7 @@ pub fn nativeScene(pic: *d.Picture, s: d.Settings, source: ?raw.Source) !void {
     var input: [*]f32 = undefined;
     var pixels: [*]Pixel = undefined;
     var tables: *Tables = undefined;
-    const metal = sg_metal_prepare(w * h * 12, @sizeOf(Tables), if (samples) |v| v.ptr else null, if (samples) |v| v.len else 0, pic.rows(0, h).ptr, &input, &pixels, &tables) orelse return error.Metal;
+    const metal = sg_metal_prepare(w * h * 12, @sizeOf(Tables), if (samples) |v| v.ptr else null, if (samples) |v| v.len else 0, pic.rows(0, h).ptr, &input, &pixels, &tables, if (frame) |f| f.colour.buffer else null) orelse return error.Metal;
     defer sg_metal_release(metal);
 
     var plan = Plan{ .native = true };
@@ -1198,7 +1269,7 @@ fn profileRect(frame: *const raw.Prepared, options: raw.Settings, output: []sdr.
     var pixels: [*]Pixel = undefined;
     var tables: *Tables = undefined;
     const samples = frame.colour.storage[0 .. frame.width * frame.height];
-    const metal = sg_metal_prepare(output.len * @sizeOf(sdr.Linear), @sizeOf(Tables), samples.ptr, std.mem.sliceAsBytes(samples).len, output.ptr, &input, &pixels, &tables) orelse return error.Metal;
+    const metal = sg_metal_prepare(output.len * @sizeOf(sdr.Linear), @sizeOf(Tables), samples.ptr, std.mem.sliceAsBytes(samples).len, output.ptr, &input, &pixels, &tables, frame.colour.buffer) orelse return error.Metal;
     defer sg_metal_release(metal);
     try Preview.camera(tables, frame, options);
     _, const dx, const dy = sensorSteps(frame);
@@ -1228,7 +1299,7 @@ pub fn deliverNative(pic: *d.Picture, rect: region.Rect, output: [*]Pixel) !void
     var pixels: [*]Pixel = undefined;
     var tables: *Tables = undefined;
     const bytes = std.mem.sliceAsBytes(pic.pixels);
-    const metal = sg_metal_prepare(rect.width * @min(rect.height, 512) * 12, @sizeOf(Tables), bytes.ptr, bytes.len, null, &input, &pixels, &tables) orelse return error.Metal;
+    const metal = sg_metal_prepare(rect.width * @min(rect.height, 512) * 12, @sizeOf(Tables), bytes.ptr, bytes.len, null, &input, &pixels, &tables, null) orelse return error.Metal;
     defer sg_metal_release(metal);
     tables.delivery = delivery_codes;
     var plan = Plan{};
@@ -1311,7 +1382,7 @@ fn prepare(w: usize, h: usize, edge: usize, src: Source, input: *[*]f32, memory:
     var tables: *Tables = undefined;
     const samples: ?[*]sdr.Linear = if (memory) |bytes| @ptrCast(@alignCast(bytes.ptr)) else if (src.frame) |frame| frame.colour.averages.ptr else null;
     const shared = if (memory) |bytes| bytes.len else w * h * 12;
-    const metal = sg_metal_prepare(w * h * 12, @sizeOf(Tables), samples, shared, null, input, &output, &tables) orelse {
+    const metal = sg_metal_prepare(w * h * 12, @sizeOf(Tables), samples, shared, null, input, &output, &tables, null) orelse {
         allocator.destroy(p);
         return null;
     };

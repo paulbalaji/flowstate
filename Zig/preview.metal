@@ -2132,3 +2132,266 @@ kernel void cameraCrop(device const ushort *source [[buffer(0)]], device packed_
     }
     target[pos.y * size.x + pos.x] = rgb;
 }
+
+// An 8 x 8 sum has 22 bits. Accumulate the exact histogram once, before
+// colour noise reduction. Only the three tone statistics leave the GPU.
+struct ExposureBin { uint count; float ev; };
+
+kernel void clearMeter(device uint *bins [[buffer(0)]], uint i [[thread_position_in_grid]]) {
+    bins[i] = 0;
+}
+
+kernel void readMeter(device const packed_ushort3 *source [[buffer(0)]], device atomic_uint *bins [[buffer(1)]],
+                      constant uint &width [[buffer(5)]], uint2 p [[thread_position_in_grid]]) {
+    uint sum = 0;
+    for (uint y = 0; y < 8; ++y) {
+        uint first = (8 * p.y + y) * width + 8 * p.x;
+        for (uint x = 0; x < 8; ++x) sum += source[first + x].g;
+    }
+    atomic_fetch_add_explicit(bins + max(256u, sum), 1u, memory_order_relaxed);
+}
+
+kernel void sumMeter(device const uint *bins [[buffer(0)]], device ExposureBin *blocks [[buffer(1)]],
+                     uint i [[thread_position_in_grid]]) {
+    ExposureBin block = {};
+    for (uint j = i * 256; j < (i + 1) * 256; ++j) {
+        uint n = bins[j];
+        if (n) {
+            block.count += n;
+            block.ev += n * (6.f - log2(float(j)));
+        }
+    }
+    blocks[i] = block;
+}
+
+kernel void groupMeter(device const ExposureBin *blocks [[buffer(0)]], device ExposureBin *groups [[buffer(1)]],
+                       uint i [[thread_position_in_grid]]) {
+    ExposureBin group = {};
+    for (uint j = i * 128; j < (i + 1) * 128; ++j) {
+        group.count += blocks[j].count;
+        group.ev += blocks[j].ev;
+    }
+    groups[i] = group;
+}
+
+float meterRank(uint rank, device const uint *bins, device const ExposureBin *blocks, device const ExposureBin *groups) {
+    uint i = 0;
+    while (i < 127 && rank >= groups[i].count) rank -= groups[i++].count;
+    uint j = i * 128;
+    while (j < (i + 1) * 128 - 1 && rank >= blocks[j].count) rank -= blocks[j++].count;
+    uint k = j * 256;
+    while (k < (j + 1) * 256 - 1 && rank >= bins[k]) rank -= bins[k++];
+    return float(k) / 64;
+}
+
+kernel void finishMeter(device const uint *bins [[buffer(0)]], device const ExposureBin *blocks [[buffer(1)]],
+                        device const ExposureBin *groups [[buffer(2)]], device float *out [[buffer(3)]]) {
+    uint count = 0;
+    float sum = 0;
+    for (uint i = 0; i < 128; ++i) {
+        count += groups[i].count;
+        sum += groups[i].ev;
+    }
+    uint last = count - 1;
+    float tail = float(last) * .0001f;
+    uint r = uint(tail);
+    float bright = -mix(log2(meterRank(last-r, bins, blocks, groups)),
+                        log2(meterRank(last-r-1, bins, blocks, groups)), fract(tail));
+    float dark = -mix(log2(meterRank(r, bins, blocks, groups)),
+                      log2(meterRank(r+1, bins, blocks, groups)), fract(tail));
+    float pivot = -log2(.18f);
+    if (dark > bright) pivot += clamp(4 * (sum / count - bright) / (dark - bright) - 2, -2.f, 2.f);
+    out[0] = pivot;
+    out[1] = meterRank(last - count / 100, bins, blocks, groups) / 65535;
+    out[2] = meterRank(count / 100, bins, blocks, groups) / 65535;
+}
+
+// Native camera colour noise. Pool chromaticity on the same 8 x 8 grid
+// as raw_chroma, then interpolate it without moving the measured grain.
+namespace cameraNoise {
+struct Filter {
+    uint width, height;
+    float strength, tolerance, radius, margin;
+    packed_float3 weights, neutral, gain, shot, read, rate;
+};
+
+inline float total(float3 v) { return (v.x + v.y) + v.z; }
+
+inline float luminance(float3 rgb, constant Filter &f) {
+    float y = total(rgb * f.weights);
+    float3 corrected = rgb * f.gain;
+    float peak = max(max(corrected.r, corrected.g), corrected.b);
+    float share = y / max(1e-30f, peak);
+    float rise = max(0.f, share - .0501f);
+    return peak <= 0 || share >= .0699f ? y : peak * (.06f + rise * rise / .0396f);
+}
+
+inline float3 variance(float3 mean, constant Filter &f) {
+    return (f.shot * mean + float3(f.read) + 1) / float3(16, 32, 16);
+}
+
+inline float3 unclipped(float3 mean, device const float2 *table) {
+    for (uint c = 0; c < 3; ++c) {
+        device const float2 *curve = table + c * 64;
+        if (mean[c] >= curve[63].x) continue;
+        uint a = 0, b = 63;
+        while (b - a > 1) {
+            uint centre = (a + b) / 2;
+            if (curve[centre].x <= mean[c]) a = centre;
+            else b = centre;
+        }
+        if (!a) b = 4;
+        float span = curve[b].x - curve[a].x;
+        float t = span > 0 ? (mean[c] - curve[a].x) / span : 0;
+        mean[c] = max(0.f, mix(curve[a].y, curve[b].y, t));
+    }
+    return mean;
+}
+}
+
+kernel void cameraMeans(device const packed_ushort3 *source [[buffer(0)]], device RGB *cells [[buffer(1)]],
+                        constant cameraNoise::Filter &f [[buffer(5)]], uint2 p [[thread_position_in_grid]],
+                        uint2 size [[threads_per_grid]]) {
+    uint2 end = min((p + 1) * 8, uint2(f.width, f.height));
+    uint3 sum = 0;
+    for (uint y = p.y * 8; y < end.y; ++y)
+        for (uint x = p.x * 8; x < end.x; ++x) sum += uint3(source[y * f.width + x]);
+    uint2 span = end - p * 8;
+    cells[p.y * size.x + p.x] = float3(sum) / (span.x * span.y);
+}
+
+kernel void cameraRatios(device const RGB *cells [[buffer(0)]], device RGB *ratios [[buffer(1)]],
+                         device const float2 *table [[buffer(4)]], constant cameraNoise::Filter &f [[buffer(5)]],
+                         uint2 position [[thread_position_in_grid]], uint2 extent [[threads_per_grid]]) {
+    int2 p = int2(position), size = int2(extent);
+    using namespace cameraNoise;
+    int i = p.y * size.x + p.x;
+    float3 centre = cells[i];
+    float3 scale = features ? .5f / (3 * (1 + f.margin * sqrt(2.f/3))) / variance(centre, f)
+                            : float3(1 / (1 + 1.125f * total(f.shot * centre + float3(f.read))));
+    int radius = int(ceil(f.radius));
+    float edge = f.radius + 1 - radius;
+    float3 pooled = 0;
+    float weight = 0;
+    for (int y = max(0, p.y-radius); y <= min(size.y-1, p.y+radius); ++y) {
+        for (int x = max(0, p.x-radius); x <= min(size.x-1, p.x+radius); ++x) {
+            float3 value = cells[y * size.x + x];
+            float3 d = value - centre;
+            float distance = total(d * d * scale);
+            bool outer = abs(x-p.x) == uint(radius) || abs(y-p.y) == uint(radius);
+            float w = (outer ? edge : 1.f) / (1 + distance * distance);
+            pooled += w * value;
+            weight += w;
+        }
+    }
+    float3 mean = pooled / weight;
+    if (features) {
+        float3 colour = unclipped(mean, table);
+        float y = luminance(colour, f);
+        float spread = total(variance(colour, f) * f.weights * f.weights) / weight;
+        float doubt = spread / max(y, sqrt(spread));
+        ratios[i] = (colour + float3(f.neutral) * doubt) / (max(0.f, y) + doubt);
+    } else {
+        float3 sigma = sqrt(float3(f.read) + 1);
+        float3 tail = max(0.f, 2 - mean / sigma);
+        float3 colour = max(0.f, mean - .15625f * sigma * tail * tail);
+        float y = luminance(colour, f);
+        float doubt = total(f.read) / max(1.f, total(mean));
+        ratios[i] = y > 0 ? (colour + float3(f.neutral) * doubt) / (y + doubt) : float3(f.neutral);
+    }
+}
+
+kernel void cameraCoarse(device RGB *cells [[buffer(0)]], device const RGB *ratios [[buffer(1)]],
+                         constant cameraNoise::Filter &f [[buffer(5)]], uint2 position [[thread_position_in_grid]], uint2 extent [[threads_per_grid]]) {
+    int2 p = int2(position), size = int2(extent);
+    using namespace cameraNoise;
+    int i = p.y * size.x + p.x;
+    float3 centre = cells[i], near = ratios[i];
+    float noise = total(f.shot * centre + float3(f.read));
+    float y = luminance(centre, f);
+    float scale = y * y / (1 + .140625f * noise);
+    float3 pooled = 0;
+    float weight = 0;
+    for (int j = max(p.y % 3, p.y - 6); j <= min(size.y - 1, p.y + 6); j += 3) {
+        for (int k = max(p.x % 3, p.x - 6); k <= min(size.x - 1, p.x + 6); k += 3) {
+            float3 value = ratios[j * size.x + k];
+            float3 d = value - near;
+            float distance = total(d * d) * scale;
+            float w = 1 / (1 + distance * distance);
+            pooled += w * value;
+            weight += w;
+        }
+    }
+    float share = noise / max(1.f, noise + .5f * total(centre * centre));
+    cells[i] = near + share * (pooled / weight - near);
+}
+
+kernel void cameraResidual(device const RGB *cells [[buffer(0)]], device const RGB *ratios [[buffer(1)]],
+                           device float4 *rest [[buffer(2)]], device float *gains [[buffer(3)]],
+                           device const float2 *table [[buffer(4)]], constant cameraNoise::Filter &f [[buffer(5)]],
+                           uint2 p [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
+    using namespace cameraNoise;
+    uint i = p.y * size.x + p.x;
+    float3 colour = ratios[i], weights = f.weights;
+    float3 noisy = variance(cells[i], f);
+    float3 mean = unclipped(cells[i], table);
+    float y = luminance(mean, f);
+    float3 own = weights * weights * total(colour * colour);
+    float spread = total(noisy * (1 - 2 * colour * weights + own));
+    rest[i] = float4(mean - colour * y, spread);
+    gains[i] = max(0.f, y) / (y * y + total(noisy * weights * weights));
+}
+
+kernel void cameraDetail(device const RGB *ratios [[buffer(0)]], device const float4 *rest [[buffer(1)]],
+                         device const float *gains [[buffer(2)]], device RGB *cells [[buffer(3)]],
+                         constant cameraNoise::Filter &f [[buffer(5)]], uint2 position [[thread_position_in_grid]], uint2 extent [[threads_per_grid]]) {
+    int2 p = int2(position), size = int2(extent);
+    int i = p.y * size.x + p.x;
+    float4 mean = 0;
+    float power = 0;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            int2 q = clamp(p + int2(x, y), int2(0), size - 1);
+            float4 v = rest[q.y * size.x + q.x];
+            float w = (x ? .25f : .5f) * (y ? .25f : .5f);
+            mean += v * w;
+            power += w * cameraNoise::total(v.xyz * v.xyz);
+        }
+    }
+    float common = (1 + f.margin) * .140625f;
+    float single = (1 + f.margin * .375f) * .859375f;
+    float energy = cameraNoise::total(mean.xyz * mean.xyz);
+    float a = max(0.f, 1 - common * mean.w / max(1e-9f, energy));
+    float b = max(0.f, 1 - single * mean.w / max(1e-9f, power - energy));
+    float3 back = mean.xyz * a + (rest[i].xyz - mean.xyz) * b;
+    cells[i] = max(0.f, float3(ratios[i]) + back * gains[i]);
+}
+
+kernel void cameraRestore(device const packed_ushort3 *src [[buffer(0)]], device const RGB *cells [[buffer(1)]],
+                          device packed_ushort3 *dst [[buffer(2)]], constant cameraNoise::Filter &f [[buffer(5)]],
+                          uint2 p [[thread_position_in_grid]]) {
+    using namespace cameraNoise;
+    uint2 grid = (uint2(f.width, f.height) + 7) / 8;
+    uint2 q = (p + 4) / 8;
+    uint2 lo = min(max(q, 1u) - 1, grid - 1), hi = min(q, grid - 1);
+    float2 t = (float2((p + 4) % 8) + .5f) / 8;
+    device const RGB *top = cells + lo.y * grid.x, *bottom = cells + hi.y * grid.x;
+    float3 left = mix(float3(top[lo.x]), float3(bottom[lo.x]), t.y);
+    float3 right = mix(float3(top[hi.x]), float3(bottom[hi.x]), t.y);
+    float3 ratio = mix(left, right, t.x);
+    uint i = p.y * f.width + p.x;
+    float3 value = float3(src[i]);
+    float y = max(0.f, luminance(value, f));
+    float3 noise = f.shot * value + float3(f.read);
+    float sum = total(noise);
+    if (features) {
+        float3 weights = f.weights;
+        float spread = total(weights * weights * noise);
+        float trust = clamp(2 * sum / max(1.f, total(ratio * ratio) * spread) - 1, 0.f, 1.f);
+        float estimate = total(value * f.rate) / max(1e-9f, total(ratio * f.rate));
+        y += (1 - trust) * (estimate - y);
+    }
+    float3 delta = ratio * y - value;
+    float amount = min(1.f, (1 + f.tolerance * sum) / max(1.f, total(delta * delta)));
+    dst[i] = ushort3(clamp(value + delta * (f.strength * amount * amount) + .5f, 0.f, 65535.f));
+}

@@ -349,7 +349,7 @@ const Guide = struct {
     }
 };
 
-pub fn filter(allocator: std.mem.Allocator, source: []const Pixel, w: usize, model: noise.Model, weights: [3]f32, neutral: [3]f64, iso: u32, settings: *const @import("develop.zig").Settings) !?[]Pixel {
+pub fn filter(allocator: std.mem.Allocator, source: []const Pixel, w: usize, model: noise.Model, weights: [3]f32, neutral: [3]f64, iso: u32, settings: *const @import("develop.zig").Settings, camera: ?*?*@import("preview.zig").CameraBuffer) !?[]Pixel {
     const h = source.len / w;
     const cols = (w + side - 1) / side;
     const rows = (h + side - 1) / side;
@@ -369,14 +369,17 @@ pub fn filter(allocator: std.mem.Allocator, source: []const Pixel, w: usize, mod
     const visible = if (iso >= noise.minimum_measured_iso) 1 else std.math.clamp((grey - 1.5) * 4, 0, 1);
     const strength = std.math.lerp(visible * 0.97, 1, extra) * @min(1, settings.chroma / 25);
     if (strength == 0) return null;
-    const cells = try allocator.alloc(RGB, 2 * rows * cols);
+    const metal = @import("builtin").os.tag == .macos and !@import("builtin").is_test;
+    const count = if (metal) 0 else rows * cols;
+    const cells = try allocator.alloc(RGB, 2 * count);
     defer allocator.free(cells);
     const high = iso >= noise.minimum_measured_iso;
-    const rest = try allocator.alloc(@Vector(4, f32), if (high) rows * cols else 0);
+    const rest = try allocator.alloc(@Vector(4, f32), if (high) count else 0);
     defer allocator.free(rest);
     const gains = try allocator.alloc(f32, rest.len);
     defer allocator.free(gains);
     const pixels = try allocator.alloc(Pixel, source.len);
+    errdefer allocator.free(pixels);
     var clips: [3]noise.Clip = undefined;
     for (&clips, scaled.a, scaled.b, scaled.lift) |*clip, a, b, lift| clip.* = .init(a, b, lift);
     const read: RGB = @floatCast(@as(@Vector(3, f64), scaled.b));
@@ -395,8 +398,8 @@ pub fn filter(allocator: std.mem.Allocator, source: []const Pixel, w: usize, mod
         .margin = settings.smoothness / 25 + extra,
         .w = w,
         .cols = cols,
-        .cells = cells[0 .. rows * cols],
-        .ratios = cells[rows * cols ..],
+        .cells = cells[0..count],
+        .ratios = cells[count..],
         .weights = weights,
         .neutral = white / all(light),
         .gain = all(light) / white,
@@ -406,6 +409,10 @@ pub fn filter(allocator: std.mem.Allocator, source: []const Pixel, w: usize, mod
         // read noise alone still says how far to trust the channel.
         .rate = all(1) / @max(all(1e-9), @max(shot, read / all(4096))),
     };
+    if (metal) {
+        try filterMetal(&guide, camera.?);
+        return pixels;
+    }
     const n = @min(48, rows);
     strips(&guide, rows, n, Guide.means);
     if (high) {
@@ -429,7 +436,7 @@ test "native colour noise reduction keeps luminance grain and a one-pixel colour
         const red: u16 = gen.random().intRangeAtMost(u16, 0, 1600);
         p.* = if (i % w == 34) .{ 38000, 5500, 3000 } else .{ grey + red - 800, grey, grey + 800 - red };
     }
-    const pixels = (try filter(std.testing.allocator, &original, w, .{ .a = @splat(0.0003), .b = @splat(0) }, .{ 0.25, 0.5, 0.25 }, @splat(1), 0, &.{ .chroma = 25 })).?;
+    const pixels = (try filter(std.testing.allocator, &original, w, .{ .a = @splat(0.0003), .b = @splat(0) }, .{ 0.25, 0.5, 0.25 }, @splat(1), 0, &.{ .chroma = 25 }, null)).?;
     defer std.testing.allocator.free(pixels);
     for (pixels, original, 0..) |p, before, i| {
         const y = @as(u32, p[0]) + 2 * @as(u32, p[1]) + p[2];
@@ -449,7 +456,7 @@ test "adjacent Auto ISO values preserve the colour of a dark patch across gain c
         var previous: ?Pixel = null;
         for (pair[1] - 1..pair[1] + 1) |iso| {
             const model = noise.measured(pair[0], @intCast(iso)).?;
-            const pixels = (try filter(std.testing.allocator, &original, 32, model, .{ 0.25, 0.5, 0.25 }, .{ 0.5, 1, 0.75 }, @intCast(iso), &.{ .chroma = 25 })).?;
+            const pixels = (try filter(std.testing.allocator, &original, 32, model, .{ 0.25, 0.5, 0.25 }, .{ 0.5, 1, 0.75 }, @intCast(iso), &.{ .chroma = 25 }, null)).?;
             defer std.testing.allocator.free(pixels);
             if (previous) |before| {
                 for (before, pixels[0]) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 2);
@@ -467,8 +474,8 @@ test "a clean sensor gets the same colour noise reduction from ISO 1600 up as a 
     };
     const model = noise.Model{ .a = @splat(1.4e-5), .b = @splat(1e-8) };
     const weights = [3]f32{ 0.25, 0.5, 0.25 };
-    try std.testing.expect(try filter(std.testing.allocator, &original, 64, model, weights, @splat(1), 1250, &.{ .chroma = 25 }) == null);
-    const pixels = (try filter(std.testing.allocator, &original, 64, model, weights, @splat(1), 1600, &.{ .chroma = 25 })).?;
+    try std.testing.expect(try filter(std.testing.allocator, &original, 64, model, weights, @splat(1), 1250, &.{ .chroma = 25 }, null) == null);
+    const pixels = (try filter(std.testing.allocator, &original, 64, model, weights, @splat(1), 1600, &.{ .chroma = 25 }, null)).?;
     defer std.testing.allocator.free(pixels);
     var before: f64 = 0;
     var after: f64 = 0;
@@ -489,7 +496,7 @@ test "deep blue stage light loses its colour noise without black specks" {
         v.* = @intFromFloat(@max(0, x + 65535 * @sqrt(0.0012 * x / 65535 + 3e-6) * gen.random().floatNorm(f64)));
     };
     const weights = [3]f32{ 0.45, 0.75, -0.21 };
-    const pixels = (try filter(std.testing.allocator, &original, 64, model, weights, .{ 0.5, 1, 0.6 }, 6400, &.{ .chroma = 25 })).?;
+    const pixels = (try filter(std.testing.allocator, &original, 64, model, weights, .{ 0.5, 1, 0.6 }, 6400, &.{ .chroma = 25 }, null)).?;
     defer std.testing.allocator.free(pixels);
     var before: f64 = 0;
     var after: f64 = 0;
@@ -515,7 +522,7 @@ test "dark skin cut off at black keeps its colour under warm light" {
     for (original) |*p| for (p, skin) |*v, x| {
         v.* = @intFromFloat(@max(0, x + 65535 * @sqrt(0.006 * x / 65535 + 1.8e-4) * gen.random().floatNorm(f64)));
     };
-    const pixels = (try filter(std.testing.allocator, original, w, model, .{ 0.3, 0.6, 0.1 }, .{ 0.8, 1, 0.4 }, 25600, &.{ .chroma = 25 })).?;
+    const pixels = (try filter(std.testing.allocator, original, w, model, .{ 0.3, 0.6, 0.1 }, .{ 0.8, 1, 0.4 }, 25600, &.{ .chroma = 25 }, null)).?;
     defer std.testing.allocator.free(pixels);
     var before: @Vector(3, f64) = @splat(0);
     var after: @Vector(3, f64) = @splat(0);
@@ -542,7 +549,7 @@ test "a freckle stands out from noise that leaves no spots on the skin around it
         for (p, if (inside) freckle else skin) |*v, x|
             v.* = @intFromFloat(@max(0, x + 65535 * @sqrt(0.0012 * x / 65535 + 3e-6) * gen.random().floatNorm(f64)));
     }
-    const pixels = (try filter(std.testing.allocator, original, w, model, .{ 0.25, 0.5, 0.25 }, .{ 0.6, 1, 0.7 }, 6400, &.{ .chroma = 25 })).?;
+    const pixels = (try filter(std.testing.allocator, original, w, model, .{ 0.25, 0.5, 0.25 }, .{ 0.6, 1, 0.7 }, 6400, &.{ .chroma = 25 }, null)).?;
     defer std.testing.allocator.free(pixels);
     var spots: usize = 0;
     var kept: f64 = 0;
@@ -578,7 +585,7 @@ test "a violet lamp keeps its light through colour noise reduction at low and hi
             v.* = @intFromFloat(sample);
             clean[k] += sample / @as(f64, original.len);
         };
-        const pixels = (try filter(std.testing.allocator, &original, 64, model, weights, white, iso, &.{ .chroma = 25 })).?;
+        const pixels = (try filter(std.testing.allocator, &original, 64, model, weights, white, iso, &.{ .chroma = 25 }, null)).?;
         defer std.testing.allocator.free(pixels);
         var mean: [3]f64 = @splat(0);
         for (pixels) |p| for (&mean, p) |*m, v| {
@@ -595,9 +602,48 @@ test "a channel without shot noise does not pull a steady blue lamp along" {
     for (&original, 0..) |*p, i| p.* = .{ if ((i % w / side + i / w / side) % 2 == 0) 3300 else 2700, 2000, 24000 };
     const model = noise.Model{ .a = .{ 0, 0.0012, 0.0012 }, .b = .{ 300.0 * 300.0 / (65535.0 * 65535.0), 80.0 * 80.0 / (65535.0 * 65535.0), 80.0 * 80.0 / (65535.0 * 65535.0) } };
     for ([_]f32{ 25, 100 }) |amount| {
-        const pixels = (try filter(std.testing.allocator, &original, w, model, .{ 0.62, 0.9, -0.38 }, .{ 0.5, 1, 0.625 }, 6400, &.{ .chroma = amount })).?;
+        const pixels = (try filter(std.testing.allocator, &original, w, model, .{ 0.62, 0.9, -0.38 }, .{ 0.5, 1, 0.625 }, 6400, &.{ .chroma = amount }, null)).?;
         defer std.testing.allocator.free(pixels);
         // It used to follow red, from 21600 to 26400.
         for (pixels) |p| try std.testing.expectApproxEqRel(24000, @as(f64, @floatFromInt(p[2])), 0.035);
     }
+}
+
+pub const Filter = extern struct {
+    width: u32,
+    height: u32,
+    strength: f32,
+    tolerance: f32,
+    radius: f32,
+    margin: f32,
+    weights: [3]f32,
+    neutral: [3]f32,
+    gain: [3]f32,
+    shot: [3]f32,
+    read: [3]f32,
+    rate: [3]f32,
+};
+
+fn filterMetal(guide: *const Guide, camera: *?*@import("preview.zig").CameraBuffer) !void {
+    const settings = Filter{
+        .width = @intCast(guide.w),
+        .height = @intCast(guide.source.len / guide.w),
+        .strength = guide.strength,
+        .tolerance = guide.tolerance,
+        .radius = guide.radius,
+        .margin = guide.margin,
+        .weights = guide.weights,
+        .neutral = guide.neutral,
+        .gain = guide.gain,
+        .shot = guide.shot,
+        .read = guide.read,
+        .rate = guide.rate,
+    };
+    var table: [3][64][2]f32 = undefined;
+    if (guide.high) {
+        for (&table, &guide.clips) |*channel, *clip| {
+            for (channel, clip.mean, clip.truth) |*entry, mean, truth| entry.* = .{ @floatCast(mean), @floatCast(truth) };
+        }
+    }
+    try @import("preview.zig").colourCamera(camera, guide.source, guide.pixels, settings, if (guide.high) std.mem.asBytes(&table) else &.{}, guide.high);
 }
