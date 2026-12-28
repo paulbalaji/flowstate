@@ -1464,6 +1464,52 @@ both stops. The noise estimate changes the response at the white endpoint
 even when the input to the curve stays clipped. This separate brightness
 reversal remains open.
 
+### Raising RAW Exposure past white
+
+Keep the shared Exposure stage at `99c99788`. We rejected a curve that
+reduced the number of pure white pixels but left much of the same detail
+missing. On the iPhone telephoto at +2 EV, white fell from 8.41% to
+2.17% against Classic's 0.28%. No channel changed by more than five
+codes out of 255 anywhere on that photo.
+
+Use the same 21 previously inspected photos and 960 px Develop comparisons
+as above. On the 14 working photos, select near-neutral pixels with C*
+below 5 and reset L* between 79 and 81. Seven photos had at least 40
+such samples on a two-pixel grid. The median of their median L* values
+in Classic rose to 93.13 at +1 EV and 98.62 at +2 EV. At +2 EV the
+medians ranged from 97.56 to 98.67. Similar responses alone cannot
+establish whether Classic uses the surroundings. In the same lightness
+range, selecting reset C* from 10 to 35 gave median chroma of 14.85 at
+reset, 8.36 at +1 EV and 2.06 at +2 EV across 11 photos.
+
+In the trial, let g be the combined Exposure gain above unity. Keep
+reset whites white. For each extreme channel x in exposed linear
+ProPhoto, set k to the larger of 0.5 and x/g. Leave x unchanged up to
+k. Above k, with r = 1 − k, use
+`1 − r² (2.75 − x) / (r (2.75 − k) + 1.75 (x − k))` until x reaches
+2.75, then use white. Keep the relative middle channel position from
+reset. Limit the noise estimate on reduced frames so that the two
+samples stay equally far from the centre near white.
+
+Score the remaining seven photos once each. The following means weight
+each photo equally. White requires all three sRGB8 channels at 255.
+The brightest tenth uses Classic linear Y at the same exposure.
+
+| Basic | White before (%) | White trial (%) | Classic white (%) | Brightest tenth mean ΔE00 before | Trial | Brightest tenth p95 ΔE00 before | Trial |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| +1 EV | 0.798 | 0.342 | 0.171 | 2.324 | 2.319 | 5.135 | 5.049 |
+| +2 EV | 3.136 | 0.695 | 0.329 | 1.871 | 1.760 | 4.970 | 4.579 |
+
+Over −1, 0, +1 and +2 EV, whole-photo mean or p95 ΔE00 increased on
+9 of 28 renders. The largest increases were 0.00450 and 0.00237
+respectively. At +1 and +2 EV, 9 of 14 full masks and 9 of 14 gradients
+also regressed. No pixel darkened across the sampled stops with Basic
+or a full mask, including the α7 IV lamp. Across the seven held-back
+photos, seven gradient samples lost less than one linear 16-bit
+luminance code each. The noise limit alone changed 3,254 of 13,129,920
+pixels on the 21 reduced photos at reset, by at most two sRGB8 codes.
+Check that endpoint separately before changing the profile.
+
 ### Exposure through zero in Develop
 
 At `a7474c2`, moving from −0.01 to 0 to +0.01 EV briefly replaced the RAW preview with a JPEG. The 512 px ZR Navigator also changed height from 342 to 341 pixels and back. Keep the 2048 px decoder active at zero, including for Before. A cold preview can take longer because it checks the digest and decodes the RAW. Grid and filmstrip keep the JPEG. Offline fallback frames retry the original on reconnect.
