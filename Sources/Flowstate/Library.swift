@@ -69,7 +69,8 @@ final class Library {
                 draft = nil
                 // A filter or rating can take the photo away. Its crop is saved once the list has settled.
                 if let oldValue, let pendingCrop, undo?.isUndoing != true, undo?.isRedoing != true {
-                    DispatchQueue.main.async { [weak self] in self?.save(pendingCrop, to: oldValue) }
+                    leftCrops.append((pendingCrop, oldValue))
+                    DispatchQueue.main.async { [weak self] in self?.saveLeftCrops() }
                 }
                 crop.cancelDrag()
                 pendingCrop = nil
@@ -307,7 +308,24 @@ final class Library {
         return false
     }
 
+    /// Crops of photos that were left a moment ago.
+    @ObservationIgnored private var leftCrops = [(edits: Edits, photo: Photo.ID)]()
+
     @discardableResult
+    private func saveLeftCrops() -> Bool {
+        while !leftCrops.isEmpty {
+            let crop = leftCrops.removeFirst()
+            guard save(crop.edits, to: crop.photo) else { return false }
+        }
+        return true
+    }
+
+    /// Before leaving the project or quitting.
+    func keepEverything() -> Bool {
+        let left = saveLeftCrops()
+        return keepTool() && left
+    }
+
     private func save(_ pending: Edits, to id: Photo.ID) -> Bool {
         guard let photo = photos.first(where: { $0.id == id }) else { return true }
         var updated = photo.edits
@@ -727,7 +745,7 @@ final class Library {
     }
 
     private func resolveBalances(for digest: String) throws {
-        guard let slots = pendingBalances[digest], let frame = viewer.engine.frame(digest) else { return }
+        guard !closed, let slots = pendingBalances[digest], let frame = viewer.engine.frame(digest) else { return }
         let changes = updated(slots) { $0.resolveBalance(frame.asShotWhite) }
         try catalogue.save(changes)
         for (i, photo) in zip(slots, changes) { photos[i] = photo }
@@ -1887,9 +1905,37 @@ final class Library {
     /// Photos an export or a copy has yet to finish, for the question before quitting.
     @ObservationIgnored var unfinished: UnfinishedWork?
 
+    /// Another project opens. A drive that comes back now must not start anything in this one.
+    private(set) var closed = false
+    @ObservationIgnored private var wasMonitoring = false
+
+    /// The only way to another project. Once this is true, no job of this one runs or starts any more,
+    /// and the catalogue refuses whatever still comes in from elsewhere.
+    func close() -> Bool {
+        guard job == nil, !presenting, !drafting, keepEverything() else { return false }
+        masks.cancelSubject()
+        do { try catalogue.hold(true) } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+        wasMonitoring = monitor != nil
+        stopMonitoring()
+        closed = true
+        return true
+    }
+
+    /// The other project didn't open.
+    func reopen() {
+        // From work that was refused in the meantime.
+        error = nil
+        do { try catalogue.hold(false) } catch { self.error = error.localizedDescription }
+        closed = false
+        if wasMonitoring { startMonitoring() }
+    }
+
     /// `finally` runs however the operation ends, and still belongs to the job.
     func run(wait: String? = nil, finally: @escaping @MainActor () async -> Void = {}, _ operation: @escaping @MainActor () async throws -> Void) {
-        guard job == nil else { return }
+        guard job == nil, !closed else { return }
         burstOffer = nil
         jobWait = wait
         unfinished = nil

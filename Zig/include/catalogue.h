@@ -51,6 +51,14 @@ int32_t sg_catalogue_classic_edits(sg_catalogue *catalogue, const char *key, con
 // Fails without writing if any photo has a rendering version above newest.
 int32_t sg_catalogue_open(const char *path, bool project, bool create, int64_t newest,
                           sg_catalogue **out);
+// Opens a catalogue only to read its photos, with the same rules for *out. Fails if it
+// needs recovery, a newer schema or a write-ahead log, so nothing on its drive changes.
+int32_t sg_catalogue_read(const char *path, bool project, int64_t newest, sg_catalogue **out);
+// Whether a Default catalogue holds nothing at all: no photos, saved filters, tracked folders,
+// import settings or exports. False if that can't be read without changing something.
+bool sg_catalogue_untouched(const char *path);
+// While held, every write to this open catalogue fails, whoever asks. Reading goes on.
+int32_t sg_catalogue_hold(sg_catalogue *catalogue, bool held);
 // Rolls back any active write and releases the connection. NULL is allowed.
 void sg_catalogue_close(sg_catalogue *catalogue);
 

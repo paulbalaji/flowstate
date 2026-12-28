@@ -95,7 +95,7 @@ import GrainZig
 
     // Another project waits, like behind any other dialogue.
     _ = try begin(lib, saved)
-    projects.open(nil)
+    projects.open(projects.list.defaultFile)
     guard projects.library === lib, !projects.opening, lib.error != nil, try edits(lib) == before else { throw Failure("Try let another project open") }
     lib.cancelPresentation()
     lib.cancelPresentation()

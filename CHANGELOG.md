@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- See all your projects on one screen, each as a picture of its own photos. Click the project’s name at the top left or press ⇧⌘O. The photos are spread over the shoot. Picks come first, rejects stay out and a burst counts as one photo. Click a project to open it, or type the start of a word in its name and press Return.
+- Right-click a project to show it in Finder, back it up or take it off the list. The project file stays where it is.
 - Try a preset on every selected photo in Grid before you apply it. Click **Try**, choose a preset and click any photo to leave it out. ⌘Return applies it to the rest, Esc leaves everything as it was and one Undo takes the whole change back.
 - Set a target collection and press B to add selected photos from any folder.
 - Stack bursts after import or with ⌘G. Frames you import later can join the stack. For photos you added before this version, select the burst and press ⌘G. Open a stack with S or compare its shots with C. Pick one and reject the rest with ⌘Return, keeping earlier picks and star ratings.
@@ -17,6 +19,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- flowstate starts with the project you had open last. If its drive isn’t connected or it didn’t finish opening last time, flowstate says so instead of opening it. It used to start with the Default catalogue every time.
+- A new installation starts without a Default catalogue. Yours stays where it is and opens like any other project.
+- The new screen replaces the menu on the project’s name, **Open Recent** and **Return to Default Catalogue**. The other commands from that menu are in the File menu.
 - Import selects a connected card and shows the destination, selection size and free space together. It doesn’t start a copy that won’t fit. Click a folder to use it.
 - When a card comes back for another folder, Import leaves out the photos that the project already has. They say where they are, such as **Already in DROP 1**, and start without a tick. **Select them** ticks them all. A photo stays ticked if its drive is away, or if its original or XMP file there has changed. TIFF and PNG files always start with a tick, and Import leaves out identical ones while it copies.
 - With a second copy, photos that the project already has are only copied to the drive that lacks them.

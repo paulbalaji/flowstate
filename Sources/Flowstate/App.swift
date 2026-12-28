@@ -39,6 +39,36 @@ func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoC
     return UserDefaults.standard.bool(forKey: "testRun")
 }
 
+/// The open project, or every project to choose from.
+struct MainView: View {
+    let projects: Projects
+    @Binding var canvasShade: Int
+
+    var body: some View {
+        Group {
+            if MTLCreateSystemDefaultDevice() == nil {
+                ContentUnavailableView("flowstate needs Metal to show photos.", systemImage: "exclamationmark.triangle")
+            } else if projects.opening, projects.slow || !projects.opensFromWall {
+                // Most projects open before anyone could read this.
+                if projects.slow { OpeningProject(projects: projects) } else { Color.well }
+            } else if let library = projects.library {
+                Group {
+                    if projects.showsWall { Wall(projects: projects) }
+                    else {
+                        Workspace(lib: library, projects: projects, canvasShade: $canvasShade)
+                            .onAppear { DispatchQueue.main.async { projects.shown() } }
+                    }
+                }
+                // The Wall doesn't end what the project is doing.
+                .modifier(CardMonitor(lib: library, hidden: projects.showsWall))
+                .onAppear { library.loadPresets() }
+                .onDisappear { if !projects.opening, library.keepTool() { library.savePosition() } }
+                .id(ObjectIdentifier(library))
+            } else { Wall(projects: projects) }
+        }
+    }
+}
+
 struct Flowstate: App {
     static let help = URL(string: "https://github.com/paulbalaji/flowstate#readme")!
     @NSApplicationDelegateAdaptor private var quitting: Quitting
@@ -51,7 +81,7 @@ struct Flowstate: App {
     /// Puts the window of a test run behind the others. That would open one that macOS is still minimising, so the check of
     /// that has its own.
     static var goBehind = { NSApp.windows.forEach { $0.orderBack(nil) } }
-    private var library: Library? { projects.opening ? nil : projects.library }
+    private var library: Library? { projects.opening || projects.showsWall ? nil : projects.library }
 
     init() {
         // Not from the window: with some homes it never appears in the background.
@@ -74,24 +104,7 @@ struct Flowstate: App {
         // Not from the window, as macOS can start the app without one.
         let _ = quitting.reopen = { openWindow(id: "main") }
         Window("flowstate", id: "main") {
-            Group {
-                if MTLCreateSystemDefaultDevice() == nil {
-                    ContentUnavailableView("flowstate needs Metal to show photos.", systemImage: "exclamationmark.triangle")
-                } else if projects.opening {
-                    VStack {
-                        ProgressView("Opening catalogue…")
-                        Button("Stop", action: projects.stopOpening)
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if let library {
-                    Workspace(lib: library, projects: projects, canvasShade: $canvasShade)
-                        .modifier(CardMonitor(lib: library))
-                        .onAppear { library.loadPresets() }
-                        .onDisappear { if !projects.opening, library.keepTool() { library.savePosition() } }
-                        .id(ObjectIdentifier(library))
-                }
-                else { ContentUnavailableView("Catalogue unavailable", systemImage: "externaldrive.badge.xmark",
-                                               description: Text(projects.startupError ?? "")) }
-            }
+            MainView(projects: projects, canvasShade: $canvasShade)
             .onOpenURL { projects.open($0) }
             .onDisappear { projects.stopOpening() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
@@ -116,7 +129,11 @@ struct Flowstate: App {
             CommandGroup(replacing: .appInfo) {
                 Button("About flowstate") { openWindow(id: "about") }
             }
-            if library?.sheet == .classicImport || library?.presetTrial != nil {
+            if projects.showsWall {
+                CommandGroup(replacing: .undoRedo) {
+                    Button("Undo Remove from List") { projects.undoRemove() }.keyboardShortcut("z").disabled(projects.removed == nil)
+                }
+            } else if library?.sheet == .classicImport || library?.presetTrial != nil {
                 CommandGroup(replacing: .undoRedo) {
                     Button("Undo") {}.keyboardShortcut("z").disabled(true)
                     Button("Redo") {}.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(true)
@@ -136,7 +153,7 @@ struct Flowstate: App {
                 }
             }
             CommandGroup(replacing: .newItem) {
-                ProjectActions(projects: projects).disabled(projects.busy)
+                ProjectActions(projects: projects, library: library)
                 Divider()
                 Button("Import…") { library?.sheet = .ingest }.keyboardShortcut("i")
                     .disabled(projects.busy || library == nil)
@@ -532,16 +549,12 @@ struct Workspace: View {
     func moduleBar(height: CGFloat) -> some View {
         HStack(spacing: 0) {
             Wordmark().foregroundStyle(Color.quietInk).padding(.trailing, 16)
-            let project = Menu {
-                ProjectActions(projects: projects)
-            } label: {
-                Text(projects.title).lineLimit(1).truncationMode(.middle)
+            Button { projects.showWall() } label: {
+                Text(projects.title).lineLimit(1).truncationMode(.middle).padding(.horizontal, 6)
             }
-            // The arrow follows a short name. A long name is shortened, never the arrow.
-            ViewThatFits(in: .horizontal) { project.fixedSize(); project }
-            .frame(maxWidth: 235, alignment: .leading)
-            .menuStyle(.borderlessButton).tint(.quietInk).focusEffectDisabled(false).disabled(projects.busy)
-            .help(projects.current?.path ?? "Project files and catalogue export")
+            .buttonStyle(ToolButtonStyle(word: true, width: nil)).disabled(!projects.canShowWall)
+            .help("Projects (⇧⌘O)").accessibilityLabel("\(projects.title), show projects")
+            .padding(.leading, -6).frame(maxWidth: 235, alignment: .leading)
             Spacer()
             module("Library", develop: false, height: height).help("Grid (G)")
             module("Develop", develop: true, height: height).help("Develop (D)")

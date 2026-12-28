@@ -424,6 +424,44 @@ package final class Catalogue {
         }
     }
 
+    /// For reading a file that isn't open.
+    private init(reading file: URL, cache: URL) throws {
+        guard !Self.needsRecovery(file) else { throw Failure("This project needs recovery. Open it first.") }
+        self.file = file
+        rendering = Rendering.current
+        projectURL = ProjectList.isDefault(file) ? nil : file
+        previews = cache.appending(path: "Previews")
+        location = WriteLocation(file.deletingLastPathComponent())
+        var handle: OpaquePointer?
+        guard sg_catalogue_read(file.path, projectURL != nil, Int64(rendering), &handle) == 0, let handle else {
+            defer { sg_catalogue_close(handle) }
+            throw location.catalogueFailure(handle)
+        }
+        db = handle
+    }
+
+    /// The photos of a project that isn't open. Fails if only opening it could bring them up to date.
+    /// Nothing changes on its drive.
+    package static func read(_ file: URL, cache: URL) throws -> [Photo] {
+        var photos = [Photo]()
+        try Catalogue(reading: file, cache: cache).readPhotos { photo, _ in
+            try Task.checkCancellation()
+            guard photo.renderingVersion == Rendering.current else { throw Failure("This project needs an update. Open it first.") }
+            photos.append(photo)
+        }
+        return photos
+    }
+
+    private static func needsRecovery(_ file: URL) -> Bool {
+        ["-journal", "-wal", "-shm"].contains { suffix in
+            var info = stat()
+            return lstat(file.path + suffix, &info) == 0
+        }
+    }
+
+    /// Whether this Default catalogue holds nothing at all. True only if that is certain.
+    static func isUntouched(_ file: URL) -> Bool { !needsRecovery(file) && sg_catalogue_untouched(file.path) }
+
     deinit {
         // A project can live on a removable drive. Transfer sole ownership
         // of its final close so a stalled filesystem cannot hold the window.
@@ -434,6 +472,9 @@ package final class Catalogue {
     }
 
     private func failure() -> Failure { location.catalogueFailure(db) }
+
+    /// Nothing can save while another project takes over, and never again once it has.
+    package func hold(_ held: Bool) throws { try check(sg_catalogue_hold(db, held)) }
 
     package func revision() throws -> Int64 {
         let current = sg_catalogue_revision(db)

@@ -20,6 +20,7 @@ comptime {
     _ = @import("delivery.zig");
     _ = @import("colour.zig");
     _ = @import("gray_mix.zig");
+    _ = @import("projects.zig");
 }
 
 test {

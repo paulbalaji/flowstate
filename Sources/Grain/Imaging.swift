@@ -354,7 +354,7 @@ package actor Imaging {
 
     // The camera thumbnail remains available until this exact picture is ready.
     // The rendering version identifies the defaults. Other edits need their own key.
-    private nonisolated func gridKey(_ photo: Photo) throws -> PreviewKey {
+    nonisolated func gridKey(_ photo: Photo) throws -> PreviewKey {
         let name = photo.edits == photo.initialEdits ? "grid" : try "grid_" + PreviewKey.picture(photo.edits)
         return Self.key(photo, name)
     }
