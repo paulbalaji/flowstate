@@ -131,12 +131,21 @@ final class Library {
 
     @discardableResult
     func send(_ action: WorkspaceShortcut) -> Bool {
+        if burstOffer != nil { burstOffer = nil }
         if let comparison { return comparison.send(action, in: self) }
         if originalOffline {
             switch action {
             case .crop, .heal, .balance, .mask, .gradient: return true
             default: break
             }
+        }
+        switch action {
+        case .addTarget: addToTarget(); return true
+        case .stack: stackSelection(); return true
+        case .unstack: unstack(); return true
+        case .toggleStack: if let current { toggleStack(current) }; return true
+        case .promote: promote(); return true
+        default: break
         }
         if action == .comparePhotos {
             guard let session = Compare(self) else { return false }
@@ -597,6 +606,7 @@ final class Library {
     private(set) var editingSnapshot: Photo.Snapshot?
     var sheet: Sheet? {
         didSet {
+            if sheet != nil { burstOffer = nil }
             subsetAction = nil
             // Capture the selection only after committing the active tool.
             if sheet != nil, !keepTool() {
@@ -632,6 +642,9 @@ final class Library {
     var importCards = Set<URL>()
     /// The photos of the last export that have no file yet.
     private(set) var exporting = [Photo.ID: ExportMark]()
+    /// The photos of the last import that would make a stack or join one. Gone with the next action, not when
+    /// something in the background updates the grid.
+    private(set) var burstOffer: (photos: [Photo.ID], label: String)?
     var status = "Ready" { didSet { exportedFolder = nil } }
     /// Find Exported Edit says this about one photo only.
     @ObservationIgnored var matchStatus: String?
@@ -794,6 +807,7 @@ final class Library {
 
     var scope = Scope.all {
         didSet {
+            if scope != oldValue { burstOffer = nil }
             if case .folder(let path) = scope {
                 folders.reveal(path)
                 folderRows = folders.rows(recursive: includeSubfolders)
@@ -824,6 +838,7 @@ final class Library {
     private var searchPending: Bool { !filter.search.isEmpty && model.search == nil }
     var filter = SavedFilter(name: "") {
         didSet {
+            burstOffer = nil
             if searchPending && !searchStarted { startSearch() }
             refresh()
         }
@@ -858,8 +873,13 @@ final class Library {
     var presetFailures = [String]()
     var scanning = false
     weak var undo: UndoManager?
-    var ordering = Ordering.added { didSet { refresh() } }
-    var albums = [String]()
+    var ordering = Ordering.added { didSet { burstOffer = nil; refresh() } }
+    var targetCollection: String?
+    var albums = [String]() {
+        didSet {
+            if let targetCollection, !albums.contains(targetCollection) { self.targetCollection = nil }
+        }
+    }
     /// Photos in each place on the left, before any filter. Folders count themselves.
     private(set) var tally = [Scope: Int]()
     var credits = [String]()
@@ -915,6 +935,7 @@ final class Library {
         savedFilters = filters
         let position = initial.position
         if let position {
+            targetCollection = position.targetCollection
             searchStarted = model.search != nil
             includeSubfolders = position.includeSubfolders
             scope = position.scope
@@ -967,6 +988,8 @@ final class Library {
             scope = .all
         default: break
         }
+        if scope == position.scope, let id = position.photo, let slot = model.find(id),
+           photos[slot].digest == position.digest { reveal([id]) }
         if scope == position.scope, let index = visibleIndex(position.photo),
            visible[index].digest == position.digest {
             select(visible[index])
@@ -1093,9 +1116,9 @@ final class Library {
 
     func refresh() {
         // Never expose the previous grid to Select All while text is pending.
-        visible = searchPending ? VisiblePhotos() : VisiblePhotos(photos, slots: query().slots)
-        // Compare can keep judging a photo after a mark filters it out.
-        if comparison != nil || (keepingCandidate && selected.count == 1 && active != nil) { return }
+        visible = searchPending ? model.hideAll() : VisiblePhotos(photos, slots: query().slots)
+        // Compare can keep judging a photo after a mark filters it out, but not after Undo puts it into a closed stack.
+        if comparison != nil || (keepingCandidate && selected.count == 1 && active != nil && closedStack(current) == nil) { return }
         if searchPending {
             selected.removeAll()
             current = nil
@@ -1107,7 +1130,17 @@ final class Library {
         if retained.count != selected.count, heal.drag != nil || heal.staged != nil || masking && (masks.dragging || masks.sliding) {
             guard keepTool() else { return }
         }
-        if retained.count != selected.count { selected = Set(retained.map { visible[$0].id }) }
+        if retained.count != selected.count {
+            var next = Set(retained.map { visible[$0].id })
+            // Undoing a promotion or clearing a filter can fold the active
+            // frame away. Stay on its stack instead of jumping to row one.
+            if let id = current, selected.contains(id), !next.contains(id),
+               let slot = closedStack(id), let top = model.stack(at: slot)?.top {
+                current = photos[top].id
+                next.insert(photos[top].id)
+            }
+            selected = next
+        }
         reconcileAnchor()
     }
 
@@ -1128,14 +1161,44 @@ final class Library {
     }
 
     func selectAll() {
+        burstOffer = nil
         guard !visible.isEmpty else { return }
         keepingCandidate = false
         selected = Set(visible.map(\.id))
         reconcileAnchor()
     }
 
+    /// The photo's slot, if a closed stack hides it from the grid.
+    private func closedStack(_ id: Photo.ID?) -> Int? {
+        guard !searchPending, let slot = model.find(id), let info = model.stack(at: slot), !info.expanded, slot != info.top else { return nil }
+        return slot
+    }
+
+    /// Opens the stacks these photos are in and returns those that the grid shows then. Everything that selects by
+    /// identity goes through here, so that a key never reaches a photo nobody sees.
+    @discardableResult
+    func reveal(_ ids: Set<Photo.ID>) -> Set<Photo.ID> {
+        let closed = ids.compactMap(closedStack)
+        for slot in closed { model.expand(at: slot, true) }
+        if !closed.isEmpty { refresh() }
+        return ids.filter { visibleIndex($0) != nil }
+    }
+
+    /// Selects those of the photos that the grid can show. The selection stays if it can show none.
+    @discardableResult
+    func select(_ ids: Set<Photo.ID>, current first: Photo.ID? = nil) -> Bool {
+        let shown = reveal(ids)
+        guard let place = visibleIndex(first.flatMap { shown.contains($0) ? $0 : nil }) ?? model.positions(shown, visible: true).first
+        else { return false }
+        select(visible[place])
+        guard current == visible[place].id else { return false }
+        selected = shown
+        return true
+    }
+
     func select(_ photo: Photo, modifiers: NSEvent.ModifierFlags = [], extending: Bool = false) {
-        guard !searchPending else { return }
+        guard !searchPending, !reveal([photo.id]).isEmpty else { return }
+        burstOffer = nil
         comparison = nil
         if keepingCandidate, model.find(current, visible: true) == nil { selected.removeAll() }
         let id = photo.id
@@ -1378,6 +1441,7 @@ final class Library {
     }
 
     private func saveMarks(_ marks: [Photo.Mark], at slots: [Int]) {
+        burstOffer = nil
         do {
             try catalogue.saveMarks(marks, in: photos, at: slots)
         } catch {
@@ -1630,6 +1694,7 @@ final class Library {
 
     private func saveChanges(at indices: [Int], _ changed: [Photo], editsOnly: Bool = false) {
         guard !indices.isEmpty else { return }
+        burstOffer = nil
         do {
             var changed = changed
             for i in changed.indices {
@@ -1730,6 +1795,7 @@ final class Library {
         undo?.registerUndo(withTarget: target) { [weak self] target in
             MainActor.assumeIsolated {
                 guard let library = self else { return }
+                library.burstOffer = nil
                 // Native Undo can also arrive through the responder chain.
                 if library.holdingDrag { library.cancelHeldDrag() }
                 do {
@@ -1787,6 +1853,7 @@ final class Library {
     /// `finally` runs however the operation ends, and still belongs to the job.
     func run(wait: String? = nil, finally: @escaping @MainActor () async -> Void = {}, _ operation: @escaping @MainActor () async throws -> Void) {
         guard job == nil, !closed else { return }
+        burstOffer = nil
         jobWait = wait
         unfinished = nil
         let generation = jobGeneration
@@ -2101,6 +2168,7 @@ final class Library {
                 if let tracking, generation == jobGeneration, !Task.isCancelled, !trackingIncludes(tracking) {
                     includeTrackedFolder(tracking)
                 }
+                if generation == jobGeneration, let incoming { offerBursts(incoming.added) }
                 return
             }
             let backup: ImportBatch?
@@ -2126,6 +2194,7 @@ final class Library {
                             select(first)
                         }
                         startMonitoring()
+                        offerBursts(Array(added))
                     }
                 }
             }
@@ -2324,15 +2393,9 @@ final class Library {
         guard let summary = exportSummary else { return }
         let ids = Set(summary.groups.flatMap { $0.items.map { $0.source.id } })
         exportSummary = nil
-        var slots = model.positions(ids, visible: true)
-        if slots.count != ids.count {
-            recall(SavedFilter(name: ""))
-            slots = model.positions(ids, visible: true)
-        }
-        guard let first = slots.first else { return }
+        if reveal(ids).count != ids.count { recall(SavedFilter(name: "")) }
         send(.grid)
-        select(visible[first])
-        selected = Set(slots.map { visible[$0].id })
+        select(ids)
     }
 
     func export(_ batch: DeliveryBatch) {
@@ -2433,13 +2496,29 @@ final class Library {
         return true
     }
 
+    private func addToTarget() {
+        guard !presenting, !editingText, !selected.isEmpty, !searchPending, !toolOpen, !masking else { return }
+        guard let targetCollection else {
+            status = "Right-click a collection and choose Set as Target Collection"
+            return
+        }
+        let count = selected.count
+        let additions = selection.filter { !$0.albums.contains(targetCollection) }
+        if !additions.isEmpty { change(Set(additions.map(\.id))) { $0.albums.insert(targetCollection) } }
+        if error == nil { status = "Added \(additions.count) of \(count) to \(targetCollection)" }
+    }
+
     func replaceCollection(_ title: String, with newTitle: String?) {
+        let wasTarget = targetCollection == title
         let ids = Set(photos.filter { $0.albums.contains(title) }.map(\.id))
         change(ids) { photo in
             photo.albums.remove(title)
             if let newTitle { photo.albums.insert(newTitle) }
         }
-        if let newTitle, albums.contains(newTitle) { scope = .album(newTitle) }
+        if let newTitle, albums.contains(newTitle) {
+            if wasTarget { targetCollection = newTitle }
+            scope = .album(newTitle)
+        }
     }
 }
 
@@ -2522,9 +2601,10 @@ extension Library {
         let survivors = photos.count - removed.count
         let updated = model.updated.intersection(IndexSet(slots))
         let rawReview = model.rawReview.intersection(IndexSet(slots))
+        let follow = parent != nil && selected.contains(first.id) && !reveal([parentKey]).isEmpty
         model.remove(slots)
         for slot in slots.reversed() { photos.remove(at: slot) }
-        if parent != nil, selected.contains(first.id) {
+        if follow {
             current = parentKey
             selected.insert(parentKey)
         }
@@ -2635,6 +2715,166 @@ extension Library {
 }
 
 extension Library {
+    var canStack: Bool {
+        job == nil && comparison == nil && !presenting && !searchPending && !editingText &&
+        !toolOpen && !masking && draft == nil && current != nil
+    }
+
+    func stack(_ id: Photo.ID?) -> sg_stack? {
+        guard let slot = model.find(id) else { return nil }
+        return model.stack(at: slot)
+    }
+
+    var selectionSummary: String {
+        if !searchPending, model.matched > visible.count {
+            return "\(visible.count) shown · \(model.matched - visible.count) hidden in stacks · \(selected.count) selected"
+        }
+        return photoCountLabel(visible.count) + (visible.count > 1 ? ", \(selected.count) selected" : "")
+    }
+
+    var activeStack: sg_stack? { stack(current) }
+    var statisticsPhotos: [Photo] { model.allMatches(visible) }
+
+    func toggleStack(_ id: Photo.ID) {
+        guard canStack, let slot = model.find(id), let info = model.stack(at: slot), !info.partial else { return }
+        let top = photos[info.top]
+        model.expand(at: slot, !info.expanded)
+        select(top)
+        refresh()
+        status = info.expanded ? "\(info.shots) shots · 1 selected" : info.size
+    }
+
+    /// A stopped import offers nothing, as its last burst may be half there. The next one sees those frames too.
+    private func offerBursts(_ files: [URL]) {
+        guard !Task.isCancelled else { return }
+        let added = files.compactMap { model.find(PathKey($0.path), visible: true) }.map { visible[$0].id }
+        let plan = burstPlan(added)
+        let offer = [plan.count == 0 ? nil : "Stack " + bursts(plan.count) + " (\(plan.shots) shots)",
+                     plan.grown == 0 ? nil : "Add " + photoCountLabel(plan.joining) + " to " + stacks(plan.grown)].compactMap { $0 }
+        if !offer.isEmpty { burstOffer = (added, offer.joined(separator: ", ")) }
+    }
+
+    /// What the added photos make together with the photos that were in their folders before.
+    private func burstPlan(_ added: [Photo.ID]) -> StackPlan {
+        let fresh = Set(added.compactMap { model.find($0) })
+        let places = Set(fresh.map { folders.folder(at: $0) })
+        guard !places.isEmpty else { return StackPlan(photos, slots: []) }
+        let slots = photos.indices.filter { photos[$0].virtualCopy == nil && !photos[$0].needsDetails && places.contains(folders.folder(at: $0)) }
+        return StackPlan(photos, slots: slots, model: model, fresh: fresh)
+    }
+
+    private func bursts(_ count: Int) -> String { count == 1 ? "1 burst" : "\(count) bursts" }
+    private func stacks(_ count: Int) -> String { count == 1 ? "1 stack" : "\(count) stacks" }
+
+    func stackBursts() {
+        guard canStack else { return }
+        let slots = selected.count > 1 ? model.positions(selected, visible: true).map { visible.slots[$0] } : visible.slots
+        let originals = slots.filter { photos[$0].virtualCopy == nil && !photos[$0].needsDetails }
+        let plan = StackPlan(photos, slots: originals, model: model)
+        guard plan.members.isEmpty else { applyStacks(plan); return }
+        // Photos from before 0.6.0, and cameras that only write whole seconds.
+        let vague = originals.count { photos[$0].exif?.subsecond?.isEmpty != false }
+        status = "No bursts found in " + photoCountLabel(slots.count)
+            + (vague == 0 ? "" : " · \(vague) without an exact time. Select a burst and press ⌘G.")
+    }
+
+    func acceptBursts() {
+        guard canStack, let offer = burstOffer else { return }
+        applyStacks(burstPlan(offer.photos))
+    }
+
+    private func stackSelection() {
+        guard canStack, let slot = model.find(current), selected.count >= 2 else { return }
+        let slots = model.positions(selected, visible: true).map { visible.slots[$0] }
+        guard slots.count == selected.count, slots.contains(slot), slots.allSatisfy(canGroup) else {
+            status = "Select originals outside existing stacks"
+            return
+        }
+        applyStacks(StackPlan(photos, slots: slots, manualTop: slot))
+    }
+
+    private func canGroup(_ slot: Int) -> Bool {
+        let photo = photos[slot]
+        return photo.virtualCopy == nil && !photo.needsDetails && model.stack(at: slot) == nil
+    }
+
+    private func applyStacks(_ plan: StackPlan) {
+        guard !plan.members.isEmpty else { status = "No separate shots to stack"; return }
+        let changed = plan.members.map { member in
+            var photo = photos[member.slot]
+            photo.stack = member.stack
+            return photo
+        }
+        saveChanges(at: plan.members.map(\.slot), changed)
+        guard error == nil else { return }
+        status = [plan.count == 0 ? nil : "\(plan.shots) shots in " + stacks(plan.count),
+                  plan.grown == 0 ? nil : "Added " + photoCountLabel(plan.joining) + " to " + stacks(plan.grown)]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func unstack() {
+        guard canStack, let slot = model.find(current), let info = model.stack(at: slot), !info.partial else { return }
+        let slots = model.members(at: slot)
+        saveChanges(at: slots, updated(slots) { $0.stack = nil })
+        if error == nil { status = "Unstacked \(info.shots) shots" }
+    }
+
+    private func promote() {
+        guard canStack, let slot = model.find(current), let info = model.stack(at: slot),
+              !info.partial, info.number > 1 else { return }
+        guard let plan = model.promotion(at: slot) else { return }
+        savePromotion(plan.changes)
+        if error == nil { status = "Moved shot \(info.number) of \(info.shots) to the top" }
+    }
+
+    private func savePromotion(_ plan: [sg_stack_change], picking winner: Int? = nil) {
+        let changed = plan.map { change in
+            var photo = photos[change.slot]
+            photo.stack?.shot = change.shot
+            if let winner {
+                if change.slot == winner { photo.flag = .pick }
+                else if change.reject { photo.flag = .reject }
+            }
+            return photo
+        }
+        saveChanges(at: plan.map(\.slot), changed)
+    }
+
+    var compareStack: [Int] {
+        guard selected.count == 1, job == nil, let info = activeStack, !info.expanded else { return [] }
+        return model.members(at: info.top, representatives: true)
+    }
+
+    func stackChoice(_ session: Compare) -> (changes: [sg_stack_change], label: String)? {
+        guard session.stack, comparison === session,
+              model.members(at: session.active, representatives: true) == session.slots,
+              let plan = model.promotion(at: session.active) else { return nil }
+        let counts = plan.decision
+        var label = "Pick outlined shot"
+        if counts.rejected > 0 {
+            label += " · Reject \(counts.rejected)"
+            if counts.files != counts.rejected { label += " (\(counts.files) files)" }
+        }
+        if counts.protected_shots > 0 { label += " · Keep \(counts.protected_shots) picked or rated" }
+        return (plan.changes, label)
+    }
+
+    func chooseFromStack(_ session: Compare) {
+        guard job == nil, !presenting, let choice = stackChoice(session) else { return }
+        let winner = session.active
+        savePromotion(choice.changes, picking: winner)
+        guard error == nil else { return }
+        comparison = nil
+        model.expand(at: winner, false)
+        selected = [photos[winner].id]
+        current = photos[winner].id
+        refresh()
+        send(.grid)
+        status = "Picked " + photos[winner].name + " · Rejected " + photoCountLabel(choice.changes.count(where: \.reject))
+    }
+}
+
+extension Library {
     private struct BeforeImport {
         let scope: Scope
         let filter: SavedFilter
@@ -2737,9 +2977,7 @@ extension Library {
         index(moved: !slots.isEmpty, changed: changes.map(\.0))
         scope = before.scope
         filter = before.filter
-        selected = before.selected
-        current = before.current
-        refresh()
+        select(before.selected, current: before.current)
         startMonitoring()
         status = "Import undone"
         registerUndo(catalogueChange: true) { library in
@@ -2759,4 +2997,9 @@ extension Library {
             library.resumeAdding()
         }
     }
+}
+
+extension sg_stack {
+    /// Photos count only where RAW and JPEG of a shot make a difference.
+    var size: String { "\(shots) shots" + (files == shots ? "" : " · " + photoCountLabel(files)) }
 }
