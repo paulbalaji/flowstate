@@ -15,7 +15,9 @@ if [[ $action == timing ]]; then
 fi
 # SwiftPM stops at the first target that does not compile. One run of CI shows the errors of all of them.
 swiftFailed() { [[ -z ${CI:-} ]] || Scripts/check-swift.sh >&2 || true; exit 1; }
-if [[ $action == library ]]; then "${build[@]}" "${@:2}" >&2 || swiftFailed; exit; fi
+# Zig shows the output of a step only when it ends, so each says how long it took and how many cores it kept busy.
+timed() { local TIMEFORMAT="Building $1 took %R s, %P%% of a core"; time "${@:2}" >&2; }
+if [[ $action == library ]]; then timed "$3" "${build[@]}" "${@:2}" || swiftFailed; exit; fi
 if [[ $action == icon ]]; then
     xcrun swift Scripts/icon.swift .build/flowstate.iconset
     exec iconutil --convert icns .build/flowstate.iconset --output .build/flowstate.icns
@@ -25,9 +27,7 @@ preview=$3
 shift 3
 bin=$("${build[@]}" --show-bin-path)
 compile() {
-    local start=$SECONDS
-    "${build[@]}" --product "$@" -Xlinker "$engine" -Xlinker "$preview" -Xlinker -framework -Xlinker Metal -Xlinker -lxml2 -Xlinker -lz >&2 || swiftFailed
-    echo "Building $1 took $((SECONDS - start)) s" >&2 # Zig shows the output of a step only when it ends.
+    timed "$1" "${build[@]}" --product "$@" -Xlinker "$engine" -Xlinker "$preview" -Xlinker -framework -Xlinker Metal -Xlinker -lxml2 -Xlinker -lz || swiftFailed
 }
 tool() {
     local name=$1

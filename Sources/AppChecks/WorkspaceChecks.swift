@@ -59,6 +59,20 @@ import os
             print(try checkHeldControls(root))
             return 0
         }
+        // Each of these says what it found, so one run shows every failure.
+        var failures = 0
+        func check(_ name: String, _ body: () throws -> Bool) {
+            do {
+                guard try body() else { throw Failure("This Mac cannot run it") }
+                print("PASS " + name)
+            } catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
+        }
+        let half = try part()
+        guard half.count <= 2 else { throw Failure("The workspace checks have two halves, not \(half.count)") }
+        guard half.index == 0 else {
+            try checkSecondHalf(root, check)
+            return failures == 0 ? 0 : 1
+        }
         let library = try Library(catalogue: Catalogue(at: root))
         func key(_ input: String) throws {
             guard let action = WorkspaceShortcut.resolve(input, develop: library.develop,
@@ -97,14 +111,6 @@ import os
         print("PASS offline copies, snapshots, filtering, batch edits, pairing, removal and Undo")
         try checkCredits(root)
         print("PASS mixed credit and keyword edits, catalogue save and Undo")
-        // Each of these says what it found, so one run shows every failure.
-        var failures = 0
-        func check(_ name: String, _ body: () throws -> Bool) {
-            do {
-                guard try body() else { throw Failure("This Mac cannot run it") }
-                print("PASS " + name)
-            } catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
-        }
         check("pending edits survive Add, Undo and Redo, previews end on verification") {
             try checkReferenceEdits(root)
             return true
@@ -270,53 +276,58 @@ import os
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
         check("A photo without its XMP file or with a changed copy counts as new") { try checkKnownPhotos(root) }
         check("A card that comes back for another folder brings only its new photos") { try checkCardTwice(root) }
-        check("One click or key says who took the photos, and nobody is chosen without one") { try checkPhotographers(root) }
-        check("Import never credits someone whose name isn't ticked") { try checkCredit(root) }
-        check("The Lens panel never describes another photo") { try checkLensText(root) }
-        check("a closed window opens at the next start and a minimised one stays minimised, with macOS set to keep windows") { try checkReopening(root) }
-        check("Import waits for its button, Escape leaves nothing behind, and a review outlives its window") { try checkImportScreen(root) }
-        check("Bursts from Add, Copy, a later import and one after Stop become a stack only on request") { try checkBurstImport(root) }
-        check("No key reaches a photo that a closed stack hides, however it was selected") { try checkHiddenPhotos(root) }
-        check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
-        check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
-        check("a changed folder cannot redirect an export or retry") { try checkExportDestination(root, replace: false) }
-        check("Undo during removal keeps restored copies with their original") { try checkRemovalAfterUndo(root) }
-        check("Find Exported Edit shows the current edit after Undo") { try checkCurrentMatch(root) }
-        check("Retry protects a restored original across filename case") { try checkRestoredReplacement(root) }
-        check("Replace reports a retained previous file") { try checkExportDestination(root, replace: true) }
-        check("Paste on 200 upgraded RAWs and Stop during a blocked replacement") { try checkStalledExport(root) }
-        check("Quit during an export or a copy asks first and leaves only whole files") { try checkQuitting(root) }
-        check("flowstate Help opens the README on GitHub") {
-            guard Flowstate.help.absoluteString == "https://github.com/paulbalaji/flowstate#readme" else { throw Failure("Help opens \(Flowstate.help)") }
-            return true
-        }
-        check("marks for photos an export did not write") { try checkExportMarks(root) }
-        check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
-        check("small targets reach into the empty space around them") { try checkTargets() }
-        // The figures belong to the normal greys, whatever this Mac has switched on.
-        let contrast = Contrast.shared, increased = contrast.increased
-        defer { contrast.increased = increased }
-        contrast.increased = false
-        check("a number typed into a slider reaches the slider and never rates the photo") { try checkLateEntry(); return try checkTypedNumber(root) }
-        try checkSliderRail()
-        try checkSidebarGrid()
-        print(try checkSidebarButtons() ? "PASS heading buttons and chevrons in the left panel reachable by VoiceOver" : "SKIP sidebar accessibility · no macOS GUI session")
-        try checkTally(root)
-        print("PASS slider drawing for untouched, slightly moved, coloured and disabled sliders")
-        try checkContrast(root)
-        print("PASS text contrast on every surface, including the filmstrip during export, also with Increase Contrast")
-        try checkProfilePlates(root)
-        print("PASS profile notice and badge use the photo plate")
-        print(try checkSliderKeys(root))
-        check("curve and colour wheel drags stay with their photo and give the keyboard back") { try checkPhotoDrags(root) }
-        check("panel eyes that always change the photo, and none where nothing would") { try checkPanelPreview(); try checkImportMode(); return true }
-        check("held panel eyes through edits, Undo, view changes, other photos, windows and release") { try checkHeldPanel(root) }
-        check("spoken labels for picks, rejects, crops and edits") { try checkMarkLabels() }
+        if half.count == 1 { try checkSecondHalf(root, check) }
         return failures == 0 ? 0 : 1
     } catch {
         print("FAIL \(error.localizedDescription)")
         return 1
     }
+}
+
+/// Takes as long on GitHub as what comes before it. No check needs what another one leaves behind.
+@MainActor private func checkSecondHalf(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
+    check("One click or key says who took the photos, and nobody is chosen without one") { try checkPhotographers(root) }
+    check("Import never credits someone whose name isn't ticked") { try checkCredit(root) }
+    check("The Lens panel never describes another photo") { try checkLensText(root) }
+    check("a closed window opens at the next start and a minimised one stays minimised, with macOS set to keep windows") { try checkReopening(root) }
+    check("Import waits for its button, Escape leaves nothing behind, and a review outlives its window") { try checkImportScreen(root) }
+    check("Bursts from Add, Copy, a later import and one after Stop become a stack only on request") { try checkBurstImport(root) }
+    check("No key reaches a photo that a closed stack hides, however it was selected") { try checkHiddenPhotos(root) }
+    check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
+    check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
+    check("a changed folder cannot redirect an export or retry") { try checkExportDestination(root, replace: false) }
+    check("Undo during removal keeps restored copies with their original") { try checkRemovalAfterUndo(root) }
+    check("Find Exported Edit shows the current edit after Undo") { try checkCurrentMatch(root) }
+    check("Retry protects a restored original across filename case") { try checkRestoredReplacement(root) }
+    check("Replace reports a retained previous file") { try checkExportDestination(root, replace: true) }
+    check("Paste on 200 upgraded RAWs and Stop during a blocked replacement") { try checkStalledExport(root) }
+    check("Quit during an export or a copy asks first and leaves only whole files") { try checkQuitting(root) }
+    check("flowstate Help opens the README on GitHub") {
+        guard Flowstate.help.absoluteString == "https://github.com/paulbalaji/flowstate#readme" else { throw Failure("Help opens \(Flowstate.help)") }
+        return true
+    }
+    check("marks for photos an export did not write") { try checkExportMarks(root) }
+    check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
+    check("small targets reach into the empty space around them") { try checkTargets() }
+    // The figures belong to the normal greys, whatever this Mac has switched on.
+    let contrast = Contrast.shared, increased = contrast.increased
+    defer { contrast.increased = increased }
+    contrast.increased = false
+    check("a number typed into a slider reaches the slider and never rates the photo") { try checkLateEntry(); return try checkTypedNumber(root) }
+    try checkSliderRail()
+    try checkSidebarGrid()
+    print(try checkSidebarButtons() ? "PASS heading buttons and chevrons in the left panel reachable by VoiceOver" : "SKIP sidebar accessibility · no macOS GUI session")
+    try checkTally(root)
+    print("PASS slider drawing for untouched, slightly moved, coloured and disabled sliders")
+    try checkContrast(root)
+    print("PASS text contrast on every surface, including the filmstrip during export, also with Increase Contrast")
+    try checkProfilePlates(root)
+    print("PASS profile notice and badge use the photo plate")
+    print(try checkSliderKeys(root))
+    check("curve and colour wheel drags stay with their photo and give the keyboard back") { try checkPhotoDrags(root) }
+    check("panel eyes that always change the photo, and none where nothing would") { try checkPanelPreview(); try checkImportMode(); return true }
+    check("held panel eyes through edits, Undo, view changes, other photos, windows and release") { try checkHeldPanel(root) }
+    check("spoken labels for picks, rejects, crops and edits") { try checkMarkLabels() }
 }
 
 /// Read the pixels a photographer would. An edit shows in brightness and fill, never in another handle.

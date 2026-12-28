@@ -100,7 +100,7 @@ CI runs the jobs that a push can break. [`Scripts/ci_jobs.py`](../Scripts/ci_job
 
 CI compiles Swift file by file to save time. `Scripts/release.sh` builds the released app as one module, then runs the workspace and controls checks. It refuses a tag that CI has not passed.
 
-`FLOWSTATE_PART=0/3` limits `AppChecks controls` to the first of three parts. CI runs the parts side by side, the first with the workspace checks. When one takes much longer than the others, correct its seconds in [`HeldControlChecks.swift`](../Sources/AppChecks/HeldControlChecks.swift).
+`AppChecks` runs in pieces that take about as long as each other, three at a time: two for `workspace`, four for `controls`, all six for `everything`. No check may need what another one leaves behind. `FLOWSTATE_PART=0/2` runs every second piece, as each of CI’s Macs with macOS 26 does. When a piece takes much longer than the others, move the start of `checkSecondHalf` or correct the seconds in [`HeldControlChecks.swift`](../Sources/AppChecks/HeldControlChecks.swift). For the native checks, `FLOWSTATE_PART=0/2` runs the pictures and `1/2` the files.
 
 The test suite creates temporary fixtures, checks the catalogue, image processing, copy and export paths, and exits nonzero on failure. Pass local image paths after `Scripts/zig.sh test --` for additional decode and classification smoke tests. Keep camera files and personal catalogues out of git.
 

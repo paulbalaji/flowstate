@@ -1,8 +1,10 @@
 @testable import Flowstate
 import Foundation
+import Grain
 
 /// The checks of the app, on the same compiled library. The app that people download has none of this in it.
-/// AppChecks workspace flowstate.app | AppChecks controls
+/// AppChecks workspace flowstate.app | AppChecks controls | AppChecks everything flowstate.app
+/// Each runs in pieces that take about as long as each other. FLOWSTATE_PART=0/2 runs every second piece, for the first of two Macs.
 @main @MainActor enum AppChecks {
     static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())
@@ -17,12 +19,75 @@ import Foundation
             runMacHost()
         case windowCheck where arguments.count == 2 && ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] != nil:
             runWindowCheck(arguments[1])
-        case "controls" where arguments.count == 1: exit(checkMacHost(controls: true))
-        case "workspace" where arguments.count == 2:
-            exit(checkMacHost(controls: false, packaged: URL(fileURLWithPath: arguments[1])))
+        case "piece" where arguments.count == 2 && arguments[1] == "controls":
+            endWithParent()
+            exit(checkMacHost(controls: true))
+        case "piece" where arguments.count == 3 && arguments[1] == "workspace":
+            endWithParent()
+            exit(checkMacHost(controls: false, packaged: URL(fileURLWithPath: arguments[2])))
+        case "workspace" where arguments.count == 2: exit(sideBySide(workspace(arguments[1])))
+        case "controls" where arguments.count == 1: exit(sideBySide(controls))
+        case "everything" where arguments.count == 2: exit(sideBySide(workspace(arguments[1]) + controls))
         default:
-            print("Usage: AppChecks workspace flowstate.app | AppChecks controls")
+            print("Usage: AppChecks workspace flowstate.app | AppChecks controls | AppChecks everything flowstate.app")
             exit(2)
         }
     }
+}
+
+private typealias Piece = (arguments: [String], part: String)
+private func workspace(_ app: String) -> [Piece] { (0..<2).map { (["workspace", app], "\($0)/2") } }
+private let controls: [Piece] = (0..<4).map { (["controls"], "\($0)/4") }
+
+/// The part of its work that this process does, and all of it without FLOWSTATE_PART.
+func part() throws -> (index: Int, count: Int) {
+    guard let text = ProcessInfo.processInfo.environment["FLOWSTATE_PART"] else { return (0, 1) }
+    let numbers = text.split(separator: "/").map { Int($0) ?? -1 }
+    guard numbers.count == 2, 0 <= numbers[0], numbers[0] < numbers[1] else { throw Failure("FLOWSTATE_PART is \(text), not index/count") }
+    return (numbers[0], numbers[1])
+}
+
+/// Three at once, since each keeps about one core busy. Every one has a home of its own.
+private func sideBySide(_ pieces: [Piece]) -> Int32 {
+    setvbuf(stdout, nil, _IOLBF, 0)
+    do {
+        let mine = try part()
+        var waiting = pieces.enumerated().filter { $0.offset % mine.count == mine.index }.map(\.element)
+        var running = [(piece: Piece, process: Process)](), failed = false
+        while !waiting.isEmpty || !running.isEmpty {
+            while running.count < 3, !waiting.isEmpty {
+                let piece = waiting.removeFirst(), process = Process()
+                process.executableURL = Bundle.main.executableURL
+                process.arguments = ["piece"] + piece.arguments
+                var environment = ProcessInfo.processInfo.environment
+                environment["FLOWSTATE_PART"] = piece.part
+                if let home = environment["FLOWSTATE_HOME"] {
+                    environment["FLOWSTATE_HOME"] = "\(home)/\(piece.arguments[0])-\(piece.part.prefix(1))"
+                }
+                process.environment = environment
+                try process.run()
+                running.append((piece, process))
+            }
+            usleep(50_000)
+            let ended = running.filter { !$0.process.isRunning }
+            running.removeAll { one in ended.contains { $0.process === one.process } }
+            for (piece, process) in ended where process.terminationStatus != 0 {
+                failed = true
+                print("FAIL \(piece.arguments[0]) \(piece.part) ended with \(process.terminationStatus)")
+            }
+        }
+        return failed ? 1 : 0
+    } catch {
+        print("FAIL \(error.localizedDescription)")
+        return 1
+    }
+}
+
+private nonisolated(unsafe) var parent: (any DispatchSourceProcess)?
+/// Whoever stops AppChecks stops its pieces, too.
+private func endWithParent() {
+    let source = DispatchSource.makeProcessSource(identifier: getppid(), eventMask: .exit, queue: .global())
+    source.setEventHandler { _exit(1) }
+    source.resume()
+    parent = source
 }

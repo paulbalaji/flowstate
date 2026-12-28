@@ -106,14 +106,6 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
     }
 }
 
-/// FLOWSTATE_PART=0/3 runs the first of three parts of the table.
-private func part() throws -> (index: Int, count: Int) {
-    guard let text = ProcessInfo.processInfo.environment["FLOWSTATE_PART"] else { return (0, 1) }
-    let numbers = text.split(separator: "/").map { Int($0) ?? -1 }
-    guard numbers.count == 2, 0 <= numbers[0], numbers[0] < numbers[1] else { throw Failure("FLOWSTATE_PART is \(text), not index/count") }
-    return (numbers[0], numbers[1])
-}
-
 /// Puts every slider the panels show, and the drags on the photo, through the same endings. The sliders come
 /// from the panels, so a new one is part of this without being named here.
 @MainActor private func holdEverything(_ root: URL, _ trail: Trail) throws -> String {
@@ -245,11 +237,10 @@ private func part() throws -> (index: Int, count: Int) {
     }
     // Seconds on GitHub, only to share the work out evenly. Anything else counts as 5.
     let seconds = ["Basic": 45, "Colour Mixer": 30, "Crop": 28, "Tone Curve": 27, "A repair": 20, "Histogram, ": 16, "Heal": 14, "Detail": 13]
-    /// Each scene goes to the part with the least so far, in the order of the list, which still grows. CI runs the workspace
-    /// checks with the first part. The last has the masks: a brush and a gradient go with Masking, which tries their endings.
+    /// Each scene goes to the part with the least so far, in the order of the list, which still grows. The last part has the
+    /// masks: a brush and a gradient go with Masking, which tries their endings.
     func mine(_ scene: Scene) -> Bool {
         var load = [Int](repeating: 0, count: part.count)
-        load[0] += 95
         load[part.count - 1] += 70
         let masks = ["Masking", "Brush", "A gradient"]
         if masks.contains(scene.name) { return part.index == part.count - 1 }
