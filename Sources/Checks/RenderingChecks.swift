@@ -57,10 +57,21 @@ extension Checks {
         var both = turned.copyVersion()
         both.edits.finishing = FinishingEdits()
         both.edits.finishing?.scale = 110
-        try db.save(copies + [grain, other, square, turned, leaning, both])
+        // A catalogue last opened in 0.6.0 can have either sign of mask Exposure.
+        fields["rendering"] = ["version": 5]
+        let fifth = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        let masks = [(-1, true), (1, true), (0, true), (-1, false)].map { exposure, enabled in
+            var copy = fifth.copyVersion()
+            copy.edits.masks = MaskRecord(json: #"""
+            {"version":1,"masks":[{"id":"sky","enabled":\#(enabled),"edits":{"exposure":\#(exposure)},
+            "components":[{"id":"a","shape":{"linear":{"start":[0.5,0.2],"end":[0.5,0.6]}}}]}]}
+            """#)
+            return copy
+        }
+        try db.save(copies + [grain, other, square, turned, leaning, both] + masks)
         let moved = try db.loadUpdated()
-        try expect(db.upgrade?.slots == Set(Array(1...5) + [7, 10]) && db.upgrade?.changedRAW[raw.displayCamera] == 7,
-                   "only active grain, the four changed RAW tone controls and crops with Transform need review")
+        try expect(db.upgrade?.slots == Set(Array(1...5) + [7, 10, 11, 12]) && db.upgrade?.changedRAW[raw.displayCamera] == 9,
+                   "review changed RAW tones, grain, crops with Transform and active masks raising or lowering Exposure")
         let manager = FileManager.default
         guard let saved = viewer.engineProxy(raw) else { throw Failure("Missing RAW preview name") }
         try manager.copyItem(at: source, to: saved)

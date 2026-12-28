@@ -194,7 +194,10 @@ extension Checks {
             let previews = folder.appending(path: UUID().uuidString)
             try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: false)
             let viewer = Imaging(previews: previews)
-            if add { try await viewer.saveLoupe(photo) } else {
+            if add {
+                try await viewer.saveLoupe(photo)
+                try await maskTrialCheck(photo, previews: previews)
+            } else {
                 try expect(try await viewer.prepareEngine(photo) == .ready && viewer.needsFit(photo), "a made-up GR III photo opens at ISO 25600")
                 _ = try await viewer.preview(photo, edge: 640)
                 var edited = photo
@@ -217,6 +220,27 @@ extension Checks {
         }
         try expect(files[0] == files[1], "Loupe shows the same preview of a noisy RAW after Add and after the grid")
         try FileManager.default.removeItem(at: original)
+    }
+
+    @MainActor private static func maskTrialCheck(_ photo: Photo, previews: URL) async throws {
+        var edits = Edits()
+        edits.masks = MaskRecord(json: #"""
+        {"version":1,"masks":[{"id":"sky","edits":{"exposure":-1},
+        "components":[{"id":"a","shape":{"linear":{"start":[0.5,0.2],"end":[0.5,0.6]}}}]}]}
+        """#)
+        let preset = try PresetStore(root: previews.appending(path: "Presets"))
+            .save(name: "Sky", folder: "Test", edits: edits, raw: true, groups: [.masks])
+        let viewer = Imaging(previews: previews)
+        var tried = photo, applied = photo
+        preset.apply(to: &tried)
+        var quick: CGImage?
+        let saved = try await viewer.trialPreview(tried) { quick = $0 }
+        guard let quick, saved == nil else { throw Failure("Expected a temporary preview from the saved RAW picture") }
+        let shown = try await viewer.trialRender(tried, from: viewer.openTrial(tried)).image
+        preset.apply(to: &applied)
+        let grid = try await viewer.thumbnail(applied).image
+        try expect(bytes(shown) == bytes(grid) && bytes(shown) != bytes(quick),
+                   "Try and Apply draw the same mask Exposure from RAW, replacing the quick preview")
     }
 
     // An edit replaces the picture it drew before, and a new name replaces the old one.

@@ -41,7 +41,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Raising Exposure in a mask on a RAW photo keeps more detail in bright skies and windows. Saved masks use the new result and previews are drawn again.
+- When you try a preset that changes Exposure in a mask, **Quick preview** tells you when the highlights are still updating from the original RAW. The photo updates automatically.
+- Raising or lowering Exposure in a mask on a RAW photo can change how bright skies and windows look. Previews are drawn again. Choose **After update** to review photos with saved masks that change Exposure.
 - On macOS 15, shortcuts reach the photo again after you close Import. They used to end up in Search.
 - Dark skin in many RAW photos from ISO 1600 up keeps more of its natural colour instead of turning purple or grey, and freckles, blush and lips fade less.
 - In Masking, ↑ and ↓ now move a slider after you click its name. They used to choose another mask.

@@ -238,7 +238,7 @@ Resized, recompressed or slightly cropped pictures can give several possible mat
 
 Before updating an older catalogue, flowstate saves a dated backup beside it. An interrupted update leaves the previous catalogue intact. To go back, open a copy of the backup in your previous version of flowstate. It won’t include later edits.
 
-**Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. If you update from 0.3.0 or 0.3.1, check RAW photos with grain, changes to Highlights, Shadows, Whites or Blacks, or a crop together with Transform here.
+**Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. Check RAW photos where a mask raises or lowers Exposure. If you update from 0.3.0 or 0.3.1, also check RAW photos with grain, changes to Highlights, Shadows, Whites or Blacks, or a crop together with Transform.
 
 **Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the catalogue or quit flowstate. Offline and unsupported RAW photos keep any saved previews with a warning. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
 
@@ -282,7 +282,7 @@ Even with Auto Sync on, only the active photo previews the change. Copy, export 
 
 ### Try a preset on the selection
 
-**In development for 0.6.0.** Select photos in Library and click **Try**. In Develop, select more than one photo and click **Try** beside a preset. The Grid shows just those photos. Rest the pointer on a preset or use ↑ and ↓ to see it on all of them, then click it or press Return to keep it in view. **Current** shows your saved edits. A RAW can take a few seconds the first time a preset changes its exposure or colour. Try opens the rows you can see in full first. Within those rows it favours the photo under the pointer and the current photo. Until then the photo stays dimmed in its old look, with a progress mark. If you are in Compare, press G first.
+**In development for 0.6.0.** Select photos in Library and click **Try**. In Develop, select more than one photo and click **Try** beside a preset. The Grid shows just those photos. Rest the pointer on a preset or use ↑ and ↓ to see it on all of them, then click it or press Return to keep it in view. **Current** shows your saved edits. A RAW can take a few seconds the first time a preset changes its exposure or colour. Try opens the rows you can see in full first. Within those rows it favours the photo under the pointer and the current photo. Until then the photo stays dimmed, with a progress mark. From 0.7.0, if a mask changes Exposure, you may see **Quick preview** while the highlights update from the original RAW. If you are in Compare, press G first.
 
 Click a photo to leave it out and click again to include it. **Apply** or ⌘Return saves the rest together, and one ⌘Z takes it all back. Esc leaves without saving anything. Offline photos are skipped, as are photos that change while you look. So is a photo that can’t be shown with a preset, until you open Try again. Each one says why. Only the top photo of a closed stack gets the preset, so open the stack first to include the others. Masks in a preset are added to the ones a photo already has.
 

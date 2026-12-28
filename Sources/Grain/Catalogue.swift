@@ -556,6 +556,11 @@ package final class Catalogue {
                         changedRAW[photo.displayCamera, default: 0] += 1
                     }
                 }
+                // Version 6 applies mask Exposure before highlight recovery, in both directions.
+                if photo.isRaw, photo.renderingVersion < 6, rendering >= 6, photo.edits.masks?.changesExposure == true,
+                   affected.insert(photos.count).inserted {
+                    changedRAW[photo.displayCamera, default: 0] += 1
+                }
                 photo.updateRendering(to: rendering, previousProfile: profile)
                 let changedProfile = profile.map { $0 != "Standard" && $0 != Profile.colour.rawValue } ?? false
                 if !photo.isRaw {
