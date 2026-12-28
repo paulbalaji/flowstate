@@ -1024,3 +1024,18 @@ The cell probe integrated each Bayer phase over the mapped footprint, using a se
 On the ISO 100 file, reading and preparing the frame took 456 ms and 4.45 CPU s at the median, compared with 66 ms and 0.42 CPU s for the cells alone. Five alternating pairs after warm-up on the 48 GiB M5 Pro, one process peaking at 863 MB RSS across both paths. The comparison excludes verification, profiling and display. The cell timing is an optimistic bound, since it omits the meter and noise filter.
 
 **Keep native high ISO refinement too.** With normal colour noise reduction, replacing the settled 2,048 px picture with the reduced preview gave p99.9 ΔE00 of 3.61 on the Q3 and 3.60 on an α7 IV at ISO 12,800. Under the same strong edits those rose to 12.20 and 12.22. The profile and tone adjustments still depend on the samples averaged away.
+
+### Which reduced pictures fit on disk? (#140)
+
+A 2,048 px editable camera frame has three linear channels. Four Grid RAWs gave the following sizes in decimal MB, before metadata. The two integer encodings take the square root before rounding, subtract green from red and blue, then predict from the left and separate the high bytes.
+
+| Representation | LZ4 minimum | LZ4 maximum | LZFSE minimum | LZFSE maximum |
+|---|---:|---:|---:|---:|
+| Float | 33.50 | 33.55 | 30.46 | 30.87 |
+| Half | 16.63 | 16.78 | 13.87 | 14.70 |
+| 16 bits | 13.80 | 15.19 | 11.54 | 13.00 |
+| 13 bits | 10.02 | 11.73 | 8.57 | 9.81 |
+
+The limit was 10 MB. At 12 bits, p99.9 ΔE00 after the strong edits above reached 1.63 on the ISO 12,800 Sony. We also tried a step of one, half and a quarter of the estimated noise in the small picture, keeping at least 10 bits. We estimated noise from the lower quartile of local median absolute diagonal differences in green, on the square-root scale. Fine detail contributes to this estimate. Even at a quarter, p99.9 was 2.12 on the low ISO Q3, 3.24 on the noisy Q3, 5.39 on the Sony and 1.04 on the EOS 5D Mark IV. Reject the larger steps. The 13-bit colour differences saved 0.26 to 0.54 MB over RGB on those four, with another 0.09 to 0.41 MB available from predicting with the row above as well.
+
+**Try still needs its own reduction.** Reducing the 2,048 px frame to 1,024 px moved the sample boundaries when the short edge was odd. At the displayed 640 px, strong edits gave p99.9 ΔE00 of 6.15 on the Q3, 6.83 on the ZR and 2.72 to 3.61 on the other four interchangeable-lens or fixed-lens cameras. Fine branches softened. Only the iPhone's 1,536 px edge halved exactly. Keeping a second exact 1,024 px reduction would add 8.41 MB per RAW on average across the 35.
