@@ -1449,9 +1449,10 @@ let menuCheck = "--check-menu"
     defer { if let previous { setenv("FLOWSTATE_HOME", previous, 1) } else { unsetenv("FLOWSTATE_HOME") } }
     let files = ["One", "Two", "Three"].map { root.appending(path: "Meeting \($0).flowstate") }
     for (i, file) in files.enumerated() {
-        let photo = try workspacePhoto(root.appending(path: "Meeting \(i).jpg"), bytes: Data([UInt8(i)]))
         // The last one is from an older version, and is updated when it opens.
-        try Catalogue.project(file, cache: home, create: true, rendering: Rendering.current - (i == 2 ? 1 : 0)).save([photo])
+        let version = Rendering.current - (i == 2 ? 1 : 0)
+        let photo = try workspacePhoto(root.appending(path: "Meeting \(i).jpg"), bytes: Data([UInt8(i)]), version: version)
+        try Catalogue.project(file, cache: home, create: true, rendering: version).save([photo])
         try workspaceJPEG().write(to: home.appending(path: "Previews").appending(path: Imaging.key(photo, "embedded").file!))
     }
     // As after the update, from macOS's list of recent projects.

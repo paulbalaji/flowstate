@@ -449,13 +449,12 @@ package final class Catalogue {
         db = handle
     }
 
-    /// The photos of a project that isn't open. Fails if only opening it could bring them up to date.
+    /// The photos of a project that isn't open, as an earlier version may have left them.
     /// Nothing changes on its drive.
     package static func read(_ file: URL, cache: URL) throws -> [Photo] {
         var photos = [Photo]()
         try Catalogue(reading: file, cache: cache).readPhotos { photo, _ in
             try Task.checkCancellation()
-            guard photo.renderingVersion == Rendering.current else { throw Failure("This project needs an update. Open it first.") }
             photos.append(photo)
         }
         return photos

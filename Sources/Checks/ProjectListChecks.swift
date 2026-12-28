@@ -230,5 +230,11 @@ extension Checks {
         let again = try engine.projectPicture(photos, unless: picture.key)
         try expect(try again?.key == picture.key && again?.jpeg == nil && engine.projectPicture([rejected, edited]) == nil,
                    "the same picture is not drawn twice, and none is made without a thumbnail")
+        let updated = photos.map { photo in
+            var photo = photo
+            photo.updateRendering(to: Rendering.current + 1)
+            return photo
+        }
+        try expect(try engine.projectPicture(updated)?.key == picture.key, "a new rendering version keeps a project's picture until its photos are drawn again")
     }
 }

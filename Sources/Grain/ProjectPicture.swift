@@ -124,10 +124,18 @@ extension Imaging {
             if found[slot] != nil { return true }
             let photo = photos[slot]
             if let grid = try? gridKey(photo) {
-                let embedded = photo.edits == photo.initialEdits ? file(Self.key(photo, "embedded")) : nil
+                let embedded = photo.edits == photo.initialEdits ? Self.key(photo, "embedded") : nil
+                // After an update, the one from before it stands in until the grid has drawn the photo again.
+                let earlier = photo.rendering?.earlier?.version
+                func before(_ key: PreviewKey?) -> PreviewKey? {
+                    guard let key, let earlier else { return nil }
+                    return PreviewKey(digest: key.digest, version: earlier, decoder: key.decoder, picture: key.picture)
+                }
                 // Not `savedFile`, which asks the original's drive. The first one again, in case
                 // the grid wrote it just now and removed the others.
-                for file in [file(grid), beforeLamps(grid), embedded, file(grid)].compactMap({ $0 }) {
+                let files = [file(grid), beforeLamps(grid), embedded.flatMap(file), before(grid).flatMap(file),
+                             before(grid).flatMap(beforeLamps), before(embedded).flatMap(file), file(grid)]
+                for file in files.compactMap({ $0 }) {
                     guard let thumbnail = try? Thumbnail(file) else { continue }
                     found[slot] = thumbnail
                     return true
