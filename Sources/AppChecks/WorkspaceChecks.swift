@@ -16,7 +16,9 @@ import os
     // at most one second per turn, as for the blocked replacement below.
     var remaining = Duration.seconds(30)
     var previous = ContinuousClock.now, turns = 0
+    Watchdog.shared.moved()
     while try !ready() {
+        Watchdog.shared.moved()
         turns += 1
         let now = ContinuousClock.now
         remaining -= min(previous.duration(to: now), .seconds(1))
@@ -38,6 +40,7 @@ import os
 // the user's projects, restoring windows or starting the import observers.
 @MainActor func checkMacHost(controls: Bool, packaged: URL? = nil) -> Int32 {
     reportCrashesHere()
+    Watchdog.shared.start()
     OriginalMonitor.settling = .milliseconds(50)
     setvbuf(stdout, nil, _IOLBF, 0) // A log shows each line at its own time, also when a check gets stuck.
     do {
@@ -58,6 +61,7 @@ import os
         }
         print("PASS a test run keeps its settings in its own folder")
         if controls {
+            Watchdog.shared.begin("Held controls")
             print(try checkHeldControls(root))
             return 0
         }
@@ -102,6 +106,7 @@ import os
         // Each of these says what it found, so one run shows every failure.
         var failures = 0
         func check(_ name: String, _ body: () throws -> Bool) {
+            Watchdog.shared.begin(name)
             do {
                 guard try body() else { throw Failure("This Mac cannot run it") }
                 print("PASS " + name)
