@@ -14,7 +14,7 @@
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="See all your projects at once, flowstate 0.7.0. Part of a picture: Twelve photos in Library. The first is a stack marked 4, and the line above the filmstrip says 3 hidden in stacks">
+  <meta property="og:image:alt" content="See all your projects at once, flowstate 0.7.0. Part of a picture: Eight projects, each a picture made of its own photos, with its name, photo count and dates below">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#0e0e0e">
   <title>See all your projects at once · flowstate 0.7.0</title>
@@ -49,7 +49,7 @@
     </section>
 
     <figure>
-      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/projects-wall-tall.avif"><source type="image/avif" srcset="/photos/projects-wall.avif"><img src="/photos/projects-wall.jpg" data-card="0% 0% 1.5" fetchpriority="high" width="2160" height="WH" alt="Eight projects, each a picture made of its own photos, with its name, photo count and dates below"></picture>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/projects-wall-tall.avif"><source type="image/avif" srcset="/photos/projects-wall.avif"><img src="/photos/projects-wall.jpg" data-card="0% 0% 1.5" fetchpriority="high" width="2160" height="1358" alt="Eight projects, each a picture made of its own photos, with its name, photo count and dates below"></picture>
       <figcaption>Eight projects in flowstate. Photos: National Park Service.</figcaption>
     </figure>
 
@@ -67,20 +67,24 @@
         <p>In Export, choose Original RAW and tick Include edits for Lightroom. Your RAW copies take their stars, credit, keywords, crop, gradients and the Develop settings both apps have. A list shows what stayed behind.</p>
         <p>This is experimental. Colours look close, not identical, because the profiles differ. <a href="/features/lightroom-export/">What comes along</a></p>
       </div>
-      <picture><source type="image/avif" srcset="/photos/edits-export.avif"><img src="/photos/edits-export.jpg" loading="lazy" width="EW" height="EH" alt="Export with Original RAW chosen and Include edits for Lightroom ticked"></picture>
+      <picture><source type="image/avif" srcset="/photos/edits-export.avif"><img src="/photos/edits-export.jpg" loading="lazy" width="1156" height="960" alt="Export with Original RAW chosen and Include edits for Lightroom ticked"></picture>
     </section>
 
     <section class="prose" aria-labelledby="skies-title">
       <h2 id="skies-title">Bright skies in masks</h2>
       <div>
-        <p>If you raise Exposure in a mask on a RAW, bright skies and windows keep more detail. Masks you’ve already made use the new result too. <a href="/features/masks/#skies">See the difference</a></p>
+        <p>If you raise Exposure in a mask on a RAW, bright skies and windows keep more detail. RAWs you’ve already edited can change too. <a href="/features/masks/#skies">See the difference</a></p>
       </div>
     </section>
 
     <section class="facts" aria-labelledby="smaller-title">
       <h2 id="smaller-title">Smaller changes</h2>
       <ul>
-        <li><strong>Try a preset</strong> The rows you can see in full load first, even after you scroll.</li>
+        <li><strong>Flags and stars</strong> They no longer crowd each other. The flag is at the top left of the photo and the stars are below it.</li>
+          <li><strong>Try a preset</strong> The rows you can see in full load first, even after you scroll. Quick preview tells you when the highlights are still updating.</li>
+          <li><strong>Which photo you’re on</strong> The line above the filmstrip says so, such as 42 of 800 photos.</li>
+          <li><strong>Exports</strong> Photos that got no file have a yellow mark afterwards.</li>
+          <li><strong>Undo</strong> ⌘Z also takes back the message about the change.</li>
         <li><strong>Lens corrections</strong> They run faster on Leica Q3, Nikon ZR, Canon EOS R6 Mark III and Sony α7 IV RAWs.</li>
         <li><strong>Temp above 10,000</strong> Presets and Lightroom catalogues now keep it on RAWs. flowstate used to skip it.</li>
         <li><strong>RAW copies</strong> An exported RAW can no longer end up beside another photo’s XMP file, which Lightroom would have applied to it.</li>
@@ -90,10 +94,11 @@
     <section class="facts" id="before" aria-labelledby="before-title">
       <h2 id="before-title">Before you update</h2>
       <ul>
-        <li><strong>0.6.0 can’t open an updated project.</strong> flowstate updates each project when you first open it and saves a dated backup beside it. To go back, <a href="/features/projects/#restore">open a copy of that backup</a> in 0.6.0. It won’t have the edits you’ve made since.</li>
-        <li><strong>Some RAWs will look different.</strong> This affects RAWs with Exposure in a mask. Export any versions you want to keep.</li>
+        <li><strong>0.6.0 can’t open an updated project.</strong> flowstate updates each project when you first open it. It makes a backup first, with “before v6” and the date in its name. Click Show backup in Finder to see it. To go back, <a href="/features/projects/#restore">open a copy of that backup</a> in 0.6.0. It won’t have the edits you’ve made since.</li>
+        <li><strong>Some RAWs can look different.</strong> This affects RAWs with a mask that raises or lowers Exposure. Export any versions you want to keep before you update. Afterwards, After update lists these photos until you close the project or quit.</li>
         <li><strong>Previews refresh once.</strong> flowstate draws them again after the update.</li>
         <li><strong>Your Default catalogue is still there.</strong> It’s a project like any other now and its file hasn’t moved. A new installation starts without one.</li>
+          <li><strong>Is a project missing?</strong> If its drive wasn’t connected when you first started 0.7.0, it may not be on the screen. Nothing is lost. Connect the drive, choose File → Open Project… and open it once.</li>
         <li><strong>Open Recent is gone.</strong> The new screen replaces it, along with the menu on the project’s name and Return to Default Catalogue. The other commands from that menu are in the File menu.</li>
         <li><strong>Coming from 0.5.2 or earlier?</strong> Read <a href="/blog/0-6-0/#before">the notes for 0.6.0</a> too.</li>
       </ul>
