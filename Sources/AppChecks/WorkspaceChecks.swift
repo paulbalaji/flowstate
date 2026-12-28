@@ -255,6 +255,7 @@ import os
         print("PASS folder tree, scope filters, selection, verified moves and project isolation")
         print(try checkPointer() ? "PASS drag pointers across sliders, release, sheets, focus loss and removal" : "SKIP drag pointers · no macOS GUI session")
         check("Stop and retry a stalled reopen in Develop") { try checkStalledReopen(root) }
+        check("Loupe drops its old picture when the drive is back, and a virtual copy keeps a preview that only its tile shows") { try checkSavedPictures(root) }
         check("Compare import targets") { try checkCompareImport(root) }
         check("Undo after cancelled Add") { try checkInterruptedMarks(root, .cancel) }
         check("Undo after abandoning a stalled Add") { try checkInterruptedMarks(root, .abandon) }
@@ -4645,6 +4646,58 @@ private func checkImportSafety() throws -> Bool {
         throw Failure("Lost the earlier RAW preview after reopening")
     }
     print("PASS Develop reopens the offline RAW with its saved 0.3.0 preview")
+}
+
+/// Pictures that a RAW has only in memory or shares with a copy. The files here can't be developed.
+@MainActor private func checkSavedPictures(_ root: URL) throws -> Bool {
+    let folder = root.appending(path: "Saved pictures"), bytes = Data("no picture".utf8), file = folder.appending(path: "raw.dng")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    var raw = try workspacePhoto(file, bytes: bytes, width: 24, height: 16)
+    raw.edits = raw.initialEdits
+    func run(_ what: String, _ work: @escaping @MainActor () async throws -> Void) throws {
+        var result: Result<Void, Error>?
+        Task { do { result = .success(try await work()) } catch { result = .failure(error) } }
+        try waitFor(what) { result != nil }
+        try result?.get()
+    }
+
+    // The picture from 0.5.2, while the drive is away.
+    let catalogue = try Catalogue(at: folder.appending(path: "Project"))
+    try catalogue.save([raw])
+    let lib = try Library(catalogue: catalogue)
+    guard let name = lib.viewer.engineProxy(raw) else { throw Failure("Missing preview name") }
+    let old = URL(fileURLWithPath: name.path.replacingOccurrences(of: ".raw2.", with: ".raw."))
+    guard old != name else { throw Failure("0.5.2 used the same name") }
+    try workspaceJPEG().write(to: old)
+    lib.showOriginalIssues([file: .offline])
+    try run("Loupe did not read its picture") { await lib.viewer.prepareLoupe(raw, native: false) }
+    guard lib.viewer.loupePreview(raw, native: false)?.image.width == 24 else { throw Failure("Loupe has no picture while the drive is away") }
+    try bytes.write(to: file)
+    lib.showOriginalIssues([:])
+    guard lib.viewer.loupePreview(raw, native: false) == nil else { throw Failure("Loupe keeps the picture from 0.5.2 after the drive is back") }
+
+    // The tile of a copy finds the picture of the photo in memory.
+    let engine = Imaging(previews: folder.appending(path: "Shared"), alone: { true })
+    try FileManager.default.createDirectory(at: folder.appending(path: "Shared"), withIntermediateDirectories: true)
+    var edited = raw, later = raw
+    edited.edits.exposure = 1
+    later.edits.exposure = 2
+    guard let unedited = engine.engineProxy(raw), let shared = engine.engineProxy(edited), let next = engine.engineProxy(later) else { throw Failure("Missing preview name") }
+    for url in [unedited, shared, next] { try workspaceJPEG().write(to: url) }
+    engine.show(shared, for: edited, new: true)
+    try run("The photo has no tile") { _ = try await engine.thumbnail(edited) }
+    let copy = edited.copyVersion()
+    guard engine.cachedPreview(copy, edge: 640) != nil else { throw Failure("The copy finds no picture in memory") }
+    let window = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 200, height: 150), styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = NSHostingView(rootView: FrameView(engine: engine, photo: copy, edge: 640))
+    defer { window.close() }
+    window.contentView?.layoutSubtreeIfNeeded()
+    let settled = ContinuousClock.now
+    try waitFor("The tile did not appear") { settled.duration(to: .now) > .milliseconds(500) }
+    engine.show(next, for: later, new: true)
+    guard FileManager.default.fileExists(atPath: shared.path) else { throw Failure("An edit of the photo deletes the preview its copy shows") }
+    return true
 }
 
 @MainActor private func checkStalledReopen(_ root: URL) throws -> Bool {
