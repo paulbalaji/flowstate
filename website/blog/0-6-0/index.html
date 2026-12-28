@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Stack a burst under one photo and pick the best frame in flowstate 0.6.0. Try a preset on a whole selection before you apply it.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-28T12:00:00Z">
+  <meta property="og:url" content="https://flowstate.rocks/blog/0-6-0/">
+  <meta property="og:title" content="Give a burst one place in Grid · flowstate 0.6.0">
+  <meta property="og:description" content="Stack a burst under one photo and pick the best frame in flowstate 0.6.0. Try a preset on a whole selection before you apply it.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/0-6-0/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Give a burst one place in Grid, flowstate 0.6.0. Part of a picture: Twelve photos in Library. The first is a stack marked 4, and the line above the filmstrip says 3 hidden in stacks">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Give a burst one place in Grid · flowstate 0.6.0</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/0-6-0/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when">flowstate 0.6.0, 28 December 2026</p>
+        <h1 id="title">Give a burst one place in Grid</h1>
+      </div>
+      <div>
+        <p>Sixteen frames of the same bird push the rest of the shoot out of view. In 0.6.0 you can stack them under one photo. You can also try a preset on a whole selection before you apply it.</p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.6.0/flowstate-0.6.0.zip">Download 0.6.0</a> <span>Free and open source. <a href="#before">Before you update</a></span></p>
+      </div>
+    </section>
+
+    <figure>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/stacks-tall.avif"><source type="image/avif" srcset="/photos/stacks.avif"><img src="/photos/stacks.jpg" data-card="17% 0% 2.2" fetchpriority="high" width="2160" height="1358" alt="Twelve photos in Library. The first is a stack marked 4, and the line above the filmstrip says 3 hidden in stacks"></picture>
+      <figcaption>The 4 marks a stack. For this example we used four copies of one photo.</figcaption>
+    </figure>
+
+    <section class="beside" aria-labelledby="stacks-title">
+      <div>
+        <h2 id="stacks-title">Stack a burst</h2>
+        <p>After an import, flowstate offers to stack the bursts it found. Nothing is stacked until you click. You can also select photos yourself and press ⌘G.</p>
+        <p>Press S to open or close a stack and C to compare its shots. ⌘Return picks the outlined one and rejects the rest. Picks and stars you gave earlier stay. <a href="/features/stacks/">How stacks work</a></p>
+      </div>
+      <picture><source type="image/avif" srcset="/photos/stacks-open.avif"><img src="/photos/stacks-open.jpg" loading="lazy" width="1580" height="664" alt="The open stack in Grid. Its shots are numbered 1/4 to 4/4"></picture>
+    </section>
+
+    <section class="prose" aria-labelledby="try-title">
+      <h2 id="try-title">Try a preset on the whole selection</h2>
+      <div>
+        <p>A preset that suits the first photo can ruin the tenth. Select photos in Library and click Try to see it on all of them. Click a photo to leave it out, then apply the preset to the rest. One Undo takes it back.</p>
+        <p>A RAW can take a few seconds if the preset changes its exposure or colour. <a href="/features/presets/#try">More about Try</a></p>
+      </div>
+    </section>
+
+    <figure>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/try-preset-tall.avif"><source type="image/avif" srcset="/photos/try-preset.avif"><img src="/photos/try-preset.jpg" loading="lazy" width="2160" height="1162" alt="The preset Evening Warmth on fifteen photos. Fifty Mountain is marked Left out, and the button says Apply to 14"></picture>
+      <figcaption>Evening Warmth on fifteen photos, with one left out.</figcaption>
+    </figure>
+
+    <section class="prose" aria-labelledby="import-title">
+      <h2 id="import-title">Import with two photographers</h2>
+      <div>
+        <p>You had to check the name and folder for every card. Each project now remembers a folder for each photographer. Before you import, you see the destination, the size and the free space, and a copy that won’t fit doesn’t start.</p>
+        <p>Photos the project already has in any of its folders start unticked and say where they are. If you add a folder, tick Track this folder and new photos in it wait for your review. <a href="/features/import/">More about import</a></p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="colour-title">
+      <h2 id="colour-title">Stage light and skin in RAWs</h2>
+      <div>
+        <p>Strong blue and violet light no longer turns black, at any ISO. It can still look darker than in the camera’s JPEG.</p>
+        <p>From ISO 1600 up, dark skin keeps more of its own colour in many photos. It used to turn purple or grey. Freckles, blush and lips fade less too. Coloured speckles can still show at 100%. <a href="/features/high-iso/">What to check at high ISO</a></p>
+      </div>
+    </section>
+
+    <section class="facts" aria-labelledby="smaller-title">
+      <h2 id="smaller-title">Smaller changes</h2>
+      <ul>
+        <li><strong>Target collection</strong> Right-click a collection and choose Set as Target Collection. Then press B to add photos to it from any folder.</li>
+        <li><strong>Previews</strong> They take up less space. When you edit a photo, the new preview replaces the one before it.</li>
+        <li><strong>Shortcuts on macOS 15</strong> They reach the photo again after you close Import. They used to end up in Search.</li>
+        <li><strong>Masking</strong> Click a slider’s name and ↑ and ↓ move it. They used to choose another mask.</li>
+      </ul>
+    </section>
+
+    <section class="facts" id="before" aria-labelledby="before-title">
+      <h2 id="before-title">Before you update</h2>
+      <ul>
+        <li><strong>Back up first.</strong> Choose File → Back Up Catalogue… and back up your originals separately.</li>
+        <li><strong>Some RAWs will look different.</strong> That applies to photos with strong blue or violet light and for many from ISO 1600 up. Export any versions you want to keep.</li>
+        <li><strong>RAW previews are drawn again once.</strong> This happens as you scroll to a photo or open it. If its drive is away, you see the old preview until you connect it.</li>
+        <li><strong>Older bursts need ⌘G.</strong> flowstate can’t find bursts among photos you added before 0.6.0, because it didn’t save their exact time.</li>
+      </ul>
+    </section>
+
+    <section class="prose" aria-labelledby="all-title">
+      <h2 id="all-title">Release notes and plans</h2>
+      <div>
+        <p><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.6.0">Full release notes for 0.6.0</a> · <a href="/roadmap/">Roadmap</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

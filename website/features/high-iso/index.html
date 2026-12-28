@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Check noisy RAW photos at 100% for coloured speckles on skin. In 0.5.0, deep blue or violet stage lights can also turn black.">
+  <meta name="description" content="Check noisy RAW photos at 100% for coloured speckles on skin. Since 0.6.0, deep blue and violet stage lights no longer turn black.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/features/high-iso/">
   <meta property="og:title" content="Photos at high ISO · flowstate">
-  <meta property="og:description" content="Check noisy RAW photos at 100% for coloured speckles on skin. In 0.5.0, deep blue or violet stage lights can also turn black.">
+  <meta property="og:description" content="Check noisy RAW photos at 100% for coloured speckles on skin. Since 0.6.0, deep blue and violet stage lights no longer turn black.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/features/high-iso/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -55,7 +55,7 @@
       <h2 id="see-title">What you may see</h2>
       <div>
         <p>On the EOS 5D Mark IV, the speckles may change abruptly around ISO 2000. We haven’t confirmed that yet.</p>
-        <p id="violet">Strong blue and violet stage light can turn black. The fix is in testing for 0.6.0. Those areas can still look darker than in the camera’s JPEG.</p>
+        <p>Strong blue and violet stage light can look darker than in the camera’s JPEG.</p>
         <p>With a noisy photo, the shadows can shift while you drag a slider, or differ a little between Develop and the export.</p>
       </div>
     </section>
@@ -77,6 +77,8 @@
     <section class="prose" aria-labelledby="done-title">
       <h2 id="done-title">What has improved</h2>
       <div>
+        <p id="violet">Since <a href="/blog/0-6-0/">0.6.0</a>, strong blue and violet light no longer turns black, at any ISO.</p>
+        <p id="skin">0.6.0 also keeps more of the natural colour of dark skin in many photos from ISO 1600 up. It used to turn purple or grey. Freckles, blush and lips fade less too.</p>
         <p>In 0.4.0 we raised the default colour noise reduction for new RAWs from 0 to 25. On the Leica Q3 and Ricoh GR III it also changes gradually with ISO. Earlier imports keep their settings.</p>
         <p>0.5.0 opens the few files from the Leica Q3 and EOS R6 Mark III that 0.4.0 refused by mistake.</p>
       </div>

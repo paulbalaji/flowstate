@@ -41,7 +41,7 @@
         <p class="when now"><a href="/blog/0-1-0/">Since 0.1.0</a></p>
         <h1 id="title">Import a shoot</h1>
       </div>
-      <p>Press ⇧⌘I. If the photos are on a memory card, choose Copy so you can still edit and export them after you eject it.</p>
+      <p>Press ⇧⌘I. If the photos are on a memory card, choose Copy. With Add, the originals stay on the card.</p>
     </section>
 
     <section class="prose" id="add" aria-labelledby="add-title">
@@ -57,8 +57,11 @@
       <h2 id="options-title">Import options</h2>
       <ul>
         <li><strong>A second copy</strong> Click Second copy… and choose another drive. That copy is checked against the card too.</li>
-        <li><strong>Several photographers</strong> Enter the photographer’s name and tick Create photographer subfolder. You can filter by photographer later.</li>
-        <li><strong>New photos</strong> File → Track Folder… watches a folder. New photos wait for you to review them before they’re added.</li>
+        <li><strong>Several photographers</strong> Enter the photographer’s name and choose a folder. Since 0.6.0, each project remembers that folder and whether you want a subfolder. You can filter by photographer later.</li>
+        <li><strong>Enough space</strong> Since 0.6.0, you see the destination, size and free space before you import. A copy that won’t fit doesn’t start.</li>
+        <li><strong>Photos you already have</strong> Since 0.6.0, photos the project has in any of its folders start unticked and say where they are. Tick them if you want them in the new folder too.</li>
+        <li><strong>Stopping early</strong> Since 0.6.0, flowstate says how many finished copies aren’t in the catalogue yet. Import again to add them without copying them twice.</li>
+        <li><strong>New photos</strong> Since 0.6.0, you can tick Track this folder when you add one. For a card or USB stick, use File → Track Folder… New photos wait for you to review them before they’re added.</li>
       </ul>
     </section>
 
@@ -71,15 +74,6 @@
         <p id="originals">Your originals keep the time the camera wrote. To change it safely, flowstate would need a second copy of every file, repair after a crash and a separate Undo. It would be the only feature that could damage an original.</p>
       </div>
       <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/capture-time-tall.avif"><source type="image/avif" srcset="/photos/capture-time.avif"><img src="/photos/capture-time.jpg" data-card="none" loading="lazy" width="1500" height="1000" alt="Adjust Capture Time shifts three photos by 60 minutes without changing the originals"></picture>
-    </section>
-
-    <section class="prose" id="next" aria-labelledby="next-title">
-      <h2 id="next-title">In testing for 0.6.0</h2>
-      <div>
-        <p>With two photographers on a job, you have to enter a name and check the destination for every card. flowstate remembers one folder for all cards until you quit.</p>
-        <p>We’re testing a change for 0.6.0. Each project would remember a folder per photographer. You’d see the destination, photo count and free space together, and could tick Track this folder when adding a folder.</p>
-        <p>This isn’t in the release yet and may change.</p>
-      </div>
     </section>
 
     <section class="facts" id="more" aria-labelledby="more-title">

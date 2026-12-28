@@ -4,8 +4,15 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2026-12-27T21:32:57Z</updated>
+  <updated>2026-12-28T12:00:00Z</updated>
   <author><name>flowstate</name></author>
+  <entry>
+    <title>Give a burst one place in Grid · flowstate 0.6.0</title>
+    <link href="https://flowstate.rocks/blog/0-6-0/"/>
+    <id>https://flowstate.rocks/blog/0-6-0/</id>
+    <updated>2026-12-28T12:00:00Z</updated>
+    <summary>Stack a burst under one photo and pick the best frame in flowstate 0.6.0. Try a preset on a whole selection before you apply it.</summary>
+  </entry>
   <entry>
     <title>See your edits while the drive is away · flowstate 0.5.2</title>
     <link href="https://flowstate.rocks/blog/0-5-2/"/>

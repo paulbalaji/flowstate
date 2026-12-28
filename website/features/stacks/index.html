@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Stacks are in testing for flowstate 0.6.0. The plan is to group a burst under one thumbnail so you can compare frames and pick a favourite.">
+  <meta name="description" content="Stack a burst so it takes up one place in Grid. Compare its shots, pick one and reject the rest in one step.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/features/stacks/">
   <meta property="og:title" content="Stacks for bursts · flowstate">
-  <meta property="og:description" content="Stacks are in testing for flowstate 0.6.0. The plan is to group a burst under one thumbnail so you can compare frames and pick a favourite.">
+  <meta property="og:description" content="Stack a burst so it takes up one place in Grid. Compare its shots, pick one and reject the rest in one step.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/features/stacks/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Stacks for bursts, Planned for 0.6.0. Two drawings of a photo grid. In the first, sixteen frames of a flying bird fill most of it. In the second they are one frame marked 16">
+  <meta property="og:image:alt" content="Stacks for bursts, flowstate. Part of a picture: The open stack in Grid. Its shots are numbered 1/4 to 4/4">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#0e0e0e">
   <title>Stacks for bursts · flowstate</title>
@@ -38,58 +38,80 @@
   <main>
     <section class="topic" aria-labelledby="title">
       <div>
-        <p class="when"><a href="/roadmap/">Planned for 0.6.0</a>, being tested</p>
+        <p class="when now"><a href="/blog/0-6-0/">Since 0.6.0</a></p>
         <h1 id="title">Stacks for bursts</h1>
       </div>
-      <div>
-        <p>Sixteen frames of the same bird should take up one place in Grid. We’re testing stacks for 0.6.0. They aren’t in the current release and may still change.</p>
-      </div>
+      <p>A long burst pushes the rest of the shoot out of view. Stack it and it takes up one place in Grid until you’re ready to choose.</p>
     </section>
 
     <figure>
-      <img src="/photos/stacks-sketch.svg" width="824" height="250" alt="Two drawings of a photo grid. In the first, sixteen frames of a flying bird fill most of it. In the second they are one frame marked 16">
-      <figcaption>Sketch of the same twenty photos before and after stacking the burst.</figcaption>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/stacks-tall.avif"><source type="image/avif" srcset="/photos/stacks.avif"><img src="/photos/stacks.jpg" fetchpriority="high" width="2160" height="1358" alt="Twelve photos in Library. The first is a stack marked 4, and the line above the filmstrip says 3 hidden in stacks"></picture>
+      <figcaption>The 4 marks a stack. For this example we used four copies of one photo.</figcaption>
     </figure>
 
-    <section class="prose" aria-labelledby="problem-title">
-      <h2 id="problem-title">Why group a burst?</h2>
-      <div>
-        <p>You might keep one frame or two. Until you choose, the burst pushes the rest of the shoot out of view.</p>
-        <p>Today you can <a href="/features/compare/">compare up to six photos</a> at once and reject the others yourself. A longer burst takes several rounds.</p>
-      </div>
-    </section>
-
-    <section class="steps" aria-labelledby="steps-title">
-      <h2 id="steps-title">After import</h2>
+    <section class="steps" id="use" aria-labelledby="use-title">
+      <h2 id="use-title">Choose from a burst</h2>
       <ol>
-        <li>flowstate would offer to stack the bursts it found. Nothing would be stacked without your agreement.</li>
-        <li>Each stack would appear as one photo with a count in Grid, Loupe and the filmstrip. S would open or close it.</li>
-        <li>After comparing the frames, you’d pick one and reject the rest in one step.</li>
+        <li>After an import, click Stack beside the number of bursts flowstate found. Nothing is stacked until you do.</li>
+        <li>Press C on a closed stack to compare its shots, and use the arrows to outline your favourite.</li>
+        <li>Press ⌘Return to pick it and reject the rest, including shots that are off screen. The button says how many. Shots you’ve already picked or rated stay as they are.</li>
       </ol>
     </section>
 
-    <section class="prose" aria-labelledby="hand-title">
-      <h2 id="hand-title">Manual stacks</h2>
+    <section class="beside" id="open" aria-labelledby="open-title">
       <div>
-        <p>The proposed shortcuts are ⌘G to stack selected photos and ⇧⌘G to unstack them.</p>
-        <p>A stack should survive moving the originals to another folder, and Undo should bring back what you had.</p>
+        <h2 id="open-title">Open a stack</h2>
+        <p>Press S to see every shot and S again to close it. ⇧S puts the selected shot on top.</p>
+        <p>⌘G stacks any photos you select. ⇧⌘G takes a stack apart. ⌘Z undoes either.</p>
+      </div>
+      <picture><source type="image/avif" srcset="/photos/stacks-open.avif"><img src="/photos/stacks-open.jpg" data-card="0% 0% 1.05" loading="lazy" width="1580" height="664" alt="The open stack in Grid. Its shots are numbered 1/4 to 4/4"></picture>
+    </section>
+
+    <section class="prose" id="burst" aria-labelledby="burst-title">
+      <h2 id="burst-title">What counts as a burst</h2>
+      <div>
+        <p>Three or more shots from one camera in the same folder, each within 0.35 seconds of the last. The camera has to save fractions of a second. A RAW and its JPEG count as one shot.</p>
+        <p>To look for bursts later, choose Photo → Stack Bursts. If you import more frames of the same burst, they can join its stack.</p>
+        <p>Photos you added before 0.6.0 have no exact time in the catalogue. Select those bursts yourself and press ⌘G.</p>
       </div>
     </section>
 
-    <section class="prose" aria-labelledby="hidden-title">
-      <h2 id="hidden-title">Frames you can’t see</h2>
+    <section class="prose" id="hidden" aria-labelledby="hidden-title">
+      <h2 id="hidden-title">Shots you can’t see</h2>
       <div>
-        <p>A closed stack hides most of its photos. If you then paste an edit or set a flag, does it reach all sixteen or only the one on top?</p>
-        <p>The plan is to leave hidden frames alone and show how many photos an action will affect.</p>
+        <p>If you edit, flag or export a closed stack, only the photo on top is affected. The line above the filmstrip says how many are hidden. Open the stack to include the others.</p>
+        <p>⌘Return in Compare is the exception, because its job is to reject the rest.</p>
       </div>
     </section>
 
-    <section class="prose" aria-labelledby="target-title">
+    <section class="prose" id="target" aria-labelledby="target-title">
       <h2 id="target-title">Target collection</h2>
       <div>
-        <p>The plan also includes a target collection. Choose a collection once, then press B to add selected photos to it.</p>
-        <p>Collections inside sets aren’t planned.</p>
+        <p>To gather favourites from several folders, right-click a collection and choose Set as Target Collection. Then press B to add the selected photos.</p>
+        <p>Pressing B again doesn’t take them out.</p>
       </div>
+    </section>
+
+    <section class="facts" id="keys" aria-labelledby="keys-title">
+      <h2 id="keys-title">Shortcuts</h2>
+      <dl class="shortcuts">
+        <div><dt><kbd>S</kbd></dt><dd>Open or close a stack</dd></div>
+        <div><dt><kbd>⇧</kbd> <kbd>S</kbd></dt><dd>Put this shot on top</dd></div>
+        <div><dt><kbd>⌘</kbd> <kbd>G</kbd></dt><dd>Stack the selection</dd></div>
+        <div><dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>G</kbd></dt><dd>Unstack</dd></div>
+        <div><dt><kbd>C</kbd></dt><dd>Compare the shots</dd></div>
+        <div><dt><kbd>⌘</kbd> <kbd>Return</kbd></dt><dd>Pick one, reject the rest</dd></div>
+        <div><dt><kbd>B</kbd></dt><dd>Add to the target collection</dd></div>
+      </dl>
+    </section>
+
+    <section class="facts" id="more" aria-labelledby="more-title">
+      <h2 id="more-title">Read next</h2>
+      <ul>
+        <li><strong><a href="/features/compare/">Compare photos</a></strong> Check focus at 100%.</li>
+        <li><strong><a href="/features/import/">Import a shoot</a></strong> From the card to the first rating.</li>
+        <li><strong><a href="/shortcuts/">All shortcuts</a></strong> Every key in Library and Develop.</li>
+      </ul>
     </section>
   </main>
 
