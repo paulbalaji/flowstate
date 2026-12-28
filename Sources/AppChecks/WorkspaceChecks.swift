@@ -16,7 +16,9 @@ import os
     // at most one second per turn, as for the blocked replacement below.
     var remaining = Duration.seconds(30)
     var previous = ContinuousClock.now, turns = 0
+    Watchdog.shared.moved()
     while try !ready() {
+        Watchdog.shared.moved()
         turns += 1
         let now = ContinuousClock.now
         remaining -= min(previous.duration(to: now), .seconds(1))
@@ -38,6 +40,7 @@ import os
 // the user's projects, restoring windows or starting the import observers.
 @MainActor func checkMacHost(controls: Bool, packaged: URL? = nil) -> Int32 {
     reportCrashesHere()
+    Watchdog.shared.start()
     OriginalMonitor.settling = .milliseconds(50)
     setvbuf(stdout, nil, _IOLBF, 0) // A log shows each line at its own time, also when a check gets stuck.
     do {
@@ -58,6 +61,7 @@ import os
         }
         print("PASS a test run keeps its settings in its own folder")
         if controls {
+            Watchdog.shared.begin("Held controls")
             print(try checkHeldControls(root))
             return 0
         }
@@ -102,6 +106,7 @@ import os
         // Each of these says what it found, so one run shows every failure.
         var failures = 0
         func check(_ name: String, _ body: () throws -> Bool) {
+            Watchdog.shared.begin(name)
             do {
                 guard try body() else { throw Failure("This Mac cannot run it") }
                 print("PASS " + name)
@@ -221,6 +226,10 @@ import os
             try checkBrushRepair(root)
             return true
         }
+        check("Fit and Navigator keep the photo during a mask drag and show the last edit") {
+            try checkCanvasDuringDrag(root)
+            return true
+        }
         check("Holding a brush stroke still never starts the settled picture") {
             try checkPausedStroke(root)
             return true
@@ -257,7 +266,7 @@ import os
         print("PASS folder tree, scope filters, selection, verified moves and project isolation")
         print(try checkPointer() ? "PASS drag pointers across sliders, release, sheets, focus loss and removal" : "SKIP drag pointers · no macOS GUI session")
         check("Stop and retry a stalled reopen in Develop") { try checkStalledReopen(root) }
-        check("Loupe drops its old picture when the drive is back, and a virtual copy keeps a preview that only its tile shows") { try checkSavedPictures(root) }
+        check("Loupe and Grid draw a photo again when its drive is back, and a virtual copy keeps a preview that only its tile shows") { try checkSavedPictures(root) }
         check("Compare import targets") { try checkCompareImport(root) }
         check("Undo after cancelled Add") { try checkInterruptedMarks(root, .cancel) }
         check("Undo after abandoning a stalled Add") { try checkInterruptedMarks(root, .abandon) }
@@ -739,6 +748,8 @@ final class PointerWindow: NSWindow {
     /// `count` is what the system says about a click: two for the second one at the same place in quick succession.
     func send(_ type: NSEvent.EventType, at point: CGPoint, count: Int = 1, modifiers: NSEvent.ModifierFlags = []) throws {
         mouse = point
+        // Before macOS 26 its press waits for a release that would come only after it.
+        if type == .leftMouseDown, contentView?.hitTest(point) is NSButton { throw Failure("macOS draws the button at \(point). Give it a style of the app") }
         guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
         // The app's own queue makes it the current event, as in the app. On macOS 26 the queue can turn
@@ -1558,11 +1569,27 @@ let menuCheck = "--check-menu"
     try waitFor("A rejected photo stays on the tile") { projects.list[current]?.picture == nil }
     try waitFor("The picture of a rejected photo stays on disk") { !FileManager.default.fileExists(atPath: projects.list.picture(current).path) }
 
-    // Also when quitting straight after.
     projects.closeWall()
     second.change([second.photos[0].id]) { $0.flag = .none }
     projects.draw()
     try waitFor("The project has no picture again") { projects.list[current]?.picture != nil }
+
+    // A preset in Grid saves no thumbnail. The picture stays, and even without any thumbnail to draw a new one from.
+    let thumbnail = home.appending(path: "Previews").appending(path: Imaging.key(second.photos[0], "embedded").file!)
+    for lost in [false, true] {
+        if lost { try FileManager.default.removeItem(at: thumbnail) }
+        second.change([second.photos[0].id]) { $0.edits.exposure = lost ? 1 : 0.5 }
+        projects.showWall()
+        var drawn = false
+        Task { await projects.drawing?.value; drawn = true }
+        try waitFor("The picture is never drawn") { drawn }
+        guard projects.list[current]?.picture != nil, FileManager.default.fileExists(atPath: projects.list.picture(current).path) else {
+            throw Failure(lost ? "Without thumbnails the picture goes" : "A preset takes the picture away")
+        }
+        projects.closeWall()
+    }
+
+    // Also when quitting straight after.
     second.change([second.photos[0].id]) { $0.flag = .reject }
     NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
     let kept = ProjectList(home: home)[current]
@@ -2150,7 +2177,9 @@ private struct LateField: View {
     try waitFor("No plan for a plain RAW") { batch != nil }
     if let ready = try batch?.get() { lib.export(ready) }
     try waitFor("Export does not ask before replacing") { stage.spoken.contains("Replace") }
-    try stage.click("Replace")
+    // On macOS 26 this click is lost in a window that nobody sees, for a reason not found yet. A real mouse on a window
+    // on the screen reached the button there, so VoiceOver's press stands in for it.
+    if ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 { try stage.spoken.press("Replace") } else { try stage.click("Replace") }
     try waitFor("The plain RAW did not finish") { lib.job == nil && lib.replacement == nil }
     guard lib.exportSummary?.title == "Exported", lib.exportSummary?.details == ["Replaced · raw.CR3 · Previous file kept as raw-2.CR3."],
           try manager.contentsOfDirectory(atPath: plain.path).sorted() == ["raw-2.CR3", "raw.CR3"] else {
@@ -5537,6 +5566,22 @@ private func checkImportSafety() throws -> Bool {
     try waitFor("The tile did not appear") { settled.duration(to: .now) > .milliseconds(500) }
     engine.show(next, for: later, new: true)
     guard FileManager.default.fileExists(atPath: shared.path) else { throw Failure("An edit of the photo deletes the preview its copy shows") }
+
+    // The tile of a JPEG without a saved picture, while its drive is away and after it is back.
+    let source = folder.appending(path: "away.jpg"), jpeg = try workspaceJPEG()
+    var lost = try workspacePhoto(source, bytes: jpeg, width: 24, height: 16)
+    lost.edits.exposure = 1
+    func tile(_ revision: Int) -> FrameView { FrameView(engine: engine, photo: lost, edge: 640, originalRevision: revision) }
+    let host = NSHostingView(rootView: tile(0))
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    let gone = ContinuousClock.now
+    try waitFor("The tile did not settle") { gone.duration(to: .now) > .milliseconds(500) }
+    guard engine.cachedPreview(lost, edge: 640) == nil else { throw Failure("The tile drew a photo that is away") }
+    try jpeg.write(to: source)
+    host.rootView = tile(1)
+    host.layoutSubtreeIfNeeded()
+    try waitFor("The tile of a JPEG stays unavailable after the drive is back") { engine.cachedPreview(lost, edge: 640) != nil }
     return true
 }
 
@@ -5793,6 +5838,11 @@ private func checkImportSafety() throws -> Bool {
     guard try quit(library, projects, answer: false) == ([], true) else { throw Failure("Quitting asks after an export") }
 
     // Quit as a file is being written, each time with one more finished. Export Again takes the same way out.
+    // Each file that is being written can still be finished, near the end all of them.
+    let atOnce = try result("Export plan") {
+        try await library.worker.prepareExport(library.selection, catalogue: library.photos, folder: folder, options: ExportOptions()).workers(memory: library.worker.memory)
+    }
+    var cutShort = 0
     for attempt in 0..<4 {
         let place = try destination("Quit \(attempt)")
         if attempt == 3 {
@@ -5805,11 +5855,16 @@ private func checkImportSafety() throws -> Bool {
             let hidden = try files(place).map { $0.hasPrefix(".") }
             return hidden.contains(true) && hidden.count { !$0 } >= attempt
         }
+        let left = library.unfinished?.left ?? 0
         let answer = try quit(library, projects, answer: true)
         let count = try whole(place)
-        guard answer.asked.count == 4, answer.ends, library.job == nil, count >= attempt, count < total else { throw Failure("Quit ends with \(count) files, asked \(answer.asked)") }
+        guard answer.asked.count == 4, answer.ends, library.job == nil, count >= attempt, count <= total - left + atOnce else {
+            throw Failure("Quit ends with \(count) files, asked \(answer.asked), \(atOnce) at once")
+        }
+        if count < total { cutShort += 1 }
         library.cancelPresentation()
     }
+    guard cutShort > 0 else { throw Failure("Quit never came before the end of an export") }
 
     // Copying in from a card stops the same way.
     let copies = try destination("Copies")

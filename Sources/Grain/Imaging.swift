@@ -160,7 +160,7 @@ package actor Imaging {
     let saved: SavedPreviews
     package nonisolated let engine: EngineQueue
     // Bytes of memory in this Mac. Tests make it small.
-    nonisolated let memory: UInt64
+    package nonisolated let memory: UInt64
     // Measured at the peak of a full-size export with every control set.
     package static let bytesPerPixel = 64.0
     // The JPEG, HEIC, PNG or TIFF in Develop, in its own colour space.
@@ -387,11 +387,16 @@ package actor Imaging {
         return file(PreviewKey(digest: key.digest, version: key.version, decoder: "raw", picture: key.picture))
     }
 
+    private nonisolated func isAway(_ photo: Photo) -> Bool { (try? FileStamp(photo.url))?.placeholder ?? true }
+
+    @concurrent package nonisolated func originalIsAway(_ photo: Photo) async -> Bool { isAway(photo) }
+
+    private nonisolated func cannotDraw(_ photo: Photo) -> Bool { engineFailure(photo) != nil || isAway(photo) }
+
     // An original that is offline or can't be read keeps the picture it had.
     nonisolated func savedFile(_ key: PreviewKey, of photo: Photo) -> URL? {
         let url = file(key)
-        guard !Self.exists(url), let earlier = beforeLamps(key), Self.exists(earlier),
-              engineFailure(photo) != nil || (try? FileStamp(photo.url))?.placeholder ?? true else { return url }
+        guard !Self.exists(url), let earlier = beforeLamps(key), Self.exists(earlier), cannotDraw(photo) else { return url }
         return earlier
     }
 
@@ -856,39 +861,65 @@ package actor Imaging {
     private func finishedPreview(_ photo: Photo, edge: Int) throws -> Preview? {
         let key = try finishedKey(photo)
         if let file = savedFile(key, of: photo), let image = Self.read(file, edge: edge) { return Preview(image) }
+        // The grid of a noisy RAW may have saved nothing else.
+        if edge == 640, cannotDraw(photo), let image = older(try gridKey(photo), edge: edge) { return Preview(image, source: .outdated) }
         return older(key, edge: edge).map { Preview($0, source: .outdated) }
     }
 
     // Earlier RAW imports were saved by lens correction, or by their
     // white balance and B&W mix. Never borrow another copy’s finished edits.
-    private func previousRAW(_ photo: Photo, edge: Int, original: Bool) -> CGImage? {
+    // These pictures have no turns or crop, so the photo's own are applied to them.
+    private func previousRAW(_ photo: Photo, edge: Int, original: Bool, geometryOnly: Bool) throws -> CGImage? {
         guard let rendering = photo.rendering, let latest = rendering.earlier else { return nil }
+        // A brush needs the original.
+        let geometryOnly = geometryOnly || photo.edits.masks?.book != nil
+        let proxyEdge = photo.edits.needsDetail ? 2048 : edge
+        var prior = photo
+        func proxy(_ edits: Edits) -> CGImage? {
+            prior.edits = edits
+            // A photo can miss several updates while its drive is away.
+            return rendering.previous.lazy.filter { $0.version >= 3 }.compactMap {
+                prior.rendering?.version = $0.version
+                return self.engineProxy(prior).flatMap { Self.read($0, edge: proxyEdge) }
+            }.first
+        }
+        if let image = proxy(photo.edits) { return try developProxy(image, photo: photo, edge: edge, geometryOnly: geometryOnly) }
+        // Import saved the As Shot picture even if this copy was edited later.
+        if let image = proxy(photo.initialEdits) ?? proxy(Edits()) {
+            return try developUnedited(image, photo: photo, edge: edge, geometryOnly: geometryOnly)
+        }
         if latest.version >= 3 {
-            // Import saved the As Shot picture even if this copy was edited later.
-            var prior = photo
             prior.rendering?.version = latest.version
-            if let url = engineProxy(prior), let image = Self.read(url, edge: edge) { return image }
-            // Paste can change the settings before the audit finds the original offline.
-            if !original, latest.edits != photo.edits, latest.edits != Edits() {
-                prior.edits = latest.edits
-                if let saved = try? finishedPreview(prior, edge: edge) { return saved.image }
+            prior.edits = Edits()
+            if photo.edits != Edits(), let saved = try finishedPreview(prior, edge: edge) {
+                return try developUnedited(saved.image, photo: photo, edge: edge, geometryOnly: geometryOnly)
             }
-            if photo.edits != Edits() {
-                prior.edits = Edits()
-                if let url = engineProxy(prior), let image = Self.read(url, edge: edge) { return image }
-                if let saved = try? finishedPreview(prior, edge: edge) { return saved.image }
+            // Paste can change the settings before the audit finds the original offline.
+            if !original, latest.edits != photo.edits {
+                prior.edits = latest.edits
+                if let saved = try finishedPreview(prior, edge: edge) { return saved.image }
             }
         }
-        guard let previous = latest.version < 3 ? latest : rendering.history?.last(where: { $0.version < 3 }) else { return nil }
+        guard let previous = rendering.previous.first(where: { $0.version < 3 }) else { return nil }
         let pictures = previous.edits.lens ? ["1", "edge-1", "optics", "zr-2"] : ["0", "edge-0", "q3-0", "1", "edge-1", "optics", "zr-2"]
         if !previous.relativeBalance, let profile = previous.profile,
-           let image = older(Self.key(photo, Self.balanceKey(Self.baked(previous.edits))), edge: edge, profile: profile) {
-            return image
+           let image = older(Self.key(photo, Self.balanceKey(Self.baked(previous.edits))), edge: proxyEdge, profile: profile) {
+            return try developProxy(image, photo: photo, edge: edge, geometryOnly: geometryOnly)
         }
-        for picture in pictures {
-            if let image = older(Self.key(photo, picture), edge: edge) { return image }
-        }
-        return nil
+        guard let image = pictures.lazy.compactMap({ self.older(Self.key(photo, $0), edge: proxyEdge) }).first else { return nil }
+        return try developUnedited(image, photo: photo, edge: edge, geometryOnly: geometryOnly)
+    }
+
+    // An offline stand-in cannot recover the original's highlights.
+    private nonisolated func developUnedited(_ proxy: CGImage, photo: Photo, edge: Int, geometryOnly: Bool) throws -> CGImage {
+        var remaining = photo.edits
+        remaining.exposure = 0
+        remaining.basic?.whites = 0
+        remaining.finishing?.chroma = 0
+        remaining.warmth = 0
+        remaining.tint = nil
+        return try develop(CIImage(cgImage: proxy), edits: remaining, edge: edge,
+                           nativeEdge: max(photo.width, photo.height), geometryOnly: geometryOnly)
     }
 
     package nonisolated func canEdit(_ photo: Photo, issue: OriginalIssue?) -> Bool {
@@ -907,20 +938,25 @@ package actor Imaging {
         } catch {
             if !(error is CancellationError) && !Task.isCancelled {
                 unreadable.withLock { _ = $0.insert(photo.id) }
-                // The new decoder can refuse an online original the old app could read.
+                // The new decoder can refuse an online original the old app could read, and
+                // a brush on a JPEG needs an original that may be away.
                 // Keep its last picture for browsing only, never for editing or export.
-                if photo.isRaw, !geometryOnly {
+                if photo.isRaw || isAway(photo), !geometryOnly {
                     var requested = photo
                     if original { requested.edits = requested.initialEdits }
                     if let saved = try? finishedPreview(requested, edge: edge) { return Preview(saved.image, source: .outdated) }
-                    if let saved = previousRAW(requested, edge: edge, original: original) { return Preview(saved, source: .outdated) }
+                    if let saved = try? previousRAW(requested, edge: edge, original: original, geometryOnly: false) {
+                        return Preview(saved, source: .outdated)
+                    }
                 }
                 // Add may have saved only the embedded thumbnail. It cannot
                 // stand in for edited pixels, metering or a failed online decode.
-                if !geometryOnly, original || photo.edits == photo.initialEdits, edge == 2048 || edge == 512,
+                // The one from before an update comes last, after every picture flowstate drew.
+                let camera = Self.key(photo, "embedded")
+                if !geometryOnly, original || photo.edits == photo.initialEdits, edge == 2048 || edge == 640 || edge == 512,
                    engineFailure(photo) == nil, (try? FileStamp(photo.url))?.placeholder ?? true,
-                   let url = file(Self.key(photo, "embedded")), let image = Self.read(url, edge: edge) {
-                    return Preview(image, source: .offline)
+                   let image = file(camera).flatMap({ Self.read($0, edge: edge) }) ?? older(camera, edge: edge) {
+                    return Preview(image, source: edge != 640 ? .offline : photo.isRaw ? .camera : .rendered)
                 }
             }
             throw error
@@ -1001,7 +1037,8 @@ package actor Imaging {
                     outdated = true
                     return try developProxy(proxy, photo: photo, edge: edge, geometryOnly: geometryOnly)
                 }
-                if ((try? FileStamp(photo.url))?.placeholder ?? true), let image = previousRAW(photo, edge: edge, original: original) {
+                if ((try? FileStamp(photo.url))?.placeholder ?? true), let image = try previousRAW(photo, edge: edge, original: original,
+                                                                                                geometryOnly: geometryOnly) {
                     outdated = true
                     return image
                 }
@@ -1009,15 +1046,7 @@ package actor Imaging {
                 base.edits = photo.initialEdits
                 if let file = engineProxy(base), let proxy = Self.read(file, edge: 2048) {
                     outdated = true
-                    // An offline stand-in cannot recover the original's highlights.
-                    var remaining = edits
-                    remaining.exposure = 0
-                    remaining.basic?.whites = 0
-                    remaining.finishing?.chroma = 0
-                    remaining.warmth = 0
-                    remaining.tint = nil
-                    return try develop(CIImage(cgImage: proxy), edits: remaining, edge: edge,
-                                       nativeEdge: max(photo.width, photo.height), geometryOnly: geometryOnly)
+                    return try developUnedited(proxy, photo: photo, edge: edge, geometryOnly: geometryOnly)
                 }
                 let frame = try EngineFrame(Self.verifiedOriginal(photo)).preview(photo.edits)
                 return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)

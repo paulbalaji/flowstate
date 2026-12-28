@@ -713,7 +713,12 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
         NSApp.postEvent(event, atStart: false)
         try await wait("The step stays open") { undo.groupingLevel == 0 }
     }
+    // B asks for a target once, and no longer than it takes to set one.
+    let hint = "Right-click a collection and choose Set as Target Collection"
+    try press(11, "b")
+    if lib.status != hint { stale.append("B without a target: \(lib.status)") }
     lib.targetCollection = "Keep"
+    if lib.status != "Ready" { stale.append("A new target: \(lib.status)") }
     try await step("Added 3 of 3 to Keep") { try press(11, "b") }
     try await take(back: "B")
     guard lib.visible.allSatisfy({ !$0.albums.contains("Keep") }) else { throw Failure("⌘Z does not take back B") }
@@ -734,7 +739,11 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     var exporting = true
     lib.run { lib.status = "Exporting 1 of 3"; while exporting { try await Task.sleep(for: .milliseconds(10)) } }
     try await wait("Nothing is exported") { lib.status == "Exporting 1 of 3" }
+    lib.targetCollection = nil
+    try press(11, "b")
+    if lib.status != hint { stale.append("B without a target during an export: \(lib.status)") }
     lib.targetCollection = "Keep"
+    if lib.status != "Exporting 1 of 3" { stale.append("A new target during an export: \(lib.status)") }
     try await step("Added 3 of 3 to Keep") { try press(11, "b") }
     try await take(back: "B during an export", leaves: "Exporting 1 of 3")
     try await take(back: "an earlier change during an export", leaves: "Exporting 1 of 3")

@@ -195,7 +195,7 @@ extension Checks {
         func photo(_ name: String, day: Int, size: (Int, Int), _ colour: CGColor?) throws -> Photo {
             var record = record
             record["url"] = root.appending(path: "Away/\(name).jpg").absoluteString
-            record["digest"] = String(repeating: name, count: 64)
+            record["digest"] = String(repeating: name, count: 64 / name.count)
             record["capture"] = String(format: "2026:04:%02d 05:12:09", day)
             let photo = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
             guard let colour else { return photo }
@@ -216,10 +216,7 @@ extension Checks {
         let blue = try photo("b", day: 2, size: (320, 640), colour(0, 0, 1)), red = try photo("a", day: 1, size: (320, 640), colour(1, 0, 0))
         var rejected = try photo("c", day: 3, size: (640, 427), colour(0, 1, 0))
         rejected.flag = .reject
-        // Its only thumbnail shows it without its edit.
-        var edited = try photo("d", day: 4, size: (640, 427), colour(0, 1, 0))
-        edited.edits.exposure = 1
-        let photos = try [blue, rejected, edited, red, photo("e", day: 5, size: (0, 0), nil)]
+        let photos = try [blue, rejected, red, photo("e", day: 5, size: (0, 0), nil)]
         guard let picture = try engine.projectPicture(photos), let source = CGImageSourceCreateWithData((picture.jpeg ?? Data()) as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Failure("No picture") }
         let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
@@ -233,15 +230,36 @@ extension Checks {
         let middle = image.height / 2
         try expect(image.width == 676 && image.height == 668 && strongest(20, middle) == 0 && strongest(320, middle) == 0
                    && strongest(356, middle) == 2 && strongest(655, middle) == 2 && strongest(337, middle) == nil,
-                   "a project's picture shows its photos in order, without rejects, originals or a thumbnail from before an edit")
+                   "a project's picture shows its photos in order, without rejects or originals")
         let again = try engine.projectPicture(photos, unless: picture.key)
-        try expect(try again?.key == picture.key && again?.jpeg == nil && engine.projectPicture([rejected, edited]) == nil,
+        try expect(try again?.key == picture.key && again?.jpeg == nil && engine.projectPicture([rejected, photos[3]]) == nil,
                    "the same picture is not drawn twice, and none is made without a thumbnail")
-        let updated = photos.map { photo in
-            var photo = photo
-            photo.updateRendering(to: Rendering.current + 1)
-            return photo
+        var updated = photos
+        for step in 1...2 {
+            for index in updated.indices { updated[index].updateRendering(to: Rendering.current + step) }
+            try expect(try engine.projectPicture(updated)?.key == picture.key,
+                       "a new rendering version keeps a project's picture until its photos are drawn again, after update \(step)")
         }
-        try expect(try engine.projectPicture(updated)?.key == picture.key, "a new rendering version keeps a project's picture until its photos are drawn again")
+
+        // A preset on every photo in the grid saves no thumbnails.
+        func presets(_ photos: [Photo]) -> [Photo] {
+            photos.map { photo in
+                var photo = photo
+                photo.edits.exposure = 1
+                return photo
+            }
+        }
+        try expect(try engine.projectPicture(presets(photos))?.key == picture.key, "a project keeps its picture after a preset on photos that were never opened")
+        try expect(try engine.projectPicture(presets(updated))?.key == picture.key, "and also after an update")
+        // Nine of eighteen days have a thumbnail with the preset. It takes the place of the one without.
+        let hues = [colour(1, 0, 0), colour(0, 1, 0), colour(0, 0, 1), colour(1, 1, 0), colour(1, 0, 1), colour(0, 1, 1), colour(1, 1, 1), colour(0, 0, 0), colour(0.5, 0.5, 0.5)]
+        let shoot = try presets((0..<18).map { try photo(String(format: "%02x", $0 + 16), day: $0 + 1, size: (640, 427), hues[$0 / 2]) })
+        let opened = stride(from: 0, to: 18, by: 2).map { shoot[$0 + $0 / 2 % 2] }
+        let own = try PreviewKey.picture(edits: PreviewKey.json(shoot[0].edits), defaults: PreviewKey.json(PreviewKey.defaults))
+        for photo in opened {
+            try FileManager.default.copyItem(at: previews.appending(path: previewFile(photo, "embedded")), to: previews.appending(path: previewFile(photo, "grid_" + own)))
+        }
+        guard let mixed = try engine.projectPicture(shoot) else { throw Failure("No picture after a preset") }
+        try expect(try mixed.key == engine.projectPicture(opened)?.key, "a photo that shows its edits goes before one that doesn't")
     }
 }

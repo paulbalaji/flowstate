@@ -62,7 +62,7 @@ private extension sg_mosaic_photo {
         rating = Int64(photo.rating)
         flag = photo.flag == .pick ? 1 : photo.flag == .reject ? 2 : 0
         edited = photo.edits != photo.initialEdits
-        hidden = photo.needsDetails || photo.pendingBalance
+        hidden = photo.needsDetails
         // 2026:06:14 09:30:00. Anything else counts as unknown.
         var parts = [UInt32](), digits = 0
         for byte in photo.displayCapture.utf8.prefix(19) {
@@ -123,23 +123,25 @@ extension Imaging {
         func thumbnail(_ slot: Int) -> Bool {
             if found[slot] != nil { return true }
             let photo = photos[slot]
-            if let grid = try? gridKey(photo) {
-                let embedded = photo.edits == photo.initialEdits ? Self.key(photo, "embedded") : nil
-                // After an update, the one from before it stands in until the grid has drawn the photo again.
-                let earlier = photo.rendering?.earlier?.version
-                func before(_ key: PreviewKey?) -> PreviewKey? {
-                    guard let key, let earlier else { return nil }
-                    return PreviewKey(digest: key.digest, version: earlier, decoder: key.decoder, picture: key.picture)
+            // Not `savedFile`, which asks the original's drive. The first one again, in case
+            // the grid wrote it just now and removed the others.
+            func files(_ keys: [PreviewKey]) -> [URL] {
+                let versions = [photo.renderingVersion] + (photo.rendering?.previous ?? []).map(\.version)
+                let every = versions.flatMap { version in
+                    keys.map { PreviewKey(digest: $0.digest, version: version, decoder: $0.decoder, picture: $0.picture) }
                 }
-                // Not `savedFile`, which asks the original's drive. The first one again, in case
-                // the grid wrote it just now and removed the others.
-                let files = [file(grid), beforeLamps(grid), embedded.flatMap(file), before(grid).flatMap(file),
-                             before(grid).flatMap(beforeLamps), before(embedded).flatMap(file), file(grid)]
-                for file in files.compactMap({ $0 }) {
-                    guard let thumbnail = try? Thumbnail(file) else { continue }
-                    found[slot] = thumbnail
-                    return true
-                }
+                return every.flatMap { [file($0), beforeLamps($0)] }.compactMap(\.self) + keys.prefix(1).compactMap(file)
+            }
+            // The grid draws an edit without saving it. Until Loupe or Develop does, the photo before its edits stands in.
+            let unedited = files([Self.key(photo, "grid"), Self.key(photo, "embedded")])
+            let edited = photo.edits == photo.initialEdits ? [] : (try? gridKey(photo)).map { files([$0]) } ?? []
+            for (index, file) in (edited + unedited).enumerated() {
+                guard let thumbnail = try? Thumbnail(file) else { continue }
+                found[slot] = thumbnail
+                guard all[slot].edited, index >= edited.count else { return true }
+                // Choose again, because an equally good photo that shows its edits goes first.
+                all[slot].edited = false
+                return false
             }
             all[slot].hidden = true
             return false

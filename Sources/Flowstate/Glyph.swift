@@ -66,9 +66,9 @@ struct Glyph: View {
                 flag.addLines([CGPoint(x: 3, y: 1), CGPoint(x: 12, y: 1), CGPoint(x: 9.6, y: 4), CGPoint(x: 12, y: 7), CGPoint(x: 3, y: 7)])
                 flag.closeSubpath()
                 if let outline {
-                    let edge = 0.75 / unit
-                    context.fill(box(3 - line.lineWidth / 2 - edge, 0.5 - edge, line.lineWidth + 2 * edge, 11 + 2 * edge), with: .color(outline))
-                    context.stroke(flag, with: .color(outline), style: StrokeStyle(lineWidth: 2 * edge, lineJoin: .miter, miterLimit: 3))
+                    let edge = 0.75 / Double(unit), width = Double(line.lineWidth) + 2 * edge, height = 11 + 2 * edge
+                    context.fill(box(3 - width / 2, 0.5 - edge, width, height), with: .color(outline))
+                    context.stroke(flag, with: .color(outline), style: StrokeStyle(lineWidth: CGFloat(2 * edge), lineJoin: .miter, miterLimit: 3))
                 }
                 stroke([CGPoint(x: 3, y: 0.5), CGPoint(x: 3, y: 11.5)])
                 context.fill(flag, with: ink)

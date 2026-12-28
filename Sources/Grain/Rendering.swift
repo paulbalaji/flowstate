@@ -1,12 +1,44 @@
 import CryptoKit
 import Foundation
+import GrainZig
 
 // Which renderer a photo's edits were made with. Version numbers are saved in
 // catalogues, so never reuse one.
 package struct Rendering: Codable, Hashable, Sendable {
     // The only version this build draws. Raising it moves every photo when its
     // catalogue opens. See Catalogue.loadUpdated. Older builds then refuse to open it.
-    package static let current = 6
+    package static let current = 1 + updates.count
+
+    /// Which photos look different since each version, from version 2 on. After update lists them.
+    /// Add an entry to raise the version, and examples of both kinds of photo to updateListChecks.
+    /// A photo has the edits it was saved with. Its profile only counts before version 3.
+    private static let updates: [@Sendable (Photo, _ profile: String?) -> Bool] = [
+        // 2, in 0.2.0. Finished pictures left Core Image.
+        { photo, _ in !photo.isRaw && photo.hasMoreThanCrop },
+        // 3, in 0.3.0. Every RAW has a new decoder. The old profiles, except Monochrome, became Colour.
+        { photo, profile in
+            if photo.isRaw || !["Standard", "Monochrome", Profile.colour.rawValue].contains(profile ?? "Standard") { return true }
+            let edits = photo.edits, basic = edits.basic ?? BasicEdits(), mix = edits.profile.isMonochrome ? edits.colour?.grayMixer : nil
+            return edits.exposure > 0 || (edits.vibrance ?? 0) != 0 || basic.shadows > 50 || basic.whites != 0 ||
+                basic.texture != 0 || basic.clarity != 0 || basic.dehaze != 0 || (edits.finishing?.chroma ?? 0) > 0 ||
+                edits.colour?.mixer.values.contains { $0 != ColourControl() } == true || mix?.values.contains { $0 != 0 } == true
+        },
+        // 4, in 0.4.0. Transform moved the photo inside its crop before.
+        { photo, _ in
+            let basic = photo.edits.basic ?? BasicEdits(), finish = photo.edits.finishing ?? FinishingEdits()
+            return finish.grain > 0 || photo.showsAnotherPart || photo.isRaw &&
+                (finish.chroma > 0 || basic.highlights != 0 || basic.shadows != 0 || basic.whites != 0 || basic.blacks != 0)
+        },
+        // 5, in 0.5.0. Transform and Distortion left empty edges before.
+        { photo, _ in photo.showsAnotherPart },
+        // 6, in 0.7.0. Mask Exposure comes before highlight recovery, in both directions.
+        { photo, _ in photo.isRaw && photo.edits.masks?.changesExposure == true }
+    ]
+
+    /// Whether a photo looks different after its update to a version.
+    static func changes(_ photo: Photo, profile: String?, to version: Int) -> Bool {
+        updates.prefix(version - 1).dropFirst(photo.renderingVersion - 1).contains { $0(photo, profile) }
+    }
 
     package struct Earlier: Codable, Hashable, Sendable {
         package let version: Int
@@ -24,9 +56,31 @@ package struct Rendering: Codable, Hashable, Sendable {
     package var earlier: Earlier?
     // Older updates can still identify the only saved preview of an offline RAW.
     package var history: [Earlier]?
+    /// Every version this photo had before, the newest first.
+    var previous: [Earlier] { ((history ?? []) + [earlier].compactMap(\.self)).reversed() }
 }
 
 extension Photo {
+    /// Edits other than turns, a level crop or a lower Exposure.
+    fileprivate var hasMoreThanCrop: Bool {
+        var rest = self
+        (rest.edits.turns, rest.edits.crop, rest.edits.exposure) = (0, .original, max(0, edits.exposure))
+        if edits.framing?.angle == 0 { rest.edits.framing = nil }
+        return rest.hasDeliveryEdits
+    }
+
+    /// Transform, Distortion and the crop no longer show what they did in this photo's version.
+    fileprivate var showsAnotherPart: Bool {
+        guard edits.finishing != nil else { return false }
+        let size = uprightSize, sideways = CGSize(width: size.height, height: size.width)
+        // The catalogue may not know yet which way up the photo is. Its original can be away.
+        return (exifOrientation ?? orientationRead == nil ? [size, sideways] : [size]).contains { size in
+            (try? edits.withEngineSettings(edge: 0, geometryOnly: true) {
+                sg_develop_moved(Int(size.width), Int(size.height), $0, UInt32(renderingVersion))
+            }) ?? true
+        }
+    }
+
     package var pendingBalance: Bool {
         edits.relativeBalance && isRaw
     }
@@ -38,7 +92,7 @@ extension Photo {
         edits.tint = nil
     }
 
-    package var renderingVersion: Int { rendering?.version ?? 1 }
+    package var renderingVersion: Int { max(1, rendering?.version ?? 1) }
 
     package mutating func updateRendering(to version: Int, previousProfile: String? = nil) {
         guard version > renderingVersion else { return }

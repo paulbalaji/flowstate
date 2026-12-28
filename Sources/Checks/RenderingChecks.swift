@@ -20,6 +20,251 @@ extension Checks {
         try await treatmentChecks(folder)
         try await upgradeChecks(folder)
         try await thirdVersionChecks(folder)
+        try await laterVersionChecks(folder)
+        try await updateListChecks(folder)
+    }
+
+    // What each update changes, compared with exports from 0.1.0 to 0.6.0. docs/zig.md has the method.
+    // Every version needs a RAW and a JPEG here, so raising it means deciding which photos change.
+    private static func updateListChecks(_ root: URL) async throws {
+        struct Example {
+            let version: Int, raw: Bool, name: String, listed: Bool
+            var profile: String?, change: (inout Edits) -> Void = { _ in }
+        }
+        func finish(_ settings: [WritableKeyPath<FinishingEdits, Double>: Double], _ crop: CropFraming? = nil) -> (inout Edits) -> Void {
+            { edits in
+                edits.finishing = edits.finishing ?? FinishingEdits()
+                for (key, value) in settings { edits.finishing?[keyPath: key] = value }
+                edits.framing = crop
+            }
+        }
+        func basic(_ key: WritableKeyPath<BasicEdits, Double>, _ value: Double) -> (inout Edits) -> Void {
+            { $0.basic = BasicEdits(); $0.basic?[keyPath: key] = value }
+        }
+        func mask(_ setting: String) -> (inout Edits) -> Void {
+            { $0.masks = MaskRecord(json: #"{"version":1,"masks":[{"id":"sky","edits":{\#(setting)},"components":[{"id":"a","shape":{"linear":{"start":[0.5,0.2],"end":[0.5,0.6]}}}]}]}"#) }
+        }
+        func mix(mono: Bool) -> (inout Edits) -> Void {
+            { edits in
+                var control = ColourControl()
+                (control.saturation, control.luminance) = (mono ? 0 : -40, mono ? 0 : -20)
+                edits.basic = BasicEdits()
+                edits.basic?.profile = mono ? .mono : .colour
+                edits.colour = ColourEdits()
+                if mono { edits.colour?.grayMixer = ["Blue": -40] } else { edits.colour?.mixer = ["Blue": control] }
+            }
+        }
+        let inset = CropFraming(rect: [0.1, 0.1, 0.9, 0.9], angle: 0), right = CropFraming(rect: [0.5, 0.3, 0.95, 0.8], angle: 0)
+        var examples = [Example]()
+        func add(_ version: Int, _ kinds: [Bool], _ name: String, _ listed: Bool, profile: String? = nil, _ change: @escaping (inout Edits) -> Void = { _ in }) {
+            examples += kinds.map { Example(version: version, raw: $0, name: name, listed: listed, profile: profile, change: change) }
+        }
+        let raw = [true], jpeg = [false], both = [true, false]
+        // 0.1.0 drew finished pictures with Core Image.
+        add(1, raw, "no edits", true)
+        add(1, jpeg, "no edits", false)
+        add(1, jpeg, "a turn", false) { $0.turns = 1 }
+        add(1, jpeg, "a square crop", false) { $0.crop = .square }
+        add(1, jpeg, "a crop", false) { $0.framing = inset }
+        add(1, jpeg, "a lower Exposure", false) { $0.exposure = -0.7 }
+        add(1, jpeg, "Contrast", true) { $0.contrast = 1.3 }
+        add(1, jpeg, "Tint", true) { $0.tint = 20 }
+        add(1, jpeg, "a straightened crop", true) { $0.framing = CropFraming(rect: [0.15, 0.15, 0.8, 0.8], angle: 5) }
+        add(1, jpeg, "Vertical", true, finish([\.vertical: 30]))
+        // A damaged entry counts as the oldest version. It must not stop the project from opening.
+        for version in [0, -1] { add(version, jpeg, "Vertical and a damaged version", true, finish([\.vertical: 30])) }
+        // 0.2.0
+        add(2, raw, "no edits", true)
+        add(2, jpeg, "no edits", false)
+        for (name, listed) in [("Standard", false), ("Monochrome", false), ("Vivid", true), ("Soft", true)] { add(2, jpeg, name, listed, profile: name) { $0.basic = BasicEdits() } }
+        add(2, jpeg, "a lower Exposure", false) { $0.exposure = -0.7 }
+        add(2, jpeg, "a higher Exposure", true) { $0.exposure = 0.7 }
+        add(2, jpeg, "Contrast", false) { $0.contrast = 1.3 }
+        add(2, jpeg, "Vibrance", true) { $0.vibrance = -0.4 }
+        add(2, jpeg, "a square crop", false) { $0.crop = .square }
+        for (name, key, value, listed) in [("Highlights", \BasicEdits.highlights, -40.0, false), ("Shadows at 40", \.shadows, 40, false), ("Shadows at 100", \.shadows, 100, true),
+                                           ("Whites", \.whites, 40, true), ("Blacks", \.blacks, -40, false), ("Texture", \.texture, 40, true),
+                                           ("Clarity", \.clarity, -40, true), ("Dehaze", \.dehaze, 40, true)] { add(2, jpeg, name, listed, basic(key, value)) }
+        add(2, jpeg, "the Colour Mixer", true, mix(mono: false))
+        add(2, jpeg, "the B&W Mix", true, mix(mono: true))
+        add(2, jpeg, "colour noise reduction", true, finish([\.chroma: 60]))
+        add(2, jpeg, "sharpening", false, finish([\.sharpen: 60]))
+        // 0.3.0 and 0.3.1
+        add(3, both, "no edits", false)
+        add(3, both, "Exposure", false) { $0.exposure = 0.7 }
+        for (name, key) in [("Highlights", \BasicEdits.highlights), ("Shadows", \.shadows), ("Whites", \.whites), ("Blacks", \.blacks)] {
+            add(3, raw, name, true, basic(key, -20))
+            add(3, jpeg, name, false, basic(key, -20))
+        }
+        add(3, raw, "colour noise reduction", true, finish([\.chroma: 25]))
+        add(3, jpeg, "colour noise reduction", false, finish([\.chroma: 25]))
+        add(3, both, "grain", true, finish([\.grain: 30]))
+        add(3, both, "a crop", false) { $0.framing = inset }
+        add(3, both, "Vertical", false, finish([\.vertical: 40]))
+        add(3, both, "a crop with Vertical", true, finish([\.vertical: 40], inset))
+        add(3, both, "an uneven crop with Scale", true, finish([\.scale: 115], right))
+        add(3, both, "a square crop with Vertical", false) { finish([\.vertical: 40])(&$0); $0.crop = .square }
+        add(3, both, "Rotate", true, finish([\.rotation: 2]))
+        add(3, both, "Scale below 100 inside a crop", true, finish([\.scale: 95], inset))
+        // 0.4.0
+        add(4, both, "no edits", false)
+        add(4, both, "grain", false, finish([\.grain: 30]))
+        add(4, both, "Distortion above 0", true, finish([\.distortion: 5]))
+        add(4, both, "Distortion below 0", false, finish([\.distortion: -30]))
+        add(4, both, "Rotate", true, finish([\.rotation: 1]))
+        add(4, both, "Rotate with enough Scale", false, finish([\.rotation: 1, \.scale: 110]))
+        add(4, both, "Rotate with too little Scale", true, finish([\.rotation: 5, \.scale: 110]))
+        add(4, both, "an offset", true, finish([\.offsetX: 10]))
+        add(4, both, "Scale below 100", true, finish([\.scale: 95]))
+        add(4, both, "Scale below 100 inside a crop", false, finish([\.scale: 95], inset))
+        add(4, both, "Rotate inside a crop", true, finish([\.rotation: 3], inset))
+        add(4, both, "a crop with Vertical", false, finish([\.vertical: 40], inset))
+        // 0.5.0 to 0.6.0
+        add(5, both, "no edits", false)
+        add(5, both, "Distortion above 0", false, finish([\.distortion: 30]))
+        add(5, both, "Exposure and a crop", false) { $0.exposure = 1; $0.framing = inset }
+        for exposure in [-2, 2] {
+            add(5, raw, "mask Exposure \(exposure)", true, mask(#""exposure":\#(exposure)"#))
+            add(5, jpeg, "mask Exposure \(exposure)", false, mask(#""exposure":\#(exposure)"#))
+        }
+        add(5, both, "mask Contrast", false, mask(#""contrast":60"#))
+        for version in 1..<Rendering.current {
+            for kind in both where !examples.contains(where: { $0.version == version && $0.raw == kind }) {
+                throw Failure("Decide which \(kind ? "RAW photos" : "JPEGs") version \(version + 1) changes. Add them to Rendering.updates and an example here.")
+            }
+        }
+
+        let folder = root.appending(path: "Update list"), source = folder.appending(path: "listed.jpg")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        try fixture(at: source, stripes: false)
+        let finished = try await Imaging(previews: folder).ingest(source)
+        var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(finished)) as? [String: Any] ?? [:]
+        fields["url"] = folder.appending(path: "listed.dng").absoluteString
+        let camera = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        let photos = examples.enumerated().map { index, example in
+            var photo = example.raw ? camera : finished
+            photo.virtualCopy = "\(index)"
+            photo.edits = Edits()
+            example.change(&photo.edits)
+            return photo
+        }
+        let file = folder.appending(path: "Listed.flowstate")
+        try Catalogue.project(file, cache: folder, create: true).save(photos)
+        for (index, example) in examples.enumerated() {
+            let profile = example.profile.map { ", record=json_set(record,'$.edits.basic.profile','\($0)')" } ?? ""
+            try run(file, "UPDATE photos SET rendering='{\"version\":\(example.version)}'\(profile) WHERE json_extract(record,'$.virtualCopy')='\(index)'")
+        }
+        let db = try Catalogue.project(file, cache: folder), updated = try db.loadUpdated()
+        guard updated.map(\.virtualCopy) == photos.map(\.virtualCopy), let slots = db.upgrade?.slots else { throw Failure("Not updated") }
+        let wrong = examples.enumerated().filter { slots.contains($0) != $1.listed }.map {
+            "\n  \($1.raw ? "RAW" : "JPEG") from version \($1.version) with \($1.name) is \($1.listed ? "missing" : "listed")"
+        }
+        try expect(wrong.isEmpty, "After update lists the photos whose picture changes, from every version\(wrong.joined())")
+    }
+
+    // Stands in for the next two updates. Every picture is saved by the app itself, and then the drive is lost.
+    private static func laterVersionChecks(_ root: URL) async throws {
+        enum Saved { case added, grid, loupe }
+        let files = FileManager.default
+        func drawn(_ image: CGImage) throws -> [UInt8] {
+            let context = CGContext(data: nil, width: 48, height: 48, bitsPerComponent: 8, bytesPerRow: 192,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+            guard let context, let data = context.data else { throw Failure("No canvas") }
+            context.interpolationQuality = .high
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 48, height: 48))
+            return [UInt8](UnsafeRawBufferPointer(start: data, count: 48 * 192))
+        }
+        func apart(_ a: [UInt8], _ b: [UInt8]) -> Double { zip(a, b).reduce(0) { $0 + abs(Double($1.0) - Double($1.1)) } / Double(48 * 48 * 3) }
+        var toned = Edits(), cropped = Edits(), turned = Edits()
+        toned.exposure = 0.5
+        toned.contrast = 1.3
+        turned.turns = 1
+        cropped.framing = CropFraming(rect: [0.1, 0.05, 0.5, 0.9], angle: 7)
+        cropped.finishing = FinishingEdits()
+        cropped.finishing?.vertical = 20
+        let kinds: [(name: String, saved: Saved, changes: [Edits], late: Bool)] = [
+            ("a camera thumbnail", .added, [Edits()], false), ("an unedited photo in Grid", .grid, [Edits()], false),
+            ("an unedited photo", .loupe, [Edits()], false), ("an edited photo in Grid", .grid, [toned], false),
+            ("an edited photo", .loupe, [toned], false), ("a turned photo in Grid", .grid, [turned], false),
+            ("a turned photo", .loupe, [turned], false), ("a cropped photo in Grid", .grid, [cropped], false),
+            ("a cropped photo", .loupe, [cropped], false), ("a virtual copy", .loupe, [toned, turned], false),
+            ("a photo edited while away", .loupe, [toned, turned], true),
+            ("a brushed photo", .loupe, [toned], false)
+        ]
+        var problems = [String]()
+        for name in ["later.dng", "later.jpg"] {
+            // The only brushed photos with a saved picture are the ones that aren't RAW.
+            for kind in kinds where name.hasSuffix("jpg") || kind.name != "a brushed photo" {
+                let folder = root.appending(path: UUID().uuidString), drive = folder.appending(path: "Drive")
+                try files.createDirectory(at: drive, withIntermediateDirectories: true)
+                defer { try? files.removeItem(at: folder) }
+                let source = drive.appending(path: name), file = folder.appending(path: "Later.flowstate")
+                if name.hasSuffix("dng") { try noisyDNG.write(to: source) } else { try fixture(at: source, stripes: true) }
+                let library = try Catalogue.project(file, cache: folder, create: true), previews = library.previews
+                let app = Imaging(previews: previews, alone: { true })
+                let batch = try await ImportBatch(engine: app, destination: nil, photographer: "", library: [])
+                guard let listed = try await batch.list([source]).first else { throw Failure("Add lists no photo") }
+                let added = try await app.reference(listed)
+                await app.finishAdding()
+                var photos = kind.changes.enumerated().map { index, change in
+                    var photo = index == 0 ? added : added.copyVersion()
+                    let noise = photo.initialEdits.finishing
+                    photo.edits = change
+                    if let noise {
+                        photo.edits.finishing = change.finishing ?? FinishingEdits()
+                        photo.edits.finishing?.chroma = noise.chroma
+                    }
+                    return photo
+                }
+                if kind.name == "a brushed photo" {
+                    try library.save(photos)
+                    let brush = try await app.brush(photos[0], target: .new)
+                    try brush.down(BrushTip(radius: 0.2, feather: 0.5, flow: 1))
+                    try brush.input(CGPoint(x: 30, y: 30), in: CGSize(width: 90, height: 60))
+                    photos[0] = try brush.lift(in: library)
+                    let exposure = MaskSlider.all.first { $0.name == "Exposure" }!
+                    photos[0].edits.masks = try MaskSet.apply(.slide(mask: 0, slider: exposure.id, 2), to: photos[0].edits.masks).record
+                }
+                if kind.saved != .added {
+                    for photo in photos {
+                        var photo = photo
+                        if kind.late { photo.edits = photo.initialEdits }
+                        _ = try await app.prepareEngine(photo)
+                        _ = try await app.thumbnail(photo)
+                        if kind.saved == .loupe {
+                            _ = try await app.load(photo, edge: 2048)
+                            try await app.saveLoupe(photo)
+                            try await app.renewThumbnail(photo)
+                        }
+                    }
+                }
+                try library.save(photos)
+                try files.moveItem(at: drive, to: folder.appending(path: "Unplugged"))
+                func shown() async -> [Imaging.Preview?] {
+                    let viewer = Imaging(previews: previews, alone: { true })
+                    var pictures = [Imaging.Preview?]()
+                    for photo in photos {
+                        pictures.append(try? await viewer.thumbnail(photo))
+                        pictures.append(try? await viewer.load(photo, edge: 2048))
+                    }
+                    return pictures
+                }
+                let before = await shown()
+                for version in [nextVersion, nextVersion + 1] {
+                    photos = try Catalogue.project(file, cache: folder, rendering: version).loadUpdated()
+                    guard photos.allSatisfy({ $0.renderingVersion == version }) else { throw Failure("Not updated") }
+                    for (index, pair) in zip(before, await shown()).enumerated() {
+                        let photo = photos[index / 2], place = "\(kind.name)\(index > 1 ? " (copy)" : "") of \(name) \(index % 2 == 0 ? "in Grid" : "in Loupe") after update \(version - Rendering.current)"
+                        guard let old = pair.0?.image else { problems.append(place + " was missing before"); continue }
+                        guard let new = pair.1?.image else { problems.append(place + " is missing"); continue }
+                        let size = photo.shownSize, ratio = Double(new.width) / Double(new.height) * size.height / size.width
+                        if abs(ratio - 1) > 0.02 { problems.append(place + " has another shape") }
+                        else if try apart(drawn(old), drawn(new)) > 1 { problems.append(place + " looks different") }
+                    }
+                }
+            }
+        }
+        try expect(problems.isEmpty, "after an update, every photo whose drive is away keeps its picture\(problems.map { "\n  " + $0 }.joined())")
     }
 
     private static func thirdVersionChecks(_ folder: URL) async throws {
@@ -47,7 +292,7 @@ extension Checks {
         other.edits.finishing = FinishingEdits()
         other.edits.finishing?.size = 50
         other.edits.finishing?.chroma = 25
-        // A crop now follows Transform. Either one alone looks the same.
+        // A framed crop now follows Transform. Either one alone looks the same, and so does a crop to a ratio.
         var square = raw.copyVersion(), turned = raw.copyVersion(), leaning = raw.copyVersion()
         square.edits.crop = .square
         square.edits.finishing = FinishingEdits()
@@ -70,8 +315,8 @@ extension Checks {
         }
         try db.save(copies + [grain, other, square, turned, leaning, both] + masks)
         let moved = try db.loadUpdated()
-        try expect(db.upgrade?.slots == Set(Array(1...5) + [7, 10, 11, 12]) && db.upgrade?.changedRAW[raw.displayCamera] == 9,
-                   "review changed RAW tones, grain, crops with Transform and active masks raising or lowering Exposure")
+        try expect(db.upgrade?.slots == Set(Array(1...6) + [10, 11, 12]) && db.upgrade?.changedRAW[raw.displayCamera] == 9,
+                   "review changed RAW tones, grain, colour noise, crops with Transform and active masks raising or lowering Exposure")
         let manager = FileManager.default
         guard let saved = viewer.engineProxy(raw) else { throw Failure("Missing RAW preview name") }
         try manager.copyItem(at: source, to: saved)

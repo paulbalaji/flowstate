@@ -1880,7 +1880,10 @@ test "a mask at full strength does what the slider for the whole photo does" {
             for (0..h) |y| for (pictures[0][y * w ..][0 .. w / 2 - 1], pictures[1][y * w ..][0 .. w / 2 - 1]) |slider, mask| {
                 for (slider[0..3], mask[0..3]) |a, b| {
                     if (exposure and route != .rgb and route != .canvas_rgb) {
-                        try std.testing.expectEqual(a, b);
+                        // On the canvas the slider's gain is part of the camera matrix, worked out on the CPU, and the mask's is exp2 on
+                        // the GPU. Metal lets that differ in its last bits from one GPU to the next. Export works out both on the CPU.
+                        const apart = @max(a, b) - @min(a, b);
+                        try std.testing.expect(apart <= @as(u16, if (route == .canvas_colour or route == .canvas_monochrome) 2 else 0));
                         continue;
                     }
                     std.testing.expectApproxEqAbs(linear[a], linear[b], 0.00025) catch |err| {

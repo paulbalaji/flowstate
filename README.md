@@ -2,9 +2,9 @@
 
 Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the catalogue. Your originals stay untouched.
 
-**[Download 0.6.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.6.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
+**[Download 0.7.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.7.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-New in 0.5.0: [masks, Heal, Glow, and Auto and guides in Transform](#heal-masks-glow-and-transform), [faster culling](#check-focus-and-compare-photos) and [importing a Lightroom Classic catalogue](#import-a-lightroom-classic-catalogue).
+New in 0.7.0: [finding a project by its photos](#projects-and-backups) and the experimental export with [edits for Lightroom Classic](https://flowstate.rocks/features/lightroom-export/). [Read what changes in your projects](https://flowstate.rocks/blog/0-7-0/) before you update.
 
 [![Develop workspace with the histogram, tone controls and filmstrip around a Glacier National Park landscape](website/screenshots/develop.jpg)](website/screenshots/develop.jpg)
 
@@ -28,7 +28,7 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 ## Before you rely on it
 
 - **Back up your originals separately.** This is an early preview. Use **File → Back Up Catalogue…** for your edits and collections.
-- **Export any versions you want to keep before updating.** 0.4.0 can’t open a catalogue after 0.5.0 has updated it. Photos with Distortion above 0 or with Rotate, offsets or Scale below 100 in Transform can crop differently. [What to check](CHANGELOG.md#050---2026-12-27)
+- **Export any versions you want to keep before updating.** 0.6.0 and earlier can’t open a project after 0.7.0 has updated it. flowstate [saves a backup first](#projects-and-backups). If you update from 0.4.0 or earlier, some photos can also crop differently. [What to check](CHANGELOG.md#050---2026-12-27)
 - **Check your camera and file type below.** Only the listed RAW files open.
 - **Check Glow at rest.** At 100%, brightness can change slightly when you let go of a slider.
 - **Use short Heal strokes on stars.** A long stroke can be visible in a dense starry sky.
@@ -92,7 +92,7 @@ A photo that can’t be exported is listed with the reason, and the rest of the 
 
 ## Take edits to Lightroom
 
-**Experimental, planned for 0.7.0.** In Lightroom Classic 16.1, crops, gradients, Monochrome with B&W Mix, stars, credits, keywords and corrected times arrived as sent. In **Export**, choose **Original RAW**, tick **Include edits for Lightroom** and pick a folder that doesn’t hold the originals. In Lightroom Classic, add the copies from that folder.
+**Experimental, from 0.7.0.** In Lightroom Classic 16.1, crops, gradients, Monochrome with B&W Mix, stars, credits, keywords and corrected times arrived as sent. In **Export**, choose **Original RAW**, tick **Include edits for Lightroom** and pick a folder that doesn’t hold the originals. In Lightroom Classic, add the copies from that folder.
 
 Each RAW copy gets an XMP file with the same name. Keep the two together. A DNG copy carries its edits inside. The copies keep any location data and take stars, credit, copyright, keywords, crop, rotation, linear and radial gradients, and the Develop settings both apps have. Your originals aren’t touched. If a photo or XMP file already has the name, flowstate skips yours or adds a number. XMP files are never replaced, with or without the tick, because one can hold the only copy of its edits.
 
@@ -113,7 +113,7 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
-git clone --branch v0.6.0 https://github.com/paulbalaji/flowstate.git
+git clone --branch v0.7.0 https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
 .build/toolchain/bin/python -m pip install ziglang==0.17.1
@@ -236,15 +236,15 @@ Resized, recompressed or slightly cropped pictures can give several possible mat
 
 ## Projects and backups
 
-Before updating an older catalogue, flowstate saves a dated backup beside it. An interrupted update leaves the previous catalogue intact. To go back, open a copy of the backup in your previous version of flowstate. It won’t include later edits.
+Before updating an older catalogue, flowstate saves a dated backup beside it, with a name such as **Shoot before v6 …**. The backup of the Default catalogue is in a hidden folder. To find it later, click the project’s name, right-click **Default catalogue** and choose **Show in Finder**, or enter `~/Library/Application Support/flowstate` under **Go → Go to Folder…** in Finder. An interrupted update leaves the previous catalogue intact. To go back, open a copy of the backup in your previous version of flowstate. It won’t include later edits.
 
-**Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. Check RAW photos where a mask raises or lowers Exposure. If you update from 0.3.0 or 0.3.1, also check RAW photos with grain, changes to Highlights, Shadows, Whites or Blacks, or a crop together with Transform.
+**Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists the photos that look different after the update, such as RAW photos where a mask raises or lowers Exposure. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
 
 **Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the catalogue or quit flowstate. Offline and unsupported RAW photos keep any saved previews with a warning. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
 
 From 0.7.0, flowstate starts with the project you had open last. Click its name at the top left or press ⇧⌘O to see every project as one picture of up to nine of its photos. They are spread over the days of the shoot, and photos that look nearly the same appear once. Picks come first, then photos with the most stars, and rejects stay out. Click a project to open it, use the arrow keys and Return, or type the start of any word in its name. Esc takes you back. While flowstate exports, imports or backs up, you can look at the list but not switch.
 
-**New Project…** (⌥⌘N) makes a new `.flowstate` project and **Open Other…** (⌘O) adds one that isn’t on the list. Right-click a project to show it in Finder, back it up or take it off the list. The file stays where it is, and ⌘Z brings the project back until you leave the screen. The list and its pictures stay on this Mac. If a project’s drive isn’t connected, you still see its picture and the name of the drive. Another drive with the same name isn’t taken for it. On FAT and exFAT drives flowstate can’t tell if another project was put in its place under the same name. If you copied a project to a new drive, add it with **Open Other…**. If you’ve used flowstate before, your earlier photos are in the project called Default catalogue.
+**New Project…** (⌥⌘N) makes a new `.flowstate` project and **Open Other…** (⌘O) adds one that isn’t on the list. Right-click a project to show it in Finder, back it up or take it off the list. The file stays where it is, and ⌘Z brings the project back until you leave the screen. The list and its pictures stay on this Mac. If a project’s drive isn’t connected, you still see its picture and the name of the drive. Another drive with the same name isn’t taken for it. On FAT and exFAT drives flowstate can’t tell if another project was put in its place under the same name. If you copied a project to a new drive, add it with **Open Other…**. If you’ve used flowstate before, your earlier photos are in the project called Default catalogue. The list starts with it and the projects you opened recently. Open any other once with **Open Other…**, such as one whose drive wasn’t connected.
 
 Edits save as you work, only in the catalogue. If something else changes an open project, saving stops until you reopen it. The app never changes your originals or writes files beside them.
 
@@ -328,7 +328,8 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 ## Roadmap
 
-- **[0.6.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.6.0), latest** · [Stack a burst](https://github.com/paulbalaji/flowstate/issues/48) under one thumbnail or [try a preset](https://github.com/paulbalaji/flowstate/issues/136) on every selected photo. [Import](https://github.com/paulbalaji/flowstate/issues/132) remembers each photographer’s folder. Press B to add photos to a target collection. Strong blue and violet light [no longer turns black](https://github.com/paulbalaji/flowstate/issues/126) in RAWs. Dark skin keeps more colour in many shots at ISO 1600 or above. Previews take up less space.
+- **[0.7.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.7.0), latest** · [Find a project by its photos](https://github.com/paulbalaji/flowstate/issues/139). Take RAW copies with your crop and most edits [to Lightroom Classic](https://github.com/paulbalaji/flowstate/issues/137), which is experimental. Bright skies [keep more detail](https://github.com/paulbalaji/flowstate/issues/145) when you raise Exposure in a mask on a RAW. [Flags and stars](https://github.com/paulbalaji/flowstate/issues/147) no longer crowd each other.
+- **[0.6.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.6.0)** · [Stack a burst](https://github.com/paulbalaji/flowstate/issues/48) under one thumbnail or [try a preset](https://github.com/paulbalaji/flowstate/issues/136) on every selected photo. [Import](https://github.com/paulbalaji/flowstate/issues/132) remembers each photographer’s folder. Press B to add photos to a target collection. Strong blue and violet light [no longer turns black](https://github.com/paulbalaji/flowstate/issues/126) in RAWs. Dark skin keeps more colour in many shots at ISO 1600 or above. Previews take up less space.
 - **[0.5.2](https://github.com/paulbalaji/flowstate/releases/tag/v0.5.2)** · Edited RAWs show most of their edits while their drive is disconnected.
 - **[0.5.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.5.1)** · On macOS 27, keys work while you drag. **Tone Curve** and **Detail** no longer hang beside scroll bars that always show.
 - **[0.5.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.5.0)** · [Masks](https://github.com/paulbalaji/flowstate/issues/52), [Heal](https://github.com/paulbalaji/flowstate/issues/22), [Glow](https://github.com/paulbalaji/flowstate/issues/37), [straightening buildings](https://github.com/paulbalaji/flowstate/issues/34), faster culling, [capture time in exports](https://github.com/paulbalaji/flowstate/issues/133), importing a [Lightroom Classic catalogue](https://github.com/paulbalaji/flowstate/issues/53) with supported edits, and opening a few Leica Q3 and EOS R6 Mark III RAWs that 0.4.0 refused.
@@ -340,8 +341,7 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 ### What comes next
 
-- **0.7.0, in progress** · [Seeing your projects](https://github.com/paulbalaji/flowstate/issues/139) as blocks of their photos, [taking edits to Lightroom](https://github.com/paulbalaji/flowstate/issues/137) with copies of your RAWs, including [corrected capture times](https://github.com/paulbalaji/flowstate/issues/133), and [keeping the clouds](https://github.com/paulbalaji/flowstate/issues/145) when you brighten a bright sky with a mask.
-- **0.8.0, planned** · [Faster everywhere](https://github.com/paulbalaji/flowstate/issues/140), with less waiting when you open RAWs, drag sliders and export.
+- **0.8.0, in progress** · [Faster everywhere](https://github.com/paulbalaji/flowstate/issues/140). First, less waiting when you move around at 100% and when a preset goes on many photos.
 - **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36), [removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) once the fills look right, [evening out a shoot](https://github.com/paulbalaji/flowstate/issues/135) once it can match enough photos, and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
 
 Tethering, HDR and panorama merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).

@@ -44,9 +44,10 @@ import SwiftUI
         let shown = part ?? CGRect(x: 0, y: 0, width: 1, height: 1)
         let size = part == nil ? CGSize(width: photo.width * scale, height: photo.height * scale) : frame
         guard size.width > 0, size.height > 0 else { return .zero }
-        let x = places.flag.x + inset - (frame.width - size.width) / 2, y = places.flag.y + inset + symbol / 14 - (frame.height - size.height) / 2
-        return CGRect(x: shown.minX + x / size.width * shown.width, y: shown.minY + y / size.height * shown.height,
-                      width: symbol / size.width * shown.width, height: symbol * 12 / 14 / size.height * shown.height)
+        let left = (frame.width - size.width) / 2, top = (frame.height - size.height) / 2
+        let x = places.flag.x + inset - left, y = places.flag.y + inset + symbol / 14 - top
+        let across = shown.width / size.width, down = shown.height / size.height
+        return CGRect(x: shown.minX + x * across, y: shown.minY + y * down, width: symbol * across, height: symbol * 12 / 14 * down)
     }
 
     func export(_ mark: ExportMark) -> some View {
@@ -146,10 +147,11 @@ struct Stars: View {
         if count > 0 {
             Canvas { context, _ in
                 for i in 0..<count {
-                    let centre = CGPoint(x: size / 2 + CGFloat(i) * (size + 1), y: size * 0.53)
+                    let left = CGFloat(i) * (size + 1), centre = CGPoint(x: left + size / 2, y: size * 0.53)
                     var star = Path()
-                    star.addLines((0..<10).map { corner in
-                        let angle = Double(corner) * .pi / 5 - .pi / 2, reach = (corner % 2 == 0 ? 0.53 : 0.235) * size
+                    star.addLines((0..<10).map { (corner: Int) -> CGPoint in
+                        let angle: CGFloat = CGFloat(corner) * .pi / 5 - .pi / 2
+                        let reach: CGFloat = size * (corner % 2 == 0 ? 0.53 : 0.235)
                         return CGPoint(x: centre.x + cos(angle) * reach, y: centre.y + sin(angle) * reach)
                     })
                     star.closeSubpath()

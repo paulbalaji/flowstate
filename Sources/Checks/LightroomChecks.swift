@@ -231,9 +231,11 @@ extension Checks {
         let notes = try returned(edits, url).notes
         try expect(notes.left == ["Halation glow"] && notes.changed == ["Lens corrections aren’t switched off", "Grain uses the Standard type"],
                    "names what Lightroom has no place for")
-        for (i, path) in [\FinishingEdits.vertical, \.horizontal, \.rotation, \.aspect, \.scale, \.offsetX, \.offsetY].enumerated() + [(7, \.vertical)] {
+        // The last one is Guided.
+        let transforms = [\FinishingEdits.vertical, \.horizontal, \.rotation, \.aspect, \.scale, \.offsetX, \.offsetY]
+        for i in 0...transforms.count {
             var moved = Edits(), finish = FinishingEdits()
-            if i < 7 { finish[keyPath: path] += 5 } else {
+            if i < transforms.count { finish[keyPath: transforms[i]] += 5 } else {
                 finish.perspective = Perspective.guided([.init(x: 0.2, y: 0.1, endX: 0.23, endY: 0.9), .init(x: 0.8, y: 0.1, endX: 0.78, endY: 0.9)], aspect: 1.5)
             }
             moved.finishing = finish

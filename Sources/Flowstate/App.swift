@@ -435,7 +435,7 @@ struct Workspace: View {
                         Spacer()
                         Button("Cancel") { lib.replacement = nil }.keyboardShortcut(.cancelAction)
                         Button("Replace", role: .destructive) { lib.confirmReplacement() }
-                    }
+                    }.buttonStyle(StudioButtonStyle())
                 }.padding(Style.margin).frame(maxWidth: 400).dialogueSurface()
             }
         }

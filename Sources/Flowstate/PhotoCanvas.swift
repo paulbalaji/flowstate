@@ -75,6 +75,7 @@ package final class PhotoSurface: NSView {
     private let generation = OSAllocatedUnfairLock(initialState: 0)
     private var submission = 0
     private var presented = 0
+    private var awaitingPresentation: Int?
     private var retries = 0
     private var clipping = false
     private var live: CanvasFrame?
@@ -115,12 +116,14 @@ package final class PhotoSurface: NSView {
     }
 
     // One request in flight. Keep only the newest edit while it renders.
-    // SwiftUI replaces this view when the source or revision changes.
+    // Keep the surface showing its last frame when an original check requests fresh pixels.
     func request(_ request: PhotoCanvas) {
+        let refresh = view?.revision != request.revision
         let leaving = view?.previewing == true && !request.previewing
         let settle = leaving || view?.scrubbing == true && !request.scrubbing && view?.zoom != 0
         if request.previewing, view?.previewing != true, let ready { saved = (ready, detail) }
-        let changed = clipping != request.clipping || view?.live !== request.live || view?.viewport != request.viewport ||
+        if refresh { detail = nil }
+        let changed = refresh || clipping != request.clipping || view?.live !== request.live || view?.viewport != request.viewport ||
             view?.canvas != request.canvas || view?.zoom != request.zoom || view?.scrubbing != request.scrubbing ||
             view?.hidden != request.hidden || view?.panning != request.panning
         #if TIMING
@@ -141,7 +144,7 @@ package final class PhotoSurface: NSView {
                 }
             }
         }
-        if request.zoom == 0 || !request.developing {
+        if refresh || request.zoom == 0 || !request.developing {
             opening?.cancel()
             opening = nil
         }
@@ -154,7 +157,7 @@ package final class PhotoSurface: NSView {
         }
         view = request
         clipping = request.clipping
-        guard settle || edits != request.picture.edits else {
+        guard refresh || settle || edits != request.picture.edits else {
             if changed { refine(); redraw() }
             return
         }
@@ -162,11 +165,11 @@ package final class PhotoSurface: NSView {
         // During a drag keep feeding the display between pointer samples.
         cancelRefinement()
         edits = request.picture.edits
-        if !request.scrubbing || leaving { generation.withLock { $0 += 1 } }
+        if refresh || !request.scrubbing || leaving { generation.withLock { $0 += 1 } }
         if leaving {
             // Moving away must not wait behind a slow preset, even at 100%.
             defer { saved = nil }
-            if let saved, saved.picture.request.picture.edits == edits {
+            if let saved, saved.picture.request.revision == request.revision, saved.picture.request.picture.edits == edits {
                 pending = nil
                 ready = saved.picture
                 detail = saved.tile
@@ -185,7 +188,7 @@ package final class PhotoSurface: NSView {
         if !request.scrubbing && !request.previewing {
             // Keep the last matching tile until the padded section arrives.
             if detail?.edits != request.picture.edits { detail = nil }
-            ready = nil
+            if !refresh { ready = nil }
         }
         pending = (request, settle && detail == nil)
         guard rendering == nil else { return }
@@ -202,7 +205,7 @@ package final class PhotoSurface: NSView {
                     // Reuse the slider path while the preview fits the same
                     // viewport. A new crop needs its own dimensions first.
                     let native = next.previewing && next.zoom > 0 ? await next.engine.nativeSize(next.picture) : nil
-                    if next.scrubbing || native == next.canvas, next.zoom > 0, opening == nil, let base = ready,
+                    if next.scrubbing || native == next.canvas, next.zoom > 0, opening == nil, let base = ready, base.request.revision == next.revision,
                        let live = try await next.engine.engine.dragDetail(next.picture, rect: next.viewport, over: base.frame) {
                         guard !Task.isCancelled, generation.withLock({ $0 == batch }) else { continue }
                         ready = (base.frame, next, false)
@@ -249,7 +252,7 @@ package final class PhotoSurface: NSView {
     }
 
     private func refine(fade: Bool = false) {
-        guard let view, !view.scrubbing, view.canvas.width > 1, let ready,
+        guard let view, !view.scrubbing, view.canvas.width > 1, let ready, ready.request.revision == view.revision,
               ready.request.picture.edits == view.picture.edits else {
             cancelRefinement()
             detail = nil
@@ -407,6 +410,7 @@ package final class PhotoSurface: NSView {
         }
         let shown: @MainActor @Sendable (Bool) -> Void = { [weak self] visible in
             guard let self, generation.withLock({ $0 == batch }), presented < draw else { return }
+            if submission == draw { awaitingPresentation = nil }
             guard visible else { retry(draw); return }
             #if TIMING
             if submission == draw { answer = nil }
@@ -433,11 +437,21 @@ package final class PhotoSurface: NSView {
                 }
             }
         }
+        awaitingPresentation = draw
         command.commit()
+        // A dropped drawable normally reports a zero time. If Metal never calls
+        // back, the last slider sample has no later draw to take its place.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, submission == draw, awaitingPresentation == draw, generation.withLock({ $0 == batch }),
+                  rendering == nil, window?.occlusionState.contains(.visible) == true else { return }
+            Logger().notice("No presentation after one second. Retrying the prepared photo.")
+            retry(draw)
+        }
     }
 
     private func retry(_ draw: Int, error: Error? = nil) {
         guard submission == draw, presented < draw, ready != nil else { return }
+        awaitingPresentation = nil
         let batch = generation.withLock { $0 }
         // macOS drops frames while a display wakes or a window comes back. Keep
         // the finished picture and try again, less often the longer it takes.

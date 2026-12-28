@@ -746,6 +746,10 @@ final class Library {
         editing = true
         DispatchQueue.main.async { [weak self] in self?.editing = false }
     }
+    /// Takes `said` off the line, unless something else is there by now. An export that is still running shows how far it is again.
+    private func unsay(_ said: String) {
+        if status == said { status = job == nil ? "Ready" : otherStatus }
+    }
     /// Find Exported Edit says this about one photo only.
     @ObservationIgnored var matchStatus: String?
     private(set) var upgrade: Catalogue.Upgrade?
@@ -976,7 +980,8 @@ final class Library {
     var scanning = false
     weak var undo: UndoManager?
     var ordering = Ordering.added { didSet { burstOffer = nil; refresh() } }
-    var targetCollection: String?
+    var targetCollection: String? { didSet { if targetCollection != nil { unsay(Self.targetHint) } } }
+    private static let targetHint = "Right-click a collection and choose Set as Target Collection"
     var albums = [String]() {
         didSet {
             if let targetCollection, !albums.contains(targetCollection) { self.targetCollection = nil }
@@ -1909,8 +1914,8 @@ final class Library {
                     try action(library)
                 } catch { library.error = error.localizedDescription }
                 guard library.error != nil, let undo = library.undo else {
-                    // Unless the step had something to say itself. An export that is still running shows how far it is again.
-                    if let said, library.status == said { library.status = library.job == nil ? "Ready" : library.otherStatus }
+                    // Unless the step had something to say itself.
+                    if let said { library.unsay(said) }
                     return
                 }
                 // Dismissing the error moves the failed group back without writing.
@@ -2626,7 +2631,9 @@ final class Library {
     private func addToTarget() {
         guard !presenting, !editingText, !selected.isEmpty, !searchPending, !toolOpen, !masking else { return }
         guard let targetCollection else {
-            status = "Right-click a collection and choose Set as Target Collection"
+            // Like a message about an edit, it goes and leaves what an export says.
+            edited()
+            status = Self.targetHint
             return
         }
         let count = selected.count
