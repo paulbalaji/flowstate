@@ -2,9 +2,9 @@
 
 Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the project. Your originals stay untouched.
 
-**[Download 0.8.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.1)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
+**[Download 0.9.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.9.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-New in 0.8.0: open, zoom, edit and export with far less waiting. Photos look the same, and you can go back to 0.7.0. [See what we measured](https://flowstate.rocks/blog/0-8-0/).
+New in 0.9.0: Import, Library, Develop and Export in one bar, a project for every shoot, and JPEGs with full colour detail. [See what changed](https://flowstate.rocks/blog/0-9-0/).
 
 [![Develop workspace with the histogram, tone controls and filmstrip around a Glacier National Park landscape](website/screenshots/develop.jpg)](website/screenshots/develop.jpg)
 
@@ -113,7 +113,7 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
-git clone --branch v0.8.1 https://github.com/paulbalaji/flowstate.git
+git clone --branch v0.9.0 https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
 .build/toolchain/bin/python -m pip install ziglang==0.17.1
@@ -124,8 +124,6 @@ open .build/flowstate.app
 Run `Scripts/install.sh` to install or update the copy in `/Applications`.
 
 ## First shoot
-
-These instructions cover the upcoming 0.9.0. For the current download, see the [0.8.0 guide](https://github.com/paulbalaji/flowstate/blob/v0.8.0/README.md#first-shoot).
 
 Choose **New Project…** and save the project. The bar at the top switches between Import, Library, Develop and Export. Drag the space between the project name and the views to move the window.
 
@@ -347,7 +345,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **[0.8.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.1), latest** · Scrolling or opening Projects while photos load no longer freezes flowstate.
+- **[0.9.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.9.0), latest** · [One bar](https://github.com/paulbalaji/flowstate/issues/152) for the project, Import, Library, Develop and Export. A project of your choice from the first start. JPEGs keep full colour resolution at every quality. RAWs keep up while you drag Colour under Noise Reduction.
+- **[0.8.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.1)** · Scrolling or opening Projects while photos load no longer freezes flowstate.
 - **[0.8.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.0)** · [Less waiting](https://github.com/paulbalaji/flowstate/issues/140) when you open RAWs, zoom, move around at 100%, apply presets, export and add photos. How much depends on the camera and your Mac. Photos look the same as in 0.7.0.
 - **[0.7.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.7.0)** · [Find a project by its photos](https://github.com/paulbalaji/flowstate/issues/139). Take RAW copies with your crop and most edits [to Lightroom Classic](https://github.com/paulbalaji/flowstate/issues/137), which is experimental. Bright skies [keep more detail](https://github.com/paulbalaji/flowstate/issues/145) when you raise Exposure in a mask on a RAW. [Flags and stars](https://github.com/paulbalaji/flowstate/issues/147) no longer crowd each other.
 - **[0.6.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.6.0)** · [Stack a burst](https://github.com/paulbalaji/flowstate/issues/48) under one thumbnail or [try a preset](https://github.com/paulbalaji/flowstate/issues/136) on every selected photo. [Import](https://github.com/paulbalaji/flowstate/issues/132) remembers each photographer’s folder. Press B to add photos to a target collection. Strong blue and violet light [no longer turns black](https://github.com/paulbalaji/flowstate/issues/126) in RAWs. Dark skin keeps more colour in many shots at ISO 1600 or above. Previews take up less space.
@@ -362,7 +361,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **0.9.0** · One bar for the project, Import, Library, Develop and Export. A project of your choice from the first start. JPEGs keep full colour resolution at every quality. Faster RAW previews while you drag Colour under Noise Reduction.
+- **0.10.0** · Select the sky with one click. Try a small neural network on high ISO RAWs and a new way to measure depth. Less work per export, and less memory for 100% while you export on Macs with 8 GB.
 - **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36), [removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) once the fills look right, [evening out a shoot](https://github.com/paulbalaji/flowstate/issues/135) once it can match enough photos, and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
 
 Tethering, HDR and panorama merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).
