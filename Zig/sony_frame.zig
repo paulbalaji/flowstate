@@ -48,31 +48,20 @@ fn lateralCrop(allocator: std.mem.Allocator, input: *const arw.Input, mode: rend
     defer allocator.free(frame);
     const camera = try allocator.alloc([3]u16, w * h);
     errdefer allocator.free(camera);
-    const job = Lateral{
-        .frame = frame,
+    const g = input.optics();
+    try warp.cameraCrop(allocator, frame, camera, w, .{
+        .width = arw.active_width,
+        .height = @intFromFloat(2 * g.cy),
+        .stride = arw.active_width,
+        .left = arw.crop[0] - border,
+        .top = arw.crop[1] - border,
+        .cx = g.cx,
+        .cy = g.cy,
+        .radius = g.radius,
         .planes = planes,
-        .g = input.optics(),
-        .border = border,
-        .w = w,
-    };
-    try warp.correct(allocator, camera, w, &job, Lateral.project, warp.clipped);
+    });
     return camera;
 }
-
-const Lateral = struct {
-    frame: []const [3]u16,
-    planes: [3]radial.Polynomial,
-    g: arw.Optics,
-    border: usize,
-    w: usize,
-    pitch: usize = arw.active_width,
-
-    fn project(self: *const Lateral, dst: [*][3]f32, y: usize, n: usize) !void {
-        const g = self.g;
-        if (warp.sg_warp_camera(self.frame.ptr, self.pitch, @intFromFloat(2 * g.cy), dst, arw.crop[0] - self.border, arw.crop[1] - self.border + y, self.w, n, g.cx, g.cy, g.radius, &self.planes, true, false) != 0)
-            return error.InvalidLensCorrection;
-    }
-};
 
 test "Sony projection preserves identity and recovers a signed quadratic" {
     var table: [16]i16 = @splat(0);
@@ -93,21 +82,24 @@ test "Sony threaded lateral crop matches serial strips with uneven tails and imp
         var expected: [w * h][3]u16 = undefined;
         var actual: [w * h][3]u16 = undefined;
         var temp: [h * w][3]f32 = undefined;
-        var job = Lateral{
-            .frame = &source,
+        var job = warp.Projection{
+            .width = 64,
+            .height = 164,
+            .stride = 64,
+            .left = arw.crop[0] - border,
+            .top = arw.crop[1] - border,
             .planes = .{ .{ 1.01, -0.02, 0, 0 }, .{ 1, 0, 0, 0 }, .{ 0.99, 0.002, 0, 0 } },
-            .g = g,
-            .border = border,
-            .w = w,
-            .pitch = 64,
+            .cx = g.cx,
+            .cy = g.cy,
+            .radius = g.radius,
         };
-        try job.project(&temp, 0, h);
+        try std.testing.expectEqual(0, warp.sg_warp_camera(&source, 64, 164, &temp, job.left, job.top, w, h, g.cx, g.cy, g.radius, &job.planes, true, false));
         for (&expected, &temp) |*pixel, src| {
             for (pixel, src) |*v, value| v.* = warp.clipped(value);
         }
-        try warp.correct(std.testing.allocator, &actual, w, &job, Lateral.project, warp.clipped);
+        try warp.cameraCrop(std.testing.allocator, &source, &actual, w, job);
         try std.testing.expectEqualSlices([3]u16, &expected, &actual);
         job.planes[0][0] = 3;
-        try std.testing.expectError(error.InvalidLensCorrection, warp.correct(std.testing.allocator, &actual, w, &job, Lateral.project, warp.clipped));
+        try std.testing.expectError(error.InvalidWarp, warp.cameraCrop(std.testing.allocator, &source, &actual, w, job));
     }
 }

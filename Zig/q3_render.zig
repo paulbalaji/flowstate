@@ -140,14 +140,30 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
     return upright;
 }
 
-pub fn warpRows(frame: []const Camera, output: [*]RGB, w: usize, h: usize, geometry: [17]f64, y: usize, rows: usize, bicubic: bool) !void {
-    const rotated = h > w;
+pub fn cameraProjection(geometry: [17]f64, rotated: bool) warp.Projection {
     // The warp centre stays fixed in full sensor coordinates, even
     // when an odd crop leaves unequal margins after the quarter turn.
     const left: usize = @intFromFloat((if (rotated) @as(f64, 3172) else 4768) - geometry[2]);
     const top: usize = @intFromFloat((if (rotated) @as(f64, 4767) else 3172) - geometry[3]);
     const k = [3][4]f64{ geometry[5..9].*, geometry[9..13].*, geometry[13..17].* };
-    if (warp.sg_warp_camera(frame.ptr, if (rotated) height else width, if (rotated) width else height, output, left, top + y, w, rows, geometry[2] + @as(f64, @floatFromInt(left)), geometry[3] + @as(f64, @floatFromInt(top)), geometry[4], &k, bicubic, rotated) != 0) return error.InvalidWarp;
+    return .{
+        .width = if (rotated) height else width,
+        .stride = if (rotated) height else width,
+        .height = if (rotated) width else height,
+        .left = left,
+        .top = top,
+        .cx = geometry[2] + @as(f64, @floatFromInt(left)),
+        .cy = geometry[3] + @as(f64, @floatFromInt(top)),
+        .radius = geometry[4],
+        .planes = k,
+        .rotated = rotated,
+    };
+}
+
+pub fn warpRows(frame: []const Camera, output: [*]RGB, w: usize, h: usize, geometry: [17]f64, y: usize, rows: usize, bicubic: bool) !void {
+    const rotated = h > w;
+    const p = cameraProjection(geometry, rotated);
+    if (warp.sg_warp_camera(frame.ptr, p.width, p.height, output, p.left, p.top + y, w, rows, p.cx, p.cy, p.radius, &p.planes, bicubic, rotated) != 0) return error.InvalidWarp;
 }
 
 // The caller supplies a disjoint, tightly packed RGB float output. Width

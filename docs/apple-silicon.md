@@ -399,7 +399,7 @@ Develop starts immediately. Grid and Try take the next places, then Add and expo
 The process budget is 2.5 GB below 16 GiB of RAM, 5 GB from 16 GiB, 8 GB from 24 GiB and 12 GB from 36 GiB.
 Memory pressure, serious heat or Low Power Mode restrict queued work to one photo at a time.
 Export allows up to three originals at 64 bytes per pixel before resizing. Replacements stay serial. The worker gives back its memory allowance once it has flushed and verified the temporary file, before moving the previous file to the Trash.
-Release RGB scratch before converting the finished picture. TIFF and Find Original share the conversion. Below 36 GiB, convert 256 rows at a time to bound temporary storage.
+Release RGB scratch before converting the finished picture. TIFF and Find Original share the conversion.
 Below 16 GiB, a rendered export releases cached native samples. The canvas and visible tile stay on screen. A later pan can read the original again.
 
 Only Develop needs the unfiltered camera pixels to change colour noise reduction again. Export releases them and the file bytes before rendering.
@@ -452,3 +452,19 @@ For #141, measure the native profile through delivery directly. Scaling an idle 
 First zoom and full export share Metal passes through Dehaze on large photos with Highlights, Shadows, Clarity or Dehaze.
 Measure Clarity after Texture to preserve strong edits at 100%. The tone pyramid, a 256-row Texture buffer and the Clarity grid reuse one allocation.
 Glow keeps its CPU stages. Retry a failed command once from the original input and report a second failure.
+
+### Export memory
+
+For TIFF, convert 256 rows at a time to bound temporary storage, take the Find Original signature from those pages, then encode to a page-backed buffer.
+
+Keep JPEG on the deferred Core Image input. Materialising the input changed the encoder. Converting a second time for the signature saved one-photo memory but live malloc allocations grew from 20 to 45 MB between the sixth and 144th export against 16 to 18 MB without it. All 20 JPEGs matched when we removed that extra conversion.
+
+### RAW reconstruction
+
+The Mac reconstructs aligned RGGB samples in Metal. Green and direction estimates expire before the lens pass. The rectilinear crop takes the decoder’s stride, active bounds and calibration, with the interpolation phases shared with Zig. Start the first pipelines at launch. A failed command gets one retry with the immutable input, then the photo reports an error. Linux and reference tests keep the Zig implementation. The Metal test includes clipped samples and a mosaic starting partway into a page, as in CR2.
+
+Meter the unfiltered camera samples once with an exact histogram of 8 × 8 green sums. Zig reads three numbers for the tone tables. The colour noise passes then write an immutable camera buffer lent directly to native Develop. Repaired or reduced frames have their own storage. No second full-size camera copy is needed for the handoff. Decoding, sensor calibration and the special camera corrections still use the processor.
+
+Share one Metal queue across reconstruction and passes that borrow photo buffers. A new queue for each pass let three export workers compete with the canvas, taking Exposure p95 from 14.87 to 19.45 ms. With the shared queue, p95 was 14.36 ms against 15.64 ms for the original renderer in six pairs of 120 frames during nine exports.
+
+On M5 Pro, sharing Bayer neighbours across 2 × 2 or 4 × 1 outputs per thread cut the colour pass from 698 ms to 294 or 329 ms across 35 RAWs. Keep one output per thread. Grid 50 fell only from 6.74 to 6.40 seconds, short of the 10% goal.

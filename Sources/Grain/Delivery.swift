@@ -824,11 +824,7 @@ extension Imaging {
             let (image, metadata, signature) = try autoreleasepool {
                 let (source, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16,
                                                          outputSpace: working, includeCredit: options.includeCredit)
-                // The largest budget fits three whole conversions and avoids
-                // copying each band out of Core Image.
-                let converted = try memory >= 36 << 30
-                    ? context.convert(source, format: .RGBA16, space: space)
-                    : context.convertedForTIFF(source, space: space)
+                let converted = try context.convertedForTIFF(source, space: space)
                 return (converted, metadata, Picture(converted)?.signature)
             }
             try Task.checkCancellation()
