@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Stack a burst so it takes up one place in Grid. Compare its shots, pick one and reject the rest in one step.">
+  <meta name="description" content="Show a burst as one thumbnail in Grid. Compare the shots, then pick one and reject the rest in one step.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/features/stacks/">
   <meta property="og:title" content="Stacks for bursts · flowstate">
-  <meta property="og:description" content="Stack a burst so it takes up one place in Grid. Compare its shots, pick one and reject the rest in one step.">
+  <meta property="og:description" content="Show a burst as one thumbnail in Grid. Compare the shots, then pick one and reject the rest in one step.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/features/stacks/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -41,20 +41,20 @@
         <p class="when now"><a href="/blog/0-6-0/">Since 0.6.0</a></p>
         <h1 id="title">Stacks for bursts</h1>
       </div>
-      <p>A long burst pushes the rest of the shoot out of view. Stack it and it takes up one place in Grid until you’re ready to choose.</p>
+      <p>Stack a burst under one thumbnail in Grid. Open it when you’re ready to choose.</p>
     </section>
 
     <figure>
       <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/stacks-tall.avif"><source type="image/avif" srcset="/photos/stacks.avif"><img src="/photos/stacks.jpg" fetchpriority="high" width="2160" height="1358" alt="Twelve photos in Library. The first is a stack marked 4, and the line above the filmstrip says 3 hidden in stacks"></picture>
-      <figcaption>The 4 marks a stack. For this example we used four copies of one photo.</figcaption>
+      <figcaption>The 4 tells you how many shots are in the stack. Here we used four copies of the same photo.</figcaption>
     </figure>
 
     <section class="steps" id="use" aria-labelledby="use-title">
       <h2 id="use-title">Choose from a burst</h2>
       <ol>
-        <li>After an import, click Stack beside the number of bursts flowstate found. Nothing is stacked until you do.</li>
-        <li>Press C on a closed stack to compare its shots, and use the arrows to outline your favourite.</li>
-        <li>Press ⌘Return to pick it and reject the rest, including shots that are off screen. The button says how many. Shots you’ve already picked or rated stay as they are.</li>
+        <li>If flowstate finds bursts after import, the Stack button shows how many. Click it to stack them.</li>
+        <li>Press C on a closed stack to compare the shots. Use the arrow keys to move the outline to your favourite.</li>
+        <li>The button shows how many shots you’ll reject, including any off screen. Press ⌘Return to pick the outlined shot and reject the rest. Other shots you’ve already picked or rated stay as they are.</li>
       </ol>
     </section>
 
@@ -70,25 +70,25 @@
     <section class="prose" id="burst" aria-labelledby="burst-title">
       <h2 id="burst-title">What counts as a burst</h2>
       <div>
-        <p>Three or more shots from one camera in the same folder, each within 0.35 seconds of the last. The camera has to save fractions of a second. A RAW and its JPEG count as one shot.</p>
-        <p>To look for bursts later, choose Photo → Stack Bursts. If you import more frames of the same burst, they can join its stack.</p>
-        <p>Photos you added before 0.6.0 have no exact time in the catalogue. Select those bursts yourself and press ⌘G.</p>
+        <p>A burst is at least three shots from the same camera in one folder. Each shot must be within 0.35 seconds of the previous one. The camera needs to record fractions of a second. A RAW and its JPEG count as one shot.</p>
+        <p>Choose Photo → Stack Bursts to find bursts later. If you import more frames of the same burst, they can join its stack.</p>
+        <p>For photos imported before 0.6.0, select the shots yourself and press ⌘G. The catalogue doesn’t have the exact times needed to find these bursts.</p>
       </div>
     </section>
 
     <section class="prose" id="hidden" aria-labelledby="hidden-title">
-      <h2 id="hidden-title">Shots you can’t see</h2>
+      <h2 id="hidden-title">Hidden shots</h2>
       <div>
-        <p>If you edit, flag or export a closed stack, only the photo on top is affected. The line above the filmstrip says how many are hidden. Open the stack to include the others.</p>
-        <p>⌘Return in Compare is the exception, because its job is to reject the rest.</p>
+        <p>When a stack is closed, edits, flags and exports apply only to the top photo. The line above the filmstrip tells you how many shots are hidden. Open the stack to include them.</p>
+        <p>In Compare, ⌘Return can also reject shots you can’t see.</p>
       </div>
     </section>
 
     <section class="prose" id="target" aria-labelledby="target-title">
       <h2 id="target-title">Target collection</h2>
       <div>
-        <p>To gather favourites from several folders, right-click a collection and choose Set as Target Collection. Then press B to add the selected photos.</p>
-        <p>Pressing B again doesn’t take them out.</p>
+        <p>Right-click the collection you want to use and choose Set as Target Collection (B). Select your favourites in any folder and press B to add them.</p>
+        <p>Pressing B again won’t remove them.</p>
       </div>
     </section>
 
@@ -101,7 +101,7 @@
         <div><dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>G</kbd></dt><dd>Unstack</dd></div>
         <div><dt><kbd>C</kbd></dt><dd>Compare the shots</dd></div>
         <div><dt><kbd>⌘</kbd> <kbd>Return</kbd></dt><dd>Pick one, reject the rest</dd></div>
-        <div><dt><kbd>B</kbd></dt><dd>Add to the target collection</dd></div>
+        <div><dt><kbd>B</kbd></dt><dd>Add to target collection</dd></div>
       </dl>
     </section>
 
