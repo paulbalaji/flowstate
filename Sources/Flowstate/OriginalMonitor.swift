@@ -4,9 +4,6 @@ import Grain
 extension Library {
     var canUpdateOriginals: Bool { job == nil && !presenting && draft == nil }
 
-    /// What the last audit found, apart from the one under way, which can take minutes.
-    var originalRecords: OriginalAudit { OriginalAudit(cache: catalogue.previews, project: catalogue.projectURL) }
-
     func startMonitoring(receipts: OriginalAudit.Receipts = [:]) {
         stopMonitoring()
         newPhotos = []

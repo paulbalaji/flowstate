@@ -58,7 +58,7 @@ extension Checks {
         try bytesB.write(to: photo.url, options: .atomic)
         let changedCopies = await audit.recheck()
         try expect(checked.failures.isEmpty && changedCopies == [photo.url],
-                   "a replaced duplicate cannot count as a safe copy at the end of import")
+                   "a replaced duplicate cannot count as a copy at the end of import")
         try bytesA.write(to: photo.url, options: .atomic)
 
         // Simulate a competing writer on either destination after the plan
@@ -93,16 +93,13 @@ extension Checks {
         let copying = try await ImportBatch(engine: engine, destination: folder, photographer: "", library: [])
         let order = try await copying.plan([a, next])
         try expect(order.items.map(\.url) == [a, xmp, next], "an XMP file is copied right after its photo")
-        var safety = CardSafety([a], plan: order), steps = [safety.left(of: [a, next])]
+        var done = Set<URL>(), steps = [order.missing(done)]
         for item in order.items {
             guard try await copying.copy(item, second: nil).failures.isEmpty else { throw Failure("Copy failed") }
-            safety.copied(item)
-            steps.append(safety.left(of: [a, next]))
+            done.insert(item.url)
+            steps.append(order.missing(done))
         }
-        try expect(steps == [2, 2, 1, 0], "a photo needs its card until its XMP file has been copied")
-        try Data([2]).write(to: folder.appending(path: "IMG_1001.XMP"), options: .atomic)
-        safety.lost(await copying.sources(of: await copying.recheck()))
-        try expect(safety.safe == [next], "a photo needs its card again if the copy of its XMP file changes")
+        try expect(steps == [2, 2, 1, 0], "a photo without its XMP file counts as not copied")
         try manager.removeItem(at: next)
 
         // DROP 1 has the photo and its XMP file. The card comes back for DROP 2, with a second copy.
@@ -114,27 +111,43 @@ extension Checks {
         try sidecar.write(to: drop1.appending(path: "IMG_1001.XMP"))
         let listing = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: [])
         let earlier = try await engine.reference(listing.list([drop1.appending(path: a.lastPathComponent)])[0])
-        func again(to folder: URL, second: URL?, wanted: Set<URL> = []) async throws -> (failures: [String], opened: Int) {
-            let primary = try await ImportBatch(engine: engine, destination: folder, photographer: "", library: [earlier])
+        func again(to folder: URL, second: URL?, wanted: Set<URL> = [], project: [Photo]? = nil) async throws -> (failures: [String], opened: Int) {
+            let primary = try await ImportBatch(engine: engine, destination: folder, photographer: "", library: project ?? [earlier])
             var backup: ImportBatch?
             if let second { backup = try await ImportBatch(engine: engine, destination: second, photographer: "", library: [earlier]) }
             let plan = try await primary.plan([a], second: backup, wanted: wanted)
-            var failures = plan.failures, opened = 0, safety = CardSafety([], plan: plan)
+            var failures = plan.failures, opened = 0, done = Set<URL>()
             for item in plan.items {
                 let result = try await CardImport.$testDrives.withValue([main, spare]) { try await primary.copy(item, second: backup) }
                 failures += result.failures
-                if result.failures.isEmpty { safety.copied(item) }
+                if result.failures.isEmpty { done.insert(item.url) }
                 if result.item != nil, !item.sidecar { opened += 1 }
             }
             failures += await primary.recheck().map(\.path)
             if let backup { failures += await backup.recheck().map(\.path) }
-            guard safety.left(of: [a]) == (failures.isEmpty ? 0 : 1) else { throw Failure("Left on the card") }
+            guard plan.missing(done) == (failures.isEmpty ? 0 : 1) else { throw Failure("Wrong count of missing photos") }
             return (failures, opened)
         }
         func names(_ folder: URL) throws -> [String] { try manager.contentsOfDirectory(atPath: folder.path).sorted() }
         let family = ["IMG_1001.XMP", "IMG_1001.jpg"]
         let plain = try await again(to: drop2, second: nil)
         try expect(try plain == ([], 0) && names(drop2).isEmpty, "a photo that the project has in another folder is not copied again")
+
+        // In doubt it is copied: a photo that the project only has on the card, a missing original, or one with other contents.
+        let onCard = try await engine.reference(listing.list([a])[0]), original = drop1.appending(path: "IMG_1001.jpg"), away = shoot.appending(path: "away.jpg")
+        func copies(_ what: String, project: [Photo]? = nil) async throws {
+            let result = try await again(to: drop2, second: nil, project: project)
+            try expect(try result == ([], 1) && names(drop2) == family, what)
+            for name in family { try manager.removeItem(at: drop2.appending(path: name)) }
+        }
+        try await copies("a photo that the project only has on the card is copied", project: [onCard])
+        try manager.moveItem(at: original, to: away)
+        try await copies("a photo whose original is missing is copied")
+        try Data(repeating: 7, count: bytesA.count).write(to: original)
+        try await copies("a photo whose original has other contents is copied")
+        try manager.removeItem(at: original)
+        try manager.moveItem(at: away, to: original)
+
         let spare2 = try made(spare.appending(path: "DROP 2"))
         let gap = try await again(to: drop2, second: spare2)
         try expect(try gap == ([], 0) && names(drop2).isEmpty && names(spare2) == family, "a missing second copy is added without a new first copy")
@@ -201,12 +214,12 @@ extension Checks {
         try manager.createDirectory(at: evidence, withIntermediateDirectories: false)
         func imported(_ files: [URL], _ photos: [Photo]) async throws -> Set<URL> {
             _ = try await OriginalAudit(cache: evidence).review(photos)
-            return try await Set(CardSafety.imported(files, in: photos, audit: OriginalAudit(cache: evidence),
+            return try await Set(ImportedPhotos.find(files, in: photos, audit: OriginalAudit(cache: evidence),
                                                      onCard: { $0.path.hasPrefix(cardA.path) }) { _, _ in }.keys)
         }
         let stranger = first.appending(path: "new.jpg")
         try manager.copyItem(at: a, to: stranger)
-        let unread = try await CardSafety.imported([a], in: [photo], audit: OriginalAudit(cache: evidence)) { _, _ in }
+        let unread = try await ImportedPhotos.find([a], in: [photo], audit: OriginalAudit(cache: evidence)) { _, _ in }
         let back = try await imported([a, stranger], [photo]), added = try await imported([photo.url], [photo])
         try expect(try await imported([a], []).isEmpty && unread.isEmpty && back == [a] && added == [photo.url],
                    "a card that comes back shows which photos are in the catalogue")
@@ -224,7 +237,7 @@ extension Checks {
         let left = try await engine.reference(place.list([a])[0])
         try expect(try await imported([a], [left]).isEmpty, "a photo that is still only on the card counts as new")
 
-        // A RAW and its JPEG need the card until both are in the catalogue.
+        // A RAW and its JPEG count as new until both are in the catalogue.
         let partner = first.appending(path: "IMG_1001.png")
         try Data([1]).write(to: partner)
         let pairAlone = try await imported([a], [photo]), pairMissing = try await imported([a, partner], [photo])

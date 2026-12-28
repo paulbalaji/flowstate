@@ -376,8 +376,8 @@ import SQLite3
         try CardImport.$testDrives.withValue([card, copies]) { try stage.click("Import 2 photos") }
         let label = stacks ? "Add 2 photos to 1 stack" : "Stack 1 burst (5 shots)"
         try offered(label, "The second half")
-        guard spoken.texts.contains(where: { $0.hasPrefix("You can take the card out. All 2 ") }) else {
-            throw Failure("The offer hides that the card can go: \(lib.status), \(spoken.texts)")
+        guard spoken.texts.contains(where: { $0 == "3 already in One \(minute) · 2 photos copied and checked." }) else {
+            throw Failure("The offer hides what was copied: \(lib.status), \(spoken.texts)")
         }
         try stage.click(label)
         let burst = try lib.catalogue.load().filter { $0.name.hasPrefix("\(minute)-") }

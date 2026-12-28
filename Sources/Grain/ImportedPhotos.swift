@@ -1,38 +1,8 @@
 import Foundation
 
-/// Which photos no longer need their card. The marks and ticks in Import, the message that the card can go and the
-/// count of what is left all ask this, because someone may format the card on the strength of it.
-/// With any doubt a photo still needs the card. Copying it once too often does no harm.
-package struct CardSafety: Sendable {
-    package private(set) var safe: Set<URL>
-    private var families = [Int: (photos: [URL], open: Int)]()
-    private var owners = [URL: Int]()
-
-    /// `safe` is what `imported` found. A photo that is copied again has to prove itself again.
-    package init(_ safe: Set<URL>, plan: ImportBatch.Plan) {
-        self.safe = safe.subtracting(plan.items.map(\.url))
-        // An XMP file that nobody could look for never arrives.
-        let unknown = plan.failures.isEmpty ? 0 : 1
-        for file in plan.items {
-            families[file.family, default: ([], unknown)].open += 1
-            if !file.sidecar { families[file.family]?.photos.append(file.url) }
-            owners[file.url] = file.family
-        }
-    }
-
-    /// The file is in every chosen destination. A photo waits for the rest of its family, such as an XMP file.
-    package mutating func copied(_ file: ImportBatch.File) {
-        families[file.family]?.open -= 1
-        if let family = families[file.family], family.open == 0 { safe.formUnion(family.photos) }
-    }
-
-    /// The copies of these files changed or disappeared.
-    package mutating func lost(_ files: Set<URL>) {
-        for file in files { if let owner = owners[file], let family = families[owner] { safe.subtract(family.photos) } }
-    }
-
-    package func left(of photos: [URL]) -> Int { photos.count { !safe.contains($0) } }
-
+/// Which photos on a card the project already has. The marks, the ticks and the counts in Import all come from here.
+/// It says where a photo is, not that the card is no longer needed.
+package enum ImportedPhotos {
     /// Where the project already has a photo.
     package struct Copy: Sendable, Equatable {
         package let url: URL
@@ -45,6 +15,14 @@ package struct CardSafety: Sendable {
             folder = url.path == file.path ? nil
                 : (!credit.isEmpty && place.lastPathComponent == credit ? place.deletingLastPathComponent() : place).lastPathComponent
         }
+    }
+
+    /// The folders in a few words, such as DROP 1 and DROP 2.
+    package static func places(_ copies: some Collection<Copy>) -> String {
+        let folders = Set(copies.map { $0.folder == nil ? "" : $0.url.deletingLastPathComponent().path })
+        guard folders.count > 1 else { return copies.first?.folder ?? "the catalogue" }
+        let names = Set(copies.map { $0.folder ?? "the catalogue" }).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        return names.count == 1 ? names[0] : names.count == 2 ? names[0] + " and " + names[1] : "\(names.count) folders"
     }
 
     /// The XMP files beside the originals that match the ones on the card. Nil if one is missing or different.
@@ -61,9 +39,9 @@ package struct CardSafety: Sendable {
     /// The photos on a card that the project already has, together with everything that belongs to them, in whichever
     /// folder. Names, sizes and file headers tell which photo is which, and the audit whether the original is still the
     /// file that was imported.
-    @concurrent package static func imported(_ files: [URL], in photos: [Photo], audit: OriginalAudit,
-                                             onCard: @Sendable (URL) -> Bool = { CardImport.removable(containing: $0) != nil },
-                                             progress: @MainActor @Sendable (Int, Int) -> Void) async throws -> [URL: Copy] {
+    @concurrent package static func find(_ files: [URL], in photos: [Photo], audit: OriginalAudit,
+                                         onCard: @Sendable (URL) -> Bool = { CardImport.removable(containing: $0) != nil },
+                                         progress: @MainActor @Sendable (Int, Int) -> Void) async throws -> [URL: Copy] {
         var names = [String: [Photo]]()
         for photo in photos where photo.virtualCopy == nil && !photo.needsDetails {
             // Copy numbers a photo if its name is taken.

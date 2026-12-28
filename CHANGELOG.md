@@ -24,7 +24,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Quitting while photos are being added asks first, as it does while they are being copied.
 - Import counts the photos while it scans a folder, and says how many were already there after a copy.
 - When an import stops or photos fail, you see one line for each reason instead of one for each photo.
-- Once every copy has been checked, Import says that you can take the card out, and how many photos weren’t copied. The import then goes on without the card.
+- If a card is disconnected after copying has finished, the import goes on with the copies.
+- Import says how many videos and other files it leaves out, before and after a copy.
 - Each XMP file is copied right after its photo. If you stop, a photo without its XMP file counts as not copied.
 - Previews take up less space. An edit replaces the preview it drew before instead of leaving it on disk.
 

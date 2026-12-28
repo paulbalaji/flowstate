@@ -264,7 +264,7 @@ import os
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app") { try checkAppMenu(root) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
-        check("Nobody is told that a photo is off the card before everything that belongs to it is") { try checkCardSafety(root) }
+        check("A photo without its XMP file or with a changed copy counts as new") { try checkKnownPhotos(root) }
         check("A card that comes back for another folder brings only its new photos") { try checkCardTwice(root) }
         check("The Lens panel never describes another photo") { try checkLensText(root) }
         check("a closed window opens at the next start and a minimised one stays minimised, with macOS set to keep windows") { try checkReopening(root) }
@@ -1558,6 +1558,7 @@ let menuCheck = "--check-menu"
     guard try Set(manager.contentsOfDirectory(atPath: picked.path)) == ["2.jpg", "3.jpg"] else {
         throw Failure("Correcting the photographer's name changes where the photos go")
     }
+    guard lib.status.hasPrefix("1 already in "), lib.status.hasSuffix(" · 2 photos copied and checked.") else { throw Failure("Copy does not say what it left out: \(lib.status)") }
 
     // A petabyte that takes no room.
     let huge = full.appending(path: "DCIM/huge.jpg")
@@ -1637,15 +1638,15 @@ let menuCheck = "--check-menu"
     guard (1...copied.count).allSatisfy({ said.texts.contains("Checking \($0) of \(copied.count) earlier copies") }) else {
         throw Failure("The second copy does not say how far it is with the first one: \(said.texts.sorted())")
     }
-    guard lib.status == "All 60 photos are copied and checked, \(copied.count) were already there." else { throw Failure("After the second copy: \(lib.status)") }
+    guard lib.status == "\(copied.count) already there · \(60 - copied.count) photos copied and checked." else { throw Failure("After the second copy: \(lib.status)") }
     lib.ingest(files, destination: shoot, subfolder: "Ann", photographer: "Ann")
     try waitFor("The third copy did not finish") { lib.job == nil }
-    guard lib.error == nil, lib.status == "All 60 photos are already there and checked again." else { throw Failure("Nothing to copy: \(lib.error ?? lib.status)") }
+    guard lib.error == nil, lib.status == "60 already there · Checked again, nothing new to copy." else { throw Failure("Nothing to copy: \(lib.error ?? lib.status)") }
     guard lib.error == nil, lib.photos.count == 60, try manager.contentsOfDirectory(atPath: out.path).count == 60 else {
         throw Failure(lib.error ?? "The second copy does not use what the first one left")
     }
 
-    // The card goes once every copy has been checked, but before the photos are in the catalogue.
+    // Once copying has finished, the import goes on without the card.
     guard hasSession else { return }
     let first = base.appending(path: "first.jpg")
     try jpeg.write(to: first)
@@ -1655,7 +1656,7 @@ let menuCheck = "--check-menu"
     // This card is on the same drive as the folder, which Import would refuse at the start.
     try waitFor("The copy did not start") { other.status.hasPrefix("Copying") }
     other.importCards = [card]
-    try waitFor("Import does not say that the card can go: \(other.status)") { other.status.hasSuffix("You can take the card out") }
+    try waitFor("Import does not say that it has finished copying: \(other.status)") { other.status.hasSuffix("Finished copying") }
     let opened = other.photos.count
     try manager.moveItem(at: card, to: base.appending(path: "Card gone"))
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didUnmountNotification, object: nil, userInfo: [NSWorkspace.volumeURLUserInfoKey: card])
@@ -1710,11 +1711,13 @@ let menuCheck = "--check-menu"
     try done("The day")
 
     for i in 6...10 { _ = try cardPhoto(dcim.appending(path: "\(i).jpg"), i, xmp: i == 6) }
+    for name in ["clip.mov", "voice.wav", "6.txt"] { try Data([1]).write(to: dcim.appending(path: name)) }
     let late: Set = ["6.jpg", "6.xmp", "7.jpg", "8.jpg", "9.jpg", "10.jpg"], count = lib.photos.count
     try stage.open(card, "Import 5 photos")
     guard spoken.texts.contains("5 photos are already in DROP 1"), !spoken.isSelected(pair), !spoken.isSelected("2.jpg"), spoken.isSelected("6.jpg") else {
         throw Failure("Import does not say what is in DROP 1: \(spoken.texts)")
     }
+    guard spoken.texts.contains("Import leaves out 1 video and 2 other files") else { throw Failure("Import does not say what it leaves out: \(spoken.texts)") }
     try stage.click("Copy")
     try waitFor("DROP 2 is not offered") { spoken.contains("DROP 2") }
     try stage.click("DROP 2")
@@ -1723,10 +1726,12 @@ let menuCheck = "--check-menu"
     try done("DROP 2")
     guard try names(drop2) == late, lib.photos.count == count + 5 else { throw Failure("DROP 2 has \(try names(drop2)), project \(lib.photos.count)") }
 
+    guard lib.status == "5 already in DROP 1, 1 video and 2 other files not copied · 5 photos copied and checked." else { throw Failure("DROP 2: \(lib.status)") }
+
     // Even without the marks, contents tell that DROP 1 has them.
     lib.ingest(early, destination: drop2, photographer: "")
     try done("DROP 2 again")
-    guard try names(drop2) == late, lib.photos.count == count + 5, lib.status == "All 5 photos are already in the project and checked again." else {
+    guard try names(drop2) == late, lib.photos.count == count + 5, lib.status == "5 already in DROP 1 · Checked again, nothing new to copy." else {
         throw Failure("DROP 1 was copied again: \(try names(drop2)), \(lib.status)")
     }
 
@@ -1781,7 +1786,7 @@ let menuCheck = "--check-menu"
         guard grid.selectedCount == photos, grid.known.count == 5 else { throw Failure("\(what): \(grid.selectedCount) ticked, \(grid.known.count) known") }
         lib.importCards = [shots]
         CardImport.$testDrives.withValue([shots, main, spare]) {
-            lib.ingest(grid.selectedFiles, destination: first, second: second, listed: grid.files, known: grid.known.mapValues(\.url), photographer: "")
+            lib.ingest(grid.selectedFiles, destination: first, second: second, listed: grid.files, known: grid.known, photographer: "")
         }
         try waitFor("\(what) did not finish") { lib.job == nil && !lib.checkingOriginals }
         guard lib.error == nil else { throw Failure("\(what): \(lib.error ?? "")") }
@@ -1802,11 +1807,11 @@ let menuCheck = "--check-menu"
     // The second drive lacks all five. None gets another first copy.
     let gap = try copy(to: drop4, second: spare4, photos: 5, "The gap")
     guard try names(drop4).isEmpty, try names(spare4) == family, lib.photos.count == count,
-          gap == "You can take the card out. All 5 photos are copied and checked on both drives." else {
+          gap == "All 5 photos copied and checked on two drives." else {
         throw Failure("The gap: \(try names(drop4)), \(try names(spare4)), \(gap)")
     }
     let again = try copy(to: drop4, second: spare4, photos: 5, "Again")
-    guard try names(drop4).isEmpty, try names(spare4) == family, again == "You can take the card out. All 5 photos are already in the project and checked again on both drives." else {
+    guard try names(drop4).isEmpty, try names(spare4) == family, again == "5 already on two drives · Checked again, nothing new to copy." else {
         throw Failure("Again: \(try names(drop4)), \(again)")
     }
 
@@ -1824,15 +1829,34 @@ let menuCheck = "--check-menu"
     lib.ingest([one], destination: spare5, photographer: "")
     try finish("DROP 5")
     CardImport.$testDrives.withValue([shots5, main, spare]) {
-        lib.ingest([one], destination: main6, second: spare6, known: [one: spare5.appending(path: "t1.jpg")], photographer: "")
+        lib.ingest([one], destination: main6, second: spare6, photographer: "")
     }
     try finish("The other way round")
     guard try names(main6) == ["t1.jpg", "t1.xmp"], try names(spare6).isEmpty else {
         throw Failure("One drive has both copies: \(try names(main6)), \(try names(spare6))")
     }
+
+    // One format of a shot is on each drive. Each file has to end up on both.
+    let shots7 = try folder(base, "Card 4/DCIM"), jpeg = try cardPhoto(shots7.appending(path: "u1.jpg"), 400), png = shots7.appending(path: "u1.png")
+    guard let source = CGImageSourceCreateWithURL(jpeg as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+          let target = CGImageDestinationCreateWithURL(png as CFURL, "public.png" as CFString, 1, nil) else { throw Failure("No second format") }
+    CGImageDestinationAddImage(target, image, nil)
+    guard CGImageDestinationFinalize(target) else { throw Failure("No second format") }
+    let main7 = try folder(main, "DROP 7"), spare7 = try folder(spare, "DROP 7"), main8 = try folder(main, "DROP 8"), spare8 = try folder(spare, "DROP 8")
+    for (file, place) in [(png, main7), (jpeg, spare7)] {
+        lib.ingest([file], destination: place, photographer: "")
+        try finish("One format")
+    }
+    CardImport.$testDrives.withValue([shots7, main, spare]) {
+        lib.ingest([jpeg, png], destination: main8, second: spare8, photographer: "")
+    }
+    try finish("Both formats")
+    guard try names(main7).union(names(main8)) == ["u1.jpg", "u1.png"], try names(spare7).union(names(spare8)) == ["u1.jpg", "u1.png"] else {
+        throw Failure("A format is on one drive only: \(try names(main8)), \(try names(spare8)), \(lib.status)")
+    }
 }
 
-@MainActor private func checkCardSafety(_ root: URL) throws -> Bool {
+@MainActor private func checkKnownPhotos(_ root: URL) throws -> Bool {
     let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Card safety", directoryHint: .isDirectory)
     let card = base.appending(path: "DCIM", directoryHint: .isDirectory), shoot = base.appending(path: "Shoot", directoryHint: .isDirectory)
     for folder in [card, shoot] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
@@ -1895,17 +1919,12 @@ let menuCheck = "--check-menu"
     }
     lib.error = nil
 
-    // One copy is replaced while the others are still being made, and one photo has no tick.
+    // One copy is replaced while the others are still being made.
     for file in many { try manager.removeItem(at: file.deletingPathExtension().appendingPathExtension("xmp")) }
-    lib.ingest(many, destination: shoot, subfolder: "Full", listed: many + [few[0]], photographer: "Full")
+    lib.ingest(many, destination: shoot, subfolder: "Full", photographer: "Full")
     let full = shoot.appending(path: "Full")
     try waitFor("The copy did not start") { ((try? manager.contentsOfDirectory(atPath: full.path)) ?? []).contains("3.jpg") }
     try Data(repeating: 7, count: original.count).write(to: full.appending(path: "1.jpg"), options: .atomic)
-    lib.importCards = [card]
-    try waitFor("Import does not say that the card can go: \(lib.status)") { lib.status.hasSuffix("You can take the card out") }
-    note {
-        guard lib.status.contains("2 photos weren’t copied") else { throw Failure("Two photos are only on the card, and Import says \(lib.status)") }
-    }
     try waitFor("The copy did not finish") { lib.job == nil }
     note {
         guard lib.error?.contains("changed or disappeared") == true else { throw Failure("A replaced copy: \(lib.error ?? lib.status)") }

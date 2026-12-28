@@ -1,6 +1,7 @@
 import Grain
 import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor @Observable
 final class ImportSelection {
@@ -9,19 +10,14 @@ final class ImportSelection {
     private(set) var error: String?
     private(set) var folderCount = 0
     /// Photos that the project already has. They are marked and start without a tick.
-    private(set) var known = [URL: CardSafety.Copy]()
+    private(set) var known = [URL: ImportedPhotos.Copy]()
     private(set) var knownSelected = false
     private(set) var places = ""
+    /// What else is in the folder, such as 12 videos and 1 other file.
+    private(set) var others: String?
     /// Nothing says whether an earlier import made a second copy. With a tick, Import adds only the copies that are missing.
     var secondCopy = false {
         didSet { if secondCopy != oldValue { selectKnown(secondCopy) } }
-    }
-
-    private static func places(_ copies: some Collection<CardSafety.Copy>) -> String {
-        let folders = Set(copies.map { $0.folder == nil ? "" : $0.url.deletingLastPathComponent().path })
-        guard folders.count > 1 else { return copies.first?.folder ?? "the catalogue" }
-        let names = Set(copies.map { $0.folder ?? "the catalogue" }).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        return names.count == 1 ? names[0] : names.count == 2 ? names[0] + " and " + names[1] : "\(names.count) folders"
     }
 
     /// How far a scan is: the files it has found, then what it says about them.
@@ -110,6 +106,7 @@ final class ImportSelection {
         cancel()
         files = []
         known = [:]
+        others = nil
         progress = nil
         found = 0
         totalBytes = nil
@@ -137,20 +134,21 @@ final class ImportSelection {
         scanning = true
         let listing = listing, photos = lib.photos
         // Apart from the audit under way, which can take minutes.
-        let audit = lib.originalRecords
+        let audit = OriginalAudit(cache: lib.catalogue.previews, project: lib.catalogue.projectURL)
         task = Task { [weak self] in
             do {
-                let found = try await Self.discover(roots) { count in
+                let (found, others) = try await Self.discover(roots) { count in
                     Task { @MainActor in if let self, self.listing == listing { self.found = count } }
                 }
-                let known = try await CardSafety.imported(found, in: photos, audit: audit) { checked, total in
+                let known = try await ImportedPhotos.find(found, in: photos, audit: audit) { checked, total in
                     guard !Task.isCancelled else { return }
                     self?.progress = "Comparing \(checked.formatted()) of \(total.formatted()) with the catalogue…"
                 }
                 try Task.checkCancellation()
                 self?.files = found
+                self?.others = Self.label(others)
                 self?.known = known
-                self?.places = Self.places(known.values)
+                self?.places = ImportedPhotos.places(known.values)
                 if let self { selectKnown(secondCopy) }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -161,9 +159,16 @@ final class ImportSelection {
     }
 
     // File discovery never writes a catalogue or builds developed previews.
-    private nonisolated static func discover(_ roots: [URL], found: @escaping @Sendable (Int) -> Void) async throws -> [URL] {
+    private nonisolated static func discover(_ roots: [URL], found: @escaping @Sendable (Int) -> Void) async throws -> (photos: [URL], others: [URL]) {
         try Task.checkCancellation()
-        return try await Imaging(previews: .temporaryDirectory).files(in: roots, found: found)
+        return try await Imaging(previews: .temporaryDirectory).contents(of: roots, found: found)
+    }
+
+    private static func label(_ others: [URL]) -> String? {
+        let videos = others.count { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .movie) == true }, rest = others.count - videos
+        let parts = [videos == 0 ? nil : videos == 1 ? "1 video" : "\(videos.formatted()) videos",
+                     rest == 0 ? nil : (rest == 1 ? "1 " : rest.formatted() + " ") + (videos > 0 ? "other " : "") + (rest == 1 ? "file" : "files")]
+        return others.isEmpty ? nil : parts.compactMap { $0 }.joined(separator: " and ")
     }
 }
 
@@ -232,6 +237,10 @@ struct ImportGrid: View {
                         .accessibilityLabel(selected ? "Deselect photos already in the project" : "Select photos already in the project")
                 }
                 .buttonStyle(StudioButtonStyle()).padding(.horizontal, Style.edge).frame(height: 36).background(Color.panel)
+            }
+            if let others = selection.others {
+                Text("Import leaves out \(others)").font(.figures(Style.body)).foregroundStyle(Color.quietInk).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Style.edge).frame(height: 28).background(Color.panel)
             }
             Group {
                 if checking || selection.scanning {
