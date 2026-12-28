@@ -436,3 +436,9 @@ Photo records share storage until edited. Compare uses Grid's index for one or t
 Use existing coverage for a single brush or Subject overlay, and reuse the open camera frame for guided brushes.
 
 For #141, measure the native profile through delivery directly. Scaling an idle Fit by pixel count overstates the work.
+
+### Full-size edits on Metal
+
+First zoom and full export share Metal passes through Dehaze on large photos with Highlights, Shadows, Clarity or Dehaze.
+Measure Clarity after Texture to preserve strong edits at 100%. The tone pyramid, a 256-row Texture buffer and the Clarity grid reuse one allocation.
+Glow keeps its CPU stages. Retry a failed command once from the original input and report a second failure.

@@ -100,6 +100,9 @@ const Section = struct {
 
 const Plan = struct {
     section: ?Section = null,
+    // A native scene has one linear plane (slot 1). Slider previews
+    // keep the colour result separate for the next edit.
+    native: bool = false,
 
     masks: @import("mask_preview.zig").Commands = .{},
     // 0 is the shared input, 1 delivery and 2 the shared lookup tables.
@@ -153,6 +156,10 @@ const Plan = struct {
         self.dirty = r;
     }
 
+    fn light(self: *const Plan) u32 {
+        return if (self.native) 1 else 3;
+    }
+
     fn sceneStep(w: usize, h: usize) usize {
         return @max(@max(w, h) / 256, 1);
     }
@@ -163,12 +170,12 @@ const Plan = struct {
 
     // Keep the pyramid packed into one temporary allocation. Offset zero
     // belongs to the first half-resolution plane.
-    fn scene(self: *Plan, w: usize, h: usize, camera: bool) void {
-        const step = sceneStep(w, h);
+    fn scene(self: *Plan, w: usize, h: usize, camera: bool, compact: bool) void {
+        const step = if (compact) 1 else sceneStep(w, h);
         const rows = sceneCount(h, step);
         const samples = [4]u32{ @intCast(w), @intCast(h), @intCast(step), @intCast(rows) };
         self.sizes[8] = (rows + 1) * 16;
-        self.add("sceneRows", 0, rows, 1, .{ 3, 8, 0, 0 }, samples);
+        self.add("sceneRows", 0, rows, 1, .{ if (compact) 7 else self.light(), 8, 0, 0 }, samples);
         self.add("sceneKey", @intFromBool(camera), 1, 1, .{ 8, 0, 0, 0 }, samples);
     }
 
@@ -203,17 +210,17 @@ const Plan = struct {
             offset += c.width * c.height;
             count += 1;
             levels[count] = c;
-            if (self.dirty == null) self.add("reduceGuide", @intFromBool(count == 1), c.width, c.height, .{ 3, 7, 0, 0 }, [2]Level{ l, c });
+            if (self.dirty == null) self.add("reduceGuide", @intFromBool(count == 1), c.width, c.height, .{ self.light(), 7, 0, 0 }, [2]Level{ l, c });
             if (@max(c.width, c.height) <= 24) break;
         }
-        self.sizes[7] = offset * 4;
+        self.sizes[7] = @max(self.sizes[7], offset * 4);
         while (count > 0) {
             count -= 1;
             // A warm stroke reuses the pyramid. Only the final level
             // reads the local amounts and writes to the picture.
             if (self.dirty != null and count != 0) continue;
             const f = levels[count];
-            self.add("expandGuide", @intFromBool(count == 0), f.width, f.height, .{ 3, 7, 8, 0 }, Pair{
+            self.add("expandGuide", @intFromBool(count == 0), f.width, f.height, .{ self.light(), 7, 8, 0 }, Pair{
                 .fine = f,
                 .coarse = levels[count + 1],
                 .highlights = gain.highlights,
@@ -313,6 +320,7 @@ const Plan = struct {
     // The two spatial passes never read and write the same Metal
     // argument. Slot 3 is free once the pyramid is reconstructed.
     fn next(src: u32) u32 {
+        if (src == 1) return src;
         return if (src == 5) 3 else 5;
     }
 
@@ -342,6 +350,29 @@ const Plan = struct {
             .detail = detail,
             .extra = extra,
         };
+        // Native Texture owns the working plane. Read each horizontal
+        // window once, including the next band's top overlap before
+        // changing any of its input. Vertical sums restart every 8 rows.
+        if (kind == 0 and src == 1) {
+            const rows: usize = 256;
+            const band = (rows - 2 * @import("texture.zig").radius) / 8 * 8;
+            // The tone pyramid is finished. Clarity can reuse this plane next.
+            self.sizes[7] = @max(self.sizes[7], rows * w * 32);
+            var first: usize = 0;
+            var y: usize = 0;
+            while (y < h) : (y += band) {
+                const end = @min(y + band, h);
+                const stop = @min(end + data.radius, h);
+                if (stop > first) {
+                    self.add("across", 8, (w + 7) / 8, stop - first, .{ src, 7, 0, 0 }, data);
+                    self.passes[self.count - 1].origin[1] = @intCast(first);
+                }
+                self.add("down", 8, w, (end - y + 7) / 8, .{ src, 7, 0, 0 }, data);
+                self.passes[self.count - 1].origin[1] = @intCast(y / 8);
+                first = stop;
+            }
+            return;
+        }
         const stride: usize = switch (kind) {
             0, 1 => 32,
             3 => 12,
@@ -445,14 +476,14 @@ const Plan = struct {
                 self.add("blurMap", 1, cols, 1, .{ temp, guide, 0, 0 }, map);
             }
         }
-        self.add("adjustMap", flag, w, h, .{ src, guide, next(src), 0 }, map);
+        self.add("adjustMap", if (self.native) flag | 8 else flag, w, h, .{ src, guide, next(src), 0 }, map);
         self.limit();
     }
 
     fn spatial(self: *Plan, w: usize, h: usize, edge: usize, s: d.Settings) !u32 {
         const full: f32 = @floatFromInt(edge);
         const scale = if (self.section != null) 1 else @as(f32, @floatFromInt(@max(w, h))) / full;
-        var src: u32 = 4;
+        var src: u32 = if (self.native) 1 else 4;
         const active = self.masks.active;
         if (s.texture != 0 or active.texture != 0) {
             self.window(src, w, h, 0, 21 * scale, @import("texture.zig").strength(s.texture), 0, 0);
@@ -476,6 +507,9 @@ const Plan = struct {
             src = next(src);
             self.sizes[src] = w * h * 12;
         }
+        // Native detail, geometry and finishing run after the scene
+        // has been extracted for the viewport or retained for export.
+        if (self.native) return src;
         if (s.chroma != 0 or s.luminance != 0 or active.noise != 0) {
             if (!(s.smoothness >= 0 and s.smoothness <= 100 and s.chroma >= 0 and s.chroma <= 100 and s.luminance >= 0 and s.luminance <= 100)) return error.InvalidAmount;
             const Noise = extern struct { width: u32, height: u32, scale: f32, chroma: f32, detail: f32, smoothness: f32, luma: f32, luma_detail: f32, contrast: f32, floor: f32 };
@@ -580,6 +614,7 @@ const Colour = extern struct {
     profile_saturation: f32 = 1,
     contrast: u32,
     spacing: u32 = 0,
+    sensor: [3]i32 = @splat(0),
 };
 
 const Source = extern struct {
@@ -723,6 +758,17 @@ pub const Preview = struct {
             flags |= 1 << 30;
         }
         var src: u32 = 0;
+        const in_place = 1 << 24;
+        const packed_sensor = 1 << 25;
+        if (plan.native) {
+            if (self.frame) |frame| {
+                data.sensor = sensorSteps(frame);
+                flags |= packed_sensor;
+            } else {
+                src = 1;
+                flags |= in_place;
+            }
+        }
         if (cached) {
             data.exposure = 1;
             data.contrast = 0;
@@ -730,19 +776,25 @@ pub const Preview = struct {
         const local = s.highlights != 0 or s.shadows != 0 or active.highlights != 0 or active.shadows != 0;
         if (local or s.glow.on()) {
             // Camera, RGB lighting and profiles, masks, Calibration, Contrast and endpoints.
-            const early = 2 | 4 | 8 | 16 | (1 << 26) | (1 << 17) | (3 << 29);
-            plan.sizes[3] = self.width * self.height * 12;
+            const early = 2 | 4 | 8 | 16 | in_place | packed_sensor | (1 << 26) | (1 << 17) | (3 << 29);
+            if (!plan.native) plan.sizes[3] = self.width * self.height * 12;
             // Highlights and Shadows measure the scene as it is without masks.
             const masked: u32 = flags & (1 << 17);
             if (local and masked != 0 and !cached and plan.dirty == null) {
                 const step = Plan.sceneStep(self.width, self.height);
                 data.spacing = @intCast(step);
-                plan.add("colour", (flags & early & ~masked) | (1 << 19), Plan.sceneCount(self.width, step), Plan.sceneCount(self.height, step), .{ 0, 3, 0, 0 }, data);
-                plan.scene(self.width, self.height, self.frame != null);
+                const cols = Plan.sceneCount(self.width, step);
+                const rows = Plan.sceneCount(self.height, step);
+                // In-place RGB cannot overwrite the input to the masked
+                // pass. Pack the same samples into the future pyramid.
+                const compact = flags & in_place != 0;
+                if (compact) plan.sizes[7] = cols * rows * 12;
+                plan.add("colour", (flags & early & ~masked) | (1 << 19), cols, rows, .{ src, if (compact) 7 else plan.light(), 0, 0 }, data);
+                plan.scene(if (compact) cols else self.width, if (compact) rows else self.height, self.frame != null, compact);
             }
-            plan.add("colour", flags & early, self.width, self.height, .{ 0, 3, 0, 0 }, data);
+            plan.add("colour", flags & early, self.width, self.height, .{ src, plan.light(), 0, 0 }, data);
             plan.limit();
-            if (local and masked == 0 and !cached and plan.dirty == null) plan.scene(self.width, self.height, self.frame != null);
+            if (local and masked == 0 and !cached and plan.dirty == null) plan.scene(self.width, self.height, self.frame != null, false);
             if (local) {
                 try plan.local(self.width, self.height, s, if (self.frame) |frame| frame.meter else null);
                 plan.limit();
@@ -761,7 +813,11 @@ pub const Preview = struct {
             flags &= ~@as(u32, early);
             data.exposure = 1;
             data.contrast = 0;
-            src = 3;
+            src = plan.light();
+            if (plan.native) {
+                if (flags == 0) return;
+                flags |= in_place;
+            }
         }
         plan.add("colour", flags, self.width, self.height, .{ src, dst, 0, 0 }, data);
         plan.limit();
@@ -1074,12 +1130,41 @@ pub export fn sg_preview_local(s: *const d.Settings) bool {
     return s.masks == null and s.highlights == 0 and s.shadows == 0 and s.clarity == 0 and s.dehaze == 0 and s.luminance == 0 and s.chroma == 0 and s.grain == 0;
 }
 
+// The caller owns a full, upright page allocation. RAW starts from
+// packed camera samples and RGB from already decoded working light.
+// Keep the original intact for a second submission if the first fails.
+pub fn nativeScene(pic: *d.Picture, s: d.Settings, source: ?raw.Source) !void {
+    const w = pic.width;
+    const h = pic.height;
+    const frame = if (source) |src| src.frame else null;
+    const samples = if (frame) |f| std.mem.sliceAsBytes(f.colour.storage[0 .. w * h]) else null;
+    var input: [*]f32 = undefined;
+    var pixels: [*]Pixel = undefined;
+    var tables: *Tables = undefined;
+    const metal = sg_metal_prepare(w * h * 12, @sizeOf(Tables), if (samples) |v| v.ptr else null, if (samples) |v| v.len else 0, pic.rows(0, h).ptr, &input, &pixels, &tables) orelse return error.Metal;
+    defer sg_metal_release(metal);
+
+    var plan = Plan{ .native = true };
+    defer plan.masks.deinit();
+    try plan.masks.encode(s, w, h, if (frame) |f| f.meter else .{});
+    var picture = Preview{ .metal = metal, .tables = tables, .output = pixels, .width = w, .height = h, .edge = pic.full_long_edge, .frame = frame, .linear = false };
+    try picture.colour(&plan, if (source) |src| src.settings else .{}, s, 1, false);
+    _ = try plan.spatial(w, h, pic.full_long_edge, s);
+    if (pic.cancelled) |ask| if (ask()) return error.Cancelled;
+    var seconds: f64 = 0;
+    try picture.submit(&plan, &seconds, null);
+}
+
+pub fn nativeMetal() bool {
+    const builtin = @import("builtin");
+    return builtin.os.tag == .macos and (!builtin.is_test or sg_metal_available());
+}
+
 // Metal borrows full pages from the decoder. Reduced frames contain
 // floating-point averages and use the preview's colour pass instead.
 pub fn nativeAvailable(frame: *const raw.Prepared) bool {
-    if (comptime !@import("builtin").os.tag.isDarwin()) return false;
-    return !frame.reduced and frame.colour.storage.len >= frame.width * frame.height and
-        @intFromPtr(frame.colour.storage.ptr) % std.heap.pageSize() == 0 and sg_metal_available();
+    return nativeMetal() and !frame.reduced and frame.colour.storage.len >= frame.width * frame.height and
+        @intFromPtr(frame.colour.storage.ptr) % std.heap.pageSize() == 0;
 }
 
 pub fn profileNative(frame: *const raw.Prepared, options: raw.Settings, output: []sdr.Linear) !void {
@@ -1093,6 +1178,13 @@ pub fn profileSection(frame: *const raw.Prepared, options: raw.Settings, picture
         .width = picture.width,
         .height = picture.height,
     }, grid);
+}
+
+fn sensorSteps(frame: *const raw.Prepared) [3]i32 {
+    const first: i32 = @intCast(frame.sensorIndex(0, 0));
+    const dx = if (frame.width > 1) @as(i32, @intCast(frame.sensorIndex(1, 0))) - first else 0;
+    const dy = if (frame.height > 1) @as(i32, @intCast(frame.sensorIndex(0, 1))) - first else 0;
+    return .{ first, dx, dy };
 }
 
 // A native section and the noise-floor grid must use the exact transform
@@ -1109,9 +1201,7 @@ fn profileRect(frame: *const raw.Prepared, options: raw.Settings, output: []sdr.
     const metal = sg_metal_prepare(output.len * @sizeOf(sdr.Linear), @sizeOf(Tables), samples.ptr, std.mem.sliceAsBytes(samples).len, output.ptr, &input, &pixels, &tables) orelse return error.Metal;
     defer sg_metal_release(metal);
     try Preview.camera(tables, frame, options);
-    const first: i32 = @intCast(frame.sensorIndex(0, 0));
-    const dx = if (frame.width > 1) @as(i32, @intCast(frame.sensorIndex(1, 0))) - first else 0;
-    const dy = if (frame.height > 1) @as(i32, @intCast(frame.sensorIndex(0, 1))) - first else 0;
+    _, const dx, const dy = sensorSteps(frame);
     var plan = Plan{};
     defer plan.masks.deinit();
     if (options.develop) |settings| try plan.masks.encode(settings.*, frame.width, frame.height, frame.meter);
@@ -1125,7 +1215,9 @@ fn profileRect(frame: *const raw.Prepared, options: raw.Settings, output: []sdr.
             if (grid) @intCast(frame.width - 1) else 0,      if (grid) @intCast(frame.height - 1) else 0,
         });
         var seconds: f64 = 0;
-        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, bytes.ptr, bytes.len, plan.masks.brushes.items.ptr, plan.masks.brushes.items.len, &seconds, null)) return error.Metal;
+        for (0..2) |_| {
+            if (sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, bytes.ptr, bytes.len, plan.masks.brushes.items.ptr, plan.masks.brushes.items.len, &seconds, null)) break;
+        } else return error.Metal;
     }
 }
 
@@ -1153,7 +1245,9 @@ pub fn deliverNative(pic: *d.Picture, rect: region.Rect, output: [*]Pixel) !void
             .stride = @intCast(pic.width),
         });
         var seconds: f64 = 0;
-        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) return error.Metal;
+        for (0..2) |_| {
+            if (sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) break;
+        } else return error.Metal;
         @memcpy(output[row * rect.width ..][0 .. rows * rect.width], pixels[0 .. rows * rect.width]);
     }
 }
@@ -2126,5 +2220,36 @@ test "live brush matches a full redraw after every random stroke across tile sea
                 if (case < fields.len and stroke != 0 and zoom != 2) try std.testing.expect(patch.right > patch.x and patch.right - patch.x < size[0]);
             }
         }
+    }
+}
+
+test "native Texture preserves the overlap through a wrap and a short last band" {
+    if (!sg_metal_available()) return error.SkipZigTest;
+    const w = 73;
+    const h = 845;
+    const plane = try allocator.alloc(f32, w * h * 3);
+    defer allocator.free(plane);
+    var pic = d.Picture{ .width = w, .height = h, .full_long_edge = h, .pixels = plane };
+    const expected = try allocator.alloc(f32, plane.len);
+    defer allocator.free(expected);
+    var reference = pic;
+    reference.pixels = expected;
+    const m = @import("masks.zig");
+    const across = m.Component{ .shape = .{ .linear = .{ .start = .{ 0.2, 0 }, .end = .{ 0.8, 0.02 } } } };
+    var set = try m.Set.init(&.{.{ .components = &.{across}, .edits = .{ .whites = 35, .shadows = 40 } }});
+    defer set.deinit();
+    for ([_]d.Settings{
+        .{ .texture = 60 },
+        .{ .texture = 60, .contrast = 30, .highlights = -40, .masks = &set, .clarity = 25 },
+    }) |s| {
+        for (pic.rows(0, h), 0..) |*pixel, i| {
+            const v = @as(f32, @floatFromInt(i * 59 % 283)) / 283;
+            pixel.* = .{ v, 1 - v, v * v };
+        }
+        @memcpy(expected, plane);
+        try d.apply(&reference, s, allocator);
+        try nativeScene(&pic, s, null);
+        const tolerance: f32 = if (s.masks == null) 0.00001 else 0.00015;
+        for (plane, expected) |x, y| try std.testing.expectApproxEqAbs(y, x, tolerance);
     }
 }

@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Brush and saved masks with Follow Edges respond faster when the full RAW photo is already open.
 - Compare opens faster in large projects.
 - Rating photos and saving individual edits are faster in large projects.
-- Zooming to 100% is faster on large photos edited with Texture and Shadows or Highlights, with Clarity, Dehaze and Luminance noise reduction off.
+- Zooming to 100% and exporting are faster on large photos edited with Highlights, Shadows, Clarity or Dehaze.
 - In Develop, jumping to a distant part of an edited RAW at 100% is faster after you pause to inspect the photo.
 - On Macs with at least 16 GB of memory, nearby detail comes into focus faster as you move around an edited photo without masks at 100%. With 24 GB or more, this can extend across the photo.
 - RAW photos can reopen faster in Develop and update faster in Grid after an edit. flowstate keeps up to 5 GB of extra previews.
