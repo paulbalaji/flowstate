@@ -2,9 +2,10 @@
 """Write the parts that all pages in website/ share, then check every page.
 
 A page has its own <title>, description and <main>, and a post has the time it was published. The headline and <title> of
-a release post come from the version in its address. Run this after changing a page. It fills in the rest of the head, the
-header, the footer, the sitemap and the feed. Scripts/link_previews.py draws the preview.jpg beside each page. With
---check this changes nothing and fails if a page or its preview is out of date."""
+a release post come from the version in its address. Run this after changing a page or a file in docs/release-times. It
+fills in the rest of the head, the header, the footer, the charts of a release, the sitemap and the feed.
+Scripts/link_previews.py draws the preview.jpg beside each page. With --check this changes nothing and fails if a page or
+its preview is out of date."""
 import hashlib
 import re
 import sys
@@ -14,6 +15,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import NamedTuple, Optional
 from urllib.parse import urldefrag, urljoin, urlsplit
+
+import release_times
 
 ROOT = Path(__file__).resolve().parent.parent / "website"
 SITE, HUB = "https://flowstate.rocks", "https://github.com/paulbalaji/flowstate"
@@ -97,12 +100,14 @@ class Page:
         folder = file.parent.relative_to(ROOT).as_posix()
         self.path = "/" if folder == "." else f"/{folder}/"
         release = re.fullmatch(r"/blog/(\d+)-(\d+)-(\d+)/", self.path)
-        self.headline = f"{'.'.join(release.groups())} Release Notes" if release else ""
+        self.version = ".".join(release.groups()) if release else ""
+        self.headline = f"{self.version} Release Notes" if release else ""
         self.title = f"{self.headline} · flowstate" if release else self.find(r"<title>(.*?)</title>")
         self.description = self.find(r'<meta name="description" content="(.*?)">')
         self.main = self.find(r"(<main>.*</main>)")
         if release:
             self.main = re.sub(r"(<h1[^>]*>).*?(</h1>)", rf"\g<1>{self.headline}\g<2>", self.main, count=1, flags=re.S)
+            self.main = release_times.fill(self.version, self.main)
         self.line = self.find(r'</h1>\s*<p class="line">([^<]+)</p>') if release else ""
         self.published = self.find(r'<meta property="article:published_time" content="(.*?)">')
         self.preview = file.with_name("preview.jpg")
@@ -252,6 +257,8 @@ def problems(pages):
         for name in ("title", "description"):
             if any(getattr(page, name) == getattr(other, name) for other in pages if other is not page):
                 yield f"{page.path} has the same {name} as another page"
+        if page.version:
+            yield from release_times.problems(page.version, page.main)
         # Every release has the same headline, so the line below says what is in it.
         if page.headline:
             if f">{page.headline}</h1>" not in page.main:

@@ -19,7 +19,7 @@ SITE = set()  # The site job itself always runs.
 RULES = [
     ("website/", SITE), ("website-redirect/", SITE), ("wrangler.jsonc", SITE), ("docs/", SITE),
     ("README.md", SITE), ("CHANGELOG.md", SITE), ("AGENTS.md", SITE), ("LICENSE", SITE), (".gitignore", SITE),
-    ("Scripts/website.py", SITE), ("Scripts/link_previews.py", SITE),
+    ("Scripts/website.py", SITE), ("Scripts/release_times.py", SITE), ("Scripts/link_previews.py", SITE),
     (".github/", JOBS), ("build.zig", JOBS), ("Package.swift", JOBS), ("Zig/", JOBS),
     ("Scripts/zig.sh", JOBS), ("Scripts/host.sh", JOBS), ("Scripts/package.sh", JOBS), ("Scripts/check-swift.sh", JOBS),
     ("Scripts/run_tests.py", JOBS), ("Scripts/ci_jobs.py", JOBS),

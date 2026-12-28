@@ -1,0 +1,179 @@
+"""Draw the measured times of a release into its post, for Scripts/website.py.
+
+docs/release-times/VERSION.json holds every time in milliseconds, 0.8.0 beside the version before it. The post has a pair
+of comments for each part: boasts, each chart by its name, frames and table. For new numbers, change the file and run
+Scripts/website.py. To replace the frames, paste the times of one run. When every number is final, set "preliminary" to
+false. Until then the check fails as soon as Scripts/host.sh has the version of the post."""
+import json
+import re
+from decimal import ROUND_HALF_UP, Decimal
+from html import escape
+from math import ceil, floor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PART = re.compile(r"(<!-- times: (\w+) -->\n).*?([ ]*<!-- /times -->)", re.S)
+# A smaller difference can come from the measurement itself.
+LEVEL = .05
+# Pictures this many milliseconds apart no longer look like one movement.
+LATE = 20
+# Times in our own words would stay behind when the numbers change.
+LOOSE = re.compile(r"\d[\d.,]*\s*(?:ms|s|seconds?|times|%|x)(?![\w%])(?:\s+(?:faster|sooner|quicker|slower|longer|less))?")
+ALLOWED = {"100%", "5%", "0.1 seconds"}
+
+
+def show(ms, unit):
+    value = Decimal(str(ms)) / (1000 if unit == "s" else 1)
+    places = "0.1" if unit == "s" or ms < 10 else "1"
+    return f"{value.quantize(Decimal(places), ROUND_HALF_UP):,}\N{NO-BREAK SPACE}{unit}"
+
+
+def unit(row):
+    return "s" if max(row["ms"]) >= 2000 else "ms"
+
+
+def change(before, after):
+    """A gain is rounded down and a loss up."""
+    if abs(after - before) < LEVEL * before:
+        return "level"
+    if after > before:
+        return f"{ceil(100 * (after / before - 1))}% longer"
+    times = floor(10 * before / after) / 10
+    if times < 1.1:
+        return f"{floor(100 * (1 - after / before))}% less time"
+    return f"{floor(times) if times >= 10 else f'{times:g}'}x faster"
+
+
+def axis(longest, step, unit):
+    """Lines at round numbers from zero. Every bar in the chart shares them."""
+    lines = []
+    for tick in range(0, floor(longest) + 1, step):
+        text = "0" if not tick else f"{tick // 1000} s" if unit == "s" else f"{tick:,} ms"
+        place = f"{100 * tick / longest:.3f}%"
+        lines.append(f'<line x1="{place}" x2="{place}" y2="100%"/><text x="{place}" y="100%" dy="1.4em">{text}</text>')
+    return f'            <svg class="axis" aria-hidden="true">{"".join(lines)}</svg>'
+
+
+def bar(version, name, ms, longest, unit, inside=""):
+    """The length is the time. release_times.problems measures it again."""
+    return f'            <div><span>{version}</span><svg class="{name}" width="{100 * ms / longest:.3f}%"><rect width="100%" height="100%"/>{inside}</svg><span>{show(ms, unit)}</span></div>'
+
+
+def bars(data, chart, rows):
+    rows = [rows[name] for name in chart["rows"]]
+    unit = chart["unit"]
+    longest = max(max(row["ms"]) for row in rows)
+    drawn, said = [], []
+    for row in rows:
+        drawn.append(f'            <p>{escape(row["name"])} <strong>{change(*row["ms"])}</strong></p>')
+        drawn += [bar(version, name, ms, longest, unit) for version, ms, name in zip(data["versions"], row["ms"], ("old", "new"))]
+        said.append(f'{row["name"]}, {show(row["ms"][0], unit)} before and {show(row["ms"][1], unit)} now.')
+    tiny = [show(ms, unit) for row in rows for ms in row["ms"] if ms < longest / 50]
+    note = f' The bar for {" and ".join(tiny)} really is that short.' if tiny else ""
+    return figure("bars", " ".join(said), drawn + [axis(longest, chart["step"], unit)], f'Shorter is better. {chart["how"]}{note}')
+
+
+def finished(run):
+    """When each picture was done. The next one starts on time, or as soon as the one before is done."""
+    done, now = [], 0
+    for index, took in enumerate(map(float, run.split())):
+        now = max(now, index * 1000 / 120) + took
+        done.append(now)
+    return done
+
+
+def frames(data, chart, _):
+    """One bar for each version, cut wherever a new picture came late."""
+    runs = [finished(run) for run in chart["ms"]]
+    longest = max(done[-1] for done in runs)
+    drawn, waits = [], []
+    for version, done, name in zip(data["versions"], runs, ("old", "new")):
+        pieces = list(zip([0, *done], done))
+        start, end = max(pieces, key=lambda piece: piece[1] - piece[0])
+        waits.append(show(end - start, "ms"))
+        cuts = "".join(f'<line x1="{100 * to / done[-1]:.3f}%" x2="{100 * to / done[-1]:.3f}%" y2="100%"/>' for (_, to), (_, after) in zip(pieces, pieces[1:]) if after - to >= LATE)
+        label = f'<text x="{50 * (start + end) / done[-1]:.3f}%" y="50%" dy=".35em">Frozen</text>' if end - start >= 500 else ""
+        drawn.append(bar(version, name, done[-1], longest, "s", cuts + label))
+    title = f'<p>{escape(chart["name"])} <strong>Longest wait {waits[0]} down to {waits[1]}</strong></p>'
+    said = f'{chart["name"]}, {show(runs[0][-1], "s")} before and {show(runs[1][-1], "s")} now. {waits[0]} was the longest wait for a new picture before and {waits[1]} now.'
+    return figure("frames", said, ["            " + title, *drawn, axis(longest, chart["step"], "s")],
+                  f'Shorter is better. Each piece of a bar is the wait for a new picture. Waits under {LATE} ms aren’t cut apart. {chart["how"]}')
+
+
+def figure(name, said, drawn, how):
+    body = "\n".join(drawn)
+    return f"""        <figure class="times {name}">
+          <div role="img" aria-label="{escape(said)} All times are in the table below.">
+{body}
+          </div>
+          <figcaption>{escape(how)}</figcaption>
+        </figure>
+"""
+
+
+def boasts(data, chosen, rows):
+    items = "\n".join(f'          <li><strong>{change(*rows[name]["ms"])}</strong> {escape(words)}<span>{show(rows[name]["ms"][0], unit(rows[name]))} down to {show(rows[name]["ms"][1], unit(rows[name]))}</span></li>'
+                      for name, words in chosen.items())
+    return f"        <ul>\n{items}\n        </ul>\n"
+
+
+def table(data, groups, _):
+    head = "".join(f'<th scope="col">{version}</th>' for version in data["versions"])
+    bodies = []
+    for group in groups:
+        rows = "\n".join(f'            <tr><th scope="row">{escape(row["name"])}</th>{"".join(f"<td>{show(ms, unit(row))}</td>" for ms in row["ms"])}<td>{change(*row["ms"])}</td></tr>'
+                         for row in group["rows"])
+        bodies.append(f'          <tbody>\n            <tr><th scope="rowgroup" colspan="4">{escape(group["name"])}</th></tr>\n{rows}\n          </tbody>')
+    body = "\n".join(bodies)
+    return f'        <table>\n          <thead><tr><td></td>{head}<th scope="col">Change</th></tr></thead>\n{body}\n        </table>\n'
+
+
+def load(version):
+    file = ROOT / "docs" / "release-times" / f"{version}.json"
+    return json.loads(file.read_text()) if file.is_file() else None
+
+
+def parts(data):
+    rows = {row["id"]: row for group in data["table"] for row in group["rows"]}
+    found = {"boasts": boasts(data, data["boasts"], rows), "frames": frames(data, data["frames"], rows), "table": table(data, data["table"], rows)}
+    return found | {name: bars(data, chart, rows) for name, chart in data["charts"].items()}
+
+
+def fill(version, main):
+    """The page with every part drawn from the data."""
+    data = load(version)
+    if not data:
+        return main
+    drawn = parts(data)
+    return PART.sub(lambda part: part[1] + drawn.get(part[2], "") + part[3], main)
+
+
+def problems(version, main):
+    data = load(version)
+    name = f"docs/release-times/{version}.json"
+    if not data:
+        if PART.search(main):
+            yield f"{name} is missing"
+        return
+    placed = [part[2] for part in PART.finditer(main)]
+    for part in set(parts(data)) ^ set(placed):
+        yield f"{name} and the post need the same parts. Only one of them has {part}"
+    released = re.search(r"CFBundleShortVersionString</key><string>([\d.]+)", (ROOT / "Scripts" / "host.sh").read_text())[1]
+    if data["preliminary"] and tuple(map(int, released.split("."))) >= tuple(map(int, version.split("."))):
+        yield f"{name} still has preliminary numbers. Replace them before the release, then set preliminary to false"
+    # Measure the drawn bars again, apart from the code that drew them.
+    for chart in data["charts"].values():
+        rows = [row for group in data["table"] for row in group["rows"] if row["id"] in chart["rows"]]
+        wanted = sorted(ms for row in rows for ms in row["ms"])
+        block = next((part[0] for part in PART.finditer(main) if escape(chart["how"]) in part[0]), "")
+        widths = sorted(float(width) for width in re.findall(r'<svg class="(?:old|new)" width="([\d.]+)%">', block))
+        if len(widths) != len(wanted) or any(abs(width - 100 * ms / wanted[-1]) > .01 for width, ms in zip(widths, wanted)):
+            yield f"A bar in the post for {version} has the wrong length"
+        labels = re.findall(r'width="([\d.]+)%"><rect[^>]*/></svg><span>([\d.,]+)\s(m?s)</span>', block)
+        for width, value, unit in labels:
+            ms, half = float(value.replace(",", "")) * (1000 if unit == "s" else 1), 50 if unit == "s" else .5
+            if abs(float(width) / 100 * wanted[-1] - ms) > half + .01 * wanted[-1] / 100:
+                yield f"The bar for {value} {unit} in the post for {version} doesn’t match its label"
+    for loose in LOOSE.findall(re.sub("<[^>]+>", " ", PART.sub("", main))):
+        if loose not in ALLOWED:
+            yield f"The post for {version} says “{loose}” outside the numbers from {name}, so it would stay behind when they change"
