@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- In Develop, dragging the Colour slider under Noise Reduction updates the RAW preview faster at Fit.
 - Large Bayer RAW photos open faster when there’s no saved preview.
 - Exporting large photos as Display P3 TIFFs uses less memory.
 - Downloaded releases use precompiled shaders so the first edit after an update can appear sooner.
