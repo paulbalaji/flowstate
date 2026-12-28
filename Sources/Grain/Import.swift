@@ -161,6 +161,11 @@ extension Imaging {
         return stamp
     }
 
+    static func internalDrive(_ url: URL) -> Bool {
+        guard let volume = try? url.resourceValues(forKeys: [.volumeIsInternalKey, .volumeIsLocalKey]) else { return false }
+        return volume.volumeIsInternal == true && volume.volumeIsLocal == true && CardImport.removable(containing: url) == nil
+    }
+
     // Only read ahead on one internal volume. Keep removable media, mixed
     // batches and large originals on the single reader.
     package func referenceReaders(_ listed: [Photo]) -> [Imaging] {
@@ -170,8 +175,7 @@ extension Imaging {
                   guard let stamp = photo.pendingStamp else { return false }
                   return stamp.identity.device == device && stamp.size <= 128 << 20
               }),
-              let volume = try? first.url.resourceValues(forKeys: [.volumeIsInternalKey, .volumeIsLocalKey]),
-              volume.volumeIsInternal == true, volume.volumeIsLocal == true, CardImport.removable(containing: first.url) == nil else { return [] }
+              Self.internalDrive(first.url) else { return [] }
         return (0..<min(memory >= 16 << 30 ? 4 : 1, listed.count)).map { _ in Imaging(sharingContextWith: self) }
     }
 
@@ -822,6 +826,7 @@ package actor ImportBatch {
         package let url: URL
         let digest: String
         let stamp: FileStamp
+        fileprivate var prepared: Result<Photo, Error>?
     }
 
     // Hash the card once for both destinations. A bad drive must not stop
@@ -950,9 +955,49 @@ package actor ImportBatch {
         return Original(source: url, url: target, digest: digest, stamp: stamp)
     }
 
+    // Only after transfer. Leave the first photo alone, then prepare pairs
+    // without letting a faster read publish ahead of its neighbour.
+    package func forOpening(_ items: [Original], visit: @MainActor @Sendable (Int, Original) async throws -> Bool) async rethrows {
+        guard let first = items.first, try await visit(0, first) else { return }
+        guard destination != nil, engine.memory >= 24 << 30, items.count > 2,
+              items.dropFirst().allSatisfy({
+                  $0.stamp.identity.device == first.stamp.identity.device && $0.stamp.size <= 128 << 20 &&
+                  Imaging.raw.contains($0.url.pathExtension.lowercased())
+              }), Imaging.internalDrive(first.url) else {
+            for i in items.indices.dropFirst() {
+                guard try await visit(i, items[i]) else { return }
+            }
+            return
+        }
+        let reader = Imaging(sharingContextWith: engine)
+        var i = 1
+        while i + 1 < items.count {
+            let next = items[i + 1]
+            async let second = prepare(next, using: reader)
+            guard try await visit(i, prepare(items[i], using: engine)),
+                  try await visit(i + 1, second) else { return }
+            i += 2
+        }
+        if i < items.count { _ = try await visit(i, items[i]) }
+    }
+
+    private func prepare(_ item: Original, using reader: Imaging) async -> Original {
+        // No dimensions until the read. Allow a 64 MP frame at the
+        // same 32 bytes per pixel as Loupe, plus the original.
+        let release = await PhotoBudget.start(.batch, bytes: 64_000_000 * 32 + UInt64(item.stamp.size), memory: engine.memory)
+        defer { release() }
+        var copy = item
+        do {
+            try Task.checkCancellation()
+            copy.prepared = .success(try await reader.read(item.url, digest: item.digest, photographer: photographer))
+        } catch { copy.prepared = .failure(error) }
+        return copy
+    }
+
     package func open(_ item: Original, publish: @MainActor @Sendable (Photo) async throws -> Bool) async throws -> Photo? {
         try Task.checkCancellation()
-        let photo = try await engine.read(item.url, digest: item.digest, photographer: photographer)
+        let photo = if let prepared = item.prepared { try prepared.get() }
+                    else { try await engine.read(item.url, digest: item.digest, photographer: photographer) }
         guard let current = try item.stamp.refreshed(item.url, digest: item.digest) else {
             throw Failure("The file changed during import.")
         }

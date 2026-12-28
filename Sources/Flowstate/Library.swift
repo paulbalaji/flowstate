@@ -2481,8 +2481,8 @@ final class Library {
                 importCards.removeAll()
             }
             let left = plan.missing(done)
-            for (i, item) in ready.enumerated() {
-                if Task.isCancelled { waiting = ready.count - i; break }
+            await batch.forOpening(ready) { [self] i, item in
+                if Task.isCancelled { waiting = ready.count - i; return false }
                 let file = item.source
                 // A review only counts once the whole batch is in the catalogue.
                 if !reviewing { unfinished?.left = ready.count - i }
@@ -2505,15 +2505,16 @@ final class Library {
                         }
                         return true
                     }
-                    guard generation == jobGeneration else { return }
+                    guard generation == jobGeneration else { return false }
                     // Two reviewed sources can recover the same checked copy
                     // before the batch has reached the catalogue.
-                    guard let photo, added.insert(photo.url).inserted else { continue }
-                    if reviewing { reviewed.append(photo); continue }
+                    guard let photo, added.insert(photo.url).inserted else { return true }
+                    if reviewing { reviewed.append(photo); return true }
                     if first == nil { first = photo }
                     if added.count == 1 || added.count % 25 == 0 { index() }
-                } catch is CancellationError { waiting = ready.count - i; break }
+                } catch is CancellationError { waiting = ready.count - i; return false }
                 catch { failures.append("\(file.path) · \(error.localizedDescription)") }
+                return true
             }
             guard generation == jobGeneration else { return }
             if !reviewing { unfinished = nil }

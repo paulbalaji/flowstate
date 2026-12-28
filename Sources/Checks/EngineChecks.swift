@@ -467,6 +467,36 @@ extension Checks {
         }
     }
 
+    // The card is gone. Replace a finished copy between reading it
+    // and publication, and keep the following photo in its own slot.
+    @MainActor private static func checkedCopies(folder: URL, raw: Data) async throws {
+        let source = folder.appending(path: "Card"), copies = folder.appending(path: "Copies")
+        let files = FileManager.default
+        for url in [source, copies] { try files.createDirectory(at: url, withIntermediateDirectories: true) }
+        defer { try? files.removeItem(at: copies) }
+        let engine = Imaging(previews: folder, memory: 24 << 30, alone: { true })
+        let batch = try await ImportBatch(engine: engine, destination: copies, photographer: "", library: [])
+        var items = [ImportBatch.Original]()
+        for i in 0..<4 {
+            let input = source.appending(path: "\(i).dng")
+            try (raw + [UInt8(i)]).write(to: input)
+            guard let item = try await batch.transfer(input) else { throw Failure("Missing copy") }
+            items.append(item)
+        }
+        try files.removeItem(at: source)
+        var published = [URL]()
+        try await batch.forOpening(items) { i, item in
+            if i == 2 { try Data([0]).write(to: item.url, options: .atomic) }
+            do {
+                _ = try await batch.open(item) { published.append($0.url); return true }
+            } catch where i == 2 {}
+            return true
+        }
+        let changed = await batch.recheck()
+        try expect(published == [items[0].url, items[1].url, items[3].url] && changed == [items[2].url],
+                   "Copy refuses a replaced destination before admission and preserves order without the card")
+    }
+
     // Add in place shows the camera's picture first and saves the unedited one
     // later. Stop, a lost drive or quitting can come in between.
     private static func stoppedAddChecks(folder: URL) async throws {
@@ -474,7 +504,9 @@ extension Checks {
         try files.createDirectory(at: drive, withIntermediateDirectories: false)
         defer { try? files.removeItem(at: drive) }
         let original = drive.appending(path: "added.dng")
-        try noisyDNG.write(to: original)
+        let raw = try noisyDNG
+        try await checkedCopies(folder: folder.appending(path: "Verified"), raw: raw)
+        try raw.write(to: original)
         for add in ["stopped", "finished", "reviewed"] {
             let previews = folder.appending(path: UUID().uuidString)
             try files.createDirectory(at: previews, withIntermediateDirectories: false)
