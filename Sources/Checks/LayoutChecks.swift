@@ -20,7 +20,7 @@ extension Checks {
                 let layout = WorkspaceLayout(size: size, leftVisible: left, rightVisible: right)
                 let occupied = layout.canvas + layout.left + layout.right + CGFloat(mask.nonzeroBitCount) * layout.gap
                 try expect(occupied == size.width && layout.canvas >= 360 &&
-                           layout.header + layout.strip + layout.statusHeight + layout.toolbarHeight <= size.height - 340 &&
+                           32 + layout.strip + layout.statusHeight + layout.toolbarHeight <= size.height - 340 &&
                            layout.stripCell.height + layout.stripGap + layout.stripInset == layout.strip &&
                            layout.stripCell.width == layout.stripCell.height && (8...15).contains(layout.stripInset) &&
                            layout.stripGap == 1 && layout.gap == 1 &&
@@ -40,7 +40,7 @@ extension Checks {
         }
         for width in stride(from: 820, through: 1502, by: 2) {
             let layout = WorkspaceLayout(size: CGSize(width: width, height: 500), leftVisible: true, rightVisible: true)
-            let viewport = 500 - layout.header - layout.statusHeight - layout.strip - layout.toolbarHeight
+            let viewport = 500 - 32 - layout.statusHeight - layout.strip - layout.toolbarHeight
             for (style, rows) in [0.0, 23, 42].enumerated() {
                 let grid = WorkspaceLayout.Grid(width: layout.canvas, preferred: 330, height: viewport, style: UInt8(style))
                 guard grid.height + rows + 2 * grid.inset <= viewport else {
@@ -52,9 +52,9 @@ extension Checks {
         let compact = WorkspaceLayout(size: .zero, leftVisible: true, rightVisible: true)
         let regular = WorkspaceLayout(size: WorkspaceLayout.defaultSize, leftVisible: true, rightVisible: true)
         try expect(compact.compactToolbar && compact.toolbarSpacing == 6 && compact.thumbnailRail == 64 &&
-                   compact.canvas == 364 && compact.header == 33 &&
+                   compact.canvas == 364 && compact.project == 274 &&
                    !regular.compactToolbar && regular.toolbarSpacing == 11 && regular.thumbnailRail == 88 &&
-                   regular.header == 36 && regular.toolbarHeight == 32 &&
+                   regular.project == 320 && regular.toolbarHeight == 32 &&
                    regular.canvas == 790 && regular.navigator == 136,
                    "compact and standard toolbar metrics share the canvas decision")
         try expect(compact.stripCell == CGSize(width: 50, height: 50) &&

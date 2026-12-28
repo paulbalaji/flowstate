@@ -34,6 +34,8 @@ struct WorkspaceKeys: NSViewRepresentable {
         private(set) var asked: (row: SliderRow.Place?, until: Date)?
         func ask(_ row: SliderRow.Place?) { asked = (row, Date(timeIntervalSinceNow: 1)) }
         func arrived() { asked = nil }
+        /// Counts the clicks in the top bar that give the photo the keyboard.
+        var photoAsked = 0
         private var pending: (row: SliderRow.Place?, until: Date)? { asked.flatMap { $0.until > Date() ? $0 : nil } }
         var pendingRow: SliderRow.Place? { pending?.row }
 

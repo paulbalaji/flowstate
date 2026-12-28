@@ -30,7 +30,6 @@ typedef enum sg_action : uint8_t {
     SG_ACTION_SPACE = 16,
     SG_ACTION_PANELS = 17,
     SG_ACTION_ESCAPE = 18,
-    SG_ACTION_HEADER = 19,
     SG_ACTION_STRIP = 20,
     SG_ACTION_SIDEBAR = 21,
     SG_ACTION_INSPECTOR = 22,

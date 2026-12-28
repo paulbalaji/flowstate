@@ -644,7 +644,9 @@ final class Library {
     func currentSearch(_ search: OriginalSearch) -> OriginalSearch? {
         search.current(in: photos, model: model)
     }
-    var presenting: Bool { presetTrial != nil || upgrade != nil || originalSearch != nil || sheet != nil || error != nil || exportSummary != nil || replacement != nil }
+    /// A question or message, also in front of Import and Export.
+    var asking: Bool { presetTrial != nil || upgrade != nil || originalSearch != nil || error != nil || exportSummary != nil || replacement != nil }
+    var presenting: Bool { asking || sheet != nil }
 
     func cancelPresentation() {
         if error != nil {
@@ -1949,7 +1951,7 @@ final class Library {
     @ObservationIgnored private var journal: Catalogue.Journal?
     @ObservationIgnored var workingFile: String?
     /// Photos an export or a copy has yet to finish, for the question before quitting.
-    @ObservationIgnored var unfinished: UnfinishedWork?
+    var unfinished: UnfinishedWork?
 
     /// Another project opens. A drive that comes back now must not start anything in this one.
     private(set) var closed = false

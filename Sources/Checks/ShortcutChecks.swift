@@ -44,8 +44,8 @@ extension Checks {
         try routes("Side panels", [("\t", .panels(all: false))], .option)
         try routes("All panels", [("\t", .panels(all: true)), ("\u{19}", .panels(all: true))], [.option, .shift])
         try routes("Caps Lock keeps plain letter commands", [("D", .develop), ("P", .flag(.pick, advance: false))], .capsLock)
-        try routes("F5 to F8 control workspace panels", [
-            (String(UnicodeScalar(NSF5FunctionKey)!), .header), (String(UnicodeScalar(NSF6FunctionKey)!), .strip),
+        try routes("F6 to F8 control workspace panels", [
+            (String(UnicodeScalar(NSF5FunctionKey)!), nil), (String(UnicodeScalar(NSF6FunctionKey)!), .strip),
             (String(UnicodeScalar(NSF7FunctionKey)!), .sidebar), (String(UnicodeScalar(NSF8FunctionKey)!), .inspector)
         ], .function)
 
@@ -129,7 +129,6 @@ extension Checks {
         let events: [(UInt16, String, NSEvent.ModifierFlags, WorkspaceShortcut)] = [
             (123, left, [.numericPad, .function], .navigate(-1, extend: false)),
             (124, right, [.numericPad, .function, .shift], .navigate(1, extend: true)),
-            (96, String(UnicodeScalar(NSF5FunctionKey)!), .function, .header),
             (97, String(UnicodeScalar(NSF6FunctionKey)!), .function, .strip),
             (98, String(UnicodeScalar(NSF7FunctionKey)!), .function, .sidebar),
             (100, String(UnicodeScalar(NSF8FunctionKey)!), .function, .inspector)

@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The top of the window is one bar instead of two, which leaves more room for photos. Your project is beside the window’s buttons. Click it to see all projects and again to go back. Import, Library, Develop and Export are on the right, with a line under the one you are in. While you export, the line under Export fills.
+- Drag the window by the empty part of the bar. Double-click there to zoom or minimise it, as set in System Settings.
+- The Import and Export buttons at the bottom left of Library are gone. Use the bar, ⇧⌘I or ⇧⌘E.
+- F5 no longer hides the bar, because the window’s buttons are in it. Shift-Tab still hides all panels and F shows only the photo.
 - Nearby detail comes into focus faster as you move around an edited photo at 100% on Macs with 16 GB of memory or more.
 - RAW photos open faster on the Leica Q3, Nikon ZR, Canon EOS R6 Mark III, Canon EOS 5D Mark IV, Sony α7 IV and Ricoh GR III.
 - Grid updates faster after you apply a preset to many RAW photos.

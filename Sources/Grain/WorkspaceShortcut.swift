@@ -13,7 +13,7 @@ package enum WorkspaceShortcut: Equatable {
     case mask, gradient(radial: Bool), maskOverlay(nextColour: Bool), invertMask, deleteMask
     case stepMask(Int, reorder: Bool), renameMask, brushSize(Int, feather: Bool)
     case heal, hideSpots, deleteSpot
-    case navigate(Int, extend: Bool), space, panels(all: Bool), escape, header, strip, sidebar, inspector, toolbar
+    case navigate(Int, extend: Bool), space, panels(all: Bool), escape, strip, sidebar, inspector, toolbar
     case rate(Int, advance: Bool), flag(Flag, advance: Bool), star(Int), rotate(Int)
     case selectAll, copy, paste, reset, ingest, export, auto(whiteBalance: Bool), reveal
     case syncSettings, syncImmediate, pastePrevious, autoSync, matchTotalExposures
@@ -81,7 +81,6 @@ package enum WorkspaceShortcut: Equatable {
         case SG_ACTION_SPACE: self = .space
         case SG_ACTION_PANELS: self = .panels(all: command.shift)
         case SG_ACTION_ESCAPE: self = .escape
-        case SG_ACTION_HEADER: self = .header
         case SG_ACTION_STRIP: self = .strip
         case SG_ACTION_SIDEBAR: self = .sidebar
         case SG_ACTION_INSPECTOR: self = .inspector
@@ -160,7 +159,6 @@ package enum WorkspaceShortcut: Equatable {
         case .space: return make(SG_ACTION_SPACE)
         case let .panels(all): return make(SG_ACTION_PANELS, shift: all)
         case .escape: return make(SG_ACTION_ESCAPE)
-        case .header: return make(SG_ACTION_HEADER)
         case .strip: return make(SG_ACTION_STRIP)
         case .sidebar: return make(SG_ACTION_SIDEBAR)
         case .inspector: return make(SG_ACTION_INSPECTOR)

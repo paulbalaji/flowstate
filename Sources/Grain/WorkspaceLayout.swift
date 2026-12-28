@@ -27,7 +27,8 @@ package struct WorkspaceLayout {
     package var canvas: CGFloat { metrics.canvas }
     package var gap: CGFloat { metrics.gap }
     package var navigator: CGFloat { metrics.navigator }
-    package var header: CGFloat { metrics.header }
+    /// The most that the project's button in the top bar takes.
+    package var project: CGFloat { metrics.project }
     package var compactToolbar: Bool { metrics.compact_toolbar != 0 }
     package var toolbarHeight: CGFloat { metrics.toolbar_height }
     package var toolbarSpacing: CGFloat { metrics.toolbar_spacing }

@@ -22,7 +22,6 @@ pub const Action = enum(u8) {
     space = 16,
     panels = 17,
     escape = 18,
-    header = 19,
     strip = 20,
     sidebar = 21,
     inspector = 22,
@@ -180,7 +179,6 @@ pub fn resolve(scalar: u32, input: Input) Command {
     return .{ .action = switch (key) {
         '\r', 0x03 => if (input.cropping or input.healing) .finish_tool else .none,
         0x1b => .escape,
-        0xf708 => .header,
         0xf709 => .strip,
         0xf70a => .sidebar,
         0xf70b => .inspector,
@@ -241,8 +239,8 @@ test "command ABI and key repeat policy" {
 }
 
 test "bare keys, function keys and view-specific overlays" {
-    const keys = [_]u32{ 'g', 'e', 'D', 'f', 'r', 'w', 'v', 'y', 'z', ' ', 't', 0x1b, 0xf708, 0xf709, 0xf70a, 0xf70b };
-    const actions = [_]Action{ .grid, .loupe, .develop, .full, .crop, .balance, .mono, .compare, .zoom, .space, .toolbar, .escape, .header, .strip, .sidebar, .inspector };
+    const keys = [_]u32{ 'g', 'e', 'D', 'f', 'r', 'w', 'v', 'y', 'z', ' ', 't', 0x1b, 0xf709, 0xf70a, 0xf70b };
+    const actions = [_]Action{ .grid, .loupe, .develop, .full, .crop, .balance, .mono, .compare, .zoom, .space, .toolbar, .escape, .strip, .sidebar, .inspector };
     for (keys, actions) |k, action| {
         try expectKey(k, .{}, .{ .action = action });
         try expectKey(k, .{ .shift = true }, .{ .action = if (k == 'w') .mask else .none });
@@ -254,7 +252,7 @@ test "bare keys, function keys and view-specific overlays" {
         try expectKey('i', mode, .{ .action = i });
         try expectKey('\\', mode, .{ .action = before });
     }
-    for ([_]u32{ 0, '?', 0xf704, 0x1f4f7, 0x110067 }) |key| try expectKey(key, .{}, .{});
+    for ([_]u32{ 0, '?', 0xf704, 0xf708, 0x1f4f7, 0x110067 }) |key| try expectKey(key, .{}, .{});
 }
 
 test "ratings, flags, selection, panels and lighting direction" {

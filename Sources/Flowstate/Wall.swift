@@ -7,6 +7,8 @@ import SwiftUI
 /// Every project on this Mac, each as one picture of its photos.
 struct Wall: View {
     let projects: Projects
+    /// Tab put the keyboard in the top bar.
+    let onBar: Bool
     @ViewState private var chosen: ProjectRecord.ID?
     @ViewState private var typed = (text: "", at: Date.distantPast)
     @ViewState private var keyboard = WorkspaceKeys.Focus()
@@ -21,11 +23,8 @@ struct Wall: View {
 
     var body: some View {
         GeometryReader { area in
-            let header = WorkspaceLayout(size: area.size, leftVisible: false, rightVisible: false).header
-            let layout = sg_wall_layout(records.count, area.size.width, area.size.height - header - Self.footer)
+            let layout = sg_wall_layout(records.count, area.size.width, area.size.height - Self.footer)
             VStack(spacing: 0) {
-                bar.focused($onButton).padding(.horizontal, Style.edge).frame(height: header).background(Color.well)
-                Hairline()
                 if records.isEmpty {
                     EmptyMessage(title: "No projects yet",
                                  detail: "A project keeps the edits, ratings and collections of a shoot. Your photos stay where they are.") {
@@ -52,22 +51,6 @@ struct Wall: View {
     }
 
     private static let footer: CGFloat = 38
-
-    private var bar: some View {
-        HStack(spacing: 0) {
-            Wordmark().padding(.trailing, 16)
-            Text("Projects").font(.system(size: Style.heading)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-            Spacer()
-            if projects.library != nil {
-                Button { projects.closeWall() } label: {
-                    HStack(spacing: 8) {
-                        Text("Back to \(Text(projects.title).foregroundStyle(Color.ink))").lineLimit(1).truncationMode(.middle)
-                        Text("esc").foregroundStyle(Color.quietInk)
-                    }.padding(.horizontal, 6)
-                }.buttonStyle(ToolButtonStyle(word: true, width: nil)).accessibilityLabel("Back to \(projects.title)")
-            }
-        }
-    }
 
     private func grid(_ layout: sg_wall) -> some View {
         ScrollViewReader { proxy in
@@ -127,7 +110,7 @@ struct Wall: View {
             projects.closeWall()
             return true
         case 36, 76:
-            guard !onButton, let outlined else { return false }
+            guard !onButton, !onBar, let outlined else { return false }
             projects.choose(records[outlined])
             return true
         default:
