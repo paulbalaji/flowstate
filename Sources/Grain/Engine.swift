@@ -187,6 +187,7 @@ package final class EngineFrame: @unchecked Sendable {
         let w = Int((Double(width) * scale).rounded()), h = Int((Double(height) * scale).rounded())
         var frame: OpaquePointer?
         let status = sg_raw_reduce(handle, w, h, &frame)
+        if status == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
         guard status == 0, let frame else {
             Logger().error("RAW preview failed with status \(status)")
             throw Failure("Could not prepare a preview of this RAW photo.")

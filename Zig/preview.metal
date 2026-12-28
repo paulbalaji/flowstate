@@ -2393,3 +2393,82 @@ kernel void cameraRestore(device const packed_ushort3 *src [[buffer(0)]], device
     float amount = min(1.f, (1 + f.tolerance * sum) / max(1.f, total(delta * delta)));
     dst[i] = ushort3(clamp(value + delta * (f.strength * amount * amount) + .5f, 0.f, 65535.f));
 }
+
+// Integer overlap on the native grid. Both moments use the rounded codes
+// seen by Develop. Centre each footprint before conversion to float so
+// the variance of a nearly uniform bright patch survives subtraction.
+struct CameraArea {
+    uint width, height, turn;
+    RGB shot, read;
+};
+struct CameraSpread {
+    RGB diagonal, pairs;
+    float count;
+};
+
+kernel void cameraReduce(device const packed_ushort3 *src [[buffer(0)]],
+                         device RGB *out [[buffer(1)]], device CameraSpread *spread [[buffer(2)]],
+                         constant CameraArea &a [[buffer(5)]], uint2 p [[thread_position_in_grid]],
+                         uint2 size [[threads_per_grid]]) {
+    uint2 sensor(a.width, a.height);
+    uint2 lo = p * sensor, hi = lo + sensor;
+    uint2 first = lo / size, last = (hi - 1) / size;
+    int3 base = int3(src[first.y * sensor.x + first.x]);
+    long3 sum = 0, squares = 0, pairs = 0;
+    for (uint y = first.y; y <= last.y; ++y) {
+        uint dy = min(hi.y, (y+1)*size.y) - max(lo.y, y*size.y);
+        for (uint x = first.x; x <= last.x; ++x) {
+            uint dx = min(hi.x, (x+1)*size.x) - max(lo.x, x*size.x);
+            long3 delta = long3(int3(src[y*sensor.x+x]) - base);
+            long3 weighted = delta * long(dx * dy);
+            sum += weighted;
+            if (features) {
+                squares += weighted * delta;
+                pairs += weighted.xxy * delta.yzz;
+            }
+        }
+    }
+    float area = float(sensor.x * sensor.y);
+    float3 offset = float3(sum) / area;
+    float3 mean = clamp(float3(base) + offset, 0.f, 65535.f);
+    // A half turn is applied by Develop, just as for the native frame.
+    uint index = a.turn == 1 ? p.x * size.y + size.y - 1 - p.y :
+                 a.turn == 3 ? (size.x - 1 - p.x) * size.y + p.y : p.y * size.x + p.x;
+    out[index] = mean;
+    if (features) {
+        float3 diagonal = float3(squares) / area - offset * offset;
+        float3 cross = float3(pairs) / area - offset.xxy * offset.yzz;
+        float expected = cameraNoise::total(a.shot * mean + float3(a.read));
+        float observed = cameraNoise::total(diagonal);
+        float scale = observed > expected ? expected / observed : 1.f;
+        spread[index] = {diagonal * scale, cross * scale, 1};
+    }
+}
+
+// Independent columns of a histogram, then one ordered sum per bucket.
+// No contended atomics and no dependence on the order threads finish.
+kernel void cameraBuckets(device const RGB *out [[buffer(0)]], device const CameraSpread *spread [[buffer(1)]],
+                          device CameraSpread *bins [[buffer(2)]], constant uint &count [[buffer(5)]],
+                          uint i [[thread_position_in_grid]], uint stride [[threads_per_grid]]) {
+    for (uint b = 0; b < 256; ++b) bins[b * stride + i] = {};
+    for (uint j = i; j < count; j += stride) {
+        uint b = min(255u, uint(sqrt(cameraNoise::total(out[j]) / 3)));
+        device CameraSpread &bin = bins[b * stride + i];
+        bin.diagonal += float3(spread[j].diagonal);
+        bin.pairs += float3(spread[j].pairs);
+        bin.count += 1;
+    }
+}
+
+kernel void cameraCurve(device const CameraSpread *bins [[buffer(0)]], device CameraSpread *curve [[buffer(4)]],
+                        constant uint &stride [[buffer(5)]], uint i [[thread_position_in_grid]]) {
+    float3 diagonal = 0, pairs = 0;
+    float count = 0;
+    for (uint j = 0; j < stride; ++j) {
+        CameraSpread b = bins[i*stride+j];
+        diagonal += float3(b.diagonal);
+        pairs += float3(b.pairs);
+        count += b.count;
+    }
+    curve[i] = {diagonal, pairs, count};
+}

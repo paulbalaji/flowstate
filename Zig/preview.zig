@@ -648,6 +648,53 @@ pub fn colourCamera(camera: *?*CameraBuffer, source: []const [3]u16, destination
     _ = try cameraPasses(camera, &plan, source, destination, clips);
 }
 
+const Curve = @import("raw_preview.zig").Curve;
+const CameraArea = extern struct { width: u32, height: u32, turn: u32, shot: [3]f32, read: [3]f32 };
+const CameraSpread = extern struct { cov: [6]f32, count: f32 };
+
+pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []const [3]u16, model: ?@import("raw_noise.zig").Model) !void {
+    const width, const height = src.rotation.size(src.width, src.height);
+    const cols, const rows = src.rotation.size(dst.width, dst.height);
+    const area = CameraArea{
+        .width = @intCast(width),
+        .height = @intCast(height),
+        .turn = @backingInt(src.rotation),
+        .shot = if (model) |m| @as(@Vector(3, f32), @floatCast(@as(@Vector(3, f64), m.a))) else @splat(0),
+        .read = if (model) |m| @as(@Vector(3, f32), @floatCast(@as(@Vector(3, f64), m.b))) else @splat(0),
+    };
+    const count = cols * rows;
+    var plan = Plan{};
+    plan.add("cameraReduce", @intFromBool(model != null), cols, rows, .{ 0, 1, if (model != null) 3 else 0, 0 }, area);
+    if (model != null) {
+        const stride: u32 = 2048;
+        plan.sizes[3] = count * @sizeOf(CameraSpread);
+        plan.sizes[4] = stride * 256 * @sizeOf(CameraSpread);
+        plan.add("cameraBuckets", 0, stride, 1, .{ 1, 3, 4, 0 }, @as(u32, @intCast(count)));
+        plan.add("cameraCurve", 0, 256, 1, .{ 4, 0, 0, 0 }, stride);
+    }
+    const samples = std.mem.sliceAsBytes(pixels);
+    var input: [*]f32 = undefined;
+    var output: [*]Pixel = undefined;
+    var data: *Tables = undefined;
+    const metal = sg_metal_prepare(count * @sizeOf(sdr.Linear), 256 * @sizeOf(CameraSpread), @constCast(samples.ptr), samples.len, dst.colour.averages.ptr, &input, &output, &data, src.colour.buffer) orelse return error.Metal;
+    defer sg_metal_release(metal);
+    var seconds: f64 = 0;
+    for (0..2) |_| {
+        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) continue;
+        if (model != null) {
+            const curve = try allocator.create(Curve);
+            const bins: *const [256]CameraSpread = @ptrCast(data);
+            for (&curve.buckets, bins) |*bucket, bin| {
+                bucket.cov = @floatCast(@as(@Vector(6, f32), bin.cov));
+                bucket.count = bin.count;
+            }
+            dst.noise_curve = curve;
+        }
+        return;
+    }
+    return error.Metal;
+}
+
 // Quadratic spacing resolves the ProPhoto toe to less than half a code.
 // Round-trip every possible camera output, including near-black samples.
 const delivery_codes = blk: {

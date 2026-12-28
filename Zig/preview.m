@@ -96,6 +96,7 @@ bool sg_metal_warm(void) {
             {"bayerGreen", 1}, {"bayerColour", 1}, {"bayerVotes"}, {"cameraCrop"},
             {"bayerGreen"}, {"bayerColour"},
             {"clearMeter"}, {"readMeter"}, {"sumMeter"}, {"groupMeter"}, {"finishMeter"},
+            {"cameraReduce"}, {"cameraReduce", 1}, {"cameraBuckets"}, {"cameraCurve"},
             {"cameraMeans"}, {"cameraRatios"}, {"cameraCoarse"}, {"cameraRestore"},
             {"cameraRatios", 1}, {"cameraResidual"}, {"cameraDetail"}, {"cameraRestore", 1},
             {"nativeProfile"}, {"colour", canvas | 3}, {"colour", canvas | 1}, {"colour", 2}, {"colour"},

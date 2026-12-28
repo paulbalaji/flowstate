@@ -661,7 +661,7 @@ pub export fn sg_raw_release(frame: ?*Prepared) void {
     }
     allocator.free(f.raw);
     allocator.free(f.mosaic);
-    allocator.free(f.colour.averages);
+    pages.discard(allocator, f.colour.averages);
     pages.discard(allocator, f.colour.storage);
     allocator.destroy(f);
 }
@@ -683,6 +683,10 @@ fn Reduction(comptime Sample: type) type {
             const calibration = measured.cameras.get(src.model);
             const noisy = Sample == Camera and native != null and !src.input.imported;
             const adjust = calibration.noise_curve and (src.iso == 0 or src.iso >= raw_noise.minimum_measured_iso);
+            if (comptime Sample == Camera and @import("builtin").os.tag == .macos) {
+                if (dst.cube == null and (!@import("builtin").is_test or src.colour.buffer != null))
+                    return @import("preview.zig").reduceCamera(src, dst, input, if (noisy and adjust) native else null);
+            }
             const covariance: [][6]f32 = if (noisy and (adjust or (calibration.sample_noise and dst.cube != null))) try allocator.alloc([6]f32, output.len) else &.{};
             defer allocator.free(covariance);
             const reduction = Self{ .covariance = covariance, .model = native, .src = src, .dst = dst, .input = input, .output = output };
@@ -768,7 +772,7 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
     if (dst.model == .canon5d4) dst.model.canon5d4.shadows.storage = null;
     dst.colour.storage = &.{};
     dst.colour.buffer = null;
-    dst.colour.averages = allocator.alloc(Linear, w * h) catch {
+    dst.colour.averages = pages.buffer(allocator, Linear, w * h) catch {
         allocator.destroy(dst);
         return 5;
     };
@@ -797,9 +801,9 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
         Reduction(Linear).apply(src, dst, src.colour.averages, dst.colour.averages)
     else
         Reduction(Camera).apply(src, dst, src.pixels(src.colour), dst.colour.averages);
-    result catch {
+    result catch |err| {
         sg_raw_release(dst);
-        return 5;
+        return cameraFailure(err, 5);
     };
     out.?.* = dst;
     return 0;
@@ -2660,6 +2664,55 @@ test "only Q3 previews average noisy colours in linear light after the point cur
             for (native) |pixel| mean += linear[pixel[c]] / 4;
             const expected = sdr.proPhoto(mean);
             try t.expect(@max(expected, pair[1][c]) - @min(expected, pair[1][c]) < 257);
+        }
+    }
+}
+
+test "Metal colour reduction preserves native area means and calibrated noise across turns" {
+    if (comptime @import("builtin").os.tag != .macos) return error.SkipZigTest;
+    const gpu = @import("preview.zig");
+    if (!gpu.sg_metal_available()) return error.SkipZigTest;
+    const t = std.testing;
+    var gen = std.Random.DefaultPrng.init(337);
+    for ([_]usize{ 19, 73, 131, 264 }, [_]u32{ 400, 1600, 0, 25600 }, 0..) |w, iso, turn| {
+        const h = w * 2;
+        const pixels = try allocator.alloc(Camera, w * h);
+        defer allocator.free(pixels);
+        for (pixels, 0..) |*pixel, i| {
+            const level: u16 = @intCast(60000 * (i / w) / h);
+            for (pixel) |*v| v.* = level + gen.random().uintLessThan(u16, 4096);
+        }
+        var src = testFrame(.q3, pixels, w);
+        src.camera_profile = measured.eos5d4;
+        src.rotation = @fromBackingInt(@intCast(turn));
+        src.iso = iso;
+        src.noise = .{ .a = @splat(0.0004), .b = @splat(1e-7) };
+        src.meter = try gpu.meterCamera(&src.colour.buffer, pixels, src.sensorWidth());
+        defer src.colour.buffer.?.release();
+        for ([_]f32{ 0, 1, 12, 25, 50, 100 }) |amount| {
+            var filtered: ?*Prepared = null;
+            try t.expectEqual(0, sg_raw_colour(&src, amount, 62, 37, &filtered));
+            defer sg_raw_release(filtered);
+            var reference = filtered.?.*;
+            reference.colour.buffer = null;
+            var cpu: ?*Prepared = null;
+            var metal: ?*Prepared = null;
+            const cols = w / 4;
+            try t.expectEqual(0, sg_raw_reduce(&reference, cols, cols * 2, &cpu));
+            defer sg_raw_release(cpu);
+            try t.expectEqual(0, sg_raw_reduce(filtered, cols, cols * 2, &metal));
+            defer sg_raw_release(metal);
+            for (cpu.?.colour.averages, metal.?.colour.averages) |a, b| {
+                for (a, b) |x, y| try t.expectApproxEqAbs(x, y, 0.01);
+            }
+            try t.expectEqual(cpu.?.noise_curve == null, metal.?.noise_curve == null);
+            if (cpu.?.noise_curve) |curve| {
+                for (curve.buckets, metal.?.noise_curve.?.buckets) |a, b| {
+                    try t.expectEqual(a.count, b.count);
+                    for (@as([6]f64, a.cov), @as([6]f64, b.cov)) |x, y|
+                        try t.expectApproxEqAbs(x, y, 2 * a.count);
+                }
+            }
         }
     }
 }
