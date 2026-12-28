@@ -278,25 +278,31 @@ export fn sg_mosaic_arrange(ratios: [*]const f64, count: usize, width: f64, heig
     return lowest + (most - @as(f64, @floatFromInt(count))) * 0.09;
 }
 
-const Wall = extern struct { tile: f64, picture_width: f64, picture_height: f64, row: f64, spacing: f64, columns: u32 };
+const Wall = extern struct { tile: f64, picture_width: f64, picture_height: f64, margin: f64, spacing: f64, columns: u32 };
 
 // Picture sizes are in the same ratio as the saved picture.
 const picture_ratio = 338.0 / 334.0;
-const margin = 10;
-const border = 5;
-const text = 73;
+const margin = 8;
+const border = 8;
+const between = 12;
+const text = 41;
+
+fn widest(available: f64, columns: u32) f64 {
+    const n: f64 = @floatFromInt(columns);
+    return (available - between * (n - 1)) / n;
+}
 
 export fn sg_wall_layout(count: usize, width: f64, height: f64) Wall {
     const available = @max(260, width - 2 * margin);
-    const most_columns: u32 = @trunc(available / 260);
+    const most_columns: u32 = @trunc((available + between) / (260 + between));
     var columns = most_columns;
-    var tile = available / @as(f64, @floatFromInt(columns));
+    var tile = widest(available, columns);
     var found = false;
     // The largest tile that shows every project. Otherwise as many across as fit, and scroll.
     var c: u32 = @min(3, most_columns);
     while (c <= most_columns) : (c += 1) {
         const rows: f64 = @floatFromInt(std.math.divCeil(usize, @max(count, 1), c) catch unreachable);
-        const wide = @min(460, available / @as(f64, @floatFromInt(c)), ((height - margin) / rows - text) * picture_ratio + 2 * border);
+        const wide = @min(460, widest(available, c), ((height - 2 * margin + between) / rows - between - text - 2 * border) * picture_ratio + 2 * border);
         if (wide < 260 or (found and wide <= tile + 0.5)) continue;
         found = true;
         columns = c;
@@ -304,13 +310,15 @@ export fn sg_wall_layout(count: usize, width: f64, height: f64) Wall {
     }
     tile = @floor(tile);
     const inside = tile - 2 * border;
-    const spare = if (columns > 1) (available - tile * @as(f64, @floatFromInt(columns))) / @as(f64, @floatFromInt(columns - 1)) else 0;
+    const n: f64 = @floatFromInt(columns);
+    // What is left over goes to both sides. Less than a row starts at the left.
+    const left = if (count < columns) margin else @floor((width - tile * n - between * (n - 1)) / 2);
     return .{
         .tile = tile,
         .picture_width = inside,
-        .picture_height = @round(inside / picture_ratio),
-        .row = @round(inside / picture_ratio) + text,
-        .spacing = if (spare < 24) @floor(spare) else 0,
+        .picture_height = @floor(inside / picture_ratio),
+        .margin = @max(margin, left),
+        .spacing = between,
         .columns = columns,
     };
 }
@@ -482,7 +490,12 @@ test "every project is on the screen, or five across at the usual size, and the 
         for (1..60) |count| {
             const w = sg_wall_layout(count, size[0], size[1]);
             const c: f64 = @floatFromInt(w.columns);
-            try testing.expect(w.tile >= 260 and w.tile <= 460 and w.tile * c + w.spacing * (c - 1) <= size[0] - 2 * margin);
+            try testing.expect(w.tile >= 260 and w.tile <= 460 and w.margin >= margin);
+            const right = size[0] - w.margin - w.tile * c - w.spacing * (c - 1);
+            try testing.expect(if (count < w.columns) w.margin == margin and right >= margin else @abs(right - w.margin) <= 1);
+            const rows: f64 = @floatFromInt((count + w.columns - 1) / w.columns);
+            const high = rows * (w.picture_height + text + 2 * border + between) - between + 2 * margin;
+            try testing.expect(high <= size[1] or w.columns == @as(u32, @trunc((size[0] - 2 * margin + between) / (260 + between))));
             var at: isize = 0;
             for (1..count) |_| at = sg_wall_move(at, count, w.columns, 1, 0);
             try testing.expectEqual(@as(isize, @intCast(count - 1)), at);
