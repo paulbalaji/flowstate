@@ -48,8 +48,11 @@ pub fn window(pic: *Picture, scratch: std.mem.Allocator, native_radius: f32, op:
     const Pass = struct {
         horizontal: []Field,
         rows: usize,
+        picture: *Picture,
         begin: usize = 0,
-        limit: usize = 0,
+        band: usize = 0,
+        columns: usize,
+        strips: usize,
         saved: ?[]Field = null,
         r: usize,
         trim: Sum,
@@ -66,13 +69,11 @@ pub fn window(pic: *Picture, scratch: std.mem.Allocator, native_radius: f32, op:
             return @floatCast(Op.measure(pixels[x * 3 ..][0..3].*));
         }
 
-        fn across(self: @This(), picture: *Picture, first: usize, end: usize) void {
+        fn across(self: *const @This(), first: usize, end: usize) void {
+            const picture = self.picture;
             const w = picture.width;
             const r = self.r;
-            const start = if (self.begin == 0) first else @max(first, self.begin + r);
-            const stop = @min(end, self.limit + r);
-            if (start >= stop) return;
-            for (start..stop) |y| {
+            for (self.begin + first..self.begin + end) |y| {
                 const src = picture.pixels[3 * w * y ..][0 .. 3 * w];
                 const dst = self.horizontal[w * (y % self.rows) ..][0..w];
                 var sum = sample(src, 0) * @as(Sum, @splat(@floatFromInt(r)));
@@ -87,15 +88,22 @@ pub fn window(pic: *Picture, scratch: std.mem.Allocator, native_radius: f32, op:
             }
         }
 
-        fn down(self: @This(), picture: *Picture, first: usize, end: usize) void {
+        fn down(self: *const @This(), job: usize, _: usize) void {
+            const picture = self.picture;
             const w = picture.width;
-            if (first < self.begin or first >= self.limit) return;
             const h = picture.height;
             const r = self.r;
+            // Split each strip across columns so every band can use all
+            // workers without moving the first row of a vertical sum.
+            const index = (self.band * self.strips + job) / self.columns;
+            const first = index * h / self.strips;
+            const end = (index + 1) * h / self.strips;
+            const column = job % self.columns;
+            const right = (column + 1) * w / self.columns;
+            var left = column * w / self.columns;
             var sums: [128]Sum = undefined;
-            var left: usize = 0;
-            while (left < w) : (left += sums.len) {
-                const strip = sums[0..@min(sums.len, w - left)];
+            while (left < right) : (left += sums.len) {
+                const strip = sums[0..@min(sums.len, right - left)];
                 @memset(strip, @splat(0));
                 for (0..2 * r) |i| {
                     const row = @min(h - 1, (first + i) -| r) % self.rows * w + left;
@@ -125,7 +133,19 @@ pub fn window(pic: *Picture, scratch: std.mem.Allocator, native_radius: f32, op:
     // Partial outer taps let subpixel preview radii taper continuously.
     if (!(native_radius > 0 and native_radius <= 2048)) return error.InvalidPicture;
     const r: f64 = native_radius * pic.scale();
-    var pass = Pass{ .horizontal = undefined, .rows = undefined, .r = @intFromFloat(@ceil(r)), .trim = @splat(@ceil(r) - r), .factor = @splat(1 / (2 * r + 1)), .filter = op };
+    const count = bands(pic.width, pic.height);
+    const strips = develop.stripCount(pic.width, pic.height);
+    var pass = Pass{
+        .picture = pic,
+        .columns = count,
+        .strips = strips,
+        .horizontal = undefined,
+        .rows = undefined,
+        .r = @intFromFloat(@ceil(r)),
+        .trim = @splat(@ceil(r) - r),
+        .factor = @splat(1 / (2 * r + 1)),
+        .filter = op,
+    };
     if (comptime @hasDecl(Op, "guide_name")) {
         if (pic.guides) |g| {
             const saved = &@field(g, Op.guide_name);
@@ -141,12 +161,12 @@ pub fn window(pic: *Picture, scratch: std.mem.Allocator, native_radius: f32, op:
     pass.rows = windowRows(pic.width, pic.height, pass.r);
     pass.horizontal = try scratch.alloc(Field, pic.width * pass.rows);
     defer scratch.free(pass.horizontal);
-    const count = bands(pic.width, pic.height);
     for (0..count) |i| {
-        pass.begin = pass.limit;
-        pass.limit = (i + 1) * pic.height / count;
-        try develop.parallel(pic, pass, Pass.across);
-        try develop.parallel(pic, pass, Pass.down);
+        pass.band = i;
+        const limit = @min(pic.height, (i + 1) * pic.height / count + pass.r);
+        develop.strips(&pass, limit - pass.begin, strips, Pass.across);
+        develop.strips(&pass, strips, strips, Pass.down);
+        pass.begin = limit;
     }
 }
 
