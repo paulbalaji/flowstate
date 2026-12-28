@@ -199,6 +199,7 @@ main > section:first-child { padding-top: clamp(2.5rem, 6vw, 5.5rem) }
 .topic .when a { display: inline }
 .topic .line, .posts > li > p { color: var(--bright); font-size: 1.25rem; line-height: 1.4 }
 .topic .line { max-width: 38rem; margin-top: 1rem }
+.topic p + p:not([class]) { margin-top: 1rem }
 .now::before { content: ""; display: inline-block; vertical-align: .2em; width: 1.5rem; height: 4px; margin-right: .625rem; background: var(--red) }
 .topic + .photo { margin-top: clamp(1.75rem, 3.5vw, 3rem) }
 .panel p + p:not(.bar, .note) { margin-top: 1rem }
@@ -270,7 +271,7 @@ td:last-child { color: var(--bright) }
 .path figcaption { margin-top: 1.25rem; line-height: 1.5 }
 .path b { padding: .5rem .625rem; border: 1px solid #4a4a4a; font-size: .8125rem; font-weight: 400 }
 .path b:nth-of-type(2) { border-color: #202020; background: #202020 }
-.path [role] span { position: relative; display: flex; align-items: center; padding: .375rem .625rem; background: #333; color: var(--bright) }
+.path [role] span { position: relative; display: flex; align-items: center; padding: .375rem .5rem; background: #333; color: var(--bright) }
 /* Not bold, or a label can wrap differently and the two versions no longer line up. */
 .path [role] .moved { background: var(--red); color: #000 }
 .path [role] span:first-of-type, .path [role] span:last-of-type { background: none; outline: 1px solid #767676; outline-offset: -1px }
@@ -286,9 +287,9 @@ td:last-child { color: var(--bright) }
 /* Every step draws the way that leads to it: a line, then its point. */
 .path [role] span + span::before { content: ""; position: absolute; box-sizing: border-box; border: 0 solid #a3a3a3 }
 .path [role] span + span::after { content: ""; position: absolute; width: 10px; height: 8px; background: #a3a3a3 }
-@container (min-width: 70rem) {
-  .path { --gap: 1.375rem; --edge: .6875rem; --over: 5rem }
-  .path [role] { grid-template: 1.875rem minmax(4rem, 1fr) var(--over) minmax(4rem, 1fr) 1.875rem / 6.5rem repeat(7, minmax(0, 1fr)) 6.5rem; column-gap: var(--gap) }
+@container (min-width: 74rem) {
+  .path { --gap: 1.25rem; --edge: .625rem; --over: 5rem }
+  .path [role] { grid-template: 1.875rem minmax(4rem, 1fr) var(--over) minmax(4rem, 1fr) 1.875rem / 5.5rem repeat(7, minmax(0, 1fr)) 5.5rem; column-gap: var(--gap) }
   .path b { grid-area: 1 / 2 / 3 / 9; margin: 0 calc(-1 * var(--edge)) calc(-1 * var(--edge)); padding: .375rem var(--edge) }
   .path b:nth-of-type(2) { grid-row: 3; align-content: center; margin-block: var(--edge) }
   .path b:nth-of-type(3) { grid-row: 4 / 6; align-content: end; margin-block: calc(-1 * var(--edge)) 0 }
@@ -302,8 +303,8 @@ td:last-child { color: var(--bright) }
   .path [role] span + .across.graphics::after { bottom: 100%; top: auto; clip-path: polygon(0 0, 100% 0, 50% 100%) }
 }
 /* The way keeps to the side next to the memory, clear of the names of the chips. */
-@container (max-width: 69.99rem) {
-  .path { --gap: 1rem; --edge: .5rem; --head: 2.5rem; --over: 5rem }
+@container (max-width: 73.99rem) {
+  .path { --gap: 1rem; --edge: .5rem; --head: 2.5rem; --over: 4.5rem }
   .path > div { max-width: 30rem }
   .path [role] { grid-template: auto var(--head) repeat(7, minmax(2.75rem, 1fr)) auto / minmax(0, 1fr) calc(var(--over) - 2 * var(--edge)) minmax(0, 1fr); row-gap: var(--gap) }
   .path b { grid-area: 2 / 1 / 10; margin-bottom: calc(-1 * var(--edge)) }
@@ -321,7 +322,12 @@ td:last-child { color: var(--bright) }
   .path [role] span + .across.graphics::before { left: auto; right: 100%; border-width: 0 0 2px 2px }
   .path [role] span + .across.graphics::after { left: auto; right: 100%; clip-path: polygon(0 0, 100% 50%, 0 100%) }
 }
-@container (min-width: 44rem) and (max-width: 69.99rem) {
+/* Labels keep to two lines on the smallest phones. */
+@container (max-width: 20.99rem) {
+  .path { --edge: .25rem; --over: 4rem; font-size: .8125rem }
+  .path [role] span { padding-inline: .3125rem }
+}
+@container (min-width: 44rem) and (max-width: 73.99rem) {
   .path { display: grid; grid-template-columns: 1fr 1fr; column-gap: 2.25rem }
   .path > div { max-width: none }
   .path > div + div { margin: 0 }

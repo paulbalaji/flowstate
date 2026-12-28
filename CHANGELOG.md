@@ -35,8 +35,9 @@ The times below are medians on an M5 Pro with 48 GB of memory. Expect less from 
 - Grid can show a saved JPEG with its brush strokes while its drive is away.
 - Missing brush strokes in one project no longer hide them in another.
 
-### Known issue
+### Known issues
 
+- **flowstate can freeze:** this can happen when you scroll or open Projects while photos are still loading, most likely while adding. 0.7.0 doesn’t have this problem. We found the cause and 0.8.1 will fix it. Until then, use [0.7.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.7.0) if you’re adding a shoot. It opens the same projects.
 - **Colour Noise on Macs with 8 GB:** just after you open a RAW, dragging this slider can be slower than in 0.7.0. We ran an M5 Pro with the limits flowstate uses for 8 GB. Each step took 392 ms instead of 132 with a Leica Q3 RAW, and 269 instead of 86 with a Canon EOS R6 Mark III RAW. A fix is planned for 0.9.0.
 
 ## [0.7.0] - 2026-12-28
