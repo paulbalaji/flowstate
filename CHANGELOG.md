@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Stepping through RAW photos in Develop is faster once flowstate has prepared their previews. Grid also updates faster after an edit. Extra RAW and Grid previews share a limit of 5 GB or 10% of free space, whichever is smaller.
 - Develop prepares for 100% after you pause on a RAW photo at Fit.
 - Loupe previews finish sooner in the background after Add.
+- On Macs with at least 24 GB of memory, Try can show the first photo sooner when you select RAWs.
 - Grid can update several JPEGs at once when memory allows. Missing filmstrip previews wait for a pause in Develop edits.
 - RAW photos open faster on the Leica Q3, Nikon ZR, Canon EOS R6 Mark III, Canon EOS 5D Mark IV, Sony α7 IV and Ricoh GR III.
 - Grid updates faster after you apply a preset to many RAW photos.

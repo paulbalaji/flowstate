@@ -217,7 +217,12 @@ can finish while a second request for the same digest starts. The median
 gap from the last required open to the flush was only 22 ms. The old
 one-second difference is not a fixed cost of drawing a preset.
 
-### Keep two opens for a cold Try
+### Opening RAWs in Try
+
+On Macs with at least 24 GiB, when the selection needs only reduced RAWs, open the first alone to get it on screen sooner, then allow up to three under the shared photo budget.
+Other selections still allow two. The measurements below predate GPU reconstruction.
+
+### Earlier trial with four opens
 
 | Twelve distinct originals | Two | Up to four |
 |---|---:|---:|
