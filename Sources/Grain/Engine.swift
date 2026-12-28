@@ -808,11 +808,12 @@ extension EngineQueue {
             }
         }
         let w = Int(size.width), h = Int(size.height)
-        // At most a quarter of a 65 MP original in RGB floats (195 MB).
-        // Leave smaller Macs that headroom.
+        // Up to 195 MB at 16 GiB. With more headroom keep an already
+        // developed original (up to 780 MB) instead of copying a quarter.
         if panning, !underPressure, imaging.memory >= 16 << 30, photo.edits.masks == nil,
            w * h <= 65_000_000, pan == nil {
             pan = Pan(photo)
+            pan?.scene.whole = imaging.memory >= 24 << 30
         }
         let box = sg_region(x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
         var pixels = Data(count: box.width * box.height * 8)

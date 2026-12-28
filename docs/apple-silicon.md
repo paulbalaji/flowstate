@@ -412,10 +412,6 @@ Medians of five runs after warm-up, with stage timers added to the baseline. Tim
 
 The timer starts when the final viewport is known and ends once Metal finishes drawing the sharp section offscreen. It excludes pointer handling, work still in flight from earlier drag events, the window server and screen refresh. The profile interval includes allocating the scene. Other tile work includes queueing, wrapping the result and preparing the display texture.
 
-### Reject the full photo
-
-Keeping all 724 MB of the developed Q3 cut the second pan from 663 to 20 ms at ISO 100. CPU fell from 3.43 to 0.013 seconds and peak footprint through that draw fell from 1,860 to 1,775 MB. But preparing the guides for live sliders made another full-size image. Peak footprint through the drag rose from 2,154 to 2,878 MB at ISO 100 and from 2,521 to 3,246 MB at ISO 12,500. Both exceeded the 700 MB increase allowed. At ISO 12,500 the Exposure p95 also rose from 7.88 to 8.34 ms, with 0.090 and 0.105 CPU seconds per 60 updates. Reverted `c2e9c00a`.
-
 ### Reject copying a quarter on one thread
 
 Retaining a nearby quarter instead reduced the Q3 peak increase to 181 MB. At ISO 12,500 the second move fell from 633.92 to 17.24 ms, with 3.380 and 0.012 CPU seconds respectively. Peak footprint through that draw fell from 2,227 to 2,142 MB. But on the α7 IV at ISO 12,800, copying rows on one thread left the first move 3.65% slower across ten pairs, including a repeat because the ranges overlapped. The median rose from 342.03 to 354.52 ms, CPU from 1.796 to 1.802 seconds, with both peaks at 1,356 MB. This exceeded the 3% limit. Reverted `e7ea4bc0`.
@@ -989,7 +985,9 @@ For scrolling, cancel 24 requests after 750 ms and request eight elsewhere. The 
 
 A 640 px move on a 33 MP Sony JPEG took **28.7 ms at the median, a 9.5× speedup**. In a separate trace at `296d24c2`, the move took 250 ms. The decoded original was already in memory. Reading it into working RGB cost 70 ms and repeating the whole-photo edits through Dehaze cost another 145 ms, including 55 ms for Texture.
 
-Develop now keeps the same nearby quarter for finished pictures as for RAWs. Both start with the entire scene when a global adjustment needs it. Each move still checks the padded source rectangle, uses the current cancellation callback and applies detail, geometry, grain and output conversion. Transparency comes from the original samples. A new original, virtual copy or changed edit cannot use the old pixels. Compare panes share one slot, so moving between different pictures replaces it. The Before pane, 200%, masks, memory pressure and Macs below 16 GiB bypass reuse. The saved area is bounded by a quarter of 65 MP. A small original or a large viewport may leave too little room for the next move.
+Develop keeps one section for panning at 100% on unmasked RAWs and finished pictures up to 65 MP. On Macs with at least 24 GiB, keep the full allocation if the filters already needed the entire original. This avoids copying a quarter and makes any move a nearby one. Otherwise keep at most a quarter from 16 GiB up, and nothing below that or under memory pressure.
+
+A move checks the padded source rectangle and applies detail, geometry, grain, transparency and output conversion afresh. Compare panes share one slot. Changing the photo, virtual copy or edits invalidates it. Before and 200% bypass reuse.
 
 Five alternating pairs against `296d24c2`, separate processes in quiet slots. Same two ISO 100 JPEGs and edits as the shoot above, 1,920 × 1,280 viewport, 160 px margin. From prepared Fit to sharp centre, then 640 px right, through offscreen Metal completion. The p95 is the maximum. The 48 GiB M5 Pro ran macOS 27.3.1, Zig 0.17.1 safe and Swift 6.4.4 release.
 
@@ -1012,7 +1010,7 @@ One experiment to try next on an unmasked frame is to run the existing CPU Contr
 
 ### Reusing whole-photo measurements at 100%
 
-When Develop has finished preparing the slider guides for the same RAW frame and edits, a distant pan can reuse the tone pyramid, Glow, Clarity, Dehaze and noise measurements. Recompute Texture with a 21 px margin around the new section. A jump before preparation finishes still needs the whole photo.
+When Develop has finished preparing the slider guides for the same RAW frame and edits, a distant pan can reuse the tone pyramid, Glow, Clarity, Dehaze and noise measurements. Recompute Texture with a 21 px margin around the new section. A jump beyond the saved area before preparation finishes can still require the whole photo.
 
 Sampling one pixel per 4 × 4 cell for the wide filters shifted brightness after strong edits on high ISO photos.
 Repeating the last draw between slider updates spent GPU time without a consistent improvement in response.

@@ -97,13 +97,14 @@ pub const Rect = extern struct {
     }
 };
 
-// Keep at most a quarter of one original. No borrowed settings, curve
+// Keep at most one developed original. No borrowed settings, curve
 // points or camera pointers survive a call. Keep the whole-photo noise
 // estimate too, since the next section may lie far from the sample grid.
 const Scene = extern struct {
     pixels: ?[*]f32 = null,
     rect: Rect = .{ .width = 0, .height = 0 },
     floor: f32 = 0,
+    whole: bool = false,
 
     fn restore(slot: *Scene, original: Original, src: *d.Picture, r: Rect) bool {
         const pixels = slot.pixels orelse return false;
@@ -138,16 +139,27 @@ const Scene = extern struct {
         };
     }
 
-    fn save(slot: *Scene, whole: d.Picture, rect: Rect, floor: ?f32) void {
-        var part = rect.picture(whole.canvas.?) catch return;
-        extract(whole, &part);
-        slot.* = .{ .pixels = part.pixels.ptr, .rect = rect, .floor = floor orelse 0 };
+    fn save(slot: *Scene, work: *d.Picture, nearby_rect: ?Rect, floor: ?f32) void {
+        const size = work.canvas.?;
+        if (slot.whole and work.width == size[0] and work.height == size[1]) {
+            // Transfer ownership only when a wide filter needed every pixel.
+            slot.rect = .{ .width = work.width, .height = work.height };
+            slot.pixels = work.pixels.ptr;
+            work.pixels = &.{};
+        } else {
+            const rect = nearby_rect orelse return;
+            var part = rect.picture(size) catch return;
+            extract(work.*, &part);
+            slot.rect = rect;
+            slot.pixels = part.pixels.ptr;
+        }
+        slot.floor = floor orelse 0;
     }
 };
 
 pub export fn sg_scene_release(scene: *Scene) void {
     if (scene.pixels) |pixels| allocator.free(pixels[0 .. scene.rect.width * scene.rect.height * 3]);
-    scene.* = .{};
+    scene.* = .{ .whole = scene.whole };
 }
 
 const Original = union(enum) {
@@ -279,10 +291,10 @@ const Original = union(enum) {
                 try d.applyRange(&work, s, allocator, null, first, .calibration, .dehaze);
                 if (denoise) src.noise_floor = if (ready) maps.?.floor else noise.noiseFloor(&work);
                 extract(work, src);
-                if (keep) |rect| {
+                if (scene) |slot| {
                     // A gesture may have cancelled refinement during the last pass.
                     if (work.cancelled) |ask| if (ask()) return error.Cancelled;
-                    scene.?.save(work, rect, src.noise_floor);
+                    slot.save(&work, keep, src.noise_floor);
                 }
             }
         } else {
@@ -697,7 +709,7 @@ test "native sections match export across seams, the noise grid and the corners 
         const plan = try geometry.Plan.init(w, h, s);
         const settings = raw.Settings{ .develop = &s, .exposure_ev = 0.35 };
         try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, plan.width, plan.height, &settings));
-        var scene = Scene{};
+        var scene = Scene{ .whole = s.glow.on() };
         defer sg_scene_release(&scene);
         // Measure the scene at one viewport, then jump to unrelated
         // sections. Only the whole-photo fields can survive the move.
@@ -706,12 +718,16 @@ test "native sections match export across seams, the noise grid and the corners 
         else
             null;
         defer if (measured) |n| sg_guides_release(n);
-        for ([_]Size{ .{ 0, 0 }, .{ 54, 35 }, .{ 101, 35 }, .{ plan.width - 47, plan.height - 53 } }) |xy| {
+        for ([_]Size{ .{ 0, 0 }, .{ 54, 35 }, .{ 101, 35 }, .{ plan.width - 47, plan.height - 53 } }, 0..) |xy, index_in_case| {
             if (xy[0] + 47 > plan.width or xy[1] + 53 > plan.height) continue;
             const rect = Rect{ .x = xy[0], .y = xy[1], .width = 47, .height = 53 };
             try std.testing.expectEqual(0, sg_native_region(&frame, &settings, null, null, w, h, rect, patch.ptr, null, null));
             var repeated: [47 * 53]Pixel = undefined;
-            try std.testing.expectEqual(0, sg_native_region(&frame, &settings, null, null, w, h, rect, &repeated, &scene, measured));
+            // Pan on an original saved before the slider maps arrived.
+            // Then drop it and check the maps alone on the same edits.
+            if (index_in_case == 2) sg_scene_release(&scene);
+            const maps = if (scene.whole and index_in_case == 0) null else measured;
+            try std.testing.expectEqual(0, sg_native_region(&frame, &settings, null, null, w, h, rect, &repeated, &scene, maps));
             if (s.glow.on()) try std.testing.expect(scene.pixels != null);
             try std.testing.expectEqualSlices(Pixel, patch, &repeated);
             for (patch, 0..) |pixel, i| {

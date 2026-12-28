@@ -238,9 +238,10 @@ typedef struct {
 // Native rectangles use integer pixels from the top left of the finished crop.
 // Exactly one of camera and picture supplies the original. Output is ProPhoto RGBA16.
 typedef struct { size_t x, y, width, height; } sg_region;
-// Optional for pans. Zero initially. One serial owner must release on
-// any change to the original or edits. Never retain settings pointers.
-typedef struct { float *pixels; sg_region rect; float floor; } sg_scene;
+// Optional for pans. Zero initially except for permission to keep the
+// whole frame. One serial owner must release on any change to the
+// original or edits. Never retain settings pointers.
+typedef struct { float *pixels; sg_region rect; float floor; bool whole; } sg_scene;
 void sg_scene_release(sg_scene *scene);
 // Borrow completed scene maps only for the same original and edits.
 typedef struct sg_guides sg_guides;
