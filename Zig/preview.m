@@ -81,7 +81,7 @@ bool sg_metal_warm(void) {
         if (!sg_metal_library()) return false;
         const uint32_t canvas = 1u << 28;
         const Pass passes[] = {
-            {"bayerGreen", 1}, {"bayerColour", 1}, {"bayerVotes"},
+            {"bayerGreen", 1}, {"bayerColour", 1}, {"bayerVotes"}, {"cameraCrop"},
             {"bayerGreen"}, {"bayerColour"},
             {"nativeProfile"}, {"colour", canvas | 3}, {"colour", canvas | 1}, {"colour", 2}, {"colour"},
             {"sceneRows"}, {"sceneKey"}, {"sceneKey", 1}, {"reduceGuide"}, {"reduceGuide", 1},
@@ -169,6 +169,39 @@ bool sg_metal_bayer(const uint16_t *raw, uint16_t *rgb, const Sensor *sensor, ui
             [command commit];
             [command waitUntilCompleted];
             if (command.status == MTLCommandBufferStatusCompleted) return true;
+        }
+        return false;
+    }
+}
+
+bool sg_metal_lens(const uint16_t *source, size_t bytes, uint16_t *target, size_t columns, size_t rows,
+                   const void *map, size_t mapBytes) {
+    @autoreleasepool {
+        if (!sg_metal_library()) return false;
+        id<MTLDevice> device = library.device;
+        id<MTLBuffer> input = borrowed((void *)source, bytes);
+        id<MTLBuffer> output = borrowed(target, columns * rows * 6);
+        id<MTLBuffer> invalid = [device newBufferWithLength:sizeof(uint32_t) options:MTLResourceStorageModeShared];
+        id<MTLCommandQueue> queue = [device newCommandQueue];
+        id<MTLComputePipelineState> state = pipeline(&(Pass){"cameraCrop"});
+        if (!state || !input || !output || !invalid || !queue) return false;
+        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+            id<MTLCommandBuffer> command = [queue commandBuffer];
+            id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
+            if (!encoder) continue;
+            *(uint32_t *)invalid.contents = 0;
+            [encoder setBuffer:input offset:0 atIndex:0];
+            [encoder setBuffer:output offset:0 atIndex:1];
+            [encoder setBytes:map length:mapBytes atIndex:2];
+            [encoder setBuffer:invalid offset:0 atIndex:3];
+            [encoder setComputePipelineState:state];
+            NSUInteger width = state.threadExecutionWidth;
+            NSUInteger height = MIN(4, state.maxTotalThreadsPerThreadgroup / width);
+            [encoder dispatchThreads:MTLSizeMake(columns, rows, 1) threadsPerThreadgroup:MTLSizeMake(width, height, 1)];
+            [encoder endEncoding];
+            [command commit];
+            [command waitUntilCompleted];
+            if (command.status == MTLCommandBufferStatusCompleted) return *(uint32_t *)invalid.contents == 0;
         }
         return false;
     }

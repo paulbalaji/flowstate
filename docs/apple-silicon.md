@@ -1076,3 +1076,7 @@ After Add, the same decode makes Loupe and the editable RAW preview, including o
 ### Export memory
 
 Make the Find Original signature before encoding, converting 256 rows at a time. A 60 MP Display P3 TIFF took 1,318 MB from finished picture through encoding, down from 2,607 MB. Give ImageIO the converted pages for TIFF and write to a page-backed buffer so the publisher can release it directly. Keep the deferred JPEG input because changing it changed the encoder (20.95 to 22.76 MB on the same photo). That leaves 1,142 MB for JPEG, down from 1,431 MB.
+
+### RAW reconstruction
+
+The Mac reconstructs aligned RGGB samples in Metal. Green and direction estimates expire before the lens pass. The rectilinear crop takes the decoder’s stride, active bounds and calibration, with the interpolation phases shared with Zig. Start the first pipelines at launch. A failed command gets one retry with the immutable input, then the photo reports an error. Linux and reference tests keep the Zig implementation. The Metal test includes clipped samples and a mosaic starting partway into a page, as in CR2.

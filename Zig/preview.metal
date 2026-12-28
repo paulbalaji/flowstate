@@ -2060,3 +2060,47 @@ kernel void bayerColour(device const ushort *raw [[buffer(0)]], device packed_us
     }
     rgb[i] = pixel;
 }
+
+struct Rectilinear {
+    int width, height, stride, first, left, top;
+    float cx, cy, invRadiusSq;
+    uint rotated;
+    float coefficients[3][4];
+    float weights[33][4];
+};
+
+// Evaluate the displacement from identity before adding integer pixel
+// coordinates. Adding early would lose low phase bits near the far edges.
+kernel void cameraCrop(device const ushort *source [[buffer(0)]], device packed_ushort3 *target [[buffer(1)]],
+                       constant Rectilinear &p [[buffer(2)]], device atomic_uint *invalid [[buffer(3)]],
+                       uint2 pos [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
+    int x = pos.x + p.left, y = pos.y + p.top;
+    float dx = x - p.cx, dy = y - p.cy, r = (dx * dx + dy * dy) * p.invRadiusSq;
+    ushort3 rgb;
+    for (int c = 0; c < 3; ++c) {
+        constant float *k = p.coefficients[c];
+        if (all(float4(k[0], k[1], k[2], k[3]) == 0)) {
+            rgb[c] = source[3 * (p.first + y * p.stride + x) + c];
+            continue;
+        }
+        float delta = k[0] + r * (k[1] + r * (k[2] + r * k[3]));
+        float u = dx * delta, v = dy * delta;
+        if (!(delta > -1 && u >= 1 - x && u < p.width - 2 - x && v >= 1 - y && v < p.height - 2 - y)) {
+            atomic_store_explicit(invalid, 1u, memory_order_relaxed);
+            return;
+        }
+        int a = int(floor(u * 32)), b = int(floor(v * 32));
+        int first = p.first + (y + (b >> 5) - 1) * p.stride + x + (a >> 5) - 1;
+        int phase = p.rotated ? int(ceil(v * 32)) - (b & ~31) : b & 31;
+        constant float *wx = p.weights[a & 31], *wy = p.weights[phase];
+        float value = 0;
+        for (int j = 0; j < 4; ++j) {
+            float line = 0;
+            for (int i = 0; i < 4; ++i)
+                line += wx[i] * source[3 * (first + j * p.stride + i) + c];
+            value += line * wy[j];
+        }
+        rgb[c] = ushort(rint(clamp(value, 0.f, 65535.f)));
+    }
+    target[pos.y * size.x + pos.x] = rgb;
+}
