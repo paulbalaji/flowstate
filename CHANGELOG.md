@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- The Default project is now `Project.sqlite`. To use it in 0.7.0 or 0.8.0, quit flowstate and rename it back to `Catalogue.sqlite` before opening the older version. Otherwise the Default project will be empty.
+- The Default project will look empty in 0.7.0 or 0.8.0. To go back, quit flowstate. In `~/Library/Application Support/flowstate`, move `Projects/list.json` aside and rename `Project.sqlite` to `Catalogue.sqlite` without replacing any file.
 - Use **Back Up Project…**, **Restore Project…** and **Export Project Metadata…** in the File menu. Only Lightroom uses the word catalogue now.
 - Import and Export fill the window and keep your choices when you switch views. Check the crop in Export or press ⇧⌘E and Return to use the last settings.
 - Import scrolls faster on large cards and loads the visible photos first. Press Tab to choose a photographer. Select none unticks the photos without leaving Import. Source and destination folders stay above the drives.

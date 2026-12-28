@@ -116,7 +116,7 @@ package struct ProjectList {
 
     /// Before the list, a preview reader or a Finder request can open the file.
     package static func moveDefault(in home: URL, alone: () -> Bool = SavedPreviews.alone) throws {
-        let failed = Failure("Couldn’t update the Default project. Check write permissions and free space, then reopen flowstate.")
+        let failed = Failure("Couldn’t update the Default project. Quit any other copy of flowstate and check write permissions and free space before trying again.")
         let busy = Failure("Quit the other copy of flowstate before updating the Default project.")
         func exists(_ path: String) throws -> Bool {
             var info = stat()
