@@ -465,7 +465,7 @@ Glow keeps its CPU stages. Retry a failed command once from the original input a
 
 For TIFF, convert 256 rows at a time to bound temporary storage, take the Find Original signature from those pages, then encode to a page-backed buffer.
 
-Keep JPEG on the deferred Core Image input. Materialising the input changed the encoder. Converting a second time for the signature saved one-photo memory but live malloc allocations grew from 20 to 45 MB between the sixth and 144th export against 16 to 18 MB without it. All 20 JPEGs matched when we removed that extra conversion.
+For JPEG, Metal converts the finished ProPhoto16 pixels to sRGB and puts transparency on white. The encoder and Find Original share those pages. Reading the bytes from a deferred Core Image result left a full-size allocation behind. Check the conversion against double precision before compression, including colours outside sRGB.
 
 ### RAW reconstruction
 

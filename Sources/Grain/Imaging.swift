@@ -859,6 +859,21 @@ package actor Imaging {
         return data as Data
     }
 
+    // Develop supplies tightly packed ProPhoto16. Share its pages with Metal
+    // and use the same opaque sRGB pixels for compression and Find Original.
+    static func jpegRGB(_ source: CGImage) throws -> CGImage {
+        let w = source.width, h = source.height
+        guard let input = source.dataProvider?.data, CFDataGetLength(input) == w * h * 8,
+              let src = CFDataGetBytePtr(input), let pages = withExtendedLifetime(input, { sg_jpeg_rgb(src, w * h) })
+        else { throw Failure("Cannot prepare the JPEG.") }
+        let pixels = Data(bytesNoCopy: pages, count: w * h * 4, deallocator: .custom { sg_pages_release($0, $1) })
+        guard let provider = CGDataProvider(data: pixels as CFData),
+              let image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: rgb,
+                                  bitmapInfo: .init(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: provider,
+                                  decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { throw Failure("Cannot prepare the JPEG.") }
+        return image
+    }
+
     nonisolated func exportJPEG(_ image: CGImage, options: ExportOptions, metadata: [CFString: Any] = [:]) throws -> Data {
         let width = image.width, height = image.height
         guard width <= 65500, height <= 65500 else { throw Failure("JPEG dimensions cannot exceed 65,500 pixels.") }
@@ -872,59 +887,30 @@ package actor Imaging {
             if full.count <= limit { return full }
             quality = sg_jpeg_next(&search, false)
         }
-        // Above 4096 px ImageIO also writes credit into EXIF. A crop loses
-        // those tags, so use one blank row of JPEG blocks in the same colour space.
-        let header: CGImage?
-        if max(width, height) > 4096, metadata[kCGImagePropertyIPTCDictionary] != nil {
-            header = context.createCGImage(CIImage(color: .white), from: CGRect(x: 0, y: 0, width: 4097, height: 8),
-                                           format: .RGBA8, colorSpace: image.colorSpace)
-        } else {
-            header = image.cropping(to: CGRect(x: 0, y: 0, width: 1, height: 1))
-        }
-        guard let header else { throw Failure("Cannot read the image.") }
+        guard let header = image.cropping(to: CGRect(x: 0, y: 0, width: 1, height: 1)),
+              let bytes = image.dataProvider?.data, let pixels = CFDataGetBytePtr(bytes) else { throw Failure("Cannot read the image.") }
+        defer { withExtendedLifetime(bytes) {} }
         let sample = try jpeg(header, quality: 1, metadata: metadata)
-        func compress(_ pixels: UnsafePointer<UInt8>, stride: Int, premultiplied: Bool) throws -> Data {
-            var best: Data?
-            while quality > 0 {
-                try Task.checkCancellation()
-                var length = 0
-                let pointer = sample.withUnsafeBytes {
-                    sg_jpeg_encode(pixels, width, height, stride, premultiplied, quality,
-                                   $0.bindMemory(to: UInt8.self).baseAddress, $0.count, &length)
-                }
-                guard let pointer else { throw Failure("Cannot save the JPEG.") }
-                let data = Data(bytesNoCopy: pointer, count: length, deallocator: .custom {
-                    sg_bytes_free($0.assumingMemoryBound(to: UInt8.self), $1)
-                })
-                let fits = length <= limit
-                if fits { best = data }
-                quality = sg_jpeg_next(&search, fits)
+        var best: Data?
+        while quality > 0 {
+            try Task.checkCancellation()
+            var length = 0
+            let pointer = sample.withUnsafeBytes {
+                sg_jpeg_encode(pixels, width, height, image.bytesPerRow, quality,
+                               $0.bindMemory(to: UInt8.self).baseAddress, $0.count, &length)
             }
-            guard let best else {
-                throw Failure("JPEG exceeds the file size limit. Increase the limit or reduce the long edge.")
-            }
-            return best
+            guard let pointer else { throw Failure("Cannot save the JPEG.") }
+            let data = Data(bytesNoCopy: pointer, count: length, deallocator: .custom {
+                sg_bytes_free($0.assumingMemoryBound(to: UInt8.self), $1)
+            })
+            let fits = length <= limit
+            if fits { best = data }
+            quality = sg_jpeg_next(&search, fits)
         }
-        let order = image.bitmapInfo.intersection(.byteOrderMask)
-        if image.bitsPerComponent == 8, image.bitsPerPixel == 32, order.isEmpty || order == .byteOrder32Big,
-           image.alphaInfo == .premultipliedLast || image.alphaInfo == .noneSkipLast,
-           let data = image.dataProvider?.data, CFDataGetLength(data) >= image.bytesPerRow * height,
-           let pixels = CFDataGetBytePtr(data) {
-            return try withExtendedLifetime(data) {
-                try compress(pixels, stride: image.bytesPerRow, premultiplied: image.alphaInfo == .premultipliedLast)
-            }
+        guard let best else {
+            throw Failure("JPEG exceeds the file size limit. Increase the limit or reduce the long edge.")
         }
-        guard let space = image.colorSpace,
-              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 4 * width,
-                                      space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
-              let pixels = context.data else { throw Failure("Cannot read the image.") }
-        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-        context.setFillColor(gray: 1, alpha: 1)
-        context.fill(bounds)
-        context.draw(image, in: bounds)
-        return try withExtendedLifetime(context) {
-            try compress(pixels.assumingMemoryBound(to: UInt8.self), stride: context.bytesPerRow, premultiplied: false)
-        }
+        return best
     }
 
     // Provisional pixels never satisfy a request for the developed picture.
@@ -1387,7 +1373,7 @@ package actor Imaging {
 
     package func writeRenderedJPEG(_ image: CGImage, to destination: URL, options: ExportOptions) throws {
         try Task.checkCancellation()
-        let data = try exportJPEG(image, options: options)
+        let data = try exportJPEG(Self.onWhite(image), options: options)
         try Self.publish(to: destination) { try data.write(to: $0, options: .withoutOverwriting) }
     }
 }

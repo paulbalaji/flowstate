@@ -135,6 +135,10 @@ extension Checks {
                 guard let file = try receipt.renderedJPEG?.verifiedURL(),
                       let image = CGImageSourceCreateWithData(try Data(contentsOf: file) as CFData, nil),
                       let fields = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) else { throw Failure("Missing JPEG credit.") }
+                if edge > 4096 {
+                    let tiff = (fields as NSDictionary)[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+                    try expect(tiff?[kCGImagePropertyTIFFArtist] as? String == credited.photographer, "Large JPEG keeps Artist at \(quality)")
+                }
                 if let reference {
                     try expect(reference.isEqual(fields), "JPEG metadata matches maximum quality at \(edge) px and \(quality)")
                 } else {

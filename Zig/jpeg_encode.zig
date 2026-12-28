@@ -112,7 +112,6 @@ const Segment = struct {
 
 const Picture = struct {
     rgba: [*]const u8,
-    premultiplied: bool,
     width: usize,
     height: usize,
     stride: usize,
@@ -134,13 +133,6 @@ const Picture = struct {
                 inline for (0..8) |i| pixels[i] = std.mem.readInt(u32, src[@as(usize, 4) * @min(i, self.width - x - 1) ..][0..4], .little);
             }
             const mask: @Vector(8, u32) = @splat(255);
-            // Composite premultiplied RGBA over white as we read it. Opaque
-            // pixels add zero, and the unused byte in RGBX is never alpha.
-            if (self.premultiplied) {
-                const Bytes = @Vector(32, u8);
-                const white = (mask - (pixels >> @splat(24))) * @as(@Vector(8, u32), @splat(0x010101));
-                pixels = @bitCast(@as(Bytes, @bitCast(pixels)) +| @as(Bytes, @bitCast(white)));
-            }
             const r: Vec = @floatFromInt(pixels & mask);
             const g: Vec = @floatFromInt((pixels >> @splat(8)) & mask);
             const b: Vec = @floatFromInt((pixels >> @splat(16)) & mask);
@@ -253,6 +245,13 @@ fn huffman(h: *Header, id: u8, hist: []const u64, codes: []Code) void {
 const Writer = struct {
     codes: [1024]Code = undefined,
     segments: []Segment,
+    inline fn stuff(bytes: []u8, pos: usize, b: u8) usize {
+        bytes[pos] = b;
+        if (b != 255) return pos + 1;
+        bytes[pos + 1] = 0;
+        return pos + 2;
+    }
+
     fn emit(self: *const Writer, first: usize, end: usize) void {
         for (self.segments[first..end]) |*s| {
             var acc: u64 = 0;
@@ -271,15 +270,7 @@ const Writer = struct {
                         std.mem.writeInt(u32, s.bytes[pos..][0..4], bytes, .big);
                         pos += 4;
                     } else {
-                        inline for (.{ 24, 16, 8, 0 }) |shift| {
-                            const b: u8 = @truncate(bytes >> shift);
-                            s.bytes[pos] = b;
-                            pos += 1;
-                            if (b == 255) {
-                                s.bytes[pos] = 0;
-                                pos += 1;
-                            }
-                        }
+                        inline for (.{ 24, 16, 8, 0 }) |shift| pos = stuff(s.bytes, pos, @truncate(bytes >> shift));
                     }
                 }
             }
@@ -288,20 +279,14 @@ const Writer = struct {
             n += pad;
             while (n > 0) {
                 n -= 8;
-                const b: u8 = @truncate(acc >> n);
-                s.bytes[pos] = b;
-                pos += 1;
-                if (b == 255) {
-                    s.bytes[pos] = 0;
-                    pos += 1;
-                }
+                pos = stuff(s.bytes, pos, @truncate(acc >> n));
             }
             s.bytes = s.bytes[0..pos];
         }
     }
 };
 
-fn encode(rgba: [*]const u8, width: usize, height: usize, stride: usize, premultiplied: bool, tables: [3]Table, app: []const u8) ![]u8 {
+fn encode(rgba: [*]const u8, width: usize, height: usize, stride: usize, tables: [3]Table, app: []const u8) ![]u8 {
     const cols = (width + 7) / 8;
     const rows = (height + 7) / 8;
     // Two MCU rows per restart. Keep the histogram overhead bounded
@@ -319,7 +304,6 @@ fn encode(rgba: [*]const u8, width: usize, height: usize, stride: usize, premult
     }
     const picture = Picture{
         .rgba = rgba,
-        .premultiplied = premultiplied,
         .width = width,
         .height = height,
         .stride = stride,
@@ -556,14 +540,14 @@ fn metadata(sample: []const u8, width: usize, height: usize) ![]u8 {
     return error.InvalidHeader;
 }
 
-pub export fn sg_jpeg_encode(pixels: [*]const u8, width: usize, height: usize, stride: usize, premultiplied: bool, quality: f64, sample: [*]const u8, size: usize, length: *usize) ?[*]u8 {
+pub export fn sg_jpeg_encode(pixels: [*]const u8, width: usize, height: usize, stride: usize, quality: f64, sample: [*]const u8, size: usize, length: *usize) ?[*]u8 {
     length.* = 0;
     if (!(quality >= 0.1 and quality < 1)) return null;
     if (width == 0 or height == 0 or width > 65500 or height > 65500) return null;
     if (stride < 4 * width or stride > std.math.maxInt(usize) / height) return null;
     const app = metadata(sample[0..size], width, height) catch return null;
     defer alloc.free(app);
-    const result = encode(pixels, width, height, stride, premultiplied, quantisation(quality), app) catch return null;
+    const result = encode(pixels, width, height, stride, quantisation(quality), app) catch return null;
     length.* = result.len;
     return result.ptr;
 }

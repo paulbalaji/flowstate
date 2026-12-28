@@ -813,27 +813,26 @@ extension Imaging {
         let photo = output.source
         if output.kind == .original { return (try Data(contentsOf: photo.url), nil) }
         return try autoreleasepool {
+            guard let working = Self.proPhotoSpace() else { throw Failure("Cannot read the image.") }
+            let (image, metadata) = try autoreleasepool {
+                let (source, properties) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16,
+                                                           outputSpace: working, includeCredit: options.includeCredit)
+                if output.kind == .jpeg { return (try Self.jpegRGB(source), properties) }
+                guard let space = options.space.space else { throw Failure("\(options.space.rawValue) is unavailable on this Mac.") }
+                return (try context.convertedForTIFF(source, space: space), properties)
+            }
+            try Task.checkCancellation()
             if output.kind == .jpeg {
-                let (image, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA8, includeCredit: options.includeCredit)
-                // Above 4096 px ImageIO composites transparency on black.
-                // Return the white composite to Core Image so ImageIO keeps the same EXIF fields.
-                let jpeg = try photo.mayHaveAlpha && options.quality == 1 && max(image.width, image.height) > 4096
-                    ? context.convert(Self.onWhite(image), format: .RGBA8, space: Self.rgb) : image
-                let data = try exportJPEG(jpeg, options: options, metadata: metadata)
-                // Find Original compares a 512 px picture. Reduce before converting to grey.
-                let thumbnail = try Self.onWhite(jpeg, maxEdge: 512)
-                return (data, Picture(thumbnail)?.signature)
+                var tags = metadata
+                // ImageIO needs a resolution to keep Artist on large bitmap exports.
+                if options.includeCredit, !photo.photographer.isEmpty, max(image.width, image.height) > 4096 {
+                    tags[kCGImagePropertyTIFFDictionary] = [kCGImagePropertyTIFFArtist: photo.photographer, kCGImagePropertyTIFFResolutionUnit: 2,
+                                                            kCGImagePropertyTIFFXResolution: 72, kCGImagePropertyTIFFYResolution: 72]
+                }
+                let data = try exportJPEG(image, options: options, metadata: tags)
+                return (data, Picture(try Self.onWhite(image, maxEdge: 512))?.signature)
             }
-            guard let space = options.space.space, let working = Self.proPhotoSpace() else {
-                throw Failure("\(options.space.rawValue) is unavailable on this Mac.")
-            }
-            // Finish reconstruction before allocating the converted picture.
-            let (image, metadata, signature) = try autoreleasepool {
-                let (source, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16,
-                                                         outputSpace: working, includeCredit: options.includeCredit)
-                let converted = try context.convertedForTIFF(source, space: space)
-                return (converted, metadata, Picture(converted)?.signature)
-            }
+            let signature = Picture(image)?.signature
             try Task.checkCancellation()
             return (try exportTIFF(image, metadata: metadata), signature)
         }
