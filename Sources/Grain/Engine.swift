@@ -183,7 +183,7 @@ package final class EngineFrame: @unchecked Sendable {
     // The copy owns its pixels and can outlive the full frame.
     func reduced(edge: Int, changing next: RawColour? = nil) throws -> EngineFrame {
         let scale = Double(edge) / Double(max(width, height))
-        guard scale < 1 else { return try next.map { try filtered($0) } ?? self }
+        guard scale < 1 else { return try filtered(next ?? colour) }
         let w = Int((Double(width) * scale).rounded()), h = Int((Double(height) * scale).rounded())
         var frame: OpaquePointer?
         let status: Int32
@@ -574,7 +574,7 @@ package actor EngineQueue {
     // Finish a tile that has already waited for stillness while we have
     // the original. Never hold it across the delay or evict Develop's.
     func prepareThumbnail(_ photo: Photo, refiningWith imaging: Imaging?) async throws -> CGImage? {
-        guard let original = try await reduce(photo, keep: false, overlap: (imaging?.memory ?? 0) >= 24 << 30).original, let imaging,
+        guard let original = try await reduce(photo, keep: false, refiningWith: imaging).original, let imaging,
               photo.edits != photo.initialEdits, !photo.pendingBalance, photo.edits.masks?.book == nil,
               let fit = try rawFit(photo, original, imaging) else { return nil }
         return try imaging.gridImage(fit)
@@ -582,7 +582,7 @@ package actor EngineQueue {
 
     private var unpacking = 0
 
-    private func reduce(_ photo: Photo, keep: Bool, overlap: Bool = false) async throws -> (state: EngineState, original: EngineFrame?) {
+    private func reduce(_ photo: Photo, keep: Bool, refiningWith imaging: Imaging? = nil) async throws -> (state: EngineState, original: EngineFrame?) {
         try Task.checkCancellation()
         if frame(photo) != nil { return (.ready, nil) }
         if unsupported(photo.digest), let reason = failure(photo.digest) { return (.failed(reason), nil) }
@@ -601,21 +601,23 @@ package actor EngineQueue {
                 let source: EngineFrame
                 // Once Grid has settled, let two admitted reads run alongside
                 // the current reduction. Keep the first tiles and Develop first.
-                if fresh, overlap, !underPressure, unpacking < 2 {
+                if fresh, (imaging?.memory ?? 0) >= 24 << 30, !underPressure, unpacking < 2 {
                     unpacking += 1
                     defer { unpacking -= 1 }
                     source = try await Self.openForZoom(photo)
                     try Task.checkCancellation()
                     // The canvas may have prepared the same RAW during the read.
                     if self.frame(photo.digest, colour: plain.rawColour) != nil { return (.ready, source) }
-                } else if keep, let original, !fresh, original.frame.colour != plain.rawColour {
-                    // Fit can read the unchanged original. Only a later settled
-                    // or zoomed request needs another full-size filtered plane.
+                } else if imaging == nil, let original, !fresh {
+                    // Only a settled or zoomed request needs a new native plane.
                     source = original.frame
+                } else if imaging == nil, !keep {
+                    // Without a native cache, filter straight into Fit.
+                    source = try EngineFrame(Imaging.verifiedOriginal(photo))
                 } else {
                     source = try native(photo, keep: keep)
                 }
-                full = source
+                full = imaging == nil ? nil : source
                 frame = try source.preview(plain)
                 try Task.checkCancellation()
                 // Only a fresh decode verified the digest against this file.

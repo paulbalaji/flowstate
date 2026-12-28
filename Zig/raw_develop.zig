@@ -747,17 +747,16 @@ pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?
 pub export fn sg_raw_colour_reduce(src: *const Prepared, w: usize, h: usize, amount: f32, detail: f32, smoothness: f32, out: *?*Prepared) c_int {
     if (!src.input.built_in or src.input.imported or src.source != null or src.reduced) return 2;
     for ([_]f32{ amount, detail, smoothness }) |value| if (!(value >= 0 and value <= 100)) return 8;
-    if (comptime @import("builtin").os.tag != .macos or @import("builtin").is_test) {
-        if (@import("builtin").os.tag != .macos or src.colour.buffer == null) {
-            var filtered: ?*Prepared = null;
-            const status = sg_raw_colour(src, amount, detail, smoothness, &filtered);
-            if (status != 0) return status;
-            defer sg_raw_release(filtered);
-            return sg_raw_reduce(filtered, w, h, out);
-        }
+    if (@import("builtin").os.tag != .macos or (@import("builtin").is_test and src.colour.buffer == null)) {
+        var filtered: ?*Prepared = null;
+        const status = sg_raw_colour(src, amount, detail, smoothness, &filtered);
+        if (status != 0) return status;
+        defer sg_raw_release(filtered);
+        return sg_raw_reduce(filtered, w, h, out);
     }
     const settings = stages.Settings{ .chroma = amount, .chroma_detail = detail, .smoothness = smoothness };
-    const filter = if (src.chroma_calibration) |*cal| cal.parameters(src.sensorWidth(), src.width * src.height / src.sensorWidth(), &settings) else null;
+    const width, const height = src.rotation.size(src.width, src.height);
+    const filter = if (src.chroma_calibration) |*cal| cal.parameters(width, height, &settings) else null;
     return reduce(src, w, h, out, false, filter);
 }
 
@@ -2704,7 +2703,7 @@ test "Metal colour reduction preserves native area means and calibrated noise ac
         src.camera_profile = measured.eos5d4;
         src.rotation = @fromBackingInt(@intCast(turn));
         src.iso = iso;
-        src.noise = .{ .a = @splat(0.0004), .b = @splat(1e-7) };
+        src.noise = raw_noise.measured(.q3, iso) orelse .{ .a = @splat(0.0004), .b = @splat(1e-7) };
         src.input.built_in = true;
         src.chroma_calibration = try colourCalibration(&src);
         src.meter = try gpu.meterCamera(&src.colour.buffer, pixels, src.sensorWidth());
@@ -2713,6 +2712,16 @@ test "Metal colour reduction preserves native area means and calibrated noise ac
             var filtered: ?*Prepared = null;
             try t.expectEqual(0, sg_raw_colour(&src, amount, 62, 37, &filtered));
             defer sg_raw_release(filtered);
+            var unmetered = src;
+            unmetered.colour.buffer = null;
+            var expected: ?*Prepared = null;
+            try t.expectEqual(0, sg_raw_colour(&unmetered, amount, 62, 37, &expected));
+            defer sg_raw_release(expected);
+            for (expected.?.colour.storage, filtered.?.colour.storage) |a, b| {
+                for (a, b) |x, y| try t.expect(@abs(@as(i32, x) - y) <= 2);
+            }
+            // Compare the area and bucket arithmetic on exactly the same
+            // rounded samples, independent of the filter's rounding above.
             var reference = filtered.?.*;
             reference.colour.buffer = null;
             var cpu: ?*Prepared = null;

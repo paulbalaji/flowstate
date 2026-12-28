@@ -435,11 +435,17 @@ fn filter(allocator: std.mem.Allocator, source: []const Pixel, w: usize, model: 
 
 pub fn apply(allocator: std.mem.Allocator, source: []const Pixel, w: usize, cal: *const Calibration, settings: *const @import("develop.zig").Settings, camera: ?*?*@import("preview.zig").CameraBuffer) !?[]Pixel {
     const h = source.len / w;
-    const cols = (w + side - 1) / side;
-    const rows = (h + side - 1) / side;
     const parameters = cal.parameters(w, h, settings) orelse return null;
     const metal = @import("builtin").os.tag == .macos and (!@import("builtin").is_test or (camera != null and camera.?.* != null));
-    const count = if (metal) 0 else rows * cols;
+    const pixels = try @import("pages.zig").buffer(allocator, Pixel, source.len);
+    errdefer allocator.free(pixels);
+    if (metal) {
+        try @import("preview.zig").colourCamera(camera.?, source, pixels, parameters, cal);
+        return pixels;
+    }
+    const cols = (w + side - 1) / side;
+    const rows = (h + side - 1) / side;
+    const count = rows * cols;
     const cells = try allocator.alloc(RGB, 2 * count);
     defer allocator.free(cells);
     const high = cal.high;
@@ -447,8 +453,6 @@ pub fn apply(allocator: std.mem.Allocator, source: []const Pixel, w: usize, cal:
     defer allocator.free(rest);
     const gains = try allocator.alloc(f32, rest.len);
     defer allocator.free(gains);
-    const pixels = try @import("pages.zig").buffer(allocator, Pixel, source.len);
-    errdefer allocator.free(pixels);
     const guide = Guide{
         .source = source,
         .pixels = pixels,
@@ -471,10 +475,6 @@ pub fn apply(allocator: std.mem.Allocator, source: []const Pixel, w: usize, cal:
         .read = cal.read,
         .rate = cal.rate,
     };
-    if (metal) {
-        try @import("preview.zig").colourCamera(camera.?, source, pixels, parameters, cal);
-        return pixels;
-    }
     const n = @min(48, rows);
     strips(&guide, rows, n, Guide.means);
     if (high) {
