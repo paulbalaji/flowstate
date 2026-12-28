@@ -166,7 +166,7 @@ fn write(out: *Writer, raw: *const Raw, camera: Str, width: usize, height: usize
     try out.switched("HasSettings", true);
     try out.switched("HasCrop", crop);
     try out.switched("AlreadyApplied", false);
-    // The look decides the treatment. Without its own flag Classic 16.1 opens Monochrome in colour.
+    // Classic 16.1 opened Monochrome in colour when only the outer flag was set, and saved False here.
     try out.print(">\n<crs:Look><rdf:Description crs:Name=\"{s}\" crs:Amount=\"1\"><crs:Parameters", .{
         if (s.black_and_white) @as(Str, "Adobe Monochrome") else "Adobe Color",
     });

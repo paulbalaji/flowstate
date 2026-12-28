@@ -142,7 +142,7 @@ Adobe documents [Classic disk export](https://helpx.adobe.com/lightroom-classic/
 
 Lightroom Classic 16.1 (process 15.4) read copies from all seven cameras. Crops with a turn and an angle landed within 0.3 px at 3000 px, both kinds of gradient sat where they should, and stars, credits, keywords, glow, curves and base profiles arrived. Colours look close, not identical, because the profiles differ. Three things failed and were changed:
 
-- Monochrome opened in colour. Lightroom takes the treatment from the `ConvertToGrayscale` inside the look, which we now write as it saves it. Not yet seen in Lightroom.
+- Monochrome opened in colour. We had set `ConvertToGrayscale` outside the look only, and Lightroom saved `False` inside it. We now set both, on the assumption that the inner one decides. Not yet seen in Lightroom.
 - It keeps the mode of a Guided Upright and drops the matrix. Auto and Guides are left out and listed. The Transform sliders have fields of their own and are written, not yet compared at other values than zero.
 - It read `xmpDM:pick` as no flag, although [Adobe documents flags in XMP since 13.2](https://helpx.adobe.com/lightroom-classic/desktop/organize-photos-in-lightroom-classic/flag-label-rate-photos.html). We no longer write flags.
 
