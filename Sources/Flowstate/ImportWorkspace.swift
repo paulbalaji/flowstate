@@ -44,6 +44,58 @@ struct ImportMode: Equatable {
     var roots = [URL]()
     var mounts = 0
 
+    enum Area { case photos, names, newName, field }
+    var area = Area.photos
+    var people = [String]()
+    var destinations = [String: CardImport.Destination]()
+
+    // The first key can arrive before SwiftUI has put the page on screen.
+    func opened(in lib: Library) {
+        area = .photos
+        destinations = (try? lib.catalogue.importDestinations()) ?? [:]
+        people = PhotographerList.people(lib.photos, known: lib.credits + destinations.keys)
+    }
+
+    func choose(_ person: String) {
+        (addingPerson, name, area) = (false, person, .names)
+    }
+
+    func add() {
+        (addingPerson, name, area) = (true, "", .field)
+    }
+
+    func handle(_ event: NSEvent, in lib: Library) -> Bool {
+        let flags = event.modifierFlags
+        guard !roots.isEmpty || message != nil || lib.offeredCard != nil || !lib.reviewAdditions.isEmpty || !lib.droppedFiles.isEmpty,
+              flags.isDisjoint(with: [.command, .control, .option]) else { return false }
+        switch event.keyCode {
+        case 48:
+            guard !lib.keyboard.reachesAll() else { return false }
+            if flags.contains(.shift) {
+                guard area != .photos else { return false }
+                area = .photos
+            } else {
+                guard area == .photos else { area = .photos; return false }
+                area = people.isEmpty ? .field : .names
+            }
+        case 125, 126:
+            guard area == .names || area == .newName else { return false }
+            let step = event.keyCode == 126 ? -1 : 1
+            let choices = [""] + people
+            if area == .newName {
+                if step < 0 { area = .names }
+            } else if let index = choices.firstIndex(of: name.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                if choices.indices.contains(index + step) { choose(choices[index + step]) }
+                else if step > 0 { area = .newName }
+            } else { choose("") }
+        case 36, 49, 76:
+            guard area == .newName else { return false }
+            add()
+        default: return false
+        }
+        return true
+    }
+
     func disconnected() {
         probing?.cancel()
         checking = false
@@ -61,14 +113,9 @@ struct ImportWorkspace: View {
     let lib: Library
     let projects: Projects
     @Bindable var draft: ImportDraft
-    @ViewState private var destinations = [String: CardImport.Destination]()
     private struct Check: Equatable { let saved: CardImport.Destination?, mount: Int }
     @ViewState private var checked: (saved: CardImport.Destination, available: Bool)?
     @FocusState private var enteringCredit: Bool
-    @FocusState private var hasKeys: Bool
-    private enum Area { case photos, names, newName }
-    @ViewState private var area = Area.photos
-    @ViewState private var people = [String]()
     @ViewState private var regular: String?
     @ViewState private var overPeople = false
     @ViewState private var free: Int64?
@@ -81,13 +128,13 @@ struct ImportWorkspace: View {
     private var credit: String { draft.name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var saved: CardImport.Destination? {
         guard copy, draft.picked == nil else { return nil }
-        return destinations[credit] ?? destinations[""]
+        return draft.destinations[credit] ?? draft.destinations[""]
     }
     /// Nothing until the saved folder has been found.
     private var available: Bool? { checked?.saved == saved ? checked?.available : nil }
     private var destination: URL? { draft.picked ?? (available == true ? saved?.folder : nil) }
     private var byPhotographer: Bool {
-        !credit.isEmpty && (draft.subfolderChoice ?? destinations[credit]?.subfolder ?? true)
+        !credit.isEmpty && (draft.subfolderChoice ?? draft.destinations[credit]?.subfolder ?? true)
     }
 
     private var photographer: some View {
@@ -103,62 +150,21 @@ struct ImportWorkspace: View {
     private func photographers(rows: Int) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             SectionTitle("Photographer").accessibilityAddTraits(.isHeader)
-            PhotographerList(name: $draft.name, adding: draft.addingPerson, people: people, regular: regular, rows: rows,
-                             focused: hasKeys && area != .photos, onNew: area == .newName, reachesAll: lib.keyboard.reachesAll(),
-                             typing: $enteringCredit, choose: choose, add: add)
+            PhotographerList(name: $draft.name, adding: draft.addingPerson, people: draft.people, regular: regular, rows: rows,
+                             focused: draft.area == .names || draft.area == .newName, onNew: draft.area == .newName,
+                             reachesAll: lib.keyboard.reachesAll(), typing: $enteringCredit, choose: draft.choose, add: draft.add)
                 .onHover { overPeople = $0 }
         }
     }
 
-    private func choose(_ person: String) {
-        (draft.addingPerson, draft.name, area) = (false, person, .names)
-        hasKeys = true
-    }
-
-    private func add() {
-        (draft.addingPerson, draft.name, area) = (true, "", .photos)
-        // The field isn't there yet.
-        Task { enteringCredit = true }
-    }
-
-    // Tab and the next arrow can arrive together. Both go to the same view.
-    private func importKey(_ press: KeyPress) -> KeyPress.Result {
-        if press.key == .tab {
-            guard !lib.keyboard.reachesAll() else { return .ignored }
-            if press.modifiers == .shift, area != .photos { area = .photos }
-            else if press.modifiers.isEmpty, area == .photos {
-                if people.isEmpty { enteringCredit = true } else { area = .names }
-            } else { return .ignored }
-            return .handled
-        }
-        guard area != .photos else { return .ignored }
-        switch press.key {
-        case .upArrow, .downArrow:
-            let step = press.key == .upArrow ? -1 : 1
-            let choices = [""] + people
-            if area == .newName {
-                if step < 0 { area = .names }
-            } else if let index = choices.firstIndex(of: credit) {
-                if choices.indices.contains(index + step) { choose(choices[index + step]) }
-                else if step > 0 { area = .newName }
-            } else { choose("") }
-        default:
-            guard area == .newName else { return .ignored }
-            add()
-        }
-        return .handled
-    }
-
-    private func listPeople() { people = PhotographerList.people(lib.photos, known: lib.credits + destinations.keys) }
-
     /// Nobody's place in the list changes under the pointer or once someone has been chosen.
     private func findRegular() async {
         regular = nil
-        guard !people.isEmpty, !selection.scanning, !selection.files.isEmpty else { return }
+        guard !draft.people.isEmpty, !selection.scanning, !selection.files.isEmpty else { return }
         let found = await CardImport.regular(selection.files, in: lib.photos)
-        guard !Task.isCancelled, let found, let place = people.firstIndex(of: found) else { return }
+        guard !Task.isCancelled, let found, let place = draft.people.firstIndex(of: found) else { return }
         regular = found
-        if draft.name.isEmpty, !draft.addingPerson, !overPeople { people.insert(people.remove(at: place), at: 0) }
+        if draft.name.isEmpty, !draft.addingPerson, !overPeople { draft.people.insert(draft.people.remove(at: place), at: 0) }
     }
 
     /// Without a name the photos go straight into the chosen folder.
@@ -212,9 +218,15 @@ struct ImportWorkspace: View {
                 .fixedSize(horizontal: false, vertical: true)
             Hairline()
             Group {
-                if people.isEmpty { photographer } else { photographers(rows: height < 640 ? 2 : 6) }
+                if draft.people.isEmpty { photographer } else { photographers(rows: height < 640 ? 2 : 6) }
             }
             .id(copy)
+            .onChange(of: draft.area, initial: true) {
+                if draft.area == .field {
+                    draft.area = .photos
+                    enteringCredit = true
+                }
+            }
         }
         .padding(Style.edge)
     }
@@ -364,12 +376,6 @@ struct ImportWorkspace: View {
                     empty(area.size.height)
                 } else {
                     ImportGrid(selection: selection, checking: draft.checking)
-                        .background {
-                            Color.clear.focusable().focusEffectDisabled().focused($hasKeys)
-                                .takesKeys(lib.keyboard) { if lib.sheet == .ingest { hasKeys = true } }
-                                .onChange(of: hasKeys) { if !hasKeys { self.area = .photos } }
-                                .onKeyPress(keys: [.tab, .upArrow, .downArrow, .return, .space], action: importKey)
-                        }
                     settings(area.size.height).frame(width: min(310, max(260, area.size.width * 0.24)))
                 }
             }
@@ -386,8 +392,6 @@ struct ImportWorkspace: View {
         .buttonStyle(StudioButtonStyle())
         .toggleStyle(StudioToggleStyle()).font(.system(size: 12))
         .onAppear {
-            destinations = (try? lib.catalogue.importDestinations()) ?? [:]
-            listPeople()
             guard draft.roots.isEmpty else { return }
             if !lib.reviewAdditions.isEmpty {
                 select(lib.reviewAdditions, review: true)
@@ -430,13 +434,14 @@ struct ImportWorkspace: View {
         let folders = Set(roots.map { $0.hasDirectoryPath ? $0 : $0.deletingLastPathComponent() })
         draft.probing?.cancel()
         selection.reset()
+        let replacing = !draft.roots.isEmpty
         draft.roots = roots
         draft.message = nil
         draft.checking = true
         draft.probing = Task {
             let cards = await Self.cards(folders)
             guard !Task.isCancelled, lib.importDraft === draft else { return }
-            show(roots, cards: cards, folderCount: folders.count, review: review)
+            show(roots, cards: cards, replacing: replacing, folderCount: folders.count, review: review)
             if !review, cards.isEmpty, roots.count == 1, first.hasDirectoryPath,
                let folder = try? await Library.checkedFolder(first), !Task.isCancelled {
                 draft.trackable = folder
@@ -444,10 +449,15 @@ struct ImportWorkspace: View {
         }
     }
 
-    private func show(_ roots: [URL], cards: Set<URL>, folderCount: Int, review: Bool) {
+    private func show(_ roots: [URL], cards: Set<URL>, replacing: Bool, folderCount: Int, review: Bool) {
         guard let first = roots.first else { return }
-        let changed = cards != lib.importCards
-        if changed { draft.name = ""; draft.addingPerson = false; draft.picked = nil; draft.subfolderChoice = nil; listPeople() }
+        if replacing, cards != lib.importCards {
+            draft.name = ""
+            draft.addingPerson = false
+            draft.picked = nil
+            draft.subfolderChoice = nil
+            draft.opened(in: lib)
+        }
         lib.offeredCard = nil
         lib.importCards = cards
         draft.checking = false

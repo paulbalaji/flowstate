@@ -1958,11 +1958,16 @@ let menuCheck = "--check-menu"
     defer { named.close() }
     named.lib.keyboard.reachesAll = { false }
     for turn in ["first", "second"] {
-        try named.open(card, "Import 2 photos")
-        try named.someoneHasKeys(after: "Import, \(turn) time,")
-        try named.key(125, "\u{F701}")
-        guard named.spoken.isSelected("From the photo") else { throw Failure("↓ in the grid assigns a photographer") }
-        // Both events can arrive before the next layout.
+        if turn == "first" {
+            try named.open(card, "Import 2 photos")
+            try named.key(125, "\u{F701}")
+            guard named.spoken.isSelected("From the photo") else { throw Failure("↓ in the grid assigns a photographer") }
+        } else {
+            // No turn for SwiftUI to give Import the keyboard before Tab.
+            named.lib.offeredCard = card
+            try named.sendKey(34, "i", [.command, .shift])
+            guard named.lib.sheet == .ingest else { throw Failure("⇧⌘I did not open Import") }
+        }
         let before = named.spoken.layouts()
         let pair = try [named.keyEvent(48, "\t"), named.keyEvent(125, "\u{F701}")]
         for event in pair.reversed() { NSApp.postEvent(event, atStart: true) }
@@ -2000,7 +2005,6 @@ let menuCheck = "--check-menu"
     empty.lib.keyboard.reachesAll = { false }
     for turn in ["first", "second"] {
         try empty.open(card, "Import 2 photos")
-        try empty.someoneHasKeys(after: "Import without names, \(turn) time,")
         guard empty.typed == nil else { throw Failure("Import starts typing a photographer") }
         try empty.key(48, "\t")
         try empty.write("Pax")
