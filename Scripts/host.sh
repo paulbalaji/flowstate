@@ -35,7 +35,8 @@ tool() {
 case "$action" in
     test-host)
         tool KernelBench --check-only
-        tool Checks "$@"
+        # Says how busy the Mac was, too.
+        time tool Checks "$@"
         exit ;;
     checks) compile KernelBench; compile Checks; exit ;;
     app-checks)
