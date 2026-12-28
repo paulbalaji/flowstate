@@ -125,6 +125,7 @@ The pictures for 0.6.0 come from full window captures at 2640 × 1660, with a na
 | `stacks` | Library with four copies of Golden Valley, named Valley 01 to 04, in a closed stack beside eleven samples | None. 2160 wide. Phone 1040 × 980 at (450, 76) |
 | `stacks-open` | The same with the stack open | 1580 × 664 at (450, 76) |
 | `try-preset` | Try with fifteen samples, the made-up preset Evening Warmth and Fifty Mountain left out | 2640 × 1420 at (0, 0), resized to 2160 wide. Phone 910 × 1000 at (730, 0) of the narrow capture |
+| `import-photographers` | Import on Copy with ten samples, four made-up photographers and Ann Lee ticked. The samples on the card and her photo in the project have the same made-up camera serial number | 1380 × 552 at (1256, 94). Phone 836 × 552 at (1800, 94). Leave out the source path and the free space, which are those of the Mac |
 
 The blog uses tighter crops of these captures to show just the dialogue.
 
