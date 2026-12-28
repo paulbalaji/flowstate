@@ -2598,7 +2598,7 @@ final class Library {
         defer { if generation == jobGeneration { exporting = exporting.mapValues { _ in .unfinished } } }
         status = "Exporting 0 of \(batch.count)"
         unfinished = UnfinishedWork(left: batch.count, total: batch.count)
-        let results = try await worker.export(batch, journal: journal) { [self] finished, ids, failed in
+        let results = try await viewer.export(batch, journal: journal) { [self] finished, ids, failed in
             guard generation == jobGeneration else { return }
             if !Task.isCancelled {
                 for id in ids { exporting[id] = failed.contains(id) ? .unfinished : nil }

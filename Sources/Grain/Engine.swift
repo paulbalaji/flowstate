@@ -765,18 +765,20 @@ extension Imaging {
         try Task.checkCancellation()
         let width = Int(picture.extent.width), height = Int(picture.extent.height)
         try Self.checkMemory(width, height, memory: memory)
-        let bytes = width * height * 8
-        let pages = try Self.allocatePages(bytes)
-        defer { munmap(pages, bytes) }
-        let source = pages.bindMemory(to: UInt16.self, capacity: bytes / 2)
-        try renderProPhoto(picture, width, source)
-        try edits.repairs?.apply(to: source, width: width, height: height, nativeEdge: nativeEdge)
-        let prepared = try geometryOnly ? nil : brushMasks(edits, width, height) { picture }
-        let image = try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly, prepared: prepared) { develop in
-            try (geometryOnly ? Edits() : edits).withPictureSettings(develop) { settings in
-                settings.cancelled = Self.cancelled(width, height)
-                return try Self.engineImage(width, height, develop, alpha: true) { output, w, h in
-                    sg_rgb_look(source, width, height, max(nativeEdge, width, height), &settings, output.baseAddress, w, h)
+        let image = try autoreleasepool {
+            let bytes = width * height * 8
+            let pages = try Self.allocatePages(bytes)
+            defer { munmap(pages, bytes) }
+            let source = pages.bindMemory(to: UInt16.self, capacity: bytes / 2)
+            try renderProPhoto(picture, width, source)
+            try edits.repairs?.apply(to: source, width: width, height: height, nativeEdge: nativeEdge)
+            let prepared = try geometryOnly ? nil : brushMasks(edits, width, height) { picture }
+            return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly, prepared: prepared) { develop in
+                try (geometryOnly ? Edits() : edits).withPictureSettings(develop) { settings in
+                    settings.cancelled = Self.cancelled(width, height)
+                    return try Self.engineImage(width, height, develop, alpha: true) { output, w, h in
+                        sg_rgb_look(source, width, height, max(nativeEdge, width, height), &settings, output.baseAddress, w, h)
+                    }
                 }
             }
         }
@@ -793,9 +795,19 @@ extension Imaging {
         }
     }
 
-    private nonisolated func renderProPhoto(_ picture: CIImage, _ width: Int, _ address: UnsafeMutablePointer<UInt16>) throws {
+    fileprivate nonisolated func renderProPhoto(_ picture: CIImage, _ width: Int, _ address: UnsafeMutablePointer<UInt16>) throws {
         guard let space = Self.proPhotoSpace() else { throw Failure("Could not read the image.") }
-        context.render(picture, toBitmap: address, rowBytes: width * 8, bounds: picture.extent, format: .RGBA16, colorSpace: space)
+        // Core Image also allocates a conversion target. Bound it on smaller
+        // Macs. Core Image counts from the bottom, the samples from the top.
+        let height = Int(picture.extent.height)
+        let rows = memory < 16 << 30 && width * height > 2048 * 2048 ? 256 : max(1, height)
+        for y in stride(from: 0, to: height, by: rows) {
+            try Task.checkCancellation()
+            var box = picture.extent
+            box.size.height = CGFloat(min(rows, height - y))
+            box.origin.y = picture.extent.maxY - CGFloat(y) - box.height
+            context.render(picture, toBitmap: address + y * width * 4, rowBytes: width * 8, bounds: box, format: .RGBA16, colorSpace: space)
+        }
     }
 
     // Before and After asks for the unedited picture too, so that one replaces nothing.
@@ -888,10 +900,11 @@ extension EngineQueue {
                 guard try stamp.verifiedDigest(photo.url) == photo.digest else { throw Failure("Original changed since import.") }
                 let decoded = try picture ?? imaging.decodePicture(photo.url)
                 let dimensions = decoded.extent.size
-                let samples = try imaging.proPhoto(decoded, Int(dimensions.width), Int(dimensions.height))
+                let samples = try PictureSamples(width: Int(dimensions.width), height: Int(dimensions.height))
+                try imaging.renderProPhoto(decoded, Int(dimensions.width), samples.pixels)
                 try Task.checkCancellation()
                 guard try stamp.refreshed(photo.url, digest: photo.digest) != nil else { throw Failure("Original changed since import.") }
-                finished = (photo.digest, dimensions, try PictureSamples(samples))
+                finished = (photo.digest, dimensions, samples)
             }
             guard let finished else { return nil }
             size = finished.size

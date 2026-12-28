@@ -1,3 +1,4 @@
+import CoreImage
 import CryptoKit
 import Foundation
 import GrainZig
@@ -811,11 +812,18 @@ extension Imaging {
                 let (image, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA8, includeCredit: options.includeCredit)
                 return (try exportJPEG(image, options: options, metadata: metadata), Picture(image)?.signature)
             }
-            guard let space = options.space.space else { throw Failure("\(options.space.rawValue) is unavailable on this Mac.") }
-            let (image, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16, outputSpace: space,
-                                                    includeCredit: options.includeCredit)
+            guard let space = options.space.space, let working = Self.proPhotoSpace() else {
+                throw Failure("\(options.space.rawValue) is unavailable on this Mac.")
+            }
+            // Finish reconstruction before allocating the converted picture.
+            let (image, metadata, signature) = try autoreleasepool {
+                let (source, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16,
+                                                         outputSpace: working, includeCredit: options.includeCredit)
+                let converted = try context.convertedForTIFF(source, space: space)
+                return (converted, metadata, Picture(converted)?.signature)
+            }
             try Task.checkCancellation()
-            return (try exportTIFF(image, metadata: metadata), Picture(image)?.signature)
+            return (try exportTIFF(image, metadata: metadata), signature)
         }
     }
 }
@@ -827,6 +835,9 @@ extension Imaging {
                                     progress: @MainActor @Sendable (Int, [Photo.ID], Set<Photo.ID>) -> Void = { _, _, _ in }) async throws -> [DeliveryReport] {
         await journal?.beginExport(batch.originals)
         let options = batch.options
+        if memory < 16 << 30, options.format != .raw {
+            await releaseNativeSamples()
+        }
         let workers = batch.workers(memory: memory)
         let parent = batch.parent.reconnected(at: batch.location)
         let hold = parent.hold()
@@ -862,5 +873,44 @@ extension Imaging {
             }
             return results
         }
+    }
+}
+
+private extension CIContext {
+    // Bound Core Image scratch space. The signature and TIFF share these pages.
+    func convertedForTIFF(_ picture: CGImage, space: CGColorSpace) throws -> CGImage {
+        if space == picture.colorSpace { return picture }
+        let w = picture.width, h = picture.height
+        let stride = w * 8
+        let pages = try Imaging.allocatePages(h * stride)
+        var pixels = Data(bytesNoCopy: pages, count: h * stride, deallocator: .unmap)
+        try pixels.withUnsafeMutableBytes { buffer in
+            guard let dst = buffer.baseAddress else { throw Failure("Could not create the image.") }
+            for y in Swift.stride(from: 0, to: h, by: 256) {
+                try Task.checkCancellation()
+                try autoreleasepool {
+                    let rows = min(h - y, 256)
+                    guard let strip = picture.cropping(to: CGRect(x: 0, y: y, width: w, height: rows)) else {
+                        throw Failure("Could not create the image.")
+                    }
+                    let image = CIImage(cgImage: strip)
+                    guard let band = createCGImage(image, from: image.extent, format: .RGBA16, colorSpace: space),
+                          let bytes = band.dataProvider?.data, let data = CFDataGetBytePtr(bytes),
+                          band.bytesPerRow >= stride, CFDataGetLength(bytes) >= rows * band.bytesPerRow else {
+                        throw Failure("Could not create the image.")
+                    }
+                    for i in 0..<rows {
+                        memcpy(dst + (y + i) * stride, data + i * band.bytesPerRow, stride)
+                    }
+                }
+            }
+        }
+        let layout = CGBitmapInfo.byteOrder16Little.rawValue | picture.alphaInfo.rawValue
+        guard let provider = CGDataProvider(data: pixels as CFData),
+              let result = CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64,
+                                   bytesPerRow: stride, space: space, bitmapInfo: CGBitmapInfo(rawValue: layout),
+                                   provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        else { throw Failure("Could not create the image.") }
+        return result
     }
 }

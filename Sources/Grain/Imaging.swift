@@ -80,6 +80,14 @@ package actor Imaging {
         context.clearCaches()
     }
 
+    // The visible canvas and detail tile own their pixels. A later pan
+    // can read the native samples again after a large export.
+    func releaseNativeSamples() async {
+        activePicture?.original = nil
+        await engine.retainOnly(nil)
+        context.clearCaches()
+    }
+
     package func trimCaches(keeping photo: Photo?) async {
         frames.withLock { cache in
             cache = cache.mapValues { frames in
@@ -171,7 +179,7 @@ package actor Imaging {
     // Measured at the peak of a full-size export with every control set.
     package static let bytesPerPixel = 64.0
     // The JPEG, HEIC, PNG or TIFF in Develop, in its own colour space.
-    private var activePicture: (digest: String, stamp: FileStamp, url: URL, frame: CIImage, original: CIImage)?
+    private var activePicture: (digest: String, stamp: FileStamp, url: URL, frame: CIImage, original: CIImage?)?
     private var activePreview: (file: URL, frame: CGImage)?
     private var listing: [String: [String]]?
     private nonisolated let unreadable: OSAllocatedUnfairLock<Set<Photo.ID>>
@@ -1283,14 +1291,39 @@ package actor Imaging {
         }
     }
 
+    private final class TIFFBuffer {
+        var data: Data
+        var used = 0
+
+        init(_ size: Int) throws {
+            data = Data(bytesNoCopy: try Imaging.allocatePages(size), count: size, deallocator: .unmap)
+        }
+
+        func write(_ bytes: UnsafeRawPointer, _ count: Int) {
+            if count > data.count - used { data.count = used + count }
+            data.withUnsafeMutableBytes { dst in
+                dst[used..<(used + count)].copyBytes(from: UnsafeRawBufferPointer(start: bytes, count: count))
+            }
+            used += count
+        }
+    }
+
     func exportTIFF(_ image: CGImage, metadata: [CFString: Any] = [:]) throws -> Data {
-        let data = NSMutableData()
-        guard let writer = CGImageDestinationCreateWithData(data, UTType.tiff.identifier as CFString, 1, nil) else {
+        // Write into the pages the publisher will read. Allow space for
+        // metadata so normal exports never grow a second full-size buffer.
+        let buffer = try TIFFBuffer(image.bytesPerRow * image.height + (1 << 20))
+        var callbacks = CGDataConsumerCallbacks(putBytes: { info, bytes, count in
+            guard let info else { return 0 }
+            Unmanaged<TIFFBuffer>.fromOpaque(info).takeUnretainedValue().write(bytes, count)
+            return count
+        }, releaseConsumer: nil)
+        guard let consumer = CGDataConsumer(info: Unmanaged.passUnretained(buffer).toOpaque(), cbks: &callbacks),
+              let writer = CGImageDestinationCreateWithDataConsumer(consumer, UTType.tiff.identifier as CFString, 1, nil) else {
             throw Failure("Cannot write the image.")
         }
         CGImageDestinationAddImage(writer, image, metadata as CFDictionary)
         guard CGImageDestinationFinalize(writer) else { throw Failure("Cannot save the image.") }
-        return data as Data
+        return buffer.data.prefix(buffer.used)
     }
 
     package func writeRenderedTIFF(_ image: CGImage, to destination: URL) throws {

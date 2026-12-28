@@ -399,7 +399,8 @@ Develop starts immediately. Grid and Try take the next places, then Add and expo
 The process budget is 2.5 GB below 16 GiB of RAM, 5 GB from 16 GiB, 8 GB from 24 GiB and 12 GB from 36 GiB.
 Memory pressure, serious heat or Low Power Mode restrict queued work to one photo at a time.
 Export allows up to three originals at 64 bytes per pixel before resizing. Replacements stay serial.
-Temporary RGB buffers use anonymous pages to give memory back when each image is released.
+Release RGB scratch before converting the finished picture. For TIFF, convert 256 rows at a time and reuse the converted pixels for Find Original.
+Below 16 GiB, a rendered export releases cached native samples. The canvas and visible tile stay on screen. A later pan can read the original again.
 
 Only Develop needs the unfiltered camera pixels to change colour noise reduction again. Export releases them and the file bytes before rendering.
 Releasing the RAW only at sRGB conversion still peaked at 2,662 MB with the 8 GB budget. Lowering Core Image’s memory target reached 2,518 MB. Converting in strips changed 14 of 20 JPEGs.
