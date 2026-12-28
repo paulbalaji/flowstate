@@ -132,7 +132,7 @@ extension Imaging {
                 }
                 return every.flatMap { [file($0), beforeLamps($0)] }.compactMap(\.self) + keys.prefix(1).compactMap(file)
             }
-            // The grid draws an edit without saving it. Until Loupe or Develop does, the photo before its edits stands in.
+            // Until the grid has shown an edit, the photo before it stands in.
             let unedited = files([Self.key(photo, "grid"), Self.key(photo, "embedded")])
             let edited = photo.edits == photo.initialEdits ? [] : (try? gridKey(photo)).map { files([$0]) } ?? []
             for (index, file) in (edited + unedited).enumerated() {

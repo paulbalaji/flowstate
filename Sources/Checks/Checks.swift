@@ -102,6 +102,7 @@ import UniformTypeIdentifiers
         try await exportFailureChecks(engine: engine, root: root)
         try await editSettingsChecks(root: root)
         try await engineChecks(photo, root: root)
+        try await savedTileChecks(root)
         try await canvasChecks(root)
         try await identityReplayChecks(root: root)
         try await originalAuditChecks(root: root)
