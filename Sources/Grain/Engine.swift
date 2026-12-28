@@ -117,9 +117,9 @@ package final class EngineFrame: @unchecked Sendable {
     }
 
     private init(_ source: EngineFrame, handle: OpaquePointer, width: Int, height: Int, filtered: RawColour? = nil,
-                 repairs: RepairRecord? = nil) {
+                 repairs: RepairRecord? = nil, reducedColour: RawColour? = nil) {
         self.source = filtered == nil && repairs == nil ? nil : source
-        colour = filtered ?? source.colour
+        colour = reducedColour ?? filtered ?? source.colour
         self.repairs = repairs
         originalSize = source.originalSize
         (self.handle, self.width, self.height, asShot) = (handle, width, height, source.asShot)
@@ -140,7 +140,7 @@ package final class EngineFrame: @unchecked Sendable {
 
     // Fit and thumbnails repair the reduced frame, so a marker can be dragged live.
     func preview(_ edits: Edits, edge: Int = 2048) throws -> EngineFrame {
-        try whole.filtered(edits.rawColour).reduced(edge: edge).repaired(edits.repairs)
+        try whole.reduced(edge: edge, changing: edits.rawColour).repaired(edits.repairs)
     }
 
     // The frame for Loupe's file. Noisy photos are reduced after developing,
@@ -181,18 +181,23 @@ package final class EngineFrame: @unchecked Sendable {
     }
 
     // The copy owns its pixels and can outlive the full frame.
-    func reduced(edge: Int) throws -> EngineFrame {
+    func reduced(edge: Int, changing next: RawColour? = nil) throws -> EngineFrame {
         let scale = Double(edge) / Double(max(width, height))
-        guard scale < 1 else { return self }
+        guard scale < 1 else { return try next.map { try filtered($0) } ?? self }
         let w = Int((Double(width) * scale).rounded()), h = Int((Double(height) * scale).rounded())
         var frame: OpaquePointer?
-        let status = sg_raw_reduce(handle, w, h, &frame)
+        let status: Int32
+        if let next, next != colour {
+            status = sg_raw_colour_reduce((source ?? self).handle, w, h, next.amount, next.detail, next.smoothness, &frame)
+        } else {
+            status = sg_raw_reduce(handle, w, h, &frame)
+        }
         if status == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
         guard status == 0, let frame else {
             Logger().error("RAW preview failed with status \(status)")
             throw Failure("Could not prepare a preview of this RAW photo.")
         }
-        return EngineFrame(self, handle: frame, width: w, height: h)
+        return EngineFrame(self, handle: frame, width: w, height: h, reducedColour: next)
     }
 
     // Only the square under the eyedropper, from the picture with these edits.
@@ -603,6 +608,10 @@ package actor EngineQueue {
                     try Task.checkCancellation()
                     // The canvas may have prepared the same RAW during the read.
                     if self.frame(photo.digest, colour: plain.rawColour) != nil { return (.ready, source) }
+                } else if keep, let original, !fresh, original.frame.colour != plain.rawColour {
+                    // Fit can read the unchanged original. Only a later settled
+                    // or zoomed request needs another full-size filtered plane.
+                    source = original.frame
                 } else {
                     source = try native(photo, keep: keep)
                 }

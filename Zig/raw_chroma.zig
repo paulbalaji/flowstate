@@ -395,6 +395,37 @@ pub const Calibration = struct {
             .rate = all(1) / @max(all(1e-9), @max(shot, read / all(4096))),
         };
     }
+    pub fn parameters(cal: *const Calibration, w: usize, h: usize, settings: *const @import("develop.zig").Settings) ?Filter {
+        const extra = @max(0, (settings.chroma - 25) / 75);
+        const strength = std.math.lerp(cal.visible * 0.97, 1, extra) * @min(1, settings.chroma / 25);
+        if (strength == 0) return null;
+
+        return .{
+            .width = @intCast(w),
+            .height = @intCast(h),
+            .strength = strength,
+            .tolerance = 16 * (1.5 - settings.chroma_detail / 100) * (0.75 + settings.chroma / 100),
+            .radius = 1 + settings.smoothness / 50 + extra + @as(f32, if (cal.high) 1 else 0),
+            // Two at the default Smoothness. One would leave single cells of
+            // noise standing as coloured spots.
+            .margin = settings.smoothness / 25 + extra,
+            .weights = cal.weights,
+            .neutral = cal.neutral,
+            .gain = cal.gain,
+            .shot = cal.shot,
+            .read = cal.read,
+            .rate = cal.rate,
+        };
+    }
+
+    pub const Table = [3][64][2]f32;
+    pub fn table(cal: *const Calibration, dest: *Table) []const u8 {
+        if (!cal.high) return &.{};
+        for (dest, &cal.clips) |*channel, *clip| {
+            for (channel, clip.mean, clip.truth) |*entry, mean, truth| entry.* = .{ @floatCast(mean), @floatCast(truth) };
+        }
+        return std.mem.asBytes(dest);
+    }
 };
 
 fn filter(allocator: std.mem.Allocator, source: []const Pixel, w: usize, model: noise.Model, weights: [3]f32, neutral: [3]f64, iso: u32, settings: *const @import("develop.zig").Settings, camera: ?*?*@import("preview.zig").CameraBuffer) !?[]Pixel {
@@ -406,9 +437,7 @@ pub fn apply(allocator: std.mem.Allocator, source: []const Pixel, w: usize, cal:
     const h = source.len / w;
     const cols = (w + side - 1) / side;
     const rows = (h + side - 1) / side;
-    const extra = @max(0, (settings.chroma - 25) / 75);
-    const strength = std.math.lerp(cal.visible * 0.97, 1, extra) * @min(1, settings.chroma / 25);
-    if (strength == 0) return null;
+    const parameters = cal.parameters(w, h, settings) orelse return null;
     const metal = @import("builtin").os.tag == .macos and (!@import("builtin").is_test or (camera != null and camera.?.* != null));
     const count = if (metal) 0 else rows * cols;
     const cells = try allocator.alloc(RGB, 2 * count);
@@ -423,16 +452,14 @@ pub fn apply(allocator: std.mem.Allocator, source: []const Pixel, w: usize, cal:
     const guide = Guide{
         .source = source,
         .pixels = pixels,
-        .strength = strength,
-        .tolerance = 16 * (1.5 - settings.chroma_detail / 100) * (0.75 + settings.chroma / 100),
-        .radius = 1 + settings.smoothness / 50 + extra + @as(f32, if (high) 1 else 0),
+        .strength = parameters.strength,
+        .tolerance = parameters.tolerance,
+        .radius = parameters.radius,
         .high = high,
         .clips = cal.clips,
         .rest = rest,
         .gains = gains,
-        // Two at the default Smoothness. One would leave single cells of
-        // noise standing as coloured spots.
-        .margin = settings.smoothness / 25 + extra,
+        .margin = parameters.margin,
         .w = w,
         .cols = cols,
         .cells = cells[0..count],
@@ -445,7 +472,7 @@ pub fn apply(allocator: std.mem.Allocator, source: []const Pixel, w: usize, cal:
         .rate = cal.rate,
     };
     if (metal) {
-        try filterMetal(&guide, camera.?);
+        try @import("preview.zig").colourCamera(camera.?, source, pixels, parameters, cal);
         return pixels;
     }
     const n = @min(48, rows);
@@ -658,30 +685,6 @@ pub const Filter = extern struct {
     read: [3]f32,
     rate: [3]f32,
 };
-
-fn filterMetal(guide: *const Guide, camera: *?*@import("preview.zig").CameraBuffer) !void {
-    const settings = Filter{
-        .width = @intCast(guide.w),
-        .height = @intCast(guide.source.len / guide.w),
-        .strength = guide.strength,
-        .tolerance = guide.tolerance,
-        .radius = guide.radius,
-        .margin = guide.margin,
-        .weights = guide.weights,
-        .neutral = guide.neutral,
-        .gain = guide.gain,
-        .shot = guide.shot,
-        .read = guide.read,
-        .rate = guide.rate,
-    };
-    var table: [3][64][2]f32 = undefined;
-    if (guide.high) {
-        for (&table, &guide.clips) |*channel, *clip| {
-            for (channel, clip.mean, clip.truth) |*entry, mean, truth| entry.* = .{ @floatCast(mean), @floatCast(truth) };
-        }
-    }
-    try @import("preview.zig").colourCamera(camera, guide.source, guide.pixels, settings, if (guide.high) std.mem.asBytes(&table) else &.{}, guide.high);
-}
 
 test "Metal meters the input before colour noise and lends the filtered plane" {
     if (comptime @import("builtin").os.tag != .macos) return error.SkipZigTest;

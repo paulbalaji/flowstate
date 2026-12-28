@@ -620,8 +620,16 @@ pub fn meterCamera(camera: *?*CameraBuffer, source: []const [3]u16, width: usize
     return .{ .pivot_ev = reading[0], .bright = reading[1], .dark = reading[2] };
 }
 
-pub fn colourCamera(camera: *?*CameraBuffer, source: []const [3]u16, destination: [][3]u16, settings: @import("raw_chroma.zig").Filter, clips: []const u8, high: bool) !void {
+const chroma = @import("raw_chroma.zig");
+pub fn colourCamera(camera: *?*CameraBuffer, source: []const [3]u16, destination: [][3]u16, settings: chroma.Filter, cal: *const chroma.Calibration) !void {
     var plan = Plan{};
+    colourCells(&plan, camera.*, settings, cal.high);
+    plan.add("cameraRestore", @intFromBool(cal.high), settings.width, settings.height, .{ 0, 3, 1, 0 }, settings);
+    var table: chroma.Calibration.Table = undefined;
+    _ = try cameraPasses(camera, &plan, source, destination, cal.table(&table));
+}
+
+fn colourCells(plan: *Plan, camera: ?*CameraBuffer, settings: chroma.Filter, high: bool) void {
     const w = settings.width;
     const h = settings.height;
     const cols = (w + 7) / 8;
@@ -630,7 +638,7 @@ pub fn colourCamera(camera: *?*CameraBuffer, source: []const [3]u16, destination
     plan.sizes[3] = count * 12;
     plan.sizes[4] = count * 12;
     // Slot 11 borrows the immutable cell means from the original.
-    const means: u32 = if (camera.* != null) 11 else 7;
+    const means: u32 = if (camera != null) 11 else 7;
     if (means == 7) {
         plan.sizes[7] = count * 12;
         plan.add("cameraMeans", 0, cols, rows, .{ 0, 7, 0, 0 }, [2]u32{ w, h });
@@ -644,33 +652,41 @@ pub fn colourCamera(camera: *?*CameraBuffer, source: []const [3]u16, destination
     } else {
         plan.add("cameraCoarse", 0, cols, rows, .{ means, 4, 3, 0 }, settings);
     }
-    plan.add("cameraRestore", @intFromBool(high), w, h, .{ 0, 3, 1, 0 }, settings);
-    _ = try cameraPasses(camera, &plan, source, destination, clips);
 }
 
 const Curve = @import("raw_preview.zig").Curve;
-const CameraArea = extern struct { width: u32, height: u32, turn: u32, shot: [3]f32, read: [3]f32 };
+const CameraArea = extern struct { width: u32, height: u32, turn: u32, shot: [3]f32, read: [3]f32, filter: chroma.Filter };
 const CameraSpread = extern struct { cov: [6]f32, count: f32 };
 
-pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []const [3]u16, model: ?@import("raw_noise.zig").Model) !void {
+pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []const [3]u16, model: ?@import("raw_noise.zig").Model, filter: ?chroma.Filter) !void {
     const width, const height = src.rotation.size(src.width, src.height);
     const cols, const rows = src.rotation.size(dst.width, dst.height);
     const area = CameraArea{
         .width = @intCast(width),
         .height = @intCast(height),
         .turn = @backingInt(src.rotation),
+        .filter = filter orelse std.mem.zeroes(chroma.Filter),
         .shot = if (model) |m| @as(@Vector(3, f32), @floatCast(@as(@Vector(3, f64), m.a))) else @splat(0),
         .read = if (model) |m| @as(@Vector(3, f32), @floatCast(@as(@Vector(3, f64), m.b))) else @splat(0),
     };
     const count = cols * rows;
     var plan = Plan{};
-    plan.add("cameraReduce", @intFromBool(model != null), cols, rows, .{ 0, 1, if (model != null) 3 else 0, 0 }, area);
+    var table: chroma.Calibration.Table = undefined;
+    var clips: []const u8 = &.{};
+    var flags: u32 = @intFromBool(model != null);
+    if (filter) |settings| {
+        const cal = &src.chroma_calibration.?;
+        colourCells(&plan, src.colour.buffer, settings, cal.high);
+        flags |= if (cal.high) @as(u32, 6) else 2;
+        clips = cal.table(&table);
+    }
+    plan.add("cameraReduce", flags, cols, rows, .{ 0, 1, if (model != null) 8 else 0, if (filter != null) 3 else 0 }, area);
     if (model != null) {
         const stride: u32 = 2048;
-        plan.sizes[3] = count * @sizeOf(CameraSpread);
-        plan.sizes[4] = stride * 256 * @sizeOf(CameraSpread);
-        plan.add("cameraBuckets", 0, stride, 1, .{ 1, 3, 4, 0 }, @as(u32, @intCast(count)));
-        plan.add("cameraCurve", 0, 256, 1, .{ 4, 0, 0, 0 }, stride);
+        plan.sizes[8] = count * @sizeOf(CameraSpread);
+        plan.sizes[9] = stride * 256 * @sizeOf(CameraSpread);
+        plan.add("cameraBuckets", 0, stride, 1, .{ 1, 8, 9, 0 }, @as(u32, @intCast(count)));
+        plan.add("cameraCurve", 0, 256, 1, .{ 9, 0, 0, 0 }, stride);
     }
     const samples = std.mem.sliceAsBytes(pixels);
     var input: [*]f32 = undefined;
@@ -680,6 +696,7 @@ pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []cons
     defer sg_metal_release(metal);
     var seconds: f64 = 0;
     for (0..2) |_| {
+        if (clips.len != 0) @memcpy(@as([*]u8, @ptrCast(data))[0..clips.len], clips);
         if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) continue;
         if (model != null) {
             const curve = try allocator.create(Curve);

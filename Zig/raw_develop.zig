@@ -678,14 +678,14 @@ fn Reduction(comptime Sample: type) type {
         src: *const Prepared,
         dst: *const Prepared,
 
-        fn apply(src: *const Prepared, dst: *Prepared, input: []const Sample, output: []Linear) !void {
+        fn apply(src: *const Prepared, dst: *Prepared, input: []const Sample, output: []Linear, filter: ?chroma.Filter) !void {
             const native = if (src.noise) |m| m.scaled(@splat(65535), 1) else null;
             const calibration = measured.cameras.get(src.model);
             const noisy = Sample == Camera and native != null and !src.input.imported;
             const adjust = calibration.noise_curve and (src.iso == 0 or src.iso >= raw_noise.minimum_measured_iso);
             if (comptime Sample == Camera and @import("builtin").os.tag == .macos) {
                 if (dst.cube == null and (!@import("builtin").is_test or src.colour.buffer != null))
-                    return @import("preview.zig").reduceCamera(src, dst, input, if (noisy and adjust) native else null);
+                    return @import("preview.zig").reduceCamera(src, dst, input, if (noisy and adjust) native else null, filter);
             }
             const covariance: [][6]f32 = if (noisy and (adjust or (calibration.sample_noise and dst.cube != null))) try allocator.alloc([6]f32, output.len) else &.{};
             defer allocator.free(covariance);
@@ -740,15 +740,33 @@ fn Reduction(comptime Sample: type) type {
 }
 
 pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared) c_int {
-    return reduce(source, w, h, out, false);
+    return reduce(source, w, h, out, false, null);
+}
+
+// When only Fit needs a new amount, restore each site as the reducer reads it.
+pub export fn sg_raw_colour_reduce(src: *const Prepared, w: usize, h: usize, amount: f32, detail: f32, smoothness: f32, out: *?*Prepared) c_int {
+    if (!src.input.built_in or src.input.imported or src.source != null or src.reduced) return 2;
+    for ([_]f32{ amount, detail, smoothness }) |value| if (!(value >= 0 and value <= 100)) return 8;
+    if (comptime @import("builtin").os.tag != .macos or @import("builtin").is_test) {
+        if (@import("builtin").os.tag != .macos or src.colour.buffer == null) {
+            var filtered: ?*Prepared = null;
+            const status = sg_raw_colour(src, amount, detail, smoothness, &filtered);
+            if (status != 0) return status;
+            defer sg_raw_release(filtered);
+            return sg_raw_reduce(filtered, w, h, out);
+        }
+    }
+    const settings = stages.Settings{ .chroma = amount, .chroma_detail = detail, .smoothness = smoothness };
+    const filter = if (src.chroma_calibration) |*cal| cal.parameters(src.sensorWidth(), src.width * src.height / src.sensorWidth(), &settings) else null;
+    return reduce(src, w, h, out, false, filter);
 }
 
 // Cache the external profile transform for repeated preview and metering requests.
 pub export fn sg_raw_reference_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared) c_int {
-    return reduce(source, w, h, out, true);
+    return reduce(source, w, h, out, true, null);
 }
 
-fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, reference: bool) c_int {
+fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, reference: bool, filter: ?chroma.Filter) c_int {
     const src = source orelse return 1;
     if (out == null) return 1;
     if (w == 0 or h == 0 or w >= src.width or h >= src.height) return 2;
@@ -798,9 +816,9 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
         };
     }
     const result = if (src.colour.averages.len != 0)
-        Reduction(Linear).apply(src, dst, src.colour.averages, dst.colour.averages)
+        Reduction(Linear).apply(src, dst, src.colour.averages, dst.colour.averages, null)
     else
-        Reduction(Camera).apply(src, dst, src.pixels(src.colour), dst.colour.averages);
+        Reduction(Camera).apply(src, dst, src.pixels(src.colour), dst.colour.averages, filter);
     result catch |err| {
         sg_raw_release(dst);
         return cameraFailure(err, 5);
@@ -2687,6 +2705,8 @@ test "Metal colour reduction preserves native area means and calibrated noise ac
         src.rotation = @fromBackingInt(@intCast(turn));
         src.iso = iso;
         src.noise = .{ .a = @splat(0.0004), .b = @splat(1e-7) };
+        src.input.built_in = true;
+        src.chroma_calibration = try colourCalibration(&src);
         src.meter = try gpu.meterCamera(&src.colour.buffer, pixels, src.sensorWidth());
         defer src.colour.buffer.?.release();
         for ([_]f32{ 0, 1, 12, 25, 50, 100 }) |amount| {
@@ -2700,7 +2720,7 @@ test "Metal colour reduction preserves native area means and calibrated noise ac
             const cols = w / 4;
             try t.expectEqual(0, sg_raw_reduce(&reference, cols, cols * 2, &cpu));
             defer sg_raw_release(cpu);
-            try t.expectEqual(0, sg_raw_reduce(filtered, cols, cols * 2, &metal));
+            try t.expectEqual(0, sg_raw_colour_reduce(&src, cols, cols * 2, amount, 62, 37, &metal));
             defer sg_raw_release(metal);
             for (cpu.?.colour.averages, metal.?.colour.averages) |a, b| {
                 for (a, b) |x, y| try t.expectApproxEqAbs(x, y, 0.01);

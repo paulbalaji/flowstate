@@ -2365,9 +2365,7 @@ kernel void cameraDetail(device const RGB *ratios [[buffer(0)]], device const fl
     cells[i] = max(0.f, float3(ratios[i]) + back * gains[i]);
 }
 
-kernel void cameraRestore(device const packed_ushort3 *src [[buffer(0)]], device const RGB *cells [[buffer(1)]],
-                          device packed_ushort3 *dst [[buffer(2)]], constant cameraNoise::Filter &f [[buffer(5)]],
-                          uint2 p [[thread_position_in_grid]]) {
+inline ushort3 restored(device const packed_ushort3 *src, device const RGB *cells, constant cameraNoise::Filter &f, uint2 p, bool highISO) {
     using namespace cameraNoise;
     uint2 grid = (uint2(f.width, f.height) + 7) / 8;
     uint2 q = (p + 4) / 8;
@@ -2382,7 +2380,7 @@ kernel void cameraRestore(device const packed_ushort3 *src [[buffer(0)]], device
     float y = max(0.f, luminance(value, f));
     float3 noise = f.shot * value + float3(f.read);
     float sum = total(noise);
-    if (features) {
+    if (highISO) {
         float3 weights = f.weights;
         float spread = total(weights * weights * noise);
         float trust = clamp(2 * sum / max(1.f, total(ratio * ratio) * spread) - 1, 0.f, 1.f);
@@ -2391,7 +2389,13 @@ kernel void cameraRestore(device const packed_ushort3 *src [[buffer(0)]], device
     }
     float3 delta = ratio * y - value;
     float amount = min(1.f, (1 + f.tolerance * sum) / max(1.f, total(delta * delta)));
-    dst[i] = ushort3(clamp(value + delta * (f.strength * amount * amount) + .5f, 0.f, 65535.f));
+    return ushort3(clamp(value + delta * (f.strength * amount * amount) + .5f, 0.f, 65535.f));
+}
+
+kernel void cameraRestore(device const packed_ushort3 *src [[buffer(0)]], device const RGB *cells [[buffer(1)]],
+                          device packed_ushort3 *dst [[buffer(2)]], constant cameraNoise::Filter &f [[buffer(5)]],
+                          uint2 p [[thread_position_in_grid]]) {
+    dst[p.y*f.width + p.x] = restored(src, cells, f, p, features);
 }
 
 // Integer overlap on the native grid. Both moments use the rounded codes
@@ -2400,6 +2404,7 @@ kernel void cameraRestore(device const packed_ushort3 *src [[buffer(0)]], device
 struct CameraArea {
     uint width, height, turn;
     RGB shot, read;
+    cameraNoise::Filter filter;
 };
 struct CameraSpread {
     RGB diagonal, pairs;
@@ -2408,7 +2413,7 @@ struct CameraSpread {
 
 kernel void cameraReduce(device const packed_ushort3 *src [[buffer(0)]],
                          device RGB *out [[buffer(1)]], device CameraSpread *spread [[buffer(2)]],
-                         constant CameraArea &a [[buffer(5)]], uint2 p [[thread_position_in_grid]],
+                         device const RGB *cells [[buffer(3)]], constant CameraArea &a [[buffer(5)]], uint2 p [[thread_position_in_grid]],
                          uint2 size [[threads_per_grid]]) {
     uint2 sensor(a.width, a.height);
     uint2 lo = p * sensor, hi = lo + sensor;
@@ -2419,10 +2424,12 @@ kernel void cameraReduce(device const packed_ushort3 *src [[buffer(0)]],
         uint dy = min(hi.y, (y+1)*size.y) - max(lo.y, y*size.y);
         for (uint x = first.x; x <= last.x; ++x) {
             uint dx = min(hi.x, (x+1)*size.x) - max(lo.x, x*size.x);
-            long3 delta = long3(int3(src[y*sensor.x+x]) - base);
+            ushort3 code = features & 2 ? restored(src, cells, a.filter, uint2(x,y), features & 4)
+                                        : ushort3(src[y*sensor.x+x]);
+            long3 delta = long3(int3(code) - base);
             long3 weighted = delta * long(dx * dy);
             sum += weighted;
-            if (features) {
+            if (features & 1) {
                 squares += weighted * delta;
                 pairs += weighted.xxy * delta.yzz;
             }
@@ -2435,7 +2442,7 @@ kernel void cameraReduce(device const packed_ushort3 *src [[buffer(0)]],
     uint index = a.turn == 1 ? p.x * size.y + size.y - 1 - p.y :
                  a.turn == 3 ? (size.x - 1 - p.x) * size.y + p.y : p.y * size.x + p.x;
     out[index] = mean;
-    if (features) {
+    if (features & 1) {
         float3 diagonal = float3(squares) / area - offset * offset;
         float3 cross = float3(pairs) / area - offset.xxy * offset.yzz;
         float expected = cameraNoise::total(a.shot * mean + float3(a.read));

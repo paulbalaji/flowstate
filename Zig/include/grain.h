@@ -86,6 +86,9 @@ int32_t sg_raw_repair(const sg_raw_frame *source, const struct sg_spots *repairs
 // owns its camera averages and never retains the full frame. Use a distinct output slot.
 int32_t sg_raw_reduce(const sg_raw_frame *source, size_t width, size_t height,
                       sg_raw_frame **out);
+// Change native colour noise and reduce directly from the untouched original.
+int32_t sg_raw_colour_reduce(const sg_raw_frame *source, size_t width, size_t height,
+                             float amount, float detail, float smoothness, sg_raw_frame **out);
 // For sg_raw_render only. Cache the reference colour transform and Develop results.
 int32_t sg_raw_reference_reduce(const sg_raw_frame *source, size_t width, size_t height,
                                 sg_raw_frame **out);
