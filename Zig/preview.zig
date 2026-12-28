@@ -1126,7 +1126,7 @@ pub export fn sg_preview_local(s: *const d.Settings) bool {
 
 // The caller owns a full, upright page allocation. RAW starts from
 // packed camera samples and RGB from already decoded working light.
-// Keep the original intact so any failed submission can restart in Zig.
+// Keep the original intact for a second submission if the first fails.
 pub fn nativeScene(pic: *d.Picture, s: d.Settings, source: ?raw.Source) !void {
     const w = pic.width;
     const h = pic.height;
@@ -1149,12 +1149,16 @@ pub fn nativeScene(pic: *d.Picture, s: d.Settings, source: ?raw.Source) !void {
     try picture.submit(&plan, &seconds, null);
 }
 
+pub fn nativeMetal() bool {
+    const builtin = @import("builtin");
+    return builtin.os.tag == .macos and (!builtin.is_test or sg_metal_available());
+}
+
 // Metal borrows full pages from the decoder. Reduced frames contain
 // floating-point averages and use the preview's colour pass instead.
 pub fn nativeAvailable(frame: *const raw.Prepared) bool {
-    if (comptime !@import("builtin").os.tag.isDarwin()) return false;
-    return !frame.reduced and frame.colour.storage.len >= frame.width * frame.height and
-        @intFromPtr(frame.colour.storage.ptr) % std.heap.pageSize() == 0 and sg_metal_available();
+    return nativeMetal() and !frame.reduced and frame.colour.storage.len >= frame.width * frame.height and
+        @intFromPtr(frame.colour.storage.ptr) % std.heap.pageSize() == 0;
 }
 
 pub fn profileNative(frame: *const raw.Prepared, options: raw.Settings, output: []sdr.Linear) !void {
@@ -1205,7 +1209,9 @@ fn profileRect(frame: *const raw.Prepared, options: raw.Settings, output: []sdr.
             if (grid) @intCast(frame.width - 1) else 0,      if (grid) @intCast(frame.height - 1) else 0,
         });
         var seconds: f64 = 0;
-        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, bytes.ptr, bytes.len, plan.masks.brushes.items.ptr, plan.masks.brushes.items.len, &seconds, null)) return error.Metal;
+        for (0..2) |_| {
+            if (sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, bytes.ptr, bytes.len, plan.masks.brushes.items.ptr, plan.masks.brushes.items.len, &seconds, null)) break;
+        } else return error.Metal;
     }
 }
 
@@ -1233,7 +1239,9 @@ pub fn deliverNative(pic: *d.Picture, rect: region.Rect, output: [*]Pixel) !void
             .stride = @intCast(pic.width),
         });
         var seconds: f64 = 0;
-        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) return error.Metal;
+        for (0..2) |_| {
+            if (sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) break;
+        } else return error.Metal;
         @memcpy(output[row * rect.width ..][0 .. rows * rect.width], pixels[0 .. rows * rect.width]);
     }
 }

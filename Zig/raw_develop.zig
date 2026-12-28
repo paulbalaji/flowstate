@@ -1256,9 +1256,8 @@ const Destination = struct {
         if (picture.width != self.width or picture.height != self.height) return 7;
         if (self.data == null) return 0;
         if (self.native) {
-            if (@import("preview.zig").deliverNative(&picture, .{ .width = picture.width, .height = picture.height }, @ptrCast(self.data.?))) |_| return 0 else |err| if (err != error.Metal) return failure(err);
-        }
-        stages.parallel(&picture, self, Destination.encodeRows) catch |err| return failure(err);
+            @import("preview.zig").deliverNative(&picture, .{ .width = picture.width, .height = picture.height }, @ptrCast(self.data.?)) catch |err| return failure(err);
+        } else stages.parallel(&picture, self, Destination.encodeRows) catch |err| return failure(err);
         return 0;
     }
 

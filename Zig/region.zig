@@ -188,9 +188,7 @@ pub const Original = union(enum) {
         switch (self) {
             .camera => |src| {
                 const frame = src.frame;
-                if (preview.nativeAvailable(frame)) {
-                    if (preview.profileSection(frame, src.settings, pic, grid)) |_| return else |err| if (err != error.Metal) return err;
-                }
+                if (preview.nativeAvailable(frame)) return preview.profileSection(frame, src.settings, pic, grid);
                 var response: raw.ProfileTables = undefined;
                 var job = try raw.profileJob(frame, src.settings, &response, pic.rows(0, pic.height), null);
                 if (!grid and frame.rotation == .none and pic.width == size[0]) {
@@ -256,23 +254,28 @@ pub const Original = union(enum) {
         if (!wide or s.glow.on() or area <= 2048 * 2048 or area > 65_000_000 or @max(size[0], size[1]) > 16384) return false;
         return switch (self) {
             .camera => |src| preview.nativeAvailable(src.frame),
-            .picture => s.masks == null and preview.sg_metal_available(),
+            .picture => s.masks == null and preview.nativeMetal(),
         };
     }
 
     // The first stage still to run, for both native detail and export.
     pub fn startScene(self: Original, pic: *d.Picture, s: d.Settings) !@import("develop_cache.zig").Stage {
-        if (pic.full_long_edge == @max(pic.width, pic.height) and self.useMetal(.{ pic.width, pic.height }, s)) {
-            const source = if (self == .camera) self.camera else null;
-            self.attach(pic);
+        if (pic.full_long_edge != @max(pic.width, pic.height) or !self.useMetal(.{ pic.width, pic.height }, s)) {
+            try self.read(pic, false);
+            return .calibration;
+        }
+
+        self.attach(pic);
+        const source = if (self == .camera) self.camera else null;
+        for (0..2) |_| {
+            // RAW always reads immutable samples. RGB starts in the
+            // working plane, which a failed command may have changed.
             if (self == .picture) try self.read(pic, false);
             if (preview.nativeScene(pic, s, source)) |_| return .luminance else |err| {
-                if (err == error.Cancelled) return err;
+                if (err != error.Metal) return err;
             }
         }
-        // A failed command can leave a partially edited plane.
-        try self.read(pic, false);
-        return .calibration;
+        return error.Metal;
     }
 
     fn develop(self: Original, size: Size, src: *d.Picture, s: d.Settings, scene: ?*Scene, maps: ?*const Native) !void {
@@ -340,9 +343,8 @@ pub const Original = union(enum) {
     }
 
     fn encode(self: Original, dst: *d.Picture, r: Rect, output: [*]Pixel) !void {
-        if (self == .camera and preview.nativeAvailable(self.camera.frame)) {
-            if (preview.deliverNative(dst, r, output)) |_| return else |err| if (err != error.Metal) return err;
-        }
+        if (self == .camera and preview.nativeAvailable(self.camera.frame))
+            return preview.deliverNative(dst, r, output);
         const Rows = struct {
             rect: Rect,
             out: [*]Pixel,
