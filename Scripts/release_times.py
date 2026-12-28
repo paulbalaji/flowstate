@@ -19,7 +19,7 @@ LEVEL = .05
 LATE, FROZEN = 20, 500
 # Times in our own words would stay behind when the numbers change.
 LOOSE = re.compile(r"\d[\d.,]*\s*(?:ms|s|seconds?|times|%|x)(?![\w%])(?:\s+(?:faster|sooner|quicker|slower|longer|less))?")
-ALLOWED = {"100%", "5%", "0.1 seconds"}
+ALLOWED = {"100%", "0.1 seconds"}
 
 
 def show(ms, unit):
