@@ -21,7 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Zooming to 100% and exporting are faster on large photos edited with Highlights, Shadows, Clarity or Dehaze.
 - In Develop, jumping to a distant part of an edited RAW at 100% is faster after you pause to inspect the photo.
 - On Macs with at least 16 GB of memory, nearby detail appears faster as you pan at 100% after an edit, including a gradient. With 24 GB or more, this can extend across the photo and work with Brush and Subject masks too.
-- Stepping through RAW photos in Develop is faster once flowstate has prepared their previews. Grid also updates faster after an edit. Extra RAW and Grid previews share a limit of 5 GB or 10% of free space, whichever is smaller.
+- Stepping through RAW photos in Develop is faster once flowstate has prepared their previews. Grid also updates faster after an edit, especially on Macs with 24 GB or more. Extra RAW and Grid previews share a limit of 5 GB or 10% of free space, whichever is smaller.
 - Develop prepares for 100% after you pause on a RAW photo at Fit.
 - Loupe previews finish sooner in the background after Add.
 - On Macs with at least 24 GB of memory, Try can show the first photo sooner when you select RAWs.

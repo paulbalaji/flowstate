@@ -296,9 +296,8 @@ private final class NativeGuides: @unchecked Sendable {
     }
 }
 
-// Preparing takes seconds, so it runs apart from the actor that draws previews
-// and one photo at a time. The engine cannot stop part way. A photo that is no
-// longer wanted leaves the queue before it reads the original.
+// Prepare apart from the actor that draws previews. A cancelled request
+// leaves the queue before opening the original.
 package actor EngineQueue {
     nonisolated let reductions: RawPreviews
 
@@ -555,24 +554,26 @@ package actor EngineQueue {
     nonisolated func failure(_ digest: String) -> String? { cache.withLock { $0.failures[digest] } }
     nonisolated func unsupported(_ digest: String) -> Bool { cache.withLock { $0.unsupported.contains(digest) } }
 
-    func prepare(_ photo: Photo, memory: UInt64) throws -> EngineState {
+    func prepare(_ photo: Photo, memory: UInt64) async throws -> EngineState {
         // Fit only needs the reduced frame. On smaller Macs leave room for
         // the export instead of holding a second full original for a zoom.
         let keep = memory >= 16 << 30
         if !keep { retainOnly(photo.digest) }
-        return try reduce(photo, keep: keep).state
+        return try await reduce(photo, keep: keep).state
     }
 
     // Finish a tile that has already waited for stillness while we have
     // the original. Never hold it across the delay or evict Develop's.
-    func prepareThumbnail(_ photo: Photo, refiningWith imaging: Imaging?) throws -> CGImage? {
-        guard let original = try reduce(photo, keep: false).original, let imaging,
+    func prepareThumbnail(_ photo: Photo, refiningWith imaging: Imaging?) async throws -> CGImage? {
+        guard let original = try await reduce(photo, keep: false, overlap: (imaging?.memory ?? 0) >= 24 << 30).original, let imaging,
               photo.edits != photo.initialEdits, !photo.pendingBalance, photo.edits.masks?.book == nil,
               let fit = try rawFit(photo, original, imaging) else { return nil }
         return try imaging.gridImage(fit)
     }
 
-    private func reduce(_ photo: Photo, keep: Bool) throws -> (state: EngineState, original: EngineFrame?) {
+    private var unpacking = 0
+
+    private func reduce(_ photo: Photo, keep: Bool, overlap: Bool = false) async throws -> (state: EngineState, original: EngineFrame?) {
         try Task.checkCancellation()
         if frame(photo) != nil { return (.ready, nil) }
         if unsupported(photo.digest), let reason = failure(photo.digest) { return (.failed(reason), nil) }
@@ -588,9 +589,21 @@ package actor EngineQueue {
                 var plain = photo.edits
                 plain.repairs = nil
                 let fresh = original?.digest != photo.digest
-                let native = try native(photo, keep: keep)
-                full = native
-                frame = try native.preview(plain)
+                let source: EngineFrame
+                // Once Grid has settled, let two admitted reads run alongside
+                // the current reduction. Keep the first tiles and Develop first.
+                if fresh, overlap, !underPressure, unpacking < 2 {
+                    unpacking += 1
+                    defer { unpacking -= 1 }
+                    source = try await Self.openForZoom(photo)
+                    try Task.checkCancellation()
+                    // The canvas may have prepared the same RAW during the read.
+                    if self.frame(photo.digest, colour: plain.rawColour) != nil { return (.ready, source) }
+                } else {
+                    source = try native(photo, keep: keep)
+                }
+                full = source
+                frame = try source.preview(plain)
                 try Task.checkCancellation()
                 // Only a fresh decode verified the digest against this file.
                 if fresh { reductions.save(frame, for: photo, stamp: stamp) }
