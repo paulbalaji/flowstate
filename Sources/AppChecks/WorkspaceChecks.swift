@@ -69,6 +69,12 @@ import os
         var failures = 0
         func check(_ name: String, _ body: () throws -> Bool) {
             Watchdog.shared.begin(name)
+            let start = ContinuousClock.now
+            defer {
+                // A check that waits for time and not for a thing stands out on the day it is added.
+                let took = start.duration(to: .now)
+                if took > .seconds(10) { print("SLOW \(took.components.seconds) s · \(name)") }
+            }
             do {
                 guard try body() else { throw Failure("This Mac cannot run it") }
                 print("PASS " + name)
