@@ -207,7 +207,9 @@ If Amount is zero, choosing any type except Standard sets it to 25. One Undo tak
 
 ### Name, size and post-process exports
 
-Click **Export** to use the Library selection. If you return from Develop after editing one photo in the set, the set stays together. Use ← and → to check the photos and Tab to reach the settings. Press ⇧⌘E to take the current selection again, even on the Export page. ⌘Z brings back the last photo you removed from the export.
+**Export** (⇧⌘E) uses the current Library selection. In Develop, use ← and → to move between selected photos without losing the selection. Click a photo in Library or Develop to select just that one.
+
+In Export, use ← and → to check the photos and Tab to reach the settings. **Remove from export** deselects the photo in Library too. Press ⌘Z to bring it back before leaving Export. In a text field, ⌘Z and ⇧⌘Z only undo and redo typing.
 
 Export reuses your last settings and folder if available. Save export settings as a preset. If a name is taken, skip the file, add a number or confirm replacement. Replace moves the previous file to the Trash or keeps a numbered copy beside the new file. A completed export offers **Show in Finder** on the status line. Open Export to check progress or stop the job. Click a failure on the status line to see the report and retry failed files. The report is available in full view too. Leaving the report dismisses it.
 

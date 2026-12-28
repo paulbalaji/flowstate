@@ -60,11 +60,12 @@ enum ExportExit: String, CaseIterable {
         guard !lib.presenting else { throw Failure("\(way) left \(lib.page) open") }
     }
 
-    enum Next: String { case shortcut, again, enter, arrows, draft, undo, failure }
+    enum Next: String { case shortcut, again, enter, arrows, draft, empty, undo, failure, edit, filter, collection, flag, remove }
     func visit(_ next: Next) throws {
         let folder = Projects.home.appending(path: next.rawValue)
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
         if lib.develop { try stage.click("Library") }
+        if lib.scope != .all { try stage.click("All photos") }
         try pick(all[0])
         try stage.key(0, "a", .command)
         var options = ExportOptions()
@@ -89,26 +90,40 @@ enum ExportExit: String, CaseIterable {
             }
             try files(expected)
         }
-        if next == .undo {
+        if next == .undo || next == .empty {
             lib.undo = stage.window.undoManager
+            lib.undo?.removeAllActions()
             try stage.key(9, "v")
             guard lib.undo?.canUndo == true else { throw Failure("No photo edit to undo") }
         }
         let edits = lib.photos.map(\.edits)
         try open()
         guard stage.spoken.contains("Export 3 photos") else { throw Failure("Expected three photos: \(stage.state)") }
-        if next == .draft || next == .undo {
+        if next == .draft || next == .undo || next == .empty {
             try stage.clickField("Filename prefix")
-            let prefix = next == .undo ? "x" : "new"
+            let prefix = next == .draft ? "new" : next == .empty ? "" : "web"
             try stage.write(prefix)
             guard stage.typed == prefix else { throw Failure("Typed \(prefix) but saw \(stage.typed ?? "no field"), \(stage.state)") }
-            if next == .undo {
-                guard let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: stage.window.windowNumber, context: nil, characters: "z", charactersIgnoringModifiers: "z", isARepeat: false, keyCode: 6)
-                else { throw Failure("No Undo key") }
-                NSApp.sendEvent(key)
-                try nextTurn("No Undo")
-                guard stage.typed == "", lib.photos.map(\.edits) == edits, lib.undo?.canUndo == true else { throw Failure("⌘Z left \(stage.typed ?? "no field")") }
+            if next != .draft {
+                func history(_ redo: Bool, _ expected: String) throws {
+                    let flags: NSEvent.ModifierFlags = redo ? [.command, .shift] : .command
+                    guard let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: stage.window.windowNumber, context: nil, characters: "z", charactersIgnoringModifiers: "z", isARepeat: false, keyCode: 6)
+                    else { throw Failure("No Undo key") }
+                    NSApp.sendEvent(key)
+                    try nextTurn("No Undo")
+                    guard stage.typed == expected, lib.photos.map(\.edits) == edits, lib.undo?.canUndo == true else {
+                        throw Failure("Field \(redo ? "Redo" : "Undo") left ‘\(stage.typed ?? "no field")’, photo changed: \(lib.photos.map(\.edits) != edits)")
+                    }
+                }
+                try history(false, "")
+                if next == .empty { try history(true, "") }
+                if next == .undo {
+                    try history(false, "")
+                    try history(true, prefix)
+                    try history(true, prefix)
+                    try history(false, "")
+                }
                 guard lib.exportDraft?.options.prefix == "" else { throw Failure("Undo left the prefix in the settings") }
                 try submit()
                 guard lib.exportDraft?.options.prefix == "" else { throw Failure("Return put the prefix back") }
@@ -164,14 +179,47 @@ enum ExportExit: String, CaseIterable {
         case .shortcut, .enter:
             try pick(all[1])
             if next == .shortcut { try open() } else { try stage.click("Export") }
-            try finish(first + (way == .develop && next == .enter ? written : [written[1]]))
+            try finish(first + [written[1]])
+        case .edit:
+            try pick(all[1])
+            try stage.key(2, "d")
+            try stage.key(9, "v")
+            guard lib.develop, lib.photos.map(\.edits) != edits else { throw Failure("No Develop edit") }
+            try stage.click("Export")
+            try finish([all[1]])
+        case .filter, .collection, .flag:
+            if next == .collection { try stage.click("Finalists") }
+            else {
+                try pick(all[0])
+                try stage.key(35, "p", .shift)
+                if next == .filter { try stage.click("Picked") }
+            }
+            let expected = all[next == .filter ? 0 : next == .flag ? 1 : 2]
+            guard lib.selection.map(\.name) == [expected] else { throw Failure("Expected \(expected): \(stage.state)") }
+            try stage.key(2, "d")
+            try stage.click("Export")
+            try finish([expected])
+        case .remove:
+            guard lib.develop else { throw Failure("Expected Develop") }
+            try stage.key(124, "\u{f703}")
+            guard lib.active?.name == all[1] else { throw Failure("Not on the second photo") }
+            let menus = NSApp.mainMenu?.items.compactMap(\.submenu) ?? []
+            for menu in menus { menu.delegate?.menuNeedsUpdate?(menu) }
+            guard let item = menus.flatMap(\.items).first(where: { $0.title.hasPrefix("Remove Photo from ") }), let menu = item.menu,
+                  item.isEnabled else { throw Failure("No Remove command") }
+            menu.performActionForItem(at: menu.index(of: item))
+            try nextTurn("No removal question")
+            try stage.click("Remove")
+            guard lib.photos.count == 2 else { throw Failure("Photo still in catalogue") }
+            try stage.click("Export")
+            try finish([all[0], all[2]])
         case .arrows:
             if lib.active?.name != all[0] { try pick(all[0]) }
             try stage.key(0, "a", .command)
             if way == .escape { try open() } else { try stage.click("Export") }
             try stage.key(124, "\u{f703}")
             try stage.key(124, "\u{f703}")
-            guard lib.exportDraft?.current == lib.visible.last?.id, lib.exportDraft?.options.quality == options.quality else {
+            guard lib.current == lib.visible.last?.id, lib.exportDraft?.options.quality == options.quality else {
                 throw Failure("→→ changed Quality or left the photo behind: \(lib.exportDraft?.options.quality ?? 0)")
             }
             try stage.key(123, "\u{f702}")
@@ -181,7 +229,7 @@ enum ExportExit: String, CaseIterable {
                     lib.keyboard.rows.allObjects.contains { $0.window === stage.window && $0.focused }
                 }
                 try stage.key(124, "\u{f703}")
-                guard lib.exportDraft?.options.quality == 0.93, lib.exportDraft?.current == lib.visible[1].id else {
+                guard lib.exportDraft?.options.quality == 0.93, lib.current == lib.visible[1].id else {
                     throw Failure("Tab and → did not adjust Quality: \(stage.state), \(lib.exportDraft?.options.quality ?? 0)")
                 }
                 try stage.key(48, "\t")
@@ -189,13 +237,16 @@ enum ExportExit: String, CaseIterable {
                 try submit()
             }
             try stage.click("Remove from export")
+            guard lib.selection.map(\.name) == [all[0], all[2]] else { throw Failure("Remove left the wrong Library selection") }
             try finish(first + [written[0], written[2]])
         default: break
         }
     }
     var problems = [String]()
     var actions: [Next] = [.shortcut, .again, .enter, .arrows]
-    if way == .escape { actions += [.draft, .undo, .failure] }
+    if way == .escape { actions += [.draft, .empty, .undo, .failure, .edit] }
+    if way == .library { actions += [.filter, .collection, .flag] }
+    if way == .develop { actions.append(.remove) }
     for action in actions {
         do { try visit(action) }
         catch {

@@ -1119,7 +1119,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         lib.paste()
         lib.sheet = .export
         guard lib.error == nil, lib.comparison === pair, lib.active?.id == frames[1].id,
-              lib.sheetTargets == [frames[1].id], try db.load().map(\.edits.exposure) == [1, 1, 0] else {
+              lib.selection.map(\.id) == [frames[1].id], try db.load().map(\.edits.exposure) == [1, 1, 0] else {
             throw Failure("Compare pasted or exported a different photo after import")
         }
         lib.sheet = nil
@@ -1333,7 +1333,9 @@ let menuCheck = "--check-menu"
     let photos = try (0..<3).map { i in
         let url = shoot.appending(path: "\(i).jpg"), data = try Data(contentsOf: sample) + Data([UInt8(i)])
         try data.write(to: url)
-        return try workspacePhoto(url, bytes: data, width: 1600, height: 1067)
+        var photo = try workspacePhoto(url, bytes: data, width: 1600, height: 1067)
+        if export != nil, i == 2 { photo.albums.insert("Finalists") }
+        return photo
     }
     try Catalogue(at: home).save(photos)
     let other = root.appending(path: "Menu Other.flowstate")
@@ -2260,7 +2262,7 @@ private struct LateField: View {
     guard written == ["Shore.jpg"] else { throw Failure("Shore was selected but Return exported \(written)") }
     try FileManager.default.removeItem(at: folder.appending(path: "Shore.jpg"))
 
-    // A visit to one member keeps the set. The shortcut on that page takes the selection anew.
+    // Browsing selected photos in Develop keeps the selection for both ways into Export.
     try stage.key(0, "a", .command)
     try stage.click("Export")
     try stage.click("Remove from export")
@@ -2271,8 +2273,12 @@ private struct LateField: View {
     try stage.click("Export")
     guard stage.spoken.contains("Export 2 photos") else { throw Failure("A visit to one member lost the set") }
     try stage.key(14, "e", [.command, .shift])
-    guard stage.spoken.contains("Export 1 photo"), lib.sheetTargets == lib.selected else { throw Failure("Export still has the old set") }
+    guard stage.spoken.contains("Export 2 photos"), lib.selected.count == 2, lib.current == lib.visible.first?.id else {
+        throw Failure("Browsing the selection in Develop changed it: \(stage.state)")
+    }
     try stage.key(53, "\u{1b}")
+    try stage.click("Library")
+    try stage.click("Lake.jpg")
     try stage.key(2, "d")
     try stage.key(6, "z")
     let photo = lib.current, state = lib.workspace

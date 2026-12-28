@@ -648,12 +648,14 @@ final class Library {
     var asking: Bool { presetTrial != nil || upgrade != nil || originalSearch != nil || error != nil || replacement != nil }
     var presenting: Bool { asking || sheet != nil }
 
-    // Pages and dialogues share selection capture and tool confirmation. Only a dialogue covers the workspace.
+    // Only a dialogue covers the workspace and captures the selection.
     var onTransferPage: Bool { sheet == .ingest || sheet == .export }
     var dialogue: Sheet? { onTransferPage ? nil : sheet }
-    var pageUndo: ExportDraft? {
-        guard sheet == .export, !asking, exportSummary == nil, exportDraft?.removed.isEmpty == false else { return nil }
-        return exportDraft
+    var removedFromExport = [Photo.ID]()
+    var canUndoRemoval: Bool { sheet == .export && !asking && exportSummary == nil && !removedFromExport.isEmpty }
+    func undoRemoval() {
+        guard canUndoRemoval, let id = removedFromExport.popLast(), let index = visibleIndex(id) else { return }
+        select(visible[index], extending: true)
     }
     @ObservationIgnored private var returnTo: Sheet?
 
@@ -705,7 +707,7 @@ final class Library {
     var sheet: Sheet? {
         didSet {
             // A result belongs to one visit, including when the shortcut starts a new visit here.
-            if oldValue == .export { viewedExport = nil; exportAsked = false }
+            if oldValue == .export { viewedExport = nil; exportAsked = false; removedFromExport = [] }
             if oldValue != sheet {
                 returnTo = (oldValue == .ingest && sheet == .export || oldValue == .export && sheet == .ingest) ? oldValue : nil
             }
@@ -721,25 +723,12 @@ final class Library {
             switch sheet {
             case .snapshot, .removePhoto, .savePreset:
                 whenOpened = (active.map { [$0] } ?? [], active)
-            case .export:
-                whenOpened = ([], nil)
-                if exportSummary == nil, exportProgress == nil {
-                    let draft = exportDraft ?? ExportDraft()
-                    let chosen = selection
-                    // A visit to one member in Develop keeps the set. A changed selection keeps only the settings.
-                    let member = develop && chosen.count == 1 && chosen.contains { draft.ids.contains($0.id) && !draft.removed.contains($0.id) }
-                    let targets = member ? draft.ids.compactMap { id in model.find(id).map { photos[$0] } } : chosen
-                    if exportNotice != nil || targets.map(\.id) != draft.ids {
-                        draft.select(chosen, active: current)
-                        whenOpened = (chosen, active)
-                    } else { whenOpened = (targets, active) }
-                    exportDraft = draft
-                }
             case .album, .credit, .time, .findOriginals, .copySettings, .syncSettings, .perspective:
                 whenOpened = (selection, active)
             default:
                 whenOpened = ([], nil)
             }
+            if sheet == .export, exportDraft == nil, exportSummary == nil, exportProgress == nil { exportDraft = ExportDraft() }
             if let sheetSource { readOrientation(of: [sheetSource]) }
             if sheet == nil { editingPreset = nil }
             if sheet != .export { exportNotice = nil; exportAsked = false }
@@ -1828,7 +1817,7 @@ final class Library {
     func step(_ amount: Int, extend: Bool = false) {
         guard let next = neighbor(amount) else { return }
         direction = amount < 0 ? -1 : 1
-        select(next, extending: extend)
+        select(next, extending: extend || (develop && selected.contains(next.id)))
     }
 
     func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, _ update: @escaping (inout Photo) -> Void) {
@@ -2581,8 +2570,6 @@ final class Library {
 
     func exportSelection() {
         guard canShow(.export) else { return }
-        // The shortcut explicitly asks for the Library selection, including from the page itself.
-        if exportProgress == nil { exportDraft?.select(selection, active: current) }
         sheet = .export
     }
 

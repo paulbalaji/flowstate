@@ -9,9 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Import and Export keep your choices when you switch views, visit Projects or close the window. Import keeps the ticks if it can’t start copying.
-- Export follows your Library selection. Returning from Develop after editing one photo in the set keeps the others. Press ⇧⌘E to take the current selection again. ⌘Z brings back a photo removed from Export.
+- Export uses the current Library selection. In Develop, moving between selected photos with the arrow keys keeps the others selected. Clicking one photo selects just that one. Removing a photo from Export deselects it in Library too.
 - Leaving Export closes the result. A failure you haven’t opened stays on the status line, even in full view. Export Again leaves unfinished settings alone.
-- In Export, ← and → move through the photos. Tab moves into the settings. ⌘Z in a text field undoes typing.
+- In Export, ← and → move through the photos. Tab moves into the settings. ⌘Z brings back a photo removed from Export. In a text field, Undo and Redo only affect typing.
 - Import scrolls faster on large cards and loads the visible photos first. Press Tab to choose a photographer. Select none unticks the photos without leaving Import. Source and destination folders stay above the drives.
 - Export marks the current photo as Library does. The destination and previous export line up with the other settings. Stop and Show in Finder stay beside the progress bar.
 - Finished JPEGs and TIFFs can open together in Finder or another app you choose. Export Again and export presets remember the app. A shortcut offers full JPEG quality before a second compression.

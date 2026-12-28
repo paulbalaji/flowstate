@@ -141,9 +141,8 @@ struct Flowstate: App {
                 }
             } else if let workspace, workspace.onTransferPage, !workspace.editingText {
                 CommandGroup(replacing: .undoRedo) {
-                    let draft = workspace.pageUndo
-                    Button(draft == nil ? "Undo" : "Undo Remove from Export") { workspace.pageUndo?.undoRemoval() }
-                        .keyboardShortcut("z").disabled(draft == nil)
+                    Button(workspace.canUndoRemoval ? "Undo Remove from Export" : "Undo") { workspace.undoRemoval() }
+                        .keyboardShortcut("z").disabled(!workspace.canUndoRemoval)
                     Button("Redo") {}.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(true)
                 }
             } else if library?.sheet == .classicImport || library?.presetTrial != nil {
@@ -338,7 +337,7 @@ struct Workspace: View {
                     if lib.exportSummary != nil || lib.exportProgress != nil {
                         ExportProgress(lib: lib)
                     } else if let draft = lib.exportDraft {
-                        ExportWorkspace(lib: lib, draft: draft).id(draft.ids)
+                        ExportWorkspace(lib: lib, draft: draft)
                     }
                 } else if let trial = lib.presetTrial {
                     trySelection(trial, size: geometry.size)
@@ -355,7 +354,7 @@ struct Workspace: View {
             }
         }
         .environment(\.focusPhoto, focusPhoto)
-        .background(WorkspaceKeys(focus: lib.keyboard, presenting: lib.presenting, onTransferPage: lib.onTransferPage, suspendHover: lib.suspendHover, handle: handle))
+        .background(WorkspaceKeys(focus: lib.keyboard, presenting: lib.presenting, suspendHover: lib.suspendHover, handle: handle))
         .dropDestination(for: URL.self) { urls, _ in
             guard !projects.busy, let url = urls.first, urls.allSatisfy(\.isFileURL) else { return false }
             // A single exported photo still finds the edit it came from.
@@ -1080,7 +1079,7 @@ struct Workspace: View {
         .contextMenu {
             Button("Create Virtual Copy") { lib.select(item); lib.createCopy() }.disabled(!lib.canVersion)
             Button(item.virtualCopy == nil ? "Remove Photo from Catalogue…" : "Remove Virtual Copy…") {
-                lib.select(item)
+                lib.select(item, extending: lib.selected.contains(item.id))
                 lib.askToRemove()
             }.disabled(!lib.canVersion)
             Divider()
@@ -1129,7 +1128,7 @@ struct Workspace: View {
         if event.modifierFlags.contains(.command), event.modifierFlags.isDisjoint(with: [.option, .control]),
            event.characters(byApplyingModifiers: .command) == "z" {
             if lib.onTransferPage {
-                if !event.modifierFlags.contains(.shift), !event.isARepeat { lib.pageUndo?.undoRemoval() }
+                if !event.modifierFlags.contains(.shift), !event.isARepeat { lib.undoRemoval() }
                 return true
             }
             if lib.holdingDrag {
@@ -1200,7 +1199,10 @@ struct Workspace: View {
                 if lib.current != nil { lib.send(key) }
                 lib.keyboard.photoAsked += 1
             case .navigate(let step, false) where lib.page == .export && lib.job == nil && lib.exportSummary == nil:
-                lib.exportDraft?.move(step)
+                let photos = lib.selection
+                if let index = photos.firstIndex(where: { $0.id == lib.current }), photos.indices.contains(index + step) {
+                    lib.current = photos[index + step].id
+                }
             case .export: lib.exportSelection()
             case .ingest: lib.show(.importing)
             default: return false

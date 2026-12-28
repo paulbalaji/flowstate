@@ -83,7 +83,7 @@ import SQLite3
     guard !lib.visible.contains(where: { $0.id == hidden }), lib.active?.id == hidden,
           lib.active?.flag == .pick else { throw Failure("A filtered candidate lost its next mark") }
     lib.sheet = .export
-    guard lib.sheetTargets == [hidden] else { throw Failure("Export missed a filtered candidate") }
+    guard lib.selection.map(\.id) == [hidden] else { throw Failure("Export missed a filtered candidate") }
     lib.sheet = nil
     try key("d")
     undo.beginUndoGrouping()

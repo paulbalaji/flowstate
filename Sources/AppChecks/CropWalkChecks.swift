@@ -131,7 +131,7 @@ import SQLite3
             }
         }
         lib.sheet = .export
-        guard lib.sheet == .export, lib.sheetSelection.map(\.edits) == [expected] else { throw Failure("Export opens without the crop") }
+        guard lib.sheet == .export, lib.selection.map(\.edits) == [expected] else { throw Failure("Export opens without the crop") }
         return true
     }
 
