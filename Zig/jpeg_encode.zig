@@ -455,13 +455,14 @@ fn quantisation(quality: f64) [3]Table {
         for (dst, high, low) |*v, h, l| {
             const a: f64 = @floatFromInt(h);
             const b: f64 = @floatFromInt(l);
+            const delivery = @round(if (channel == 0) b * 1.09 else b * 1.04);
             const compact = @round(if (channel == 0) b * 1.6 else @min(40, b * 1.1));
             const step = if (q >= 92)
                 a * (1 - 0.05 * (q - 92))
             else if (q >= 80)
-                a + (b - a) * ((92 - q) / 12)
+                a + (delivery - a) * ((92 - q) / 12)
             else if (q >= 70)
-                b + (compact - b) * ((80 - q) / 10)
+                delivery + (compact - delivery) * ((80 - q) / 10)
             else
                 compact * (1 + 3 * (70 - q) / q);
             v.* = @intFromFloat(std.math.clamp(@round(step), 1, 255));

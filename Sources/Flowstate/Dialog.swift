@@ -422,7 +422,7 @@ private struct ExportPanel: View {
             if includesJPEG {
                 row(limitSize ? "Maximum" : "Quality") {
                     DevelopRail(limitSize ? "Maximum quality" : "Quality", value: $options.quality,
-                                range: 0.1...1, neutral: 0.92, digits: 2, setting: true, unit: "%")
+                                range: 0.1...1, neutral: defaults.quality, digits: 2, setting: true, unit: "%")
                     Text(options.quality, format: .percent.precision(.fractionLength(0))).accessibilityHidden(true)
                         .font(.figures(Style.body)).frame(width: 40, alignment: .trailing)
                 }

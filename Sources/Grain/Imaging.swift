@@ -21,7 +21,7 @@ package struct ExportOptions: Sendable, Codable, Equatable {
     package var longEdge = 0
     // TIFF only. JPEGs are always sRGB.
     package var space = ExportSpace.proPhoto
-    package var quality = 0.92
+    package var quality = 0.8
     package var maxJPEGBytes: Int?
     package var prefix = ""
     package var startNumber = 1
