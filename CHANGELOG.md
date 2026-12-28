@@ -15,7 +15,7 @@ The times below are medians on an M5 Pro with 48 GB of memory. Expect less from 
 ### Changed
 
 - **Open:** RAWs appear sooner the first time you open them. A Leica Q3 RAW takes 215 ms instead of 545, an iPhone 18 Pro RAW 150 instead of 176. In Develop, finer detail in high ISO RAWs fades in after the photo.
-- **Step through:** 20 RAWs in Develop take 1.9 s instead of 9.6 once flowstate has prepared them. The extra previews use at most 5 GB or 10% of free space, whichever is smaller.
+- **Step through:** 20 RAWs in Develop take 1.9 s instead of 9.6 once flowstate has prepared them. Both times include about 1 s of pauses. The extra previews use at most 5 GB or 10% of free space, whichever is smaller.
 - **Zoom:** 100% is sharp after 193 ms instead of 604. Develop gets it ready while you pause at Fit.
 - **Move around at 100%:** nearby detail takes 11 ms instead of 587 on Macs with at least 16 GB of memory, also with a gradient. With 24 GB, this can work across the photo and with Brush and Subject masks.
 - **Edit:** the photo you’re editing goes first while flowstate adds and exports others. The longest wait after moving Exposure was 11 ms instead of 1.1 s.

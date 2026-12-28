@@ -2,8 +2,15 @@
 
 docs/release-times/VERSION.json holds every time in milliseconds and memory in MB, 0.8.0 beside the version before it.
 The post has a pair of comments for each part: boasts, each chart by its name, frames, processor, memory and table. For
-new numbers, change the file and run Scripts/website.py. In "work", say why a job needs more than before. To replace the frames, paste the times of one run. When every number is final, set "preliminary" to
-false. Until then the check fails as soon as Scripts/host.sh has the version of the post."""
+new numbers, change the file and run Scripts/website.py. To replace the frames, paste the times of one run. In "work", say why
+a job needs more than before.
+
+Before you name a row, open the script that measured it. Write what else is inside the number into "includes", such as a
+pause, another job or something prepared in advance, as a sentence for the reader. It is printed beside the row. Leave it
+empty if there is nothing. The table has the rows that no chart shows, except those with a reason under "hidden".
+
+When every number is final, set "preliminary" to false. Until then the check fails as soon as Scripts/host.sh has the
+version of the post."""
 import json
 import re
 from decimal import ROUND_HALF_UP, Decimal
@@ -20,7 +27,6 @@ LATE, FROZEN = 20, 500
 # Times in our own words would stay behind when the numbers change.
 LOOSE = re.compile(r"\d[\d.,]*\s*(?:ms|s|seconds?|times|%|x)(?![\w%])(?:\s+(?:faster|sooner|quicker|slower|longer|less))?")
 ALLOWED = {"100%", "0.1 seconds"}
-IN_TABLE = " All times are in the table below."
 
 
 def show(ms, unit):
@@ -35,7 +41,7 @@ def unit(row):
 
 
 def change(before, after, amount=False):
-    """A gain is rounded down and a loss up. Processor time and memory are amounts, not waits."""
+    """A gain is rounded down and a loss up. Processor work and memory are amounts, not waits."""
     if abs(after - before) < LEVEL * before:
         return "level"
     if after > before:
@@ -72,7 +78,7 @@ def bars(data, chart, rows, amount=False):
         drawn.append(f'            <p>{escape(row["name"])} <strong>{change(*row["ms"], amount)}</strong>{why}</p>')
         drawn += [bar(version, name, ms, longest, unit) for version, ms, name in zip(data["versions"], row["ms"], ("old", "new"))]
         said.append(f'{row["name"]}, {show(row["ms"][0], unit)} before and {show(row["ms"][1], unit)} now.' + (f' {row["why"]}.' if why else ""))
-    return figure("bars", " ".join(said) + ("" if amount else IN_TABLE), drawn + [axis(longest, chart["step"], unit)], f'Shorter is better. {chart["how"]}')
+    return figure("bars", " ".join(said), drawn + [axis(longest, chart["step"], unit)], " ".join(["Shorter is better.", chart["how"], *dict.fromkeys(row["includes"] for row in rows if row.get("includes"))]))
 
 
 def charts(data):
@@ -82,7 +88,7 @@ def charts(data):
         yield name, chart, [rows[row] for row in chart["rows"]], False
     work = data["work"]
     for name in ("processor", "memory"):
-        yield name, work[name], [{"name": row["name"], "ms": row[name]} | ({"why": row["why"]} if name == "memory" and "why" in row else {}) for row in work["rows"]], True
+        yield name, work[name], [{"name": row["name"], "ms": row[name], "includes": row.get("includes")} | ({"why": row["why"]} if name == "memory" and "why" in row else {}) for row in work["rows"]], True
 
 
 def finished(run):
@@ -108,7 +114,7 @@ def frames(data, chart, _):
         labels = "".join(f'<text x="{place:.3f}%" y="50%" dy=".35em">{word}</text>' for place, word in words)
         drawn.append(bar(version, name, done[-1], longest, "s", cuts + labels))
     title = f'<p>{escape(chart["name"])} <strong>Longest wait in this run {waits[0]} down to {waits[1]}</strong></p>'
-    said = f'{chart["name"]}, {show(runs[0][-1], "s")} before and {show(runs[1][-1], "s")} now. {waits[0]} was the longest wait for a new picture before and {waits[1]} now.{IN_TABLE}'
+    said = f'{chart["name"]}, {show(runs[0][-1], "s")} before and {show(runs[1][-1], "s")} now. {waits[0]} was the longest wait for a new picture before and {waits[1]} now.'
     return figure("frames", said, ["            " + title, *drawn, axis(longest, chart["step"], "s")],
                   f'Shorter is better. Each piece of a bar is the wait for a new picture. Waits under {LATE} ms aren’t cut apart. {chart["how"]}')
 
@@ -130,12 +136,20 @@ def boasts(data, chosen, rows):
     return f"        <ul>\n{items}\n        </ul>\n"
 
 
+def note(row):
+    return f"<span>{escape(row['includes'])}</span>" if row.get("includes") else ""
+
+
 def table(data, groups, _):
     head = "".join(f'<th scope="col">{version}</th>' for version in data["versions"])
     bodies = []
+    charted = {row for chart in data["charts"].values() for row in chart["rows"]}
     for group in groups:
-        rows = "\n".join(f'            <tr><th scope="row">{escape(row["name"])}</th>{"".join(f"<td>{show(ms, unit(row))}</td>" for ms in row["ms"])}<td>{change(*row["ms"])}</td></tr>'
-                         for row in group["rows"])
+        shown = [row for row in group["rows"] if row["id"] not in charted and "hidden" not in row]
+        if not shown:
+            continue
+        rows = "\n".join(f'            <tr><th scope="row">{escape(row["name"])}{note(row)}</th>{"".join(f"<td>{show(ms, unit(row))}</td>" for ms in row["ms"])}<td>{change(*row["ms"])}</td></tr>'
+                         for row in shown)
         bodies.append(f'          <tbody>\n            <tr><th scope="rowgroup" colspan="4">{escape(group["name"])}</th></tr>\n{rows}\n          </tbody>')
     body = "\n".join(bodies)
     return f'        <table>\n          <thead><tr><td></td>{head}<th scope="col">Change</th></tr></thead>\n{body}\n        </table>\n'
@@ -187,6 +201,9 @@ def problems(version, main):
             ms, half = float(value.replace(",", "")) * (1000 if unit == "s" else 1), 50 if unit == "s" else .5
             if abs(float(width) / 100 * wanted[-1] - ms) > half + .0001 * wanted[-1]:
                 yield f"The bar for {value} {unit} in the post for {version} doesn’t match its label"
+    for row in [*(row for group in data["table"] for row in group["rows"]), *data["work"]["rows"]]:
+        if "includes" not in row:
+            yield f"{name} doesn’t say what “{row['name']}” includes. Look into the script that measured it"
     for row in data["work"]["rows"]:
         if row["memory"][1] > row["memory"][0] and change(*row["memory"]) != "level" and not row.get("why"):
             yield f"{name} doesn’t say why “{row['name']}” needs more memory"

@@ -33,8 +33,8 @@ FILLER = re.compile(r"\b(leverag\w+|seamless\w*|robust\w*|holistic\w*|comprehens
 FEEDBACK = re.compile(r"\b(?:told|asked|wrote to|suggested to) us\b", re.I)
 # A plan at the end of a page about a feature must not read like part of the app.
 STATE = re.compile(r"\b(planned|testing|idea|later|on hold)\b", re.I)
-# How things work belongs on a page here, so nothing else on GitHub is linked.
-ON_GITHUB = re.compile(re.escape(HUB) + r"(/releases(/.*)?|/blob/main/(LICENSE|CHANGELOG\.md|docs/screenshots\.md)|/issues/new)?")
+# How things work belongs on a page here, so besides raw measurements nothing else on GitHub is linked.
+ON_GITHUB = re.compile(re.escape(HUB) + r"(/releases(/.*)?|/blob/main/(LICENSE|CHANGELOG\.md|docs/screenshots\.md|docs/release-times/[\d.]+\.json)|/issues/new)?")
 # A longer page in docs/ has become a diary. The Apple silicon study is still to be cut.
 DIARY, UNCUT = 4_000, "apple-silicon.md"
 
