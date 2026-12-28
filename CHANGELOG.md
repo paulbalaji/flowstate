@@ -19,9 +19,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The new screen replaces the menu on the project’s name, **Open Recent** and **Return to Default Catalogue**. The other commands from that menu are in the File menu.
 - When you try a preset, the rows you can see in full load first, even after you scroll.
 - Automatic lens corrections run faster on Leica Q3, Nikon ZR, Canon EOS R6 Mark III and Sony α7 IV RAW photos.
+- Flags, stars and other marks no longer crowd each other in the filmstrip, Grid, Compare and Try. The flag is at the top left of the photo, light or dark to suit what is under it. The stack count is at the bottom left and warnings are at the top right. Stars are below the photo, one for each. A rejected photo is dimmed but its X isn’t.
+- The status bar says which photo you are on, such as **42 of 800 photos**. The filmstrip no longer numbers its photos and Grid no longer marks cropped ones. The tooltip in the filmstrip still says both.
+- After an export, photos that got no file have a yellow mark, so they don’t look like photos that are still waiting.
 
 ### Fixed
 
+- A double-click on the count of a stack opens and closes the stack. It used to open the photo in Loupe as well.
 - Undo and Redo also take back the message about the change. “Applied City to 8 photos” used to stay on screen after ⌘Z.
 - When you try a preset that changes Exposure in a mask, **Quick preview** tells you when the highlights are still updating from the original RAW. The photo updates automatically.
 - Raising or lowering Exposure in a mask on a RAW photo can change how bright skies and windows look. Previews are drawn again. Choose **After update** to review photos with saved masks that change Exposure.

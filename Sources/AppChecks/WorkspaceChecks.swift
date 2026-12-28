@@ -334,6 +334,8 @@ import os
         check("panel eyes that always change the photo, and none where nothing would") { try checkPanelPreview(); try checkImportMode(); return true }
         check("held panel eyes through edits, Undo, view changes, other photos, windows and release") { try checkHeldPanel(root) }
         check("spoken labels for picks, rejects, crops and edits") { try checkMarkLabels() }
+        check("every mark on a photo has its own corner and stays readable, whatever the photo and the size") { try checkMarkCorners(root) }
+        check("a click on the stack count opens and closes the stack, in Grid and the filmstrip and in the smallest window") { try checkStackCount(root) }
         return failures == 0 ? 0 : 1
     } catch {
         print("FAIL \(error.localizedDescription)")
@@ -685,10 +687,9 @@ private func checkImportMode() throws {
             (.ink, [.well, .panel, .control, .controlHover, .selected]),
             (.active, [.panel, .selected, .mount]), (.warning, [.well, .panel, .selected]), (.danger, [.well, .panel])
         ]
-        // Marks and lines that carry meaning need three to one. The reject mark lies on the mount of a selected photo.
-        for (name, mark, surface) in [("Reject mark on the current photo", Color.mountedDanger, Color.mount), ("Reject mark on a selected photo", .mountedDanger, .selected),
-                                      ("Checkbox and field", .controlEdge, .panel), ("Focus ring", .active, .well),
-                                      ("Slider track", .rail, .panel), ("Slider track under the pointer", .railHover, .panel)] where ratio(mark, surface) < 3 {
+        // Marks and lines that carry meaning need three to one.
+        for (name, mark, surface) in [("Button that deletes", .mountedDanger, .controlHover), ("Checkbox and field", .controlEdge, .panel), ("Focus ring", .active, .well),
+                                      ("Slider track", .rail, .panel), ("Slider track under the pointer", .railHover, .panel)] as [(String, Color, Color)] where ratio(mark, surface) < 3 {
             throw Failure("\(name) below 3 to 1")
         }
         guard luminance(.railHover) > luminance(.rail), luminance(.rail) < luminance(.quietInk) else { throw Failure("Slider track too bright") }
@@ -5025,28 +5026,11 @@ func checkMixedDeliveries(_ root: URL) throws {
     return "PASS live search, typed numbers, slider focus, Space, culling and interrupted Auto Sync drags"
 }
 
-/// Sample both ends of the caption, including the frame number which has its own ink.
+/// The stars at the left of the caption and the quiet mark for an edited photo at the right. MarkChecks measures the marks on the photo.
 @MainActor private func checkFilmstrip(_ root: URL, ratio: (Color, Color) -> Double) throws {
     var photo = try workspacePhoto(root.appending(path: "rated.jpg"), bytes: Data())
     photo.rating = 5
-    // The reject mark as drawn, on the mount and beside it.
-    var rejected = photo
-    (rejected.flag, rejected.rating) = (.reject, 0)
-    for (current, surface) in [(true, Color.mount), (false, .selected)] {
-        let cell = FilmstripCell(engine: Imaging(previews: root), photo: rejected, issue: nil, number: 8, current: current, selected: true, side: 100, originalRevision: 0)
-        let renderer = ImageRenderer(content: cell.background(Color.well))
-        renderer.scale = 3
-        guard let image = renderer.cgImage else { throw Failure("No filmstrip image") }
-        let pixels = NSBitmapImageRep(cgImage: image)
-        var best = 0.0
-        for y in (image.height - 54)..<image.height {
-            for x in 0..<image.width {
-                guard let ink = pixels.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), ink.redComponent > ink.greenComponent + 0.15 else { continue }
-                best = max(best, ratio(Color(nsColor: ink), surface))
-            }
-        }
-        guard best >= 3 else { throw Failure(String(format: "Reject mark at %.2f to 1", best)) }
-    }
+    photo.edits.exposure = 1
     let viewer = Imaging(previews: root)
     for (current, selected, surface) in [(true, true, Color.mount), (false, true, .selected), (false, false, .well)] {
         for export in [nil, ExportMark.waiting, .unfinished] {
@@ -5056,14 +5040,12 @@ func checkMixedDeliveries(_ root: URL) throws {
             renderer.scale = 3
             guard let image = renderer.cgImage else { throw Failure("No filmstrip image") }
             let pixels = NSBitmapImageRep(cgImage: image)
-            let half = image.width / 2
-            caption: for start in [0, half] {
+            for (name, columns, least) in [("Stars", 0..<(image.width / 2), 4.5), ("Edited mark", (image.width * 4 / 5)..<image.width, 3.0)] {
+                var best = 0.0
                 for y in (image.height - Int(18 * renderer.scale))..<image.height {
-                    for x in start..<(start + half) {
-                        if let ink = pixels.colorAt(x: x, y: y), ratio(Color(nsColor: ink), surface) >= 4.5 { continue caption }
-                    }
+                    for x in columns { if let ink = pixels.colorAt(x: x, y: y) { best = max(best, ratio(Color(nsColor: ink), surface)) } }
                 }
-                throw Failure("Filmstrip text contrast below 4.5 to 1")
+                guard best >= least else { throw Failure(String(format: "\(name) in the filmstrip at %.2f to 1", best)) }
             }
         }
     }

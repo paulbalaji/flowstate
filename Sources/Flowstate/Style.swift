@@ -105,8 +105,10 @@ extension NSFont {
     static var warning: Color {
         Contrast.shared.increased ? Color(red: 0.84, green: 0.70, blue: 0.39) : Color(red: 0.80, green: 0.64, blue: 0.27)
     }
+    // A flag on a photo. Whichever stands out more, or red for a rejected photo.
+    static let flagLight = Color(white: 245 / 255), flagDark = Color(white: 16 / 255)
     static let danger = Color(red: 0.86, green: 0.43, blue: 0.39)
-    /// The same red where it lies on the mount of a selected or the current photo.
+    /// The same red on a button, which is lighter than the panel.
     static var mountedDanger: Color {
         Contrast.shared.increased ? Color(red: 1, green: 0.67, blue: 0.63) : Color(red: 0.90, green: 0.51, blue: 0.47)
     }
@@ -122,13 +124,14 @@ struct Hairline: View {
 private struct PhotoPlate: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
     let inset: CGFloat
+    let fill: Color?
     func body(content: Content) -> some View {
-        content.padding(inset).background(Color.black.opacity(opaque ? 1 : 0.76))
+        content.padding(inset).background(fill ?? Color.black.opacity(opaque ? 1 : 0.76))
     }
 }
 
 extension View {
-    func photoPlate(_ inset: CGFloat = 4) -> some View { modifier(PhotoPlate(inset: inset)) }
+    func photoPlate(_ inset: CGFloat = 4, fill: Color? = nil) -> some View { modifier(PhotoPlate(inset: inset, fill: fill)) }
 
     func chip(_ fill: Color) -> some View {
         background(fill, in: RoundedRectangle(cornerRadius: Style.radius))

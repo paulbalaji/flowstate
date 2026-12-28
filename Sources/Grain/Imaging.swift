@@ -187,6 +187,7 @@ package actor Imaging {
         let edits: Edits
         let image: CGImage
         var kind = Preview.Source.rendered
+        var tones: PhotoTones?
     }
     private enum Size: Hashable { case display(Int), fit, native }
     private nonisolated let frames: OSAllocatedUnfairLock<[Size: [Frame]]>
@@ -209,7 +210,7 @@ package actor Imaging {
     }
 
     // Try reads saved pictures but never writes one. Nil if this needs the original.
-    @concurrent package nonisolated func trialPreview(_ photo: Photo, draft: @MainActor @Sendable (CGImage) -> Void = { _ in }) async throws -> Preview? {
+    @concurrent package nonisolated func trialPreview(_ photo: Photo, draft: @MainActor @Sendable (Preview) -> Void = { _ in }) async throws -> Preview? {
         if let exact = try await savedThumbnail(photo) { return exact }
         if let url = try loupeFile(photo), let image = Self.read(url, edge: 640) { return Preview(image) }
         // Grid draws a brush or a Subject from the original too. A saved RAW lacks the highlights a mask can bring back.
@@ -222,7 +223,7 @@ package actor Imaging {
             // A finished JPEG has already lost the highlights. Never remember it as the preset's result.
             if photo.edits.masks?.changesExposure == true {
                 try Task.checkCancellation()
-                await draft(image)
+                await draft(Preview(image))
                 return nil
             }
             return Preview(image)
@@ -233,7 +234,7 @@ package actor Imaging {
     // Only the grid may say which picture a photo shows. The one it replaces is deleted.
     @concurrent package nonisolated func savedThumbnail(_ photo: Photo) async throws -> Preview? {
         try Task.checkCancellation()
-        return try (cachedPreview(photo, edge: 640) ?? savedGrid(photo)).map { Preview($0) }
+        return try cachedThumbnail(photo) ?? savedGrid(photo).map { Preview($0) }
     }
 
     private nonisolated func savedGrid(_ photo: Photo) throws -> CGImage? {
@@ -296,18 +297,19 @@ package actor Imaging {
     }
 
     private nonisolated func gridPreview(_ photo: Photo) throws -> Preview? {
-        if let image = cachedPreview(photo, edge: 640) {
+        if let preview = cachedThumbnail(photo) {
             // A virtual copy can take the picture from memory. It needs the file too.
             if saved.drew(photo.digest), let file = engineProxy(photo), Self.exists(file) { show(file, for: photo) }
-            return Preview(image)
+            return preview
         }
         guard let url = try savedFile(gridKey(photo), of: photo), let image = Self.read(url, edge: 640) else { return nil }
         try Task.checkCancellation()
+        let preview = Preview(image)
         // The earlier picture of an offline RAW is drawn again once its original is back.
-        guard try url == file(gridKey(photo)) else { return Preview(image) }
-        let frame = Frame(source: neutralKey(photo, lens: photo.edits.lens), edits: photo.edits, image: image)
+        guard try url == file(gridKey(photo)) else { return preview }
+        let frame = Frame(source: neutralKey(photo, lens: photo.edits.lens), edits: photo.edits, image: image, tones: preview.tones)
         remember(frame, at: .display(640), limit: 24)
-        return Preview(image)
+        return preview
     }
 
     private init(previews: URL, memory: UInt64, saved: SavedPreviews, sharing viewer: Imaging?) {
@@ -735,11 +737,20 @@ package actor Imaging {
 
     // Provisional pixels never satisfy a request for the developed picture.
     package nonisolated func cachedPreview(_ photo: Photo, edge: Int, original: Bool = false) -> CGImage? {
+        cachedFrame(photo, edge: edge, original: original)?.image
+    }
+
+    /// With what a flag on it needs to know, so that no view has to read its pixels.
+    package nonisolated func cachedThumbnail(_ photo: Photo) -> Preview? {
+        cachedFrame(photo, edge: 640).map { Preview($0.image, source: .rendered, tones: $0.tones) }
+    }
+
+    private nonisolated func cachedFrame(_ photo: Photo, edge: Int, original: Bool = false) -> Frame? {
         var photo = photo
         if original { photo.edits = photo.initialEdits }
         let edits = photo.edits, source = neutralKey(photo, lens: edits.lens)
         return frames.withLock { cache in
-            cache[.display(edge)]?.last { $0.source == source && $0.edits == edits }?.image
+            cache[.display(edge)]?.last { $0.source == source && $0.edits == edits }
         }
     }
 
@@ -780,11 +791,16 @@ package actor Imaging {
         package enum Source: Sendable { case rendered, camera, outdated, offline }
         package let image: CGImage
         package let source: Source
+        /// Only for the filmstrip and Grid, where a flag lies on the photo.
+        package let tones: PhotoTones?
         package var outdated: Bool { source == .outdated }
 
         package init(_ image: CGImage, source: Source = .rendered) {
-            self.image = image
-            self.source = source
+            self.init(image, source: source, tones: max(image.width, image.height) <= 640 ? PhotoTones(image) : nil)
+        }
+
+        fileprivate init(_ image: CGImage, source: Source, tones: PhotoTones?) {
+            (self.image, self.source, self.tones) = (image, source, tones)
         }
     }
 
@@ -996,11 +1012,12 @@ package actor Imaging {
                                    cacheable: &cacheable, outdated: &outdated)
         }
         try Task.checkCancellation()
+        let preview = Preview(image, source: outdated ? .outdated : .rendered)
         if cacheable {
-            let frame = Frame(source: source, edits: photo.edits, image: image)
+            let frame = Frame(source: source, edits: photo.edits, image: image, tones: preview.tones)
             remember(frame, at: .display(edge), limit: edge == 640 ? 24 : 2)
         }
-        return Preview(image, source: outdated ? .outdated : .rendered)
+        return preview
     }
 
     private func makeProxy(_ photo: Photo, lens: Bool, edge: Int, stamp: FileStamp) throws -> CGImage {

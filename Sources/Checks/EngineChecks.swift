@@ -234,13 +234,14 @@ extension Checks {
         let viewer = Imaging(previews: previews)
         var tried = photo, applied = photo
         preset.apply(to: &tried)
-        var quick: CGImage?
+        var quick: Imaging.Preview?
         let saved = try await viewer.trialPreview(tried) { quick = $0 }
-        guard let quick, saved == nil else { throw Failure("Expected a temporary preview from the saved RAW picture") }
+        // A flag on it takes light or dark from what is on screen.
+        guard let quick, quick.tones != nil, saved == nil else { throw Failure("Expected a temporary preview from the saved RAW picture") }
         let shown = try await viewer.trialRender(tried, from: viewer.openTrial(tried)).image
         preset.apply(to: &applied)
         let grid = try await viewer.thumbnail(applied).image
-        try expect(bytes(shown) == bytes(grid) && bytes(shown) != bytes(quick),
+        try expect(bytes(shown) == bytes(grid) && bytes(shown) != bytes(quick.image),
                    "Try and Apply draw the same mask Exposure from RAW, replacing the quick preview")
     }
 

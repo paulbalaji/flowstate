@@ -2868,10 +2868,12 @@ extension Library {
     }
 
     var selectionSummary: String {
+        // The filmstrip has no numbers, so this says where you are.
+        let place = visible.count > 1 ? visibleIndex(current).map { "\($0 + 1) of " } ?? "" : ""
         if !searchPending, model.matched > visible.count {
-            return "\(visible.count) shown · \(model.matched - visible.count) hidden in stacks · \(selected.count) selected"
+            return place + "\(visible.count) shown · \(model.matched - visible.count) hidden in stacks · \(selected.count) selected"
         }
-        return photoCountLabel(visible.count) + (visible.count > 1 ? ", \(selected.count) selected" : "")
+        return place + photoCountLabel(visible.count) + (visible.count > 1 ? ", \(selected.count) selected" : "")
     }
 
     /// How many photos a closed stack hides behind this one.
