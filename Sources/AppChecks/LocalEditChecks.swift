@@ -1,6 +1,7 @@
 @testable import Flowstate
 import Grain
 import GrainZig
+import Metal
 import SwiftUI
 
 @MainActor func repair(_ library: Library, at x: Double, mode: String) throws {
@@ -565,4 +566,52 @@ private let drawingSize = CGSize(width: 480, height: 320)
     // The photo is about 0.25 here. Undo leaves one stop, and the subject adds four on the left.
     if subject < 0.9 || rest > 0.5 { stale.append("replace \(subject) \(rest)") }
     guard stale.isEmpty else { throw Failure("Without the late subject: " + stale.joined(separator: ", ")) }
+}
+
+// A covered window can finish rendering without presenting a single Metal drawable.
+// While the slider is held the filmstrip still shows the saved edits.
+@MainActor func checkCanvasDuringDrag(_ root: URL) throws {
+    let lib = try localLibrary(root.appending(path: "Covered"), count: 1)
+    lib.change {
+        $0.edits.masks = MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","edits":{"exposure":0},"components":[{"id":"top","shape":{"linear":{"start":[0.5,0.1],"end":[0.5,0.55]}}}]}]}"#)
+    }
+    lib.send(.mask)
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1200, height: 1000),
+                               styleMask: .borderless, backing: .buffered, defer: false)
+    let ui = try SpokenView(Workspace(lib: lib, projects: Projects(library: lib), canvasShade: .constant(Style.canvasShade)), in: window)
+    window.orderBack(nil)
+    defer { ui.close() }
+    func views<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
+        if let match = view as? T { return [match] }
+        return view.subviews.flatMap { views(type, in: $0) }
+    }
+    func pictures() throws -> [MTLTexture] {
+        try views(PhotoSurface.self, in: ui.host).compactMap { try $0.captureTexture() }
+    }
+    let label = "Masking, Exposure"
+    try waitFor("No mask slider or initial picture") { try ui.frame(label).width > 0 && pictures().count == 2 }
+    let initial = try pictures()
+    let rail = ui.frame(label)
+    let start = window.convertPoint(fromScreen: CGPoint(x: rail.midX, y: rail.midY))
+    let end = CGPoint(x: start.x + 32, y: start.y)
+    try window.send(.leftMouseDown, at: start)
+    try window.send(.leftMouseDragged, at: end)
+    try nextTurn("The drag did not reach the workspace")
+    guard lib.holdingDrag, let draft = lib.draft, draft.edits != lib.active?.edits else { throw Failure("No Exposure draft") }
+    // The original finishes opening. Both the Navigator and Fit must keep their picture.
+    lib.showOriginalIssues([:])
+    try nextTurn("The original did not refresh")
+    ui.host.layoutSubtreeIfNeeded()
+    guard try pictures().count == 2 else { throw Failure("The original refresh cleared a picture") }
+    RunLoop.main.run(until: .now + 1.2)
+    guard views(NSProgressIndicator.self, in: ui.host).isEmpty else { throw Failure("A spinner replaced the photo during a drag") }
+    try window.send(.leftMouseUp, at: end)
+    guard let photo = lib.active, photo.edits == draft.edits else { throw Failure("Exposure did not commit") }
+    var latest: CanvasFrame?
+    Task { latest = try? await lib.viewer.canvas(photo, revision: lib.revision(for: photo)) }
+    try waitFor("The last Exposure edit did not reach both pictures") {
+        guard let latest else { return false }
+        let final = try pictures()
+        return final.count == 2 && final.allSatisfy { $0 === latest.texture } && !initial.contains { $0 === latest.texture }
+    }
 }

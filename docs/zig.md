@@ -50,6 +50,8 @@ The CPU caches up to 256 MiB of 16-bit weights per handle, then evaluates additi
 
 The photo and Navigator sample the same unmarked texture. Clipping reads the nearest codes. The histogram reads back only 768 counts. At 100% and 200%, a [native region](../Zig/region.zig) covers the visible part of the photo.
 
+A covered window can finish rendering before Metal can present a frame. Fit and Navigator keep a picture in place until presentation. Checking the original requests fresh pixels on the same surface so a drag keeps its last frame. If Metal gives no answer for a second on a visible window, the surface logs the missed presentation and retries the latest prepared texture.
+
 On an idle Mac, run `Scripts/zig.sh timing -- edit PHOTO1 PHOTO2 PHOTO3 PHOTO4` with four local photos, or `timing -- masks RAW1 RAW2` to drag a gradient with one and five masks. The tool creates a disposable project, drives the front window and restores focus. Set `FLOWSTATE_TIMING_RAW` to a private output prefix for the sample log. Use actual drawable presentation times for the canvas and transaction markers for SwiftUI. Missing display times stay missing.
 
 Heal repairs the photo before anything else reads it. `sg_raw_repair` derives a frame whose camera pixels already hold the repairs, after colour noise reduction and before the tone guides are measured. Fit, 100%, thumbnails and export read that frame, so none of them has its own repair step. The full-size plane shares its memory with the original and only copies the pages a repair touches. `sg_rgb_repair` does the same for finished pictures.

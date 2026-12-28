@@ -76,13 +76,12 @@ struct FrameView: View {
         let before: Bool
         let profile: Profile
         let loupeEdits: Edits?
-        let revision: Int
     }
 
     var body: some View {
         let source = Source(engine: ObjectIdentifier(engine), path: photo.id, digest: photo.digest, before: before,
                             profile: before ? .colour : photo.edits.profile,
-                            loupeEdits: openingIn?.develop == false ? photo.edits : nil, revision: originalRevision)
+                            loupeEdits: openingIn?.develop == false ? photo.edits : nil)
         if edge == 640 {
             Thumbnail(engine: engine, photo: photo, originalRevision: originalRevision, photoOpacity: photoOpacity, marks: marks, issue: issue, trial: trial, tried: tried)
         } else {
@@ -140,6 +139,7 @@ private struct DevelopPhoto: View {
     @ViewState private var source = Imaging.Preview.Source.rendered
     @ViewState private var failure: String?
     @ViewState private var loading = false
+    @ViewState private var placeholder: CGImage?
     @ViewState private var provisional: Imaging.Preview?
 
     // A camera JPEG can be smaller than the original. Keep the same centre
@@ -171,16 +171,21 @@ private struct DevelopPhoto: View {
         ZStack {
             // Hold the saved picture above the canvas until the exact Fit is visible.
             if broken == nil, failure == nil, !shown, zoom == 0, whole == nil, quick == nil {
-                if let thumbnail = opening?.image ?? engine.cachedPreview(photo, edge: 640) {
+                // The next slider sample has no matching thumbnail. A covered window
+                // can wait indefinitely for Metal to present its first drawable.
+                if let thumbnail = opening?.image ?? engine.cachedPreview(photo, edge: 640) ?? placeholder {
                     Image(thumbnail, scale: 1, label: Text(photo.name)).resizable().scaledToFit().accessibilityHidden(true)
                         .allowsHitTesting(false)
+                        .onAppear { placeholder = thumbnail }
                         .zIndex(opening == nil ? 0 : 1)
                         .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 } else {
                     Color.clear.overlay { if loading && !previewing { ProgressView().controlSize(.small) } }
-                        .task {
+                        .task(id: display.frame != nil) {
                             do {
                                 try await Task.sleep(for: .milliseconds(developing ? 1000 : 180))
+                                // No saved preview either. Use the finished pixels once, until presentation.
+                                placeholder = try? display.frame?.picture.image()
                                 loading = true
                             } catch { }
                         }
@@ -361,6 +366,7 @@ private struct DevelopPhoto: View {
             if size != preview { size = preview }
             if native != full { native = full }
             display.frame = (frame, photo.edits)
+            if failure != nil { failure = nil }
         }) { result in
             switch result {
             case .success(let result):
@@ -370,6 +376,7 @@ private struct DevelopPhoto: View {
                 if !shown, zoom == 0 || area != nil || frame.nativeSize == nil || openingIn?.develop != false {
                     let fade = opening != nil && zoom == 0 && !reduceMotion && !scrubbing
                     withAnimation(fade ? .linear(duration: 0.12) : nil) { shown = true }
+                    placeholder = nil
                     provisional = nil
                     if zoom != 0, openingIn?.current == photo.id { engine.discardFocus() }
                 }
