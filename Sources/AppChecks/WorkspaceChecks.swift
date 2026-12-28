@@ -3573,7 +3573,9 @@ func checkMixedDeliveries(_ root: URL) throws {
     RunLoop.main.run(until: Date(timeIntervalSinceNow: NSEvent.doubleClickInterval + 0.1))
     guard !lib.loupe else { throw Failure("One click opened Loupe") }
     for count in 1...2 { try window.click(place, count: count) }
-    guard lib.current == photo.id, lib.loupe else { throw Failure("A double-click at \(place) does not open Loupe") }
+    guard lib.current == photo.id, lib.loupe else {
+        throw Failure("Double-click at \(place), tile \(window.convertFromScreen(spoken.frame(photo.name))), active \(lib.active?.name ?? "none"), Loupe \(lib.loupe)")
+    }
 }
 
 @MainActor private func checkGlowClicks(_ root: URL) throws {
