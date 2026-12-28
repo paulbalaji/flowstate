@@ -717,6 +717,9 @@ package actor Imaging {
         properties[kCGImageDestinationLossyCompressionQuality] = quality
         CGImageDestinationAddImage(destination, image, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { throw Failure("Cannot save the image.") }
+        if metadata[kCGImagePropertyIPTCDictionary] != nil {
+            data.length = sg_jpeg_trim_iptc(data.mutableBytes.assumingMemoryBound(to: UInt8.self), data.length)
+        }
         return data as Data
     }
 

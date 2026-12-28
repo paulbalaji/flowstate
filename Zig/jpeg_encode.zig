@@ -472,6 +472,29 @@ fn quantisation(quality: f64) [3]Table {
     return result;
 }
 
+// ImageIO can wrap the 16-bit APP13 length while writing the full IPTC
+// payload. Drop only that block. The same credit and keywords are in XMP.
+pub export fn sg_jpeg_trim_iptc(bytes: [*]u8, length: usize) usize {
+    const data = bytes[0..length];
+    var pos: usize = 2;
+    while (pos + 4 <= length and data[pos] == 0xff) {
+        const marker = data[pos + 1];
+        if (marker == 0xda) break;
+        const size = std.mem.readInt(u16, data[pos + 2 ..][0..2], .big);
+        var end = pos + 2 + size;
+        if (marker == 0xed and std.mem.startsWith(u8, data[pos + 4 ..], "Photoshop 3.0\x008BIM\x04\x04")) {
+            while (end + 1 < length and data[end] != 0xff) end += 65536;
+            if (end > pos + 2 + size and end + 1 < length) {
+                std.mem.copyForwards(u8, data[pos..], data[end..]);
+                return length - (end - pos);
+            }
+        }
+        if (size < 2) break;
+        pos = end;
+    }
+    return length;
+}
+
 // ImageIO writes the same APP markers for a one-pixel image in the
 // destination colour space. Only the EXIF dimensions describe that pixel.
 fn metadata(sample: []const u8, width: usize, height: usize) ![]u8 {

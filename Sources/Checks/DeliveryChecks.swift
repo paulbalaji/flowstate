@@ -116,6 +116,20 @@ extension Checks {
                            "\(format) includes only requested catalogue fields (credit enabled \(include))")
             }
         }
+        photo.editKeywords((0..<4000).map { "keyword-\($0)" }.joined(separator: ","), replacing: photo.keywords)
+        var large = ExportOptions()
+        large.includeCredit = true
+        large.prefix = "many-keywords"
+        let report = try await engine.deliver(large.plan([photo])[0], folder: folder, options: large)
+        guard let file = try report.renderedJPEG?.verifiedURL(),
+              let image = CGImageSourceCreateWithURL(file as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any],
+              let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any] else {
+            throw Failure("Missing JPEG with a large keyword list. \(report.failed)")
+        }
+        try expect(try Data(contentsOf: file).range(of: Data("keyword-3999".utf8)) != nil &&
+                   exif[kCGImagePropertyExifDateTimeOriginal] as? String == "2024:03:01 01:59:59",
+                   "keywords that exceed the IPTC limit survive in XMP alongside the capture time")
     }
 
     @MainActor static func retryOriginalChecks(_ source: Photo, engine: Imaging, folder: URL, sensitive: Bool = false) async throws {
