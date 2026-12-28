@@ -70,7 +70,7 @@ package final class EngineFrame: @unchecked Sendable {
         (handle, width, height, asShot) = (frame, dimensions[0], dimensions[1], settings)
     }
 
-    init(_ raw: Data) throws {
+    init(_ raw: Data, exporting colour: RawColour = RawColour()) throws {
         try Task.checkCancellation()
         var frame: OpaquePointer?, w = 0, h = 0
         var input = sg_raw_input()
@@ -95,8 +95,12 @@ package final class EngineFrame: @unchecked Sendable {
             sg_raw_release(frame)
             throw Failure("Could not read this photo’s white balance.")
         }
+        if colour.amount > 0, sg_raw_export_colour(frame, colour.amount, colour.detail, colour.smoothness) != 0 {
+            sg_raw_release(frame)
+            throw Failure("Could not reduce colour noise in this RAW photo.")
+        }
         source = nil
-        colour = RawColour()
+        self.colour = colour
         repairs = nil
         originalSize = CGSize(width: w, height: h)
         (handle, width, height, asShot) = (frame, w, h, settings)
@@ -427,6 +431,23 @@ package actor EngineQueue {
         return try EngineFrame(data)
     }
 
+    // A speculative decode must never hold this actor while the next photo
+    // waits. The canvas cancels on navigation, including during the read.
+    package func prepareZoom(_ photo: Photo) async {
+        guard !underPressure, original == nil, !Task.isCancelled,
+              let size = frame(photo.digest)?.originalSize, size.width * size.height <= 65_000_000,
+              let frame = try? await Self.openForZoom(photo),
+              !Task.isCancelled, !underPressure, original == nil else { return }
+        original = (photo.digest, frame)
+    }
+
+    @concurrent private static func openForZoom(_ photo: Photo) async throws -> EngineFrame {
+        try Task.checkCancellation()
+        let frame = try EngineFrame(Imaging.verifiedOriginal(photo))
+        try Task.checkCancellation()
+        return try frame.applying(photo.edits)
+    }
+
     private func native(_ photo: Photo, keep: Bool = true) throws -> EngineFrame {
         if keep { retainOnly(photo.digest) }
         let frame: EngineFrame
@@ -514,8 +535,12 @@ package actor EngineQueue {
     nonisolated func failure(_ digest: String) -> String? { cache.withLock { $0.failures[digest] } }
     nonisolated func unsupported(_ digest: String) -> Bool { cache.withLock { $0.unsupported.contains(digest) } }
 
-    func prepare(_ photo: Photo) throws -> EngineState {
-        try reduce(photo, keep: true).state
+    func prepare(_ photo: Photo, memory: UInt64) throws -> EngineState {
+        // Fit only needs the reduced frame. On smaller Macs leave room for
+        // the export instead of holding a second full original for a zoom.
+        let keep = memory >= 16 << 30
+        if !keep { retainOnly(photo.digest) }
+        return try reduce(photo, keep: keep).state
     }
 
     // Finish a tile that has already waited for stillness while we have
@@ -638,7 +663,7 @@ extension Imaging {
         let release = await startPhoto(photo, .screen)
         defer { release() }
         try Task.checkCancellation()
-        return try await engine.prepare(photo)
+        return try await engine.prepare(photo, memory: memory)
     }
 
     package nonisolated func hasEngineFrame(_ photo: Photo) -> Bool { engine.frame(photo) != nil }
@@ -702,13 +727,18 @@ extension Imaging {
                                nativeSize: base.nativeSize)
     }
 
-    package func settledThumbnail(_ photo: Photo) async throws -> Preview? {
+    /// The finished picture for the grid. Nil if the original is away.
+    package func settledThumbnail(_ photo: Photo, after quick: Preview) async throws -> Preview? {
         let release = await startPhoto(photo, .grid, bytesPerPixel: 48)
         defer { release() }
         try Task.checkCancellation()
-        guard let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo)) else { return nil }
+        let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo))
         try Task.checkCancellation()
-        return Preview(try gridImage(image))
+        // `needsFit` goes by the ISO alone until the original is open. Many cameras need nothing finer at that ISO.
+        guard image != nil || !isAway(photo) else { return nil }
+        let preview = settle(try image.map { Preview(try gridImage($0)) } ?? quick, for: photo)
+        keepTile(preview, for: photo)
+        return preview
     }
 
     nonisolated func gridImage(_ image: CGImage) throws -> CGImage {
@@ -783,10 +813,11 @@ extension Imaging {
     func engineProxyPreview(_ photo: Photo, edge: Int, geometryOnly: Bool) throws -> CGImage? {
         guard let own = loupeProxy(photo), let ready = engineProxy(photo) else { return nil }
         let edits = photo.edits, loupe = edge == 2048
-        func saved(_ source: CGImageSource?) -> CGImage? {
-            source.flatMap { Self.thumbnail($0, edge: edits.needsDetail ? 2048 : edge) }
+        let proxyEdge = edits.needsDetail ? 2048 : edge
+        func saved(_ data: Data) -> CGImage? {
+            Self.previewSource(data).flatMap { Self.thumbnail($0, edge: proxyEdge) }
         }
-        var proxy = saved(CGImageSourceCreateWithURL((loupe ? own : ready) as CFURL, nil))
+        var proxy = Self.read(loupe ? own : ready, edge: proxyEdge)
         if proxy != nil { show(loupe ? own : ready, for: photo) }
         if proxy == nil {
             let frame: EngineFrame, prepared = engine.frame(photo)
@@ -813,8 +844,8 @@ extension Imaging {
             }
             if edge == 640, !geometryOnly, edits == photo.initialEdits,
                let small = try? saveThumbnail(rendered, for: photo),
-               let image = saved(CGImageSourceCreateWithData(small as CFData, nil)) { return image }
-            proxy = saved(CGImageSourceCreateWithData(data as CFData, nil))
+               let image = saved(small) { return image }
+            proxy = saved(data)
         }
         guard let proxy else { return nil }
         // Add and Copy have already rendered the default picture for Grid.

@@ -72,6 +72,8 @@ int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, const sg_raw_input *opt
 // Filter native colour before reducing or rendering. Keep source alive until
 // sg_raw_release(*out). Pass zero chroma in subsequent Develop settings.
 int32_t sg_raw_colour(const sg_raw_frame *source, float amount, float detail, float smoothness, sg_raw_frame **out);
+// Apply once to a newly prepared frame owned only by this export.
+int32_t sg_raw_export_colour(sg_raw_frame *frame, float amount, float detail, float smoothness);
 // A frame with the repairs in its own colour, before white balance, exposure and
 // every other control. Works on native and reduced frames. Keep source alive
 // until sg_raw_release(*out). Status as sg_spots_read and sg_spots_choose.

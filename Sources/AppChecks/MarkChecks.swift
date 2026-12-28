@@ -5,7 +5,7 @@ import Grain
 import SwiftUI
 
 /// A picture of one grey, so that everything else in a drawing is a mark.
-@MainActor private func plainPicture(_ width: Int, _ height: Int, white: CGFloat) throws -> Data {
+@MainActor func plainPicture(_ width: Int, _ height: Int, white: CGFloat) throws -> Data {
     guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
                                         isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
           let context = NSGraphicsContext(bitmapImageRep: bitmap)?.cgContext else { throw Failure("No picture") }
@@ -257,8 +257,7 @@ import SwiftUI
     defer { stage.close() }
     /// Two clicks at the same place soon after each other are a double-click, which opens the photo.
     func single() throws {
-        let end = Date.now + NSEvent.doubleClickInterval + 0.05
-        try waitFor("The time for a double-click does not end") { Date.now > end }
+        window.passDoubleClickTime()
         guard !lib.loupe else { throw Failure("A click on the count opens the photo in Loupe") }
     }
     for size in [WorkspaceLayout.defaultSize, WorkspaceLayout.minimum] {

@@ -518,6 +518,23 @@ pub export fn sg_raw_colour(src: *const Prepared, amount: f32, detail: f32, smoo
     return 0;
 }
 
+// A fresh export frame has no reader that can ask for a different amount.
+// Transfer the filtered pixels before allocating the full-size render.
+pub export fn sg_raw_export_colour(frame: *Prepared, amount: f32, detail: f32, smoothness: f32) c_int {
+    var filtered: ?*Prepared = null;
+    const status = sg_raw_colour(frame, amount, detail, smoothness, &filtered);
+    if (status != 0) return status;
+    const result = filtered.?;
+    if (frame.colour.storage.ptr != result.colour.storage.ptr) {
+        if (frame.colour.buffer) |buffer| buffer.release();
+        frame.colour.buffer = result.colour.buffer;
+        pages.discard(allocator, frame.colour.storage);
+        frame.colour.storage = result.colour.storage;
+    }
+    allocator.destroy(result);
+    return 0;
+}
+
 const Repairs = struct {
     frame: *Prepared,
     forward: [3]@Vector(3, f64),
@@ -2665,6 +2682,23 @@ test "changing RAW colour noise never accumulates and a reduced frame owns its r
         try std.testing.expectEqual(expected, small.?.colour.averages[0][0]);
         try std.testing.expectEqualSlices(Camera, &original, &pixels);
     }
+
+    // A one-shot export can drop the old pixels. It must give the same
+    // result as a Develop frame that keeps them for a later adjustment.
+    var owned = src;
+    owned.colour.storage = try allocator.dupe(Camera, &original);
+    defer pages.discard(allocator, owned.colour.storage);
+    const gpu = @import("preview.zig");
+    if (comptime @import("builtin").os.tag == .macos) {
+        if (gpu.sg_metal_available()) {
+            owned.meter = try gpu.meterCamera(&owned.colour.buffer, owned.colour.storage, w);
+        }
+    }
+    defer if (owned.colour.buffer) |buffer| buffer.release();
+    const before = owned.colour.buffer;
+    try std.testing.expectEqual(0, sg_raw_export_colour(&owned, 25, 50, 50));
+    if (before != null) try std.testing.expect(owned.colour.buffer != null and owned.colour.buffer != before);
+    try std.testing.expectEqualSlices(Camera, &first, owned.colour.storage);
 }
 
 test "a repair fixes the same upright spot on every camera rotation, in the original and in its reduction" {

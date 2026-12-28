@@ -65,6 +65,28 @@ import os
             print(try checkHeldControls(root))
             return 0
         }
+        // Each of these says what it found, so one run shows every failure.
+        var failures = 0
+        func check(_ name: String, _ body: () throws -> Bool) {
+            Watchdog.shared.begin(name)
+            let start = ContinuousClock.now
+            defer {
+                // A check that waits for time and not for a thing stands out on the day it is added.
+                let took = start.duration(to: .now)
+                if took > .seconds(10) { print("SLOW \(took.components.seconds) s · \(name)") }
+            }
+            do {
+                guard try body() else { throw Failure("This Mac cannot run it") }
+                print("PASS " + name)
+            } catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
+        }
+        let third = try part()
+        guard [1, 3].contains(third.count) else { throw Failure("The workspace checks have three parts, not \(third.count)") }
+        guard third.index == 0 else {
+            try (third.index == 1 ? checkSecondPart : checkThirdPart)(root, check)
+            return failures == 0 ? 0 : 1
+        }
+        try checkPhotoMemory(root)
         let library = try Library(catalogue: Catalogue(at: root))
         func key(_ input: String) throws {
             guard let action = WorkspaceShortcut.resolve(input, develop: library.develop,
@@ -103,15 +125,6 @@ import os
         print("PASS offline copies, snapshots, filtering, batch edits, pairing, removal and Undo")
         try checkCredits(root)
         print("PASS mixed credit and keyword edits, catalogue save and Undo")
-        // Each of these says what it found, so one run shows every failure.
-        var failures = 0
-        func check(_ name: String, _ body: () throws -> Bool) {
-            Watchdog.shared.begin(name)
-            do {
-                guard try body() else { throw Failure("This Mac cannot run it") }
-                print("PASS " + name)
-            } catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
-        }
         check("pending edits survive Add, Undo and Redo, previews end on verification") {
             try checkReferenceEdits(root)
             return true
@@ -270,7 +283,7 @@ import os
         print("PASS folder tree, scope filters, selection, verified moves and project isolation")
         print(try checkPointer() ? "PASS drag pointers across sliders, release, sheets, focus loss and removal" : "SKIP drag pointers · no macOS GUI session")
         check("Stop and retry a stalled reopen in Develop") { try checkStalledReopen(root) }
-        check("Loupe and Grid draw a photo again when its drive is back, and a virtual copy keeps a preview that only its tile shows") { try checkSavedPictures(root) }
+        check("Loupe and Grid draw a photo again when its drive is back, a virtual copy keeps a preview that only its tile shows, and Grid saves the tile an edit stops at") { try checkSavedPictures(root) }
         check("Compare import targets") { try checkCompareImport(root) }
         check("Undo after cancelled Add") { try checkInterruptedMarks(root, .cancel) }
         check("Undo after abandoning a stalled Add") { try checkInterruptedMarks(root, .abandon) }
@@ -304,56 +317,67 @@ import os
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
         check("A photo without its XMP file or with a changed copy counts as new") { try checkKnownPhotos(root) }
         check("A card that comes back for another folder brings only its new photos") { try checkCardTwice(root) }
-        check("One click or key says who took the photos, and nobody is chosen without one") { try checkPhotographers(root) }
-        check("Import never credits someone whose name isn't ticked") { try checkCredit(root) }
-        check("The Lens panel never describes another photo") { try checkLensText(root) }
-        check("a closed window opens at the next start and a minimised one stays minimised, with macOS set to keep windows") { try checkReopening(root) }
-        check("Import waits for its button, Escape leaves nothing behind, and a review outlives its window") { try checkImportScreen(root) }
-        check("Bursts from Add, Copy, a later import and one after Stop become a stack only on request") { try checkBurstImport(root) }
-        check("No key reaches a photo that a closed stack hides, however it was selected") { try checkHiddenPhotos(root) }
-        check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
-        check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
-        check("a changed folder cannot redirect an export or retry") { try checkExportDestination(root, replace: false) }
-        check("Undo during removal keeps restored copies with their original") { try checkRemovalAfterUndo(root) }
-        check("Find Exported Edit shows the current edit after Undo") { try checkCurrentMatch(root) }
-        check("Retry protects a restored original across filename case") { try checkRestoredReplacement(root) }
-        check("Replace reports a retained previous file") { try checkExportDestination(root, replace: true) }
-        check("Paste on 200 upgraded RAWs and Stop during a blocked replacement") { try checkStalledExport(root) }
-        check("Quit during an export or a copy asks first and leaves only whole files") { try checkQuitting(root) }
-        check("flowstate Help opens the README on GitHub") {
-            guard Flowstate.help.absoluteString == "https://github.com/paulbalaji/flowstate#readme" else { throw Failure("Help opens \(Flowstate.help)") }
-            return true
+        if third.count == 1 {
+            try checkSecondPart(root, check)
+            try checkThirdPart(root, check)
         }
-        check("marks for photos an export did not write") { try checkExportMarks(root) }
-        check("Export with edits for Lightroom keeps both files of a photo and its virtual copy, and Escape keeps nothing") { try checkLightroomExport(root) }
-        check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
-        check("small targets reach into the empty space around them") { try checkTargets() }
-        // The figures belong to the normal greys, whatever this Mac has switched on.
-        let contrast = Contrast.shared, increased = contrast.increased
-        defer { contrast.increased = increased }
-        contrast.increased = false
-        check("a number typed into a slider reaches the slider and never rates the photo") { try checkLateEntry(); return try checkTypedNumber(root) }
-        try checkSliderRail()
-        try checkSidebarGrid()
-        print(try checkSidebarButtons() ? "PASS heading buttons and chevrons in the left panel reachable by VoiceOver" : "SKIP sidebar accessibility · no macOS GUI session")
-        try checkTally(root)
-        print("PASS slider drawing for untouched, slightly moved, coloured and disabled sliders")
-        try checkContrast(root)
-        print("PASS text contrast on every surface, including the filmstrip during export, also with Increase Contrast")
-        try checkProfilePlates(root)
-        print("PASS profile notice and badge use the photo plate")
-        print(try checkSliderKeys(root))
-        check("curve and colour wheel drags stay with their photo and give the keyboard back") { try checkPhotoDrags(root) }
-        check("panel eyes that always change the photo, and none where nothing would") { try checkPanelPreview(); try checkImportMode(); return true }
-        check("held panel eyes through edits, Undo, view changes, other photos, windows and release") { try checkHeldPanel(root) }
-        check("spoken labels for picks, rejects, crops and edits") { try checkMarkLabels() }
-        check("every mark on a photo has its own corner and stays readable, whatever the photo and the size") { try checkMarkCorners(root) }
-        check("a click on the stack count opens and closes the stack, in Grid and the filmstrip and in the smallest window") { try checkStackCount(root) }
         return failures == 0 ? 0 : 1
     } catch {
         print("FAIL \(error.localizedDescription)")
         return 1
     }
+}
+
+/// Takes as long on GitHub as what comes before it. No check needs what another one leaves behind.
+@MainActor private func checkSecondPart(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
+    check("One click or key says who took the photos, and nobody is chosen without one") { try checkPhotographers(root) }
+    check("Import never credits someone whose name isn't ticked") { try checkCredit(root) }
+    check("The Lens panel never describes another photo") { try checkLensText(root) }
+    check("a closed window opens at the next start and a minimised one stays minimised, with macOS set to keep windows") { try checkReopening(root) }
+    check("Import waits for its button, Escape leaves nothing behind, and a review outlives its window") { try checkImportScreen(root) }
+    check("Bursts from Add, Copy, a later import and one after Stop become a stack only on request") { try checkBurstImport(root) }
+    check("No key reaches a photo that a closed stack hides, however it was selected") { try checkHiddenPhotos(root) }
+    check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
+    check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
+    check("a changed folder cannot redirect an export or retry") { try checkExportDestination(root, replace: false) }
+    check("Undo during removal keeps restored copies with their original") { try checkRemovalAfterUndo(root) }
+    check("Find Exported Edit shows the current edit after Undo") { try checkCurrentMatch(root) }
+    check("Retry protects a restored original across filename case") { try checkRestoredReplacement(root) }
+    check("Replace reports a retained previous file") { try checkExportDestination(root, replace: true) }
+    check("Paste on 200 upgraded RAWs and Stop during a blocked replacement") { try checkStalledExport(root) }
+    check("Quit during an export or a copy asks first and leaves only whole files") { try checkQuitting(root) }
+    check("flowstate Help opens the README on GitHub") {
+        guard Flowstate.help.absoluteString == "https://github.com/paulbalaji/flowstate#readme" else { throw Failure("Help opens \(Flowstate.help)") }
+        return true
+    }
+    check("marks for photos an export did not write") { try checkExportMarks(root) }
+    check("Export with edits for Lightroom keeps both files of a photo and its virtual copy, and Escape keeps nothing") { try checkLightroomExport(root) }
+}
+
+@MainActor private func checkThirdPart(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
+    check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
+    check("small targets reach into the empty space around them") { try checkTargets() }
+    // The figures belong to the normal greys, whatever this Mac has switched on.
+    let contrast = Contrast.shared, increased = contrast.increased
+    defer { contrast.increased = increased }
+    contrast.increased = false
+    check("a number typed into a slider reaches the slider and never rates the photo") { try checkLateEntry(); return try checkTypedNumber(root) }
+    try checkSliderRail()
+    try checkSidebarGrid()
+    print(try checkSidebarButtons() ? "PASS heading buttons and chevrons in the left panel reachable by VoiceOver" : "SKIP sidebar accessibility · no macOS GUI session")
+    try checkTally(root)
+    print("PASS slider drawing for untouched, slightly moved, coloured and disabled sliders")
+    try checkContrast(root)
+    print("PASS text contrast on every surface, including the filmstrip during export, also with Increase Contrast")
+    try checkProfilePlates(root)
+    print("PASS profile notice and badge use the photo plate")
+    print(try checkSliderKeys(root))
+    check("curve and colour wheel drags stay with their photo and give the keyboard back") { try checkPhotoDrags(root) }
+    check("panel eyes that always change the photo, and none where nothing would") { try checkPanelPreview(); try checkImportMode(); return true }
+    check("held panel eyes through edits, Undo, view changes, other photos, windows and release") { try checkHeldPanel(root) }
+    check("spoken labels for picks, rejects, crops and edits") { try checkMarkLabels() }
+    check("every mark on a photo has its own corner and stays readable, whatever the photo and the size") { try checkMarkCorners(root) }
+    check("a click on the stack count opens and closes the stack, in Grid and the filmstrip and in the smallest window") { try checkStackCount(root) }
 }
 
 /// Read the pixels a photographer would. An edit shows in brightness and fill, never in another handle.
@@ -749,12 +773,16 @@ final class PointerWindow: NSWindow {
         return lib.keyboard.view?.handle?(event) == true
     }
 
+    /// Dates the next events later, so that a click counts as one of its own and nobody waits for the time of a double-click.
+    private var ahead = 0.0
+    func passDoubleClickTime() { ahead += NSEvent.doubleClickInterval + 0.05 }
+
     /// `count` is what the system says about a click: two for the second one at the same place in quick succession.
     func send(_ type: NSEvent.EventType, at point: CGPoint, count: Int = 1, modifiers: NSEvent.ModifierFlags = []) throws {
         mouse = point
         // Before macOS 26 its press waits for a release that would come only after it.
         if type == .leftMouseDown, contentView?.hitTest(point) is NSButton { throw Failure("macOS draws the button at \(point). Give it a style of the app") }
-        guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
+        guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime + ahead,
             windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
         // The app's own queue makes it the current event, as in the app. On macOS 26 the queue can turn
         // the place in the window into the one on the screen, so the window gets the original.
@@ -5630,6 +5658,45 @@ private func checkImportSafety() throws -> Bool {
     host.rootView = tile(1)
     host.layoutSubtreeIfNeeded()
     try waitFor("The tile of a JPEG stays unavailable after the drive is back") { engine.cachedPreview(lost, edge: 640) != nil }
+
+    // The grid saves that tile, one for each edit it stops at, and a copy keeps its own.
+    let previews = folder.appending(path: "Shared")
+    func tiles() throws -> Set<String> {
+        try Set(FileManager.default.contentsOfDirectory(atPath: previews.path).filter {
+            $0.hasPrefix(lost.digest) && $0.contains(".grid_edits_") && $0.hasSuffix(".jpg")
+        })
+    }
+    try waitFor("The grid saves no picture of an edited JPEG") { (try? tiles().count) == 1 }
+    let first = try tiles(), twin = lost.copyVersion()
+    host.rootView = FrameView(engine: engine, photo: twin, edge: 640)
+    try run("The copy has no tile") { try await Task.sleep(for: .milliseconds(200)); await engine.tilesSaved() }
+    // A busy Mac can take longer than a slider that stopped. Only a quick round counts.
+    for round in 1...5 {
+        try run("The grid is still saving") { await engine.tilesSaved() }
+        let before = try tiles(), start = ContinuousClock.now
+        for step in 1...5 {
+            lost.edits.exposure = 1 + Double(round) / 5 + Double(step) / 50
+            host.rootView = tile(1)
+            try run("The slider stopped") { try await Task.sleep(for: .milliseconds(60)) }
+        }
+        let same = try tiles() == before
+        guard start.duration(to: .now) < .milliseconds(550) else {
+            if round == 5 { print("SKIP Grid writes during a slider drag: all five rounds took at least 550 ms") }
+            continue
+        }
+        guard same else { throw Failure("The grid saves a picture while a slider moves") }
+        break
+    }
+    try waitFor("The grid draws no finished picture after a slider stops") { engine.cachedThumbnail(lost)?.settled == true }
+    try run("The grid is still saving") { await engine.tilesSaved() }
+    guard try tiles().isSuperset(of: first) else { throw Failure("An edit deletes the picture that a copy in Grid shows") }
+    guard try tiles().count == 2 else { throw Failure("The grid saves \(try tiles().count - 1) pictures for one slider") }
+    try FileManager.default.removeItem(at: source)
+    let restarted = Imaging(previews: previews, alone: { true })
+    let reopened = NSHostingView(rootView: FrameView(engine: restarted, photo: lost, edge: 640))
+    window.contentView = reopened
+    reopened.layoutSubtreeIfNeeded()
+    try waitFor("The grid lost the edited JPEG after a restart without its drive") { restarted.cachedThumbnail(lost)?.settled == true }
     return true
 }
 

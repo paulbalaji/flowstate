@@ -197,6 +197,8 @@ main > section:first-child { padding-top: clamp(2.5rem, 6vw, 5.5rem) }
 .topic h1 { max-width: none }
 .topic .when { margin: 0 0 1rem }
 .topic .when a { display: inline }
+.topic .line, .posts > li > p { color: var(--bright); font-size: 1.25rem; line-height: 1.4 }
+.topic .line { max-width: 38rem; margin-top: 1rem }
 .now::before { content: ""; display: inline-block; vertical-align: .2em; width: 1.5rem; height: 4px; margin-right: .625rem; background: var(--red) }
 .topic + .photo { margin-top: clamp(1.75rem, 3.5vw, 3rem) }
 .panel p + p:not(.bar, .note) { margin-top: 1rem }

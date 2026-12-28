@@ -1,4 +1,8 @@
-# Workspace screenshots
+# Pictures and website
+
+Where the public pictures come from, how to make them again and how to publish the site. Recipes for pictures of older versions are in the [long version](https://github.com/paulbalaji/flowstate/blob/8a7493f32a8a9f81c59e7716b7824fdcfc8728b8/docs/screenshots.md).
+
+## Photo credits
 
 The [National Park Service](https://www.nps.gov/glac/learn/photosmultimedia/photogallery.htm) publishes these Glacier National Park photographs in the public domain. The screenshots show a sample project with invented filenames, collections, ratings and edits. Develop shows Golden Valley.
 
@@ -17,7 +21,7 @@ The [National Park Service](https://www.nps.gov/glac/learn/photosmultimedia/phot
 | [Howe Ridge](https://www.flickr.com/photos/glaciernps/25711252203/) | Jacob W. Frank, National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3APastel_Sunrise_over_Howe_Ridge_%2825711252203%29.jpg) |
 | [Many Glacier](https://www.flickr.com/photos/glaciernps/19431136310/) | Jacob W. Frank, National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3AMany_Glacier_Valley_Sunrise_%2819431136310%29.jpg) |
 
-The following photos appear only on the website. The sample download excludes them.
+These appear only on the website. The sample download leaves them out.
 
 | Sample | Credit | Source |
 |---|---|---|
@@ -29,15 +33,11 @@ The following photos appear only on the website. The sample download excludes th
 
 The About window uses the same public domain Howe Ridge photograph, credited to Jacob W. Frank, National Park Service.
 
-## Refresh both surfaces
+## Refresh the two workspace screenshots
 
-Run `Scripts/screenshots.sh` from the checkout on a Mac with the [build tools](../README.md#build). The first run downloads the twelve listed JPEGs into the ignored build directory and verifies SHA-256 before using them. Subsequent runs reuse those files.
+Run `Scripts/screenshots.sh` on a Mac with the [build tools](../README.md#build) and a Retina display. It downloads the twelve samples once, checks their hashes, and draws Library and Develop from a disposable project with [the capture tool](../Sources/Screenshots/Screenshots.swift). It takes no picture of the desktop.
 
-The [capture tool](../Sources/Screenshots/Screenshots.swift) imports the samples into a disposable project and renders the real workspace in a separate window. It skips preset discovery and card monitoring. The inspector uses a fictional folder and omits camera serials. No desktop screenshot is taken.
-
-Inspect both files under `website/screenshots/` before committing. Check for missing thumbnails, controls, histogram, rendering errors and unexpected metadata. Use a Retina display for the 2640 × 1660 captures. Keep the filenames stable so [the README](../README.md) and [the site](https://flowstate.rocks/) show the same views.
-
-Use screenshots from the version offered for download. From the repository root, make the previews for the website and commit them alongside both full-size JPEGs.
+Look at both files in `website/screenshots/` before you commit. Check for missing thumbnails or controls and for unexpected metadata. Keep the file names, because the README and the site use them. Show the version that people can download. Then make the smaller copies:
 
 ```sh
 (cd website/screenshots
@@ -118,7 +118,7 @@ These show the workspace, captured offscreen like the pictures above.
 | `capture-time` | Adjust capture time on three photos in Library | 1500 × 1000 at (100, 300). Phone 1040 × 640 at (560, 470) |
 | `lightroom-review` | The review for the made-up Lightroom catalogue, before Import | 1560 × 900 at (300, 270) |
 
-The pictures for 0.6.0 come from full window captures at 2640 × 1660, with a narrower one at 1640 × 1000.
+These come from full window captures at 2640 × 1660, with a narrower one at 1640 × 1000.
 
 | File | Workspace | Crop |
 |---|---|---|
@@ -127,61 +127,19 @@ The pictures for 0.6.0 come from full window captures at 2640 × 1660, with a na
 | `try-preset` | Try with fifteen samples, the made-up preset Evening Warmth and Fifty Mountain left out | 2640 × 1420 at (0, 0), resized to 2160 wide. Phone 910 × 1000 at (730, 0) of the narrow capture |
 | `import-photographers` | Import on Copy with ten samples, four made-up photographers and Ann Lee ticked. The samples on the card and her photo in the project have the same made-up camera serial number | 1380 × 552 at (1256, 94). Phone 836 × 552 at (1800, 94). Leave out the source path and the free space, which are those of the Mac |
 
-The blog uses tighter crops of these captures to show just the dialogue.
-
-| File | From | Crop |
-|---|---|---|
-| `post-find-edit` | The capture for `recall` | 1992 × 926 at (84, 258) |
-| `post-guides` | The capture for `guides`, with Lodge open | 744 × 608 at (708, 186) |
-| `post-capture-time` | The capture for `capture-time` | 985 × 409 at (588, 516) |
-
 The files ending in `-sketch.svg` are drawings. Say so under any picture of something that isn’t in the app yet.
 
-## Roadmap pictures
+### Pictures on the roadmap and releases pages
 
-In `website/releases/index.html`, put the newest release first and give it the `released` class for the red mark. The home page repeats that release. In `website/roadmap/index.html`, keep `id="next"` on the first upcoming release. Show one change per version at 12∶5, with the same framing on phones and laptops. Use a working build for upcoming tools and replace the picture if the tool changes before release. Leave the picture out while there is nothing real to show.
-
-Use sRGB and measure crops in pixels from the top left. For tagged screenshots, use `git show v0.1.0:website/screenshots/library.jpg` or `git show v0.2.0:website/screenshots/develop.jpg` and redirect the output to a temporary file.
-
-| Version | File | How to remake it |
-|---|---|---|
-| 0.6.0 | `stacks-row` | From the capture for `stacks`, take 1584 × 660 at (452, 76) and resize to 1320 × 550. |
-| 0.3.1 | `orientation` | In 0.3.1 run `Scripts/zig.sh screenshots -- OUTPUT` followed by the paths to Sun Road, Fifty Mountain, Saint Mary and Mount Wilbur, in that order. From Library take 1008 × 284 at (932, 84) and centre it on the grid grey (`#131313`) at 1008 × 420. Saint Mary is a portrait JPEG. The Nikon ZR checks used rotated copies of landscape RAWs. |
-| 0.3.0 | `profiles` | From the two Grinnell AVIF exports, take 720 × 600 at (180, 280) from `grinnell-edited` and 720 × 600 at (900, 280) from `grinnell-mono`. Join left to right and resize to 960 × 400. |
-| 0.2.0 | `balance` | From Develop with Golden Valley open, centre the 552 × 160 white balance panel at (2052, 672) on a 600 × 250 dark grey background (`#282828`). |
-| 0.1.0 | `flags` | From Library take 792 × 330 at (451, 99), covering Golden Valley and Oldman Lake. |
-| 0.4.0 | `crop` | Turn a copy of Apgar 6.5° anticlockwise and take the central 5600 × 2200 pixels. Open it in Crop at 2300 × 1512 and unlock the aspect ratio. Centre a frame 84% of the width and 72% of the height. Capture at +6.30° while turning so the waterline is level and the fine grid shows. Take 1320 × 550 at (418, 369). |
-| 0.5.0 | `gradient` | In 0.5.0, open Oldman Lake in Develop at 1110 × 1080 points. Drag a linear gradient from (45%, 9%) to (54%, 50%) of the photo, measured from the top left. Show the red overlay and draw the window offscreen at three pixels per point, 3330 × 3240. Take 1500 × 625 at (632, 843) and resize to 1320 × 550. Like the Features pictures, it needs a scene of its own. |
-
-Save each crop as a PNG outside the site, then use `sips` as above, at quality 64 for AVIF (68 for Crop) and 82 for JPEG (69 for Crop, 66 for the gradient, 92 for flags and white balance, 40 for stacks). Keep both files below 120 KB each and use their pixel dimensions on the image.
+Show one change per version at 12∶5, from a working build, at 1320 × 550. Leave the picture out while there is nothing real to show. Save the crop as a PNG outside the site and use `sips` as above. Keep both files below 120 KB and put their size in pixels on the image.
 
 ## Preview and publish the website
 
 [flowstate.rocks](https://flowstate.rocks/) serves only the static files in `website/`: the home page, Features, Blog, Releases, Roadmap, Install and a page for each feature or plan. They need no build step.
 
-Each page has its own title, description and `<main>`. [`Scripts/website.py`](../Scripts/website.py) writes everything around that, plus the sitemap and the blog feed. Change the header, menu or footer there, then run `python3 Scripts/website.py`. To add a page, create `website/NAME/index.html` with these parts and run it again. A preview picture is optional and has to be a JPEG.
+Give each new `website/NAME/index.html` a `<title>`, `<meta name="description" content="…">` and `<main>` with a heading in `<h1>`. [website.py](../Scripts/website.py) supplies the rest, including the link metadata, sitemap and feed. Change the menu, header or footer there. Run `python3 Scripts/link_previews.py` to draw new or changed cards, then `python3 Scripts/website.py`.
 
-```html
-<title>Heal and clone small spots · flowstate</title>
-<meta name="description" content="One or two sentences for search results and shared links.">
-<meta property="og:image" content="/photos/heal-after.jpg">
-<meta property="og:image:alt" content="What the picture shows">
-<main>
-</main>
-```
-
-CI runs it with `--check`. It fails if:
-
-- a shared part is out of date, a link or picture is missing or nothing links to a page
-- two pages share a title, or more than two start with the same photo
-- a feature page has no picture of its own, or an AVIF has an odd width or height, which some browsers leave blank
-- a page sends readers to a GitHub issue or the README instead of a page here
-- the roadmap skips a version
-- a feature page names a menu item the app doesn’t have, or an ISO setting for a camera that isn’t in the README
-- a small picture would be stretched
-- the text has a dash as punctuation, two full stops in a row, a word that says nothing or a mention of who asked for something
-
-Check the facts separately. Lead with what the photographer can do, explain why and give the limits. Check every claim against the app, the changelog or a test, and leave out what you can’t back. Say about Lightroom only what [the coverage list](lightroom-coverage.md) or our own measurements show.
+CI runs `python3 Scripts/website.py --check`, which names what is wrong with a page. It can't check facts. Lead with what the photographer can do, explain why and give the limits. Check every claim against the app, the changelog or a test, and leave out what you can’t back. Say about Lightroom only what [the coverage list](lightroom-coverage.md) or our own measurements show.
 
 Inside `<main>`, use the layout that fits the text: `steps` for things done in order, `prose` for reasons and limits, `beside` for one point next to a picture (`beside small` if the picture is under 1,000 pixels wide), `facts` only for a list of equal things, `strip` for the same photo in several versions and `shortcuts` for keys. Leave out any part a page doesn’t need. A page that would say less than half of [Heal](../website/features/heal/index.html) belongs on the page next to it.
 
@@ -189,8 +147,8 @@ A page for a feature or a plan goes in `website/features/NAME/` and keeps that a
 
 At a release:
 
-1. Write the post in `website/blog/0-7-0/`, with `article:published_time` set to when the release went out, and add it to `website/blog/index.html`. Say what changed for someone editing photos, why, and what to know before updating. Link to the feature pages. Leave the full list to the changelog.
-2. Move the version from Roadmap to Releases and update it on the home page and under Install.
+1. Write the post under `website/blog/` (for example `0-7-0/`), with `article:published_time` set to when the release went out, and add it to `website/blog/index.html`. Say what changed for someone editing photos and what to know before updating. Link to the feature pages. Leave the full list to the changelog. Use the version followed by “Release Notes”, with one `<p class="line">` below it that names the two or three biggest things, and the blog list repeats both.
+2. Move the version from Roadmap to Releases. The newest comes first and has the `released` class. Update it on the home page and under Install, and keep `id="next"` on the first upcoming release.
 3. Change **Planned for** to **Since** on the pages of the features it adds.
 
 Preview with `python3 -m http.server 8080 --directory website --bind 127.0.0.1`. The Cloudflare Worker configuration lives in `wrangler.jsonc`. Check the upload with `npx --yes wrangler@4.177.0 deploy --dry-run`. An authorised maintainer can publish the same directory by omitting `--dry-run`. The old address redirects here with the Worker in `website-redirect/`, published the same way with `--config website-redirect/wrangler.jsonc`.

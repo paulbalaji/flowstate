@@ -6,7 +6,8 @@ cd "$(dirname "$0")/.."
 home=$(mktemp -d)
 trap 'rm -r "$home"' EXIT
 export FLOWSTATE_HOME="$home" FLOWSTATE_BACKGROUND=1 SILVERGRAIN_HOME="$home" SILVERGRAIN_BACKGROUND=1
-.build/AppChecks workspace .build/flowstate.app | awk '
+# In one process, with nothing beside it.
+.build/AppChecks piece workspace .build/flowstate.app | awk '
     /^FAIL / { print; failed = 1 }
     /^Response (Replace|Paste|Stop) / {
         print
