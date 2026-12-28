@@ -1409,7 +1409,7 @@ let menuCheck = "--check-menu"
     let raw = root.appending(path: "lens-second.dng"), bytes = Data([1])
     try workspaceJPEG().write(to: first)
     try bytes.write(to: raw)
-    let stage = try ImportStage(folder, photo: first, others: [workspacePhoto(raw, bytes: bytes)]), lib = stage.lib
+    let stage = try Stage(folder, photo: first, others: [workspacePhoto(raw, bytes: bytes)]), lib = stage.lib
     defer { stage.close() }
     for panel in ["Basic", "Grain"] { lib.panels.open[panel] = false }
     lib.panels.open["Lens Corrections"] = true
@@ -1664,7 +1664,7 @@ let menuCheck = "--check-menu"
     guard hasSession else { return }
     let first = base.appending(path: "first.jpg")
     try jpeg.write(to: first)
-    let stage = try ImportStage(base.appending(path: "Card out"), photo: first), other = stage.lib
+    let stage = try Stage(base.appending(path: "Card out"), photo: first), other = stage.lib
     defer { stage.close() }
     other.ingest(files, destination: base, subfolder: "Bob", photographer: "Bob")
     // This card is on the same drive as the folder, which Import would refuse at the start.
@@ -1700,7 +1700,7 @@ let menuCheck = "--check-menu"
     let drop1 = day.appending(path: "DROP 1", directoryHint: .isDirectory), drop2 = day.appending(path: "DROP 2", directoryHint: .isDirectory)
     for folder in [dcim, drop1, drop2] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
     let first = try cardPhoto(base.appending(path: "first.jpg"), 0)
-    let stage = try ImportStage(base.appending(path: "Project"), photo: first), lib = stage.lib, spoken = stage.spoken
+    let stage = try Stage(base.appending(path: "Project"), photo: first), lib = stage.lib, spoken = stage.spoken
     defer { stage.close() }
     func names(_ folder: URL) throws -> Set<String> { try Set(manager.contentsOfDirectory(atPath: folder.path)) }
     func done(_ what: String) throws {
