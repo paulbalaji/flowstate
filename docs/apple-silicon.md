@@ -1010,34 +1010,9 @@ One trace at `296d24c2` took 414 ms. Reading the prepared camera frame through i
 
 One experiment to try next on an unmasked frame is to run the existing CPU Contrast and endpoint tables on completed rows while Metal profiles the next band. `profileRect` already divides the 6,336 rows into 25 submissions. Overlapping half of the 29 ms would save about 14 ms. This is an estimate. It assumes the tables are built once and the CPU and GPU have enough shared memory bandwidth.
 
-### Reduced guides at 100%
+### Reusing whole-photo measurements at 100%
 
-We rejected a shortcut that sampled one pixel per 4 × 4 cell for Clarity and the coarse levels of Highlights and Shadows. It rebuilt the finer levels at native resolution from a 128 px margin, starting at a parent covering 32 × 32 original pixels. Adjacent sections agreed, but the export and the section could differ in brightness. With +3 EV, Shadows +100, Highlights −100, Texture and Clarity +60 and white balance 3,100 K with Tint +45, the worst section on the Q3 at ISO 12,500 reached 1.46 ΔE00 at p99.9. On the α7 IV at ISO 12,800 it reached 2.51. The limit is 1.
+When Develop has finished preparing the slider guides for the same RAW frame and edits, a distant pan can reuse the tone pyramid, Glow, Clarity, Dehaze and noise measurements. Recompute Texture with a 21 px margin around the new section. A jump before preparation finishes still needs the whole photo.
 
-On the Q3 at ISO 100 with the shoot edits above, first sharp detail took 131 ms against 422 ms at `61efbc21`. CPU fell from 3.37 to 0.73 seconds per view and peak physical footprint from 1,863 to 1,164 MB. Five alternating pairs after warm-up, separate processes, same 48 GiB M5 Pro and offscreen draw. The speedup did not justify the change to the picture.
-
-### Exposure and GPU timing at Fit
-
-On that Q3 we ran 60 Exposure changes from +0.31 to +0.90 EV on an otherwise default Fit. All draws finished offscreen. We timed the edit command with Metal timestamps and the whole update through draw completion with the host clock. Running continuously more than halved the median time spent on the GPU. That is consistent with changes in GPU frequency. We did not measure frequency or power directly.
-
-| Schedule | Update median ms | Update p95 ms | Edit GPU median ms | CPU s per 60 | Peak MB |
-|---|---:|---:|---:|---:|---:|
-| 120 Hz | 6.42 | 8.58 | 3.93 | 0.119 | 1,028 |
-| Back to back | 3.05 | 5.48 | 1.58 | 0.069 | 1,028 |
-| 120 Hz and one extra draw between updates | 6.40 | 7.67 | 3.79 | 0.118 | 1,028 |
-
-Medians across five sets after warm-up at `61efbc21`, reversing order between sets in one process. Peak is lifetime physical footprint. We excluded the extra draw from update latency and included it in CPU time. It added 8.52 ms of GPU work per 60 inputs. The p95 ranges overlapped, and the median update improved by under 1%. We left out the extra draw. Repeating old pictures would spend battery without advancing an edit.
-
-### A jump beyond the saved area
-
-A jump from the middle to the top left of the edited Q3 took **107 ms instead of 414 ms** once Develop had prepared the slider guides. The tone pyramid, light for Glow, Clarity and Dehaze maps and noise estimate cover the entire original. The local averages for Texture do not. Reuse the whole-photo measurements only after publication and with the same decoded RAW frame and edits. Read new pixels, including Texture's 21 px margin. When the measurements are available, limit the saved section to half a view beyond each edge if that fits the existing quarter. No extra retained image.
-
-Five alternating pairs in a quiet slot after warm-up on the same M5 Pro. Q3 ISO 100, shoot edits, 1,920 × 1,280 and 160 px margin. The first two requests precede guide preparation. We waited for centre guides before the corner request. The clock covers each request through offscreen draw completion. Peak is the highest physical footprint from launch through that step. A fresh process per measurement sequence. Compared with `61efbc21`.
-
-| Move | Before ms | After ms | CPU before s | CPU after s | Peak before MB | Peak after MB |
-|---|---:|---:|---:|---:|---:|---:|
-| Centre | 410.02 | 407.98 | 3.348 | 3.352 | 1,864 | 1,863 |
-| 640 px right | 16.45 | 15.34 | 0.019 | 0.018 | 1,864 | 1,863 |
-| Top left | 414.23 | 106.82 | 3.356 | 0.427 | 2,329 | 2,329 |
-
-The 3.88× speedup applies to the last move. The peaks through that jump differed by 0.54 MB. The first two timing ranges overlap. A quick move before the guides are ready can still cost as much as the first zoom. There is no additional preparation for a jump.
+Sampling one pixel per 4 × 4 cell for the wide filters shifted brightness after strong edits on high ISO photos.
+Repeating the last draw between slider updates spent GPU time without a consistent improvement in response.
