@@ -762,12 +762,16 @@ final class PointerWindow: NSWindow {
         return lib.keyboard.view?.handle?(event) == true
     }
 
+    /// Dates the next events later, so that a click counts as one of its own and nobody waits for the time of a double-click.
+    private var ahead = 0.0
+    func passDoubleClickTime() { ahead += NSEvent.doubleClickInterval + 0.05 }
+
     /// `count` is what the system says about a click: two for the second one at the same place in quick succession.
     func send(_ type: NSEvent.EventType, at point: CGPoint, count: Int = 1, modifiers: NSEvent.ModifierFlags = []) throws {
         mouse = point
         // Before macOS 26 its press waits for a release that would come only after it.
         if type == .leftMouseDown, contentView?.hitTest(point) is NSButton { throw Failure("macOS draws the button at \(point). Give it a style of the app") }
-        guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
+        guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime + ahead,
             windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
         // The app's own queue makes it the current event, as in the app. On macOS 26 the queue can turn
         // the place in the window into the one on the screen, so the window gets the original.
