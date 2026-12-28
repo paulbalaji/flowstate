@@ -85,7 +85,7 @@ package enum TimeCorrection: Sendable {
 }
 
 extension Photo {
-    private static func rawTime(_ data: Data) -> [CFString: String] {
+    static func rawTime(_ data: Data) -> [CFString: String] {
         data.withUnsafeBytes { bytes in
             let fields = sg_capture_raw_time(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
             var result = [CFString: String]()

@@ -412,7 +412,7 @@ fn placed(a: Allocator, set: *const m.Set, orientation: u8) ![]const m.Mask {
 }
 
 /// The same places on the picture you see, counted along the sides of a file stored another way up.
-fn turned(a: Allocator, parts: []const m.Component, from: u8, to: u8) Allocator.Error![]const m.Component {
+pub fn turned(a: Allocator, parts: []const m.Component, from: u8, to: u8) Allocator.Error![]const m.Component {
     const out = try a.dupe(m.Component, parts);
     for (out) |*part| switch (part.shape) {
         .brush, .subject => {}, // Points already follow the upright image.

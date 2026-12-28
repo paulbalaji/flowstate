@@ -310,6 +310,7 @@ import os
             return true
         }
         check("marks for photos an export did not write") { try checkExportMarks(root) }
+        check("Export with edits for Lightroom keeps both files of a photo and its virtual copy, and Escape keeps nothing") { try checkLightroomExport(root) }
         check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
         check("small targets reach into the empty space around them") { try checkTargets() }
         // The figures belong to the normal greys, whatever this Mac has switched on.
@@ -1942,6 +1943,73 @@ let menuCheck = "--check-menu"
     guard lib.error == nil, try catalogue.load().count == 10, try files() == arrived else {
         throw Failure("Closing the window lost the review: \(lib.error ?? lib.status)")
     }
+    return true
+}
+
+/// The tick in Export, with the mouse and the keyboard.
+@MainActor private func checkLightroomExport(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Lightroom", directoryHint: .isDirectory)
+    let folder = base.appending(path: "Copies", directoryHint: .isDirectory), tick = "Include edits for Lightroom"
+    try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+    let first = base.appending(path: "first.jpg"), jpeg = try workspaceJPEG()
+    try jpeg.write(to: first)
+    // Export copies a RAW and never decodes it.
+    let bytes = jpeg + Data([1])
+    var raw = try workspacePhoto(base.appending(path: "raw.CR3"), bytes: bytes, width: 24, height: 16)
+    try bytes.write(to: raw.url)
+    raw.edits.exposure = 1
+    var copy = raw
+    copy.virtualCopy = "Second"
+    copy.edits.exposure = -1
+    var film = FinishingEdits()
+    (film.grain, film.grainType, film.vertical) = (20, .coarse, 10)
+    copy.edits.finishing = film
+    copy.edits.crop = .square
+    let stage = try Stage(base.appending(path: "Project"), photo: first, others: [raw, copy]), lib = stage.lib
+    defer { stage.close(); lib.previousExport = nil }
+    lib.selected = [raw.id, copy.id]
+    func names() throws -> [String] { try manager.contentsOfDirectory(atPath: folder.path).sorted() }
+    func exposure(_ name: String) throws -> String? {
+        try XMLDocument(contentsOf: folder.appending(path: name)).nodes(forXPath: "//@*[local-name()='Exposure2012']").first?.stringValue
+    }
+    var options = ExportOptions()
+    (options.format, options.conflict) = (.raw, .replace)
+    var plan: Result<DeliveryBatch.Previous, Error>?
+    Task {
+        do { plan = .success(try await lib.worker.prepareExport([raw], catalogue: lib.photos, folder: folder, options: options).previous) }
+        catch { plan = .failure(error) }
+    }
+    try waitFor("No export plan") { plan != nil }
+    lib.previousExport = try plan?.get()
+    func open() throws {
+        try stage.click("Export…")
+        try waitFor("Export does not offer the last folder: \(stage.spoken.texts)") { stage.spoken.texts.contains(folder.path) && stage.spoken.contains(tick) }
+        try stage.click(tick)
+    }
+    try open()
+    try stage.key(53, "\u{1b}")
+    guard lib.sheet == nil, try names().isEmpty, lib.previousExport?.options.includeLightroomEdits == false else { throw Failure("Escape kept the tick or wrote a file") }
+
+    try open()
+    try waitFor("Export is not ready") { stage.spoken.contains("Export 2 photos") }
+    try stage.click("Export 2 photos")
+    try waitFor("Export did not start: \(lib.error ?? "")") { lib.sheet == nil }
+    try waitFor("Export did not finish") { lib.job == nil }
+    let written = ["raw-2.CR3", "raw-2.xmp", "raw.CR3", "raw.xmp"]
+    guard try names() == written, try exposure("raw.xmp") == "1", try exposure("raw-2.xmp") == "-1",
+          lib.previousExport?.options.writesLightroomEdits == true, lib.previousExport?.options.conflict == .skip,
+          lib.exportSummary?.title == "Exported for Lightroom", lib.exportSummary?.details == ["Left out · Transform · raw-2.CR3", "Changed · Grain uses the Standard type · raw-2.CR3",
+                                         "Changed · Check the crop, which was made with Transform on · raw-2.CR3"] else {
+        throw Failure("Export wrote \(try names()), \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
+    }
+    try stage.click("Done")
+    // The saved choice comes back with Export Again, which leaves what is there.
+    try Data([1]).write(to: folder.appending(path: "raw.xmp"))
+    lib.exportAgain()
+    try waitFor("Export Again did not finish") { lib.job == nil }
+    guard try names() == written, try Data(contentsOf: folder.appending(path: "raw.xmp")) == Data([1]), try Data(contentsOf: raw.url) == bytes,
+          lib.exportSummary?.title == "Nothing exported" else { throw Failure("Export Again changed files: \(lib.exportSummary?.title ?? "no summary")") }
     return true
 }
 

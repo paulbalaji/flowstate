@@ -11,6 +11,7 @@ const Node = file.Node;
 const Str = []const u8;
 const Allocator = std.mem.Allocator;
 const invalid = error.InvalidPreset;
+pub const process = "15.4";
 
 fn is(x: Str, y: Str) bool {
     return std.mem.eql(u8, x, y);
@@ -88,7 +89,32 @@ fn curve(a: Allocator, node: *const Node) !d.Curve {
 }
 
 fn slider(s: *d.Settings, node: *const Node) !bool {
-    const key = canonical(node.key);
+    const found = try visitSliders(s, Read{ .key = canonical(node.key), .node = node });
+    if (found and std.mem.startsWith(u8, node.key, "Glow")) s.glow.count = 1;
+    return found;
+}
+
+const Read = struct {
+    key: Str,
+    node: *const Node,
+
+    fn field(self: Read, key: Str, value: anytype, low: f64, high: f64) !bool {
+        if (!is(key, self.key)) return false;
+        const n = try scalar(self.node, low, high);
+        switch (@typeInfo(@TypeOf(value.*))) {
+            .float => value.* = @floatCast(n),
+            else => {
+                if (n != @trunc(n)) return invalid;
+                const choice: u32 = @intFromFloat(n);
+                value.* = if (@TypeOf(value.*) == u32) choice else @fromBackingInt(choice);
+            },
+        }
+        return true;
+    }
+};
+
+// A reader stops at its key. The writer visits the same controls in order.
+pub fn visitSliders(s: *d.Settings, visitor: anytype) !bool {
     const Field = struct { Str, *f32, f64, f64 };
     const cal = &s.calibration;
     const g = &s.glow.entries[0];
@@ -114,69 +140,34 @@ fn slider(s: *d.Settings, node: *const Node) !bool {
         .{ "Glow", &g.amount, 0, 100 },                                   .{ "GlowRange", &g.range, 0, 100 },                                       .{ "GlowSpread", &g.spread, 0, 100 },
         .{ "GlowWarmth", &g.warmth, -100, 100 },                          .{ "GlowDirection", &g.direction, -180, 180 },                            .{ "GlowDirectionalSoftness", &g.softness, 0, 100 },
     };
-    for (fields) |f| if (is(key, f[0])) {
-        f[1].* = @floatCast(try scalar(node, f[2], f[3]));
-        if (std.mem.startsWith(u8, key, "Glow")) s.glow.count = 1;
-        return true;
-    };
+    for (fields) |f| if (try visitor.field(f[0], f[1], f[2], f[3])) return true;
     inline for (.{ "Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta" }, 0..) |band, i| {
-        if (is(key, "HueAdjustment" ++ band)) {
-            s.mixer[i].hue = try scalar(node, -100, 100);
-            return true;
-        } else if (is(key, "SaturationAdjustment" ++ band)) {
-            s.mixer[i].saturation = try scalar(node, -100, 100);
-            return true;
-        } else if (is(key, "LuminanceAdjustment" ++ band)) {
-            s.mixer[i].luminance = try scalar(node, -100, 100);
-            return true;
-        } else if (is(key, "GrayMixer" ++ band)) {
-            s.grey_mix[i] = @floatCast(try scalar(node, -100, 100));
-            return true;
-        }
+        if (try visitor.field("HueAdjustment" ++ band, &s.mixer[i].hue, -100, 100) or
+            try visitor.field("SaturationAdjustment" ++ band, &s.mixer[i].saturation, -100, 100) or
+            try visitor.field("LuminanceAdjustment" ++ band, &s.mixer[i].luminance, -100, 100) or
+            try visitor.field("GrayMixer" ++ band, &s.grey_mix[i], -100, 100)) return true;
     }
     inline for (.{ "Shadow", "Midtone", "Highlight", "Global" }, 0..) |zone, i| {
-        const prefix = "ColorGrade";
-        if (is(key, prefix ++ zone ++ "Hue")) {
-            s.grading[i].hue = try scalar(node, 0, 360);
-            return true;
-        } else if (is(key, prefix ++ zone ++ "Sat")) {
-            s.grading[i].saturation = try scalar(node, 0, 100);
-            return true;
-        } else if (is(key, "ColorGrade" ++ zone ++ "Lum")) {
-            s.grading[i].luminance = try scalar(node, -100, 100);
-            return true;
-        }
+        if (try visitor.field("ColorGrade" ++ zone ++ "Hue", &s.grading[i].hue, 0, 360) or
+            try visitor.field("ColorGrade" ++ zone ++ "Sat", &s.grading[i].saturation, 0, 100) or
+            try visitor.field("ColorGrade" ++ zone ++ "Lum", &s.grading[i].luminance, -100, 100)) return true;
     }
     inline for (.{ "Left", "Top", "Right", "Bottom" }, 0..) |edge, i| {
-        if (is(key, "Crop" ++ edge)) {
-            s.crop[i] = try scalar(node, 0, 1);
-            return true;
-        }
+        if (try visitor.field("Crop" ++ edge, &s.crop[i], 0, 1)) return true;
     }
-    const glow = is(key, "GlowStyle");
-    if (glow or is(key, "PostCropVignetteStyle")) {
-        const style = if (glow) try scalar(node, 0, 4) else try scalar(node, 1, 3);
-        if (style != @trunc(style)) return invalid;
-        if (glow) {
-            g.style = @fromBackingInt(@as(u32, @intFromFloat(style)));
-            s.glow.count = 1;
-        } else s.vignette_style = @intFromFloat(style);
-        return true;
-    }
-    if (is(key, "CropAngle")) {
-        s.straighten = try scalar(node, -45, 45);
-        return true;
-    }
-    return false;
+    return try visitor.field("GlowStyle", &g.style, 0, 4) or
+        try visitor.field("PostCropVignetteStyle", &s.vignette_style, 1, 3) or
+        try visitor.field("CropAngle", &s.straighten, -45, 45);
 }
 
+pub const channels = [_]Str{ "ToneCurvePV2012", "ToneCurvePV2012Red", "ToneCurvePV2012Green", "ToneCurvePV2012Blue" };
 fn channel(key: Str) ?usize {
-    for ([_]Str{ "ToneCurvePV2012", "ToneCurvePV2012Red", "ToneCurvePV2012Green", "ToneCurvePV2012Blue" }, 0..) |name, i| if (is(key, name)) return i;
+    for (channels, 0..) |name, i| if (is(key, name)) return i;
     return null;
 }
 
 const Alias = struct { old: Str, current: Str };
-const aliases = [_]Alias{
+pub const aliases = [_]Alias{
     .{ .old = "SplitToningShadowHue", .current = "ColorGradeShadowHue" },
     .{ .old = "SplitToningShadowSaturation", .current = "ColorGradeShadowSat" },
     .{ .old = "SplitToningHighlightHue", .current = "ColorGradeHighlightHue" },
@@ -214,7 +205,7 @@ fn inactive(node: *const Node) bool {
     if (std.mem.startsWith(u8, k, "Defringe") and !std.mem.endsWith(u8, k, "Amount")) return true;
     if (is(k, "CurveRefineSaturation")) return is(node.text, "100");
     if (is(k, "LensBlur")) return is(node.value("Active"), "false");
-    return node.first == null and (is(node.text, "0") or is(node.text, "false") or node.text.len == 0);
+    return node.first == null and (is(node.text, "0") or std.ascii.eqlIgnoreCase(node.text, "false") or node.text.len == 0);
 }
 
 // Classic can retain all six candidate matrices even on untouched photos.
@@ -342,7 +333,7 @@ const Preset = struct {
         if (!root.table and label(root, "Group").len != 0) self.info.group = try a.dupeSentinel(u8, label(root, "Group"), 0);
         self.info.mode = if (seen.get("WhiteBalance") orelse false) .unsupported else whiteMode(root.value("WhiteBalance"));
         const manual = self.info.mode == .manual;
-        const temp = if (manual and !(seen.get("Temperature") orelse false)) optionalScalar(root, "Temperature", 2000, 10000) else null;
+        const temp = if (manual and !(seen.get("Temperature") orelse false)) optionalScalar(root, "Temperature", 2000, 50000) else null;
         const tint = if (manual and !(seen.get("Tint") orelse false)) optionalScalar(root, "Tint", -150, 150) else null;
         const paired = temp != null and tint != null;
         if (paired) {
@@ -432,6 +423,8 @@ const Preset = struct {
                 continue;
             }
             if (is(key, "HasCrop") and catalogue) continue;
+            // The first style is the one that flowstate draws.
+            if (is(key, "PostCropVignetteStyle") and !strict and is(node.text, "1")) continue;
             const crop = oneOf(key, &.{ "CropLeft", "CropRight", "CropTop", "CropBottom", "CropAngle" });
             if ((crop or is(key, "PostCropVignetteStyle")) and !strict) {
                 if (!catalogue or !crop) {
@@ -579,7 +572,7 @@ const Preset = struct {
         defer temp.deinit();
         const scratch = temp.allocator();
         const root = try file.read(scratch, input, self.source);
-        if (self.source == .catalogue and !is(root.value("ProcessVersion"), "15.4")) return error.UnknownProcess;
+        if (self.source == .catalogue and !is(root.value("ProcessVersion"), process)) return error.UnknownProcess;
         try self.fields(root, scratch);
         if (!self.info.crop and self.keys[0].items.len + self.keys[1].items.len == 0) return invalid;
         const l, const t, const r, const bottom = self.edits.crop;

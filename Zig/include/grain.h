@@ -170,6 +170,14 @@ const char *sg_preset_unavailable_profile(const sg_preset *preset);
 // zero is an explicit reset. Omitted settings retain their default values.
 const char *sg_preset_key(const sg_preset *preset, bool applied, size_t index);
 void sg_preset_release(sg_preset *preset);
+// A photo's edits as Lightroom XMP, released with sg_bytes_free. Null when they
+// cannot be written. Width and height are the sensor's, orientation the
+// original's EXIF tag. The report names what stays behind, or what changed.
+uint8_t *sg_lightroom_xmp(const sg_raw_settings *raw, const char *camera, size_t width, size_t height, uint16_t orientation,
+                          void *context, void (*report)(void *context, bool changed, const char *text), size_t *length);
+// Borrowed packet (size zero if absent), then an owned copy with embedded XMP.
+const uint8_t *sg_dng_packet(const uint8_t *bytes, size_t len, size_t *size);
+uint8_t *sg_dng_embed(const uint8_t *bytes, size_t len, const uint8_t *xml, size_t n, uint16_t orientation, size_t *size);
 
 // Upright opaque ProPhoto RGBA16. Supply output dimensions from
 // sg_develop_size and space for width * height * 4 codes. Exposure and

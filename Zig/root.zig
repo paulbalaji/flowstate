@@ -22,6 +22,8 @@ comptime {
     _ = @import("auto_perspective.zig");
     _ = @import("preset.zig");
     _ = @import("mask_edit.zig");
+    _ = @import("dng_xmp.zig");
+    _ = @import("lightroom_xmp.zig");
     _ = @import("r6_render.zig");
 }
 

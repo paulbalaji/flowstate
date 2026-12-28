@@ -90,6 +90,14 @@ Choose **TIFF** in **Export** to continue in another editor. You get a full-size
 
 A photo that can’t be exported is listed with the reason, and the rest of the batch continues. Select both files in a RAW and JPEG pair to make the TIFF from the RAW.
 
+## Take edits to Lightroom
+
+**Experimental, planned for 0.7.0.** In Lightroom Classic 16.1, crops, gradients, Monochrome with B&W Mix, stars, credits, keywords and corrected times arrived as sent. In **Export**, choose **Original RAW**, tick **Include edits for Lightroom** and pick a folder that doesn’t hold the originals. In Lightroom Classic, add the copies from that folder.
+
+Each RAW copy gets an XMP file with the same name. Keep the two together. A DNG copy carries its edits inside. The copies keep any location data and take stars, credit, copyright, keywords, crop, rotation, linear and radial gradients, and the Develop settings both apps have. Your originals aren’t touched. If a photo or XMP file already has the name, flowstate skips yours or adds a number. XMP files are never replaced, with or without the tick, because one can hold the only copy of its edits.
+
+Colours look close, not identical, because the profiles differ. After the export, a list shows what was left out or changed, such as Heal, Brush and Subject masks, everything in **Transform**, a second glow or the type of grain. If you cropped a photo with Transform on, check the crop in Lightroom. Picks, rejects, collections, snapshots and history stay in your project.
+
 ## Install
 
 You need an Apple Silicon Mac with macOS 14 or later.
@@ -208,7 +216,7 @@ Under Metadata, click Credit to set the photographer, copyright and keywords for
 - Set a prefix and starting number, or keep the original names. By default, existing files are skipped.
 - Set the long edge. Smaller photos are not enlarged. With **Grain** on, a tight crop can grow to fit the requested size within the original frame. Full size keeps the crop’s own dimensions. Grain looks finer in smaller exports and stays the same size and strength when you crop at a fixed output size.
 - Set a size limit in KB. The app lowers quality to as little as 10% to fit. If that is not enough, the photo fails and its dimensions stay the same.
-- JPEGs are sRGB. JPEGs and TIFFs leave out location, camera details and Develop settings. They include the capture time shown in Library, including any correction. If the time is unknown, it stays blank. RAWs are exact copies, including any location or edits already inside them.
+- JPEGs are sRGB. JPEGs and TIFFs leave out location, camera details and Develop settings. They include the capture time shown in Library, including any correction. If the time is unknown, it stays blank. RAWs are exact copies, including any location or edits already inside them, unless you [include edits for Lightroom](#take-edits-to-lightroom).
 - For JPEG export of a RAW and JPEG pair, the JPEG is developed unless only the RAW has edits.
 - With JPEGmini Pro installed, you can open finished JPEGs there. The app remembers this choice and cannot confirm the compression. **Check JPEGmini’s save settings first**, because it may replace your exports.
 
@@ -238,7 +246,7 @@ From 0.7.0, flowstate starts with the project you had open last. Click its name 
 
 **New Project…** (⌥⌘N) makes a new `.flowstate` project and **Open Other…** (⌘O) adds one that isn’t on the list. Right-click a project to show it in Finder, back it up or take it off the list. The file stays where it is, and ⌘Z brings the project back until you leave the screen. The list and its pictures stay on this Mac. If a project’s drive isn’t connected, you still see its picture and the name of the drive. Another drive with the same name isn’t taken for it. On FAT and exFAT drives flowstate can’t tell if another project was put in its place under the same name. If you copied a project to a new drive, add it with **Open Other…**. If you’ve used flowstate before, your earlier photos are in the project called Default catalogue.
 
-Edits save as you work, only in the catalogue. If something else changes an open project, saving stops until you reopen it. The app never writes sidecars or changes your originals.
+Edits save as you work, only in the catalogue. If something else changes an open project, saving stops until you reopen it. The app never changes your originals or writes files beside them.
 
 Reopening a project on this Mac brings back your photo, folder or collection, filters, sort order and place in the grid. Develop reopens only on the same photo or virtual copy. If it’s gone or hidden, you return to the grid at a nearby photo. Click **Filtered** to clear a search or filter. Restored backups start in the grid.
 
@@ -264,7 +272,7 @@ You can keep editing and exporting a supported DNG after another app saves metad
 
 Browse offline photos from saved previews. Reconnect the original to edit or export. When only an older preview is left, it is marked **Preview out of date**. The **Unavailable** filter shows files that are missing, changed or unreadable. Right-click one and choose **Locate Original…**, or select several and choose **File → Find Originals…**. The search compares file contents, so names can change. If Add stops, photos you rated or edited show **Import unfinished**. Reconnect the drive to finish adding them. If you moved a photo before Add finished reading it, confirm the match by name, size and capture time. Without a capture time, the file’s modification time must match. Your edits stay attached.
 
-Add doesn’t apply Lightroom edits from XMP files or from XMP saved inside a RAW. If flowstate cannot verify that the picture is unchanged after another app updates its metadata, export stops for that photo. Restore the original from a backup, or import the changed file under a new name. To keep your flowstate edits, select the old photo, copy the settings you want with ⇧⌘C, then select the new photo and paste with ⇧⌘V.
+Add doesn’t apply Lightroom edits from XMP files or from XMP saved inside a RAW. That goes for copies that flowstate exported for Lightroom too. Only their corrected capture time comes back. If flowstate cannot verify that the picture is unchanged after another app updates its metadata, export stops for that photo. Restore the original from a backup, or import the changed file under a new name. To keep your flowstate edits, select the old photo, copy the settings you want with ⇧⌘C, then select the new photo and paste with ⇧⌘V.
 
 ## Preview a preset
 

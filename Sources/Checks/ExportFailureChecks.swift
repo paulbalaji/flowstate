@@ -96,6 +96,11 @@ extension Checks {
                 rows.append([UInt8(tag), 0xc6, 10, 0] + le(9) + le(file.count))
                 file += matrix.flatMap { le($0) + le(100) }
             }
+            // The EXIF directory again too, with a capture time after the ISO.
+            rows.removeAll { $0.starts(with: [0x69, 0x87]) }
+            rows.append([0x69, 0x87, 4, 0] + le(1) + le(file.count))
+            file += [2, 0, 0x27, 0x88, 3, 0] + le(1) + le(25600) + [0x03, 0x90, 2, 0] + le(20) + le(file.count + 30) + le(0)
+            file += Array("2026:05:01 10:00:00".utf8) + [0]
             file.replaceSubrange(4..<8, with: le(file.count))
             file += [UInt8(rows.count), 0] + rows.sorted { ($0[1], $0[0]) < ($1[1], $1[0]) }.joined() + le(0)
             let start = file.count, counts = [0, 2, 3, 1, 1, 1, 1, 1, 1, 1, 1, 2, 0, 0, 0, 0]

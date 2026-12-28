@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Tick **Track this folder** when adding a folder to review new photos as they arrive, including in subfolders. If you stop or quit while photos are being added, the rest wait for your review. One Undo returns a reviewed batch to the list without deleting any files. Photos you have already copied or removed from the catalogue aren’t offered again.
 - Import remembers each photographer’s destination and subfolder choice in the project.
 - Pick the photographer from a list of everyone in the project, with one click or ↑ and ↓. Whoever imported last comes first. If only one person in the project has used the camera, their name moves up and says so. Nobody is chosen for you.
+- Experimental: take edits to Lightroom Classic. In Export, choose **Original RAW** and tick **Include edits for Lightroom**. Copies get an XMP file with stars, credit, keywords, crop, gradients and the Develop settings both apps have. DNG copies carry them inside. A list shows what was left out. Colours look close, not identical, because the profiles differ. Transform, picks and rejects don’t come along.
 
 ### Changed
 
@@ -44,6 +45,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Lens no longer shows the previous photo’s text while it reads the next one.
 - Lens no longer asks you to connect the original of a RAW over 256 MB. flowstate can’t open files that large.
 - Heal picks its source from the original RAW again. In 0.5.2 it could use a saved preview and sometimes chose a worse match.
+- Presets and Lightroom catalogues with a Temp above 10,000 keep it on RAW photos. It used to be skipped.
+- An exported RAW can no longer end up beside another photo’s XMP file, which Lightroom would have applied to it. flowstate skips it and says why, or adds a number.
 - flowstate opens its window at every start. If you closed the window before quitting and macOS is set to keep windows, it used to start without one.
 - Strong blue and violet light, as from stage lamps and LED signs, no longer turns black in RAW photos, at any ISO. It can still look darker than in the camera’s JPEG. Previews of all RAW photos are drawn again once, as you scroll to or open them.
 - At high ISO, Loupe could keep a slightly noisier preview than the photo shows in Develop, if the grid drew it first.
