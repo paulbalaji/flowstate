@@ -27,6 +27,57 @@ extension Checks {
         throw Failure("The crash hook did not run.")
     }
 
+    // A pan keeps a finished picture for Brush. Compare each move with an independent full render.
+    @MainActor private static func paintedPan(_ first: Photo, erased: Photo, restored: Photo, folder: URL) async throws {
+        let viewer = Imaging(previews: folder, memory: 24 << 30)
+        let fresh = Imaging(previews: folder, memory: 16 << 30)
+        let area = CGRect(x: 110, y: 90, width: 80, height: 60)
+        func compare(_ photo: Photo, _ step: String) async throws {
+            guard let shown = try await viewer.nativeImage(photo, rect: area, pan: true)?.dataProvider?.data,
+                  let expected = try await fresh.nativeImage(photo, rect: area, pan: true)?.dataProvider?.data else {
+                throw Failure("Missing painted detail after " + step)
+            }
+            let kept = await viewer.engine.hasPanDetail
+            let discarded = await !fresh.engine.hasPanDetail
+            try expect(kept && discarded && shown as Data == expected as Data, "painted pan matches a fresh render after " + step)
+        }
+        _ = try await viewer.nativeImage(first, rect: area.offsetBy(dx: 600, dy: 0), pan: true)
+        try await compare(first, "moving over a stroke")
+        var changed = first
+        guard let exposure = MaskSlider.all.first(where: { $0.name == "Exposure" }) else { throw Failure("No Exposure") }
+        changed.edits.masks = try MaskSet.apply(.slide(mask: 0, slider: exposure.id, 1), to: first.edits.masks).record
+        try await compare(changed, "changing mask exposure")
+        try await compare(first, "undoing mask exposure")
+        try await compare(erased, "erasing a stroke")
+        try await compare(restored, "undoing the eraser")
+        changed = restored
+        changed.edits.exposure = 1
+        try await compare(changed, "changing exposure")
+        changed.edits.framing = CropFraming(rect: [0.05, 0.05, 0.95, 0.95], angle: 0)
+        try await compare(changed, "cropping")
+        await viewer.engine.invalidatePan()
+        try expect(await !viewer.engine.hasPanDetail, "an edit drops the painted picture")
+        try await compare(first, "opening again")
+        await viewer.engine.memoryPressure(true)
+        try expect(await !viewer.engine.hasPanDetail, "memory pressure drops the painted picture")
+        await viewer.engine.memoryPressure(false)
+
+        let away = first.url.appendingPathExtension("away")
+        for replaced in [true, false] {
+            _ = try await viewer.nativeImage(first, rect: area, pan: true)
+            try FileManager.default.moveItem(at: first.url, to: away)
+            defer {
+                if replaced { try? FileManager.default.removeItem(at: first.url) }
+                try? FileManager.default.moveItem(at: away, to: first.url)
+            }
+            if replaced { try Data([1]).write(to: first.url) }
+            try await expectError(replaced ? "painted pan refuses a replacement" : "painted pan refuses a missing original") {
+                _ = try await viewer.nativeImage(first, rect: area, pan: true)
+            }
+            try expect(await !viewer.engine.hasPanDetail, "painted pan drops a changed or missing original")
+        }
+    }
+
     @MainActor static func brushChecks() async throws {
         guard MTLCreateSystemDefaultDevice() != nil else { print("SKIP brush checks without Metal"); return }
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -121,6 +172,7 @@ extension Checks {
         print("PASS live brush agrees with saved Fit and native output within one sRGB code")
         try reopened.save([prior])
         let restored = try reopened.load()[0]
+        try await paintedPan(prior, erased: photo, restored: restored, folder: folder)
         let levels = try await engine.preview(restored, edge: 0)
         let before = try codes(levels), erased = try codes(after)
         let a = (120 * 900 + 150) * 4, b = (120 * 900 + 450) * 4
