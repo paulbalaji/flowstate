@@ -1274,12 +1274,13 @@ float3 surround(float3 rgb, float3 base, float a) {
     if (hi > g) gain = min(gain, (max(.99997f, hi) - target) / (hi - g));
     return target + (rgb - g) * gain;
 }
-float3 mapPoint(device const float3 *base, uint i) {
-    if (features == 4) return float3(((device const float *)base)[i], 0, 0);
+// Section guides use the alignment of their own element type.
+float3 mapPoint(device const float *base, uint i) {
+    if (features == 4) return float3(base[i], 0, 0);
     if (features == 6) return float3(((device const float2 *)base)[i], 0);
-    return base[i];
+    return ((device const float3 *)base)[i];
 }
-kernel void adjustMap(device RGB *src [[buffer(0)]], device const float3 *base [[buffer(1)]],
+kernel void adjustMap(device RGB *src [[buffer(0)]], device const float *base [[buffer(1)]],
                       device RGB *dst [[buffer(2)]], constant Map &p [[buffer(5)]],
                       device const Selection *masks [[buffer(6)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
     pos += origin;

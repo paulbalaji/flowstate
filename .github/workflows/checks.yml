@@ -108,6 +108,8 @@ jobs:
         with:
           compiled: tests
       - name: Test the Zig engine
+        env:
+          MTL_DEBUG_LAYER: '1'
         run: Scripts/zig.sh test-core
 
   native:

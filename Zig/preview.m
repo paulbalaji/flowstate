@@ -280,7 +280,8 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
             [encoder useResource:coverage(brushes[i]) usage:MTLResourceUsageRead];
         if (selection) [encoder setBuffer:selection offset:0 atIndex:6];
         else {
-            const uint32_t empty[20] = {0};
+            // A full Selection header, even for kernels that only read its flags.
+            const uint32_t empty[5 + 17] = {0};
             [encoder setBytes:empty length:sizeof(empty) atIndex:6];
         }
         [encoder setBuffer:picture->buffers[2] offset:0 atIndex:4];
