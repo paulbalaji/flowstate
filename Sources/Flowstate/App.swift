@@ -84,7 +84,9 @@ struct Flowstate: App {
     /// Puts the window of a test run behind the others. That would open one that macOS is still minimising, so the check of
     /// that has its own.
     static var goBehind = { NSApp.windows.forEach { $0.orderBack(nil) } }
-    private var library: Library? { projects.opening || projects.showsWall ? nil : projects.library }
+    private var workspace: Library? { projects.opening || projects.showsWall ? nil : projects.library }
+    // All photo commands use this target. Pages have their own Undo and no photo target.
+    private var library: Library? { workspace?.onTransferPage == true ? nil : workspace }
 
     init() {
         // Not from the window: with some homes it never appears in the background.
@@ -136,6 +138,13 @@ struct Flowstate: App {
             if projects.showsWall {
                 CommandGroup(replacing: .undoRedo) {
                     Button("Undo Remove from List") { projects.undoRemove() }.keyboardShortcut("z").disabled(projects.removed == nil)
+                }
+            } else if let workspace, workspace.onTransferPage, !workspace.editingText {
+                CommandGroup(replacing: .undoRedo) {
+                    let draft = workspace.pageUndo
+                    Button(draft == nil ? "Undo" : "Undo Remove from Export") { workspace.pageUndo?.undoRemoval() }
+                        .keyboardShortcut("z").disabled(draft == nil)
+                    Button("Redo") {}.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(true)
                 }
             } else if library?.sheet == .classicImport || library?.presetTrial != nil {
                 CommandGroup(replacing: .undoRedo) {
@@ -323,12 +332,13 @@ struct Workspace: View {
             let layout = WorkspaceLayout(size: geometry.size, leftVisible: state.sidebar && !state.full,
                                          rightVisible: state.inspector && !state.full && lib.active != nil)
             Group {
-                if lib.page == .importing { Color.well }
-                else if lib.page == .export {
+                if lib.page == .importing, let draft = lib.importDraft {
+                    ImportWorkspace(lib: lib, projects: projects, draft: draft).id(ObjectIdentifier(draft))
+                } else if lib.page == .export {
                     if lib.exportSummary != nil || lib.exportProgress != nil {
                         ExportProgress(lib: lib)
                     } else if let draft = lib.exportDraft {
-                        ExportWorkspace(lib: lib, draft: draft)
+                        ExportWorkspace(lib: lib, draft: draft).id(draft.ids)
                     }
                 } else if let trial = lib.presetTrial {
                     trySelection(trial, size: geometry.size)
@@ -339,6 +349,11 @@ struct Workspace: View {
                 .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .background(Color.well)
+        .overlay(alignment: .bottom) {
+            if (state.full || lib.comparison != nil), !lib.presenting, let summary = lib.exportSummary {
+                Button(summary.title) { lib.show(.export) }.buttonStyle(StudioButtonStyle()).padding(Style.edge)
+            }
+        }
         .environment(\.focusPhoto, focusPhoto)
         .background(WorkspaceKeys(focus: lib.keyboard, presenting: lib.presenting, suspendHover: lib.suspendHover, handle: handle))
         .dropDestination(for: URL.self) { urls, _ in
@@ -402,15 +417,6 @@ struct Workspace: View {
                     }.buttonStyle(StudioButtonStyle())
                 }
                 .padding(Style.margin).frame(width: 420).dialogueSurface()
-            }
-        }
-        .overlay {
-            if let draft = lib.importDraft {
-                ImportWorkspace(lib: lib, projects: projects).id(draft)
-                    .accessibilityElement(children: .contain)
-                    .opacity(lib.page == .importing ? 1 : 0)
-                    .disabled(lib.page != .importing).allowsHitTesting(lib.page == .importing)
-                    .accessibilityHidden(lib.page != .importing)
             }
         }
         .studioOverlay(presented: lib.dialogue != nil, cancel: lib.cancelPresentation) {
@@ -1108,21 +1114,6 @@ struct Workspace: View {
             if !event.isARepeat { lib.exportAsked = true }
             return true
         }
-        if lib.page == .importing || lib.page == .export, !lib.asking, let input = WorkspaceShortcut.input(event),
-           let key = WorkspaceShortcut.resolve(input, modifiers: event.modifierFlags) {
-            switch key {
-            case .grid, .develop, .loupe:
-                lib.sheet = nil
-                if lib.current != nil { lib.send(key) }
-                lib.keyboard.photoAsked += 1
-            case .navigate(let step, false) where lib.page == .export && lib.job == nil && lib.exportSummary == nil:
-                lib.exportDraft?.move(step)
-            case .export: lib.exportSelection()
-            case .ingest: lib.show(.importing)
-            default: return false
-            }
-            return true
-        }
         // A number opens a moment before it has the keyboard. Digits typed meanwhile must not rate the photo.
         if let entry = lib.keyboard.entry {
             if entry.takeKeyboard() { entry.window?.sendEvent(event) }
@@ -1132,6 +1123,10 @@ struct Workspace: View {
         // The same press can repeat after the drag is gone.
         if event.modifierFlags.contains(.command), event.modifierFlags.isDisjoint(with: [.option, .control]),
            event.characters(byApplyingModifiers: .command) == "z" {
+            if lib.onTransferPage {
+                if !event.modifierFlags.contains(.shift), !event.isARepeat { lib.pageUndo?.undoRemoval() }
+                return true
+            }
             if lib.holdingDrag {
                 lib.cancelHeldDrag()
                 focusPhoto()
@@ -1156,7 +1151,7 @@ struct Workspace: View {
         if presetFocused == true, [125, 126, 36, 53].contains(event.keyCode),
            event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) { return false }
         // On the photo Tab hides panels, as in Lightroom Classic. From a control, or with Keyboard navigation on, it moves focus.
-        if event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+        if !lib.onTransferPage, event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
            owner != .photo || lib.keyboard.reachesAll(), let window = event.window {
             tabbing = true
             if owner == .slider, !lib.keyboard.reachesAll(), let (rows, focused) = lib.keyboard.panelRows() {
@@ -1183,6 +1178,22 @@ struct Workspace: View {
             row.step(event.keyCode == 124 || event.keyCode == 126 ? 1 : -1, event.modifierFlags.contains(.shift), event.modifierFlags.contains(.option))
             return true
         }
+        if owner == .slider, (123...126).contains(event.keyCode) { return false }
+        if lib.onTransferPage, !lib.asking, let input = WorkspaceShortcut.input(event),
+           let key = WorkspaceShortcut.resolve(input, modifiers: event.modifierFlags) {
+            switch key {
+            case .grid, .develop, .loupe:
+                lib.sheet = nil
+                if lib.current != nil { lib.send(key) }
+                lib.keyboard.photoAsked += 1
+            case .navigate(let step, false) where lib.page == .export && lib.job == nil && lib.exportSummary == nil:
+                lib.exportDraft?.move(step)
+            case .export: lib.exportSelection()
+            case .ingest: lib.show(.importing)
+            default: return false
+            }
+            return true
+        }
         guard !lib.presenting, let input = WorkspaceShortcut.input(event) else { return false }
         if let session = lib.comparison, session.handle(input, modifiers: event.modifierFlags,
                                                         repeating: event.isARepeat, in: lib) { return true }
@@ -1190,13 +1201,6 @@ struct Workspace: View {
                                                   single: single || lib.comparison != nil, cropping: lib.cropTool, masking: lib.masking,
                                                   brushing: lib.masking && lib.masks.brush.armed, healing: lib.healing)
         else { return false }
-        // The local monitor sees key events before SwiftUI controls.
-        if owner == .slider {
-            switch key {
-            case .navigate, .stepMask: return false
-            default: break
-            }
-        }
         if key == .space && lib.comparison == nil && owner != .photo && owner != .slider { return false }
         tabbing = false
         if event.isARepeat && !key.allowsRepeat { return true }

@@ -15,9 +15,10 @@ struct CardMonitor: ViewModifier {
     // The same mount path may now belong to a different drive. Discard
     // pending reviews and cached file stamps, but keep the watch itself.
     private func refreshFolders(on volume: URL) {
+        lib.importDraft?.mounts += 1
         if lib.trackedFolders.contains(where: { $0.pathComponents.starts(with: volume.pathComponents) }) {
             // An open review lists files that a new check has yet to see.
-            if !lib.reviewAdditions.isEmpty {
+            if lib.importDraft?.reviewing == true || !lib.reviewAdditions.isEmpty {
                 lib.discardImport()
                 lib.status = "A tracked drive changed. Review new photos again."
             }
@@ -80,12 +81,19 @@ struct CardMonitor: ViewModifier {
                 func removed(_ card: URL) -> Bool { card.path.utf8.elementsEqual(volume.path.utf8) }
                 mounted.remove(volume)
                 offers.removeAll(where: removed)
-                guard lib.importCards.contains(where: removed) || lib.offeredCard.map(removed) == true else { return }
+                guard lib.importCards.contains(where: removed) || lib.offeredCard.map(removed) == true else {
+                    if let draft = lib.importDraft, draft.roots.contains(where: { $0.pathComponents.starts(with: volume.pathComponents) }) {
+                        draft.disconnected()
+                    }
+                    return
+                }
                 let notice = ImportReceipt.disconnected(volume, lib.incoming?.added)
-                if lib.importDraft == nil { lib.stopJob() }
+                let importing = lib.job != nil && lib.unfinished?.importing == true
+                let inUse = importing || lib.sheet == .ingest
+                if importing { lib.stopJob() }
                 lib.discardImport()
-                lib.offeredCard = nil
                 lib.importCards.removeAll()
+                guard inUse else { return }
                 // The import may have just finished and reported its failed photos.
                 lib.error = [notice, lib.error].compactMap { $0 }.joined(separator: "\n")
             }

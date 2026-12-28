@@ -8,7 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Import and Export fill the window and keep your choices when you switch views. Check the crop in Export or press ⇧⌘E and Return to use the last settings.
+- Import and Export keep your choices when you switch views, visit Projects or close the window. Import keeps the ticks if it can’t start copying.
+- Export follows your selection. Editing one photo in the set keeps the others. Press ⇧⌘E to take the current selection again. ⌘Z brings back a photo removed from Export.
+- Export shows the result when you watch it finish. You can see a failed export in full view too.
 - Import scrolls faster on large cards and loads the visible photos first. Press Tab to choose a photographer. Select none unticks the photos without leaving Import. Source and destination folders stay above the drives.
 - Export marks the current photo as Library does. The destination and previous export line up with the other settings. Stop and Show in Finder stay beside the progress bar.
 - Finished JPEGs and TIFFs can open together in Finder or another app you choose. Export Again and export presets remember the app. A shortcut offers full JPEG quality before a second compression.

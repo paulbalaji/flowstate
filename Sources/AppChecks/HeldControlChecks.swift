@@ -403,7 +403,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         case .copy:
             lib.beginSettings(.copySettings)
             lib.confirmSettings(Set(EditGroup.allCases))
-        case .dialogue: lib.sheet = .export
+        case .dialogue: try key(14, "e", [.command, .shift])
         case .stay:
             var export: CheckedContinuation<Void, Never>?
             lib.run { await withCheckedContinuation { export = $0 } }

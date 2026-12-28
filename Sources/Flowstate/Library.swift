@@ -649,7 +649,12 @@ final class Library {
     var presenting: Bool { asking || sheet != nil }
 
     // Pages and dialogues share selection capture and tool confirmation. Only a dialogue covers the workspace.
-    var dialogue: Sheet? { page == .importing || page == .export ? nil : sheet }
+    var onTransferPage: Bool { sheet == .ingest || sheet == .export }
+    var dialogue: Sheet? { onTransferPage ? nil : sheet }
+    var pageUndo: ExportDraft? {
+        guard sheet == .export, !asking, exportSummary == nil, exportDraft?.removed.isEmpty == false else { return nil }
+        return exportDraft
+    }
     @ObservationIgnored private var returnTo: Sheet?
 
     func cancelPresentation() {
@@ -715,18 +720,19 @@ final class Library {
             case .snapshot, .removePhoto, .savePreset:
                 whenOpened = (active.map { [$0] } ?? [], active)
             case .export:
-                let draft = exportDraft ?? ExportDraft()
-                let targets = draft.ids.compactMap { id in model.find(id).map { photos[$0] } }
-                if targets.isEmpty || exportNotice != nil { draft.select(selection, active: current) }
-                else {
-                    draft.ids = targets.map(\.id)
-                    if !draft.ids.contains(where: { $0 == draft.current }) {
-                        draft.current = draft.ids.first { !draft.removed.contains($0) }
-                    }
-                    if draft.current == nil { draft.removed = []; draft.current = draft.ids.first }
+                whenOpened = ([], nil)
+                if exportSummary == nil, exportProgress == nil {
+                    let draft = exportDraft ?? ExportDraft()
+                    let chosen = selection
+                    // A visit to one member in Develop keeps the set. A changed selection keeps only the settings.
+                    let member = chosen.count == 1 && chosen.contains { draft.ids.contains($0.id) && !draft.removed.contains($0.id) }
+                    let targets = member ? draft.ids.compactMap { id in model.find(id).map { photos[$0] } } : chosen
+                    if exportNotice != nil || targets.map(\.id) != draft.ids {
+                        draft.select(chosen, active: current)
+                        whenOpened = (chosen, active)
+                    } else { whenOpened = (targets, active) }
+                    exportDraft = draft
                 }
-                whenOpened = (targets.isEmpty || exportNotice != nil ? selection : targets, active)
-                exportDraft = draft
             case .album, .credit, .time, .findOriginals, .copySettings, .syncSettings, .perspective:
                 whenOpened = (selection, active)
             default:
@@ -736,7 +742,8 @@ final class Library {
             if sheet == nil { editingPreset = nil }
             if sheet != .export { exportNotice = nil; exportAsked = false }
             if sheet == .ingest, importDraft == nil || offeredCard != nil || !reviewAdditions.isEmpty || !droppedFiles.isEmpty {
-                importDraft = UUID()
+                importDraft?.probing?.cancel()
+                importDraft = ImportDraft()
             }
             if sheet != .ingest { reviewAdditions = [] }
             if sheet != .findOriginals { reviewingMoves = false; locatingFolder = nil }
@@ -750,11 +757,12 @@ final class Library {
     var reviewAdditions = [URL]()
     var locatingFolder: URL?
     var reviewingMoves = false
-    // Switching views keeps the draft. A new source, a lost drive or a confirmed import ends it.
-    var importDraft: UUID?
+    // The draft belongs to this project until the files are accepted or the source changes.
+    var importDraft: ImportDraft?
     var droppedFiles = [URL]()
     var recentSources = [URL]()
     func discardImport() {
+        importDraft?.probing?.cancel()
         importDraft = nil
         droppedFiles = []
         offeredCard = nil
@@ -2006,14 +2014,26 @@ final class Library {
     }
 
     /// `finally` runs however the operation ends, and still belongs to the job.
-    func run(wait: String? = nil, finally: @escaping @MainActor () async -> Void = {}, _ operation: @escaping @MainActor () async throws -> Void) {
+    func run(wait: String? = nil, work: UnfinishedWork? = nil, finally: @escaping @MainActor () async -> Void = {}, _ operation: @escaping @MainActor () async throws -> Void) {
         guard job == nil, !closed else { return }
         burstOffer = nil
         jobWait = wait
-        unfinished = nil
+        unfinished = work
         let generation = jobGeneration
         job = Task {
-            defer { if generation == jobGeneration { job = nil; jobWait = nil; workingFile = nil; journal = nil } }
+            defer {
+                if generation == jobGeneration {
+                    job = nil
+                    jobWait = nil
+                    workingFile = nil
+                    journal = nil
+                    // Reopening while Export Again checks the folder shows progress. If there was no
+                    // batch, return to the photo or ask for a new destination once the check is over.
+                    if sheet == .export, exportSummary == nil, exportDraft == nil {
+                        if exportNotice != nil { sheet = .export } else { sheet = nil }
+                    }
+                }
+            }
             do {
                 try Task.checkCancellation()
                 do { try await operation() } catch { await finally(); throw error }
@@ -2053,6 +2073,11 @@ final class Library {
         guard let job else { return }
         job.cancel()
         jobGeneration += 1
+        let stoppedExport = exportProgress != nil
+        if stoppedExport {
+            exportBatch = nil
+            if sheet == .export { sheet = nil }
+        }
         self.job = nil
         jobWait = nil
         finishAdding()
@@ -2072,6 +2097,7 @@ final class Library {
         status = "The drive isn’t responding. " + (names.isEmpty
             ? "Check the files before trying again."
             : "The state of \(names) is unknown. Check before trying again.")
+        if stoppedExport, workspace.full { error = status }
     }
 
     func locateOriginal(_ photo: Photo) {
@@ -2300,14 +2326,19 @@ final class Library {
         }
         final class Folders { var made = [URL]() }
         let folders = Folders()
-        run(wait: "Finish importing first", finally: { await CardImport.removeEmpty(folders.made) }) { [self] in
+        let submitted = sheet == .ingest ? importDraft : nil
+        let work = UnfinishedWork(importing: true, left: files.count, total: files.count)
+        run(wait: "Finish importing first", work: work, finally: { await CardImport.removeEmpty(folders.made) }) { [self] in
             workingFile = files.count == 1 ? files[0].lastPathComponent : nil
             status = "Preparing import…"
-            unfinished = UnfinishedWork(importing: true, left: files.count, total: files.count)
             guard !files.isEmpty else { throw Failure("No supported photographs found.") }
             let generation = jobGeneration
             var folder: URL?, other: URL?, sources = Set<URL>(), parent: CardImport.Destination?, waiting = 0
             let cards = importCards
+            // A rejected destination leaves the source and ticks available for another try.
+            @MainActor func accepted() {
+                if let submitted, importDraft === submitted { importDraft = nil }
+            }
             // With a second copy, a photo that the project has only goes to the drive that lacks it. Without one, a tick means copy it anyway.
             let owned = second == nil ? [] : Set(known.keys), wanted = second == nil ? Set(known.keys) : []
             if let destination {
@@ -2325,7 +2356,10 @@ final class Library {
                 // Before the long part. Whatever Stop, Quit or an unreadable file leaves out comes back in the review.
                 if let tracking, !trackingIncludes(tracking) { includeTrackedFolder(tracking) }
                 try await addReferences(files, batch: batch, follow: follow)
-                if generation == jobGeneration, let incoming { offerBursts(incoming.added) }
+                if generation == jobGeneration, let incoming {
+                    if !incoming.added.isEmpty || error == nil && !Task.isCancelled { accepted() }
+                    offerBursts(incoming.added)
+                }
                 return
             }
             let backup: ImportBatch?
@@ -2388,7 +2422,10 @@ final class Library {
             }
             let transferFailures = failures.count
             // From here on only the copies are read, so the import goes on if the card disconnects.
-            if folder != nil { importCards.removeAll() }
+            if folder != nil, generation == jobGeneration, !done.isEmpty || failures.isEmpty && !Task.isCancelled {
+                accepted()
+                importCards.removeAll()
+            }
             let left = plan.missing(done)
             for (i, item) in ready.enumerated() {
                 if Task.isCancelled { waiting = ready.count - i; break }
@@ -2438,6 +2475,7 @@ final class Library {
                 guard generation == jobGeneration else { return }
                 if let initial = reviewed.first {
                     try catalogue.save(reviewed, admission: "")
+                    accepted()
                     photos.append(contentsOf: reviewed)
                     first = initial
                     index()
@@ -2528,27 +2566,23 @@ final class Library {
 
     func exportSelection() {
         guard canShow(.export) else { return }
-        if job == nil {
-            if let draft = exportDraft, draft.ids != selection.map(\.id) { draft.select(selection, active: current) }
-            exportSummary = nil
-            exportBatch = nil
-        }
-        show(.export)
+        // The shortcut explicitly asks for the Library selection, including from the page itself.
+        if exportProgress == nil, exportSummary == nil { exportDraft?.select(selection, active: current) }
+        sheet = .export
     }
 
     func exportAgain() {
         guard job == nil, !presenting, !selected.isEmpty, WorkspaceKeys.finishEntry(), keepTool(), draft == nil else { return }
-        exportSummary = nil
-        exportBatch = nil
+        if exportSummary != nil { show(.export); return }
+        exportDraft = nil
         guard let previous = previousExport else {
             exportNotice = "No previous export. Choose a folder."
             sheet = .export
             return
         }
         let targets = selection
-        run(wait: Self.exportWait) { [self] in
+        run(wait: Self.exportWait, work: UnfinishedWork(left: targets.count, total: targets.count)) { [self] in
             status = "Checking export folder…"
-            unfinished = UnfinishedWork(left: targets.count, total: targets.count)
             let prepared = try await worker.prepareExport(targets, catalogue: photos, repeating: previous)
             try Task.checkCancellation()
             status = "Ready"
@@ -2570,7 +2604,6 @@ final class Library {
 
     func retryExport() {
         guard job == nil, let summary = exportSummary, let retry = summary.retry else { return }
-        exportSummary = nil
         export(retry)
     }
 
@@ -2600,7 +2633,9 @@ final class Library {
         exportSummary = nil
         // Export can have asked about existing files in the meantime.
         let batch = batch.updating { latest($0) }
-        run(wait: Self.exportWait) { [self] in try await deliver(batch) }
+        run(wait: Self.exportWait, work: UnfinishedWork(left: batch.count, total: batch.count)) { [self] in
+            try await deliver(batch)
+        }
     }
 
     private func deliver(_ batch: DeliveryBatch) async throws {
@@ -2661,7 +2696,9 @@ final class Library {
         if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, lightroom.isEmpty, !handoffFailed, written > 0,
            !results.contains(where: \.retainedPrevious) {
             exportedFolder = batch.folder
-            exportBatch = nil
+            if sheet == .export {
+                exportSummary = ExportSummary(title: "Exported", folder: batch.folder, counts: status, groups: [], details: [], retry: nil)
+            } else { exportBatch = nil }
             return
         }
         let title: String
