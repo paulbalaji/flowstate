@@ -315,11 +315,10 @@ package struct DeliveryReport: Sendable {
         missing.compactMap { item in item.reason.map { "\(item.filename) · \($0)" } }
     }
 
-    fileprivate mutating func finish(_ rendered: Data, picture: Data?, at url: URL, output: Delivery.Output, options: ExportOptions,
-                                        parent: DestinationDirectory,
+    fileprivate mutating func finish(_ data: inout Data, picture: Data?, at url: URL, output: Delivery.Output, options: ExportOptions,
+                                        parent: DestinationDirectory, release: inout (@Sendable () -> Void)?,
                                         didPublish: (@Sendable (Int32) throws -> Void)?, journal: Catalogue.Journal?) async throws {
-        guard !rendered.isEmpty else { throw Failure("The exported file is empty.") }
-        var data = rendered
+        guard !data.isEmpty else { throw Failure("The exported file is empty.") }
         var digest = Data(SHA256.hash(data: data))
         var expected = digest.map { String(format: "%02x", $0) }.joined()
         var lightroom: LightroomCopy?
@@ -360,6 +359,12 @@ package struct DeliveryReport: Sendable {
               stamp.identity == .init(device: info.st_dev, inode: info.st_ino) else {
             throw Failure("File changed during export.")
         }
+        // Only the verified file is needed for replacement. Trash can block
+        // after Stop, so give back both the encoded bytes and the render slot.
+        let bytes = data.count
+        data = Data()
+        release?()
+        release = nil
         func publish() async throws -> (FileStamp, Delivery.PreviousFile?) {
             try Task.checkCancellation()
             if output.replacing == nil, try await journal?.isOriginal(url) == true { throw Failure("Original photo protected.") }
@@ -391,7 +396,7 @@ package struct DeliveryReport: Sendable {
         if let journal {
             do {
                 try await journal.record(output.source, options: options, digest: digest,
-                                         filename: url.lastPathComponent, bytes: data.count, picture: picture)
+                                         filename: url.lastPathComponent, bytes: bytes, picture: picture)
             } catch {
                 recordFailures.append("\(url.lastPathComponent) · File exported, but its record could not be saved. \(error.localizedDescription)")
             }
@@ -767,8 +772,8 @@ extension Imaging {
                 report.skipped.append("\(output.name) · \(skip)")
                 continue
             }
-            let release = await startPhoto(output.source, .batch, bytesPerPixel: Int(Self.bytesPerPixel))
-            defer { release() }
+            var release: (@Sendable () -> Void)? = await startPhoto(output.source, .batch, bytesPerPixel: Int(Self.bytesPerPixel))
+            defer { release?() }
             await journal?.started(output.name)
             do {
                 try Task.checkCancellation()
@@ -788,10 +793,10 @@ extension Imaging {
                         continue
                     }
                 }
-                let (data, picture) = try render(output, options: options)
+                var (data, picture) = try render(output, options: options)
                 guard !location.disconnected else { throw POSIXError(.ENODEV) }
-                try await report.finish(data, picture: picture, at: destination, output: output, options: options,
-                                        parent: parent, didPublish: item.didPublish, journal: journal)
+                try await report.finish(&data, picture: picture, at: destination, output: output, options: options,
+                                        parent: parent, release: &release, didPublish: item.didPublish, journal: journal)
             } catch is CancellationError {
                 report.missing.append(.init(output: output, reason: nil))
             } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
