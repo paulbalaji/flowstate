@@ -299,10 +299,17 @@ pub export fn sg_catalogue_read(path: [*:0]const u8, newest: i64, out: *?*Catalo
 pub export fn sg_catalogue_retire(path: [*:0]const u8) bool {
     var db: ?*c.sqlite3 = null;
     defer _ = c.sqlite3_close(db);
-    return c.sqlite3_open_v2(path, &db, c.SQLITE_OPEN_READWRITE, null) == c.SQLITE_OK and
-        scalarEquals(db, "PRAGMA journal_mode=DELETE", "delete") and
-        c.sqlite3_exec(db, "BEGIN EXCLUSIVE", null, null, null) == c.SQLITE_OK and
-        stillAtPath(db) and std.c.unlink(path) == 0;
+    if (c.sqlite3_open_v2(path, &db, c.SQLITE_OPEN_READWRITE, null) != c.SQLITE_OK or
+        !scalarEquals(db, "PRAGMA journal_mode=DELETE", "delete") or
+        c.sqlite3_exec(db, "BEGIN EXCLUSIVE", null, null, null) != c.SQLITE_OK or
+        !stillAtPath(db)) return false;
+    // macOS can keep the shared memory file even after the WAL is gone.
+    var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const shm = std.fmt.bufPrintZ(&buffer, "{s}-shm", .{path}) catch return false;
+    return switch (std.c.errno(std.c.unlink(shm))) {
+        .SUCCESS, .NOENT => std.c.unlink(path) == 0,
+        else => false,
+    };
 }
 
 // Only a verified copy with no user content can be discarded.
