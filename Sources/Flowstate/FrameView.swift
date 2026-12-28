@@ -499,7 +499,7 @@ private struct Thumbnail: View {
             do {
                 let result: Imaging.Preview
                 // A copy that finds its picture in memory needs the saved file too. The grid notes that.
-                if let ready { result = trial == nil && photo.isRaw ? (try? await engine.thumbnail(photo)) ?? ready : ready }
+                if let ready { result = trial == nil && (photo.isRaw || photo.edits != photo.initialEdits) ? (try? await engine.thumbnail(photo)) ?? ready : ready }
                 else if let trial { result = try await draw(trial, request: request) }
                 else { result = try await engine.thumbnail(photo, settle: .now + Self.settleDelay) }
                 try Task.checkCancellation()
@@ -513,7 +513,7 @@ private struct Thumbnail: View {
                 // or opened in Develop, share the settled picture when idle.
                 if trial == nil, !result.settled, result.source == .rendered, photo.edits != photo.initialEdits || engine.hasEngineFrame(photo), engine.needsFit(photo) {
                     try await Task.sleep(for: Self.settleDelay)
-                    if let settled = try await engine.settledThumbnail(photo) {
+                    if let settled = try await engine.settledThumbnail(photo, after: result) {
                         try Task.checkCancellation()
                         rendered = (request, settled, originalRevision)
                     }

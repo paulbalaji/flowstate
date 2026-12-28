@@ -647,10 +647,15 @@ extension Imaging {
                                nativeSize: base.nativeSize)
     }
 
-    package func settledThumbnail(_ photo: Photo) async throws -> Preview? {
-        guard let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo)) else { return nil }
+    /// The finished picture for the grid. Nil if the original is away.
+    package func settledThumbnail(_ photo: Photo, after quick: Preview) async throws -> Preview? {
+        let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo))
         try Task.checkCancellation()
-        return Preview(try gridImage(image))
+        // `needsFit` goes by the ISO alone until the original is open. Many cameras need nothing finer at that ISO.
+        guard image != nil || !isAway(photo) else { return nil }
+        let preview = settle(try image.map { Preview(try gridImage($0)) } ?? quick, for: photo)
+        keepTile(preview, for: photo)
+        return preview
     }
 
     nonisolated func gridImage(_ image: CGImage) throws -> CGImage {

@@ -266,7 +266,7 @@ import os
         print("PASS folder tree, scope filters, selection, verified moves and project isolation")
         print(try checkPointer() ? "PASS drag pointers across sliders, release, sheets, focus loss and removal" : "SKIP drag pointers · no macOS GUI session")
         check("Stop and retry a stalled reopen in Develop") { try checkStalledReopen(root) }
-        check("Loupe and Grid draw a photo again when its drive is back, and a virtual copy keeps a preview that only its tile shows") { try checkSavedPictures(root) }
+        check("Loupe and Grid draw a photo again when its drive is back, a virtual copy keeps a preview that only its tile shows, and Grid saves the tile an edit stops at") { try checkSavedPictures(root) }
         check("Compare import targets") { try checkCompareImport(root) }
         check("Undo after cancelled Add") { try checkInterruptedMarks(root, .cancel) }
         check("Undo after abandoning a stalled Add") { try checkInterruptedMarks(root, .abandon) }
@@ -5582,6 +5582,28 @@ private func checkImportSafety() throws -> Bool {
     host.rootView = tile(1)
     host.layoutSubtreeIfNeeded()
     try waitFor("The tile of a JPEG stays unavailable after the drive is back") { engine.cachedPreview(lost, edge: 640) != nil }
+
+    // The grid saves that tile, one for each edit it stops at, and a copy keeps its own.
+    let previews = folder.appending(path: "Shared")
+    func tiles() throws -> Set<String> { try Set(FileManager.default.contentsOfDirectory(atPath: previews.path).filter { $0.hasPrefix(lost.digest) && $0.contains(".grid_edits_") }) }
+    try waitFor("The grid saves no picture of an edited JPEG") { (try? tiles().count) == 1 }
+    let first = try tiles(), twin = lost.copyVersion()
+    host.rootView = FrameView(engine: engine, photo: twin, edge: 640)
+    try run("The copy has no tile") { try await Task.sleep(for: .milliseconds(200)); await engine.tilesSaved() }
+    for step in 1...5 {
+        lost.edits.exposure = 1 + Double(step) / 10
+        host.rootView = tile(1)
+        try run("The slider stopped") { try await Task.sleep(for: .milliseconds(100)) }
+        guard try tiles() == first else { throw Failure("The grid saves a picture while a slider moves") }
+    }
+    try waitFor("The grid saves no picture after a slider stops") { (try? tiles().count) == 2 }
+    guard try tiles().isSuperset(of: first) else { throw Failure("An edit deletes the picture that a copy in Grid shows") }
+    try FileManager.default.removeItem(at: source)
+    let restarted = Imaging(previews: previews, alone: { true })
+    let reopened = NSHostingView(rootView: FrameView(engine: restarted, photo: lost, edge: 640))
+    window.contentView = reopened
+    reopened.layoutSubtreeIfNeeded()
+    try waitFor("The grid lost the edited JPEG after a restart without its drive") { restarted.cachedThumbnail(lost)?.settled == true }
     return true
 }
 

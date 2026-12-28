@@ -188,6 +188,7 @@ package actor Imaging {
         let image: CGImage
         var kind = Preview.Source.rendered
         var tones: PhotoTones?
+        var settled = false
     }
     private enum Size: Hashable { case display(Int), fit, native }
     private nonisolated let frames: OSAllocatedUnfairLock<[Size: [Frame]]>
@@ -211,7 +212,10 @@ package actor Imaging {
 
     package func thumbnail(_ photo: Photo, settle: ContinuousClock.Instant? = nil) async throws -> Preview {
         let photo = photo.needsDetails ? try reference(photo).restoringChanges(from: photo) : photo
-        if let preview = try await readyThumbnail(photo) { return preview }
+        if let preview = try await readyThumbnail(photo) {
+            keepTile(preview, for: photo, drawn: false)
+            return preview
+        }
         if drawingThumbnails == EngineQueue.limit {
             await withCheckedContinuation { waitingThumbnails.append($0) }
         } else {
@@ -225,7 +229,30 @@ package actor Imaging {
         // Give the first visible tiles a quick picture. Count only time
         // spent waiting for a place, never time spent decoding the photo.
         let refine = settle.map { $0 <= .now } ?? false
-        return try await thumbnails.loadThumbnail(photo, refine: refine)
+        let preview = try await thumbnails.loadThumbnail(photo, refine: refine)
+        keepTile(preview, for: photo)
+        return preview
+    }
+
+    // Grid's finished picture of an edited photo, so that the next start doesn't draw it again.
+    nonisolated func keepTile(_ preview: Preview, for photo: Photo, drawn: Bool = true) {
+        guard preview.settled, photo.edits != photo.initialEdits, !photo.needsDetails, !photo.pendingBalance,
+              let url = try? file(gridKey(photo)) else { return }
+        saved.keep(preview.image, at: url, for: photo, drawn: drawn) { [self] in try jpeg($0, quality: 0.94) }
+    }
+
+    // For checks.
+    @concurrent package nonisolated func tilesSaved() async {
+        await withCheckedContinuation { done in saved.writing.notify(queue: .global()) { done.resume() } }
+    }
+
+    // The finished picture takes the place of the quick one in memory.
+    nonisolated func settle(_ tile: Preview, for photo: Photo) -> Preview {
+        var tile = tile
+        tile.settled = true
+        remember(Frame(source: neutralKey(photo, lens: photo.edits.lens), edits: photo.edits, image: tile.image, tones: tile.tones, settled: true),
+                 at: .display(640), limit: 24)
+        return tile
     }
 
     // Try reads saved pictures but never writes one. Nil if this needs the original.
@@ -320,10 +347,10 @@ package actor Imaging {
         }
         // Keep the usual saved picture when the drive goes away.
         let preview = try load(photo, edge: 640)
-        guard let tile, preview.source == .rendered else { return preview }
-        var result = Preview(tile)
-        result.settled = true
-        return result
+        guard preview.source == .rendered else { return preview }
+        if let tile { return settle(Preview(tile), for: photo) }
+        // Only a picture with exactly these edits stays in memory.
+        return !needsFit(photo) && cachedThumbnail(photo) != nil ? settle(preview, for: photo) : preview
     }
 
     private nonisolated func gridPreview(_ photo: Photo) throws -> Preview? {
@@ -334,10 +361,13 @@ package actor Imaging {
         }
         guard let url = try savedFile(gridKey(photo), of: photo), let image = Self.read(url, edge: 640) else { return nil }
         try Task.checkCancellation()
-        let preview = Preview(image)
+        var preview = Preview(image)
         // The earlier picture of an offline RAW is drawn again once its original is back.
         guard try url == file(gridKey(photo)) else { return preview }
-        let frame = Frame(source: neutralKey(photo, lens: photo.edits.lens), edits: photo.edits, image: image, tones: preview.tones)
+        // Without edits, a noisy RAW can have a quicker picture here.
+        preview.settled = photo.edits != photo.initialEdits
+        let frame = Frame(source: neutralKey(photo, lens: photo.edits.lens), edits: photo.edits, image: image, tones: preview.tones,
+                          settled: preview.settled)
         remember(frame, at: .display(640), limit: 24)
         return preview
     }
@@ -387,7 +417,7 @@ package actor Imaging {
         return file(PreviewKey(digest: key.digest, version: key.version, decoder: "raw", picture: key.picture))
     }
 
-    private nonisolated func isAway(_ photo: Photo) -> Bool { (try? FileStamp(photo.url))?.placeholder ?? true }
+    nonisolated func isAway(_ photo: Photo) -> Bool { (try? FileStamp(photo.url))?.placeholder ?? true }
 
     @concurrent package nonisolated func originalIsAway(_ photo: Photo) async -> Bool { isAway(photo) }
 
@@ -777,7 +807,11 @@ package actor Imaging {
 
     /// With what a flag on it needs to know, so that no view has to read its pixels.
     package nonisolated func cachedThumbnail(_ photo: Photo) -> Preview? {
-        cachedFrame(photo, edge: 640).map { Preview($0.image, source: .rendered, tones: $0.tones) }
+        cachedFrame(photo, edge: 640).map { frame in
+            var preview = Preview(frame.image, source: .rendered, tones: frame.tones)
+            preview.settled = frame.settled
+            return preview
+        }
     }
 
     private nonisolated func cachedFrame(_ photo: Photo, edge: Int, original: Bool = false) -> Frame? {
