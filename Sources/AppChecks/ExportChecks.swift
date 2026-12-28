@@ -65,6 +65,17 @@ private enum ExportExit: String, CaseIterable {
         guard !lib.presenting else { throw Failure("\(way) left \(lib.page) open") }
     }
 
+    func removePhoto() throws {
+        let menus = NSApp.mainMenu?.items.compactMap(\.submenu) ?? []
+        for menu in menus { menu.delegate?.menuNeedsUpdate?(menu) }
+        guard let item = menus.flatMap(\.items).first(where: { $0.title.hasPrefix("Remove Photo from ") }), let menu = item.menu,
+              item.isEnabled else { throw Failure("No Remove command") }
+        menu.performActionForItem(at: menu.index(of: item))
+        try nextTurn("No removal question")
+        try stage.click("Remove")
+        guard lib.photos.count == 2 else { throw Failure("Photo still in catalogue") }
+    }
+
     enum Next: String { case shortcut, again, enter, arrows, draft, empty, undo, failure, edit, filter, collection, flag, remove }
     func visit(_ way: ExportExit, _ next: Next) throws {
         let folder = Projects.home.appending(path: way.rawValue).appending(path: next.rawValue)
@@ -208,14 +219,7 @@ private enum ExportExit: String, CaseIterable {
             guard lib.develop else { throw Failure("Expected Develop") }
             try stage.key(124, "\u{f703}")
             guard lib.active?.name == all[1] else { throw Failure("Not on the second photo") }
-            let menus = NSApp.mainMenu?.items.compactMap(\.submenu) ?? []
-            for menu in menus { menu.delegate?.menuNeedsUpdate?(menu) }
-            guard let item = menus.flatMap(\.items).first(where: { $0.title.hasPrefix("Remove Photo from ") }), let menu = item.menu,
-                  item.isEnabled else { throw Failure("No Remove command") }
-            menu.performActionForItem(at: menu.index(of: item))
-            try nextTurn("No removal question")
-            try stage.click("Remove")
-            guard lib.photos.count == 2 else { throw Failure("Photo still in catalogue") }
+            try removePhoto()
             try stage.click("Export")
             try finish([all[0], all[2]])
         case .arrows:
@@ -265,6 +269,56 @@ private enum ExportExit: String, CaseIterable {
                 lib.exportDraft = nil
             }
         }
+    }
+    // In the other project all three originals remain. Only the middle one belongs to the selection after a click.
+    menuStep("Remove a single photo in Develop")
+    try leave(.project)
+    try pick(all[0])
+    try stage.key(0, "a", .command)
+    try stage.key(14, "e")
+    try stage.key(124, "\u{f703}")
+    guard lib.loupe, lib.active?.name == all[1], lib.selected.count == 3 else { throw Failure("Loupe lost the selection") }
+    lib.targetCollection = "Finalists"
+    try stage.key(11, "b")
+    guard lib.photos.filter({ $0.albums.contains("Finalists") }).map(\.name) == Array(all.suffix(2)) else {
+        throw Failure("B added more than the photo in Loupe")
+    }
+    try stage.key(35, "p", .shift)
+    guard lib.active?.name == all[2], lib.selected.count == 3 else { throw Failure("⇧P lost the selection") }
+    try stage.key(2, "d")
+    try stage.key(9, "v")
+    let edits = lib.photos.map(\.edits)
+    try stage.key(123, "\u{f702}")
+    try stage.key(9, "v", [.option, .command])
+    guard edits[1] != edits[2], lib.photos.map(\.edits) == [edits[0], edits[2], edits[2]] else {
+        throw Failure("Previous did not change just the current photo")
+    }
+    try pick(all[1])
+    try removePhoto()
+    guard lib.selection.map(\.name) == [all[2]] else { throw Failure("Remove jumped to \(lib.selection.map(\.name))") }
+
+    menuStep("Selection hidden during export")
+    try stage.click("Library")
+    try pick(all[0])
+    try stage.key(18, "1")
+    try stage.key(0, "a", .command)
+    try open()
+    try stage.click("Remove from export")
+    // Simulate a filter changing behind the page. The original still exists, but no longer passes it.
+    lib.filter = SavedFilter(name: "", stars: 0, exact: true)
+    try stage.key(6, "z", .command)
+    guard lib.error != nil, lib.removedFromExport.count == 1 else { throw Failure("Undo lost the hidden photo") }
+    try escape()
+    lib.clearFilters()
+    try stage.key(6, "z", .command)
+    guard lib.selection.map(\.name) == [all[0], all[2]] else { throw Failure("Undo did not restore the photo after clearing the filter") }
+    try escape()
+    try pick(all[0])
+    try open()
+    lib.filter = SavedFilter(name: "", stars: 0, exact: true)
+    try submit()
+    guard lib.selected.isEmpty, lib.sheet == .export, lib.job == nil, stage.spoken.contains("Export 0 photos") else {
+        throw Failure("Export replaced a hidden selection: \(stage.state)")
     }
     menuStep("Finished Export")
     if !problems.isEmpty { throw Failure(problems.joined(separator: "\n")) }
