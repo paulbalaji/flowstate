@@ -11,6 +11,6 @@
 <path d="M626 84H678M662 68L678 84L662 100" fill="none" stroke="#8c8c8c" stroke-width="4"/>
 <rect x="693" y="36" width="128" height="96" rx="8" fill="#262626" stroke="#8c8c8c" stroke-width="4"/>
 <path d="M713 110H773" stroke="#6a6a6a" stroke-width="5"/><circle cx="801" cy="110" r="5" fill="#cfcfcf"/>
-<text x="0" y="198" fill="#cfcfcf" font-size="18" font-weight="600">Your edits</text><text x="0" y="221" fill="#8c8c8c" font-size="15">Back up the catalogue</text>
+<text x="0" y="198" fill="#cfcfcf" font-size="18" font-weight="600">Your edits</text><text x="0" y="221" fill="#8c8c8c" font-size="15">Back up the project</text>
 <text x="436" y="198" fill="#cfcfcf" font-size="18" font-weight="600">Your photos</text><text x="436" y="221" fill="#8c8c8c" font-size="15">Copy the originals yourself</text>
 </svg>

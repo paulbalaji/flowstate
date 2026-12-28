@@ -1,6 +1,6 @@
 # flowstate
 
-Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the catalogue. Your originals stay untouched.
+Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the project. Your originals stay untouched.
 
 **[Download 0.7.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.7.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
@@ -23,11 +23,11 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 
 **Try a preset.** Rest the pointer on a Lightroom preset to preview it. Click the arrow to see which settings flowstate adapts or skips. Colour and Monochrome work without Lightroom, but colours and preset effects can differ.
 
-**Check the shortcuts.** ⇧⌘E opens Export in flowstate. Edits save automatically in the catalogue. ⌘S won’t write them to a sidecar.
+**Check the shortcuts.** ⇧⌘E opens Export in flowstate. Edits save automatically in the project. ⌘S won’t write them to a sidecar.
 
 ## Before you rely on it
 
-- **Back up your originals separately.** This is an early preview. Use **File → Back Up Catalogue…** for your edits and collections.
+- **Back up your originals separately.** This is an early preview. Use **File → Back Up Project…** for your edits and collections.
 - **Export any versions you want to keep before updating.** 0.6.0 and earlier can’t open a project after 0.7.0 has updated it. flowstate [saves a backup first](#projects-and-backups). If you update from 0.4.0 or earlier, some photos can also crop differently. [What to check](CHANGELOG.md#050---2026-12-27)
 - **Check your camera and file type below.** Only the listed RAW files open.
 - **Check Glow at rest.** At 100%, brightness can change slightly when you let go of a slider.
@@ -136,7 +136,7 @@ Cards and USB sticks start on **Copy**. Choose a drive separate from the card. C
 
 Copy checks every selected original, even files flowstate cannot open. It skips identical copies and adds a number when names clash, keeping RAW, JPEG and XMP files together.
 
-Switching back to a folder restores **Add** unless you chose Copy for folders. If Add stops, photos you rated or edited keep their place. Reconnect the drive or reopen the catalogue to finish.
+Switching back to a folder restores **Add** unless you chose Copy for folders. If Add stops, photos you rated or edited keep their place. Reconnect the drive or reopen the project to finish.
 
 ### Check focus and compare photos
 
@@ -161,7 +161,7 @@ Press **C** in Library to compare up to six selected photos. With one selected, 
 - Z or Space switches between Fit and 100%. Wait for the loading label to clear before judging focus.
 - Drag or press Shift with an arrow key to pan together. Press K to move one photo, then K again to keep that offset as you pan together. G returns to Grid.
 
-If two cameras disagree on the time, right-click selected photos and choose **Adjust Capture Time…**. The correction stays in the catalogue, and JPEG and TIFF exports include it. Original files keep the time the camera wrote.
+If two cameras disagree on the time, right-click selected photos and choose **Adjust Capture Time…**. The correction stays in the project, and JPEG and TIFF exports include it. Original files keep the time the camera wrote.
 
 ### Use the keyboard
 
@@ -224,11 +224,11 @@ If you cancel an export or some files fail, the summary groups missing files by 
 
 ### Keep another edit
 
-Press ⌘' to make a virtual copy. It shares the original file and has its own edits. In Develop, press ⌘N to save a named snapshot. Choose it in Snapshots to apply it, then use ⌘Z to go back. Removing a photo from the catalogue also removes its copies, snapshots and export records. Undo restores them.
+Press ⌘' to make a virtual copy. It shares the original file and has its own edits. In Develop, press ⌘N to save a named snapshot. Choose it in Snapshots to apply it, then use ⌘Z to go back. Removing a photo from the project also removes its copies, snapshots and export records. The original file stays in place. Undo restores everything you removed.
 
 ### Find the edit behind an export
 
-Open the catalogue you exported from. Drop a JPEG or TIFF on the window or choose **File → Find Exported Edit…**. A single exact match opens in Develop and shows the export date, even after a rename. If several edits match, flowstate selects the one with the same filename first.
+Open the project you exported from. Drop a JPEG or TIFF on the window or choose **File → Find Exported Edit…**. A single exact match opens in Develop and shows the export date, even after a rename. If several edits match, flowstate selects the one with the same filename first.
 
 If the edit has changed, compare the export on the left with the current edit on the right. Choose **Save Snapshot** to keep the exported edit or **Create Virtual Copy** to work on it separately. Neither replaces the current edit. Apply a saved snapshot from **Snapshots** in Develop.
 
@@ -236,21 +236,21 @@ Resized, recompressed or slightly cropped pictures can give several possible mat
 
 ## Projects and backups
 
-Before updating an older catalogue, flowstate saves a dated backup beside it, with a name such as **Shoot before v6 …**. The backup of the Default catalogue is in a hidden folder. To find it later, click the project’s name, right-click **Default catalogue** and choose **Show in Finder**, or enter `~/Library/Application Support/flowstate` under **Go → Go to Folder…** in Finder. An interrupted update leaves the previous catalogue intact. To go back, open a copy of the backup in your previous version of flowstate. It won’t include later edits.
+Before updating an older project, flowstate saves a dated backup beside it, with a name such as **Shoot before v6 …**. The backup of the Default project is in a hidden folder. To find it later, click the project’s name, right-click **Default project** and choose **Show in Finder**, or enter `~/Library/Application Support/flowstate` under **Go → Go to Folder…** in Finder. An interrupted update leaves the previous project intact. To go back, open a copy of the backup in your previous version of flowstate. It won’t include later edits.
 
 **Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists the photos that look different after the update, such as RAW photos where a mask raises or lowers Exposure. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
 
-**Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the catalogue or quit flowstate. Offline and unsupported RAW photos keep any saved previews with a warning. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
+**Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the project or quit flowstate. Offline and unsupported RAW photos keep any saved previews with a warning. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
 
 From 0.7.0, flowstate starts with the project you had open last. Click its name at the top left or press ⇧⌘O to see every project as one picture of up to nine of its photos. They are spread over the days of the shoot, and photos that look nearly the same appear once. Picks come first, then photos with the most stars, and rejects stay out. Click a project to open it, use the arrow keys and Return, or type the start of any word in its name. Esc takes you back. While flowstate exports, imports or backs up, you can look at the list but not switch.
 
-**New Project…** (⌥⌘N) makes a new `.flowstate` project and **Open Other…** (⌘O) adds one that isn’t on the list. Right-click a project to show it in Finder, back it up or take it off the list. The file stays where it is, and ⌘Z brings the project back until you leave the screen. The list and its pictures stay on this Mac. If a project’s drive isn’t connected, you still see its picture and the name of the drive. Another drive with the same name isn’t taken for it. On FAT and exFAT drives flowstate can’t tell if another project was put in its place under the same name. If you copied a project to a new drive, add it with **Open Other…**. If you’ve used flowstate before, your earlier photos are in the project called Default catalogue. The list starts with it and the projects you opened recently. Open any other once with **Open Other…**, such as one whose drive wasn’t connected.
+**New Project…** (⌥⌘N) makes a new `.flowstate` project and **Open Other…** (⌘O) adds one that isn’t on the list. Right-click a project to show it in Finder, back it up or take it off the list. The file stays where it is, and ⌘Z brings the project back until you leave the screen. The list and its pictures stay on this Mac. If a project’s drive isn’t connected, you still see its picture and the name of the drive. Another drive with the same name isn’t taken for it. On FAT and exFAT drives flowstate can’t tell if another project was put in its place under the same name. If you copied a project to a new drive, add it with **Open Other…**. If you’ve used flowstate before, look for your earlier photos in **Default project**. The list starts with it and the projects you opened recently. Open any other once with **Open Other…**, such as one whose drive wasn’t connected.
 
-Edits save as you work, only in the catalogue. If something else changes an open project, saving stops until you reopen it. The app never changes your originals or writes files beside them.
+The project saves your edits as you work. If something else changes the file, saving stops until you reopen it. The app never changes your originals or writes files beside them.
 
 Reopening a project on this Mac brings back your photo, folder or collection, filters, sort order and place in the grid. Develop reopens only on the same photo or virtual copy. If it’s gone or hidden, you return to the grid at a nearby photo. Click **Filtered** to clear a search or filter. Restored backups start in the grid.
 
-**File → Back Up Catalogue…** saves edits, ratings and collections, **not your photographs**. **File → Restore Catalogue…** opens a backup as a new project. Opening the backup with ⌘O edits the backup itself. Close a project before moving its file. **Export Catalogue Metadata** writes every photo’s details, even those hidden by filters, and cannot be restored. Keep both files private. They contain file paths and can include camera serial numbers.
+**File → Back Up Project…** saves edits, ratings and collections, **not your photographs**. **File → Restore Project…** opens a backup as a new project. Opening the backup with ⌘O edits the backup itself. Close a project before moving its file. **Export Project Metadata** writes every photo’s details, even those hidden by filters, and cannot be restored. Keep both files private. They contain file paths and can include camera serial numbers.
 
 ### Import another photographer’s card
 
@@ -258,17 +258,17 @@ From 0.6.0, open the project and click **Import photos…** when you insert the 
 
 You can use the same card again for another folder. Photos that the project already has say where they are, such as **Already in DROP 1**, and start without a tick. Click **Select them** to copy them to the new folder as well. A photo stays ticked if its drive is away, if its original or XMP file there has changed, or if flowstate hasn’t checked the original yet. TIFF and PNG files always start with a tick, because an edited one can look the same from the outside. Import still compares contents, so it doesn’t copy identical files twice. If you choose a second copy, photos that the project already has are only copied to the drive that lacks them. Shift-click ticks or unticks every photo from the last one you clicked. **Select none** unticks them all. Switching views keeps your ticks. Choosing another source starts a new selection.
 
-A new photographer starts in the last folder you copied to and gets a subfolder there. Choose a different folder or untick **Create photographer subfolder** to copy directly into the chosen folder. Your choice stays when you correct the name. The project remembers it for each photographer after a successful copy. If you stop a copy, flowstate says how many finished copies aren’t in the catalogue yet. Import again to add them without copying them twice. flowstate checks them first and counts as it goes. If the drive can’t be verified, choose the destination again.
+A new photographer starts in the last folder you copied to and gets a subfolder there. Choose a different folder or untick **Create photographer subfolder** to copy directly into the chosen folder. Your choice stays when you correct the name. The project remembers it for each photographer after a successful copy. If you stop a copy, flowstate says how many finished copies aren’t in the project yet. Import again to add them without copying them twice. flowstate checks them first and counts as it goes. If the drive can’t be verified, choose the destination again.
 
 ### Track a shoot folder
 
-From 0.6.0, tick **Track this folder** when adding one local folder in place. If you stop or quit before every photo is added, the rest wait for your review. For cards and USB sticks, use **File → Track Folder…** instead. Click **Review new photos** in Library, check the selection and click **Import**. A photo that is already in the catalogue isn’t offered, even from another folder. Neither is one you removed from the catalogue. To bring it back, use **Import…**. After a drive reconnects, the review appears only if there are new photos. The batch appears once every photo has been read. If you stop before then, Add leaves all of them in the list, while Copy keeps the photos it has finished. One Undo removes the reviewed batch from the catalogue and leaves every file in place, including any copies. Right-click the folder and choose **Stop Tracking** to stop checking it.
+From 0.6.0, tick **Track this folder** when adding one local folder in place. If you stop or quit before every photo is added, the rest wait for your review. For cards and USB sticks, use **File → Track Folder…** instead. Click **Review new photos** in Library, check the selection and click **Import**. A photo that is already in the project isn’t offered, even from another folder. Photos you removed stay out too. To bring it back, use **Import…**. After a drive reconnects, the review appears only if there are new photos. The batch appears once every photo has been read. If you stop before then, Add leaves all of them in the list, while Copy keeps the photos it has finished. One Undo removes the reviewed batch from the project and leaves every file in place, including any copies. Right-click the folder and choose **Stop Tracking** to stop checking it.
 
 Browse by folder under **Folders** in the Library, even when a drive is offline. Choose **File → Track Folder…** to watch a folder and its subfolders. New photos wait for your review before import. Finish copying before you import them. Hidden files, links and photos stored only in the cloud are skipped.
 
 ### Locate a moved original
 
-You can keep editing and exporting a supported DNG after another app saves metadata. flowstate checks that the picture, colour, crop and orientation still match. It keeps your edits, virtual copies and catalogue capture time, and rebuilds previews from the RAW. It ignores edits saved by Lightroom. For photos added before this update, let flowstate verify the unchanged original first.
+You can keep editing and exporting a supported DNG after another app saves metadata. flowstate checks that the picture, colour, crop and orientation still match. It keeps your edits, virtual copies and any changes to the capture time, and rebuilds previews from the RAW. It ignores edits saved by Lightroom. For photos added before this update, let flowstate verify the unchanged original first.
 
 Browse offline photos from saved previews. Reconnect the original to edit or export. When only an older preview is left, it is marked **Preview out of date**. The **Unavailable** filter shows files that are missing, changed or unreadable. Right-click one and choose **Locate Original…**, or select several and choose **File → Find Originals…**. The search compares file contents, so names can change. If Add stops, photos you rated or edited show **Import unfinished**. Reconnect the drive to finish adding them. If you moved a photo before Add finished reading it, confirm the match by name, size and capture time. Without a capture time, the file’s modification time must match. Your edits stay attached.
 
@@ -288,11 +288,11 @@ Click a photo to leave it out and click again to include it. **Apply** or ⌘Ret
 
 ## Save your own presets
 
-Edit a photo and press ⇧⌘N in Develop. You can also choose **Settings → Save Preset…** or **+** in the Presets panel. Name the preset and choose a folder or type a new one. Changed settings start checked except White Balance, Exposure, Masking, crop and rotation. Tick Masking to take gradients, Brush and Subject into other catalogues. Heal stays out of presets. Save Preset lists any changes left out. Choose **Include** or **Include changes** to tick them all. Tick any setting to include its current value, even zero. Unchecked settings stay as they are on each photo.
+Edit a photo and press ⇧⌘N in Develop. You can also choose **Settings → Save Preset…** or **+** in the Presets panel. Name the preset and choose a folder or type a new one. Changed settings start checked except White Balance, Exposure, Masking, crop and rotation. Tick Masking to take gradients, Brush and Subject into other projects. Heal stays out of presets. Save Preset lists any changes left out. Choose **Include** or **Include changes** to tick them all. Tick any setting to include its current value, even zero. Unchecked settings stay as they are on each photo.
 
 Your folders appear above Lightroom’s. Click the arrow to see what will change. Click the name to apply it to this photo, or to the selection with Auto Sync on. ⌘Z undoes the whole change. Control-click a preset you made to rename it, move it, update it from the current photo or move it to the Trash.
 
-If you replace a preset, press ⌘Z to restore the previous settings. All catalogues share your presets. To take them to another Mac, copy the contents of `~/Library/Application Support/flowstate/Presets` to the same folder there and choose **Settings → Read Presets Again**.
+If you replace a preset, press ⌘Z to restore the previous settings. All projects share your presets. To take them to another Mac, copy the contents of `~/Library/Application Support/flowstate/Presets` to the same folder there and choose **Settings → Read Presets Again**.
 
 ## Bring presets and catalogues from Lightroom
 
@@ -304,7 +304,7 @@ The app finds your installed Lightroom presets, both XMP and older `.lrtemplate`
 
 Folders, stars, picks, rejects and ordinary collection memberships come across. Virtual copies keep their names, ratings and edits while sharing the original file. Copies that can’t be matched to an original stay in Lightroom. Photos with the same name in different folders stay separate. Offline photos keep their place. Reconnect the drive to see them and export.
 
-The review counts edits without a photo, photos without a matching original and files whose dimensions or capture time conflict with the catalogue. These stay out. If two entries point to the same file on a connected drive, flowstate keeps the later entry. An original already in the project stays in place.
+The review counts edits without a photo, photos without a matching original and files whose dimensions or capture time conflict with the Lightroom catalogue. These stay out. If two entries point to the same file on a connected drive, flowstate keeps the later entry. An original already in the project stays in place.
 
 New photos join existing collections with the same name. If several collections in Lightroom share a name, their memberships stay in Lightroom. Supported Develop settings come across, including crop and straighten. Photos may look different with flowstate’s Colour and Monochrome profiles. Unedited photos start as they do with Add. In Develop, open **Presets** to see what was imported, adapted or skipped for the current photo.
 
@@ -317,14 +317,14 @@ Cancel leaves your project unchanged. **Undo Import** removes the new photos and
 Most people should choose **File → Import Lightroom Catalogue…** instead. This older, experimental script needs the [build tools](#build). It creates a new project and copies collections, ratings, flags, virtual copies and supported edits. Smart collections, masks, profiles and edit history do not transfer. Back up first, close Lightroom Classic and use an originals folder where every filename is unique.
 
 ```sh
-catalogue=~/Pictures/Lightroom/Shoot.lrcat
+lightroom=~/Pictures/Lightroom/Shoot.lrcat
 originals=~/Pictures/Shoot
 project=~/Documents/flowstate/Shoot.flowstate
-python3 Scripts/mirror.py "$catalogue" "$originals" "$project" --inspect
-python3 Scripts/mirror.py "$catalogue" "$originals" "$project"
+python3 Scripts/mirror.py "$lightroom" "$originals" "$project" --inspect
+python3 Scripts/mirror.py "$lightroom" "$originals" "$project"
 ```
 
-Use your own three paths. Keep the project outside the originals and the catalogue’s folder. `--inspect` only checks for matches. After importing, read `Shoot.report.json` beside the project for failures and skipped settings. Keep both private. [What transfers](docs/lightroom-coverage.md#catalogue-import).
+Use your own three paths. Keep the project outside the originals and the Lightroom catalogue’s folder. `--inspect` only checks for matches. After importing, read `Shoot.report.json` beside the project for failures and skipped settings. Keep both private. [What transfers](docs/lightroom-coverage.md#catalogue-import).
 
 ## Roadmap
 

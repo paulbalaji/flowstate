@@ -130,7 +130,7 @@ Different from Classic on purpose:
 
 - ⌘E and ⌘I also open Export and Import. In Classic they open Photoshop and the photo info.
 - F hides the controls but stays in the window.
-- ⌘S does nothing. Edits are saved in the catalogue, never beside the original.
+- ⌘S does nothing. Edits are saved in the project, never beside the original.
 - Plus and minus do nothing in Develop until you click the name of a slider. A profile that hides the slider pauses the keys.
 - Typing a plus with Shift counts as the larger step. Equal is the small one.
 - During a drag, Escape and ⌘Z cancel it and other keys wait until release.
@@ -140,4 +140,4 @@ Missing: comma and full stop to pick a slider, 6 to 9 for colour labels, `\` for
 
 ## Check a panel against a reference
 
-Use a disposable catalogue and the same edits in both apps, and compare in points at the same panel width. Check the smallest window as well as the default one. A control in the right place says nothing about its output, so compare that with [paired exports](lightroom-rendering.md#compare-with-lightroom-locally). Keep private captures local.
+Use a temporary project in flowstate and a test catalogue in Lightroom. Apply the same edits and compare in points at the same panel width. Check the smallest window as well as the default one. A control in the right place says nothing about its output, so compare that with [paired exports](lightroom-rendering.md#compare-with-lightroom-locally). Keep private captures local.

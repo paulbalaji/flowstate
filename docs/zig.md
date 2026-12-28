@@ -4,7 +4,7 @@
 
 ## Who does what
 
-- **Zig** owns the decisions, the data and every pixel: the [catalogue in SQLite](../Zig/catalogue.zig), the [photo model with sorting, filters and Undo](../Zig/model.zig), [Paste, Sync and Auto Sync](../Zig/edits.zig), [import and export plans](../Zig/jobs.zig), layout, shortcuts, slider gestures, the RAW decoders and all rendering.
+- **Zig** owns the decisions, the data and every pixel: the [project in SQLite](../Zig/catalogue.zig), the [photo model with sorting, filters and Undo](../Zig/model.zig), [Paste, Sync and Auto Sync](../Zig/edits.zig), [import and export plans](../Zig/jobs.zig), layout, shortcuts, slider gestures, the RAW decoders and all rendering.
 - **SwiftUI and AppKit** own the event loop, views, text, accessibility and dialogues. Swift tasks do the file operations that Zig planned and report back. A cancelled batch keeps what it finished.
 - **Apple frameworks** read and write image containers, manage colour for screens and files, and run the GPU.
 
@@ -12,8 +12,8 @@
 
 ## Data
 
-- Originals stay ordinary files at absolute paths. The catalogue holds paths, metadata and edits as JSON records. `Catalogue.sqlite` in `~/Library/Application Support/flowstate` is the Default catalogue. The `Previews` folder beside it can be rebuilt while the originals are there, and has no size limit.
-- `FLOWSTATE_HOME` moves the catalogue, previews and settings to another folder.
+- Originals stay ordinary files at absolute paths. The project holds paths, metadata and edits as JSON records. `Catalogue.sqlite` in `~/Library/Application Support/flowstate` is the Default project. The `Previews` folder beside it can be rebuilt while the originals are there, and has no size limit.
+- `FLOWSTATE_HOME` moves the Default project, previews and settings to another folder.
 - Export checks the hash of the original before it renders. A photo whose drive is gone can still show its saved preview.
 - A photo keeps its identity while the project is open, also when its path changes.
 
@@ -38,15 +38,15 @@ A covered window can finish a frame before Metal can show it. Fit and Navigator 
 
 [Rendering.swift](../Sources/Grain/Rendering.swift) numbers each renderer. A build draws only the current one. Nobody can choose a renderer per photo.
 
-`Catalogue.loadUpdated` runs when a catalogue opens. It saves a verified backup beside an older catalogue, then updates all records in one transaction. If the save fails, the catalogue doesn't open. A build refuses a catalogue with photos from a newer version before it writes anything, because saving would drop edits it doesn't know.
+`Catalogue.loadUpdated` runs when a project opens. It saves a verified backup beside an older project, then updates all records in one transaction. If the save fails, the project doesn't open. A build refuses a project with photos from a newer version before it writes anything, because saving would drop edits it doesn't know.
 
 `Rendering.updates` has one rule per version for whose picture it changed. **After update** lists a photo if any rule since its version applies. To raise the version, add a rule and an example of a RAW and a JPEG to `updateListChecks` in [RenderingChecks.swift](../Sources/Checks/RenderingChecks.swift). To find the rule:
 
 1. Export a JPEG and a RAW with each control at several values in the older release.
-2. Open that catalogue in the new build and export again.
+2. Open that project in the new build and export again.
 3. A control counts if a value moved more than 1 pixel in 1,000 by more than 4 of 255 levels. For Transform and Distortion, `moved` in [geometry.zig](../Zig/geometry.zig) compares which part of the photo is shown.
 
-Two differences aren't listed: JPEGs decode up to 2 levels differently since 0.4.0, and the catalogue doesn't record transparency.
+Two differences aren't listed: JPEGs decode up to 2 levels differently since 0.4.0, and the project doesn't record transparency.
 
 ### Saved previews
 
@@ -99,7 +99,7 @@ Install [Zig 0.17.1](https://ziglang.org/download/) as in the [build instruction
 |---|---|
 | `Scripts/zig.sh test` | Zig tests and the native [Checks](../Sources/Checks/Checks.swift) on generated files. Add photo paths after `--` to try them as well |
 | `Scripts/package.sh app-checks` | Builds the app and `.build/AppChecks`. `Scripts/package.sh` alone builds just the app |
-| `.build/AppChecks workspace .build/flowstate.app` | Starts the packaged app in the background and checks it with a temporary catalogue |
+| `.build/AppChecks workspace .build/flowstate.app` | Starts the packaged app in the background and checks it with a temporary project |
 | `.build/AppChecks controls` | Drags every slider and tool and ends each drag in every way |
 | `Scripts/check-linux.sh` | Builds what CI builds on Linux and type-checks Swift with CI's older compiler |
 | `.build/metrics-env/bin/python Scripts/run_tests.py` | Python tests in the [comparison environment](lightroom-rendering.md#compare-with-lightroom-locally) |

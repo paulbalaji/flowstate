@@ -341,6 +341,27 @@ def problems(pages):
             yield f"No page links to {page.path}"
 
 
+def project_words():
+    """Only Lightroom has catalogues. Check the app's strings and current pages, including alt text."""
+    root = ROOT.parent
+    word = re.compile(r"\bcatalogue[sd]?\b", re.I)
+    for pattern in ("Sources/Flowstate/*.swift", "Sources/Grain/*.swift", "Zig/**/*.zig", "website/**/*.html", "website/**/*.svg", "README.md"):
+        for file in root.glob(pattern):
+            if "blog" in file.parts:
+                continue
+            for number, line in enumerate(file.read_text().splitlines(), 1):
+                if not word.search(line):
+                    continue
+                if file.suffix in (".swift", ".zig"):
+                    if line.lstrip().startswith(("//", 'test "')):
+                        continue
+                    line = " ".join(re.findall(r'"([^"]*)"', line))
+                    if line in ("Catalogue.sqlite", "catalogue.zig"):
+                        continue
+                if word.search(line) and "Lightroom" not in line:
+                    yield f"{file.relative_to(root)}:{number} use project for flowstate or name Lightroom"
+
+
 def read():
     return sorted(map(Page, ROOT.rglob("index.html")), key=lambda page: page.path)
 
@@ -360,6 +381,7 @@ def main():
             else:
                 file.write_text(text)
     wrong += problems(pages)
+    wrong += project_words()
     for file in sorted((ROOT.parent / "docs").glob("*.md")):
         if file.name != UNCUT and (words := len(file.read_text().split())) > DIARY:
             wrong.append(f"docs/{file.name} has {words} words. Keep what is true today and move trials and measurements to the issue or commit")

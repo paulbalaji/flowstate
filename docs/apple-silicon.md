@@ -276,7 +276,7 @@ takes 8.39 MB per photo, about 101 MB for twelve, plus metadata.
 
 These are stage timings. The test listed references, added them, made
 Loupe files in order, then opened and drew two tiles at a time. It excludes
-catalogue writes and window presentation. RSS includes earlier stages.
+project writes and window presentation. RSS includes earlier stages.
 All twelve hit in every run. The extra work through Loupe cost 5.9%, but
 the combined time improved 1.41× and CPU fell 43%. The twelve tiles and
 36 saved JPEGs matched byte for byte. A batch that shared a scratch folder
@@ -313,7 +313,7 @@ Fit changed Contrast while requesting the other eleven thumbnails again.
 The twelve image hashes matched. Reading tiles alone improved 1.40×,
 but saved just 6 ms. The first screen including Add improved 1.00×,
 below the 1.30× gate. Reverted. Investigate reference reads and metadata
-before adding more thumbnail workers. This excludes catalogue publication,
+before adding more thumbnail workers. This excludes project publication,
 window presentation and the later background Loupe pass.
 
 ### Grid after adding 60 RAWs
@@ -791,7 +791,7 @@ All 13 full-frame RGB16 Wyhash values matched after each change, including inter
 
 Keep the two-worker limit. An experiment admitted up to three adjacent jobs using 64 bytes per original pixel and a combined budget equal to the two largest originals. A simulation of 100 photos shuffled with seed 140 predicted 11.9% less time. It weighted work by pixel count and used measured two-, three- and four-worker throughput on 24 MP GR III exports. Four workers improved the prediction by only 0.5 percentage points.
 
-On the 48 GiB M5 Pro, the three-worker prototype missed the peak memory requirement in all five alternating pairs after warm-up. Reusing spare workers and limiting the sum of original sizes did not keep the physical footprint flat. These are medians for seven full-size JPEGs at quality 0.92 with common tone, colour, Texture and Clarity edits, in order from R6 Mark III, 5D Mark IV, α7 IV, ZR, GR III, Q3 and iPhone 18 Pro. Each run used a fresh process, the same job queue and delivery calls, without the dialogue or catalogue journal. Peak includes ingest. All seven JPEGs matched byte for byte.
+On the 48 GiB M5 Pro, the three-worker prototype missed the peak memory requirement in all five alternating pairs after warm-up. Reusing spare workers and limiting the sum of original sizes did not keep the physical footprint flat. These are medians for seven full-size JPEGs at quality 0.92 with common tone, colour, Texture and Clarity edits, in order from R6 Mark III, 5D Mark IV, α7 IV, ZR, GR III, Q3 and iPhone 18 Pro. Each run used a fresh process, the same job queue and delivery calls, without the dialogue or project journal. Peak includes ingest. All seven JPEGs matched byte for byte.
 
 | Per batch | Two workers | Up to three |
 |---|---:|---:|
@@ -847,7 +847,7 @@ For [#140](https://github.com/paulbalaji/flowstate/issues/140) we compared v0.6.
 * **First and next Fit** use `Imaging.canvas` with default edits through Metal draw completion at 1,920 × 1,280. Both Q3s and both 33 MP Sony JPEGs were ISO 100. The Sony RAWs were ISO 12,800 then 100. Fine detail includes the 120 ms delay and a second draw via `settledCanvas`, excluding blending. **Loupe** reads the next saved 2,048 px Fit separately via `prepareLoupe`, without read-ahead or the subsequent full render.
 * **Drag** starts with the first Exposure change on the second Fit. We scheduled 60 changes from +0.01 to +0.60 EV at 120 Hz, waiting for each draw to complete. **100%** starts on a prepared Fit with +0.3 EV, Contrast, Highlights −30, Shadows +24, Whites +12, Blacks −10, Texture +15, Clarity +12, Vibrance and Saturation. We timed the centre and a 640 px move right through native draw with 160 px of margin. No mask.
 * **Grid** applies +1 EV through `Library.apply` to 15 Q3 and 20 Sony RAWs and 15 JPEGs (five Q3 and ten Sony). All 50 thumbnails were requested together through the last refinement, including its 600 ms delay. A normal viewport may show far fewer tiles. **Try** uses `PresetTrial` with the same preset on twelve distinct photos per set, from an empty preview folder through the last render. The JPEG set had ten Sony and two Leica files.
-* **Export** includes batch preparation, two workers, the catalogue journal and completion via `Library.export`. Twenty full-size sRGB JPEGs at quality 0.92 with the 100% edits, from seven Q3 RAWs, seven Sony RAWs and six Sony JPEGs. **Add** runs `Library.ingest` in place on 100 distinct RAWs (4.90 GB) after selection through catalogue publication and reference verification. Neither includes a dialogue.
+* **Export** includes batch preparation, two workers, the project journal and completion via `Library.export`. Twenty full-size sRGB JPEGs at quality 0.92 with the 100% edits, from seven Q3 RAWs, seven Sony RAWs and six Sony JPEGs. **Add** runs `Library.ingest` in place on 100 distinct RAWs (4.90 GB) after selection through project publication and reference verification. Neither includes a dialogue.
 
 ### While waiting
 
@@ -908,7 +908,7 @@ The pooled Exposure rows include 300 draws per input per build. Across all 900 s
 | Export 20 JPEGs | 12,597 | 10,701 | 14,373 | 12,395 |
 | Add 100 RAWs | 5,483 | 5,469 | 5,606 | 5,522 |
 
-Every run completed all 50 changes, verified 100 catalogue records for Add and wrote 20 JPEGs on export. The last v0.6.0 run requested 11 Grid refinements. The other nine requested 12. Keeping only the first four matched pairs gives 32,750 → 28,155 ms, the same conclusion as all five. Both builds shortlist ISO 800 and up when no reduction remains in memory. Only nine of twelve candidates meet the stricter per-camera ISO limits. Whether the reduction is still cached can change the number of requests. We did not trace individual evictions. The first and last tile times include applying the preset. The Try test requests exactly twelve tiles, so it does not exercise competition with a partially visible row.
+Every run completed all 50 changes, verified 100 project records for Add and wrote 20 JPEGs on export. The last v0.6.0 run requested 11 Grid refinements. The other nine requested 12. Keeping only the first four matched pairs gives 32,750 → 28,155 ms, the same conclusion as all five. Both builds shortlist ISO 800 and up when no reduction remains in memory. Only nine of twelve candidates meet the stricter per-camera ISO limits. Whether the reduction is still cached can change the number of requests. We did not trace individual evictions. The first and last tile times include applying the preset. The Try test requests exactly twelve tiles, so it does not exercise competition with a partially visible row.
 
 ### Release notes
 
@@ -927,13 +927,13 @@ Median time to see sharp detail on this Mac. Only reductions of at least 20% and
 
 Each row uses the input with the longest median wait for that action on the combined build. The open ends at the first Fit. The fine detail time above includes the open. The first Exposure update fell below all ten. The counts are a planning example for 700 RAWs and 300 JPEGs, including 100 exports, 200 preset changes in groups of 50 and one pass through Loupe. We have no usage telemetry. Avoid summing the times. Background tasks overlap, and most moves in a mixed shoot would be much faster than the JPEG example.
 
-The [#141](https://github.com/paulbalaji/flowstate/issues/141) column is a **GPU estimate**. Suppose the GPU halves the time for eligible work. We assume that work takes 60% of Grid and Try, 40% of export, 50% of opening a RAW and 80% of native detail. Multiply the median by one minus half that share. The earlier Bayer and warp timings suggest that those two stages alone can occupy roughly half a Q3 open. Native detail spends most of its time on whole-photo edits. The batch shares are less certain, especially with two workers. Assume no change for file reads, metadata, compression, catalogue operations or a saved Loupe preview. No complete GPU pipeline was timed.
+The [#141](https://github.com/paulbalaji/flowstate/issues/141) column is a **GPU estimate**. Suppose the GPU halves the time for eligible work. We assume that work takes 60% of Grid and Try, 40% of export, 50% of opening a RAW and 80% of native detail. Multiply the median by one minus half that share. The earlier Bayer and warp timings suggest that those two stages alone can occupy roughly half a Q3 open. Native detail spends most of its time on whole-photo edits. The batch shares are less certain, especially with two workers. Assume no change for file reads, metadata, compression, project operations or a saved Loupe preview. No complete GPU pipeline was timed.
 
 | Action | Median ms | Example count per 1,000 photos | GPU estimate ms | Possible saving before #141, subject to identical pixels |
 |---|---:|---:|---:|---|
 | Grid after preset, 50 | 27,924 | 4 | 19,547 | Aim for 5.9 s by avoiding second RAW opens and overlapping reduction with tile delivery |
 | JPEG export, 20 | 10,701 | 5 | 8,561 | Test overlapping encoding with preparation within the two-worker budget. A 10% cut saves 1.07 s |
-| Add 100 RAWs | 5,469 | 7 | 5,469 | Check repeated metadata reads and catalogue writes. A 10% cut saves 0.55 s |
+| Add 100 RAWs | 5,469 | 7 | 5,469 | Check repeated metadata reads and project writes. A 10% cut saves 0.55 s |
 | Try 12 Q3 RAWs | 4,817 | 10 | 3,372 | Aim to save 0.82 s in shared RAW preparation |
 | Open Q3 | 498 | 1 | 373 | A 15% cut in the earlier 421 ms preparation would save about 63 ms |
 | Next Q3 in Develop | 490 | 100 | 368 | Hide up to one preparation on a correct idle read-ahead |
