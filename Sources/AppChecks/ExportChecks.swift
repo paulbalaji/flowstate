@@ -275,6 +275,10 @@ private enum ExportExit: String, CaseIterable {
     try leave(.project)
     try pick(all[0])
     try stage.key(0, "a", .command)
+    try stage.key(124, "\u{f703}")
+    guard lib.selection.map(\.name) == [all[1]] else { throw Failure("An arrow in Grid kept \(lib.selected.count) photos selected") }
+    try pick(all[0])
+    try stage.key(0, "a", .command)
     try stage.key(14, "e")
     try stage.key(124, "\u{f703}")
     guard lib.loupe, lib.active?.name == all[1], lib.selected.count == 3 else { throw Failure("Loupe lost the selection") }

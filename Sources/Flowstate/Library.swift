@@ -1822,10 +1822,13 @@ final class Library {
         return next < 0 ? nil : visible[next]
     }
 
+    /// With one photo on screen, moving inside a selection keeps it. In Grid the arrows select one photo.
+    func keepsSelection(_ id: Photo.ID) -> Bool { (develop || loupe) && selected.contains(id) }
+
     func step(_ amount: Int, extend: Bool = false) {
         guard let next = neighbor(amount) else { return }
         direction = amount < 0 ? -1 : 1
-        select(next, extending: extend || selected.contains(next.id))
+        select(next, extending: extend || keepsSelection(next.id))
     }
 
     func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, _ update: @escaping (inout Photo) -> Void) {
