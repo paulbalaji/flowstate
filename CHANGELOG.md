@@ -9,7 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Import and Export keep your choices when you switch views, visit Projects or close the window. Import keeps the ticks if it can’t start copying.
-- Export uses the current Library selection. In Develop, moving between selected photos with the arrow keys keeps the others selected. Clicking one photo selects just that one. Removing a photo from Export deselects it in Library too.
+- Export uses the current Library selection. Clicking one photo selects just that one. Removing a photo from Export deselects it in Library too.
+- Moving between selected photos with the arrow keys in Develop or Loupe keeps the selection, so marks you make back in Grid apply to all selected photos.
+- In Develop and Loupe, B adds the current photo to the target collection. Previous works with several photos selected in Develop. The File menu shows how many photos Export Again will write.
 - Leaving Export closes the result. A failure you haven’t opened stays on the status line, even in full view. Export Again leaves unfinished settings alone.
 - In Export, ← and → move through the photos. Tab moves into the settings. ⌘Z brings back a photo removed from Export. In a text field, Undo and Redo only affect typing.
 - Import scrolls faster on large cards and loads the visible photos first. Press Tab to choose a photographer. Select none unticks the photos without leaving Import. Source and destination folders stay above the drives.
@@ -29,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Removing a single photo keeps you on a neighbouring photo. If a filter hides the entire selection in Export, no other photo takes its place. Undo tells you when a removed photo is hidden.
 - With Keyboard navigation on, you can Tab to a photographer in Import and press Space to choose them.
 - A double-click on a photo opens Loupe even when the Mac is busy. In Import, pressing ↓ straight after Tab chooses the first photographer.
 

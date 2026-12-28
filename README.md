@@ -152,7 +152,7 @@ The badge at the bottom left of the photo counts shots. Click it to open or clos
 
 Select one closed stack and press C to compare its shots. Use the arrows to outline your favourite. ⌘Return picks that photo, moves it to the top and rejects the other unmarked shots, including those off screen. It leaves other picks and rated shots alone. ⌘Z undoes the whole choice.
 
-To collect favourites across folders, right-click a collection and choose **Set as Target Collection (B)**. Press B to add the selection. The target symbol stays beside that collection when you reopen the project on this Mac. Pressing B again leaves existing members alone.
+To collect favourites across folders, right-click a collection and choose **Set as Target Collection (B)**. Press B to add the selection in Grid or the current photo in Loupe and Develop. The target symbol stays beside that collection when you reopen the project on this Mac. Pressing B again leaves existing members alone.
 
 Press **C** in Library to compare up to six selected photos. With one selected, you’ll see its neighbour too. During Add you can compare photos that have finished loading.
 
@@ -193,7 +193,7 @@ Use **+** beside **Glow** to add Diffusion, Bloom, Halation, Motion or Streak. C
 
 ### Share Develop settings
 
-Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You choose which settings to include and can save that list as a subset. Copy and Sync start with the changes on this photo except Heal, masks, crop and 90° turns. Choosing Heal or Masking adds new repairs or masks once and keeps existing ones. Auto Sync leaves repairs alone. **Modified** restores that selection. White Balance only transfers between RAW photos or between finished pictures.
+In Develop, **Previous** (⌥⌘V) applies the previous photo’s settings to the current photo, even with several selected. Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You choose which settings to include and can save that list as a subset. Copy and Sync start with the changes on this photo except Heal, masks, crop and 90° turns. Choosing Heal or Masking adds new repairs or masks once and keeps existing ones. Auto Sync leaves repairs alone. **Modified** restores that selection. White Balance only transfers between RAW photos or between finished pictures.
 
 **Auto Sync** applies each change to the selection and switches off when you leave Develop. A glow slider moves only the same glow on each photo, or adds that glow where there is none. Adding or deleting a glow does the same on all of them. Presets, Paste, Sync and Auto Sync skip offline photos and tell you how many they skipped.
 
@@ -207,7 +207,7 @@ If Amount is zero, choosing any type except Standard sets it to 25. One Undo tak
 
 ### Name, size and post-process exports
 
-**Export** (⇧⌘E) uses the current Library selection. In Develop, use ← and → to move between selected photos without losing the selection. Click a photo in Library or Develop to select just that one.
+**Export** (⇧⌘E) uses the current Library selection. Moving between selected photos with ←, → or ⇧P keeps the selection. Marks in Develop and Loupe apply to the current photo. Back in Grid they apply to the whole selection. Click a photo in Library or Develop to select just that one.
 
 In Export, use ← and → to check the photos and Tab to reach the settings. **Remove from export** deselects the photo in Library too. Press ⌘Z to bring it back before leaving Export. In a text field, ⌘Z and ⇧⌘Z only undo and redo typing.
 
@@ -215,7 +215,7 @@ Export reuses your last settings and folder if available. Save export settings a
 
 Under Metadata, click Credit to set the photographer, copyright and keywords for a selection. JPEGs and TIFFs include them by default if a selected photo has a credit or copyright.
 
-- **File → Export Again** (⌥⇧⌘E) exports the current selection with the previous folder and settings. It keeps your unfinished choices in Export. Replace still asks before overwriting. If there’s no previous folder or it’s unavailable, Export opens so you can choose one.
+- **File → Export Again** (⌥⇧⌘E) exports the current selection with the previous folder and settings. The menu shows the count for multiple photos. It keeps your unfinished choices in Export. Replace still asks before overwriting. If there’s no previous folder or it’s unavailable, Export opens so you can choose one.
 - Develop, previews and exports use the same profiles. Exports render from the original, so highlights and colour can differ from the preview.
 - Set a prefix and starting number, or keep the original names. By default, existing files are skipped.
 - Set the long edge. Smaller photos are not enlarged. With **Grain** on, a tight crop can grow to fit the requested size within the original frame. Full size keeps the crop’s own dimensions. Grain looks finer in smaller exports and stays the same size and strength when you crop at a fixed output size.

@@ -201,6 +201,7 @@ struct ExportWorkspace: View {
 
     @ViewBuilder private func previousActions(_ folder: URL) -> some View {
         Button("Export Again") { lib.sheet = nil; lib.exportAgain() }
+            .disabled(photos.isEmpty)
             .help("Use the current Library selection and the previous settings")
         Button("Show in Finder") { Finder.show(folder) }
     }
@@ -254,6 +255,7 @@ struct ExportWorkspace: View {
     }
 
     private var reason: String? {
+        if photos.isEmpty { return "No photos selected." }
         if lib.job != nil { return "Finish the current job before exporting." }
         if managingPresets { return "Finish editing the preset." }
         if restoring { return "Checking export folder…" }

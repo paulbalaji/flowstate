@@ -103,12 +103,11 @@ struct Inspector: View {
                         Toggle("Auto Sync", isOn: $lib.autoSync)
                             .fixedSize().padding(.horizontal, 6).frame(height: 26)
                             .help("Apply each adjustment to all selected photos (⌥⇧⌘A to enable)")
-                    } else {
-                        let previous = lib.previousPhoto
-                        Button { lib.applyPrevious() } label: { Text("Previous").frame(maxWidth: .infinity) }
-                            .disabled(previous == nil)
-                            .help(previous.map { "Apply all settings from \($0.name), including crop (⌥⌘V)" } ?? "View another photo in Develop first")
                     }
+                    let previous = lib.previousPhoto
+                    Button { lib.applyPrevious() } label: { Text("Previous").fixedSize().frame(maxWidth: .infinity) }
+                        .disabled(previous == nil)
+                        .help(previous.map { "Apply all settings from \($0.name), including crop (⌥⌘V)" } ?? "View another photo in Develop first")
                     DraftContent {
                         Button { lib.commit(photo, Edits(), reset: true) } label: {
                             Text("Reset").frame(maxWidth: .infinity)

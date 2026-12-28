@@ -654,8 +654,13 @@ final class Library {
     var removedFromExport = [Photo.ID]()
     var canUndoRemoval: Bool { sheet == .export && !asking && exportSummary == nil && !removedFromExport.isEmpty }
     func undoRemoval() {
-        guard canUndoRemoval, let id = removedFromExport.popLast(), let index = visibleIndex(id) else { return }
+        guard canUndoRemoval, let id = removedFromExport.last else { return }
+        guard let index = visibleIndex(id) else {
+            error = "This photo is no longer visible. Check the filters in Library."
+            return
+        }
         select(visible[index], extending: true)
+        if selected.contains(id) { removedFromExport.removeLast() }
     }
     @ObservationIgnored private var returnTo: Sheet?
 
@@ -1281,7 +1286,7 @@ final class Library {
             var next = Set(retained.map { visible[$0].id })
             // Undoing a promotion or clearing a filter can fold the active
             // frame away. Stay on its stack instead of jumping to row one.
-            if let id = current, selected.contains(id), !next.contains(id),
+            if sheet != .export, let id = current, selected.contains(id), !next.contains(id),
                let slot = closedStack(id), let top = model.stack(at: slot)?.top {
                 current = photos[top].id
                 next.insert(photos[top].id)
@@ -1298,6 +1303,8 @@ final class Library {
         case SG_ANCHOR_FIRST_SELECTED:
             current = visible.first { selected.contains($0.id) }?.id
         case SG_ANCHOR_FIRST_VISIBLE:
+            // A filter can empty an open export. Never put another photo in the delivery.
+            if sheet == .export { current = nil; return }
             current = visible.first?.id
             if let current { selected.insert(current) }
         case SG_ANCHOR_NONE:
@@ -1710,7 +1717,7 @@ final class Library {
     }
 
     func applyPrevious() {
-        guard develop, !presenting, WorkspaceKeys.finishEntry(), keepTool(), draft == nil, let current, selected == [current],
+        guard develop, !presenting, WorkspaceKeys.finishEntry(), keepTool(), draft == nil, let current,
               let previousPhoto else { return }
         apply(previousPhoto.edits, raw: previousPhoto.isRaw, to: [current], groups: Set(EditGroup.allCases), copying: previousPhoto)
     }
@@ -1818,7 +1825,7 @@ final class Library {
     func step(_ amount: Int, extend: Bool = false) {
         guard let next = neighbor(amount) else { return }
         direction = amount < 0 ? -1 : 1
-        select(next, extending: extend || (develop && selected.contains(next.id)))
+        select(next, extending: extend || selected.contains(next.id))
     }
 
     func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, _ update: @escaping (inout Photo) -> Void) {
@@ -2738,10 +2745,13 @@ final class Library {
             status = Self.targetHint
             return
         }
-        let count = selected.count
-        let additions = selection.filter { !$0.albums.contains(targetCollection) }
-        if !additions.isEmpty { change(Set(additions.map(\.id))) { $0.albums.insert(targetCollection) } }
-        if error == nil { status = "Added \(additions.count) of \(count) to \(targetCollection)" }
+        let targets = markTargets
+        let additions = targets.filter { id in
+            guard let slot = model.find(id) else { return false }
+            return !photos[slot].albums.contains(targetCollection)
+        }
+        if !additions.isEmpty { change(additions) { $0.albums.insert(targetCollection) } }
+        if error == nil { status = "Added \(additions.count) of \(targets.count) to \(targetCollection)" }
     }
 
     func replaceCollection(_ title: String, with newTitle: String?) {
@@ -2854,6 +2864,13 @@ extension Library {
         let updated = model.updated.intersection(IndexSet(slots))
         let rawReview = model.rawReview.intersection(IndexSet(slots))
         let follow = parent != nil && selected.contains(first.id) && !reveal([parentKey]).isEmpty
+        // Keep a remaining selection. Otherwise take the next visible neighbour, or the previous one at the end.
+        let gone = Set(removed.map(\.id))
+        if !follow, let current, gone.contains(current), selected.isSubset(of: gone), let place = visibleIndex(current) {
+            let next = visible[(place + 1)...].first { !gone.contains($0.id) }
+                ?? visible[..<place].last { !gone.contains($0.id) }
+            if let next { selected.insert(next.id) }
+        }
         model.remove(slots)
         for slot in slots.reversed() { photos.remove(at: slot) }
         if follow {

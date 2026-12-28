@@ -153,7 +153,7 @@ extension Library {
         } else {
             let next = advance ? neighbor(1)?.id : nil
             mark(update)
-            if let next, error == nil, let item = visible.first(where: { $0.id == next }) { select(item) }
+            if let next, error == nil, let item = visible.first(where: { $0.id == next }) { select(item, extending: selected.contains(next)) }
         }
         return true
     }

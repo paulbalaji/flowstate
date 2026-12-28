@@ -173,7 +173,8 @@ struct Flowstate: App {
                     .disabled(projects.busy || library == nil)
                 Button("Export…") { library?.exportSelection() }.keyboardShortcut("e")
                     .disabled(projects.busy || library?.current == nil)
-                Button("Export Again") { library?.exportAgain() }
+                let count = library?.selected.count ?? 0
+                Button(count > 1 ? "Export \(count) Photos Again" : "Export Again") { library?.exportAgain() }
                     .keyboardShortcut("e", modifiers: [.option, .shift, .command])
                     .disabled(projects.busy || library?.current == nil)
             }
@@ -237,7 +238,7 @@ struct Flowstate: App {
                 Button("Paste Settings") { library?.paste() }
                     .disabled(projects.busy || library?.canPaste != true)
                 Button("Paste Settings from Previous") { library?.applyPrevious() }
-                    .disabled(projects.busy || library?.develop != true || library?.selected.count != 1 ||
+                    .disabled(projects.busy || library?.develop != true ||
                               library?.previousPhoto == nil || library?.originalOffline == true)
                 Divider()
                 Button("Sync Settings…") { library?.beginSettings(.syncSettings) }
