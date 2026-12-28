@@ -249,9 +249,10 @@ td:last-child { color: var(--bright) }
 .frames div > div { height: 3rem }
 .frames svg:not(.axis) { height: 2.25rem; stroke: var(--ground) }
 .frames rect { stroke: none }
-.frames .old text { fill: var(--ground); font-weight: 600 }
+.frames svg:not(.axis) text { fill: var(--ground); font-weight: 600 }
+@media (max-width: 47.99rem) { .frames svg:not(.axis) text { display: none } }
 @media (prefers-contrast: more) { .times .axis { stroke: #6b6b6b } .times .axis text { fill: var(--bright) } .times span { color: var(--bright) } }
-@media (forced-colors: active) { .times .axis { stroke: CanvasText } .times .axis text { fill: CanvasText } .frames svg:not(.axis) { stroke: Canvas } .frames .old text { fill: #000 } }
+@media (forced-colors: active) { .times .axis { stroke: CanvasText } .times .axis text { fill: CanvasText } .frames svg:not(.axis) { stroke: Canvas } .frames svg:not(.axis) text { fill: #000 } }
 /* A few sentences next to a picture. */
 .beside { display: grid; grid-template-columns: 1fr 1.6fr; gap: 1.75rem var(--gutter); align-items: center }
 .beside h2 { margin-bottom: 1.25rem }
@@ -332,7 +333,6 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .releases ul, .posts > li > p { margin-top: 1rem }
   .measured td { padding-left: .625rem }
   .measured td:last-child { width: auto }
-  .frames svg:not(.axis) text { display: none }
   .posts h2 { display: block }
   .posts .when { margin-top: .25rem }
 }

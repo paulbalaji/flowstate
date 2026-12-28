@@ -15,8 +15,8 @@ ROOT = Path(__file__).resolve().parent.parent
 PART = re.compile(r"(<!-- times: (\w+) -->\n).*?([ ]*<!-- /times -->)", re.S)
 # A smaller difference can come from the measurement itself.
 LEVEL = .05
-# Pictures this many milliseconds apart no longer look like one movement.
-LATE = 20
+# A wait of this many milliseconds shows as a stutter, and one of half a second as a freeze.
+LATE, FROZEN = 20, 500
 # Times in our own words would stay behind when the numbers change.
 LOOSE = re.compile(r"\d[\d.,]*\s*(?:ms|s|seconds?|times|%|x)(?![\w%])(?:\s+(?:faster|sooner|quicker|slower|longer|less))?")
 ALLOWED = {"100%", "5%", "0.1 seconds"}
@@ -69,7 +69,7 @@ def bars(data, chart, rows):
         drawn += [bar(version, name, ms, longest, unit) for version, ms, name in zip(data["versions"], row["ms"], ("old", "new"))]
         said.append(f'{row["name"]}, {show(row["ms"][0], unit)} before and {show(row["ms"][1], unit)} now.')
     tiny = [show(ms, unit) for row in rows for ms in row["ms"] if ms < longest / 50]
-    note = f' The bar for {" and ".join(tiny)} really is that short.' if tiny else ""
+    note = f' The bar for {" and ".join(tiny)} is drawn to scale too.' if tiny else ""
     return figure("bars", " ".join(said), drawn + [axis(longest, chart["step"], unit)], f'Shorter is better. {chart["how"]}{note}')
 
 
@@ -92,9 +92,10 @@ def frames(data, chart, _):
         start, end = max(pieces, key=lambda piece: piece[1] - piece[0])
         waits.append(show(end - start, "ms"))
         cuts = "".join(f'<line x1="{100 * to / done[-1]:.3f}%" x2="{100 * to / done[-1]:.3f}%" y2="100%"/>' for (_, to), (_, after) in zip(pieces, pieces[1:]) if after - to >= LATE)
-        label = f'<text x="{50 * (start + end) / done[-1]:.3f}%" y="50%" dy=".35em">Frozen</text>' if end - start >= 500 else ""
-        drawn.append(bar(version, name, done[-1], longest, "s", cuts + label))
-    title = f'<p>{escape(chart["name"])} <strong>Longest wait {waits[0]} down to {waits[1]}</strong></p>'
+        words = [(50 * (start + end) / done[-1], "Frozen") for start, end in pieces if end - start >= FROZEN] if cuts else [(50, "Smooth")]
+        labels = "".join(f'<text x="{place:.3f}%" y="50%" dy=".35em">{word}</text>' for place, word in words)
+        drawn.append(bar(version, name, done[-1], longest, "s", cuts + labels))
+    title = f'<p>{escape(chart["name"])} <strong>Longest wait in this run {waits[0]} down to {waits[1]}</strong></p>'
     said = f'{chart["name"]}, {show(runs[0][-1], "s")} before and {show(runs[1][-1], "s")} now. {waits[0]} was the longest wait for a new picture before and {waits[1]} now.'
     return figure("frames", said, ["            " + title, *drawn, axis(longest, chart["step"], "s")],
                   f'Shorter is better. Each piece of a bar is the wait for a new picture. Waits under {LATE} ms aren’t cut apart. {chart["how"]}')
@@ -169,10 +170,15 @@ def problems(version, main):
         widths = sorted(float(width) for width in re.findall(r'<svg class="(?:old|new)" width="([\d.]+)%">', block))
         if len(widths) != len(wanted) or any(abs(width - 100 * ms / wanted[-1]) > .01 for width, ms in zip(widths, wanted)):
             yield f"A bar in the post for {version} has the wrong length"
-        labels = re.findall(r'width="([\d.]+)%"><rect[^>]*/></svg><span>([\d.,]+)\s(m?s)</span>', block)
+    charts = [(max(max(row["ms"]) for group in data["table"] for row in group["rows"] if row["id"] in chart["rows"]), chart["how"]) for chart in data["charts"].values()]
+    for longest, how in [*charts, (max(finished(run)[-1] for run in data["frames"]["ms"]), data["frames"]["how"])]:
+        block = next((part[0] for part in PART.finditer(main) if escape(how) in part[0]), "")
+        labels = re.findall(r'<svg class="(?:old|new)" width="([\d.]+)%">.*?</svg><span>([\d.,]+)\s(m?s)</span>', block)
+        if not labels:
+            yield f"A chart in the post for {version} has no labels"
         for width, value, unit in labels:
             ms, half = float(value.replace(",", "")) * (1000 if unit == "s" else 1), 50 if unit == "s" else .5
-            if abs(float(width) / 100 * wanted[-1] - ms) > half + .01 * wanted[-1] / 100:
+            if abs(float(width) / 100 * longest - ms) > half + .0001 * longest:
                 yield f"The bar for {value} {unit} in the post for {version} doesn’t match its label"
     for loose in LOOSE.findall(re.sub("<[^>]+>", " ", PART.sub("", main))):
         if loose not in ALLOWED:

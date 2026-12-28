@@ -3,7 +3,7 @@
   "versions": ["0.7.0", "0.8.0"],
   "boasts": {
     "move": "Move around at 100%",
-    "step": "Step through 20 RAWs",
+    "step": "Step through 20 prepared RAWs",
     "add": "Add 100 RAWs",
     "zoom": "Zoom to 100%"
   },
@@ -18,7 +18,7 @@
       "rows": ["grid", "export", "step", "add", "try"],
       "unit": "s",
       "step": 10000,
-      "how": "Medians of five runs on an M5 Pro with 48 GB, until the last photo was done. Grid had 35 RAWs and 15 JPEGs, the export 14 RAWs and 6 JPEGs. We stepped through photos that 0.8.0 had already prepared."
+      "how": "Medians of five runs on an M5 Pro with 48 GB, until the last photo was done. Grid had 35 RAWs and 15 JPEGs, the export 14 RAWs and 6 JPEGs. 0.8.0 had already prepared the RAWs we stepped through."
     }
   },
   "frames": {
@@ -28,7 +28,7 @@
       "574.7 52.8 980.4 41.9 39.6 113.0 104.6 129.0 62.3 61.8 62.2 63.4 58.9 95.5 71.7 58.3 55.9 57.8 56.3 37.9 42.5 43.0 44.8 49.9 54.2 47.2 83.1 60.4 51.2 63.5 54.0 56.9 55.8 67.8 53.2 31.7 39.7 43.0 67.7 58.1 62.5 60.8 60.1 68.7 66.4 70.0 69.4 73.3 54.0 64.5 69.9 54.3 60.1 77.1 77.4 56.7 39.9 36.5 66.9 45.3",
       "8.8 4.9 5.0 4.9 4.9 5.4 5.8 6.7 7.8 8.1 9.3 7.3 7.2 7.3 7.9 7.9 7.8 8.0 8.1 8.2 8.0 8.0 7.9 6.7 6.6 6.8 6.8 7.3 7.4 8.5 7.6 7.8 7.9 7.7 7.8 8.1 8.3 7.9 5.7 6.0 5.1 4.8 7.3 7.5 7.7 7.4 5.1 5.2 6.6 6.7 8.7 7.7 7.4 7.4 7.4 8.0 7.5 7.5 7.4 8.1"
     ],
-    "how": "One of five runs with a Leica Q3 RAW on an M5 Pro with 48 GB, the one in the middle for 0.7.0. flowstate was adding 100 RAWs and exporting 20 photos. We asked for 120 steps a second and drew every one."
+    "how": "One of five rounds with a Leica Q3 RAW on an M5 Pro with 48 GB, the one in the middle for 0.7.0. flowstate was adding 100 RAWs and exporting 20 photos. We asked for 120 steps a second, so half a second is as fast as it can be."
   },
   "table": [
     {
@@ -38,6 +38,7 @@
         {"id": "move", "name": "Move around at 100%", "ms": [594.29, 10.96]},
         {"id": "straight", "name": "Open a photo and go straight to 100%", "ms": [1240.52, 665.44]},
         {"id": "straight-zoom", "name": "The zoom alone, if you go straight there", "ms": [659.79, 617.85]},
+        {"id": "later", "name": "Open a photo, wait 0.3 s, zoom to 100%", "ms": [1214.27, 920.19]},
         {"id": "latest", "name": "Open a photo, wait 1 s, zoom to 100%", "ms": [1668.73, 1227.3]}
       ]
     },
@@ -47,7 +48,7 @@
         {"id": "grid", "name": "Finish Grid after a preset, 50 photos", "ms": [30346.44, 14525.54]},
         {"id": "first", "name": "First picture in Grid after a preset", "ms": [418.9, 500.88]},
         {"id": "export", "name": "Export 20 photos", "ms": [13390.73, 6869.14]},
-        {"id": "step", "name": "Step through 20 RAWs", "ms": [9710.95, 1814.84]},
+        {"id": "step", "name": "Step through 20 prepared RAWs", "ms": [9710.95, 1814.84]},
         {"id": "add", "name": "Add 100 RAWs", "ms": [5595.26, 1644.63]},
         {"id": "try", "name": "Try a preset on 12 RAWs", "ms": [5281.47, 4781.95]}
       ]
