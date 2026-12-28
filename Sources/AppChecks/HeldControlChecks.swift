@@ -243,10 +243,22 @@ private func part() throws -> (index: Int, count: Int) {
             try develop("Colour Grading")
         }, { [] }))
     }
-    /// A scene's place in the list gives its part. A brush and a gradient go with Masking, which tries the endings of a mask.
+    // Seconds on GitHub, only to share the work out evenly. Anything else counts as 5.
+    let seconds = ["Basic": 45, "Colour Mixer": 30, "Crop": 28, "Tone Curve": 27, "A repair": 20, "Histogram, ": 16, "Heal": 14, "Detail": 13]
+    /// Each scene goes to the part with the least so far, in the order of the list, which still grows. CI runs the workspace
+    /// checks with the first part. The last has the masks: a brush and a gradient go with Masking, which tries their endings.
     func mine(_ scene: Scene) -> Bool {
-        let own = scenes.map(\.name).filter { !["Brush", "A gradient"].contains($0) }
-        return (own.firstIndex(of: scene.name) ?? own.count - 1) % part.count == part.index
+        var load = [Int](repeating: 0, count: part.count)
+        load[0] += 95
+        load[part.count - 1] += 70
+        let masks = ["Masking", "Brush", "A gradient"]
+        if masks.contains(scene.name) { return part.index == part.count - 1 }
+        for name in scenes.map(\.name) where !masks.contains(name) {
+            let least = load.firstIndex(of: load.min()!)!
+            if name == scene.name { return part.index == least }
+            load[least] += seconds[name] ?? 5
+        }
+        preconditionFailure("\(scene.name) is not in the list")
     }
     for photo in [second, first] {
         lib.select(photo)
@@ -506,13 +518,17 @@ private func part() throws -> (index: Int, count: Int) {
         // Not a list from the start: a control can bring others with it, such as those of an armed brush.
         while let name = controls.map(\.name).first(where: { !done.contains($0) }) {
             done.insert(name)
-            func attempt(_ ending: Ending) throws -> String? {
-                // A tool can close with the drag, and a gradient is armed for one only.
+            // A tool can close with the drag, an armed brush with another edit, and a gradient is armed for one only.
+            func current() throws -> Control {
                 if controls.first(where: { $0.name == name })?.row?.window == nil {
                     try scene.open()
                     controls = try look()
                 }
                 guard let control = controls.first(where: { $0.name == name }) else { throw Failure("\(name) is gone") }
+                return control
+            }
+            func attempt(_ ending: Ending) throws -> String? {
+                let control = try current()
                 cells += 1
                 trail.place = "\(name), \(ending.rawValue)"
                 defer { trail.step = "" }
@@ -553,6 +569,7 @@ private func part() throws -> (index: Int, count: Int) {
                     if found != "tool" { try undoKey() }
                     try edit()
                     // The keyboard goes to the slider with a click on its name, and there is no menu for an arrow.
+                    let control = try current()
                     if let row = control.row {
                         let start = control.value()
                         try window.clickName(row, name, in: lib)

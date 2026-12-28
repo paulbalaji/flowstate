@@ -11,7 +11,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parent.parent
-APP = {"package", "install-15", "workspace-26", "controls-26"}
+APP = {"package", "install-15", "checks-26"}
 JOBS = {"portable", "tools", "engine", "native"} | APP
 SITE = set()  # The site job itself always runs.
 
@@ -36,8 +36,7 @@ PRODUCTS = {
     "native": ["Checks", "KernelBench"],
     "package": ["AppChecks", "RenderPairs", "Screenshots"],
     "install-15": ["AppChecks", "RenderPairs", "Screenshots"],
-    "workspace-26": ["AppChecks"],
-    "controls-26": ["AppChecks"],
+    "checks-26": ["AppChecks"],
 }
 
 

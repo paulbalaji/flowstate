@@ -187,39 +187,31 @@ jobs:
           .build/toolchain/bin/python -m pip install --no-compile --disable-pip-version-check 'numpy>=2,<3' 'Pillow>=11.1,<13' 'tifffile>=2024.1'
           RENDER_PAIRS="$PWD/.build/RenderPairs" SCREENSHOTS="$PWD/.build/Screenshots" .build/toolchain/bin/python -W error Scripts/run_tests.py test_app_tools test_reference_render test_iphone_import test_app_score
 
-  workspace-26:
+  # Three jobs of the same length. With install-15 and native that is one for each of the five Macs.
+  checks-26:
     needs: [site, package]
-    if: contains(fromJSON(needs.site.outputs.jobs), 'workspace-26')
-    runs-on: macos-26
-    timeout-minutes: 5
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: app
-      - name: Check the packaged workspace on macOS 26
-        run: |
-          tar -xf app.tar
-          codesign --verify --strict flowstate.app
-          FLOWSTATE_BACKGROUND=1 FLOWSTATE_HOME="$(mktemp -d)" ./AppChecks workspace flowstate.app
-
-  controls-26:
-    needs: [site, package]
-    if: contains(fromJSON(needs.site.outputs.jobs), 'controls-26')
+    if: contains(fromJSON(needs.site.outputs.jobs), 'checks-26')
     strategy:
       fail-fast: false
       matrix:
         part: [1, 2, 3]
     runs-on: macos-26
-    timeout-minutes: 5
+    timeout-minutes: 8
+    env:
+      FLOWSTATE_BACKGROUND: 1
     steps:
       - uses: actions/download-artifact@v8
         with:
           name: app
+      - run: |
+          tar -xf app.tar
+          codesign --verify --strict flowstate.app
+      - name: Check the packaged workspace on macOS 26
+        if: strategy.job-index == 0
+        run: FLOWSTATE_HOME="$(mktemp -d)" ./AppChecks workspace flowstate.app
       - name: End a drag on every control of the app on macOS 26
+        if: ${{ !cancelled() }}
         env:
           # Taken from the matrix itself, so the parts always cover the whole table.
           FLOWSTATE_PART: ${{ strategy.job-index }}/${{ strategy.job-total }}
-        run: |
-          tar -xf app.tar
-          codesign --verify --strict flowstate.app
-          FLOWSTATE_BACKGROUND=1 FLOWSTATE_HOME="$(mktemp -d)" ./AppChecks controls
+        run: FLOWSTATE_HOME="$(mktemp -d)" ./AppChecks controls
