@@ -305,8 +305,8 @@ pub export fn sg_catalogue_retire(path: [*:0]const u8) bool {
         !stillAtPath(db)) return false;
     // macOS can keep the shared memory file even after the WAL is gone.
     var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const shm = std.fmt.bufPrintZ(&buffer, "{s}-shm", .{path}) catch return false;
-    return switch (std.c.errno(std.c.unlink(shm))) {
+    const shm = std.fmt.bufPrintSentinel(&buffer, "{s}-shm", .{path}, 0) catch return false;
+    return switch (std.c.errno(std.c.unlink(shm.ptr))) {
         .SUCCESS, .NOENT => std.c.unlink(path) == 0,
         else => false,
     };
