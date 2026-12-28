@@ -416,12 +416,8 @@ package actor EngineQueue {
         let image: CGImage
         if photo.isRaw {
             let frame = try native(photo, keep: keep)
-            guard frame.needsFit || photo.needsCropFit else { return nil }
-            try Imaging.checkMemory(frame.width, frame.height, memory: imaging.memory)
-            let masks = try imaging.brushMasks(photo.edits, frame.width, frame.height) {
-                CIImage(cgImage: try frame.image(Edits(), edge: 0, geometryOnly: false))
-            }
-            image = try frame.image(photo.edits, edge: 2048, geometryOnly: false, prepared: masks)
+            guard let refined = try rawFit(photo, frame, imaging) else { return nil }
+            image = refined
         } else {
             guard photo.needsCropFit else { return nil }
             if keep { retainOnly(photo.digest) }
@@ -440,6 +436,15 @@ package actor EngineQueue {
         if fits.count == 2 { fits.removeFirst() }
         fits.append((photo.digest, photo.edits, image))
         return image
+    }
+
+    private func rawFit(_ photo: Photo, _ frame: EngineFrame, _ imaging: Imaging) throws -> CGImage? {
+        guard frame.needsFit || photo.needsCropFit else { return nil }
+        try Imaging.checkMemory(frame.width, frame.height, memory: imaging.memory)
+        let masks = try imaging.brushMasks(photo.edits, frame.width, frame.height) {
+            CIImage(cgImage: try frame.image(Edits(), edge: 0, geometryOnly: false))
+        }
+        return try frame.image(photo.edits, edge: 2048, geometryOnly: false, prepared: masks)
     }
 
     package static let limit = 6
@@ -472,16 +477,30 @@ package actor EngineQueue {
     nonisolated func failure(_ digest: String) -> String? { cache.withLock { $0.failures[digest] } }
     nonisolated func unsupported(_ digest: String) -> Bool { cache.withLock { $0.unsupported.contains(digest) } }
 
-    func prepare(_ photo: Photo, keep: Bool = true) throws -> EngineState {
+    func prepare(_ photo: Photo) throws -> EngineState {
+        try reduce(photo, keep: true).state
+    }
+
+    // Finish a tile that has already waited for stillness while we have
+    // the original. Never hold it across the delay or evict Develop's.
+    func prepareThumbnail(_ photo: Photo, refiningWith imaging: Imaging?) throws -> CGImage? {
+        guard let original = try reduce(photo, keep: false).original, let imaging,
+              photo.edits != photo.initialEdits, !photo.pendingBalance, photo.edits.masks?.book == nil,
+              let fit = try rawFit(photo, original, imaging) else { return nil }
+        return try imaging.gridImage(fit)
+    }
+
+    private func reduce(_ photo: Photo, keep: Bool) throws -> (state: EngineState, original: EngineFrame?) {
         try Task.checkCancellation()
-        if frame(photo) != nil { return .ready }
-        if unsupported(photo.digest), let reason = failure(photo.digest) { return .failed(reason) }
-        guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return .offline }
+        if frame(photo) != nil { return (.ready, nil) }
+        if unsupported(photo.digest), let reason = failure(photo.digest) { return (.failed(reason), nil) }
+        guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return (.offline, nil) }
         do {
-            let frame = try autoreleasepool {
+            let (original, frame) = try autoreleasepool {
                 var plain = photo.edits
                 plain.repairs = nil
-                return try native(photo, keep: keep).preview(plain)
+                let original = try native(photo, keep: keep)
+                return try (original, original.preview(plain))
             }
             try Task.checkCancellation()
             cache.withLock { cache in
@@ -490,7 +509,7 @@ package actor EngineQueue {
                 if cache.frames.count == Self.limit { cache.frames.removeFirst() }
                 cache.frames.append((photo.digest, frame, nil))
             }
-            return .ready
+            return (.ready, original)
         } catch is CancellationError { throw CancellationError() }
         catch {
             try Task.checkCancellation()
@@ -498,7 +517,7 @@ package actor EngineQueue {
                 $0.failures[photo.digest] = error.localizedDescription
                 if error is UnsupportedByEngine { $0.unsupported.insert(photo.digest) }
             }
-            return .failed(error.localizedDescription)
+            return (.failed(error.localizedDescription), nil)
         }
     }
 }
@@ -633,7 +652,7 @@ extension Imaging {
         return Preview(try gridImage(image))
     }
 
-    func gridImage(_ image: CGImage) throws -> CGImage {
+    nonisolated func gridImage(_ image: CGImage) throws -> CGImage {
         try develop(CIImage(cgImage: image), edits: Edits(), edge: 640,
                     nativeEdge: max(image.width, image.height), geometryOnly: true)
     }

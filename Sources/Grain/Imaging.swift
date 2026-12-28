@@ -204,9 +204,28 @@ package actor Imaging {
     // those requests serial, off the actor that serves the visible photo.
     private lazy var thumbnails = Imaging(previews: previews, memory: memory, saved: saved, sharing: self)
 
-    package func thumbnail(_ photo: Photo) async throws -> Preview {
+    // Keep cold requests within the reduced frame cache. Otherwise a long
+    // run of JPEGs can delay drawing until every RAW needs decoding again.
+    private var drawingThumbnails = 0
+    private var waitingThumbnails = [CheckedContinuation<Void, Never>]()
+
+    package func thumbnail(_ photo: Photo, settle: ContinuousClock.Instant? = nil) async throws -> Preview {
         let photo = photo.needsDetails ? try reference(photo).restoringChanges(from: photo) : photo
-        return try await thumbnails.loadThumbnail(photo)
+        if let preview = try await readyThumbnail(photo) { return preview }
+        if drawingThumbnails == EngineQueue.limit {
+            await withCheckedContinuation { waitingThumbnails.append($0) }
+        } else {
+            drawingThumbnails += 1
+        }
+        defer {
+            if waitingThumbnails.isEmpty { drawingThumbnails -= 1 }
+            else { waitingThumbnails.removeFirst().resume() }
+        }
+        try Task.checkCancellation()
+        // Give the first visible tiles a quick picture. Count only time
+        // spent waiting for a place, never time spent decoding the photo.
+        let refine = settle.map { $0 <= .now } ?? false
+        return try await thumbnails.loadThumbnail(photo, refine: refine)
     }
 
     // Try reads saved pictures but never writes one. Nil if this needs the original.
@@ -278,22 +297,33 @@ package actor Imaging {
 
     // A Grid stop requests several independent small JPEGs. Only a miss
     // needs the serial renderer, which may have to open the original.
-    @concurrent private nonisolated func loadThumbnail(_ photo: Photo) async throws -> Preview {
+    @concurrent private nonisolated func readyThumbnail(_ photo: Photo) async throws -> Preview? {
         try Task.checkCancellation()
         if !photo.pendingBalance, engineFailure(photo) == nil, let preview = try gridPreview(photo) {
             unreadable.withLock { _ = $0.remove(photo.id) }
             return preview
         }
+        return nil
+    }
+
+    private func loadThumbnail(_ photo: Photo, refine: Bool) async throws -> Preview {
+        try Task.checkCancellation()
+        var tile: CGImage?
         // A cold edit can reach the filmstrip and the canvas together. Share
         // their reduction without evicting a different photo's native detail.
         // A RAW drawn before is drawn again rather than showing the camera's picture.
         if photo.isRaw, !hasEngineFrame(photo),
            try photo.edits != photo.initialEdits || !Self.exists(file(Self.key(photo, "embedded"))) ||
                Self.exists(beforeLamps(Self.engineKey(photo))),
-           !(await showsProfile(photo)) {
-            _ = try await engine.prepare(photo, keep: false)
+           !showsProfile(photo) {
+            tile = try await engine.prepareThumbnail(photo, refiningWith: refine ? self : nil)
         }
-        return try await load(photo, edge: 640)
+        // Keep the usual saved picture when the drive goes away.
+        let preview = try load(photo, edge: 640)
+        guard let tile, preview.source == .rendered else { return preview }
+        var result = Preview(tile)
+        result.settled = true
+        return result
     }
 
     private nonisolated func gridPreview(_ photo: Photo) throws -> Preview? {
@@ -791,6 +821,7 @@ package actor Imaging {
         package enum Source: Sendable { case rendered, camera, outdated, offline }
         package let image: CGImage
         package let source: Source
+        package fileprivate(set) var settled = false
         /// Only for the filmstrip and Grid, where a flag lies on the photo.
         package let tones: PhotoTones?
         package var outdated: Bool { source == .outdated }

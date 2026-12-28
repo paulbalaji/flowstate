@@ -274,7 +274,10 @@ extension Checks {
                 try expect(names.count == 2 && names.contains { $0.hasSuffix(".grid.jpg") } && names.contains { $0.contains(".quick_") },
                            "the grid leaves no Loupe preview of a noisy RAW")
                 edited.edits.exposure = 0.5
-                _ = try await viewer.preview(edited, edge: 640)
+                let queued = try await Imaging(previews: previews).thumbnail(edited, settle: .now)
+                guard let settled = try await viewer.settledThumbnail(edited) else { throw Failure("Missing refined thumbnail") }
+                try expect(try queued.settled && bytes(queued.image) == bytes(settled.image),
+                           "a queued edit shows the same noisy RAW as the later refinement")
                 let away = folder.appending(path: "away.dng")
                 try FileManager.default.moveItem(at: original, to: away)
                 let offline = try await Imaging(previews: previews).load(edited, edge: 2048)

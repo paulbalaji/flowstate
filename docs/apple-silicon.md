@@ -949,3 +949,15 @@ These are targets or upper bounds. Grid comes first because four batches would s
 3. **Reduce cold Try time through shared RAW work.** Trace unpack, Bayer, warp and colour noise with two concurrent opens. Start with the largest remaining pass. Avoid another Try decoder. Pass at ≤4 s median for all twelve Q3s and ≤700 ms to the first tile, with no slower Sony batch or higher peak. A gain here can also help Grid and export.
 
 For all three, repeat the seven-camera pixel controls and check cancellation. Reject stale previews and any change to delivered pixels. The earlier trials rejected three export workers on peak memory and four Try workers on throughput for twelve originals. A live window comparison with Lightroom remains open.
+
+### Grid after a preset
+
+A trace at `28dc3353` counted **76 verified RAW reads for 35 originals** on the 50-photo workload above. All 15 JPEGs went through the thumbnail queue once. While they were drawing, RAW preparation ran ahead of the six reduced frames that fit in memory.
+
+| Caller | Work | Q3 reads | α7 IV reads |
+|---|---|---:|---:|
+| Thumbnail preparation | Native to 2,048 px | 15 | 20 |
+| Saved preview for the 640 px tile | Rebuild an evicted 2,048 px frame | 15 | 14 |
+| Refinement | Check native frame and draw at 2,048 px if needed | 8 | 4 |
+
+Only nine of the twelve refinement requests needed new pixels. Three came from the ISO shortlist after eviction. The 600 ms wait starts after the first picture for a quick tile. For a tile that has already spent that long waiting for a place, finish the native render during preparation and save the same reduced preview for offline use. Discard the original straight away. Keep the number of outstanding cold requests within the existing frame limit. Saved tiles bypass that wait, and cancelled requests give up their turn before opening an original. This leaves the foreground canvas queue free between photos.
