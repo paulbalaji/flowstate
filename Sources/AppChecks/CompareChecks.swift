@@ -222,7 +222,7 @@ import SQLite3
 }
 
 /// Ten shots a second, starting at `minute`.
-@MainActor private func writeBurst(_ numbers: ClosedRange<Int>, minute: Int, in folder: URL) throws -> [URL] {
+@MainActor func writeBurst(_ numbers: ClosedRange<Int>, minute: Int, in folder: URL) throws -> [URL] {
     guard let source = CGImageSourceCreateWithData(try workspaceJPEG() as CFData, nil) else { throw Failure("No picture") }
     return try numbers.map { i in
         let file = folder.appending(path: String(format: "DCIM/%d-%02d.jpg", minute, i))
@@ -249,7 +249,7 @@ import SQLite3
     }
     let first = base.appending(path: "first.jpg")
     try workspaceJPEG().write(to: first)
-    let stage = try ImportStage(base.appending(path: "Project"), photo: first)
+    let stage = try Stage(base.appending(path: "Project"), photo: first)
     defer { stage.close() }
     let lib = stage.lib, spoken = stage.spoken
     func stacked() throws -> [String: Photo.Stack] {
@@ -398,7 +398,7 @@ import SQLite3
     let first = base.appending(path: "first.jpg")
     try workspaceJPEG().write(to: first)
     _ = try writeBurst(1...3, minute: 10, in: base)
-    let stage = try ImportStage(base.appending(path: "Project"), photo: first)
+    let stage = try Stage(base.appending(path: "Project"), photo: first)
     defer { stage.close() }
     let lib = stage.lib
     guard let undo = lib.undo else { throw Failure("The window has no Undo") }

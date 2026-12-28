@@ -278,6 +278,9 @@ private struct ImportTile: View {
 
     var body: some View {
         let checked = selection.isSelected(url), copy = selection.known[url]
+        // Put together here, because Swift takes too long to check it inside the view.
+        let already: String? = copy.map { "Already in " + ($0.folder ?? "the catalogue") }
+        let place: String = copy.flatMap { $0.folder == nil ? nil : "\nAlready in \($0.url.path)" } ?? ""
         Button { selection.click(url, range: NSApp.currentEvent?.modifierFlags.contains(.shift) == true) } label: {
             VStack(spacing: 0) {
                 Color.clear.aspectRatio(1.5, contentMode: .fit)
@@ -295,10 +298,10 @@ private struct ImportTile: View {
                     Image(systemName: checked ? "checkmark.square" : "square").font(.system(size: 13))
                     VStack(alignment: .leading, spacing: 0) {
                         ViewThatFits(in: .vertical) {
-                            if copy == nil { Text(url.lastPathComponent).fixedSize(horizontal: false, vertical: true) }
+                            if already == nil { Text(url.lastPathComponent).fixedSize(horizontal: false, vertical: true) }
                             Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
                         }.font(.fileName(Style.body))
-                        if let copy { Text("Already in " + (copy.folder ?? "the catalogue")).font(.system(size: Style.small)).lineLimit(1).truncationMode(.middle) }
+                        if let already { Text(already).font(.system(size: Style.small)).lineLimit(1).truncationMode(.middle) }
                     }.frame(maxHeight: 30)
                     Spacer(minLength: 0)
                 }.foregroundStyle(checked ? Color.active : .restInk).frame(height: 36)
@@ -307,8 +310,8 @@ private struct ImportTile: View {
             .background(checked ? Color.selected : .clear).contentShape(Rectangle())
         }
         .buttonStyle(BareButtonStyle()).accessibilityLabel(url.lastPathComponent)
-        .accessibilityAddTraits(checked ? .isSelected : []).accessibilityValue(copy.map { "Already in " + ($0.folder ?? "the catalogue") } ?? "")
-        .help((failed ? "Preview unavailable · " : "") + url.path + (copy.map { $0.folder == nil ? "" : "\nAlready in \($0.url.path)" } ?? ""))
+        .accessibilityAddTraits(checked ? .isSelected : []).accessibilityValue(already ?? "")
+        .help((failed ? "Preview unavailable · " : "") + url.path + place)
         .task(id: url) {
             let preview = await selection.previews.thumbnail(url)
             guard !Task.isCancelled else { return }

@@ -371,12 +371,83 @@ final class Library {
     @ObservationIgnored private(set) var dwell: Task<Void, Never>?
     @ObservationIgnored private var resumeHover = ContinuousClock.now
     private var trial: Photo?
+    private(set) var presetTrial: PresetTrial?
+    private(set) var appliedTrial: PresetTrial?
 
-    func endPreview() {
+    var canTryPreset: Bool {
+        !presenting && comparison == nil && job == nil && !searchPending && !selected.isEmpty &&
+            !toolOpen && !masking && !sampling && draft == nil && keyboard.drag == nil && heldPanel == nil
+    }
+
+    func tryPreset(_ preset: Preset? = nil) {
+        guard canTryPreset, WorkspaceKeys.finishEntry(), canTryPreset else { return }
+        let items = model.positions(selected, visible: true).map { visible[$0] }
+        guard !items.isEmpty else { return }
+        endPreview()
+        appliedTrial = nil
+        presetTrial = PresetTrial(items, hidden: items.reduce(0) { $0 + hidden(behind: $1.id) }, viewer: viewer, issues: originalIssues, preset: preset)
+    }
+
+    func pinPreset(_ preset: Preset?) {
+        cancelDwell()
+        presetTrial?.choose(preset)
+    }
+
+    func applyTrial() {
+        guard let session = presetTrial, session.summary.can_apply, let preset = session.pinned,
+              pointerChoice == nil, error == nil, job == nil, !searchPending else { return }
+        var slots = [Int](), changes = [Photo](), outdated = Set<Photo.ID>()
+        for index in session.positions {
+            let shown = session.items[index], change = session.plan[index]
+            // The original can change or go away while the monitor waits for Try to close.
+            guard selected.contains(shown.id), model.find(shown.id, visible: true) != nil, let slot = model.find(shown.id),
+                  photos[slot].edits == shown.edits, photos[slot].digest == shown.digest, photos[slot].url == shown.url,
+                  issue(for: shown) == nil, canEdit(photos[slot]), shown.localStamp == change.stamp else {
+                outdated.insert(shown.id)
+                continue
+            }
+            var photo = photos[slot]
+            photo.edits = change.edits
+            slots.append(slot)
+            changes.append(photo)
+        }
+        guard outdated.isEmpty else { session.outdated(outdated); return }
+        let previous = active
+        saveEdits(at: slots, changes)
+        guard error == nil else { return }
+        if let previous, let edited = changes.first(where: { $0.id == previous.id }) {
+            appliedPreset = AppliedPreset(preset: preset.id, photo: edited.id, before: previous.edits)
+            appliedPreset?.follow(edited.edits)
+        }
+        let unread = session.items.indices.filter { session.plan[$0].skip == .unread && !session.excluded.contains(session.items[$0].id) }
+        if !unread.isEmpty { readOrientation(of: unread.map { session.items[$0] }) }
+        reportSkipped(session.count(.offline, .unreadable), unread: unread.count,
+                      after: "Applied \(preset.name) to \(photoCountLabel(changes.count)).")
+        appliedTrial = session
+        endTrial()
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(30))
+            if self?.appliedTrial === session { self?.appliedTrial = nil }
+        }
+    }
+
+    private func endTrial() {
+        guard let session = presetTrial else { return }
+        session.close()
+        presetTrial = nil
+        endPreview()
+    }
+
+    private func cancelDwell() {
         dwell?.cancel()
         dwell = nil
         pointerChoice = nil
+    }
+
+    func endPreview() {
+        cancelDwell()
         if trial != nil { trial = nil }
+        if presetTrial?.temporary != nil { presetTrial?.choose(nil, temporary: true) }
     }
 
     func endKeyboardPreview() {
@@ -390,11 +461,18 @@ final class Library {
 
     func hover(_ choice: Choice, inside: Bool = true) {
         guard inside else {
-            if pointerChoice?.matches(choice) == true { endPreview() }
+            guard pointerChoice?.matches(choice) == true else { return }
+            guard presetTrial != nil else { endPreview(); return }
+            // The next row takes over before the whole grid goes back to the preset it keeps.
+            cancelDwell()
+            dwell = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
+                self?.endPreview()
+            }
             return
         }
         guard ContinuousClock.now >= resumeHover, NSEvent.pressedMouseButtons == 0, let photo = active else { return }
-        endPreview()
+        if presetTrial == nil { endPreview() } else { cancelDwell() }
         pointerChoice = choice
         dwell = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
@@ -405,11 +483,15 @@ final class Library {
     }
 
     func preview(_ choice: Choice) {
-        endPreview()
+        if presetTrial == nil { endPreview() } else { cancelDwell() }
         show(choice)
     }
 
     private func show(_ choice: Choice) {
+        if let presetTrial, case .preset(let preset) = choice {
+            presetTrial.choose(preset, temporary: true)
+            return
+        }
         guard develop, !before, !toolOpen, !presenting, draft == nil, keyboard.drag == nil, heldPanel == nil,
               var photo = active, canEdit(photo) else { return }
         switch choice {
@@ -544,7 +626,7 @@ final class Library {
     func currentSearch(_ search: OriginalSearch) -> OriginalSearch? {
         search.current(in: photos, model: model)
     }
-    var presenting: Bool { upgrade != nil || originalSearch != nil || sheet != nil || error != nil || exportSummary != nil || replacement != nil }
+    var presenting: Bool { presetTrial != nil || upgrade != nil || originalSearch != nil || sheet != nil || error != nil || exportSummary != nil || replacement != nil }
 
     func cancelPresentation() {
         if error != nil {
@@ -557,6 +639,7 @@ final class Library {
         else if originalSearch != nil { originalSearch = nil }
         else if subsetAction != nil { subsetAction = nil }
         else if upgrade != nil { upgrade = nil }
+        else if presetTrial != nil { endTrial() }
         else if sheet == .classicImport { closeClassic() }
         else { sheet = nil }
     }
@@ -789,7 +872,7 @@ final class Library {
 
     var scope = Scope.all {
         didSet {
-            if scope != oldValue { burstOffer = nil }
+            if scope != oldValue { endTrial(); burstOffer = nil }
             if case .folder(let path) = scope {
                 folders.reveal(path)
                 folderRows = folders.rows(recursive: includeSubfolders)
@@ -2714,6 +2797,12 @@ extension Library {
             return "\(visible.count) shown · \(model.matched - visible.count) hidden in stacks · \(selected.count) selected"
         }
         return photoCountLabel(visible.count) + (visible.count > 1 ? ", \(selected.count) selected" : "")
+    }
+
+    /// How many photos a closed stack hides behind this one.
+    func hidden(behind id: Photo.ID) -> Int {
+        guard let info = stack(id), !info.expanded, !info.partial else { return 0 }
+        return info.files - 1
     }
 
     var activeStack: sg_stack? { stack(current) }

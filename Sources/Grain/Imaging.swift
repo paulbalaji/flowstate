@@ -149,7 +149,7 @@ package actor Imaging {
     }
 
     let context: CIContext
-    let previews: URL
+    package let previews: URL
     let saved: SavedPreviews
     package nonisolated let engine: EngineQueue
     // Bytes of memory in this Mac. Tests make it small.
@@ -201,6 +201,60 @@ package actor Imaging {
         return try await thumbnails.loadThumbnail(photo)
     }
 
+    // Try reads saved pictures but never writes one. Nil if this needs the original.
+    @concurrent package nonisolated func trialPreview(_ photo: Photo) async throws -> Preview? {
+        if let exact = try await savedThumbnail(photo) { return exact }
+        if let url = try loupeFile(photo), let image = Self.read(url, edge: 640) { return Preview(image) }
+        // Grid draws a brush or a Subject from the original too. A saved RAW lacks the highlights a mask can bring back.
+        guard photo.edits.masks?.book == nil, !photo.mayHaveAlpha else { return nil }
+        // The RAW settings already in a saved picture have to match.
+        let saved = photo.isRaw ? engineProxy(photo) : file(neutralKey(photo, lens: photo.edits.lens))
+        guard let saved, let proxy = Self.read(saved, edge: photo.edits.needsDetail ? 2048 : 640) else { return nil }
+        if photo.isRaw { return Preview(try developProxy(proxy, photo: photo, edge: 640, geometryOnly: false)) }
+        return Preview(try develop(CIImage(cgImage: proxy), edits: photo.edits, edge: 640, nativeEdge: max(photo.width, photo.height)))
+    }
+
+    // Only the grid may say which picture a photo shows. The one it replaces is deleted.
+    @concurrent package nonisolated func savedThumbnail(_ photo: Photo) async throws -> Preview? {
+        try Task.checkCancellation()
+        return try (cachedPreview(photo, edge: 640) ?? savedGrid(photo)).map { Preview($0) }
+    }
+
+    private nonisolated func savedGrid(_ photo: Photo) throws -> CGImage? {
+        try savedFile(gridKey(photo), of: photo).flatMap { Self.read($0, edge: 640) }
+    }
+
+    /// A RAW original reduced for grid tiles. It holds every photograph setting open, unlike a saved picture.
+    package struct TrialOriginal: Sendable {
+        fileprivate let frame: EngineFrame
+        fileprivate let digest: String
+
+        /// Colour noise reduction is the one setting that needs the original again.
+        package func suits(_ photo: Photo) -> Bool { digest == photo.digest && frame.colour == photo.edits.rawColour }
+    }
+
+    /// A brush follows the whole original.
+    package static func canReduce(_ photo: Photo) -> Bool { photo.isRaw && photo.edits.masks?.needsOriginal != true }
+
+    @concurrent package nonisolated func openTrial(_ photo: Photo) async throws -> TrialOriginal {
+        try Task.checkCancellation()
+        return try autoreleasepool {
+            var plain = photo.edits
+            plain.repairs = nil
+            return TrialOriginal(frame: try EngineFrame(Self.verifiedOriginal(photo)).preview(plain, edge: 1024), digest: photo.digest)
+        }
+    }
+
+    @concurrent package nonisolated func trialRender(_ photo: Photo, from original: TrialOriginal) async throws -> Preview {
+        Preview(try develop(original.frame.repaired(photo.edits.repairs), edits: photo.edits, edge: 640))
+    }
+
+    /// Everything else needs the whole original.
+    @concurrent package nonisolated func trialRender(_ photo: Photo) async throws -> Preview {
+        let image = try exportFrame(photo, edge: 640, format: .RGBA8).image
+        return Preview(try photo.mayHaveAlpha ? Self.onWhite(image) : image)
+    }
+
     // A Grid stop requests several independent small JPEGs. Only a miss
     // needs the serial renderer, which may have to open the original.
     @concurrent private nonisolated func loadThumbnail(_ photo: Photo) async throws -> Preview {
@@ -227,7 +281,7 @@ package actor Imaging {
             if saved.drew(photo.digest), let file = engineProxy(photo), Self.exists(file) { show(file, for: photo) }
             return Preview(image)
         }
-        guard let url = try savedFile(gridKey(photo), of: photo), let image = Self.read(url, edge: 640) else { return nil }
+        guard let image = try savedGrid(photo) else { return nil }
         try Task.checkCancellation()
         let frame = Frame(source: neutralKey(photo, lens: photo.edits.lens), edits: photo.edits, image: image)
         remember(frame, at: .display(640), limit: 24)

@@ -13,6 +13,8 @@ package struct Preset: Identifiable, Sendable {
     package static let extensions = ["xmp", "lrtemplate"]
     package private(set) var saved: SavedSettings?
     package let id: URL
+    /// Every reading of the file. Another program can change it under the same name.
+    package let reading = UUID()
     package let name: String
     /// The heading Lightroom files this preset under, or else its folder.
     package let group: String
@@ -104,7 +106,8 @@ package struct Preset: Identifiable, Sendable {
     package func effect(on photo: Photo?) -> Effect {
         if let saved {
             let applied = photo.map { saved.applicable(raw: $0.isRaw) } ?? saved.groups
-            let skipped = saved.groups.subtracting(applied).map(\.title)
+            var skipped = saved.groups.subtracting(applied).map(\.title)
+            if let photo, !canAddMasks(to: photo) { skipped.append(EditGroup.masks.title) }
             return Effect(changes: supported.filter { !skipped.contains($0) }, adapted: [], skipped: skipped + unsupported)
         }
         let used = Self.labels(supported)
@@ -299,8 +302,21 @@ package struct Preset: Identifiable, Sendable {
 
     /// False when the photo's own masks can't be combined with the preset's, which then stay away.
     package func canAddMasks(to photo: Photo) -> Bool {
-        guard let maskRecord, let own = photo.edits.masks else { return true }
-        return MaskSet.add(maskRecord, to: own) != nil
+        let saved = saved.flatMap { $0.groups.contains(.masks) ? $0.edits.masks : nil }
+        guard let added = maskRecord ?? saved, let own = photo.edits.masks else { return true }
+        return MaskSet.add(added, to: own) != nil
+    }
+
+    /// A saved crop has to fit the photo, so its sides have to be known.
+    package func needsOrientation(of photo: Photo) -> Bool {
+        guard let saved, saved.groups.contains(.crop), saved.edits.framing != nil, saved.cropSize != nil else { return false }
+        return photo.needsOrientation
+    }
+
+    /// The parts that only some photos go without, such as White Balance from a RAW on a JPEG.
+    package func missing(on photo: Photo) -> [String] {
+        let everywhere = effect(on: nil).skipped
+        return effect(on: photo).skipped.filter { !everywhere.contains($0) }
     }
 
     package func apply(to photo: inout Photo) {

@@ -171,6 +171,8 @@ struct SidebarRow: View {
     var toggle: () -> Void = {}
     /// How far in this row starts, past the common indent.
     var inset: CGFloat = 0
+    /// The keyboard is on the row as a whole, which then has the only ring.
+    var ringed = false
     var selected = false
     var notice = false
     let action: () -> Void
@@ -196,7 +198,7 @@ struct SidebarRow: View {
                 }
             }
         }
-        .buttonStyle(SidebarRowStyle(selected: selected, notice: notice))
+        .buttonStyle(SidebarRowStyle(selected: selected, notice: notice, ringed: ringed))
         .accessibilityLabel(title)
         .accessibilityValue([count.map(photoCountLabel) ?? "", note, checking ? "checking originals" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
         .overlay(alignment: .leading) {
@@ -204,7 +206,7 @@ struct SidebarRow: View {
                 Button(action: toggle) {
                     Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .bold))
                 }
-                .buttonStyle(ChevronStyle(shown: !quiet || open || hovering)).padding(.leading, inset - Style.edge)
+                .buttonStyle(ChevronStyle(shown: !quiet || open || hovering, ringed: ringed)).padding(.leading, inset - Style.edge)
                 .help((open ? "Close " : "Open ") + title).accessibilityLabel((open ? "Close " : "Open ") + title)
             }
         }
@@ -214,11 +216,12 @@ struct SidebarRow: View {
 
 private struct ChevronStyle: ButtonStyle {
     let shown: Bool
+    var ringed = false
     @Environment(\.isFocused) private var focused
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.foregroundStyle(shown || focused ? Color.quietInk : .clear)
-            .frame(width: Style.indent + Style.bleed, height: Style.row).focusRing(focused)
+            .frame(width: Style.indent + Style.bleed, height: Style.row).focusRing(focused && !ringed)
             // The empty margin in front makes it easier to hit.
             .padding(.leading, Style.edge - Style.bleed).contentShape(Rectangle())
     }
@@ -227,12 +230,13 @@ private struct ChevronStyle: ButtonStyle {
 struct SidebarRowStyle: ButtonStyle {
     var selected = false
     var notice = false
+    var ringed = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.isFocused) private var focused
     @ViewState private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
-        SidebarRowBody(look: ControlLook(hovering: hovering, pressed: configuration.isPressed, focused: focused, enabled: enabled, active: selected),
+        SidebarRowBody(look: ControlLook(hovering: hovering, pressed: configuration.isPressed, focused: focused || ringed, enabled: enabled, active: selected),
                        notice: notice) { configuration.label }
             .onHover { hovering = $0 }
             .accessibilityAddTraits(selected ? .isSelected : [])

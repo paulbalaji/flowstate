@@ -261,8 +261,10 @@ import os
         check("Locate Original after interrupted Add") { try checkInterruptedMarks(root, .move) }
         check("Grain Type, Auto Sync, Undo, crop pixels and reset") { try checkGrain(root) }
         check("presets for this photo, the selection and Auto Sync, and Undo") { try checkPresetReach(root) }
+        check("Try with clicks and keys, a disconnected photo, Quit and one Undo") { try checkTrialScreen(root) }
+        check("Try reaches the top of a closed stack, every photo of an open one and nothing hidden") { try checkTrialStacks(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
-        check("File → Import… and ⌘I open Import in the running app") { try checkAppMenu(root) }
+        check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
         check("A photo without its XMP file or with a changed copy counts as new") { try checkKnownPhotos(root) }
         check("A card that comes back for another folder brings only its new photos") { try checkCardTwice(root) }
@@ -1252,10 +1254,18 @@ let menuCheck = "--check-menu"
 
 @MainActor private func checkAppMenu(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
-    let app = Process(), output = Pipe()
+    let app = Process(), output = Pipe(), home = root.appending(path: "Menu"), shoot = root.appending(path: "Menu photos")
+    guard let sample = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg") else { throw Failure("No sample photo") }
+    for folder in [home, shoot] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    let photos = try (0..<3).map { i in
+        let url = shoot.appending(path: "\(i).jpg"), data = try Data(contentsOf: sample) + Data([UInt8(i)])
+        try data.write(to: url)
+        return try workspacePhoto(url, bytes: data, width: 1600, height: 1067)
+    }
+    try Catalogue(at: home).save(photos)
     app.executableURL = Bundle.main.executableURL
     app.arguments = [menuCheck]
-    app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": root.appending(path: "Menu").path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
+    app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
     app.standardOutput = output
     try app.run()
     defer { if app.isRunning { app.terminate(); app.waitUntilExit() } }
@@ -1303,6 +1313,7 @@ let menuCheck = "--check-menu"
                 try await wait("\(key ? "⌘I" : "File → Import…") does not open Import") { lib.sheet == .ingest }
                 lib.sheet = nil
             }
+            try await checkTrialMenu(lib) { failure, ready in try await wait(failure, ready) }
             exit(0)
         } catch {
             print(error.localizedDescription)
@@ -1311,16 +1322,19 @@ let menuCheck = "--check-menu"
     }
 }
 
-/// The import screen in the real workspace, with the mouse and the keyboard.
-@MainActor final class ImportStage {
+/// The real workspace, with the mouse and the keyboard.
+@MainActor final class Stage {
     let lib: Library
     let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
     let spoken: SpokenView
 
-    init(_ project: URL, photo: URL, others: [Photo] = []) throws {
+    convenience init(_ project: URL, photo: URL, others: [Photo] = []) throws {
         let catalogue = try Catalogue(at: project)
         try catalogue.save([workspacePhoto(photo, bytes: Data(contentsOf: photo), width: 24, height: 16)] + others)
-        let lib = try Library(catalogue: catalogue)
+        try self.init(Library(catalogue: catalogue))
+    }
+
+    init(_ lib: Library) throws {
         self.lib = lib
         spoken = try SpokenView(Workspace(lib: lib, projects: Projects(library: lib), canvasShade: .constant(Style.canvasShade))
             .modifier(CardMonitor(lib: lib)), in: window)
@@ -1396,7 +1410,7 @@ let menuCheck = "--check-menu"
     let raw = root.appending(path: "lens-second.dng"), bytes = Data([1])
     try workspaceJPEG().write(to: first)
     try bytes.write(to: raw)
-    let stage = try ImportStage(folder, photo: first, others: [workspacePhoto(raw, bytes: bytes)]), lib = stage.lib
+    let stage = try Stage(folder, photo: first, others: [workspacePhoto(raw, bytes: bytes)]), lib = stage.lib
     defer { stage.close() }
     for panel in ["Basic", "Grain"] { lib.panels.open[panel] = false }
     lib.panels.open["Lens Corrections"] = true
@@ -1432,7 +1446,7 @@ let menuCheck = "--check-menu"
     let before = try files()
     let first = root.appending(path: "import-first.jpg")
     try jpeg.write(to: first)
-    let stage = try ImportStage(root.appending(path: "Import screen project"), photo: first)
+    let stage = try Stage(root.appending(path: "Import screen project"), photo: first)
     defer { stage.close() }
     let lib = stage.lib, catalogue = lib.catalogue, window = stage.window, spoken = stage.spoken
     func click(_ name: String) throws { try stage.click(name) }
@@ -1536,7 +1550,7 @@ let menuCheck = "--check-menu"
     let first = base.appending(path: "first.jpg"), jpeg = try workspaceJPEG()
     try jpeg.write(to: first)
     for i in 1...3 { try (jpeg + Data([UInt8(i)])).write(to: card.appending(path: "DCIM/\(i).jpg")) }
-    let stage = try ImportStage(base.appending(path: "Project"), photo: first), lib = stage.lib
+    let stage = try Stage(base.appending(path: "Project"), photo: first), lib = stage.lib
     defer { stage.close() }
     lib.ingest([card.appending(path: "DCIM/1.jpg")], destination: start, photographer: "")
     try waitFor("The first copy did not finish") { lib.job == nil }
@@ -1581,7 +1595,7 @@ let menuCheck = "--check-menu"
     defer { sqlite3_close(db) }
     guard sqlite3_open(damaged.appending(path: "Catalogue.sqlite").path, &db) == SQLITE_OK,
           sqlite3_exec(db, "INSERT INTO catalogue_metadata VALUES('import/','{')", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot damage the destinations") }
-    let other = try ImportStage(damaged, photo: first)
+    let other = try Stage(damaged, photo: first)
     defer { other.close() }
     try other.open(card, "Import 3 photos")
     guard other.lib.error == nil else { throw Failure("Import shows an error about its saved destinations") }
@@ -1664,7 +1678,7 @@ let menuCheck = "--check-menu"
     guard hasSession else { return }
     let first = base.appending(path: "first.jpg")
     try jpeg.write(to: first)
-    let stage = try ImportStage(base.appending(path: "Card out"), photo: first), other = stage.lib
+    let stage = try Stage(base.appending(path: "Card out"), photo: first), other = stage.lib
     defer { stage.close() }
     other.ingest(files, destination: base, subfolder: "Bob", photographer: "Bob")
     // This card is on the same drive as the folder, which Import would refuse at the start.
@@ -1702,7 +1716,7 @@ let menuCheck = "--check-menu"
     let drop1 = day.appending(path: "DROP 1", directoryHint: .isDirectory), drop2 = day.appending(path: "DROP 2", directoryHint: .isDirectory)
     for folder in [dcim, drop1, drop2] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
     let first = try cardPhoto(base.appending(path: "first.jpg"), 0)
-    let stage = try ImportStage(base.appending(path: "Project"), photo: first), lib = stage.lib, spoken = stage.spoken
+    let stage = try Stage(base.appending(path: "Project"), photo: first), lib = stage.lib, spoken = stage.spoken
     defer { stage.close() }
     func names(_ folder: URL) throws -> Set<String> { try Set(manager.contentsOfDirectory(atPath: folder.path)) }
     func done(_ what: String) throws {
@@ -1792,19 +1806,19 @@ let menuCheck = "--check-menu"
     }
     try manager.createDirectory(at: shoot, withIntermediateDirectories: true)
     let first = try cardPhoto(base.appending(path: "first.jpg"), 0)
-    func stage(_ people: [String]) throws -> ImportStage {
+    func stage(_ people: [String]) throws -> Stage {
         let others = try people.enumerated().map { i, person in
             var photo = try workspacePhoto(base.appending(path: "\(people.count)-\(i).jpg"), bytes: Data([UInt8(people.count), UInt8(i)]))
             photo.photographer = person
             return photo
         }
-        return try ImportStage(base.appending(path: "Project \(people.count)"), photo: first, others: others)
+        return try Stage(base.appending(path: "Project \(people.count)"), photo: first, others: others)
     }
     /// The rows from top to bottom.
-    func order(_ stage: ImportStage, _ names: [String]) -> [String] {
+    func order(_ stage: Stage, _ names: [String]) -> [String] {
         names.filter { stage.spoken.contains($0) }.sorted { stage.spoken.frame($0).midY > stage.spoken.frame($1).midY }
     }
-    func down(_ stage: ImportStage, _ times: Int = 1) throws { for _ in 0..<times { try stage.key(125, "\u{F701}") } }
+    func down(_ stage: Stage, _ times: Int = 1) throws { for _ in 0..<times { try stage.key(125, "\u{F701}") } }
 
     // Nobody yet: only the field.
     let none = try stage([]), plain = try card("Plain", 1...2)
@@ -4377,6 +4391,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     history.redo()
     guard try Data(contentsOf: saved.id) == replacement else { throw Failure("Redo lost the replacement preset") }
     history.undo()
+    try checkPresetTrial(root, preset: preset, saved: saved)
     for preset in [preset, saved] {
         for sync in [false, true] {
             let lib = try Library(catalogue: catalogue)

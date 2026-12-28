@@ -168,3 +168,10 @@ package struct VerifiedMove: Sendable {
         guard try after.refreshed(destination, digest: details?.digest ?? photo.digest) != nil else { throw changed }
     }
 }
+
+extension Photo {
+    package var localStamp: FileStamp? {
+        guard let stamp = try? FileStamp(url), !stamp.placeholder else { return nil }
+        return stamp
+    }
+}
