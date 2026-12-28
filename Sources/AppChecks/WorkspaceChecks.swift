@@ -5832,7 +5832,8 @@ private func checkImportSafety() throws -> Bool {
     try waitFor("Cannot switch projects while the drive is blocked") { !projects.busy }
     projects.open(projects.list.defaultFile)
     try waitFor("Cannot close the old project") { !projects.opening }
-    guard projects.library !== lib, lib.exportSummary == nil else { throw Failure("Unverified export reported") }
+    guard let next = projects.library, next !== lib else { throw Failure("The next project did not open") }
+    guard lib.exportSummary == nil else { throw Failure("Unverified export reported") }
     // With one slot even a tiny local export has to wait if Trash still owns it.
     PhotoBudget.memoryPressure(true)
     defer { PhotoBudget.memoryPressure(false) }
@@ -5841,7 +5842,7 @@ private func checkImportSafety() throws -> Bool {
     var delivered: Result<[DeliveryReport], Error>?
     Task {
         do {
-            let viewer = projects.library.viewer
+            let viewer = next.worker
             let plan = try await viewer.prepareExport([photos[1]], catalogue: photos, folder: local, options: ExportOptions())
             delivered = .success(try await viewer.export(plan))
         } catch { delivered = .failure(error) }
