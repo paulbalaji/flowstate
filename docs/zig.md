@@ -102,7 +102,8 @@ On Linux, run `zig test Zig/portable.zig -Osafe -lc -lz` to exercise the portabl
 
 CI runs the jobs that a push can break. [`Scripts/ci_jobs.py`](../Scripts/ci_jobs.py) holds the table and compares the commit with earlier ones that passed. The run’s summary gives a reason for each job. A file without a rule runs everything, and `Scripts/test_ci_jobs.py` asks for the rule. A tag needs one run with every job in it, for the same app code. A release has one before its tag, since the new version in `Scripts/host.sh` runs everything.
 
-CI compiles Swift file by file to save time. `Scripts/release.sh` builds the released app as one module, then runs the workspace and controls checks. It refuses a tag that CI has not passed.
+CI compiles Swift file by file to save time. `Scripts/release.sh` builds the released app as one module, then runs the workspace and controls checks. Each tag builds and checks the app again so the release can use the Metal library linked by that run.
+The release stops if the commit, `Zig/preview.metal` or the library differs. Local builds without the Metal compiler still use source.
 
 CI has no camera files, so before tagging a release run `Scripts/real_files.py` on the Mac that holds them. It takes about five minutes. It opens, edits and exports one photo from each of the seven cameras, three at a time, and compares the results with [the numbers of the last release](../Scripts/real_files.json). It prints one line per camera. `WORSE` means that an export is further from what Develop shows. `CHANGED` means a different colour, brightness or white balance reading. If a change is intended, run it again with `--save` and the new version, and commit the numbers with the reason. The script’s first lines explain the list of photos, which stays out of git.
 

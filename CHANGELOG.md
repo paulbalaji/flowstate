@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Downloaded releases use precompiled shaders so the first edit after an update can appear sooner.
 - Large Leica Q3 RAW photos take less time to open.
 - The mask overlay redraws faster as you paint on large photos.
 - Brush and saved masks with Follow Edges respond faster when the full RAW photo is already open.

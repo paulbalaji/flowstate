@@ -87,7 +87,7 @@ class CIJobTests(unittest.TestCase):
     def test_a_tag_needs_a_run_with_every_job(self):
         changes = {"same": [], "docs": ["docs/a.md"], "code": ["Zig/crop.zig"]}
         self.assertEqual(self.choose(["same"], changes, tag=True), (JOBS, None))
-        self.assertEqual(self.choose(["same", "docs"], changes, tag=True, complete=[1]), (set(), "docs"))
+        self.assertEqual(self.choose(["same", "docs"], changes, tag=True, complete=[1]), (APP, "docs"))
         self.assertEqual(self.choose(["code"], changes, tag=True, complete=[0]), (JOBS, None))
 
 

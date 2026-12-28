@@ -127,8 +127,10 @@ def choose(tag):
             continue  # Its branch is gone.
         # Without rename detection a moved file counts at both its paths.
         reasons = needed(output("git", "diff", "--name-only", "--no-renames", "-z", commit, "HEAD").split("\0")[:-1])
-        if tag and (reasons or not complete(run["id"])):
-            continue
+        if tag:
+            if reasons or not complete(run["id"]):
+                continue
+            return dict.fromkeys(APP, "check and save the tag’s Metal library"), commit
         if base is None or len(reasons) < len(best):
             best, base = reasons, commit
         if not best:
