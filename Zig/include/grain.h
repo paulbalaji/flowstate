@@ -242,12 +242,13 @@ typedef struct { size_t x, y, width, height; } sg_region;
 // any change to the original or edits. Never retain settings pointers.
 typedef struct { float *pixels; sg_region rect; float floor; } sg_scene;
 void sg_scene_release(sg_scene *scene);
+// Borrow completed scene maps only for the same original and edits.
+typedef struct sg_guides sg_guides;
 int32_t sg_native_region(const sg_raw_frame *camera, const sg_raw_settings *raw,
                          const uint16_t *picture, const sg_rgb_settings *rgb,
-                         size_t width, size_t height, sg_region region, uint16_t *output, sg_scene *scene);
+                         size_t width, size_t height, sg_region region, uint16_t *output, sg_scene *scene, const sg_guides *maps);
 // One serial owner. Retain the camera until release. Output has the
 // prepared region's dimensions. False means the guides no longer apply.
-typedef struct sg_guides sg_guides;
 sg_guides *sg_guides_prepare(const sg_raw_frame *frame, const sg_raw_settings *raw, sg_region region);
 // The preparing task can complete the deferred scene while the serial
 // owner draws local edits. Keep the handle alive until both finish.
