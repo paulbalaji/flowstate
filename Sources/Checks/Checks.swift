@@ -588,6 +588,11 @@ import UniformTypeIdentifiers
             case let part?: throw Failure("FLOWSTATE_PART is \(part), not 0/2 or 1/2")
             }
         }
-        catch { print(error.localizedDescription); exit(1) }
+        catch {
+            // An error from macOS does not say so itself. The last PASS above tells how far the checks came.
+            let text = error.localizedDescription
+            print(text.hasPrefix("FAIL") ? text : "FAIL \(text)")
+            exit(1)
+        }
     }
 }
