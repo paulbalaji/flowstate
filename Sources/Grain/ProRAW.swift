@@ -41,6 +41,10 @@ extension Imaging {
         }
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
+        return try readFile(file, limit: limit)
+    }
+
+    static func readFile(_ file: FileHandle, limit: Int) throws -> Data {
         let descriptor = file.fileDescriptor
         var info = stat()
         guard fstat(descriptor, &info) == 0, info.st_size > 0, info.st_size <= limit else {

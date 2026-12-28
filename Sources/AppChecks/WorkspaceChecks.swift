@@ -116,6 +116,10 @@ import os
             try checkReferenceEdits(root)
             return true
         }
+        check("Stop and a disconnected drive during Add keep only completed photos and pending edits") {
+            try checkAddInterruption(root)
+            return true
+        }
         try checkImportCulling(root)
         print("PASS Add and Copy keep the next rating on the chosen photo")
         check("Track Folder waits for review, rejects a changed file, undoes a batch without touching originals and offers nothing twice") {
@@ -1106,6 +1110,45 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         }
     }
     return true
+}
+
+@MainActor private func checkAddInterruption(_ root: URL) throws {
+    let fm = FileManager.default
+    let bytes = try Data(contentsOf: root.appending(path: "References/frame-1.jpg"))
+    let hash = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+    for cancel in [true, false] {
+        let folder = root.appending(path: UUID().uuidString)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        let files = try (0..<64).map { index in
+            let file = folder.appending(path: "\(index).jpg")
+            try bytes.write(to: file)
+            return file
+        }
+        let db = try Catalogue(at: root.appending(path: UUID().uuidString))
+        let lib = try Library(catalogue: db)
+        defer { lib.stopMonitoring() }
+        lib.ingest(files, destination: nil, photographer: "")
+        try waitFor("Add did not start committing photos") {
+            lib.incoming?.added.isEmpty == false || lib.job == nil
+        }
+        guard let count = lib.incoming?.added.count, count > 0, count < files.count,
+              lib.unfinished?.left == files.count - count, let last = lib.photos.last, last.needsDetails else {
+            throw Failure("Add lost track of the remaining files")
+        }
+        lib.mark({ $0.rating = 4 }, on: [last.id])
+        // Let reads finish out of order while the catalogue owner is busy.
+        if cancel { lib.stopJob() }
+        else { try fm.moveItem(at: folder, to: root.appending(path: UUID().uuidString)) }
+        try waitFor("Interrupted Add did not finish") { lib.job == nil }
+        let saved = try db.load()
+        guard saved.map(\.id) == lib.photos.map(\.id),
+              saved.dropLast().map(\.url) == Array(files.prefix(count)),
+              saved.dropLast().allSatisfy({ $0.digest == hash && !$0.needsDetails }),
+              saved.last?.id == last.id, saved.last?.needsDetails == true, saved.last?.rating == 4,
+              lib.unfinished == nil, cancel ? lib.error == nil : lib.error?.contains("The original changed during import.") == true else {
+            throw Failure(cancel ? "Stop lost an edit or admitted an outstanding read" : "Add accepted a disconnected photo or lost an edit")
+        }
+    }
 }
 
 private enum Interruption { case cancel, abandon, move }

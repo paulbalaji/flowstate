@@ -1009,3 +1009,10 @@ With the 8 GiB policy on this Mac, neither build saved any section in five pairs
 One trace at `296d24c2` took 414 ms. Reading the prepared camera frame through its profile took 102 ms, Contrast and endpoints 29 ms, Highlights and Shadows 47 ms, Vibrance 36 ms, Texture 102 ms and Clarity 43 ms. The global passes still need the full image.
 
 One experiment to try next on an unmasked frame is to run the existing CPU Contrast and endpoint tables on completed rows while Metal profiles the next band. `profileRect` already divides the 6,336 rows into 25 submissions. Overlapping half of the 29 ms would save about 14 ms. This is an estimate. It assumes the tables are built once and the CPU and GPU have enough shared memory bandwidth.
+
+### Adding photos in place
+
+On Macs with at least 16 GiB, Add prepares up to four new photos together on one internal volume. It rechecks each stamp and saves each family in order with its latest edits. Releasing anonymous read buffers promptly cut peak memory by 69% on 100 RAWs, which finished 3.38× faster.
+Smaller Macs, external or mixed drives, batches with known files and originals over 128 MiB keep a single reader.
+
+- Keep ImageIO’s thumbnail choice. The smallest embedded JPEG can be a mask, reading only the first MiB missed 17 photos and requesting 1/8 resolution saved no time.

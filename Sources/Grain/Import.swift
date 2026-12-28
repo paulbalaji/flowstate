@@ -161,8 +161,28 @@ extension Imaging {
         return stamp
     }
 
-    // Grid requests and background Add share this actor. A visible photo can
-    // jump the queue without another read or a second catalogue entry.
+    // Only read ahead on one internal volume. Keep removable media, mixed
+    // batches, large originals and small Macs on the single reader.
+    package func referenceReaders(_ listed: [Photo]) -> [Imaging] {
+        guard memory >= 16 << 30, listed.count > 1, let first = listed.first,
+              let device = first.pendingStamp?.identity.device,
+              listed.allSatisfy({ photo in
+                  guard let stamp = photo.pendingStamp else { return false }
+                  return stamp.identity.device == device && stamp.size <= 128 << 20
+              }),
+              let volume = try? first.url.resourceValues(forKeys: [.volumeIsInternalKey, .volumeIsLocalKey]),
+              volume.volumeIsInternal == true, volume.volumeIsLocal == true else { return [] }
+        return (0..<min(4, listed.count)).map { _ in Imaging(sharingContextWith: self) }
+    }
+
+    // Grid can finish a visible reference first. A speculative result never
+    // replaces it, and reference checks the stamp again at admission.
+    package func prepareReference(_ photo: Photo, using reader: Imaging) async {
+        guard additions[photo.digest] == nil, !Task.isCancelled, let pending = photo.pending, let stamp = pending.stamp else { return }
+        let result = await reader.readReference(photo.url, stamp: stamp, credit: pending.credit)
+        if !Task.isCancelled, additions[photo.digest] == nil { additions[photo.digest] = result }
+    }
+
     package func reference(_ photo: Photo) throws -> Photo {
         guard let pending = photo.pending else { return photo }
         guard let stamp = try FileStamp(photo.url), !stamp.placeholder,
@@ -173,23 +193,31 @@ extension Imaging {
             return try result.get()
         }
         try Task.checkCancellation()
-        let result = Result<Photo, Error> {
+        let result = readReference(photo.url, stamp: stamp, credit: pending.credit)
+        if !Task.isCancelled, pending.stamp != nil { additions[photo.digest] = result }
+        return try result.get()
+    }
+
+    private func readReference(_ url: URL, stamp: FileStamp, credit: String) -> Result<Photo, Error> {
+        Result {
             try autoreleasepool {
                 guard stamp.size <= memory / 4 else { throw Failure("The original is too large to open on this Mac.") }
-                let handle = try FolderDiscovery.openLocal(photo.url)
+                try Task.checkCancellation()
+                let handle = try FolderDiscovery.openLocal(url)
                 defer { try? handle.close() }
-                let bytes = try handle.readToEnd() ?? Data()
-                guard bytes.count == stamp.size, try FileStamp(photo.url) == stamp else {
+                guard try FileStamp(descriptor: handle.fileDescriptor) == stamp else {
+                    throw Failure("The original changed during import.")
+                }
+                let bytes = try Self.readFile(handle, limit: Int(stamp.size))
+                guard bytes.count == stamp.size, try FileStamp(url) == stamp else {
                     throw Failure("The original changed during import.")
                 }
                 let hash = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
-                let details = try readSource(photo.url, digest: hash, photographer: pending.credit, bytes: bytes)
-                guard try FileStamp(photo.url) == stamp else { throw Failure("The original changed during import.") }
+                let details = try readSource(url, digest: hash, photographer: credit, bytes: bytes)
+                guard try FileStamp(url) == stamp else { throw Failure("The original changed during import.") }
                 return details
             }
         }
-        if !Task.isCancelled, pending.stamp != nil { additions[photo.digest] = result }
-        return try result.get()
     }
 
     package func finishAdding() { additions.removeAll() }

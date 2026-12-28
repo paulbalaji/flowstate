@@ -844,7 +844,7 @@ extension Imaging {
                 }
             }
             // Leave the viewer's actor free for navigation and Develop.
-            for _ in 0..<min(workers, batch.count) { submit(Imaging(exportingWith: self)) }
+            for _ in 0..<min(workers, batch.count) { submit(Imaging(sharingContextWith: self)) }
             while let (index, worker, report) = try await group.next() {
                 results[index] = report
                 queue.finish(written: report.written.count, skipped: report.skipped.count, failed: report.missing.count)
