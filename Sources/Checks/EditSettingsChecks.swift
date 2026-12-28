@@ -494,6 +494,7 @@ extension Checks {
     // JPEG, HEIC, PNG and TIFF keep their own colours without edits, and Develop
     // shows what the JPEG export will contain.
     private static func pictureChecks(_ engine: Imaging, folder: URL) async throws {
+        let viewer = Imaging(previews: folder, memory: 16 << 30)
         for (type, space, depth) in [(UTType.jpeg, CGColorSpace.sRGB, 8), (.heic, CGColorSpace.displayP3, 8),
                                      (.png, CGColorSpace.adobeRGB1998, 16), (.tiff, CGColorSpace.rommrgb, 16)] {
             let name = type.preferredFilenameExtension ?? "", url = folder.appending(path: "chart." + name)
@@ -522,6 +523,20 @@ extension Checks {
             }
             photo.edits = Edits()
             try await maskChecks(photo, engine: engine, folder: folder, label: name)
+
+            // Move within the same saved area after a turn and crop. Compare
+            // every 16-bit channel with an independent draw at the new position.
+            photo.edits = try editFixture([.crop, .shadows, .grain, .sharpening])
+            let centre = CGRect(x: 540, y: 510, width: 180, height: 120)
+            let next = centre.offsetBy(dx: 96, dy: 0)
+            _ = try await viewer.nativeImage(photo, rect: centre, pan: true)
+            await viewer.engine.retainOnly(photo.digest)
+            let saved = await viewer.engine.hasPanDetail
+            guard let moved = try await viewer.nativeImage(photo, rect: next, pan: true)?.dataProvider?.data,
+                  let fresh = try await viewer.nativeImage(photo, rect: next)?.dataProvider?.data else {
+                throw Failure("Missing full-size section")
+            }
+            try expect(saved && moved as Data == fresh as Data, "\(name) keeps the same detail after a pan on a turned crop")
         }
     }
 

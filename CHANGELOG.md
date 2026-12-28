@@ -16,7 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Grid updates faster after you apply a preset to many RAW photos.
 - Large photos with Highlights, Shadows or Texture applied finish faster in Develop and on export.
-- Nearby detail comes into focus faster as you move around an edited RAW at 100% on Macs with 16 GB of memory or more.
+- Nearby detail comes into focus faster as you move around an edited photo at 100% on Macs with 16 GB of memory or more.
 - flowstate starts with the project you had open last. If its drive isn’t connected or it didn’t finish opening last time, flowstate says so instead of opening it. It used to start with the Default catalogue every time.
 - A new installation starts without a Default catalogue. Yours stays where it is and opens like any other project.
 - The new screen replaces the menu on the project’s name, **Open Recent** and **Return to Default Catalogue**. The other commands from that menu are in the File menu.

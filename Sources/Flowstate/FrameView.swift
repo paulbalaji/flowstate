@@ -357,7 +357,7 @@ private struct DevelopPhoto: View {
                     hidden: crop != nil && whole != nil, viewport: pixels, canvas: dimensions,
                     zoom: native == nil && opening == nil ? 0 : zoom,
                     live: masks?.brush.frame,
-                    canPan: main && openingIn != nil && zoom == 1 && photo.isRaw && !previewing && photo.edits.masks == nil,
+                    canPan: main && openingIn != nil && zoom == 1 && !previewing && photo.edits.masks == nil,
                     editing: openingIn?.holdingDrag == true || masks?.sliding == true,
                     prepared: { frame, full in
             let preview = CGSize(width: frame.width, height: frame.height)

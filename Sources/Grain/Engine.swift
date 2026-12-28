@@ -379,8 +379,9 @@ package actor EngineQueue {
     }
 
     package func retainOnly(_ digest: String?) {
-        if original?.digest != digest { endPan(); guides = nil; section = nil; light = nil; original = nil }
+        if original?.digest != digest { guides = nil; section = nil; light = nil; original = nil }
         if finished?.digest != digest { finished = nil; repaired = nil }
+        if original == nil && finished == nil { endPan() }
     }
 
     // A slider change cancels the old tile, but still needs the same
@@ -785,12 +786,6 @@ extension EngineQueue {
             let source = try native(photo)
             camera = source
             size = source.originalSize
-            // The decoded original is capped at 65 MP. A quarter in RGB
-            // floats is at most 195 MB. Leave smaller Macs that headroom.
-            if panning, !underPressure, imaging.memory >= 16 << 30, photo.edits.masks == nil,
-               original?.frame === source, pan == nil {
-                pan = Pan(photo)
-            }
         } else {
             camera = nil
             if finished == nil {
@@ -813,24 +808,32 @@ extension EngineQueue {
             }
         }
         let w = Int(size.width), h = Int(size.height)
+        // At most a quarter of a 65 MP original in RGB floats (195 MB).
+        // Leave smaller Macs that headroom.
+        if panning, !underPressure, imaging.memory >= 16 << 30, photo.edits.masks == nil,
+           w * h <= 65_000_000, pan == nil {
+            pan = Pan(photo)
+        }
         let box = sg_region(x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
         var pixels = Data(count: box.width * box.height * 8)
         let result = try photo.edits.withEngineSettings(edge: 0, raw: camera != nil) { develop in
             pixels.withUnsafeMutableBytes { buffer in
                 let target = buffer.bindMemory(to: UInt16.self).baseAddress
-                if let camera {
-                    var raw = camera.settings(photo.edits)
-                    raw.develop = develop
-                    if panning, let pan {
-                        return sg_native_region(camera.handle, &raw, nil, nil, w, h, box, target, &pan.scene)
+                let samples = repaired?.samples ?? finished?.samples
+                func draw(_ scene: UnsafeMutablePointer<sg_scene>?) -> Int32 {
+                    if let camera {
+                        var raw = camera.settings(photo.edits)
+                        raw.develop = develop
+                        return sg_native_region(camera.handle, &raw, nil, nil, w, h, box, target, scene)
                     }
-                    return sg_native_region(camera.handle, &raw, nil, nil, w, h, box, target, nil)
+                    guard let samples else { return 1 }
+                    return photo.edits.withPictureSettings(develop) { settings in
+                        settings.cancelled = Imaging.cancelled(w, h)
+                        return sg_native_region(nil, nil, samples.pixels, &settings, w, h, box, target, scene)
+                    }
                 }
-                guard let finished else { return Int32(1) }
-                return photo.edits.withPictureSettings(develop) { settings in
-                    settings.cancelled = Imaging.cancelled(w, h)
-                    return sg_native_region(nil, nil, (repaired?.samples ?? finished.samples).pixels, &settings, w, h, box, target, nil)
-                }
+                if panning, let pan { return draw(&pan.scene) }
+                return draw(nil)
             }
         }
         try Task.checkCancellation()

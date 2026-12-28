@@ -105,17 +105,16 @@ const Scene = extern struct {
     rect: Rect = .{ .width = 0, .height = 0 },
     floor: f32 = 0,
 
-    fn restore(slot: *Scene, camera: raw.Source, src: *d.Picture, r: Rect) bool {
+    fn restore(slot: *Scene, original: Original, src: *d.Picture, r: Rect) bool {
         const pixels = slot.pixels orelse return false;
         const area = slot.rect;
         if (!area.holds(r)) {
             sg_scene_release(slot);
             return false;
         }
-        var part = area.wrap(src.canvas.?, pixels[0 .. area.width * area.height * 3]);
-        part.camera = .{ .meter = camera.frame.meter, .source = camera };
+        const part = area.wrap(src.canvas.?, pixels[0 .. area.width * area.height * 3]);
         extract(part, src);
-        src.cancelled = camera.settings.cancelled;
+        original.attach(src);
         src.noise_floor = slot.floor;
         return true;
     }
@@ -153,14 +152,24 @@ const Original = union(enum) {
         return if (grid) ((i | 1) * (side - 1)) / 64 + i % 2 else i + origin;
     }
 
+    // These pointers belong to the current request, even on a cache hit.
+    fn attach(self: Original, pic: *d.Picture) void {
+        switch (self) {
+            .camera => |src| {
+                pic.camera = .{ .meter = src.frame.meter, .source = src };
+                pic.cancelled = src.settings.cancelled;
+            },
+            .picture => |src| pic.cancelled = src.settings.cancelled,
+        }
+    }
+
     fn read(self: Original, pic: *d.Picture, grid: bool) !void {
+        self.attach(pic);
         const size = pic.canvas.?;
         const n = pic.width * pic.height;
         switch (self) {
             .camera => |src| {
                 const frame = src.frame;
-                pic.camera = .{ .meter = frame.meter, .source = src };
-                pic.cancelled = src.settings.cancelled;
                 if (preview.nativeAvailable(frame)) return preview.profileSection(frame, src.settings, pic, grid);
                 var response: raw.ProfileTables = undefined;
                 var job = try raw.profileJob(frame, src.settings, &response, pic.rows(0, pic.height), null);
@@ -186,7 +195,6 @@ const Original = union(enum) {
                 try job.render();
             },
             .picture => |src| {
-                pic.cancelled = src.settings.cancelled;
                 const samples = try allocator.alloc(Pixel, n);
                 defer allocator.free(samples);
                 for (0..pic.height) |j| {
@@ -235,7 +243,7 @@ const Original = union(enum) {
         const whole_noise = denoise and (s.texture != 0 or @max(size[0], size[1]) < 64);
         if (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0 or s.glow.on() or whole_noise) {
             const r = Rect{ .x = src.origin[0], .y = src.origin[1], .width = src.width, .height = src.height };
-            if (scene == null or !scene.?.restore(self.camera, src, r)) {
+            if (scene == null or !scene.?.restore(self, src, r)) {
                 var whole = try (Rect{ .width = size[0], .height = size[1] }).picture(size);
                 defer allocator.free(whole.pixels);
                 try self.read(&whole, false);
@@ -574,7 +582,7 @@ pub export fn sg_native_region(camera: ?*const raw.Prepared, settings: ?*const r
         if (options.develop) |v| s = v.*;
         break :blk .{ .picture = .{ .pixels = picture.?[0 .. width * height], .settings = options.* } };
     };
-    src.draw(.{ width, height }, s, region, output, if (camera != null) scene else null) catch |err| return switch (err) {
+    src.draw(.{ width, height }, s, region, output, scene) catch |err| return switch (err) {
         error.Cancelled => 9,
         else => 7,
     };

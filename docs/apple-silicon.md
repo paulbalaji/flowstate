@@ -984,3 +984,28 @@ The same offscreen workloads as above, alternating order in quiet slots on the 4
 The original 27.9 s workload mixed RAWs and JPEGs. Its median now beats the 22 s target. A separate set of 24 Q3 and 26 α7 IV RAWs still misses it. The first pictures arrived sooner in the full runs. Seven more pairs stopped at the first picture, excluding the edit itself. Those medians moved the other way, from 336 to 349 ms mixed and 614 to 671 ms RAW. Different photos won the race. We cannot establish that the first picture always arrives as soon.
 
 For scrolling, cancel 24 requests after 750 ms and request eight elsewhere. The last initial picture took 64 ms longer, but the first picture and the last refinement both arrived sooner. For opening, request another 15, then open a different Q3 after 500 ms and cancel outstanding requests. The clock stops when the canvas returns.
+
+## Nearby detail on finished pictures
+
+A 640 px move on a 33 MP Sony JPEG took **28.7 ms at the median, a 9.5× speedup**. In a separate trace at `296d24c2`, the move took 250 ms. The decoded original was already in memory. Reading it into working RGB cost 70 ms and repeating the whole-photo edits through Dehaze cost another 145 ms, including 55 ms for Texture.
+
+Develop now keeps the same nearby quarter for finished pictures as for RAWs. Both start with the entire scene when a global adjustment needs it. Each move still checks the padded source rectangle, uses the current cancellation callback and applies detail, geometry, grain and output conversion. Transparency comes from the original samples. A new original, virtual copy or changed edit cannot use the old pixels. Compare panes share one slot, so moving between different pictures replaces it. The Before pane, 200%, masks, memory pressure and Macs below 16 GiB bypass reuse. The saved area is bounded by a quarter of 65 MP. A small original or a large viewport may leave too little room for the next move.
+
+Five alternating pairs against `296d24c2`, separate processes in quiet slots. Same two ISO 100 JPEGs and edits as the shoot above, 1,920 × 1,280 viewport, 160 px margin. From prepared Fit to sharp centre, then 640 px right, through offscreen Metal completion. The p95 is the maximum. The 48 GiB M5 Pro ran macOS 27.3.1, Zig 0.17.1 safe and Swift 6.4.4 release.
+
+| JPEG at 100%, ms | Before median | After median | Before p95 | After p95 |
+|---|---:|---:|---:|---:|
+| Centre | 351.4 | 359.5 | 360.4 | 362.4 |
+| Nearby move | 272.4 | 28.7 | 286.9 | 29.8 |
+
+Peak physical footprint through the move fell 3.6%, from 2,198 to 2,118 MB. The centre now costs an extra 8 ms at the median. The timing includes neither a drag already in flight nor screen presentation.
+
+At Fit and 100% we changed Sharpening, Highlights, Shadows, Texture, Clarity, Luminance noise reduction and Exposure. Three pairs per zoom, 60 updates per control per process at a requested 120 Hz. JPEG drags use Fit until the native view settles. The largest p95 increase across 180 updates per control was 0.52 ms for Clarity at 100%. By median of run p95s the largest increase was 0.76 ms for Shadows at Fit. Peak footprint through the zoomed edits rose 0.8%, from 2,190 to 2,209 MB.
+
+With the 8 GiB policy on this Mac, neither build saved any section in five pairs. Median peak footprint was 2,175 MB before and 2,176 MB after. The maxima were 2,175 and 2,188 MB (+0.6%). We verified zero extra scene storage, but cannot claim identical process peaks or performance on physical 8 GiB hardware.
+
+### The first sharp Q3 view
+
+One trace at `296d24c2` took 414 ms. Reading the prepared camera frame through its profile took 102 ms, Contrast and endpoints 29 ms, Highlights and Shadows 47 ms, Vibrance 36 ms, Texture 102 ms and Clarity 43 ms. The global passes still need the full image.
+
+One experiment to try next on an unmasked frame is to run the existing CPU Contrast and endpoint tables on completed rows while Metal profiles the next band. `profileRect` already divides the 6,336 rows into 25 submissions. Overlapping half of the 29 ms would save about 14 ms. This is an estimate. It assumes the tables are built once and the CPU and GPU have enough shared memory bandwidth.
