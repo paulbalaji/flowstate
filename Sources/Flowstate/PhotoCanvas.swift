@@ -19,6 +19,9 @@ struct PhotoCanvas: NSViewRepresentable {
     let canvas: CGSize
     let zoom: Int
     var live: CanvasFrame?
+    var canPan = false
+    var editing = false
+    var panning: Bool { canPan && !scrubbing && !editing }
     let prepared: (CanvasFrame, CGSize?) -> Void
     let changed: (Result<(CanvasFrame, CGRect?), Error>) -> Void
 
@@ -99,6 +102,7 @@ package final class PhotoSurface: NSView {
         warming?.cancel()
         rendering?.cancel()
         cancelRefinement()
+        if let view, view.canPan { Task { await view.engine.engine.endPan() } }
         view = nil
         detail = nil
         pending = nil
@@ -112,7 +116,7 @@ package final class PhotoSurface: NSView {
         if request.previewing, view?.previewing != true, let ready { saved = (ready, detail) }
         let changed = clipping != request.clipping || view?.live !== request.live || view?.viewport != request.viewport ||
             view?.canvas != request.canvas || view?.zoom != request.zoom || view?.scrubbing != request.scrubbing ||
-            view?.hidden != request.hidden
+            view?.hidden != request.hidden || view?.panning != request.panning
         #if TIMING
         if request.main, request.zoom > 0, view?.viewport != request.viewport, edits == request.picture.edits {
             answer = WindowTiming.Update(area: .canvas, photo: request.picture.id.value, input: WindowTiming.input,
@@ -134,6 +138,13 @@ package final class PhotoSurface: NSView {
         if request.zoom == 0 || !request.developing {
             opening?.cancel()
             opening = nil
+        }
+        if let view, view.canPan, !request.canPan {
+            cancelRefinement()
+            Task { await view.engine.engine.endPan() }
+        } else if let view, view.panning, !request.panning {
+            cancelRefinement()
+            Task { await view.engine.engine.invalidatePan() }
         }
         view = request
         clipping = request.clipping
@@ -294,7 +305,7 @@ package final class PhotoSurface: NSView {
             do {
                 try await loading?.value
                 try Task.checkCancellation()
-                let frame = try await view.engine.detail(photo, rect: rect)
+                let frame = try await view.engine.detail(photo, rect: rect, pan: view.panning)
                 guard let self, !Task.isCancelled else { return }
                 requested = nil
                 guard let frame else {

@@ -276,6 +276,36 @@ package actor EngineQueue {
     private nonisolated let cache = OSAllocatedUnfairLock(initialState: Cache())
     // Keep only the current decoded original alongside the reduced neighbours.
     private var original: (digest: String, frame: EngineFrame)?
+    // The original digest is checked by retainOnly. Virtual copies of the
+    // same file and edits made while offline still need their own checks.
+    private final class Pan {
+        var id: Photo.ID?
+        let edits: Edits
+        var scene = sg_scene()
+
+        init(_ photo: Photo) {
+            id = photo.id
+            edits = photo.edits
+        }
+
+        deinit { sg_scene_release(&scene) }
+    }
+    private var pan: Pan?
+    private var underPressure = false
+
+    package var hasPanDetail: Bool { pan?.id != nil && pan?.scene.pixels != nil }
+
+    // Unmapping a large section on the detail queue delays live edits.
+    // Drop its key now and free the pixels at the next settled request.
+    package func invalidatePan() { pan?.id = nil }
+
+    package func endPan() { pan = nil }
+
+    package func memoryPressure(_ active: Bool) {
+        underPressure = active
+        if active { endPan() }
+    }
+
     private var finished: (digest: String, size: CGSize, samples: PictureSamples)?
     private var repaired: (record: RepairRecord, samples: PictureSamples)?
 
@@ -349,7 +379,7 @@ package actor EngineQueue {
     }
 
     package func retainOnly(_ digest: String?) {
-        if original?.digest != digest { guides = nil; section = nil; light = nil; original = nil }
+        if original?.digest != digest { endPan(); guides = nil; section = nil; light = nil; original = nil }
         if finished?.digest != digest { finished = nil; repaired = nil }
     }
 
@@ -365,7 +395,7 @@ package actor EngineQueue {
         let frame: EngineFrame
         if let original, original.digest == photo.digest {
             if original.frame.suits(photo.edits) { return original.frame }
-            if keep { guides = nil; section = nil }
+            if keep { endPan(); guides = nil; section = nil }
             frame = try original.frame.applying(photo.edits)
         } else {
             frame = try EngineFrame(Imaging.verifiedOriginal(photo)).applying(photo.edits)
@@ -726,15 +756,22 @@ extension Imaging {
 extension EngineQueue {
     // Serial with decode, separate from the preview actor. New pointer
     // samples can keep moving the last drawable while a region is in flight.
-    func region(_ photo: Photo, rect: CGRect, imaging: Imaging, picture: CIImage?) throws -> CGImage? {
+    func region(_ photo: Photo, rect: CGRect, imaging: Imaging, picture: CIImage?, panning: Bool) throws -> CGImage? {
         try Task.checkCancellation()
         retainOnly(photo.digest)
+        if pan?.id != photo.id || pan?.edits != photo.edits { endPan() }
         let camera: EngineFrame?
         let size: CGSize
         if photo.isRaw {
             let source = try native(photo)
             camera = source
             size = source.originalSize
+            // The decoded original is capped at 65 MP. A quarter in RGB
+            // floats is at most 195 MB. Leave smaller Macs that headroom.
+            if panning, !underPressure, imaging.memory >= 16 << 30, photo.edits.masks == nil,
+               original?.frame === source, pan == nil {
+                pan = Pan(photo)
+            }
         } else {
             camera = nil
             if finished == nil {
@@ -765,12 +802,15 @@ extension EngineQueue {
                 if let camera {
                     var raw = camera.settings(photo.edits)
                     raw.develop = develop
-                    return sg_native_region(camera.handle, &raw, nil, nil, w, h, box, target)
+                    if panning, let pan {
+                        return sg_native_region(camera.handle, &raw, nil, nil, w, h, box, target, &pan.scene)
+                    }
+                    return sg_native_region(camera.handle, &raw, nil, nil, w, h, box, target, nil)
                 }
                 guard let finished else { return Int32(1) }
                 return photo.edits.withPictureSettings(develop) { settings in
                     settings.cancelled = Imaging.cancelled(w, h)
-                    return sg_native_region(nil, nil, (repaired?.samples ?? finished.samples).pixels, &settings, w, h, box, target)
+                    return sg_native_region(nil, nil, (repaired?.samples ?? finished.samples).pixels, &settings, w, h, box, target, nil)
                 }
             }
         }

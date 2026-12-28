@@ -1183,18 +1183,18 @@ extension Imaging {
         try await engine.prepareOriginal(photo)
     }
 
-    package func nativeImage(_ photo: Photo, rect: CGRect) async throws -> CGImage? {
+    package func nativeImage(_ photo: Photo, rect: CGRect, pan: Bool = false) async throws -> CGImage? {
         try checkDetailMemory(photo, rect: rect)
         if photo.edits.masks?.book != nil {
             return try exportFrame(photo, edge: 0, format: .RGBA16, outputSpace: Self.proPhotoSpace() ?? Self.rgb).image.cropping(to: rect)
         }
-        let image = try await engine.region(photo, rect: rect, imaging: self, picture: activeOriginal(photo))
+        let image = try await engine.region(photo, rect: rect, imaging: self, picture: activeOriginal(photo), panning: pan)
         try Task.checkCancellation()
         return image
     }
 
-    package func detail(_ photo: Photo, rect: CGRect) async throws -> CanvasFrame? {
-        guard let image = try await nativeImage(photo, rect: rect) else { return nil }
+    package func detail(_ photo: Photo, rect: CGRect, pan: Bool = false) async throws -> CanvasFrame? {
+        guard let image = try await nativeImage(photo, rect: rect, pan: pan) else { return nil }
         let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
         canvasRenderer = renderer
         let displayed = try photo.mayHaveAlpha

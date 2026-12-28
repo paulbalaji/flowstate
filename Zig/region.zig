@@ -25,13 +25,17 @@ pub const Rect = extern struct {
     }
 
     fn picture(r: Rect, canvas: Size) !d.Picture {
+        return r.wrap(canvas, try allocator.alloc(f32, r.width * r.height * 3));
+    }
+
+    fn wrap(r: Rect, canvas: Size, pixels: []f32) d.Picture {
         return .{
             .origin = .{ r.x, r.y },
             .canvas = canvas,
             .width = r.width,
             .height = r.height,
             .full_long_edge = @max(canvas[0], canvas[1]),
-            .pixels = try allocator.alloc(f32, r.width * r.height * 3),
+            .pixels = pixels,
         };
     }
 
@@ -92,6 +96,54 @@ pub const Rect = extern struct {
         return .{ .x = x, .y = y, .width = @as(usize, @intFromFloat(b[0])) + 1 - x, .height = @as(usize, @intFromFloat(b[1])) + 1 - y };
     }
 };
+
+// Keep at most a quarter of one original. No borrowed settings, curve
+// points or camera pointers survive a call. Keep the whole-photo noise
+// estimate too, since the next section may lie far from the sample grid.
+const Scene = extern struct {
+    pixels: ?[*]f32 = null,
+    rect: Rect = .{ .width = 0, .height = 0 },
+    floor: f32 = 0,
+
+    fn restore(slot: *Scene, camera: raw.Source, src: *d.Picture, r: Rect) bool {
+        const pixels = slot.pixels orelse return false;
+        const area = slot.rect;
+        if (!area.holds(r)) {
+            sg_scene_release(slot);
+            return false;
+        }
+        var part = area.wrap(src.canvas.?, pixels[0 .. area.width * area.height * 3]);
+        part.camera = .{ .meter = camera.frame.meter, .source = camera };
+        extract(part, src);
+        src.cancelled = camera.settings.cancelled;
+        src.noise_floor = slot.floor;
+        return true;
+    }
+
+    fn save(slot: *Scene, whole: d.Picture, r: Rect, floor: ?f32) void {
+        const size = whole.canvas.?;
+        const budget = size[0] * size[1] / 4;
+        if (r.width * r.height >= budget) return;
+        // Leave space to pan horizontally even on a wide display. Shift
+        // unused margin back into the picture when close to an edge.
+        const w = @min(size[0], @max(size[0] / 2, 2 * r.width), budget / r.height);
+        const h = @min(size[1], budget / w);
+        const rect = Rect{
+            .x = @min(size[0] - w, r.x -| ((w - r.width) / 2)),
+            .y = @min(size[1] - h, r.y -| ((h - r.height) / 2)),
+            .width = w,
+            .height = h,
+        };
+        var part = rect.picture(size) catch return;
+        extract(whole, &part);
+        slot.* = .{ .pixels = part.pixels.ptr, .rect = rect, .floor = floor orelse 0 };
+    }
+};
+
+pub export fn sg_scene_release(scene: *Scene) void {
+    if (scene.pixels) |pixels| allocator.free(pixels[0 .. scene.rect.width * scene.rect.height * 3]);
+    scene.* = .{};
+}
 
 const Original = union(enum) {
     camera: raw.Source,
@@ -164,7 +216,7 @@ const Original = union(enum) {
         return noise.noiseFloor(&grid);
     }
 
-    fn develop(self: Original, size: Size, src: *d.Picture, s: d.Settings) !void {
+    fn develop(self: Original, size: Size, src: *d.Picture, s: d.Settings, scene: ?*Scene) !void {
         // A local adjustment is anchored to the entire upright image. Process
         // the spatial passes before extracting the requested rectangle.
         if (s.masks != null) {
@@ -177,18 +229,26 @@ const Original = union(enum) {
             return;
         }
         const denoise = s.chroma != 0 or s.luminance != 0;
-        // A pyramid or surround map depends on the whole scene. Stop at
-        // the last guide and discard its full-size input before detail.
+        // A pyramid or surround map depends on the whole scene. A pan
+        // can reuse that work up to the first finite detail filter.
         // The 64 by 64 noise sample would exceed a tiny original.
         const whole_noise = denoise and (s.texture != 0 or @max(size[0], size[1]) < 64);
         if (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0 or s.glow.on() or whole_noise) {
-            var whole = try (Rect{ .width = size[0], .height = size[1] }).picture(size);
-            defer allocator.free(whole.pixels);
-            try self.read(&whole, false);
-            try d.applyRange(&whole, s, allocator, null, .calibration, .calibration, .dehaze);
-            if (denoise) src.noise_floor = noise.noiseFloor(&whole);
-            src.cancelled = whole.cancelled;
-            extract(whole, src);
+            const r = Rect{ .x = src.origin[0], .y = src.origin[1], .width = src.width, .height = src.height };
+            if (scene == null or !scene.?.restore(self.camera, src, r)) {
+                var whole = try (Rect{ .width = size[0], .height = size[1] }).picture(size);
+                defer allocator.free(whole.pixels);
+                try self.read(&whole, false);
+                try d.applyRange(&whole, s, allocator, null, .calibration, .calibration, .dehaze);
+                if (denoise) src.noise_floor = noise.noiseFloor(&whole);
+                src.cancelled = whole.cancelled;
+                extract(whole, src);
+                if (scene) |slot| {
+                    // A gesture may have cancelled refinement during the last pass.
+                    if (whole.cancelled) |ask| if (ask()) return error.Cancelled;
+                    slot.save(whole, r, src.noise_floor);
+                }
+            }
         } else {
             try self.read(src, false);
             if (denoise) src.noise_floor = try self.floor(size, s);
@@ -216,21 +276,31 @@ const Original = union(enum) {
         d.strips(Rows{ .rect = r, .out = output, .camera = self == .camera, .pic = dst }, r.height, @min(32, r.height), Rows.run);
     }
 
-    fn draw(self: Original, size: Size, s: d.Settings, r: Rect, output: [*]Pixel) !void {
+    fn draw(self: Original, size: Size, s: d.Settings, r: Rect, output: [*]Pixel, scene: ?*Scene) !void {
         const view = try Section.init(size, s, r, false);
         var src = try view.source.picture(size);
         defer allocator.free(src.pixels);
-        try self.develop(size, &src, s);
+        try self.develop(size, &src, s, scene);
         try view.finish(self, &src, s, output);
     }
 };
 
 fn extract(whole: d.Picture, src: *d.Picture) void {
     src.camera = whole.camera;
-    for (0..src.height) |j| {
-        const row = whole.rows(j + src.origin[1], j + src.origin[1] + 1);
-        @memcpy(src.rows(j, j + 1), row[src.origin[0]..][0..src.width]);
-    }
+    const Rows = struct {
+        from: *const d.Picture,
+        to: *d.Picture,
+
+        fn run(ctx: @This(), first: usize, end: usize) void {
+            const x = ctx.to.origin[0] - ctx.from.origin[0];
+            const y = ctx.to.origin[1] - ctx.from.origin[1];
+            for (first..end) |j| {
+                const row = ctx.from.rows(j + y, j + y + 1);
+                @memcpy(ctx.to.rows(j, j + 1), row[x..][0..ctx.to.width]);
+            }
+        }
+    };
+    d.strips(Rows{ .from = &whole, .to = src }, src.height, d.stripCount(src.width, src.height), Rows.run);
 }
 
 // Maximum native filter supports, in application order.
@@ -491,7 +561,7 @@ pub export fn sg_guides_render(n: *Native, edits: *const raw.Settings, output: [
     return true;
 }
 
-pub export fn sg_native_region(camera: ?*const raw.Prepared, settings: ?*const raw.Settings, picture: ?[*]const Pixel, edits: ?*const rgb.Settings, width: usize, height: usize, region: Rect, output: [*]Pixel) c_int {
+pub export fn sg_native_region(camera: ?*const raw.Prepared, settings: ?*const raw.Settings, picture: ?[*]const Pixel, edits: ?*const rgb.Settings, width: usize, height: usize, region: Rect, output: [*]Pixel, scene: ?*Scene) c_int {
     if (width == 0 or height == 0 or @max(width, height) > 65535 or (camera == null) == (picture == null)) return 2;
     var s: d.Settings = .{};
     const src: Original = if (camera) |frame| blk: {
@@ -504,7 +574,7 @@ pub export fn sg_native_region(camera: ?*const raw.Prepared, settings: ?*const r
         if (options.develop) |v| s = v.*;
         break :blk .{ .picture = .{ .pixels = picture.?[0 .. width * height], .settings = options.* } };
     };
-    src.draw(.{ width, height }, s, region, output) catch |err| return switch (err) {
+    src.draw(.{ width, height }, s, region, output, if (camera != null) scene else null) catch |err| return switch (err) {
         error.Cancelled => 9,
         else => 7,
     };
@@ -539,7 +609,7 @@ test "adjacent native sections reproduce a turned RGB export with detail and gra
         try std.testing.expectEqual(0, rgb.sg_rgb_look(&source, w, h, w, &settings, &full, h, w));
         for ([_]usize{ 0, split }) |x| {
             const rect = Rect{ .x = x, .width = @min(split, h - x), .height = w };
-            try std.testing.expectEqual(0, sg_native_region(null, null, &source, &settings, w, h, rect, &tile));
+            try std.testing.expectEqual(0, sg_native_region(null, null, &source, &settings, w, h, rect, &tile, null));
             for (0..w) |y| {
                 const row = y * h + x;
                 try std.testing.expectEqualSlices(Pixel, full[row..][0..rect.width], tile[y * rect.width ..][0..rect.width]);
@@ -590,10 +660,16 @@ test "native sections match export across seams, the noise grid and the corners 
         const plan = try geometry.Plan.init(w, h, s);
         const settings = raw.Settings{ .develop = &s, .exposure_ev = 0.35 };
         try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, plan.width, plan.height, &settings));
+        var scene = Scene{};
+        defer sg_scene_release(&scene);
         for ([_]Size{ .{ 0, 0 }, .{ 54, 35 }, .{ 101, 35 }, .{ plan.width - 47, plan.height - 53 } }) |xy| {
             if (xy[0] + 47 > plan.width or xy[1] + 53 > plan.height) continue;
             const rect = Rect{ .x = xy[0], .y = xy[1], .width = 47, .height = 53 };
-            try std.testing.expectEqual(0, sg_native_region(&frame, &settings, null, null, w, h, rect, patch.ptr));
+            try std.testing.expectEqual(0, sg_native_region(&frame, &settings, null, null, w, h, rect, patch.ptr, null));
+            var repeated: [47 * 53]Pixel = undefined;
+            try std.testing.expectEqual(0, sg_native_region(&frame, &settings, null, null, w, h, rect, &repeated, &scene));
+            if (s.glow.on()) try std.testing.expect(scene.pixels != null);
+            try std.testing.expectEqualSlices(Pixel, patch, &repeated);
             for (patch, 0..) |pixel, i| {
                 const expected = full[(rect.y + i / rect.width) * plan.width + rect.x + i % rect.width];
                 for (expected, pixel) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
@@ -612,7 +688,7 @@ test "native sections match export across seams, the noise grid and the corners 
         crop.lens_amount = amount;
         crop.sharpen = 40;
         const live = try prepared.drawLive(camera, null, null);
-        try std.testing.expectEqual(0, sg_native_region(&frame, &camera, null, null, w, h, tile, patch.ptr));
+        try std.testing.expectEqual(0, sg_native_region(&frame, &camera, null, null, w, h, tile, patch.ptr, null));
         for (patch, 0..) |pixel, i| for (pixel, live[i]) |u, v| try std.testing.expect(@max(u, v) - @min(u, v) <= 257);
     }
     // Sweep a single idle snapshot, including a change of sign and
@@ -698,7 +774,7 @@ test "live sections follow a crop, a turn and Transform with every control that 
     }) |edits| {
         for ([_]f64{ 0, 0.7 }) |ev| {
             const options = raw.Settings{ .develop = &edits, .exposure_ev = ev };
-            try std.testing.expectEqual(0, sg_native_region(&frame, &options, null, null, w, h, rect, patch.ptr));
+            try std.testing.expectEqual(0, sg_native_region(&frame, &options, null, null, w, h, rect, patch.ptr, null));
             var seconds: f64 = undefined;
             const drawn = preview.sg_preview_render(live, &options, &seconds) orelse return error.Metal;
             for (patch, 0..) |pixel, i| for (pixel, drawn[i]) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 257);
