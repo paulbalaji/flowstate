@@ -1569,11 +1569,27 @@ let menuCheck = "--check-menu"
     try waitFor("A rejected photo stays on the tile") { projects.list[current]?.picture == nil }
     try waitFor("The picture of a rejected photo stays on disk") { !FileManager.default.fileExists(atPath: projects.list.picture(current).path) }
 
-    // Also when quitting straight after.
     projects.closeWall()
     second.change([second.photos[0].id]) { $0.flag = .none }
     projects.draw()
     try waitFor("The project has no picture again") { projects.list[current]?.picture != nil }
+
+    // A preset in Grid saves no thumbnail. The picture stays, and even without any thumbnail to draw a new one from.
+    let thumbnail = home.appending(path: "Previews").appending(path: Imaging.key(second.photos[0], "embedded").file!)
+    for lost in [false, true] {
+        if lost { try FileManager.default.removeItem(at: thumbnail) }
+        second.change([second.photos[0].id]) { $0.edits.exposure = lost ? 1 : 0.5 }
+        projects.showWall()
+        var drawn = false
+        Task { await projects.drawing?.value; drawn = true }
+        try waitFor("The picture is never drawn") { drawn }
+        guard projects.list[current]?.picture != nil, FileManager.default.fileExists(atPath: projects.list.picture(current).path) else {
+            throw Failure(lost ? "Without thumbnails the picture goes" : "A preset takes the picture away")
+        }
+        projects.closeWall()
+    }
+
+    // Also when quitting straight after.
     second.change([second.photos[0].id]) { $0.flag = .reject }
     NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
     let kept = ProjectList(home: home)[current]

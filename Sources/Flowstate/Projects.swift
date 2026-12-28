@@ -217,7 +217,7 @@ final class Projects {
         draw()
     }
 
-    @ObservationIgnored private var drawing: Task<Void, Never>?
+    @ObservationIgnored private(set) var drawing: Task<Void, Never>?
 
     /// Renews the picture of the open project behind everything else. Nothing waits for it.
     func draw() {
@@ -236,9 +236,10 @@ final class Projects {
                 }
             }.value
             guard case .success(let key) = drawn else { return }
-            list.update(current, picture: key)
-            // Nothing to show, as after rejecting the last photo, or no longer on the list.
-            if key == nil || list[current] == nil { list.deletePicture(current) }
+            // Without anything to draw from, the picture from before stays. Unless every photo is rejected or gone.
+            let empty = photos.allSatisfy { $0.flag == .reject }
+            if key != nil || empty { list.update(current, picture: key) }
+            if empty || list[current] == nil { list.deletePicture(current) }
         }
     }
 
