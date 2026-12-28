@@ -1660,6 +1660,19 @@ let menuCheck = "--check-menu"
         throw Failure(lib.error ?? "The second copy does not use what the first one left")
     }
 
+    // One photo can't be copied. That shows while the others are opened.
+    let log = StatusLog()
+    log.listen(to: lib)
+    let more = try (61...65).map { i in
+        let url = base.appending(path: "\(i).jpg")
+        try (jpeg + Data([UInt8(i)])).write(to: url)
+        return url
+    }
+    lib.ingest(more + [card.appending(path: "gone.jpg")], destination: shoot, subfolder: "Cy", photographer: "Cy")
+    try waitFor("The copy with a failure did not finish") { lib.job == nil }
+    guard log.texts.contains(where: { $0.hasSuffix("Finished copying, 1 photo failed") }) else { throw Failure("Opening hides a failed copy: \(log.texts.sorted().suffix(4)), \(lib.status)") }
+    lib.error = nil
+
     // Once copying has finished, the import goes on without the card.
     guard hasSession else { return }
     let first = base.appending(path: "first.jpg")
@@ -1917,7 +1930,7 @@ let menuCheck = "--check-menu"
     // Stop while photos and XMP files are being copied.
     let many = try (1...60).map { try shot("\($0)", $0 + 100) }
     let half = shoot.appending(path: "Half")
-    lib.ingest(many, destination: shoot, subfolder: "Half", photographer: "Half")
+    lib.ingest(many, destination: shoot, subfolder: "Half", listed: many + [few[0]], others: "2 videos", photographer: "Half")
     func whole() -> Int {
         let names = Set((try? manager.contentsOfDirectory(atPath: half.path)) ?? [])
         return names.count { $0.hasSuffix(".jpg") && names.contains(($0 as NSString).deletingPathExtension + ".xmp") }
@@ -1927,7 +1940,7 @@ let menuCheck = "--check-menu"
     try waitFor("The copy did not stop") { lib.job == nil }
     let missing = 60 - whole()
     note {
-        guard missing > 0, lib.error?.contains("\(photoCountLabel(missing)) not copied yet") == true else {
+        guard missing > 0, lib.error?.contains("\(photoCountLabel(missing)) not copied yet. 1 left unselected, 2 videos not copied.") == true else {
             throw Failure("Stop leaves \(missing) photos without their XMP files and says \(lib.error ?? lib.status)")
         }
     }

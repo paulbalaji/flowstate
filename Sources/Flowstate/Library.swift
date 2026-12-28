@@ -2271,13 +2271,14 @@ final class Library {
             let transferFailures = failures.count
             // From here on only the copies are read, so the import goes on if the card disconnects.
             if folder != nil { importCards.removeAll() }
+            let left = plan.missing(done)
             for (i, item) in ready.enumerated() {
                 if Task.isCancelled { waiting = ready.count - i; break }
                 let file = item.source
                 // A review only counts once the whole batch is in the catalogue.
                 if !reviewing { unfinished?.left = ready.count - i }
                 workingFile = file.lastPathComponent
-                status = "Opening \(i+1) of \(ready.count)  ·  " + (folder == nil ? file.lastPathComponent : "Finished copying")
+                status = "Opening \(i+1) of \(ready.count)  ·  " + (folder == nil ? file.lastPathComponent : "Finished copying" + (left == 0 ? "" : ", \(photoCountLabel(left)) failed"))
                 do {
                     let photo = try await batch.open(item) { [self] photo in
                         if folder == nil { try await discovery?.validateAddition(file) }
@@ -2337,7 +2338,6 @@ final class Library {
             if let backup { changed += await backup.recheck() }
             failures += changed.map { "\($0.path) · The checked copy changed or disappeared." }
             let failed = transferFailures + changed.count
-            let left = plan.missing(done)
             let new = await batch.newPhotos.union(await backup?.newPhotos ?? []), out = await batch.leftOut
             guard generation == jobGeneration else { return }
             // Copies from an earlier import can be on a third drive.
@@ -2352,6 +2352,7 @@ final class Library {
             if Task.isCancelled || completed < plan.items.count {
                 status = left == 0 ? "Cancelled." : "Cancelled. \(photoCountLabel(left)) not copied yet."
                 if failed > 0 { status += " \(checks)." }
+                if !omitted.isEmpty { status += " \(omitted.joined(separator: ", "))." }
                 if waiting > 0 { status += " \(photoCountLabel(waiting)) copied but not added. Import again to add \(waiting == 1 ? "it" : "them")." }
             } else if failed > 0 {
                 let reason = failures.first?.components(separatedBy: " · ").last ?? "Check the import report."
