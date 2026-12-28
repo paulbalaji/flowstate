@@ -1016,3 +1016,10 @@ On Macs with at least 16 GiB, Add prepares up to four new photos together on one
 Smaller Macs, external or mixed drives, batches with known files and originals over 128 MiB keep a single reader.
 
 - Keep ImageIO’s thumbnail choice. The smallest embedded JPEG can be a mask, reading only the first MiB missed 17 photos and requesting 1/8 resolution saved no time.
+
+### Full-size JPEG batches
+
+- A third worker on a 48 GiB Mac reached 1.19× on 20 photos and raised peak memory by 32%. Overlapping encoding and verification with the next photo reached only 1.12×.
+- Reducing the frame before making the Find Original signature preserved matches but saved no time across the batch.
+- VideoToolbox missed the perceptual limit at every quality tested, even above the ImageIO file size.
+- Four JPEG strips could save about 5% overall and require repairing metadata and checking restart markers.
