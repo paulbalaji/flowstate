@@ -81,6 +81,11 @@ struct Fields {
         r.shutter = exif.shutter ?? 0
         r.rating = Int64(p.rating)
         r.flag = p.flag.code
+        if let stack = p.stack, p.virtualCopy == nil {
+            r.stack = stack.id.uuid
+            r.shot = stack.shot
+            r.raw = p.isRaw
+        }
         r.master_length = p.virtualCopy == nil ? 0 : p.url.path.utf8.count
         return r
     }
@@ -159,6 +164,12 @@ package final class PhotoModel {
         return [Int](unsafeUninitializedCapacity: ids.count) { buffer, n in
             n = sg_model_positions(model, fields.bytes, keys, keys.count, visible, buffer.baseAddress)
         }
+    }
+
+    /// The grid with nothing in it. No lookup finds a place in the previous one.
+    package func hideAll() -> VisiblePhotos {
+        sg_model_hide(model)
+        return VisiblePhotos()
     }
 
     package func duplicate(_ digest: String) -> Bool { sg_model_duplicate(model, digest) }
@@ -261,5 +272,108 @@ extension PhotoModel {
         guard let bytes = sg_history(model, slot, &length) else { return nil }
         defer { sg_bytes_free(bytes, length) }
         return try? JSONDecoder().decode([Edits].self, from: Data(bytesNoCopy: bytes, count: length, deallocator: .none))
+    }
+}
+
+extension PhotoModel {
+    package var matched: Int { count == 0 ? 0 : sg_model_matched(model) }
+
+    package func stack(at slot: Int) -> sg_stack? {
+        let info = sg_model_stack(model, slot)
+        return info.shots == 0 ? nil : info
+    }
+
+    package func expand(at slot: Int, _ expanded: Bool) {
+        sg_model_expand(model, slot, expanded)
+    }
+
+    package func members(at slot: Int, representatives: Bool = false) -> [Int] {
+        guard let info = stack(at: slot) else { return [] }
+        return [Int](unsafeUninitializedCapacity: info.files) { buffer, n in
+            n = sg_model_members(model, slot, buffer.baseAddress, representatives)
+        }
+    }
+
+    package func promotion(at slot: Int) -> (changes: [sg_stack_change], decision: sg_stack_decision)? {
+        guard let info = stack(at: slot), !info.partial else { return nil }
+        var changes = [sg_stack_change](repeating: sg_stack_change(), count: info.files)
+        let decision = sg_model_promote(model, slot, &changes)
+        return (changes, decision)
+    }
+
+    package func allMatches(_ visible: VisiblePhotos) -> [Photo] {
+        var matches = [Photo]()
+        for slot in visible.slots {
+            if let info = stack(at: slot), !info.expanded {
+                matches.append(contentsOf: members(at: slot).map { visible.photos[$0] })
+            } else { matches.append(visible.photos[slot]) }
+        }
+        return matches
+    }
+}
+
+// Plans are built for a specific selection or completed import. Applying a
+// plan changes ordinary photo records together in one catalogue transaction.
+package struct StackPlan {
+    /// The photos that change. Photos already in a stack stay as they are.
+    package private(set) var members = [(slot: Int, stack: Photo.Stack)]()
+    /// New stacks and the shots in them.
+    package private(set) var count = 0, shots = 0
+    /// Stacks that grow and the photos that join them.
+    package private(set) var grown = 0, joining = 0
+
+    /// Suggests only what brings one of the `fresh` photos into a stack, or without them any of the photos.
+    /// A burst stays in one folder, except among the photos in `together`.
+    package init(_ photos: [Photo], slots: [Int], manualTop: Int? = nil, model: PhotoModel? = nil, fresh: Set<Int>? = nil, together: Set<Int> = []) {
+        var fields = Fields()
+        var last = [UUID: UInt32](), listed = Set(slots), growing = Set<UUID>(), together = together
+        let stacked = slots.filter { model?.stack(at: $0) != nil }
+        for slot in stacked where last[photos[slot].stack!.id] == nil {
+            let members = model!.members(at: slot)
+            last[photos[slot].stack!.id] = members.compactMap { photos[$0].stack?.shot }.max()
+            listed.formUnion(members)
+            if !together.isDisjoint(with: members) { together.formUnion(members) }
+        }
+        guard listed.count >= 2 else { return }
+        var frames = listed.sorted().map { i in
+            let photo = photos[i]
+            var row = sg_burst_frame()
+            let camera = photo.camera.trimmingCharacters(in: .whitespacesAndNewlines)
+            let source = [together.contains(i) ? "" : photo.url.deletingLastPathComponent().path, photo.exif?.make ?? "",
+                          camera, photo.exif?.serial ?? ""]
+            row.source = fields.raw(camera.isEmpty ? "" : source.joined(separator: "\0"))
+            row.stem = fields.raw(photo.url.deletingPathExtension().lastPathComponent)
+            row.date = fields.raw(photo.capture)
+            row.fraction = fields.raw(photo.exif?.subsecond ?? "")
+            row.kind = photo.isRaw ? 1 : (["JPEG", "JPG"].contains(photo.format) ? 2 : 0)
+            row.slot = i
+            // A stack that lost all but one photo counts as loose.
+            if let stack = photo.stack, let last = last[stack.id] {
+                row.stack = stack.id.uuid
+                row.rank = stack.shot
+                row.last = last
+            }
+            row.fresh = fresh?.contains(i) ?? true
+            return row
+        }
+        sg_bursts(fields.bytes, &frames, frames.count, manualTop != nil)
+        let top = manualTop.flatMap { slot in frames.first { $0.slot == slot }?.shot }
+        for run in Dictionary(grouping: frames.filter { $0.group != 0 }, by: \.group).values.sorted(by: { $0[0].group < $1[0].group }) {
+            let loose = run.filter { $0.rank == 0 }
+            let id: UUID
+            if let known = run.first(where: { $0.rank != 0 }) {
+                id = UUID(uuid: known.stack)
+                if growing.insert(id).inserted { grown += 1 }
+                joining += loose.count
+            } else {
+                id = UUID()
+                count += 1
+                shots += Set(run.map(\.shot)).count
+            }
+            for frame in loose {
+                let rank = frame.shot == top ? 1 : (frame.shot < (top ?? 0) ? frame.shot + 1 : frame.shot)
+                members.append((frame.slot, Photo.Stack(id: id, shot: UInt32(rank))))
+            }
+        }
     }
 }

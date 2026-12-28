@@ -108,8 +108,8 @@ package final class EngineFrame: @unchecked Sendable {
     private var whole: EngineFrame { repairs == nil ? self : source ?? self }
 
     // Fit and thumbnails repair the reduced frame, so a marker can be dragged live.
-    func preview(_ edits: Edits) throws -> EngineFrame {
-        try whole.filtered(edits.rawColour).reduced(edge: 2048).repaired(edits.repairs)
+    func preview(_ edits: Edits, edge: Int = 2048) throws -> EngineFrame {
+        try whole.filtered(edits.rawColour).reduced(edge: edge).repaired(edits.repairs)
     }
 
     // The frame for Loupe's file. Noisy photos are reduced after developing,
@@ -655,7 +655,7 @@ extension Imaging {
     }
 
     // Before and After asks for the unedited picture too, so that one replaces nothing.
-    nonisolated func show(_ file: URL, for photo: Photo, new: Bool = false) {
+    package nonisolated func show(_ file: URL, for photo: Photo, new: Bool = false) {
         var before = photo
         before.edits = photo.initialEdits
         guard let key = try? Self.engineKey(photo), let unedited = try? Self.engineKey(before), key != unedited else { return }

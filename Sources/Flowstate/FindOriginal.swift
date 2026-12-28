@@ -47,7 +47,7 @@ extension Library {
 
     func openMatch(_ match: OriginalMatch) {
         originalSearch = nil
-        if !visible.contains(where: { $0.id == match.photo.id }) { recall(SavedFilter(name: "")) }
+        if reveal([match.photo.id]).isEmpty { recall(SavedFilter(name: "")) }
         select(match.photo)
         send(.develop)
         status = match.exact ? "Exported from this photo on \(match.date ?? "")" : "Possible match"
@@ -187,7 +187,8 @@ struct FindOriginal: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .focusable().focusEffectDisabled().focused($navigating)
-            .onAppear { navigating = true; proxy.scrollTo(selected) }
+            .takesKeys(lib.keyboard) { navigating = true }
+            .onAppear { proxy.scrollTo(selected) }
             .onKeyPress { key in
                 switch key.key {
                 case .leftArrow: selected = max(0, selected - 1)

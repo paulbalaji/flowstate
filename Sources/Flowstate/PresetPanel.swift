@@ -19,11 +19,14 @@ extension FocusedValues {
 struct PresetPanel: View {
     let lib: Library
     let scroll: ScrollViewProxy
+    var session: PresetTrial?
     @FocusState private var focused: URL?
     @Environment(\.focusPhoto) private var focusPhoto
     @ViewState private var opened = Set<String>()
     @ViewState private var folded = Set<String>()
     @ViewState private var explained = Set<URL>()
+    /// The row above the presets in Try, for the keyboard.
+    private static let current = URL(filePath: "/Current")
 
     var body: some View {
         let empty = lib.personal.presets.isEmpty && lib.presets.isEmpty
@@ -32,12 +35,29 @@ struct PresetPanel: View {
         SidebarGroup("Presets", empty: empty && failures.isEmpty && note == nil) {
             LazyVStack(spacing: 0) {
                 // A click must never change more photos than people expect.
-                if lib.selected.count > 1, !empty {
+                if let session {
+                    SidebarRow(title: "Current", ringed: focused == Self.current, selected: session.pinned == nil) { lib.pinPreset(nil) }
+                        .id(Self.current)
+                        .focusable().focusEffectDisabled()
+                        .focused($focused, equals: Self.current)
+                        .focusedValue(\.presetRow, true)
+                        .onKeyPress(keys: [.upArrow, .downArrow, .return]) { key in
+                            switch key.key {
+                            case .return: lib.pinPreset(nil)
+                            case .downArrow: move(from: Self.current, by: 1)
+                            default: break
+                            }
+                            return .handled
+                        }
+                    Text("Click a preset to keep it in view. Click a photo to leave it out.")
+                        .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
+                        .padding(.leading, Style.indent).padding(.vertical, 6)
+                } else if lib.selected.count > 1, !empty {
                     Text(lib.autoSync ? "Applies to the selection" : "Applies to this photo only")
                         .lineLimit(1).font(.system(size: Style.body)).foregroundStyle(Color.quietInk)
                         .padding(.leading, Style.indent).frame(maxWidth: .infinity, alignment: .leading).frame(height: Style.row)
                 }
-                if let note {
+                if let note, session == nil {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Lightroom import").font(.system(size: Style.body, weight: .medium))
                         PresetEffect(effect: note)
@@ -57,14 +77,24 @@ struct PresetPanel: View {
                 }
             }
         } actions: { _ in
-            HeadingMenu(title: "Save or add presets", shown: true) { close in
-                Button("Save Preset…") { close(); lib.beginPreset() }.disabled(lib.current == nil || lib.draft != nil)
-                Button("Add Presets…") { close(); lib.choosePresets() }.disabled(lib.scanning)
-                Button("Read Presets Again") { close(); lib.loadPresets() }.disabled(lib.scanning)
+            if session == nil {
+                HeadingMenu(title: "Save or add presets", shown: true) { close in
+                    Button("Save Preset…") { close(); lib.beginPreset() }.disabled(lib.current == nil || lib.draft != nil)
+                    Button("Add Presets…") { close(); lib.choosePresets() }.disabled(lib.scanning)
+                    Button("Read Presets Again") { close(); lib.loadPresets() }.disabled(lib.scanning)
+                }
             }
         }
+        .onAppear {
+            guard let preset = session?.pinned else { return }
+            opened.insert(preset.group)
+            scroll.scrollTo(preset.id)
+        }
+        .takesKeys(lib.keyboard) { if let session { focused = session.pinned?.id ?? Self.current } }
         .onChange(of: lib.current) { focused = nil }
         .onChange(of: lib.active?.digest) { focused = nil }
+        // The arrow keys go on from the preset that was clicked.
+        .onChange(of: session?.pinned?.id) { _, id in if let id { focused = id } }
         .onChange(of: focused) { if focused == nil { lib.endKeyboardPreview() } }
         .onDisappear { lib.endPreview() }
         .onChange(of: lib.personal.presets.isEmpty) { _, empty in
@@ -116,47 +146,61 @@ struct PresetPanel: View {
             let apply = {
                 // Nothing here can be applied, so a click can only say why.
                 guard usable, lib.current != nil else { explain(preset, true); return }
-                lib.apply(preset)
+                if session != nil { lib.pinPreset(preset) } else { lib.apply(preset) }
                 let effect = preset.effect(on: lib.active)
                 if preset.adaptedProfile != nil || !effect.adapted.isEmpty || !effect.skipped.isEmpty { explain(preset, true) }
             }
-            SidebarRow(title: preset.name, open: open, quiet: true, toggle: { explain(preset, !open) }, inset: inset,
-                       selected: lib.inUse(preset), action: apply)
-            .id(preset.id)
-            .focusable().focusEffectDisabled()
-            .focusRing(focused == preset.id)
-            .focused($focused, equals: preset.id)
-            .focusedValue(\.presetRow, true)
-            .onKeyPress(keys: [.upArrow, .downArrow, .return, .escape]) { key in
-                switch key.key {
-                case .return: apply()
-                case .escape: lib.endPreview(); focusPhoto()
-                default: move(from: preset, by: key.key == .upArrow ? -1 : 1)
+            HStack(spacing: 0) {
+                SidebarRow(title: preset.name, open: open, quiet: true, toggle: { explain(preset, !open) }, inset: inset, ringed: focused == preset.id,
+                           selected: session.map { $0.pinned?.id == preset.id } ?? lib.inUse(preset), action: apply)
+                .id(preset.id)
+                .focusable().focusEffectDisabled()
+                .focused($focused, equals: preset.id)
+                .focusedValue(\.presetRow, true)
+                .onKeyPress(keys: [.upArrow, .downArrow, .return, .escape]) { key in
+                    switch key.key {
+                    case .return: apply()
+                    case .escape: lib.endPreview(); focusPhoto()
+                    default: move(from: preset.id, by: key.key == .upArrow ? -1 : 1)
+                    }
+                    return .handled
                 }
-                return .handled
-            }
-            .onHover { if usable { lib.hover(.preset(preset), inside: $0) } }
-            .onDisappear { lib.hover(.preset(preset), inside: false) }
-            .help(preset.name + (several > 1 && !lib.autoSync ? "\nChanges this photo only. Control-click to apply it to all \(several)." : ""))
-            .contextMenu {
-                Button(several > 1 ? "Apply to This Photo" : "Apply") { if let id = lib.current { lib.apply(preset, to: [id]) } }.disabled(!usable || lib.current == nil)
-                if several > 1 { Button("Apply to \(several) Photos") { lib.apply(preset, to: lib.selected) }.disabled(!usable) }
-                Button(open ? "Hide What It Changes" : "Show What It Changes") { explain(preset, !open) }
-                if preset.saved != nil {
-                    Divider()
-                    Button("Rename or Move…") { lib.beginPreset(preset, rename: true) }
-                    Button("Update with Current Settings…") { lib.beginPreset(preset) }.disabled(lib.current == nil || lib.draft != nil)
-                    Button("Move to Trash", role: .destructive) { lib.deletePreset(preset) }
+                .onHover { if usable { lib.hover(.preset(preset), inside: $0) } }
+                .onDisappear { lib.hover(.preset(preset), inside: false) }
+                .help(preset.name + (session == nil && several > 1 && !lib.autoSync ? "\nChanges this photo only. Control-click to apply it to all \(several)." : ""))
+                .contextMenu {
+                    if session == nil {
+                        Button(several > 1 ? "Apply to This Photo" : "Apply") { if let id = lib.current { lib.apply(preset, to: [id]) } }.disabled(!usable || lib.current == nil)
+                        if several > 1 { Button("Apply to \(several) Photos") { lib.apply(preset, to: lib.selected) }.disabled(!usable) }
+                        Button(open ? "Hide What It Changes" : "Show What It Changes") { explain(preset, !open) }
+                        if preset.saved != nil {
+                            Divider()
+                            Button("Rename or Move…") { lib.beginPreset(preset, rename: true) }
+                            Button("Update with Current Settings…") { lib.beginPreset(preset) }.disabled(lib.current == nil || lib.draft != nil)
+                            Button("Move to Trash", role: .destructive) { lib.deletePreset(preset) }
+                        }
+                    }
+                }
+                if session == nil, usable, several > 1 {
+                    Button("Try") { lib.tryPreset(preset) }
+                        .buttonStyle(ToolButtonStyle(word: true, width: 35))
+                        .disabled(!lib.canTryPreset)
+                        .help("Try on the selection")
                 }
             }
             if open { PresetEffect(effect: preset.effect(on: lib.active), preset: preset).padding(.leading, Style.indent * 2 + inset).padding(.top, 2).padding(.bottom, 8) }
         }
     }
 
-    private func move(from preset: Preset, by offset: Int) {
+    private func move(from id: URL, by offset: Int) {
         let groups = folders(lib.personal.presets, personal: true) + folders(lib.presets, personal: false)
         let rows = groups.filter(\.open).flatMap(\.items)
-        guard let index = rows.firstIndex(where: { $0.id == preset.id }) else { return }
+        guard !rows.isEmpty, let index = id == Self.current ? -1 : rows.firstIndex(where: { $0.id == id }) else { return }
+        if session != nil, index + offset < 0 {
+            scroll.scrollTo(Self.current)
+            focused = Self.current
+            return lib.endPreview()
+        }
         let next = rows[min(rows.count - 1, max(0, index + offset))]
         scroll.scrollTo(next.id)
         focused = next.id

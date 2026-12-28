@@ -88,7 +88,7 @@ struct LensPanel: View {
     let photo: Photo
     let originalRevision: Int
     @ViewState private var manual = false
-    @ViewState private var corrections: LensCorrections?
+    @ViewState private var read: (url: URL, corrections: LensCorrections)?
 
     private struct Source: Equatable {
         let url: URL
@@ -107,13 +107,16 @@ struct LensPanel: View {
                 DevelopSlider("Midpoint", value: $value.lensMidpoint, range: 0...100, neutral: 50)
                     .available(when: value.lensAmount != 0)
             } else {
-                Label(corrections?.summary(for: photo.edits.profile) ?? " ", systemImage: "info.circle")
+                // The previous photo's text only keeps its place until this photo has been read.
+                Label(read?.corrections.summary(for: photo.edits.profile) ?? " ", systemImage: "info.circle")
                     .fixedSize(horizontal: false, vertical: true).padding(.vertical, 9)
+                    .opacity(read?.url == photo.url ? 1 : 0)
+                    .accessibilityHidden(read?.url != photo.url)
             }
         }
         .task(id: Source(url: photo.url, revision: originalRevision)) {
             let result = await Self.read(photo.url)
-            if !Task.isCancelled { corrections = result }
+            if !Task.isCancelled { read = (photo.url, result) }
         }
     }
 

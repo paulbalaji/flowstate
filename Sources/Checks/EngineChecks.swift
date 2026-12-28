@@ -30,6 +30,10 @@ extension Checks {
             return String(cString: path)
         }
         try expect(!backing.hasSuffix("/ricoh.dng") && held == Data(contentsOf: input), "lens data is read and never mapped")
+        let large = folder.appending(path: "large.dng")
+        try files.copyItem(at: input, to: large)
+        guard truncate(large.path, 257 << 20) == 0 else { throw Failure("Cannot stretch the DNG") }
+        try expect(LensCorrections(large) == .unreadable, "a RAW that is too large to read isn't called offline")
         fields["url"] = input.absoluteString
         fields["digest"] = try SHA256.hash(data: Data(contentsOf: input)).map { String(format: "%02x", $0) }.joined()
         let raw = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
@@ -165,6 +169,7 @@ extension Checks {
 
         try await noisyPreviewChecks(fields, folder: folder)
         try await replacedPreviewChecks(fields, folder: folder)
+        try await reconnectedPreviewChecks(fields, folder: folder)
         try await stoppedAddChecks(folder: folder)
         let env = ProcessInfo.processInfo.environment
         try await maskRAWChecks(env["MASK_RAWS"], folder: folder)
@@ -251,6 +256,14 @@ extension Checks {
         _ = try await grid(viewer, 1, copy: "copy")
         try expect(try grids.count == 2 && names() == ([earlier, second] + grids).sorted(), "an edit removes the picture it replaces")
 
+        // Try can ask for the look that a copy already has. The photo still needs its own picture.
+        _ = try await grid(viewer, 2, copy: "copy")
+        let kept = try names()
+        var tried = photo
+        tried.edits.exposure = 2
+        try expect(try await viewer.trialPreview(tried) != nil && names() == kept, "Try leaves every saved picture where it is")
+        _ = try await grid(viewer, 1, copy: "copy")
+
         // Loupe's exact picture replaces the grid's quicker one and the one from 0.5.0.
         let exact = second.replacingOccurrences(of: ".quick_", with: "."), old = exact.replacingOccurrences(of: ".raw2.", with: ".raw.")
         let embedded = old.prefix { $0 != "." } + ".raw.none.embedded.jpg", stranger = "holiday.raw.none.grid.jpg"
@@ -282,6 +295,58 @@ extension Checks {
             try saved.write(Data("new".utf8), to: saved.folder.appending(path: exact))
             try expect(try names().contains(old) && files.fileExists(atPath: target.path), "a new preview never removes \(reason)")
             try files.removeItem(at: place)
+        }
+    }
+
+    // Pictures from 0.5.2 can show blue lamps black. They stand in while the
+    // original is away, and must not pass for new ones once it is back.
+    private static func reconnectedPreviewChecks(_ record: [String: Any], folder: URL) async throws {
+        let files = FileManager.default, original = folder.appending(path: "returned.dng"), away = folder.appending(path: "returned-away.dng"), data = try noisyDNG
+        try data.write(to: away)
+        defer { try? files.removeItem(at: original); try? files.removeItem(at: away) }
+        var record = record
+        record["url"] = original.absoluteString
+        record["digest"] = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        var photo = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+        photo.edits = photo.initialEdits
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let canvas = CGContext(data: nil, width: 2048, height: 1365, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                     bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { throw Failure("No canvas") }
+        canvas.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+        canvas.fill(CGRect(x: 0, y: 0, width: 2048, height: 1365))
+        guard let red = canvas.makeImage() else { throw Failure("No picture") }
+        func old(_ image: CGImage) throws -> Bool {
+            guard let dot = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue), let pixel = dot.data?.assumingMemoryBound(to: UInt8.self) else {
+                throw Failure("No canvas")
+            }
+            dot.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return pixel[0] > 200 && pixel[1] < 60 && pixel[2] < 60
+        }
+        for (name, exposure, edge) in [("unedited", 0.0, 640), ("edited", 0.5, 640), ("unedited", 0, 2048), ("edited", 0.5, 2048)] {
+            let previews = folder.appending(path: UUID().uuidString)
+            try files.createDirectory(at: previews, withIntermediateDirectories: false)
+            let viewer = Imaging(previews: previews, alone: { true })
+            photo.edits = photo.initialEdits
+            photo.edits.exposure = exposure
+            guard let exact = viewer.engineProxy(photo)?.lastPathComponent.replacingOccurrences(of: ".raw2.", with: ".raw."),
+                  let end = exact.range(of: ".raw.none.")?.upperBound else { throw Failure("Missing preview name") }
+            for file in [exact] + (exposure == 0 ? [exact[..<end] + "grid.jpg"] : []) {
+                try await viewer.writeRenderedJPEG(red, to: previews.appending(path: file), options: ExportOptions())
+            }
+            let first = try await edge == 640 ? viewer.thumbnail(photo) : viewer.load(photo, edge: edge)
+            try expect(try old(first.image), "an offline \(name) RAW shows its picture from 0.5.2 at \(edge)")
+            try files.moveItem(at: away, to: original)
+            defer { try? files.moveItem(at: original, to: away) }
+            try expect(viewer.cachedPreview(photo, edge: edge) == nil, "the grid and Loupe find no old picture of an \(name) RAW in memory after it is back, at \(edge)")
+            let next = try await edge == 640 ? viewer.thumbnail(photo) : viewer.load(photo, edge: edge)
+            try expect(try !old(next.image), "an \(name) RAW is drawn again once its original is back, at \(edge)")
+            for file in try files.contentsOfDirectory(at: previews, includingPropertiesForKeys: nil) where file.lastPathComponent.contains(".raw2.") {
+                guard let source = CGImageSourceCreateWithURL(file as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                    throw Failure("Unreadable preview")
+                }
+                try expect(try !old(image), "no picture from 0.5.2 is saved as a new one")
+            }
         }
     }
 

@@ -1,6 +1,16 @@
 import SwiftUI
 
 extension View {
+    /// Takes the keyboard once, one turn after this is on screen, unless someone types by then. In the turn before, the photo
+    /// still gives it up, and before macOS 27 that would win.
+    func takesKeys(_ keyboard: WorkspaceKeys.Focus, when asked: Binding<Bool> = .constant(true), _ take: @escaping () -> Void) -> some View {
+        onChange(of: asked.wrappedValue, initial: true) {
+            guard asked.wrappedValue else { return }
+            asked.wrappedValue = false
+            DispatchQueue.main.async { if keyboard.free { take() } }
+        }
+    }
+
     func dialogueSurface() -> some View {
         foregroundStyle(Color.ink).background(Color.panel).clipped()
             .overlay(Rectangle().strokeBorder(Color.controlEdge).allowsHitTesting(false))
@@ -314,6 +324,7 @@ struct StudioPicker<T: Hashable>: View {
 }
 
 struct StudioMenuRowStyle: ButtonStyle {
+    var ring = true
     @Environment(\.isFocused) private var focused
     @ViewState private var hovered = false
 
@@ -324,7 +335,7 @@ struct StudioMenuRowStyle: ButtonStyle {
             .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
             .contentShape(Rectangle())
             .background(configuration.isPressed ? Color.controlPressed : hovered ? .controlHover : .clear)
-            .overlay { if focused { Rectangle().strokeBorder(Color.active, lineWidth: 1.5).padding(1) } }
+            .overlay { if ring, focused { Rectangle().strokeBorder(Color.active, lineWidth: 1.5).padding(1) } }
             .onHover { hovered = $0 }
     }
 }

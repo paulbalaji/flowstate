@@ -10,7 +10,7 @@ extension Checks {
         defer { try? FileManager.default.removeItem(at: folder) }
         let image = try await engine.preview(sample, edge: 128)
         func frame(_ name: String, serial: String?, iso: Int, at time: String, model: String = "Test Body",
-                   speed: Int? = nil, index: Int? = nil) async throws -> Photo {
+                   speed: Int? = nil, index: Int? = nil, fraction: String? = nil) async throws -> Photo {
             let file = folder.appending(path: name + ".jpg")
             guard let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
             else { throw Failure("Cannot write metadata fixture.") }
@@ -23,6 +23,7 @@ extension Checks {
                     kCGImagePropertyExifFNumber: 2.8, kCGImagePropertyExifExposureTime: 0.004,
                     kCGImagePropertyExifISOSpeedRatings: [iso], kCGImagePropertyExifDateTimeOriginal: time
                 ]
+                exif[kCGImagePropertyExifSubsecTimeOriginal] = fraction
                 exif[kCGImagePropertyExifISOSpeed] = speed
                 exif[kCGImagePropertyExifRecommendedExposureIndex] = index
                 properties[kCGImagePropertyExifDictionary] = exif
@@ -37,6 +38,39 @@ extension Checks {
         var second = try await frame("A2", serial: "001", iso: 400, at: end)
         var other = try await frame("B1", serial: "002", iso: 400, at: end)
         let empty = try await frame("NoData", serial: nil, iso: 0, at: "")
+
+        // A hidden original must stay addressable after relinking, backing up
+        // and filtering the stack down to just the chosen frame.
+        var burst = [
+            try await frame("Last", serial: "001", iso: 80, at: end, fraction: "150"),
+            try await frame("First", serial: "001", iso: 80, at: "2026:02:01 00:04:59", fraction: "80"),
+            try await frame("Middle", serial: "001", iso: 80, at: end, fraction: "00"),
+            try await frame("After", serial: "001", iso: 80, at: end, fraction: "500001"),
+            try await frame("Other", serial: "002", iso: 80, at: end, fraction: "10")
+        ]
+        let plan = StackPlan(burst, slots: Array(burst.indices))
+        try expect(plan.members.map(\.slot) == [1, 2, 0], "only consecutive shots from the same body form a burst")
+        for member in plan.members { burst[member.slot].stack = member.stack }
+        burst[0].rating = 5
+        let library = try Catalogue(at: folder.appending(path: "Bursts"))
+        try library.save(burst)
+        let moved = folder.appending(path: "Moved.jpg")
+        try FileManager.default.moveItem(at: burst[0].url, to: moved)
+        _ = try library.relink(burst[0], to: moved)
+        let backup = folder.appending(path: "Bursts.flowstate")
+        try await library.backup(to: backup)
+        let saved = try Catalogue.project(backup, cache: folder.appending(path: "Preview")).load()
+        let projection = PhotoModel()
+        projection.update(saved, at: Array(saved.indices))
+        let closed = projection.query(SavedFilter(name: "")).slots
+        try expect(closed == [1, 3, 4] && projection.find(saved[0].id, visible: true) == nil &&
+                   saved[0].url == moved && saved[0].stack == burst[0].stack && saved[0].copyVersion().stack == nil,
+                   "a closed stack selects only the top and survives backup and relocation")
+        try expect(projection.query(SavedFilter(name: "", stars: 5)).slots == [0],
+                   "a filter reveals the matching member when the top is excluded")
+        projection.expand(at: 0, true)
+        try expect(projection.query(SavedFilter(name: "")).slots == [1, 2, 0, 3, 4],
+                   "expanded stack restores every frame in capture order")
 
         var reference = first, target = second
         reference.edits.exposure = 0.5

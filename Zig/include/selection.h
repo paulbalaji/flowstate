@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -38,6 +39,15 @@ typedef enum sg_anchor : uint8_t {
 sg_selection_plan sg_select(sg_selection_input input);
 sg_anchor sg_selection_anchor(intptr_t visible_count, intptr_t selected_count, bool active_selected);
 intptr_t sg_nearest_visible(intptr_t count, intptr_t position, intptr_t next, intptr_t previous);
+
+typedef struct {
+    bool excluded, unavailable, changed, partial;
+} sg_preset_candidate;
+typedef struct {
+    size_t included, excluded, skipped, partial;
+    bool can_apply;
+} sg_preset_summary;
+sg_preset_summary sg_preset_review(const sg_preset_candidate *items, size_t count, bool pinned, size_t *positions);
 
 #ifdef __cplusplus
 }

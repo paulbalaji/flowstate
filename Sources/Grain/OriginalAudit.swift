@@ -7,7 +7,8 @@ package enum OriginalIssue: Sendable, Equatable {
 }
 
 // This disposable index never authorises a relink or export. Those operations
-// still verify the chosen bytes independently of the displayed status.
+// still verify the chosen bytes independently of the displayed status. Import
+// uses it to tell which originals are still the files that were imported.
 package actor OriginalAudit {
     // A different volume can inherit the old device number after a remount.
     private struct CacheKey: Codable, Hashable {
@@ -53,14 +54,41 @@ package actor OriginalAudit {
         }
     }
 
+    private func load() -> [CacheKey: String] {
+        if let known { return known }
+        let saved = (try? JSONDecoder().decode([CacheKey: String].self, from: Data(contentsOf: file))) ?? [:]
+        known = saved
+        return saved
+    }
+
+    private static func key(_ url: URL, _ stamp: FileStamp, _ volumes: inout [dev_t: String]) -> CacheKey {
+        let device = stamp.identity.device
+        if !stamp.placeholder && volumes[device] == nil {
+            let fresh = URL(fileURLWithPath: url.path, isDirectory: false)
+            volumes[device] = (try? fresh.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString) ?? ""
+        }
+        return CacheKey(stamp: stamp, volume: volumes[device] ?? "")
+    }
+
+    /// The originals that are still the files in the catalogue, from the last audit and without reading them.
+    /// One that the audit has yet to read isn't among them.
+    package func intact(_ photos: [Photo]) -> [URL: FileStamp] {
+        let known = load()
+        var volumes = [dev_t: String](), found = [URL: FileStamp]()
+        for photo in photos {
+            guard let stamp = try? FileStamp(photo.url) else { continue }
+            let key = Self.key(photo.url, stamp, &volumes)
+            if !key.volume.isEmpty, known[key] == photo.digest { found[photo.url] = stamp }
+        }
+        return found
+    }
+
     package func review(_ photos: [Photo], verifyAll: Bool = false,
                         preliminary: (@MainActor @Sendable ([URL: OriginalIssue]) -> Void)? = nil) async throws
         -> (issues: [URL: OriginalIssue], updates: [URL: Update]) {
         var updates = [URL: Update]()
         try Task.checkCancellation()
-        if known == nil {
-            known = (try? JSONDecoder().decode([CacheKey: String].self, from: Data(contentsOf: file))) ?? [:]
-        }
+        let known = load()
         var seen = Set<URL>(), results = [URL: OriginalIssue]()
         var verified = [CacheKey: String]()
         var pending = [(Int, CacheKey)]()
@@ -72,14 +100,9 @@ package actor OriginalAudit {
             if photo.needsDetails { results[url] = photo.pendingStamp == nil ? .offline : .unfinished; continue }
             do {
                 guard let stamp = try FileStamp(url) else { results[url] = .offline; continue }
-                let device = stamp.identity.device
-                if !stamp.placeholder && volumes[device] == nil {
-                    let fresh = URL(fileURLWithPath: url.path, isDirectory: false)
-                    volumes[device] = (try? fresh.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString) ?? ""
-                }
-                let key = CacheKey(stamp: stamp, volume: volumes[device] ?? "")
+                let key = Self.key(url, stamp, &volumes)
                 let receipt = receipts[url]
-                let previous = receipt?.stamp == stamp ? receipt?.hash : (key.volume.isEmpty ? nil : known?[key])
+                let previous = receipt?.stamp == stamp ? receipt?.hash : (key.volume.isEmpty ? nil : known[key])
                 switch sg_check_original(stamp.placeholder, verifyAll, previous != nil, previous == photo.digest) {
                 case SG_ORIGINAL_OFFLINE: results[url] = .offline
                 case SG_ORIGINAL_HASH: pending.append((slot, key))
@@ -133,7 +156,7 @@ package actor OriginalAudit {
         try Task.checkCancellation()
         receipts.removeAll()
         if known != verified {
-            known = verified
+            self.known = verified
             try? JSONEncoder().encode(verified).write(to: file, options: .atomic)
         }
         return (results, updates)

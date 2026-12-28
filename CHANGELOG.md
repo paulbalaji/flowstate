@@ -6,21 +6,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-28
+
 ### Added
 
-- Tick **Track this folder** when adding a folder to review new photos as they arrive, including in subfolders. One Undo returns a reviewed batch to the list without deleting any files. Photos you have already copied or removed from the catalogue aren’t offered again.
-- Import remembers each photographer’s destination and subfolder choice in the project. Type a credit or choose one in the same field.
+- Try a preset on every selected photo in Grid before you apply it. Click **Try**, choose a preset and click any photo to leave it out. ⌘Return applies it to the rest, Esc leaves everything as it was and one Undo takes the whole change back.
+- Set a target collection and press B to add selected photos from any folder.
+- Stack bursts after import or with ⌘G. Frames you import later can join the stack. For photos you added before this version, select the burst and press ⌘G. Open a stack with S or compare its shots with C. Pick one and reject the rest with ⌘Return, keeping earlier picks and star ratings.
+- Tick **Track this folder** when adding a folder to review new photos as they arrive, including in subfolders. If you stop or quit while photos are being added, the rest wait for your review. One Undo returns a reviewed batch to the list without deleting any files. Photos you have already copied or removed from the catalogue aren’t offered again.
+- Import remembers each photographer’s destination and subfolder choice in the project.
+- Pick the photographer from a list of everyone in the project, with one click or ↑ and ↓. Whoever imported last comes first. If only one person in the project has used the camera, their name moves up and says so. Nobody is chosen for you.
 
 ### Changed
 
 - Import selects a connected card and shows the destination, selection size and free space together. It doesn’t start a copy that won’t fit. Click a folder to use it.
+- When a card comes back for another folder, Import leaves out the photos that the project already has. They say where they are, such as **Already in DROP 1**, and start without a tick. **Select them** ticks them all. A photo stays ticked if its drive is away, or if its original or XMP file there has changed. TIFF and PNG files always start with a tick, and Import leaves out identical ones while it copies.
+- With a second copy, photos that the project already has are only copied to the drive that lacks them.
+- Shift-click in Import ticks or unticks every photo from the last one you clicked.
 - Eject a card from the list of sources in Import.
-- Stop during a copy says how many finished copies aren’t in the catalogue yet. The next import adds them without copying again.
+- Stop during a copy says how many finished copies aren’t in the catalogue yet. The next import adds them without copying again, and counts them while it checks them.
+- Quitting while photos are being added asks first, as it does while they are being copied.
+- Import counts the photos while it scans a folder, and says how many were already there after a copy.
+- When an import stops or photos fail, you see one line for each reason instead of one for each photo.
+- If a card is disconnected after copying has finished, the import goes on with the copies.
+- Import says how many videos and other files it leaves out, before and after a copy.
+- Each XMP file is copied right after its photo. If you stop, a photo without its XMP file counts as not copied.
 - Previews take up less space. An edit replaces the preview it drew before instead of leaving it on disk.
 
 ### Fixed
 
+- On macOS 15 and 26, you can type the name as soon as Save Preset opens. You had to click the field first.
+- On macOS 15, shortcuts reach the photo again after you close Import. They used to end up in Search.
+- Dark skin in many RAW photos from ISO 1600 up keeps more of its natural colour instead of turning purple or grey, and freckles, blush and lips fade less.
 - In Masking, ↑ and ↓ now move a slider after you click its name. They used to choose another mask.
+- Some Leica Q3 photos no longer fail to open with “Could not read this photo’s white balance.” It could happen in daylight or under coloured lamps, at any ISO. Very blue light could stop photos from the other cameras in the same way.
+- Lens no longer shows the previous photo’s text while it reads the next one.
+- Lens no longer asks you to connect the original of a RAW over 256 MB. flowstate can’t open files that large.
+- Heal picks its source from the original RAW again. In 0.5.2 it could use a saved preview and sometimes chose a worse match.
 - flowstate opens its window at every start. If you closed the window before quitting and macOS is set to keep windows, it used to start without one.
 - Strong blue and violet light, as from stage lamps and LED signs, no longer turns black in RAW photos, at any ISO. It can still look darker than in the camera’s JPEG. Previews of all RAW photos are drawn again once, as you scroll to or open them.
 - At high ISO, Loupe could keep a slightly noisier preview than the photo shows in Develop, if the grid drew it first.
@@ -332,7 +354,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.5.2...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/paulbalaji/flowstate/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/paulbalaji/flowstate/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/paulbalaji/flowstate/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/paulbalaji/flowstate/compare/v0.4.0...v0.5.0

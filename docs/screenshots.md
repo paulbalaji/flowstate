@@ -118,6 +118,15 @@ These show the workspace, captured offscreen like the pictures above.
 | `capture-time` | Adjust capture time on three photos in Library | 1500 × 1000 at (100, 300). Phone 1040 × 640 at (560, 470) |
 | `lightroom-review` | The review for the made-up Lightroom catalogue, before Import | 1560 × 900 at (300, 270) |
 
+The pictures for 0.6.0 come from full window captures at 2640 × 1660, with a narrower one at 1640 × 1000.
+
+| File | Workspace | Crop |
+|---|---|---|
+| `stacks` | Library with four copies of Golden Valley, named Valley 01 to 04, in a closed stack beside eleven samples | None. 2160 wide. Phone 1040 × 980 at (450, 76) |
+| `stacks-open` | The same with the stack open | 1580 × 664 at (450, 76) |
+| `try-preset` | Try with fifteen samples, the made-up preset Evening Warmth and Fifty Mountain left out | 2640 × 1420 at (0, 0), resized to 2160 wide. Phone 910 × 1000 at (730, 0) of the narrow capture |
+| `import-photographers` | Import on Copy with ten samples, four made-up photographers and Ann Lee ticked. The samples on the card and her photo in the project have the same made-up camera serial number | 1380 × 552 at (1256, 94). Phone 836 × 552 at (1800, 94). Leave out the source path and the free space, which are those of the Mac |
+
 The blog uses tighter crops of these captures to show just the dialogue.
 
 | File | From | Crop |
@@ -136,6 +145,7 @@ Use sRGB and measure crops in pixels from the top left. For tagged screenshots, 
 
 | Version | File | How to remake it |
 |---|---|---|
+| 0.6.0 | `stacks-row` | From the capture for `stacks`, take 1584 × 660 at (452, 76) and resize to 1320 × 550. |
 | 0.3.1 | `orientation` | In 0.3.1 run `Scripts/zig.sh screenshots -- OUTPUT` followed by the paths to Sun Road, Fifty Mountain, Saint Mary and Mount Wilbur, in that order. From Library take 1008 × 284 at (932, 84) and centre it on the grid grey (`#131313`) at 1008 × 420. Saint Mary is a portrait JPEG. The Nikon ZR checks used rotated copies of landscape RAWs. |
 | 0.3.0 | `profiles` | From the two Grinnell AVIF exports, take 720 × 600 at (180, 280) from `grinnell-edited` and 720 × 600 at (900, 280) from `grinnell-mono`. Join left to right and resize to 960 × 400. |
 | 0.2.0 | `balance` | From Develop with Golden Valley open, centre the 552 × 160 white balance panel at (2052, 672) on a 600 × 250 dark grey background (`#282828`). |
@@ -143,7 +153,7 @@ Use sRGB and measure crops in pixels from the top left. For tagged screenshots, 
 | 0.4.0 | `crop` | Turn a copy of Apgar 6.5° anticlockwise and take the central 5600 × 2200 pixels. Open it in Crop at 2300 × 1512 and unlock the aspect ratio. Centre a frame 84% of the width and 72% of the height. Capture at +6.30° while turning so the waterline is level and the fine grid shows. Take 1320 × 550 at (418, 369). |
 | 0.5.0 | `gradient` | In 0.5.0, open Oldman Lake in Develop at 1110 × 1080 points. Drag a linear gradient from (45%, 9%) to (54%, 50%) of the photo, measured from the top left. Show the red overlay and draw the window offscreen at three pixels per point, 3330 × 3240. Take 1500 × 625 at (632, 843) and resize to 1320 × 550. Like the Features pictures, it needs a scene of its own. |
 
-Save each crop as a PNG outside the site, then use `sips` as above, at quality 64 for AVIF (68 for Crop) and 82 for JPEG (69 for Crop, 66 for the gradient, 92 for flags and white balance). Keep both files below 120 KB each and use their pixel dimensions on the image.
+Save each crop as a PNG outside the site, then use `sips` as above, at quality 64 for AVIF (68 for Crop) and 82 for JPEG (69 for Crop, 66 for the gradient, 92 for flags and white balance, 40 for stacks). Keep both files below 120 KB each and use their pixel dimensions on the image.
 
 ## Preview and publish the website
 
@@ -179,7 +189,7 @@ A page for a feature or a plan goes in `website/features/NAME/` and keeps that a
 
 At a release:
 
-1. Write the post in `website/blog/0-6-0/`, with `article:published_time` set to when the release went out, and add it to `website/blog/index.html`. Say what changed for someone editing photos, why, and what to know before updating. Link to the feature pages. Leave the full list to the changelog.
+1. Write the post in `website/blog/0-7-0/`, with `article:published_time` set to when the release went out, and add it to `website/blog/index.html`. Say what changed for someone editing photos, why, and what to know before updating. Link to the feature pages. Leave the full list to the changelog.
 2. Move the version from Roadmap to Releases and update it on the home page and under Install.
 3. Change **Planned for** to **Since** on the pages of the features it adds.
 

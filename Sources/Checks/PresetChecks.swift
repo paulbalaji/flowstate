@@ -81,6 +81,7 @@ extension Checks {
         let scan = Preset.discover(in: [root, fixture])
         try expect(scan.presets.count == 1 && scan.failures.isEmpty, "discover nested XMP once across overlapping inputs")
         guard let preset = scan.presets.first else { throw Failure("Expected a preset") }
+        try await trialChecks(preset, on: photo, with: engine, folder: root.appending(path: "Previews"))
         try expect(preset.name == "Test & Verify" && preset.supported.count == 7 && preset.adaptedProfile == nil &&
                    preset.unsupported == ["LensProfileEnable", "MaskGroupBasedCorrections", "ProcessVersion", "ToneCurvePV2012"],
                    "XMP names, namespaces and unsupported controls")
@@ -521,5 +522,32 @@ extension Checks {
                   edits.curves?.red == curves.red
         }
         try expect(skipped, "XMP rejects malformed, repeated and nested point lists without discarding valid channels")
+    }
+
+    private static func trialChecks(_ preset: Preset, on photo: Photo, with engine: Imaging, folder: URL) async throws {
+        let files = FileManager.default
+        func saved(_ folder: URL) throws -> [String: Data] {
+            var found = [String: Data]()
+            for name in try files.contentsOfDirectory(atPath: folder.path) { found[name] = try Data(contentsOf: folder.appending(path: name)) }
+            return found
+        }
+        func pixels(_ image: CGImage) throws -> Data {
+            guard let data = image.dataProvider?.data else { throw Failure("Missing thumbnail pixels") }
+            return data as Data
+        }
+        try files.createDirectory(at: folder, withIntermediateDirectories: false)
+        var candidate = photo
+        preset.apply(to: &candidate)
+        let cold = Imaging(previews: folder)
+        let missing = try await cold.trialPreview(candidate) == nil
+        let opened = try await cold.trialRender(candidate).image
+        try expect(try missing && opened.width == 640 && saved(folder).isEmpty, "Try opens an original without saving a preview")
+        let current = try await engine.thumbnail(photo).image
+        let previews = await engine.previews
+        let before = try saved(previews)
+        guard let shown = try await engine.trialPreview(candidate)?.image else { throw Failure("Try needs the original of a photo with a saved preview") }
+        try expect(!before.isEmpty && saved(previews) == before, "Try leaves every saved preview as it was")
+        let applied = try await engine.thumbnail(candidate).image
+        try expect(pixels(shown) == pixels(applied) && pixels(shown) != pixels(current), "Try shows what Grid shows after Apply")
     }
 }

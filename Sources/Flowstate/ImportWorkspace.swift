@@ -25,6 +25,8 @@ struct ImportMode: Equatable {
 }
 
 struct ImportWorkspace: View {
+    /// The cards that hold these folders. The checks have none to put in.
+    static var cards = CardImport.sources
     let lib: Library
     @ViewState private var selection = ImportSelection()
     @ViewState private var source = URL.picturesDirectory
@@ -33,6 +35,14 @@ struct ImportWorkspace: View {
     @ViewState private var destinations = [String: CardImport.Destination]()
     @ViewState private var checked: (saved: CardImport.Destination, available: Bool)?
     @FocusState private var enteringCredit: Bool
+    @FocusState private var choosingCredit: Bool
+    /// The cards whose photographer this window has asked for, and whether it is about to.
+    @ViewState private var askedFor = Set<URL>()
+    @ViewState private var asking = false
+    @ViewState private var people = [String]()
+    @ViewState private var regular: String?
+    @ViewState private var addingPerson = false
+    @ViewState private var overPeople = false
     @ViewState private var second: URL?
     @ViewState private var free: Int64?
     @ViewState private var shortage: String?
@@ -45,6 +55,7 @@ struct ImportWorkspace: View {
     @ViewState private var trackable: URL?
     @ViewState private var track = false
     @ViewState private var probing: Task<Void, Never>?
+    @ViewState private var checking = false
     @ViewState private var roots = [URL]()
 
     private var copy: Bool { importing.copy }
@@ -62,22 +73,34 @@ struct ImportWorkspace: View {
     }
 
     private var photographer: some View {
-        let names = Set(lib.credits).union(destinations.keys).subtracting([""]).sorted()
-        return HStack(spacing: 4) {
+        HStack(spacing: 4) {
             Text("Photographer")
             TextField("From the photo", text: $name)
                 .textFieldStyle(.plain).focused($enteringCredit).accessibilityLabel("Photographer")
-            if !names.isEmpty {
-                Menu {
-                    Button("From the photo") { name = "" }
-                    ForEach(names, id: \.self) { value in Button(value) { name = value } }
-                } label: { Image(systemName: "chevron.down") }
-                .menuIndicator(.hidden).menuStyle(.borderlessButton).fixedSize()
-                .accessibilityLabel("Choose photographer")
-            }
         }
         .padding(.horizontal, 7).frame(height: 24).chip(.well)
         .focusRing(enteringCredit)
+    }
+
+    private func photographers(rows: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Photographer").foregroundStyle(Color.quietInk)
+            PhotographerList(name: $name, adding: $addingPerson, people: people, regular: regular, rows: rows,
+                             focused: $choosingCredit, typing: $enteringCredit)
+                .onHover { overPeople = $0 }
+        }
+    }
+
+    private func listPeople() { people = PhotographerList.people(lib.photos, known: lib.credits + destinations.keys) }
+
+    /// Nobody's place in the list changes under the pointer or once someone has been chosen.
+    private func findRegular() async {
+        regular = nil
+        guard !people.isEmpty, !selection.scanning, !selection.files.isEmpty else { return }
+        let found = await CardImport.regular(selection.files, in: lib.photos)
+        guard !Task.isCancelled, let found, let place = people.firstIndex(of: found) else { return }
+        regular = found
+        if name.isEmpty, !addingPerson, !overPeople { people.insert(people.remove(at: place), at: 0) }
     }
 
     /// Without a name the photos go straight into the chosen folder.
@@ -111,16 +134,22 @@ struct ImportWorkspace: View {
     private struct Room: Equatable {
         let listing: ObjectIdentifier, count: Int, bytes: Int64?, folders: [URL], subfolder: String?
     }
+    private struct Listed: Equatable { let listing: ObjectIdentifier, scanning: Bool }
+
     private var room: Room {
         Room(listing: selection.listing, count: selection.selectedCount, bytes: selection.selectedBytes,
              folders: [destination, second].compactMap { $0 }, subfolder: subfolder)
     }
 
-    private var copyPanel: some View {
+    private func copyPanel(_ height: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Where do they go?").font(.system(size: Style.heading, weight: .medium))
                 .padding(.horizontal, Style.edge).frame(height: 36).accessibilityAddTraits(.isHeader)
-            photographer.padding(.horizontal, Style.edge).padding(.bottom, 10)
+            Group {
+                if people.isEmpty { photographer } else { photographers(rows: height < 640 ? 2 : 6) }
+            }
+            .takesKeys(lib.keyboard, when: $asking) { if people.isEmpty { enteringCredit = true } else { choosingCredit = true } }
+            .padding(.horizontal, Style.edge).padding(.bottom, 10)
             Hairline()
             ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory }, set: { picked = $0 }),
                           title: "Destination", importing: true, selected: destination != nil)
@@ -154,8 +183,10 @@ struct ImportWorkspace: View {
         .task(id: room) {
             shortage = nil
             let files = selection.selectedFiles
+            // Only the second drive gets photos that the project already has.
+            let first = second == nil ? files : files.filter { selection.known[$0] == nil }
             for folder in room.folders where shortage == nil {
-                let found = await CardImport.shortage(files, in: folder, photographer: subfolder)
+                let found = await CardImport.shortage(folder == destination ? first : files, in: folder, photographer: subfolder)
                 guard !Task.isCancelled else { return }
                 shortage = found
             }
@@ -172,7 +203,7 @@ struct ImportWorkspace: View {
 
     var body: some View {
         GeometryReader { area in
-            let layout = WorkspaceLayout(size: area.size, leftVisible: true, rightVisible: copy)
+            let layout = WorkspaceLayout(size: area.size, leftVisible: true, rightVisible: copy || !people.isEmpty)
             VStack(spacing: 1) {
                 HStack {
                     Text(reviewing ? "Review new photos" : "Import photos").font(.system(size: Style.title, weight: .medium))
@@ -192,7 +223,7 @@ struct ImportWorkspace: View {
                                       importing: true, selected: !roots.isEmpty, other: chooseFiles, foundCard: useCard)
                             .frame(width: max(210, layout.left))
                     }
-                    ImportGrid(selection: selection)
+                    ImportGrid(selection: selection, checking: checking)
                         .overlay {
                             if dropping { Rectangle().strokeBorder(Color.active, lineWidth: 2).allowsHitTesting(false) }
                         }
@@ -201,11 +232,15 @@ struct ImportWorkspace: View {
                             select(urls)
                             return true
                         } isTargeted: { dropping = $0 }
-                    if copy { copyPanel.frame(width: min(420, max(350, area.size.width * 0.32))) }
+                    if copy { copyPanel(area.size.height).frame(width: min(420, max(350, area.size.width * 0.32))) }
+                    else if !people.isEmpty {
+                        photographers(rows: 6).padding(Style.edge).frame(maxHeight: .infinity, alignment: .top)
+                            .frame(width: 270).background(Color.panel)
+                    }
                 }
                 HStack(spacing: 10) {
                     if !copy {
-                        photographer.frame(width: 270)
+                        if people.isEmpty { photographer.frame(width: 270) }
                         if let trackable {
                             if lib.trackingIncludes(trackable) {
                                 Label("Tracked", systemImage: "checkmark").foregroundStyle(Color.quietInk)
@@ -234,6 +269,7 @@ struct ImportWorkspace: View {
         .toggleStyle(StudioToggleStyle()).font(.system(size: 12))
         .onAppear {
             destinations = (try? lib.catalogue.importDestinations()) ?? [:]
+            listPeople()
             if !lib.reviewAdditions.isEmpty {
                 select(lib.reviewAdditions, review: true)
                 return
@@ -244,12 +280,15 @@ struct ImportWorkspace: View {
             guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL,
                   roots.contains(where: { $0.pathComponents.starts(with: volume.pathComponents) }) else { return }
             probing?.cancel()
+            checking = false
             selection.reset()
             trackable = nil
             roots = []
             message = "Drive disconnected. Choose another source."
         }
+        .onChange(of: copy && second != nil, initial: true) { selection.secondCopy = copy && second != nil }
         .onDisappear { probing?.cancel(); selection.cancel() }
+        .task(id: Listed(listing: selection.listing, scanning: selection.scanning)) { await findRegular() }
         .task(id: saved) {
             guard let saved else { return }
             let available = await saved.available()
@@ -278,9 +317,10 @@ struct ImportWorkspace: View {
         probing?.cancel()
         selection.reset()
         self.roots = roots
-        message = "Checking source…"
+        message = nil
+        checking = true
         probing = Task {
-            let cards = await CardImport.sources(folders)
+            let cards = await Self.cards(folders)
             guard !Task.isCancelled, lib.sheet == .ingest else { return }
             show(roots, cards: cards, folderCount: folders.count, review: review)
             if !review, cards.isEmpty, roots.count == 1, first.hasDirectoryPath,
@@ -293,12 +333,12 @@ struct ImportWorkspace: View {
     private func show(_ roots: [URL], cards: Set<URL>, folderCount: Int, review: Bool) {
         guard let first = roots.first else { return }
         let changed = cards != lib.importCards
-        if changed { name = ""; picked = nil; subfolderChoice = nil }
+        if changed { name = ""; addingPerson = false; picked = nil; subfolderChoice = nil; listPeople() }
         lib.offeredCard = nil
         lib.importCards = cards
-        message = nil
+        checking = false
         importing.open(removable: !cards.isEmpty, review: review)
-        if changed && !cards.isEmpty { enteringCredit = true }
+        if !cards.isEmpty, cards != askedFor { (askedFor, asking) = (cards, true) }
         if review {
             selection.review(roots, folderCount: folderCount)
             return
@@ -308,7 +348,7 @@ struct ImportWorkspace: View {
             message = "Choose a photo folder inside this location."
             return
         }
-        selection.scan(roots, folderCount: folderCount)
+        selection.scan(roots, folderCount: folderCount, in: lib)
     }
 
     private func chooseFiles() {
@@ -334,7 +374,7 @@ struct ImportWorkspace: View {
         guard !copy || destination != nil && shortage == nil else { return }
         lib.ingest(selection.selectedFiles, destination: copy ? destination : nil, second: copy ? second : nil,
                    subfolder: subfolder,
-                   omitted: selection.files.count - selection.selectedCount,
+                   listed: selection.files, known: selection.known, others: selection.others,
                    photographer: credit, reviewing: reviewing, saved: saved, tracking: track && !copy ? trackable : nil)
         lib.sheet = nil
     }

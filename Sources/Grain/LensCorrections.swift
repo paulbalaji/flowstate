@@ -12,7 +12,11 @@ package enum LensCorrections: Equatable, Sendable {
 
     package init(_ url: URL) {
         guard Imaging.raw.contains(url.pathExtension.lowercased()) else { self = .notRAW; return }
-        guard let data = Self.original(url) else { self = .offline; return }
+        guard let data = Self.original(url) else {
+            // Connecting the drive again doesn't help with a RAW that is too large to read.
+            self = (try? FileStamp(url))?.size ?? 0 > Imaging.originalLimit ? .unreadable : .offline
+            return
+        }
         guard let result = Self.read(data) else { self = .unreadable; return }
         func names(_ set: sg_lens_set) -> [String] {
             [(set.distortion, "distortion"), (set.vignetting, "vignetting"), (set.chromatic, "chromatic aberration")]

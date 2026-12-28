@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Planned for flowstate 0.7.0. Save ratings, crops and supported edits beside copies of your RAW files so you can continue in Lightroom.">
+  <meta name="description" content="Planned for flowstate 0.7.0. Take ratings, crops, gradients and supported edits to Lightroom with copies of your RAW files.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/features/lightroom-export/">
   <meta property="og:title" content="Take your edits to Lightroom · flowstate">
-  <meta property="og:description" content="Planned for flowstate 0.7.0. Save ratings, crops and supported edits beside copies of your RAW files so you can continue in Lightroom.">
+  <meta property="og:description" content="Planned for flowstate 0.7.0. Take ratings, crops, gradients and supported edits to Lightroom with copies of your RAW files.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/features/lightroom-export/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -49,20 +49,30 @@
     <section class="prose" aria-labelledby="idea-title">
       <h2 id="idea-title">A small file beside each RAW</h2>
       <div>
-        <p>flowstate would copy each selected RAW and save a small XMP text file beside it. That file would hold stars, crop, credit, copyright, keywords and edits the two apps have in common. The aim is for Lightroom to apply them when you open the copies. We haven’t tested that yet.</p>
+        <p>flowstate would copy each selected RAW and save a small XMP text file beside it. That file would hold stars, crop, credit, copyright, keywords and edits the two apps have in common. Lightroom applies them when you open the copies. A DNG copy would carry them inside instead.</p>
+        <p>If you’ve corrected a capture time, the new time would go with the copy. Your original would keep the time the camera wrote.</p>
       </div>
+    </section>
+
+    <section class="facts" aria-labelledby="across-title">
+      <h2 id="across-title">What comes along</h2>
+      <ul>
+        <li><strong>Works in our first test</strong> Linear and radial gradient masks, crop, stars, colours, curves and the corrected time. We tried one photo from each of the seven cameras in Lightroom Classic 16.1.</li>
+        <li><strong>Being fixed</strong> Monochrome. In the test, those photos opened in colour.</li>
+        <li><strong>Stays behind</strong> Guided straightening, Pick and Reject.</li>
+      </ul>
     </section>
 
     <figure>
       <img src="/photos/xmp-sketch.svg" width="824" height="240" alt="A drawing of a copied RAW and an XMP file with stars and sliders, and an arrow to a Lightroom window that shows the same photo, stars and sliders">
-      <figcaption>Sketch of the proposed export. Each copy has its own XMP file.</figcaption>
+      <figcaption>Sketch of the proposed export, with a copied RAW and its XMP file.</figcaption>
     </figure>
 
     <section class="prose" aria-labelledby="same-title">
       <h2 id="same-title">Will the colours match?</h2>
       <div>
         <p>The two apps handle colour differently, so the same settings won’t give you identical photos. You’d see a list of anything that couldn’t transfer, such as the type of grain.</p>
-        <p>We’ll only release this once the edits look close enough in Lightroom. To find out, we’ll compare the results in Lightroom Classic on all seven cameras.</p>
+        <p>We’ll only release this once the edits look close enough in Lightroom. To find out, we’re comparing the results in Lightroom Classic on all seven cameras.</p>
       </div>
     </section>
 
