@@ -465,3 +465,5 @@ The Mac reconstructs aligned RGGB samples in Metal. Green and direction estimate
 Meter the unfiltered camera samples once with an exact histogram of 8 × 8 green sums. Zig reads three numbers for the tone tables. The colour noise passes then write an immutable camera buffer lent directly to native Develop. Repaired or reduced frames have their own storage. No second full-size camera copy is needed for the handoff. Decoding, sensor calibration and the special camera corrections still use the processor.
 
 Share one Metal queue across reconstruction and passes that borrow photo buffers. A new queue for each pass let three export workers compete with the canvas, taking Exposure p95 from 14.87 to 19.45 ms. With the shared queue, p95 was 14.36 ms against 15.64 ms for the original renderer in six pairs of 120 frames during nine exports.
+
+On M5 Pro, sharing Bayer neighbours across 2 × 2 or 4 × 1 outputs per thread cut the colour pass from 698 ms to 294 or 329 ms across 35 RAWs. Keep one output per thread. Grid 50 fell only from 6.74 to 6.40 seconds, short of the 10% goal.
