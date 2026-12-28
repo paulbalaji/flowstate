@@ -28,6 +28,7 @@ struct ImportWorkspace: View {
     /// The cards that hold these folders. The checks have none to put in.
     static var cards = CardImport.sources
     let lib: Library
+    let projects: Projects
     @ViewState private var selection = ImportSelection()
     @ViewState private var source = URL.picturesDirectory
     /// The folder picked in this window, whoever took the photos.
@@ -141,15 +142,29 @@ struct ImportWorkspace: View {
              folders: [destination, second].compactMap { $0 }, subfolder: subfolder)
     }
 
-    private func copyPanel(_ height: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Where do they go?").font(.system(size: Style.heading, weight: .medium))
-                .padding(.horizontal, Style.edge).frame(height: 36).accessibilityAddTraits(.isHeader)
+    private func choices(_ height: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 0) {
+                mode("Add", enabled: false)
+                mode("Copy", enabled: true)
+            }
+            Text(meaning).foregroundStyle(importing.staysOnCard ? Color.ink : .quietInk)
+                .fixedSize(horizontal: false, vertical: true)
+            Hairline()
             Group {
                 if people.isEmpty { photographer } else { photographers(rows: height < 640 ? 2 : 6) }
             }
-            .takesKeys(lib.keyboard, when: $asking) { if people.isEmpty { enteringCredit = true } else { choosingCredit = true } }
-            .padding(.horizontal, Style.edge).padding(.bottom, 10)
+            .id(copy)
+            .takesKeys(lib.keyboard, when: $asking) {
+                guard lib.sheet == .ingest else { return }
+                if people.isEmpty { enteringCredit = true } else { choosingCredit = true }
+            }
+        }
+        .padding(Style.edge)
+    }
+
+    private var copyPanel: some View {
+        VStack(alignment: .leading, spacing: 0) {
             Hairline()
             ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory }, set: { picked = $0 }),
                           title: "Destination", importing: true, selected: destination != nil)
@@ -167,8 +182,8 @@ struct ImportWorkspace: View {
                 }
             }.padding(.horizontal, Style.edge).frame(height: 40)
             Hairline()
-            Text(summary).font(.figures(Style.body)).lineLimit(1).minimumScaleFactor(0.86)
-                .truncationMode(.middle).padding(.horizontal, Style.edge).frame(height: 36)
+            Text(summary).font(.figures(Style.body)).lineLimit(2).minimumScaleFactor(0.86)
+                .truncationMode(.middle).padding(.horizontal, Style.edge).frame(height: 30)
                 .help([target?.path, summary].compactMap { $0 }.joined(separator: "\n"))
                 .task(id: selection.files.count) { await selection.measure() }
                 .id(selection.listing)
@@ -201,70 +216,99 @@ struct ImportWorkspace: View {
         return copy && destination != nil && target == nil ? "Enter a valid photographer folder name" : nil
     }
 
-    var body: some View {
-        GeometryReader { area in
-            let layout = WorkspaceLayout(size: area.size, leftVisible: true, rightVisible: copy || !people.isEmpty)
-            VStack(spacing: 1) {
-                HStack {
-                    Text(reviewing ? "Review new photos" : "Import photos").font(.system(size: Style.title, weight: .medium))
-                    HStack(spacing: 0) {
-                        mode("Add", enabled: false)
-                        mode("Copy", enabled: true)
-                    }.padding(.leading, 18)
-                    Text(meaning).font(.system(size: Style.body))
-                        .foregroundStyle(importing.staysOnCard ? Color.ink : .quietInk)
-                        .lineLimit(2).help(meaning)
-                    Spacer()
-                }
-                .padding(.horizontal, Style.margin).frame(height: 46).background(Color.panel)
-                HStack(spacing: 1) {
-                    if !reviewing {
-                        ImportBrowser(folder: Binding(get: { source }, set: { select([$0]) }), title: "Source",
-                                      importing: true, selected: !roots.isEmpty, other: chooseFiles, foundCard: useCard)
-                            .frame(width: max(210, layout.left))
-                    }
-                    ImportGrid(selection: selection, checking: checking)
-                        .overlay {
-                            if dropping { Rectangle().strokeBorder(Color.active, lineWidth: 2).allowsHitTesting(false) }
-                        }
-                        .dropDestination(for: URL.self) { urls, _ in
-                            guard !reviewing, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
-                            select(urls)
-                            return true
-                        } isTargeted: { dropping = $0 }
-                    if copy { copyPanel(area.size.height).frame(width: min(420, max(350, area.size.width * 0.32))) }
-                    else if !people.isEmpty {
-                        photographers(rows: 6).padding(Style.edge).frame(maxHeight: .infinity, alignment: .top)
-                            .frame(width: 270).background(Color.panel)
-                    }
-                }
-                HStack(spacing: 10) {
-                    if !copy {
-                        if people.isEmpty { photographer.frame(width: 270) }
-                        if let trackable {
-                            if lib.trackingIncludes(trackable) {
-                                Label("Tracked", systemImage: "checkmark").foregroundStyle(Color.quietInk)
-                            } else {
-                                Toggle("Track this folder", isOn: $track)
-                                Text("New photos wait for your review").foregroundStyle(Color.quietInk)
-                                    .lineLimit(1).minimumScaleFactor(0.85)
+    private var empty: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                Image(systemName: "folder.badge.plus").font(.system(size: 30)).foregroundStyle(Color.quietInk)
+                Text("Drop photos or a folder here").font(.system(size: Style.title, weight: .medium))
+                Text("Insert a card or choose a source on the left.").foregroundStyle(Color.quietInk)
+                Button("Choose files or folders…", action: chooseFiles)
+                if !lib.trackedFolders.isEmpty {
+                    SectionTitle("Tracked folders").frame(maxWidth: .infinity, alignment: .leading).padding(.top)
+                    ForEach(lib.trackedFolders, id: \.self) { folder in
+                        Hairline()
+                        HStack {
+                            Button(folder.lastPathComponent) { select([folder]) }.help(folder.path)
+                            Spacer()
+                            if lib.offlineFolders.contains(folder) { Text("Offline") }
+                            else if lib.scanningFolders { Text("Checking…") }
+                            else {
+                                let files = lib.newPhotos.filter { $0.pathComponents.starts(with: folder.pathComponents) }
+                                if files.isEmpty { Text("Up to date") }
+                                else { Button(photoCountLabel(files.count, verb: "Review")) { select(files, review: true) } }
                             }
                         }
                     }
-                    Spacer(minLength: 0)
-                    if let obstacle {
-                        Text(obstacle).lineLimit(1).truncationMode(.middle).help(obstacle)
-                            .foregroundStyle(message == nil && (shortage == nil || !copy) ? Color.quietInk : Color.warning)
+                }
+            }.frame(maxWidth: 510).padding(24).frame(maxWidth: .infinity)
+        }
+        .defaultScrollAnchor(.center).scrollBounceBehavior(.basedOnSize)
+    }
+
+    private func settings(_ height: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            choices(height)
+            if copy { copyPanel }
+            else {
+                if let trackable {
+                    if lib.trackingIncludes(trackable) {
+                        Label("Tracked", systemImage: "checkmark").foregroundStyle(Color.quietInk).padding(Style.edge)
+                    } else {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Toggle("Track this folder", isOn: $track)
+                            Text("New photos wait for your review").foregroundStyle(Color.quietInk)
+                        }.padding(Style.edge)
                     }
-                    Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
-                    Button(selection.selectedCount == 0 ? "Import" : photoCountLabel(selection.selectedCount, verb: "Import"), action: submit)
-                        .buttonStyle(StudioButtonStyle(primary: true))
-                        .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && (target == nil || shortage != nil)))
-                }.padding(.horizontal, Style.margin).frame(height: 44).background(Color.panel)
+                }
+                Spacer(minLength: 0)
+            }
+            if let obstacle {
+                Text(obstacle).lineLimit(2).truncationMode(.middle).help(obstacle)
+                    .foregroundStyle(message == nil && (shortage == nil || !copy) ? Color.quietInk : Color.warning)
+                    .padding(.horizontal, Style.edge)
+            }
+            HStack {
+                Button("Clear") { lib.discardImport() }.help("Discard this import and go back")
+                Button(action: submit) {
+                    Text(selection.selectedCount == 0 ? "Import" : photoCountLabel(selection.selectedCount, verb: "Import")).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(StudioButtonStyle(primary: true))
+                .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && (target == nil || shortage != nil)))
+            }.padding(Style.edge)
+        }.background(Color.panel)
+    }
+
+    var body: some View {
+        GeometryReader { area in
+            HStack(spacing: 1) {
+                if !reviewing {
+                    VStack(spacing: 0) {
+                        ImportBrowser(folder: Binding(get: { source }, set: { select([$0]) }), title: "Source",
+                                      importing: true, selected: !roots.isEmpty, other: chooseFiles, foundCard: useCard,
+                                      recent: lib.recentSources)
+                        Button("Lightroom catalogue…") { projects.chooseClassic() }
+                            .buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).padding(.bottom, Style.edge)
+                            .accessibilityLabel("Import Lightroom Catalogue…")
+                    }
+                    .frame(width: min(220, max(176, area.size.width * 0.16))).background(Color.panel)
+                }
+                if roots.isEmpty && message == nil {
+                    empty
+                } else {
+                    ImportGrid(selection: selection, checking: checking)
+                    settings(area.size.height).frame(width: min(310, max(260, area.size.width * 0.24)))
+                }
             }
         }
         .foregroundStyle(Color.ink).background(Color.well)
-        .overlay(Rectangle().strokeBorder(Color.controlEdge).allowsHitTesting(false))
+        .overlay {
+            if dropping { Rectangle().strokeBorder(Color.active, lineWidth: 2).allowsHitTesting(false) }
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard lib.sheet == .ingest, !reviewing, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
+            select(urls)
+            return true
+        } isTargeted: { dropping = $0 }
         .buttonStyle(StudioButtonStyle())
         .toggleStyle(StudioToggleStyle()).font(.system(size: 12))
         .onAppear {
@@ -275,6 +319,10 @@ struct ImportWorkspace: View {
                 return
             }
             if let card = lib.offeredCard { useCard(card) }
+            else if !lib.droppedFiles.isEmpty {
+                select(lib.droppedFiles)
+                lib.droppedFiles = []
+            }
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { event in
             guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL,
@@ -283,8 +331,17 @@ struct ImportWorkspace: View {
             checking = false
             selection.reset()
             trackable = nil
+            reviewing = false
             roots = []
             message = "Drive disconnected. Choose another source."
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { event in
+            guard reviewing, let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL,
+                  roots.contains(where: { $0.pathComponents.starts(with: volume.pathComponents) }) else { return }
+            lib.discardImport()
+        }
+        .onChange(of: lib.sheet) {
+            if lib.sheet != .ingest { enteringCredit = false; choosingCredit = false; asking = false }
         }
         .onChange(of: copy && second != nil, initial: true) { selection.secondCopy = copy && second != nil }
         .onDisappear { probing?.cancel(); selection.cancel() }
@@ -321,7 +378,7 @@ struct ImportWorkspace: View {
         checking = true
         probing = Task {
             let cards = await Self.cards(folders)
-            guard !Task.isCancelled, lib.sheet == .ingest else { return }
+            guard !Task.isCancelled else { return }
             show(roots, cards: cards, folderCount: folders.count, review: review)
             if !review, cards.isEmpty, roots.count == 1, first.hasDirectoryPath,
                let folder = try? await Library.checkedFolder(first), !Task.isCancelled {
@@ -340,6 +397,7 @@ struct ImportWorkspace: View {
         importing.open(removable: !cards.isEmpty, review: review)
         if !cards.isEmpty, cards != askedFor { (askedFor, asking) = (cards, true) }
         if review {
+            if lib.sheet == .ingest { lib.reviewAdditions = roots }
             selection.review(roots, folderCount: folderCount)
             return
         }
@@ -376,6 +434,11 @@ struct ImportWorkspace: View {
                    subfolder: subfolder,
                    listed: selection.files, known: selection.known, others: selection.others,
                    photographer: credit, reviewing: reviewing, saved: saved, tracking: track && !copy ? trackable : nil)
-        lib.sheet = nil
+        guard lib.job != nil else { return }
+        if !reviewing, lib.importCards.isEmpty {
+            lib.recentSources = [source] + lib.recentSources.filter { $0 != source }.prefix(2)
+        }
+        lib.discardImport()
+        lib.send(.grid)
     }
 }

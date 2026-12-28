@@ -18,7 +18,7 @@ struct CardMonitor: ViewModifier {
         if lib.trackedFolders.contains(where: { $0.pathComponents.starts(with: volume.pathComponents) }) {
             // An open review lists files that a new check has yet to see.
             if !lib.reviewAdditions.isEmpty {
-                lib.sheet = nil
+                lib.discardImport()
                 lib.status = "A tracked drive changed. Review new photos again."
             }
             lib.startMonitoring()
@@ -82,22 +82,16 @@ struct CardMonitor: ViewModifier {
                 offers.removeAll(where: removed)
                 guard lib.importCards.contains(where: removed) || lib.offeredCard.map(removed) == true else { return }
                 let notice = ImportReceipt.disconnected(volume, lib.incoming?.added)
-                lib.stopJob()
-                if lib.sheet == .ingest { lib.sheet = nil }
+                if lib.importDraft == nil { lib.stopJob() }
+                lib.discardImport()
                 lib.offeredCard = nil
                 lib.importCards.removeAll()
                 // The import may have just finished and reported its failed photos.
                 lib.error = [notice, lib.error].compactMap { $0 }.joined(separator: "\n")
             }
             .onChange(of: lib.importCards) { offers.removeAll(where: lib.importCards.contains) }
-            .onChange(of: lib.sheet) {
-                if lib.sheet != .ingest {
-                    lib.offeredCard = nil
-                    if lib.job == nil { lib.importCards.removeAll() }
-                }
-            }
             .onChange(of: lib.job == nil) {
-                if lib.job == nil { lib.importCards.removeAll() }
+                if lib.job == nil, lib.importDraft == nil { lib.importCards.removeAll() }
             }
     }
 }

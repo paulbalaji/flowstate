@@ -12,6 +12,8 @@ struct ImportBrowser: View {
     var other: (() -> Void)?
     var foundCard: ((URL) -> Void)?
 
+    var recent = [URL]()
+
     @ViewState private var history = [URL]()
     @ViewState private var volumes = [BrowserPlace]()
     @ViewState private var children = [BrowserPlace]()
@@ -36,7 +38,7 @@ struct ImportBrowser: View {
                     .disabled(!selected || folder.path == "/")
                 tool("Refresh folders", "arrow.clockwise") { refresh() }
             }.padding(.leading, Style.edge).padding(.trailing, Style.edge - 7).frame(height: 36)
-            if importing && selected {
+            if importing && selected && foundCard == nil {
                 Text(folder.path).font(.fileName(Style.body)).foregroundStyle(Color.quietInk)
                     .textSelection(.enabled).lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -46,6 +48,7 @@ struct ImportBrowser: View {
                 currentFolder
             }
 
+            if foundCard != nil { pathEntry.help(folder.path) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if let problem { message(problem) }
@@ -62,11 +65,14 @@ struct ImportBrowser: View {
                         }
                     }
                     let drives = volumes.filter { foundCard == nil || !$0.card }
-                    if !importing { group("Places", BrowserPlace.places) }
+                    if !importing || foundCard != nil { group("Places", BrowserPlace.places) }
                     if !drives.isEmpty { group(importing ? "Drives" : "Volumes", drives) }
                     if loading != nil { message("Reading folders…") }
-                    let folders = importing && !selected ? BrowserPlace.places : children
+                    let folders = importing && !selected && foundCard == nil ? BrowserPlace.places : children
                     if !folders.isEmpty { group("Folders", folders) }
+                    if !recent.isEmpty {
+                        group("Recent folders", recent.map { BrowserPlace(url: $0, name: $0.lastPathComponent) })
+                    }
                 }.padding(.horizontal, Style.edge).padding(.bottom, 6)
             }.id(displayed)
 
@@ -117,6 +123,10 @@ struct ImportBrowser: View {
         .accessibilityLabel("Select current \(title.lowercased()) folder, \(folder.path)")
         .help(folder.path)
 
+        pathEntry
+    }
+
+    private var pathEntry: some View {
         HStack(spacing: 2) {
             StudioField("Go to folder", text: $location, path: true)
                 .focused($editingPath)

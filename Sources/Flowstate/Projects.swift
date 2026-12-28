@@ -409,7 +409,7 @@ final class Projects {
     }
 
     func chooseClassic() {
-        guard let library, !busy else { return }
+        guard let library, !busy || library.sheet == .ingest && library.job == nil else { return }
         let panel = NSOpenPanel()
         panel.title = "Import Lightroom Catalogue"
         panel.message = "Choose a Lightroom Classic catalogue to review. Originals stay in place."

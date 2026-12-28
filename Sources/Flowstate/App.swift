@@ -324,7 +324,8 @@ struct Workspace: View {
             let layout = WorkspaceLayout(size: geometry.size, leftVisible: state.sidebar && !state.full,
                                          rightVisible: state.inspector && !state.full && lib.active != nil)
             Group {
-                if let trial = lib.presetTrial {
+                if lib.sheet == .ingest { Color.well }
+                else if let trial = lib.presetTrial {
                     trySelection(trial, size: geometry.size)
                 } else if let session = lib.comparison {
                     VStack(spacing: 0) {
@@ -339,8 +340,12 @@ struct Workspace: View {
         .environment(\.focusPhoto, focusPhoto)
         .background(WorkspaceKeys(focus: lib.keyboard, presenting: lib.presenting, suspendHover: lib.suspendHover, handle: handle))
         .dropDestination(for: URL.self) { urls, _ in
-            guard !projects.busy, urls.count == 1, let url = urls.first else { return false }
-            return lib.findOriginal(url)
+            guard !projects.busy, let url = urls.first, urls.allSatisfy(\.isFileURL) else { return false }
+            // A single exported photo still finds the edit it came from.
+            if urls.count == 1, !url.hasDirectoryPath, !lib.photos.isEmpty { return lib.findOriginal(url) }
+            lib.droppedFiles = urls
+            lib.sheet = .ingest
+            return true
         }
         .studioOverlay(presented: lib.originalSearch != nil, cancel: lib.cancelPresentation) {
             if let search = lib.originalSearch { FindOriginal(lib: lib, search: search) }
@@ -397,7 +402,16 @@ struct Workspace: View {
                 .padding(Style.margin).frame(width: 420).dialogueSurface()
             }
         }
-        .studioOverlay(presented: lib.sheet != nil, cancel: lib.cancelPresentation) {
+        .overlay {
+            if let draft = lib.importDraft {
+                ImportWorkspace(lib: lib, projects: projects).id(draft)
+                    .accessibilityElement(children: .contain)
+                    .opacity(lib.sheet == .ingest ? 1 : 0)
+                    .disabled(lib.sheet != .ingest).allowsHitTesting(lib.sheet == .ingest)
+                    .accessibilityHidden(lib.sheet != .ingest)
+            }
+        }
+        .studioOverlay(presented: lib.sheet != nil && lib.sheet != .ingest, cancel: lib.cancelPresentation) {
             if let sheet = lib.sheet {
                 Group {
                     switch sheet {
@@ -410,7 +424,7 @@ struct Workspace: View {
                     case .perspective:
                         if let photo = lib.sheetSource { PerspectiveGuides(lib: lib, drawn: photo) }
                     case .classicImport: ClassicSheet(lib: lib, project: projects.title)
-                    case .ingest: ImportWorkspace(lib: lib).padding(12)
+                    case .ingest: EmptyView()
                     case .findOriginals: FindOriginals(lib: lib)
                     case .statistics: StatisticsSheet(photos: lib.statisticsPhotos, scope: lib.scope.title, dismiss: lib.cancelPresentation)
                     default: Dialog(lib: lib, sheet: sheet)
@@ -1109,6 +1123,18 @@ struct Workspace: View {
         }
         if lib.presenting, event.keyCode == 53 {
             if !event.isARepeat { lib.cancelPresentation() }
+            return true
+        }
+        if lib.sheet == .ingest, lib.error == nil, let input = WorkspaceShortcut.input(event),
+           let key = WorkspaceShortcut.resolve(input, modifiers: event.modifierFlags) {
+            switch key {
+            case .grid, .develop, .loupe:
+                lib.sheet = nil
+                if lib.current != nil { lib.send(key) }
+            case .export: lib.sheet = .export
+            case .ingest: break
+            default: return false
+            }
             return true
         }
         // A number opens a moment before it has the keyboard. Digits typed meanwhile must not rate the photo.

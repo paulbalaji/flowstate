@@ -709,6 +709,9 @@ final class Library {
             if let sheetSource { readOrientation(of: [sheetSource]) }
             if sheet == nil { editingPreset = nil }
             if sheet != .export { exportNotice = nil }
+            if sheet == .ingest, importDraft == nil || offeredCard != nil || !reviewAdditions.isEmpty || !droppedFiles.isEmpty {
+                importDraft = UUID()
+            }
             if sheet != .ingest { reviewAdditions = [] }
             if sheet != .findOriginals { reviewingMoves = false; locatingFolder = nil }
         }
@@ -721,6 +724,17 @@ final class Library {
     var reviewAdditions = [URL]()
     var locatingFolder: URL?
     var reviewingMoves = false
+    // Only a new source, explicit cancellation or a confirmed import ends a draft.
+    var importDraft: UUID?
+    var droppedFiles = [URL]()
+    var recentSources = [URL]()
+    func discardImport() {
+        importDraft = nil
+        droppedFiles = []
+        offeredCard = nil
+        if job == nil { importCards.removeAll() }
+        if sheet == .ingest { sheet = nil }
+    }
     var offeredCard: URL?
     var importCards = Set<URL>()
     /// The photos of the last export that have no file yet.
@@ -3048,7 +3062,7 @@ extension Library {
     }
 
     func reviewClassic(_ url: URL) {
-        guard job == nil, !presenting, WorkspaceKeys.finishEntry() else { return }
+        guard job == nil, (!presenting || sheet == .ingest), WorkspaceKeys.finishEntry() else { return }
         classicPlan = nil
         classicDone = false
         classicProgress = 0

@@ -1898,7 +1898,7 @@ let menuCheck = "--check-menu"
         try named.someoneHasKeys(after: "Import, \(turn) time,")
         try named.key(125, "\u{F701}")
         try waitFor("↓ does not choose the first name, \(turn) time: \(named.state)") { named.spoken.isSelected("Cy Moss") }
-        try named.click("Cancel")
+        try named.click("Clear")
         try named.photoHasKeys(after: "Import")
     }
     let empty = try stage([])
@@ -1913,7 +1913,7 @@ let menuCheck = "--check-menu"
         try empty.click("Copy")
         for _ in 0..<10 { try nextTurn("Copy did not open") }
         guard empty.window.firstResponder === empty.window else { throw Failure("Add and Copy move the keyboard: \(empty.state)") }
-        try empty.click("Cancel")
+        try empty.click("Clear")
         try empty.photoHasKeys(after: "Import")
         empty.lib.beginPreset()
         try empty.someoneHasKeys(after: "Save Preset, \(turn) time,")
@@ -2021,6 +2021,13 @@ private struct LateField: View {
 
     try open()
     try untouched("Opening Import")
+    try click("2.jpg")
+    try key(5, "g")
+    guard lib.sheet == nil else { throw Failure("G stays in Import") }
+    try stage.key(34, "i", [.command, .shift])
+    try nextTurn("Import did not reopen")
+    guard spoken.contains("Import 2 photos"), !spoken.isSelected("2.jpg") else { throw Failure("Leaving Import lost the ticks") }
+    try click("2.jpg")
     try click("Track this folder")
     try stage.clickField("Photographer")
     // Each of these is a shortcut in the grid.
@@ -2042,8 +2049,8 @@ private struct LateField: View {
     }
     try click("Import")
     try untouched("A lost drive")
-    try click("Cancel")
-    guard lib.sheet == nil else { throw Failure("Cancel does not close Import") }
+    try click("Clear")
+    guard lib.sheet == nil else { throw Failure("Clear does not close Import") }
 
     try open()
     try click("Track this folder")
@@ -2073,7 +2080,7 @@ private struct LateField: View {
     try click("2.jpg")
     try stage.click("3.jpg", modifiers: .shift)
     guard spoken.contains("Import 1 photo"), spoken.isSelected("1.jpg") else { throw Failure("Shift-click does not untick a range") }
-    try click("Cancel")
+    try click("Clear")
 
     // Closing the window in the middle of a review stops the folder watch, not the import.
     try add(4...9)
@@ -2419,7 +2426,7 @@ private struct LateField: View {
     guard spoken.texts.contains("5 photos are already in DROP 2"), spoken.isSelected(pair), !spoken.isSelected("6.jpg") else {
         throw Failure("Import trusts a drive that is away: \(spoken.texts)")
     }
-    try stage.click("Cancel")
+    try stage.click("Clear")
     try manager.moveItem(at: away, to: drop1)
     lib.monitor?.request()
     try done("The drive")
@@ -2473,14 +2480,14 @@ private struct LateField: View {
     try none.open(plain, "Import 2 photos")
     guard !none.spoken.contains("Someone new…"), none.spoken.contains("Photographer") else { throw Failure("A project without names shows a list") }
     try none.click("Copy")
-    try none.click("Cancel")
+    try none.click("Clear")
 
     let one = try stage(["Ann Lee"])
     defer { one.close() }
     try one.open(plain, "Import 2 photos")
     guard order(one, ["Someone new…", "Ann Lee", "From the photo"]) == ["From the photo", "Ann Lee", "Someone new…"], one.spoken.isSelected("From the photo"),
           !one.spoken.isSelected("Ann Lee") else { throw Failure("One name: \(one.spoken.labels)") }
-    try one.click("Cancel")
+    try one.click("Clear")
 
     // Three, the last import by Cy.
     let three = try stage(["Ann Lee", long, "Cy Moss"]), lib = three.lib, spoken = three.spoken
@@ -2533,7 +2540,7 @@ private struct LateField: View {
     guard order(three, ["Cy Moss", "Ann Lee", "From the photo"]) == ["From the photo", "Ann Lee", "Cy Moss"], spoken.isSelected("From the photo") else {
         throw Failure("The camera chooses someone")
     }
-    try three.click("Cancel")
+    try three.click("Clear")
 
     // Thirty scroll. The panel keeps its size, also in the smallest window.
     let crowd = (1...30).map { String(format: "Person %02d", $0) }, many = try stage(crowd)
@@ -2641,7 +2648,7 @@ private struct LateField: View {
     try stage.photoHasKeys(after: "Escape while typing")
     try stage.open(one, "Import 1 photo")
     expect("From the photo", "Import after Escape")
-    try stage.click("Cancel")
+    try stage.click("Clear")
     guard wrong.isEmpty else { throw Failure(wrong.joined(separator: " | ")) }
     return true
 }
