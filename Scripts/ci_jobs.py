@@ -21,10 +21,9 @@ RULES = [
     ("README.md", SITE), ("CHANGELOG.md", SITE), ("AGENTS.md", SITE), ("LICENSE", SITE), (".gitignore", SITE),
     ("Scripts/website.py", SITE), ("Scripts/link_previews.py", SITE),
     (".github/", JOBS), ("build.zig", JOBS), ("Package.swift", JOBS), ("Zig/", JOBS),
-    ("Scripts/zig.sh", JOBS), ("Scripts/host.sh", JOBS), ("Scripts/package.sh", JOBS),
+    ("Scripts/zig.sh", JOBS), ("Scripts/host.sh", JOBS), ("Scripts/package.sh", JOBS), ("Scripts/check-swift.sh", JOBS),
     ("Scripts/run_tests.py", JOBS), ("Scripts/ci_jobs.py", JOBS),
     ("Resources/", APP), ("Scripts/icon.swift", APP), ("Scripts/icon/", APP),
-    ("Scripts/check-swift.sh", {"tools"}),
     ("Scripts/install.sh", {"package", "install-15"}),
     ("Scripts/synthetic_dng.py", {"tools", "native"}),
     # Run by hand, or read by the Python tests at most.
