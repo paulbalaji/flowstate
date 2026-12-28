@@ -5,15 +5,16 @@ import SwiftUI
 struct PhotographerList: View {
     @Binding var name: String
     /// Someone new is being typed in.
-    @Binding var adding: Bool
+    let adding: Bool
     let people: [String]
     /// The only one in the project who has used this camera.
     let regular: String?
     /// How many full rows show at once. The rest scroll.
     let rows: Int
-    @FocusState.Binding var focused: Bool
+    let focused, onNew: Bool
     @FocusState.Binding var typing: Bool
-    @ViewState private var onNew = false
+    let choose: (String) -> Void
+    let add: () -> Void
 
     private static let row: CGFloat = 24
     private var choices: [String] { [""] + people }
@@ -37,16 +38,7 @@ struct PhotographerList: View {
                 .frame(height: height)
                 // Add and Copy each have a list, and the window can shrink.
                 .onChange(of: rows, initial: true) { scroll.scrollTo(credit) }
-                .focusable().focusEffectDisabled().focused($focused)
-                .onKeyPress(keys: [.upArrow, .downArrow, .return, .space]) { press in
-                    switch press.key {
-                    case .upArrow, .downArrow: move(press.key == .upArrow ? -1 : 1, scroll)
-                    default:
-                        guard onNew else { return .ignored }
-                        add()
-                    }
-                    return .handled
-                }
+                .onChange(of: credit) { if !adding { scroll.scrollTo(credit) } }
                 Hairline()
                 if adding {
                     TextField("Name", text: $name).textFieldStyle(.plain).focused($typing)
@@ -83,28 +75,6 @@ struct PhotographerList: View {
         .help(help)
         .accessibilityLabel(title).accessibilityValue(note ?? "")
         .accessibilityAddTraits(chosen ? .isSelected : [])
-    }
-
-    private func choose(_ person: String) {
-        (adding, onNew, name) = (false, false, person)
-        focused = true
-    }
-
-    private func add() {
-        (adding, onNew, name) = (true, false, "")
-        // The field isn't there yet.
-        Task { typing = true }
-    }
-
-    private func move(_ step: Int, _ scroll: ScrollViewProxy) {
-        if onNew {
-            if step < 0 { onNew = false }
-            return
-        }
-        guard let index = choices.firstIndex(of: credit) else { return choose("") }
-        guard choices.indices.contains(index + step) else { onNew = step > 0; return }
-        choose(choices[index + step])
-        scroll.scrollTo(choices[index + step])
     }
 
     /// Whoever imported last, then everyone else by name.
