@@ -43,17 +43,32 @@ func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoC
 struct MainView: View {
     let projects: Projects
     @Binding var canvasShade: Int
+    @FocusState private var onBar: Bool
+
+    private var hasMetal: Bool { MTLCreateSystemDefaultDevice() != nil }
+    /// Most projects open before anyone could read this.
+    private var opening: Bool { projects.opening && (projects.slow || !projects.opensFromWall) }
 
     var body: some View {
+        GeometryReader { area in
+            VStack(spacing: 0) {
+                TopBar(projects: projects, width: area.size.width, reserved: area.safeAreaInsets.top, empty: !hasMetal || opening)
+                    .focused($onBar).focusSection()
+                screen.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }.ignoresSafeArea(edges: .top)
+        }
+        .background(Color.well.ignoresSafeArea())
+    }
+
+    private var screen: some View {
         Group {
-            if MTLCreateSystemDefaultDevice() == nil {
+            if !hasMetal {
                 ContentUnavailableView("flowstate needs Metal to show photos.", systemImage: "exclamationmark.triangle")
-            } else if projects.opening, projects.slow || !projects.opensFromWall {
-                // Most projects open before anyone could read this.
+            } else if opening {
                 if projects.slow { OpeningProject(projects: projects) } else { Color.well }
             } else if let library = projects.library {
                 Group {
-                    if projects.showsWall { Wall(projects: projects) }
+                    if projects.showsWall { Wall(projects: projects, onBar: onBar) }
                     else {
                         Workspace(lib: library, projects: projects, canvasShade: $canvasShade)
                             .onAppear { DispatchQueue.main.async { projects.shown() } }
@@ -64,7 +79,7 @@ struct MainView: View {
                 .onAppear { library.loadPresets() }
                 .onDisappear { if !projects.opening, library.keepTool() { library.savePosition() } }
                 .id(ObjectIdentifier(library))
-            } else { Wall(projects: projects) }
+            } else { Wall(projects: projects, onBar: onBar) }
         }
     }
 }
@@ -95,8 +110,7 @@ struct Flowstate: App {
 
     private var initialSize: CGSize {
         guard let screen = NSScreen.main else { return WorkspaceLayout.defaultSize }
-        let content = NSWindow.contentRect(forFrameRect: screen.visibleFrame, styleMask: .titled)
-        return WorkspaceLayout.initialSize(available: content.size)
+        return WorkspaceLayout.initialSize(available: screen.visibleFrame.size)
     }
 
     var body: some Scene {
@@ -124,6 +138,7 @@ struct Flowstate: App {
                 NSApp.activate(ignoringOtherApps: true)
             }
         }
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: size.width, height: size.height)
         .commands {
             CommandGroup(replacing: .appInfo) {
@@ -155,11 +170,11 @@ struct Flowstate: App {
             CommandGroup(replacing: .newItem) {
                 ProjectActions(projects: projects, library: library)
                 Divider()
-                Button("Import…") { library?.sheet = .ingest }.keyboardShortcut("i")
+                Button("Import…") { library?.show(.importing) }.keyboardShortcut("i")
                     .disabled(projects.busy || library == nil)
                 Button("Import Lightroom Catalogue…") { projects.chooseClassic() }
                     .disabled(projects.busy || library == nil)
-                Button("Export…") { library?.sheet = .export }.keyboardShortcut("e")
+                Button("Export…") { library?.show(.export) }.keyboardShortcut("e")
                     .disabled(projects.busy || library?.current == nil)
                 Button("Export Again") { library?.exportAgain() }
                     .keyboardShortcut("e", modifiers: [.option, .shift, .command])
@@ -288,13 +303,6 @@ struct Workspace: View {
 
     private var adjustment: AdjustmentTarget? { selectedAdjustment?.available(in: lib) }
 
-    func module(_ title: String, develop: Bool, height: CGFloat) -> some View {
-        let active = lib.develop == develop
-        return Button { lib.send(develop ? .develop : .grid); browsing = true } label: {
-            Text(title).font(.system(size: Style.heading, weight: .medium))
-        }.buttonStyle(ModuleButtonStyle(active: active, height: height)).disabled(develop && lib.current == nil)
-    }
-
     private var single: Bool { lib.develop || lib.loupe }
     private enum NativeView: Equatable { case grid, compare, photo(String) }
 
@@ -327,10 +335,7 @@ struct Workspace: View {
                 if let trial = lib.presetTrial {
                     trySelection(trial, size: geometry.size)
                 } else if let session = lib.comparison {
-                    VStack(spacing: 0) {
-                        moduleBar(height: layout.header)
-                        CompareView(lib: lib, session: session)
-                    }
+                    CompareView(lib: lib, session: session)
                 } else { workspace(layout, size: geometry.size) }
             }
                 .frame(width: geometry.size.width, height: geometry.size.height)
@@ -410,7 +415,7 @@ struct Workspace: View {
                     case .perspective:
                         if let photo = lib.sheetSource { PerspectiveGuides(lib: lib, drawn: photo) }
                     case .classicImport: ClassicSheet(lib: lib, project: projects.title)
-                    case .ingest: ImportWorkspace(lib: lib).padding(12)
+                    case .ingest: ImportWorkspace(lib: lib).padding([.horizontal, .bottom], 12)
                     case .findOriginals: FindOriginals(lib: lib)
                     case .statistics: StatisticsSheet(photos: lib.statisticsPhotos, scope: lib.scope.title, dismiss: lib.cancelPresentation)
                     default: Dialog(lib: lib, sheet: sheet)
@@ -460,6 +465,7 @@ struct Workspace: View {
             lib.cancelSlider()
             if sliderFocused == true, !lib.presenting { photoTakesKeys() }
         }
+        .onChange(of: lib.keyboard.photoAsked) { photoTakesKeys() }
         .onChange(of: lib.presenting) {
             lib.cancelSlider()
             if lib.presenting { browsing = false; return }
@@ -494,7 +500,6 @@ struct Workspace: View {
 
     private func workspace(_ layout: WorkspaceLayout, size: CGSize) -> some View {
         VStack(spacing: 0) {
-            if state.header && !state.full { moduleBar(height: layout.header).focusSection() }
             HStack(spacing: layout.gap) {
                 if layout.left > 0 { leftPanel(layout).focusSection() }
                 VStack(spacing: 0) {
@@ -504,7 +509,7 @@ struct Workspace: View {
                         if lib.photos.isEmpty {
                             VStack(spacing: 12) {
                                 Text("No photos yet").font(.system(size: Style.title, weight: .medium)).foregroundStyle(Color.ink)
-                                Button("Import photos…") { lib.sheet = .ingest }
+                                Button("Import photos…") { lib.show(.importing) }
                                     .buttonStyle(StudioButtonStyle(primary: true)).disabled(lib.job != nil)
                             }
                         } else { stage }
@@ -550,21 +555,6 @@ struct Workspace: View {
         }
     }
 
-    func moduleBar(height: CGFloat) -> some View {
-        HStack(spacing: 0) {
-            Wordmark().foregroundStyle(Color.quietInk).padding(.trailing, 16)
-            Button { projects.showWall() } label: {
-                Text(projects.title).lineLimit(1).truncationMode(.middle).padding(.horizontal, 6)
-            }
-            .buttonStyle(ToolButtonStyle(word: true, width: nil)).disabled(!projects.canShowWall)
-            .help("Projects (⇧⌘O)").accessibilityLabel("\(projects.title), show projects")
-            .padding(.leading, -6).frame(maxWidth: 235, alignment: .leading)
-            Spacer()
-            module("Library", develop: false, height: height).help("Grid (G)")
-            module("Develop", develop: true, height: height).help("Develop (D)")
-        }.padding(.horizontal, 10).frame(height: height).background(Color.well)
-    }
-
     func leftPanel(_ layout: WorkspaceLayout) -> some View {
         VStack(spacing: 0) {
             if let photo = lib.active {
@@ -583,24 +573,15 @@ struct Workspace: View {
                 }.padding(.bottom, Style.groupGap)
             }
             Sidebar(lib: lib).padding(.top, lib.active == nil ? Style.edge : 0)
-            Hairline()
-            HStack(spacing: 5) {
-                if lib.develop {
+            if lib.develop {
+                Hairline()
+                HStack(spacing: 5) {
                     Button { lib.beginSettings(.copySettings) } label: { Text("Copy…").frame(maxWidth: .infinity) }
                         .help("Choose settings to copy (⇧⌘C)")
                     Button { lib.paste() } label: { Text("Paste").frame(maxWidth: .infinity) }
                         .disabled(!lib.canPaste).help("Paste copied settings (⇧⌘V)")
-                } else {
-                    Button { lib.sheet = .ingest } label: { Text("Import…").frame(maxWidth: .infinity) }
-                        .disabled(lib.job != nil).help("Import (⇧⌘I)")
-                    let singleSelection = lib.selected.count == 1 && (lib.visible.count > 1 || lib.activeStack != nil)
-                    Button { lib.sheet = .export } label: {
-                        Text(singleSelection ? "Export 1 photo…" : "Export…")
-                            .frame(minWidth: singleSelection ? 102 : nil, maxWidth: .infinity)
-                    }
-                    .disabled(lib.current == nil || lib.job != nil).help("Export (⇧⌘E)")
-                }
-            }.buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).frame(height: 41)
+                }.buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).frame(height: 41)
+            }
         }.frame(width: layout.left).background(Color.panel).clipped()
     }
 
@@ -1189,7 +1170,7 @@ struct Workspace: View {
         tabbing = false
         if event.isARepeat && !key.allowsRepeat { return true }
         if key == .ingest {
-            if lib.job == nil { lib.sheet = .ingest }
+            lib.show(.importing)
             return true
         }
         // A hidden panel can take the focused control with it.
@@ -1197,7 +1178,7 @@ struct Workspace: View {
         guard let photo = lib.active else { return false }
         if lib.send(key) || lib.cull(key) { return true }
         switch key {
-        case .export: if lib.job == nil { lib.sheet = .export }
+        case .export: lib.show(.export)
         case .adjust(let direction, let coarse, let fine):
             guard let adjustment else { return false }
             adjustment.step(direction, coarse: coarse, fine: fine, in: lib)
@@ -1219,7 +1200,7 @@ struct Workspace: View {
         // Consumed above by Zig or the import handler. Enumerate them so
         // adding a command always requires an explicit routing decision.
         case .heal, .hideSpots, .deleteSpot, .swapCropAspect, .finishTool, .mask, .gradient, .maskOverlay, .invertMask, .deleteMask, .stepMask, .renameMask, .brushSize, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,
-             .compare, .zoom, .before, .space, .panels, .escape, .header, .strip, .sidebar, .inspector,
+             .compare, .zoom, .before, .space, .panels, .escape, .strip, .sidebar, .inspector,
              .toolbar, .resize, .magnify, .ingest: return false
         }
         return true

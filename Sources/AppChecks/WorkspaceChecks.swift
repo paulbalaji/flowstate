@@ -282,6 +282,7 @@ import os
         check("Projects: open, go back, type a name and use the arrows with real clicks and keys, and nothing opens during an export") {
             try checkWall(root)
         }
+        check("One bar for the window’s buttons, the project and the four views, with clicks, drags, double-clicks and keys") { try checkTopBar(root) }
         check("nothing of a project runs or starts once another opens, Back Up holds the switch, and a rejected photo leaves the tile") {
             try checkSwitching(root)
             return true
@@ -713,7 +714,7 @@ private func checkImportMode() throws {
     guard ratio(.restInk, .panel) > usable, usable >= 6, usable > 2.5 * inactive else { throw Failure("Increase Contrast or disabled text") }
 }
 
-final class PointerWindow: NSWindow {
+class PointerWindow: NSWindow {
     var key = true
     var mouse = CGPoint(x: -10, y: -10)
     /// What macOS says about the button, whether or not the release arrived.
@@ -1798,8 +1799,11 @@ let menuCheck = "--check-menu"
 
     init(_ lib: Library) throws {
         self.lib = lib
-        spoken = try SpokenView(Workspace(lib: lib, projects: Projects(library: lib), canvasShade: .constant(Style.canvasShade))
-            .modifier(CardMonitor(lib: lib)), in: window)
+        let projects = Projects(library: lib), width = window.frame.width
+        spoken = try SpokenView(VStack(spacing: 0) {
+            TopBar(projects: projects, width: width, reserved: 0, empty: false)
+            Workspace(lib: lib, projects: projects, canvasShade: .constant(Style.canvasShade)).modifier(CardMonitor(lib: lib))
+        }, in: window)
         window.orderBack(nil)
         try waitFor("No workspace key monitor") { lib.keyboard.view?.handle != nil && lib.monitor != nil }
     }
@@ -1869,7 +1873,7 @@ let menuCheck = "--check-menu"
     func open(_ card: URL, _ button: String) throws {
         // Import starts in the last card, or else in the user's Pictures.
         lib.offeredCard = card
-        try click("Import…")
+        try click(Page.importing.rawValue)
         if spoken.texts.contains(where: { $0.hasPrefix("Choose a folder on the left") }) { throw Failure("Import asks for a folder that is already chosen") }
         try waitFor("The folder was not listed") { self.spoken.contains(button) }
     }
@@ -2013,6 +2017,8 @@ private struct LateField: View {
         try stage.open(shoot, "Import 3 photos")
         try waitFor("Import does not offer to track the folder") { spoken.contains("Track this folder") }
     }
+    /// The top bar has an Import too.
+    func buttons(_ name: String) -> Int { spoken.all().filter { spoken.label($0) == name }.count }
     func untouched(_ what: String) throws {
         guard lib.job == nil, lib.photos.map(\.url) == [first], lib.photos[0].rating == 0, lib.photos[0].flag == .none,
               lib.trackedFolders.isEmpty, try catalogue.trackedFolders().isEmpty, try catalogue.importDestinations().isEmpty,
@@ -2036,11 +2042,11 @@ private struct LateField: View {
 
     try open()
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didUnmountNotification, object: nil, userInfo: [NSWorkspace.volumeURLUserInfoKey: shoot])
-    try waitFor("Import keeps the photos of a lost drive") { spoken.contains("Import") && !spoken.contains("Import 3 photos") }
+    try waitFor("Import keeps the photos of a lost drive") { buttons("Import") == 2 && !spoken.contains("Import 3 photos") }
     guard spoken.texts.contains("Drive disconnected. Choose another source.") || spoken.contains("Drive disconnected. Choose another source.") else {
         throw Failure("Import does not say that the drive is gone")
     }
-    try click("Import")
+    try spoken.press("Import", last: true)
     try untouched("A lost drive")
     try click("Cancel")
     guard lib.sheet == nil else { throw Failure("Cancel does not close Import") }
@@ -2060,9 +2066,9 @@ private struct LateField: View {
 
     // The same folder again.
     lib.offeredCard = shoot
-    try click("Import…")
+    try click(Page.importing.rawValue)
     try waitFor("Import does not say what is already in the catalogue") { spoken.texts.contains("3 photos are already in the catalogue") }
-    guard spoken.contains("Import"), !spoken.isSelected("1.jpg") else { throw Failure("Import offers photos that are already in the catalogue") }
+    guard buttons("Import") == 2, !spoken.isSelected("1.jpg") else { throw Failure("Import offers photos that are already in the catalogue") }
     try click("Select photos already in the project")
     guard spoken.contains("Import 3 photos"), spoken.isSelected("1.jpg") else { throw Failure("Photos in the catalogue cannot be ticked") }
     try click("Deselect photos already in the project")
@@ -2136,7 +2142,7 @@ private struct LateField: View {
     try waitFor("No export plan") { plan != nil }
     lib.previousExport = try plan?.get()
     func open() throws {
-        try stage.click("Export…")
+        try stage.click(Page.export.rawValue)
         try waitFor("Export does not offer the last folder: \(stage.spoken.texts)") { stage.spoken.texts.contains(folder.path) && stage.spoken.contains(tick) }
         try stage.click(tick)
     }
@@ -2426,7 +2432,7 @@ private struct LateField: View {
 
     // Someone who ticks them wants them in DROP 2.
     lib.offeredCard = card
-    try stage.click("Import…")
+    try stage.click(Page.importing.rawValue)
     try waitFor("Import does not name both folders") { spoken.texts.contains("10 photos are already in DROP 1 and DROP 2") }
     try stage.click("Select photos already in the project")
     try stage.click("Copy")
@@ -4785,14 +4791,14 @@ func checkMixedDeliveries(_ root: URL) throws {
     var failures = [String]()
     // On the photo Tab and Shift-Tab hide panels, and the same key brings them back.
     let tab: [(key: String, flags: NSEvent.ModifierFlags)] = [("\u{19}", .shift), ("\t", [])]
-    func panels() -> [Bool] { [lib.workspace.sidebar, lib.workspace.inspector, lib.workspace.header, lib.workspace.strip] }
-    let shown = [true, true, true, true]
+    func panels() -> [Bool] { [lib.workspace.sidebar, lib.workspace.inspector, lib.workspace.strip] }
+    let shown = [true, true, true]
     func hides(_ step: String, _ flags: NSEvent.ModifierFlags = []) throws {
         for (key, shift) in tab {
             try press(48, key, flags.union(shift))
             let hidden = panels()
             try press(48, key, flags.union(shift))
-            guard hidden == [false, false, shift.isEmpty, shift.isEmpty], panels() == shown else {
+            guard hidden == [false, false, shift.isEmpty], panels() == shown else {
                 throw Failure("\(shift.isEmpty ? "Tab" : "Shift-Tab") \(step) shows \(hidden), then \(panels())")
             }
         }
@@ -5031,7 +5037,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     // Search lives in the Library, below the navigator and its heading.
     lib.send(.grid)
     try update()
-    let search = CGPoint(x: layout.left / 2, y: layout.header + Style.headerHeight + layout.navigator + Style.groupGap + 12)
+    let search = CGPoint(x: layout.left / 2, y: Style.headerHeight + layout.navigator + Style.groupGap + 12)
     try clickText(search)
     _ = try editor("Search did not start")
     try press(7, "x")
@@ -6244,9 +6250,9 @@ private final class CountedHost<Content: View>: NSHostingView<Content> {
     func isSelected(_ name: String) -> Bool {
         all().contains { label($0) == name && $0.responds(to: Selector(("isAccessibilitySelected"))) && $0.value(forKey: "accessibilitySelected") as? Bool == true }
     }
-    func press(_ name: String) throws {
-        let action = Selector(("accessibilityPerformPress"))
-        guard let target = all().first(where: { label($0) == name && $0.responds(to: action) }), target.perform(action) != nil else {
+    func press(_ name: String, last: Bool = false) throws {
+        let action = Selector(("accessibilityPerformPress")), named = all().filter { label($0) == name && $0.responds(to: action) }
+        guard let target = last ? named.last : named.first, target.perform(action) != nil else {
             throw Failure("VoiceOver cannot press \(name)")
         }
     }

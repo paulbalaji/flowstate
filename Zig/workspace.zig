@@ -16,7 +16,6 @@ pub const Workspace = extern struct {
     compare: bool = false,
     before: bool = false,
     auto_sync: bool = false,
-    header: bool = true,
     sidebar: bool = true,
     inspector: bool = true,
     toolbar: bool = true,
@@ -132,13 +131,10 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
             s.magnify(if (cmd.value > 0) @min(2, s.zoom + 1) else s.zoom -| 1);
         },
         .panels => {
-            const show = !(s.sidebar or s.inspector or (cmd.shift and (s.strip or s.header)));
+            const show = !(s.sidebar or s.inspector or (cmd.shift and s.strip));
             s.sidebar = show;
             s.inspector = show;
-            if (cmd.shift) {
-                s.strip = show;
-                s.header = show;
-            }
+            if (cmd.shift) s.strip = show;
         },
         .escape => {
             // First only the tool, so the zoom you work at stays.
@@ -153,7 +149,6 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
             sg_end_tools(s);
         },
         .finish_tool => sg_end_tools(s),
-        .header => s.header = !s.header,
         .strip => s.strip = !s.strip,
         .sidebar => s.sidebar = !s.sidebar,
         .inspector => s.inspector = !s.inspector,
@@ -243,7 +238,7 @@ test "white balance samples only the edited frame" {
 test "panel visibility and photo navigation remain bounded" {
     var state = sg_workspace_init();
     _ = send(&state, .{ .action = .panels, .shift = true });
-    try std.testing.expect(!state.sidebar and !state.inspector and !state.strip and !state.header);
+    try std.testing.expect(!state.sidebar and !state.inspector and !state.strip);
     _ = send(&state, .{ .action = .panels });
     try std.testing.expect(state.sidebar and state.inspector and !state.strip);
     try std.testing.expect(sg_neighbor(0, 2, -1) == -1 and sg_neighbor(0, 2, 1) == 1);

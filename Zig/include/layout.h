@@ -18,7 +18,7 @@ typedef struct {
 } sg_layout_defaults;
 
 typedef struct {
-    double left, right, canvas, gap, navigator, header;
+    double left, right, canvas, gap, navigator, project;
     double toolbar_height, toolbar_spacing, thumbnail_rail, status_height;
     double strip, strip_gap, strip_inset;
     sg_extent strip_cell;

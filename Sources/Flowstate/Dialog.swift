@@ -299,7 +299,7 @@ private struct ExportPanel: View {
 
     var body: some View {
         let plan = preview
-        let reason = managingPresets ? "Finish editing the preset." :
+        let reason = lib.job != nil ? "Wait for the photos that are being copied or exported." : managingPresets ? "Finish editing the preset." :
             (destination == nil ? lib.exportNotice ?? "Choose a folder." : plan.options == nil ? plan.text : nil)
         VStack(alignment: .leading, spacing: Style.groupGap) {
             HStack(spacing: Style.margin) {

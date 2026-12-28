@@ -290,9 +290,13 @@ import SQLite3
     }
     // A closed stack is one photo for a mark and for an export.
     try stage.key(35, "p")
-    guard lib.photos.filter({ $0.flag == .pick }).map(\.name) == ["10-02.jpg"], lib.selection.count == 1, spoken.contains("Export 1 photo…") else {
+    guard lib.photos.filter({ $0.flag == .pick }).map(\.name) == ["10-02.jpg"], lib.selection.count == 1 else {
         throw Failure("A mark on a closed stack reaches hidden photos")
     }
+    try stage.click(Page.export.rawValue)
+    try waitFor("Export doesn’t say that a closed stack is 1 photo") { spoken.contains("Export 1 photo") }
+    try stage.key(53, "\u{1b}")
+    try stage.photoHasKeys(after: "Export")
     let before = try stacked()
     let later = try writeBurst(4...5, minute: 10, in: shoot)
     lib.ingest(later, destination: nil, photographer: "")

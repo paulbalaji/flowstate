@@ -112,22 +112,6 @@ struct PanelActionStyle: ButtonStyle {
     }
 }
 
-struct ModuleButtonStyle: ButtonStyle {
-    let active: Bool
-    let height: CGFloat
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.isFocused) private var focused
-    @ViewState private var hovering = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(!enabled ? Color.disabledInk : active ? .active : hovering ? .ink : .restInk)
-            .padding(.horizontal, 10)
-            .frame(height: height).contentShape(Rectangle()).focusRing(focused).onHover { hovering = $0 }
-            .accessibilityAddTraits(active ? .isSelected : [])
-    }
-}
-
 /// AppKit draws its own placeholder too dark to read on this background.
 struct StudioField: View {
     private let placeholder: String
