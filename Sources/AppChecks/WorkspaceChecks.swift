@@ -1497,8 +1497,9 @@ let menuCheck = "--check-menu"
     copy.virtualCopy = "Second"
     copy.edits.exposure = -1
     var film = FinishingEdits()
-    (film.grain, film.grainType) = (20, .coarse)
+    (film.grain, film.grainType, film.vertical) = (20, .coarse, 10)
     copy.edits.finishing = film
+    copy.edits.crop = .square
     let stage = try ImportStage(base.appending(path: "Project"), photo: first, more: [raw, copy]), lib = stage.lib
     defer { stage.close(); lib.previousExport = nil }
     lib.selected = [raw.id, copy.id]
@@ -1532,7 +1533,8 @@ let menuCheck = "--check-menu"
     let written = ["raw-2.CR3", "raw-2.xmp", "raw.CR3", "raw.xmp"]
     guard try names() == written, try exposure("raw.xmp") == "1", try exposure("raw-2.xmp") == "-1",
           lib.previousExport?.options.writesLightroomEdits == true, lib.previousExport?.options.conflict == .skip,
-          lib.exportSummary?.title == "Exported for Lightroom", lib.exportSummary?.details == ["Changed · Grain uses the Standard type · raw-2.CR3"] else {
+          lib.exportSummary?.title == "Exported for Lightroom", lib.exportSummary?.details == ["Left out · Transform · raw-2.CR3", "Changed · Grain uses the Standard type · raw-2.CR3",
+                                         "Changed · Check the crop, which was made with Transform on · raw-2.CR3"] else {
         throw Failure("Export wrote \(try names()), \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
     }
     try stage.click("Done")

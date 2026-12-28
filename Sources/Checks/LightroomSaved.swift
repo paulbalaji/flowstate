@@ -1,4 +1,4 @@
-/// Five XMP files as Lightroom Classic 16.1 saved them (process 15.4), after it read our copies of public sample photos.
+/// XMP files as Lightroom Classic 16.1 saved them (process 15.4), after it read our copies of public sample photos.
 /// Only the fields that flowstate also writes are kept. The credit, keywords and edits are made up.
 enum LightroomSaved {
     static let files = [
@@ -24,11 +24,10 @@ enum LightroomSaved {
         crs:SplitToningHighlightHue="0" crs:SplitToningHighlightSaturation="0" crs:SplitToningBalance="0" crs:ColorGradeMidtoneHue="0"
         crs:ColorGradeMidtoneSat="0" crs:ColorGradeShadowLum="0" crs:ColorGradeMidtoneLum="0" crs:ColorGradeHighlightLum="0" crs:ColorGradeBlending="50"
         crs:ColorGradeGlobalHue="0" crs:ColorGradeGlobalSat="0" crs:ColorGradeGlobalLum="0" crs:LensManualDistortionAmount="0" crs:VignetteAmount="0"
-        crs:PerspectiveUpright="0" crs:PerspectiveVertical="0" crs:PerspectiveHorizontal="0" crs:PerspectiveRotate="0.0" crs:PerspectiveAspect="0"
-        crs:PerspectiveScale="100" crs:PerspectiveX="0.00" crs:PerspectiveY="0.00" crs:GrainAmount="0" crs:Glow="0" crs:PostCropVignetteAmount="0"
-        crs:ShadowTint="0" crs:RedHue="0" crs:RedSaturation="0" crs:GreenHue="0" crs:GreenSaturation="0" crs:BlueHue="0" crs:BlueSaturation="0"
-        crs:ToneCurveName2012="Linear" crs:CameraProfile="Adobe Standard" crs:HasSettings="True" crs:CropTop="0.10488" crs:CropLeft="0.226033"
-        crs:CropBottom="0.89512" crs:CropRight="0.773967" crs:CropAngle="6" crs:HasCrop="True" crs:AlreadyApplied="False"><dc:creator><rdf:Seq><rdf:li>Test
+        crs:GrainAmount="0" crs:Glow="0" crs:PostCropVignetteAmount="0" crs:ShadowTint="0" crs:RedHue="0" crs:RedSaturation="0" crs:GreenHue="0"
+        crs:GreenSaturation="0" crs:BlueHue="0" crs:BlueSaturation="0" crs:ToneCurveName2012="Linear" crs:CameraProfile="Adobe Standard"
+        crs:HasSettings="True" crs:CropTop="0.10488" crs:CropLeft="0.226033" crs:CropBottom="0.89512" crs:CropRight="0.773967" crs:CropAngle="6"
+        crs:HasCrop="True" crs:AlreadyApplied="False"><dc:creator><rdf:Seq><rdf:li>Test
         Photographer</rdf:li></rdf:Seq></dc:creator><dc:rights><rdf:Alt><rdf:li xml:lang="x-default">©
         Test</rdf:li></rdf:Alt></dc:rights><dc:subject><rdf:Bag><rdf:li>Canon EOS 5D Mark IV</rdf:li><rdf:li>flowstate
         test</rdf:li></rdf:Bag></dc:subject><crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255,
@@ -76,12 +75,10 @@ enum LightroomSaved {
         crs:SplitToningShadowSaturation="0" crs:SplitToningHighlightHue="0" crs:SplitToningHighlightSaturation="0" crs:SplitToningBalance="0"
         crs:ColorGradeMidtoneHue="0" crs:ColorGradeMidtoneSat="0" crs:ColorGradeShadowLum="0" crs:ColorGradeMidtoneLum="0" crs:ColorGradeHighlightLum="0"
         crs:ColorGradeBlending="50" crs:ColorGradeGlobalHue="0" crs:ColorGradeGlobalSat="0" crs:ColorGradeGlobalLum="0" crs:LensManualDistortionAmount="0"
-        crs:VignetteAmount="0" crs:PerspectiveUpright="0" crs:PerspectiveVertical="0" crs:PerspectiveHorizontal="0" crs:PerspectiveRotate="0.0"
-        crs:PerspectiveAspect="0" crs:PerspectiveScale="100" crs:PerspectiveX="0.00" crs:PerspectiveY="0.00" crs:GrainAmount="30" crs:GrainSize="25"
-        crs:GrainFrequency="50" crs:Glow="50" crs:GlowRange="50" crs:GlowWarmth="+20" crs:GlowSpread="50" crs:GlowStyle="1" crs:GlowDirection="0"
-        crs:GlowDirectionalSoftness="50" crs:PostCropVignetteAmount="0" crs:ShadowTint="0" crs:RedHue="0" crs:RedSaturation="0" crs:GreenHue="0"
-        crs:GreenSaturation="0" crs:BlueHue="0" crs:BlueSaturation="0" crs:ToneCurveName2012="Linear" crs:CameraProfile="Adobe Standard"
-        crs:HasSettings="True" crs:AlreadyApplied="False"><dc:creator><rdf:Seq><rdf:li>Test
+        crs:VignetteAmount="0" crs:GrainAmount="30" crs:GrainSize="25" crs:GrainFrequency="50" crs:Glow="50" crs:GlowRange="50" crs:GlowWarmth="+20"
+        crs:GlowSpread="50" crs:GlowStyle="1" crs:GlowDirection="0" crs:GlowDirectionalSoftness="50" crs:PostCropVignetteAmount="0" crs:ShadowTint="0"
+        crs:RedHue="0" crs:RedSaturation="0" crs:GreenHue="0" crs:GreenSaturation="0" crs:BlueHue="0" crs:BlueSaturation="0" crs:ToneCurveName2012="Linear"
+        crs:CameraProfile="Adobe Standard" crs:HasSettings="True" crs:AlreadyApplied="False"><dc:creator><rdf:Seq><rdf:li>Test
         Photographer</rdf:li></rdf:Seq></dc:creator><dc:rights><rdf:Alt><rdf:li xml:lang="x-default">©
         Test</rdf:li></rdf:Alt></dc:rights><dc:subject><rdf:Bag><rdf:li>ILCE-7M4</rdf:li><rdf:li>flowstate
         test</rdf:li></rdf:Bag></dc:subject><crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255,
@@ -90,6 +87,32 @@ enum LightroomSaved {
         255</rdf:li></rdf:Seq></crs:ToneCurvePV2012Green><crs:ToneCurvePV2012Blue><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255,
         255</rdf:li></rdf:Seq></crs:ToneCurvePV2012Blue><crs:Look><rdf:Description crs:Name="Adobe Color" crs:Amount="1"><crs:Parameters
         crs:ConvertToGrayscale="False"/></rdf:Description></crs:Look></rdf:Description></rdf:RDF></x:xmpmeta>
+        """#,
+        // Frame001
+        #"""
+        <x:xmpmeta xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" xmlns:flowstate="https://flowstate.rocks/ns/1.0/"
+        xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+        xmlns:tiff="http://ns.adobe.com/tiff/1.0/" xmlns:x="adobe:ns:meta/" xmlns:xmp="http://ns.adobe.com/xap/1.0/"><rdf:RDF><rdf:Description rdf:about=""
+        tiff:Orientation="6" xmp:CreateDate="2026-10-07T11:34:15.524+03:00"
+        flowstate:Original="9fd5518fb92ea35bd52d925a6f694df6e8187520b4c7994f627e39a526676165" photoshop:DateCreated="2026-10-07T11:34:15.524+03:00"
+        crs:Version="19.1" crs:ProcessVersion="15.4" crs:WhiteBalance="As Shot" crs:Temperature="6050" crs:Tint="+15" crs:Exposure2012="0.00"
+        crs:Contrast2012="0" crs:Highlights2012="0" crs:Shadows2012="0" crs:Whites2012="0" crs:Blacks2012="0" crs:Texture="0" crs:Clarity2012="0"
+        crs:Dehaze="0" crs:ParametricShadows="0" crs:ParametricDarks="0" crs:ParametricLights="0" crs:ParametricHighlights="0" crs:ParametricShadowSplit="25"
+        crs:ParametricMidtoneSplit="50" crs:ParametricHighlightSplit="75" crs:Sharpness="0" crs:LuminanceSmoothing="0" crs:ColorNoiseReduction="25"
+        crs:ColorNoiseReductionDetail="50" crs:ColorNoiseReductionSmoothness="50" crs:GrayMixerRed="+40" crs:GrayMixerOrange="+25" crs:GrayMixerYellow="+15"
+        crs:GrayMixerGreen="-20" crs:GrayMixerAqua="-35" crs:GrayMixerBlue="-60" crs:GrayMixerPurple="+10" crs:GrayMixerMagenta="-10"
+        crs:SplitToningShadowHue="0" crs:SplitToningShadowSaturation="0" crs:SplitToningHighlightHue="0" crs:SplitToningHighlightSaturation="0"
+        crs:SplitToningBalance="0" crs:ColorGradeMidtoneHue="0" crs:ColorGradeMidtoneSat="0" crs:ColorGradeShadowLum="0" crs:ColorGradeMidtoneLum="0"
+        crs:ColorGradeHighlightLum="0" crs:ColorGradeBlending="50" crs:ColorGradeGlobalHue="0" crs:ColorGradeGlobalSat="0" crs:ColorGradeGlobalLum="0"
+        crs:LensManualDistortionAmount="0" crs:VignetteAmount="-30" crs:VignetteMidpoint="35" crs:GrainAmount="0" crs:Glow="0" crs:PostCropVignetteAmount="0"
+        crs:ShadowTint="0" crs:RedHue="0" crs:RedSaturation="0" crs:GreenHue="0" crs:GreenSaturation="0" crs:BlueHue="0" crs:BlueSaturation="0"
+        crs:ToneCurveName2012="Linear" crs:CameraProfile="Adobe Standard" crs:HasSettings="True"
+        crs:AlreadyApplied="False"><crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255,
+        255</rdf:li></rdf:Seq></crs:ToneCurvePV2012><crs:ToneCurvePV2012Red><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255,
+        255</rdf:li></rdf:Seq></crs:ToneCurvePV2012Red><crs:ToneCurvePV2012Green><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255,
+        255</rdf:li></rdf:Seq></crs:ToneCurvePV2012Green><crs:ToneCurvePV2012Blue><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255,
+        255</rdf:li></rdf:Seq></crs:ToneCurvePV2012Blue><crs:Look><rdf:Description crs:Name="Adobe Monochrome" crs:Amount="1"><crs:Parameters
+        crs:ConvertToGrayscale="True"/></rdf:Description></crs:Look></rdf:Description></rdf:RDF></x:xmpmeta>
         """#,
         // Nikon_ZR_FX_L
         #"""
@@ -112,14 +135,12 @@ enum LightroomSaved {
         crs:SplitToningShadowHue="0" crs:SplitToningShadowSaturation="0" crs:SplitToningHighlightHue="0" crs:SplitToningHighlightSaturation="0"
         crs:SplitToningBalance="0" crs:ColorGradeMidtoneHue="0" crs:ColorGradeMidtoneSat="0" crs:ColorGradeShadowLum="0" crs:ColorGradeMidtoneLum="0"
         crs:ColorGradeHighlightLum="0" crs:ColorGradeBlending="50" crs:ColorGradeGlobalHue="0" crs:ColorGradeGlobalSat="0" crs:ColorGradeGlobalLum="0"
-        crs:LensManualDistortionAmount="0" crs:VignetteAmount="0" crs:PerspectiveUpright="5" crs:PerspectiveVertical="0" crs:PerspectiveHorizontal="0"
-        crs:PerspectiveRotate="0.0" crs:PerspectiveAspect="0" crs:PerspectiveScale="100" crs:PerspectiveX="0.00" crs:PerspectiveY="0.00" crs:GrainAmount="0"
-        crs:Glow="0" crs:PostCropVignetteAmount="-35" crs:PostCropVignetteMidpoint="50" crs:PostCropVignetteFeather="50" crs:PostCropVignetteRoundness="0"
-        crs:PostCropVignetteStyle="1" crs:PostCropVignetteHighlightContrast="0" crs:ShadowTint="0" crs:RedHue="0" crs:RedSaturation="0" crs:GreenHue="0"
-        crs:GreenSaturation="0" crs:BlueHue="0" crs:BlueSaturation="0" crs:ToneCurveName2012="Linear" crs:CameraProfile="Adobe Standard"
-        crs:HasSettings="True" crs:AlreadyApplied="False"><dc:creator><rdf:Seq><rdf:li>Test
-        Photographer</rdf:li></rdf:Seq></dc:creator><dc:rights><rdf:Alt><rdf:li xml:lang="x-default">©
-        Test</rdf:li></rdf:Alt></dc:rights><dc:subject><rdf:Bag><rdf:li>NIKON ZR</rdf:li><rdf:li>flowstate
+        crs:LensManualDistortionAmount="0" crs:VignetteAmount="0" crs:GrainAmount="0" crs:Glow="0" crs:PostCropVignetteAmount="-35"
+        crs:PostCropVignetteMidpoint="50" crs:PostCropVignetteFeather="50" crs:PostCropVignetteRoundness="0" crs:PostCropVignetteStyle="1"
+        crs:PostCropVignetteHighlightContrast="0" crs:ShadowTint="0" crs:RedHue="0" crs:RedSaturation="0" crs:GreenHue="0" crs:GreenSaturation="0"
+        crs:BlueHue="0" crs:BlueSaturation="0" crs:ToneCurveName2012="Linear" crs:CameraProfile="Adobe Standard" crs:HasSettings="True"
+        crs:AlreadyApplied="False"><dc:creator><rdf:Seq><rdf:li>Test Photographer</rdf:li></rdf:Seq></dc:creator><dc:rights><rdf:Alt><rdf:li
+        xml:lang="x-default">© Test</rdf:li></rdf:Alt></dc:rights><dc:subject><rdf:Bag><rdf:li>NIKON ZR</rdf:li><rdf:li>flowstate
         test</rdf:li></rdf:Bag></dc:subject><crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255,
         255</rdf:li></rdf:Seq></crs:ToneCurvePV2012><crs:ToneCurvePV2012Red><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255,
         255</rdf:li></rdf:Seq></crs:ToneCurvePV2012Red><crs:ToneCurvePV2012Green><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255,
@@ -142,41 +163,29 @@ enum LightroomSaved {
         crs:Name="Adobe Color" crs:Amount="1"><crs:Parameters
         crs:ConvertToGrayscale="False"/></rdf:Description></crs:Look></rdf:Description></rdf:RDF></x:xmpmeta>
         """#,
-        // Frame001
+        // ILCE-7M4_ISO_100_14bits_Lossless_Compressed_RAW
         #"""
-        <x:xmpmeta xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/"
+        <x:xmpmeta xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" xmlns:exif="http://ns.adobe.com/exif/1.0/"
         xmlns:flowstate="https://flowstate.rocks/ns/1.0/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/"
         xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:tiff="http://ns.adobe.com/tiff/1.0/" xmlns:x="adobe:ns:meta/"
-        xmlns:xmp="http://ns.adobe.com/xap/1.0/"><rdf:RDF><rdf:Description rdf:about="" tiff:Orientation="6" xmp:Rating="2"
-        xmp:CreateDate="2026-10-07T13:34:15.524+03:00" flowstate:Original="9fd5518fb92ea35bd52d925a6f694df6e8187520b4c7994f627e39a526676165"
-        photoshop:Credit="Test Photographer" photoshop:DateCreated="2026-10-07T13:34:15.524+03:00" crs:Version="19.1" crs:ProcessVersion="15.4"
-        crs:WhiteBalance="As Shot" crs:Temperature="6050" crs:Tint="+15" crs:Exposure2012="0.00" crs:Contrast2012="0" crs:Highlights2012="0"
-        crs:Shadows2012="0" crs:Whites2012="0" crs:Blacks2012="0" crs:Texture="0" crs:Clarity2012="0" crs:Dehaze="0" crs:Vibrance="0" crs:Saturation="0"
-        crs:ParametricShadows="0" crs:ParametricDarks="0" crs:ParametricLights="0" crs:ParametricHighlights="0" crs:ParametricShadowSplit="25"
+        xmlns:xmp="http://ns.adobe.com/xap/1.0/"><rdf:RDF><rdf:Description rdf:about="" tiff:Orientation="1" xmp:CreateDate="2021-12-04T14:10:08.194+01:00"
+        flowstate:Original="20dec37f42c04fa7cc011b91f988d10d209256e323b73d17d932bafd064f72ba" exif:DateTimeOriginal="2021-12-04T14:10:08.194+01:00"
+        photoshop:DateCreated="2021-12-04T14:10:08.194+01:00" crs:Version="19.1" crs:ProcessVersion="15.4" crs:WhiteBalance="As Shot" crs:Exposure2012="0.00"
+        crs:Contrast2012="0" crs:Highlights2012="0" crs:Shadows2012="0" crs:Whites2012="0" crs:Blacks2012="0" crs:Texture="0" crs:Clarity2012="0"
+        crs:Dehaze="0" crs:ParametricShadows="0" crs:ParametricDarks="0" crs:ParametricLights="0" crs:ParametricHighlights="0" crs:ParametricShadowSplit="25"
         crs:ParametricMidtoneSplit="50" crs:ParametricHighlightSplit="75" crs:Sharpness="0" crs:LuminanceSmoothing="0" crs:ColorNoiseReduction="25"
-        crs:ColorNoiseReductionDetail="50" crs:ColorNoiseReductionSmoothness="50" crs:GrayMixerRed="+40" crs:GrayMixerBlue="-60" crs:HueAdjustmentRed="0"
-        crs:HueAdjustmentOrange="0" crs:HueAdjustmentYellow="0" crs:HueAdjustmentGreen="0" crs:HueAdjustmentAqua="0" crs:HueAdjustmentBlue="0"
-        crs:HueAdjustmentPurple="0" crs:HueAdjustmentMagenta="0" crs:SaturationAdjustmentRed="0" crs:SaturationAdjustmentOrange="0"
-        crs:SaturationAdjustmentYellow="0" crs:SaturationAdjustmentGreen="0" crs:SaturationAdjustmentAqua="0" crs:SaturationAdjustmentBlue="0"
-        crs:SaturationAdjustmentPurple="0" crs:SaturationAdjustmentMagenta="0" crs:LuminanceAdjustmentRed="0" crs:LuminanceAdjustmentOrange="0"
-        crs:LuminanceAdjustmentYellow="0" crs:LuminanceAdjustmentGreen="0" crs:LuminanceAdjustmentAqua="0" crs:LuminanceAdjustmentBlue="0"
-        crs:LuminanceAdjustmentPurple="0" crs:LuminanceAdjustmentMagenta="0" crs:SplitToningShadowHue="0" crs:SplitToningShadowSaturation="0"
-        crs:SplitToningHighlightHue="0" crs:SplitToningHighlightSaturation="0" crs:SplitToningBalance="0" crs:ColorGradeMidtoneHue="0"
-        crs:ColorGradeMidtoneSat="0" crs:ColorGradeShadowLum="0" crs:ColorGradeMidtoneLum="0" crs:ColorGradeHighlightLum="0" crs:ColorGradeBlending="50"
-        crs:ColorGradeGlobalHue="0" crs:ColorGradeGlobalSat="0" crs:ColorGradeGlobalLum="0" crs:LensManualDistortionAmount="0" crs:VignetteAmount="0"
-        crs:PerspectiveUpright="0" crs:PerspectiveVertical="0" crs:PerspectiveHorizontal="0" crs:PerspectiveRotate="0.0" crs:PerspectiveAspect="0"
-        crs:PerspectiveScale="100" crs:PerspectiveX="0.00" crs:PerspectiveY="0.00" crs:GrainAmount="0" crs:Glow="50" crs:GlowRange="50" crs:GlowWarmth="+20"
-        crs:GlowSpread="50" crs:GlowStyle="1" crs:GlowDirection="0" crs:GlowDirectionalSoftness="50" crs:PostCropVignetteAmount="0" crs:ShadowTint="0"
-        crs:RedHue="0" crs:RedSaturation="0" crs:GreenHue="0" crs:GreenSaturation="0" crs:BlueHue="0" crs:BlueSaturation="0" crs:ToneCurveName2012="Linear"
-        crs:CameraProfile="Adobe Standard" crs:HasSettings="True" crs:AlreadyApplied="False"><dc:creator><rdf:Seq><rdf:li>Test
-        Photographer</rdf:li></rdf:Seq></dc:creator><dc:rights><rdf:Alt><rdf:li xml:lang="x-default">©
-        Test</rdf:li></rdf:Alt></dc:rights><dc:subject><rdf:Bag><rdf:li>flowstate test</rdf:li><rdf:li>iPhone 18
-        Pro</rdf:li></rdf:Bag></dc:subject><crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255,
+        crs:ColorNoiseReductionDetail="50" crs:ColorNoiseReductionSmoothness="50" crs:GrayMixerRed="+40" crs:GrayMixerOrange="0" crs:GrayMixerYellow="0"
+        crs:GrayMixerGreen="0" crs:GrayMixerAqua="0" crs:GrayMixerBlue="-60" crs:GrayMixerPurple="0" crs:GrayMixerMagenta="0" crs:SplitToningShadowHue="0"
+        crs:SplitToningShadowSaturation="0" crs:SplitToningHighlightHue="0" crs:SplitToningHighlightSaturation="0" crs:SplitToningBalance="0"
+        crs:ColorGradeMidtoneHue="0" crs:ColorGradeMidtoneSat="0" crs:ColorGradeShadowLum="0" crs:ColorGradeMidtoneLum="0" crs:ColorGradeHighlightLum="0"
+        crs:ColorGradeBlending="50" crs:ColorGradeGlobalHue="0" crs:ColorGradeGlobalSat="0" crs:ColorGradeGlobalLum="0" crs:LensManualDistortionAmount="0"
+        crs:VignetteAmount="0" crs:GrainAmount="0" crs:Glow="0" crs:PostCropVignetteAmount="0" crs:ShadowTint="0" crs:RedHue="0" crs:RedSaturation="0"
+        crs:GreenHue="0" crs:GreenSaturation="0" crs:BlueHue="0" crs:BlueSaturation="0" crs:ConvertToGrayscale="True" crs:ToneCurveName2012="Linear"
+        crs:CameraProfile="Adobe Standard" crs:HasSettings="True" crs:AlreadyApplied="False"><crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255,
         255</rdf:li></rdf:Seq></crs:ToneCurvePV2012><crs:ToneCurvePV2012Red><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255,
         255</rdf:li></rdf:Seq></crs:ToneCurvePV2012Red><crs:ToneCurvePV2012Green><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255,
         255</rdf:li></rdf:Seq></crs:ToneCurvePV2012Green><crs:ToneCurvePV2012Blue><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255,
-        255</rdf:li></rdf:Seq></crs:ToneCurvePV2012Blue><crs:Look><rdf:Description crs:Name="Adobe Monochrome" crs:Amount="1"><crs:Parameters
-        crs:ConvertToGrayscale="False"/></rdf:Description></crs:Look></rdf:Description></rdf:RDF></x:xmpmeta>
+        255</rdf:li></rdf:Seq></crs:ToneCurvePV2012Blue></rdf:Description></rdf:RDF></x:xmpmeta>
         """#,
         // fotopolis_L1000161
         #"""
@@ -199,13 +208,11 @@ enum LightroomSaved {
         crs:LuminanceAdjustmentMagenta="0" crs:SplitToningShadowHue="220" crs:SplitToningShadowSaturation="25" crs:SplitToningHighlightHue="35"
         crs:SplitToningHighlightSaturation="30" crs:SplitToningBalance="+40" crs:ColorGradeMidtoneHue="0" crs:ColorGradeMidtoneSat="0"
         crs:ColorGradeShadowLum="0" crs:ColorGradeMidtoneLum="0" crs:ColorGradeHighlightLum="0" crs:ColorGradeBlending="50" crs:ColorGradeGlobalHue="0"
-        crs:ColorGradeGlobalSat="0" crs:ColorGradeGlobalLum="0" crs:LensManualDistortionAmount="0" crs:VignetteAmount="0" crs:PerspectiveUpright="0"
-        crs:PerspectiveVertical="0" crs:PerspectiveHorizontal="0" crs:PerspectiveRotate="0.0" crs:PerspectiveAspect="0" crs:PerspectiveScale="100"
-        crs:PerspectiveX="0.00" crs:PerspectiveY="0.00" crs:GrainAmount="0" crs:Glow="0" crs:PostCropVignetteAmount="0" crs:ShadowTint="0" crs:RedHue="0"
-        crs:RedSaturation="0" crs:GreenHue="0" crs:GreenSaturation="0" crs:BlueHue="0" crs:BlueSaturation="0" crs:ToneCurveName2012="Custom"
-        crs:CameraProfile="Adobe Standard v2" crs:HasSettings="True" crs:AlreadyApplied="False"><dc:creator><rdf:Seq><rdf:li>Test
-        Photographer</rdf:li></rdf:Seq></dc:creator><dc:rights><rdf:Alt><rdf:li xml:lang="x-default">©
-        Test</rdf:li></rdf:Alt></dc:rights><dc:subject><rdf:Bag><rdf:li>LEICA Q3</rdf:li><rdf:li>flowstate
+        crs:ColorGradeGlobalSat="0" crs:ColorGradeGlobalLum="0" crs:LensManualDistortionAmount="0" crs:VignetteAmount="0" crs:GrainAmount="0" crs:Glow="0"
+        crs:PostCropVignetteAmount="0" crs:ShadowTint="0" crs:RedHue="0" crs:RedSaturation="0" crs:GreenHue="0" crs:GreenSaturation="0" crs:BlueHue="0"
+        crs:BlueSaturation="0" crs:ToneCurveName2012="Custom" crs:CameraProfile="Adobe Standard v2" crs:HasSettings="True"
+        crs:AlreadyApplied="False"><dc:creator><rdf:Seq><rdf:li>Test Photographer</rdf:li></rdf:Seq></dc:creator><dc:rights><rdf:Alt><rdf:li
+        xml:lang="x-default">© Test</rdf:li></rdf:Alt></dc:rights><dc:subject><rdf:Bag><rdf:li>LEICA Q3</rdf:li><rdf:li>flowstate
         test</rdf:li></rdf:Bag></dc:subject><crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>64, 50</rdf:li><rdf:li>192, 208</rdf:li><rdf:li>255,
         255</rdf:li></rdf:Seq></crs:ToneCurvePV2012><crs:ToneCurvePV2012Red><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>128, 148</rdf:li><rdf:li>255,
         255</rdf:li></rdf:Seq></crs:ToneCurvePV2012Red><crs:ToneCurvePV2012Green><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255,

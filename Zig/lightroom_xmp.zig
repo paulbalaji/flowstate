@@ -14,7 +14,7 @@ const invalid = error.InvalidEdit;
 fn digits(key: Str) f64 {
     if (std.mem.startsWith(u8, key, "Crop")) return 9;
     for ([_]struct { Str, f64 }{
-        .{ "Exposure2012", 2 }, .{ "SharpenRadius", 1 }, .{ "PerspectiveRotate", 1 }, .{ "PerspectiveX", 2 }, .{ "PerspectiveY", 2 },
+        .{ "Exposure2012", 2 }, .{ "SharpenRadius", 1 },
     }) |entry| if (std.mem.eql(u8, entry[0], key)) return entry[1];
     return 0;
 }
@@ -70,6 +70,8 @@ const Sliders = struct {
     crop: bool,
 
     fn unused(self: Sliders, key: Str) bool {
+        // Classic 16.1 moves the corners up to 300 px from where these put them at 3000 px.
+        if (std.mem.startsWith(u8, key, "Perspective")) return true;
         if (std.mem.startsWith(u8, key, "Crop")) return !self.crop;
         if (std.mem.startsWith(u8, key, "Glow") and key.len > 4) return self.settings.glow.entries[0].amount == 0;
         return self.settings.vignette == 0 and std.mem.eql(u8, key, "PostCropVignetteStyle");
@@ -153,11 +155,12 @@ fn write(out: *Writer, raw: *const Raw, camera: Str, width: usize, height: usize
     }
     try out.number("Exposure2012", raw.exposure_ev, digits("Exposure2012"));
     _ = try preset.visitSliders(&s, Sliders{ .out = out, .settings = &s, .crop = crop });
-    // Classic 16.1 keeps the mode of a finished correction but drops its matrix.
-    try out.print(" crs:PerspectiveUpright=\"0\"", .{});
-    if (!std.mem.eql(f64, &s.upright, &@import("perspective.zig").identity)) {
-        try out.left("Auto and Guides in Transform (its sliders are included)", .{});
-        if (crop) try out.changed("Check the crop, which was made on the straightened photo", .{});
+    // Classic 16.1 also drops the matrix of Auto and Guides, so none of Transform goes across.
+    if (s.vertical != 0 or s.horizontal != 0 or s.rotation != 0 or s.aspect != 0 or s.scale != 100 or s.offset_x != 0 or s.offset_y != 0 or
+        !std.mem.eql(f64, &s.upright, &@import("perspective.zig").identity))
+    {
+        try out.left("Transform", .{});
+        if (crop) try out.changed("Check the crop, which was made with Transform on", .{});
     }
     try out.switched("ConvertToGrayscale", s.black_and_white);
     try out.text("ToneCurveName2012", if (s.curves[0].points == null) "Linear" else "Custom");
@@ -166,12 +169,9 @@ fn write(out: *Writer, raw: *const Raw, camera: Str, width: usize, height: usize
     try out.switched("HasSettings", true);
     try out.switched("HasCrop", crop);
     try out.switched("AlreadyApplied", false);
-    // Classic 16.1 opened Monochrome in colour when only the outer flag was set, and saved False here.
-    try out.print(">\n<crs:Look><rdf:Description crs:Name=\"{s}\" crs:Amount=\"1\"><crs:Parameters", .{
-        if (s.black_and_white) @as(Str, "Adobe Monochrome") else "Adobe Color",
-    });
-    try out.switched("ConvertToGrayscale", s.black_and_white);
-    try out.print("/></rdf:Description></crs:Look>", .{});
+    try out.print(">\n", .{});
+    // For a look known by name alone, Classic 16.1 takes the treatment from in here and nothing else.
+    if (s.black_and_white) try out.print("<crs:Look><rdf:Description crs:Name=\"Adobe Monochrome\" crs:Amount=\"1\"><crs:Parameters crs:ConvertToGrayscale=\"True\"/></rdf:Description></crs:Look>", .{});
     for (preset.channels, s.curves) |key, line| try curve(out, key, line);
     if (s.masks) |set| try @import("mask_xmp.zig").write(out, set, file.size(width, height), @intCast(orientation));
     try out.print("</rdf:Description></rdf:RDF></x:xmpmeta>", .{});

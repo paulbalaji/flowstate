@@ -27,8 +27,11 @@ extension Checks {
         preset.apply(to: &again, raw: true)
         let xmp = try XMLDocument(data: file)
         // Lightroom goes by the look's own flag. Our reader would settle for the look's name.
-        let look = try fields(xmp)["Look/Parameters/ConvertToGrayscale"]
-        guard look == [again.basic?.profile == .mono ? "True" : "False"] else { throw Failure("The look is not \(again.basic?.profile.rawValue ?? "Colour")") }
+        let mono = again.basic?.profile == .mono, sent = try fields(xmp)
+        guard sent["ConvertToGrayscale"] == [mono ? "True" : "False"], sent["Look/Parameters/ConvertToGrayscale"] == (mono ? ["True"] : nil),
+              !sent.keys.contains(where: { $0.hasPrefix("Look") && !mono || $0.contains("Upright") || $0.contains("Perspective") }) else {
+            throw Failure("The look is not \(again.basic?.profile.rawValue ?? "Colour"), or Transform is in the file")
+        }
         // Our edits keep the user's quarter turns apart from the camera's.
         let quarters = [1: 0, 6: 1, 3: 2, 8: 3]
         guard let shown = try xmp.nodes(forXPath: "//@*[local-name()='Orientation']").first?.stringValue.flatMap(Int.init),
@@ -68,17 +71,13 @@ extension Checks {
             let parts = value.split(separator: ",").map { Double($0.trimmingCharacters(in: .whitespaces)) }
             return parts.contains(nil) ? "text" : "\(parts.count) numbers"
         }
-        // Classic leaves these out at zero, or keeps the treatment in the look only. ExifTool's public list of XMP tags has them all.
-        let unseen: Set = ["ConvertToGrayscale", "VignetteMidpoint", "GrayMixerOrange", "GrayMixerYellow", "GrayMixerGreen", "GrayMixerAqua",
-                           "GrayMixerPurple", "GrayMixerMagenta"]
-        let names = Set(written.keys).subtracting(saved.keys)
+        let names = Set(written.keys).subtracting(saved.keys).sorted()
         let values = written.filter { name, values in
             guard let known = saved[name] else { return false }
             return !Set(values.map { kind(name, $0) }).isSubset(of: known.map { kind(name, $0) })
         }.keys.sorted()
-        try expect(names == unseen && values.isEmpty,
-                   "\(written.count - names.count) fields for Lightroom are spelt as Lightroom saves them, \(unseen.count) from public documentation"
-                       + (names == unseen ? "" : ": not \(names.symmetricDifference(unseen).sorted())") + (values.isEmpty ? "" : ": other values in \(values)"))
+        try expect(names.isEmpty && values.isEmpty, "\(written.count - names.count) fields for Lightroom are spelt as Lightroom saves them"
+            + (names.isEmpty ? "" : ": not \(names)") + (values.isEmpty ? "" : ": other values in \(values)"))
     }
 
     /// Every number in the edits by name. What isn't saved counts as its default.
@@ -152,10 +151,7 @@ extension Checks {
         let finish = FinishingEdits()
         add(\.basic, BasicEdits(), whole, [\.highlights, \.shadows, \.whites, \.blacks, \.texture, \.clarity, \.dehaze])
         add(\.curves, CurveEdits(), whole, [\.shadows, \.darks, \.lights, \.highlights])
-        add(\.finishing, finish, whole, [\.distortion, \.lensAmount, \.vertical, \.horizontal, \.aspect, \.amount, \.roundness])
-        add(\.finishing, finish, whole, step: 0.01, [\.offsetX, \.offsetY])
-        add(\.finishing, finish, -10...10, step: 0.1, [\.rotation])
-        add(\.finishing, finish, 50...150, [\.scale])
+        add(\.finishing, finish, whole, [\.distortion, \.lensAmount, \.amount, \.roundness])
         add(\.finishing, finish, 0...150, [\.sharpen])
         add(\.finishing, finish, 0.5...3, step: 0.1, [\.radius])
         add(\.finishing, finish, up, [\.detail, \.masking, \.luminance, \.lumaDetail, \.lumaContrast, \.chroma, \.chromaDetail, \.smoothness,
@@ -216,7 +212,8 @@ extension Checks {
         // A setting added later has to appear here or in the list of what stays behind.
         never = never.filter { key in
             !(key.contains("primaries") && key.hasSuffix("luminance")) && !key.contains(".points.0.") &&
-                ![".centerX", ".centerY", ".turns", ".warmth", ".lens", ".crop=Original", ".finishing.grainType=Standard", ".basic.profile=Colour"].contains(key)
+                ![".centerX", ".centerY", ".turns", ".warmth", ".lens", ".crop=Original", ".finishing.grainType=Standard", ".basic.profile=Colour"].contains(key) &&
+                !["vertical", "horizontal", "rotation", "aspect", "scale", "offsetX", "offsetY"].map({ ".finishing." + $0 }).contains(key)
         }
         try expect(never.isEmpty, "every Develop setting returns from Lightroom XMP at its ends and between\(never.isEmpty ? "" : ": not tried \(never.sorted())")")
 
@@ -230,15 +227,23 @@ extension Checks {
         list.entries.0 = sg_glow(style: 1, amount: 30, range: 50, spread: 50, warmth: 0, direction: 0, softness: 50, enabled: true)
         list.entries.1 = sg_glow(style: 2, amount: 20, range: 50, spread: 50, warmth: 0, direction: 0, softness: 50, enabled: true)
         edits.glow = GlowList(list)
-        edits.crop = .square
-        edits.finishing?.vertical = 20
-        edits.finishing?.perspective = Perspective.guided([.init(x: 0.2, y: 0.1, endX: 0.23, endY: 0.9), .init(x: 0.8, y: 0.1, endX: 0.78, endY: 0.9)], aspect: 1.5)
-        let back = try returned(edits, url), notes = back.notes, sent = try fields(back.xmp)
-        try expect(notes.left == ["Halation glow", "Auto and Guides in Transform (its sliders are included)"] &&
-                   notes.changed == ["Lens corrections aren’t switched off", "Grain uses the Standard type", "Check the crop, which was made on the straightened photo"] &&
-                   sent["PerspectiveUpright"] == ["0"] && sent["PerspectiveVertical"] == ["20"] && !sent.keys.contains { $0.hasPrefix("Upright") } &&
-                   back.edits.finishing?.perspective == nil,
+        let notes = try returned(edits, url).notes
+        try expect(notes.left == ["Halation glow"] && notes.changed == ["Lens corrections aren’t switched off", "Grain uses the Standard type"],
                    "names what Lightroom has no place for")
+        for (i, path) in [\FinishingEdits.vertical, \.horizontal, \.rotation, \.aspect, \.scale, \.offsetX, \.offsetY].enumerated() + [(7, \.vertical)] {
+            var moved = Edits(), finish = FinishingEdits()
+            if i < 7 { finish[keyPath: path] += 5 } else {
+                finish.perspective = Perspective.guided([.init(x: 0.2, y: 0.1, endX: 0.23, endY: 0.9), .init(x: 0.8, y: 0.1, endX: 0.78, endY: 0.9)], aspect: 1.5)
+            }
+            moved.finishing = finish
+            let whole = try returned(moved, url)
+            moved.crop = .square
+            let cropped = try returned(moved, url)
+            guard whole.notes.left == ["Transform"], whole.notes.changed.isEmpty, cropped.notes.left == ["Transform"],
+                  cropped.notes.changed == ["Check the crop, which was made with Transform on"],
+                  try numbers(whole.edits) == numbers(Edits()) else { throw Failure("Transform \(i) was not left out: \(cropped.notes)") }
+        }
+        print("PASS Transform stays out of the XMP, and the crop made with it is named")
     }
 
     private static func lightroomCrops(_ url: URL) throws {
@@ -502,7 +507,7 @@ extension Checks {
                 photo.edits.colour = ColourEdits()
                 photo.edits.colour?.setGrayMixer("Blue", value: mix)
                 let copy = try LightroomCopy(photo, data: bytes), sent = try fields(read(copy.sidecar ?? packet(copy.raw), url, orientation: 1).1)
-                try expect(sent["Look/Parameters/ConvertToGrayscale"] == ["True"] && sent["ConvertToGrayscale"] == ["True"] && sent["GrayMixerBlue"] == ["\(Int(mix))"],
+                try expect(sent["Look/Name"] == ["Adobe Monochrome"] && sent["GrayMixerBlue"] == ["\(Int(mix))"],
                            "Monochrome reaches \(name.hasSuffix("dng") ? "a DNG" : "a RAW") with B&W Mix at \(Int(mix))")
             }
         }

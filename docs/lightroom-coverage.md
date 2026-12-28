@@ -138,12 +138,13 @@ Adobe documents [Classic disk export](https://helpx.adobe.com/lightroom-classic/
 
 ### Edits for Lightroom
 
-**Compared once, not finished.** [#137](https://github.com/paulbalaji/flowstate/issues/137) targets 0.7.0. **Original RAW** can write process 15.4 settings for a copy. Following [Adobe’s metadata guidance](https://helpx.adobe.com/lightroom-classic/desktop/organize-photos-in-lightroom-classic/metadata-basics-actions.html), a proprietary RAW gets an XMP file with the same name. A DNG carries the XMP in its first TIFF directory, and its picture data stays at the same offsets. The export refuses the original’s own folder and never replaces a file. Lightroom pairs an XMP file with a RAW by name alone, so a RAW exported without edits can’t take the name of an XMP file either, unless that file is flowstate’s own for the same photo.
+**Experimental, compared twice.** [#137](https://github.com/paulbalaji/flowstate/issues/137) targets 0.7.0. **Original RAW** can write process 15.4 settings for a copy. Following [Adobe’s metadata guidance](https://helpx.adobe.com/lightroom-classic/desktop/organize-photos-in-lightroom-classic/metadata-basics-actions.html), a proprietary RAW gets an XMP file with the same name. A DNG carries the XMP in its first TIFF directory, and its picture data stays at the same offsets. The export refuses the original’s own folder and never replaces a file. Lightroom pairs an XMP file with a RAW by name alone, so a RAW exported without edits can’t take the name of an XMP file either, unless that file is flowstate’s own for the same photo.
 
-Lightroom Classic 16.1 (process 15.4) read copies from all seven cameras. Crops with a turn and an angle landed within 0.3 px at 3000 px, both kinds of gradient sat where they should, and stars, credits, keywords, glow, curves and base profiles arrived. Colours look close, not identical, because the profiles differ. Three things failed and were changed:
+Lightroom Classic 16.1 (process 15.4) read copies from all seven cameras. Crops with a turn and an angle landed within 0.3 px at 3000 px, both kinds of gradient sat where they should, and stars, credits, keywords, glow, curves and base profiles arrived. Colours look close, not identical, because the profiles differ. Four things failed and were changed:
 
-- Monochrome opened in colour. We had set `ConvertToGrayscale` outside the look only, and Lightroom saved `False` inside it. We now set both, on the assumption that the inner one decides. Not yet seen in Lightroom.
-- It keeps the mode of a Guided Upright and drops the matrix. Auto and Guides are left out and listed. The Transform sliders have fields of their own and are written, not yet compared at other values than zero.
+- Monochrome opened in colour while `ConvertToGrayscale` was set outside the look only. With it inside too, a CR2 and a DNG opened in black and white, and all eight B&W Mix values worked.
+- It keeps the mode of a Guided Upright and drops the matrix. Vertical +20 and Horizontal −15 arrived as numbers, but moved the corners up to about 300 px from ours at 3000 px. The other Transform values have not been compared. All of Transform is left out and listed.
+- A look named Adobe Color changed none of 8,001,000 pixels, because it brings no colour table. We no longer write one for colour photos.
 - It read `xmpDM:pick` as no flag, although [Adobe documents flags in XMP since 13.2](https://helpx.adobe.com/lightroom-classic/desktop/organize-photos-in-lightroom-classic/flag-label-rate-photos.html). We no longer write flags.
 
 A corrected capture time goes into `exif:DateTimeOriginal` and `photoshop:DateCreated`. Without a correction no time is written. [XMP treats a time without a zone as unknown](https://developer.adobe.com/xmp/docs/xmp-namespaces/xmp-data-types/), so the zone is only there when the camera recorded one. Classic showed this time for a CR3 and a DNG, with the Mac in one time zone. If you add such a copy to flowstate, it returns as a correction and the camera’s time stays. The XMP names its original by SHA-256, or a DNG by a digest of its picture. A time from another app or for another photo is ignored. Edits don’t return through Add. Exporting the copy again says that they are left out or replaced.
@@ -154,14 +155,14 @@ An empty Credit, Copyright or Keywords field that was cleared also removes what 
 
 | What | In Lightroom |
 | --- | --- |
-| Sliders | Whole numbers, except Exposure and offsets to 0.01 and Radius and Rotate to 0.1 |
+| Sliders | Whole numbers, except Exposure to 0.01 and Radius to 0.1 |
 | Point curves | Rounded to Lightroom’s 256 steps |
-| Colour, Monochrome | A look named Adobe Color or Adobe Monochrome. Lightroom gives the name its own identifier and no colour table, so it probably shows the base profile alone. Base profile Adobe Standard, or Adobe Standard v2 on the Leica Q3 |
+| Colour, Monochrome | The base profile, in colour or black and white. That is Adobe Standard, or Adobe Standard v2 on the Leica Q3 |
 | Linear and radial gradients | Combined with Add and Subtract. An intersection subtracts the inverse. Inverting a linear gradient that way changes its edge a little, and the summary says so |
 | Masks with Brush, Subject, Hue or a group | Left out whole |
 | Several glows | The first in the menu’s order |
 | Grain type | Standard |
-| Auto and Guides in Transform | Left out. A crop made on the straightened photo stays and the summary asks to check it |
+| Transform | Left out. A crop made with it stays, and the summary asks to check it |
 | Heal, flags, collections, snapshots, history | Left out |
 
 See [export controls](../Sources/Flowstate/Dialog.swift), [paired delivery and conflict handling](../Sources/Grain/Delivery.swift) and [JPEG encoding](../Sources/Grain/Imaging.swift).
