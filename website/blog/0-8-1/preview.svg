@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1096 308" stroke-linejoin="round" stroke-linecap="round">
+<title>Two rows of loaded thumbnails beside a scroll bar</title>
+<rect x="5" y="9" width="230" height="134" rx="8" fill="#262626" stroke="#cfcfcf" stroke-width="8"/>
+<circle cx="183" cy="45" r="13" fill="#f4f4f2"/>
+<path d="M23 127L75 67L99 101L113 87L217 127Z" fill="#8c8c8c"/>
+<rect x="265" y="9" width="230" height="134" rx="8" fill="#262626" stroke="#cfcfcf" stroke-width="8"/>
+<circle cx="325" cy="45" r="13" fill="#f4f4f2"/>
+<path d="M283 127L415 67L439 101L453 87L477 127Z" fill="#8c8c8c"/>
+<rect x="525" y="9" width="230" height="134" rx="8" fill="#262626" stroke="#cfcfcf" stroke-width="8"/>
+<circle cx="645" cy="45" r="13" fill="#f4f4f2"/>
+<path d="M543 127L585 67L609 101L623 87L737 127Z" fill="#8c8c8c"/>
+<rect x="785" y="9" width="230" height="134" rx="8" fill="#262626" stroke="#cfcfcf" stroke-width="8"/>
+<circle cx="975" cy="45" r="13" fill="#f4f4f2"/>
+<path d="M803 127L880 67L904 101L918 87L997 127Z" fill="#8c8c8c"/>
+<rect x="5" y="165" width="230" height="134" rx="8" fill="#262626" stroke="#cfcfcf" stroke-width="8"/>
+<circle cx="75" cy="201" r="13" fill="#f4f4f2"/>
+<path d="M23 283L165 223L189 257L203 243L217 283Z" fill="#8c8c8c"/>
+<rect x="265" y="165" width="230" height="134" rx="8" fill="#262626" stroke="#cfcfcf" stroke-width="8"/>
+<circle cx="445" cy="201" r="13" fill="#f4f4f2"/>
+<path d="M283 283L340 223L364 257L378 243L477 283Z" fill="#8c8c8c"/>
+<rect x="525" y="165" width="230" height="134" rx="8" fill="#262626" stroke="#cfcfcf" stroke-width="8"/>
+<circle cx="625" cy="201" r="13" fill="#f4f4f2"/>
+<path d="M543 283L665 223L689 257L703 243L737 283Z" fill="#8c8c8c"/>
+<rect x="785" y="165" width="230" height="134" rx="8" fill="#262626" stroke="#cfcfcf" stroke-width="8"/>
+<circle cx="935" cy="201" r="13" fill="#f4f4f2"/>
+<path d="M803 283L870 223L894 257L908 243L997 283Z" fill="#8c8c8c"/>
+<path d="M1066 20V288" stroke="#3a3a3a" stroke-width="16"/>
+<path d="M1066 96V176" stroke="#cfcfcf" stroke-width="16"/>
+</svg>

@@ -2,7 +2,7 @@
 
 Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the catalogue. Your originals stay untouched.
 
-**[Download 0.8.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
+**[Download 0.8.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.1)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
 New in 0.8.0: open, zoom, edit and export with far less waiting. Photos look the same, and you can go back to 0.7.0. [See what we measured](https://flowstate.rocks/blog/0-8-0/).
 
@@ -113,7 +113,7 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
-git clone --branch v0.8.0 https://github.com/paulbalaji/flowstate.git
+git clone --branch v0.8.1 https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
 .build/toolchain/bin/python -m pip install ziglang==0.17.1
@@ -332,7 +332,8 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 ## Roadmap
 
-- **[0.8.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.0), latest** · [Less waiting](https://github.com/paulbalaji/flowstate/issues/140) when you open RAWs, zoom, move around at 100%, apply presets, export and add photos. How much depends on the camera and your Mac. Photos look the same as in 0.7.0.
+- **[0.8.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.1), latest** · Scrolling or opening Projects while photos load no longer freezes flowstate.
+- **[0.8.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.0)** · [Less waiting](https://github.com/paulbalaji/flowstate/issues/140) when you open RAWs, zoom, move around at 100%, apply presets, export and add photos. How much depends on the camera and your Mac. Photos look the same as in 0.7.0.
 - **[0.7.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.7.0)** · [Find a project by its photos](https://github.com/paulbalaji/flowstate/issues/139). Take RAW copies with your crop and most edits [to Lightroom Classic](https://github.com/paulbalaji/flowstate/issues/137), which is experimental. Bright skies [keep more detail](https://github.com/paulbalaji/flowstate/issues/145) when you raise Exposure in a mask on a RAW. [Flags and stars](https://github.com/paulbalaji/flowstate/issues/147) no longer crowd each other.
 - **[0.6.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.6.0)** · [Stack a burst](https://github.com/paulbalaji/flowstate/issues/48) under one thumbnail or [try a preset](https://github.com/paulbalaji/flowstate/issues/136) on every selected photo. [Import](https://github.com/paulbalaji/flowstate/issues/132) remembers each photographer’s folder. Press B to add photos to a target collection. Strong blue and violet light [no longer turns black](https://github.com/paulbalaji/flowstate/issues/126) in RAWs. Dark skin keeps more colour in many shots at ISO 1600 or above. Previews take up less space.
 - **[0.5.2](https://github.com/paulbalaji/flowstate/releases/tag/v0.5.2)** · Edited RAWs show most of their edits while their drive is disconnected.

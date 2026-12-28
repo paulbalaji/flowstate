@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-28
+
+### Fixed
+
+- Scrolling or opening Projects while photos load no longer freezes flowstate.
+
 ## [0.8.0] - 2026-12-28
 
 Photos and exports look the same as in 0.7.0. We compared RAWs from all seven cameras. The project format hasn’t changed, so you can go back to 0.7.0 without a backup.
@@ -422,7 +428,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.8.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/paulbalaji/flowstate/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/paulbalaji/flowstate/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/paulbalaji/flowstate/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/paulbalaji/flowstate/compare/v0.5.2...v0.6.0
