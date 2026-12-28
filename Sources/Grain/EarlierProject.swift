@@ -9,6 +9,10 @@ package enum EarlierProject {
     private static let staging = ".flowstate-move-"
     private static let suffixes = ["-journal", "-wal", "-shm"]
 
+    /// Checks stop or hold the move here, on the worker.
+    package enum Step { case copied, published, listed, backedUp }
+    package nonisolated(unsafe) static var reached: @Sendable (Step) -> Void = { _ in }
+
     package static func exists(in home: URL) -> Bool {
         var info = stat()
         return lstat(home.appending(path: name).path, &info) == 0 || errno != ENOENT
@@ -75,7 +79,7 @@ package enum EarlierProject {
                 try stageFile(journal, at: stage.appending(path: name + suffixes[i]))
             }
             try Catalogue.sqliteCopy(from: input, project: false, to: copy)
-            try Task.checkCancellation()
+            reached(.copied)
             guard try FileStamp(source) == original, try sidecarStamps() == stamps else { throw changed }
             if !sg_catalogue_untouched(copy.path) {
                 func identical(_ item: String) -> Bool {
@@ -95,8 +99,11 @@ package enum EarlierProject {
                 if list.hasEarlier || backup == nil || missing != nil {
                     let found = files.first { $0.wholeMatch(of: /Photos( [0-9]+)?\.flowstate/) != nil && identical($0) }
                     let project = try found.map { folder.appending(component: $0) } ?? publish(copy, as: "Photos", in: folder)
+                    reached(.published)
                     try list.replaceEarlier(with: project, replacing: missing?.id)
+                    reached(.listed)
                     if backup == nil { _ = try publish(copy, as: project.deletingPathExtension().lastPathComponent + " Backup", in: folder) }
+                    reached(.backedUp)
                 }
             } else { try list.replaceEarlier(with: nil) }
         } else { try list.replaceEarlier(with: nil) }

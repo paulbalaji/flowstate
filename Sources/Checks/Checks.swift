@@ -85,6 +85,7 @@ import UniformTypeIdentifiers
         try await filterChecks(photo, engine: engine)
         try await projectChecks(photo, root: root)
         try await projectListChecks(photo, root: root)
+        try await earlierProjectChecks(engine, root: root)
         try await projectReadChecks(photo, root: root)
         try projectPictureChecks(photo, root: root)
         try await backupChecks(root: root)
@@ -588,6 +589,7 @@ import UniformTypeIdentifiers
         do {
             if CommandLine.arguments.dropFirst().first == "--brush-timing" { return try await brushTiming() }
             if CommandLine.arguments.dropFirst().first == "--brush-crash" { return try await brushCrash() }
+            if CommandLine.arguments.dropFirst().first == "--move-earlier" { return try await moveEarlierProject() }
             if realFile { return try await realFileCheck() }
             if CommandLine.arguments.dropFirst().first == "--subject-only" {
                 try await subjectChecks()
