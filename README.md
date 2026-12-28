@@ -2,9 +2,9 @@
 
 Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the project. Your originals stay untouched.
 
-**[Download 0.7.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.7.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
+**[Download 0.8.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-New in 0.7.0: [finding a project by its photos](#projects-and-backups) and the experimental export with [edits for Lightroom Classic](https://flowstate.rocks/features/lightroom-export/). [Read what changes in your projects](https://flowstate.rocks/blog/0-7-0/) before you update.
+New in 0.8.0: open, zoom, edit and export with far less waiting. Photos look the same, and you can go back to 0.7.0. [See what we measured](https://flowstate.rocks/blog/0-8-0/).
 
 [![Develop workspace with the histogram, tone controls and filmstrip around a Glacier National Park landscape](website/screenshots/develop.jpg)](website/screenshots/develop.jpg)
 
@@ -28,7 +28,7 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 ## Before you rely on it
 
 - **Back up your originals separately.** This is an early preview. Use **File → Back Up Project…** for your edits and collections.
-- **Export any versions you want to keep before updating.** 0.6.0 and earlier can’t open a project after 0.7.0 has updated it. flowstate [saves a backup first](#projects-and-backups). If you update from 0.4.0 or earlier, some photos can also crop differently. [What to check](CHANGELOG.md#050---2026-12-27)
+- **Export any versions you want to keep before updating from 0.6.0 or earlier.** They can’t open a project after 0.7.0 or later has updated it. flowstate [saves a backup first](#projects-and-backups). If you update from 0.4.0 or earlier, some photos can also crop differently. [What to check](CHANGELOG.md#050---2026-12-27)
 - **Check your camera and file type below.** Only the listed RAW files open.
 - **Check Glow at rest.** At 100%, brightness can change slightly when you let go of a slider.
 - **Use short Heal strokes on stars.** A long stroke can be visible in a dense starry sky.
@@ -113,7 +113,7 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
-git clone --branch v0.7.0 https://github.com/paulbalaji/flowstate.git
+git clone --branch v0.8.0 https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
 .build/toolchain/bin/python -m pip install ziglang==0.17.1
@@ -142,9 +142,9 @@ Switching back to a folder restores **Add** unless you chose Copy for folders. I
 
 Sort by import order, capture time or highest rating. Filter by rating, camera, lens, exposure or time. Press ⌘N in Library to make a collection from the selection, or save the search as a smart collection.
 
-In Loupe or Develop, choose **Fit**, **100%** or **200%**. At Fit, pause after dragging to see the detail in a tight crop. In Develop, uncropped high ISO RAWs can appear sooner while finer detail fades in (unreleased). With clipping warnings or Reduce Motion on, the opening preview stays until the finer detail is ready. At 100%, one photo pixel fills one screen pixel, including on Retina. Texture and sharpening can respond faster here on RAWs when the colour stays the same (unreleased). Click to zoom in on a detail, then drag to pan. On large photos with Texture and Shadows or Highlights, the first detail can appear sooner when Clarity, Dehaze and Luminance noise reduction are off (unreleased). On Macs with at least 16 GB of memory, nearby detail appears faster as you pan at 100% after an edit, including a gradient. With 24 GB or more, this can extend across the photo and work with Brush and Subject masks too. In Develop, pausing at 100% can also speed up distant moves on an edited RAW on smaller Macs (unreleased). Z or Space switches between the last two sizes. The same area stays in view when you step through photos or switch between Loupe and Develop. Reconnect offline originals to check focus.
+In Loupe or Develop, choose **Fit**, **100%** or **200%**. At Fit, pause after dragging to see the detail in a tight crop. From 0.8.0, uncropped high ISO RAWs can appear sooner in Develop while finer detail fades in. With clipping warnings or Reduce Motion on, the opening preview stays until the finer detail is ready. At 100%, one photo pixel fills one screen pixel, including on Retina. Click to zoom in on a detail, then drag to pan. From 0.8.0, on Macs with at least 16 GB of memory, nearby detail appears faster as you pan at 100% after an edit, including a gradient. With 24 GB or more, this can extend across the photo and work with Brush and Subject masks too. Z or Space switches between the last two sizes. The same area stays in view when you step through photos or switch between Loupe and Develop. Reconnect offline originals to check focus.
 
-On Macs with at least 16 GB of memory, Add can read several photos at once from the internal drive (unreleased). Photos keep their import order. Add saves larger previews in the background. Grid reuses a finished picture when the edits match. On Macs with at least 24 GB of memory, Grid can open several RAWs at once after you pause scrolling (unreleased). With the original connected, Develop and Grid can also reuse a smaller RAW preview after you change the edits (unreleased). Together these extra previews use up to 5 GB or 10% of free space on your Mac, whichever is smaller. The oldest go first. Zooming to 100% and exporting still use the original.
+From 0.8.0, on Macs with at least 16 GB of memory, Add can read several photos at once from the internal drive. Photos keep their import order. Add saves larger previews in the background. Grid reuses a finished picture when the edits match. On Macs with at least 24 GB of memory, Grid can open several RAWs at once after you pause scrolling. With the original connected, Develop and Grid can also reuse a smaller RAW preview after you change the edits. Together these extra previews use up to 5 GB or 10% of free space on your Mac, whichever is smaller. The oldest go first. Zooming to 100% and exporting still use the original.
 
 Loupe prepares the next two photos and one behind as you browse. On an unedited RAW, **Camera preview** means you’re seeing the camera’s colours. At 100%, Loupe uses that preview only if it covers the full photo. Wait for **Loading 100%** to clear before judging focus.
 
@@ -213,7 +213,7 @@ If Amount is zero, choosing any type except Standard sets it to 25. One Undo tak
 
 In Export, use ← and → to check the photos and Tab to reach the settings. **Remove from export** deselects the photo in Library too. Press ⌘Z to bring it back before leaving Export. In a text field, ⌘Z and ⇧⌘Z only undo and redo typing.
 
-Export can work on up to three photos at once, depending on the size of the originals and available memory. Replacements run one at a time.
+From 0.8.0, export can work on up to three photos at once, depending on the size of the originals and available memory. Replacements run one at a time.
 
 Export reuses your last settings and folder if available. Save export settings as a preset. If a name is taken, skip the file, add a number or confirm replacement. Replace moves the previous file to the Trash or keeps a numbered copy beside the new file. A completed export offers **Show in Finder** on the status line. Open Export to check progress or stop the job. Click a failure on the status line to see the report and retry failed files. The report is available in full view too. Leaving the report dismisses it.
 
@@ -296,7 +296,7 @@ Even with Auto Sync on, only the active photo previews the change. Copy, export 
 
 ### Try a preset on the selection
 
-From 0.6.0, select photos in Library and click **Try**. In Develop, select more than one photo and click **Try** beside a preset. The Grid shows just those photos. Rest the pointer on a preset or use ↑ and ↓ to see it on all of them, then click it or press Return to keep it in view. **Current** shows your saved edits. A RAW can take a few seconds the first time a preset changes its exposure or colour. From 0.7.0, Try opens the rows you can see in full first. Within those rows it favours the photo under the pointer and the current photo. Until then the photo stays dimmed, with a progress mark. On Macs with at least 24 GB of memory, Try can show the first RAW sooner in a selection of RAWs (unreleased). From 0.7.0, if a mask changes Exposure, you may see **Quick preview** while the highlights update from the original RAW. If you are in Compare, press G first.
+From 0.6.0, select photos in Library and click **Try**. In Develop, select more than one photo and click **Try** beside a preset. The Grid shows just those photos. Rest the pointer on a preset or use ↑ and ↓ to see it on all of them, then click it or press Return to keep it in view. **Current** shows your saved edits. A RAW can take a few seconds the first time a preset changes its exposure or colour. From 0.7.0, Try opens the rows you can see in full first. Within those rows it favours the photo under the pointer and the current photo. Until then the photo stays dimmed, with a progress mark. On Macs with at least 24 GB of memory, Try can show the first RAW sooner in a selection of RAWs. From 0.7.0, if a mask changes Exposure, you may see **Quick preview** while the highlights update from the original RAW. If you are in Compare, press G first.
 
 Click a photo to leave it out and click again to include it. **Apply** or ⌘Return saves the rest together, and one ⌘Z takes it all back. Esc leaves without saving anything. Offline photos are skipped, as are photos that change while you look. So is a photo that can’t be shown with a preset, until you open Try again. Each one says why. Only the top photo of a closed stack gets the preset, so open the stack first to include the others. Masks in a preset are added to the ones a photo already has.
 
@@ -342,7 +342,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **[0.7.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.7.0), latest** · [Find a project by its photos](https://github.com/paulbalaji/flowstate/issues/139). Take RAW copies with your crop and most edits [to Lightroom Classic](https://github.com/paulbalaji/flowstate/issues/137), which is experimental. Bright skies [keep more detail](https://github.com/paulbalaji/flowstate/issues/145) when you raise Exposure in a mask on a RAW. [Flags and stars](https://github.com/paulbalaji/flowstate/issues/147) no longer crowd each other.
+- **[0.8.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.0), latest** · [Less waiting](https://github.com/paulbalaji/flowstate/issues/140) when you open RAWs, zoom, move around at 100%, apply presets, export and add photos. How much depends on the camera and your Mac. Photos look the same as in 0.7.0.
+- **[0.7.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.7.0)** · [Find a project by its photos](https://github.com/paulbalaji/flowstate/issues/139). Take RAW copies with your crop and most edits [to Lightroom Classic](https://github.com/paulbalaji/flowstate/issues/137), which is experimental. Bright skies [keep more detail](https://github.com/paulbalaji/flowstate/issues/145) when you raise Exposure in a mask on a RAW. [Flags and stars](https://github.com/paulbalaji/flowstate/issues/147) no longer crowd each other.
 - **[0.6.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.6.0)** · [Stack a burst](https://github.com/paulbalaji/flowstate/issues/48) under one thumbnail or [try a preset](https://github.com/paulbalaji/flowstate/issues/136) on every selected photo. [Import](https://github.com/paulbalaji/flowstate/issues/132) remembers each photographer’s folder. Press B to add photos to a target collection. Strong blue and violet light [no longer turns black](https://github.com/paulbalaji/flowstate/issues/126) in RAWs. Dark skin keeps more colour in many shots at ISO 1600 or above. Previews take up less space.
 - **[0.5.2](https://github.com/paulbalaji/flowstate/releases/tag/v0.5.2)** · Edited RAWs show most of their edits while their drive is disconnected.
 - **[0.5.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.5.1)** · On macOS 27, keys work while you drag. **Tone Curve** and **Detail** no longer hang beside scroll bars that always show.
@@ -355,7 +356,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **0.8.0, in progress** · [Faster everywhere](https://github.com/paulbalaji/flowstate/issues/140). First, less waiting when you move around at 100% and when a preset goes on many photos.
+- **0.9.0** · One bar for the window buttons, project, Library and Develop. JPEGs that keep more colour detail, with our own encoder. Colour noise reduction you can see while you drag, or in 0.10.0 if it isn’t ready.
 - **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36), [removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) once the fills look right, [evening out a shoot](https://github.com/paulbalaji/flowstate/issues/135) once it can match enough photos, and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
 
 Tethering, HDR and panorama merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).

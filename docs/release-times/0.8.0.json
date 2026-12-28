@@ -1,0 +1,107 @@
+{
+  "preliminary": false,
+  "versions": ["0.7.0", "0.8.0"],
+  "boasts": {
+    "q3": "Open a Leica Q3 RAW",
+    "grid": "Finish 50 photos in Grid after a preset",
+    "export": "Export 20 photos",
+    "move": "Move around at 100%"
+  },
+  "charts": {
+    "open": {
+      "rows": ["r6", "q3", "a7", "zr", "5d", "gr", "iphone"],
+      "unit": "ms",
+      "step": 200,
+      "how": "Medians of five runs with one RAW from each camera on an M5 Pro with 48 GB, from the first time you open the photo until it is drawn."
+    },
+    "shoot": {
+      "rows": ["grid", "export", "step", "add", "try"],
+      "unit": "s",
+      "step": 10000,
+      "how": "Medians of five runs on an M5 Pro with 48 GB, until the last photo was done. Grid had 35 RAWs and 15 JPEGs, the export 14 RAWs and 6 JPEGs."
+    }
+  },
+  "frames": {
+    "name": "60 steps of Exposure while it adds and exports",
+    "step": 1000,
+    "ms": [
+      "39.0 555.8 965.0 35.5 40.5 40.6 121.4 117.9 126.1 59.6 60.7 55.7 57.5 54.0 59.4 62.2 58.7 61.6 53.4 61.4 35.1 35.5 43.6 44.5 54.5 47.0 51.1 80.2 58.9 59.3 58.5 51.4 54.8 55.4 67.1 55.2 45.7 38.0 33.0 64.5 57.7 72.0 61.3 62.7 66.5 66.7 67.6 71.9 74.8 55.3 54.0 55.2 56.9 62.4 73.5 66.9 49.7 35.0 37.5 44.1",
+      "3.3 3.3 3.3 3.2 3.3 3.3 3.2 3.2 3.2 3.3 3.2 3.2 3.2 3.2 3.3 3.3 3.2 3.2 3.2 3.3 3.3 3.2 3.3 3.3 3.3 3.4 3.4 3.6 3.7 3.9 4.1 4.7 5.0 6.1 8.0 10.4 10.6 8.7 5.2 5.3 5.3 5.5 5.9 5.9 6.0 6.1 6.1 6.8 7.0 6.8 7.8 7.8 8.6 7.7 7.7 7.8 8.2 8.2 8.3 8.6"
+    ],
+    "how": "One of five rounds with a Leica Q3 RAW on an M5 Pro with 48 GB, the one in the middle for 0.7.0. flowstate was adding 100 RAWs and exporting 20 photos. We asked for 120 steps a second, so half a second is as fast as it can be."
+  },
+  "work": {
+    "processor": {
+      "unit": "s",
+      "step": 100000,
+      "how": "Medians of five runs on an M5 Pro with 48 GB, for the whole run of flowstate, start included. This adds up every processor core, so it can be longer than the wait."
+    },
+    "memory": {
+      "unit": "MB",
+      "step": 3000,
+      "how": "The most memory macOS counted for flowstate at once, in the highest of five runs on an M5 Pro with 48 GB. We didn’t measure Macs with less."
+    },
+    "rows": [
+      {"name": "Finish Grid after a preset, 50 photos", "processor": [310820, 51940], "memory": [2867.47, 3088.77], "why": "With 24 GB or more it opens up to three RAWs at once", "includes": ""},
+      {"name": "Add 100 RAWs and export 20 photos while you edit", "processor": [132770, 42380], "memory": [7060.96, 5276.25], "includes": "The job while you edit also drew 16 Grid pictures."},
+      {"name": "Export 20 photos", "processor": [112050, 20010], "memory": [4577.13, 4119.78], "includes": ""},
+      {"name": "Try a preset on 12 RAWs", "processor": [68740, 9750], "memory": [2185.38, 1463.93], "includes": ""},
+      {"name": "Open two RAWs, edit, zoom and move around", "processor": [21310, 3230], "memory": [1781.58, 2025.47], "why": "With 24 GB or more it keeps the whole photo ready at 100%", "includes": "The job with two RAWs also made a Loupe picture."},
+      {"name": "Open one RAW from each camera", "processor": [14840, 5650], "memory": [1032.23, 1060.59], "includes": ""},
+      {"name": "Add 100 RAWs", "processor": [5250, 5450], "memory": [1764.15, 549.90], "includes": ""}
+    ]
+  },
+  "table": [
+    {
+      "name": "At 100%",
+      "rows": [
+        {"id": "zoom", "name": "Zoom to 100%", "ms": [604.45, 193.09], "includes": ""},
+        {"id": "move", "name": "Move around at 100%", "ms": [587.45, 10.74], "includes": ""},
+        {"id": "straight", "name": "Open a photo and go straight to 100%", "ms": [1151.22, 406.64], "includes": "0.8.0 had already prepared the RAW."},
+        {"id": "straight-zoom", "name": "The zoom alone, if you go straight there", "ms": [618.68, 362.58], "includes": "0.8.0 had already prepared the RAW.", "hidden": "Nobody could tell what it adds to the row above"},
+        {"id": "later", "name": "Open a photo, wait 0.3 s, zoom to 100%", "ms": [1145.17, 669.86], "includes": "The pause of 0.3 s.", "hidden": "The pause is inside the time, so it says little about the zoom"},
+        {"id": "latest", "name": "Open a photo, wait 1 s, zoom to 100%", "ms": [1646.49, 1263.24], "includes": "The pause of 1 s.", "hidden": "The pause is inside the time, so it says little about the zoom"}
+      ]
+    },
+    {
+      "name": "A shoot",
+      "rows": [
+        {"id": "grid", "name": "Finish Grid after a preset, 50 photos", "ms": [29821.09, 6743.35], "includes": ""},
+        {"id": "first", "name": "First picture in Grid after a preset", "ms": [414.22, 297.44], "includes": ""},
+        {"id": "export", "name": "Export 20 photos", "ms": [12901.66, 4439.6], "includes": ""},
+        {"id": "step", "name": "Step through 20 prepared RAWs", "ms": [9614.26, 1910.14], "includes": "Stepping includes about 1 s of pauses between photos in both versions. 0.8.0 had already prepared these RAWs."},
+        {"id": "add", "name": "Add 100 RAWs", "ms": [5582.7, 1621.69], "includes": ""},
+        {"id": "try", "name": "Try a preset on 12 RAWs", "ms": [5330.29, 1667.93], "includes": ""}
+      ]
+    },
+    {
+      "name": "While adding 100 RAWs and exporting 20 photos",
+      "rows": [
+        {"id": "busy-open", "name": "Open a photo", "ms": [1146.17, 209.28], "includes": ""},
+        {"id": "longest", "name": "Longest wait after moving Exposure", "ms": [1068.84, 11.16], "includes": ""},
+        {"id": "busy-slider", "name": "95 of 100 Exposure steps took at most", "ms": [121.4, 8.34], "includes": ""},
+        {"id": "busy-add", "name": "Finish adding", "ms": [7174.73, 3478.21], "includes": "With 60 Exposure steps and 16 Grid pictures on the side."},
+        {"id": "busy-all", "name": "Finish both", "ms": [13279.08, 6935.45], "includes": "With 60 Exposure steps and 16 Grid pictures on the side."}
+      ]
+    },
+    {
+      "name": "Open a RAW for the first time",
+      "rows": [
+        {"id": "r6", "name": "Canon EOS R6 Mark III", "ms": [753.29, 288.34], "includes": ""},
+        {"id": "q3", "name": "Leica Q3", "ms": [545.27, 215.4], "includes": ""},
+        {"id": "gr", "name": "Ricoh GR III", "ms": [174.31, 118.71], "includes": ""},
+        {"id": "5d", "name": "Canon EOS 5D Mark IV", "ms": [191.03, 151.4], "includes": ""},
+        {"id": "zr", "name": "Nikon ZR", "ms": [263.48, 168.27], "includes": ""},
+        {"id": "a7", "name": "Sony α7 IV", "ms": [330.76, 196.37], "includes": ""},
+        {"id": "a7-fine", "name": "Sony α7 IV, with its finest detail", "ms": [561.95, 410.1], "includes": "flowstate waits 0.1 s before it starts on the fine detail."},
+        {"id": "iphone", "name": "iPhone 18 Pro", "ms": [176.41, 150.36], "includes": ""}
+      ]
+    },
+    {
+      "name": "With nothing else running",
+      "rows": [
+        {"id": "slider", "name": "95 of 100 Exposure steps took at most", "ms": [9.61, 6.64], "includes": ""}
+      ]
+    }
+  ]
+}
