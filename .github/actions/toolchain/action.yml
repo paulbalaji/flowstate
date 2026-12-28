@@ -25,11 +25,14 @@ runs:
         path: ~/.cache/zig
         key: ${{ steps.image.outputs.key }}
     # Only the same sources find this. Zig also compares the content of every file before it reuses an object.
+    # Objects point at generated files in `b`. The cache above was saved without those, and one missing file compiles all again.
     - if: inputs.compiled
       uses: actions/cache@v6
       continue-on-error: true
       with:
-        path: .zig-cache
+        path: |
+          .zig-cache
+          ~/.cache/zig/b
         key: ${{ steps.image.outputs.key }}-${{ inputs.compiled }}-${{ hashFiles('build.zig', 'Zig/**') }}
     - shell: bash
       run: |
