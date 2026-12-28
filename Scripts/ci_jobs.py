@@ -24,6 +24,7 @@ RULES = [
     ("Scripts/zig.sh", JOBS), ("Scripts/host.sh", JOBS), ("Scripts/package.sh", JOBS),
     ("Scripts/run_tests.py", JOBS), ("Scripts/ci_jobs.py", JOBS),
     ("Resources/", APP), ("Scripts/icon.swift", APP), ("Scripts/icon/", APP),
+    ("Scripts/check-swift.sh", {"tools"}),
     ("Scripts/install.sh", {"package", "install-15"}),
     ("Scripts/synthetic_dng.py", {"tools", "native"}),
     # Run by hand, or read by the Python tests at most.
