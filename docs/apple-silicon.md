@@ -1009,3 +1009,21 @@ With the 8 GiB policy on this Mac, neither build saved any section in five pairs
 One trace at `296d24c2` took 414 ms. Reading the prepared camera frame through its profile took 102 ms, Contrast and endpoints 29 ms, Highlights and Shadows 47 ms, Vibrance 36 ms, Texture 102 ms and Clarity 43 ms. The global passes still need the full image.
 
 One experiment to try next on an unmasked frame is to run the existing CPU Contrast and endpoint tables on completed rows while Metal profiles the next band. `profileRect` already divides the 6,336 rows into 25 submissions. Overlapping half of the 29 ms would save about 14 ms. This is an estimate. It assumes the tables are built once and the CPU and GPU have enough shared memory bandwidth.
+
+### Reduced guides at 100%
+
+We rejected a shortcut that sampled one pixel per 4 × 4 cell for Clarity and the coarse levels of Highlights and Shadows. It rebuilt the finer levels at native resolution from a 128 px margin, starting at a parent covering 32 × 32 original pixels. Adjacent sections agreed, but the export and the section could differ in brightness. With +3 EV, Shadows +100, Highlights −100, Texture and Clarity +60 and white balance 3,100 K with Tint +45, the worst section on the Q3 at ISO 12,500 reached 1.46 ΔE00 at p99.9. On the α7 IV at ISO 12,800 it reached 2.51. The limit is 1.
+
+On the Q3 at ISO 100 with the shoot edits above, first sharp detail took 131 ms against 422 ms at `61efbc21`. CPU fell from 3.37 to 0.73 seconds per view and peak physical footprint from 1,863 to 1,164 MB. Five alternating pairs after warm-up, separate processes, same 48 GiB M5 Pro and offscreen draw. The speedup did not justify the change to the picture.
+
+### Exposure and GPU timing at Fit
+
+On that Q3 we ran 60 Exposure changes from +0.31 to +0.90 EV on an otherwise default Fit. All draws finished offscreen. We timed the edit command with Metal timestamps and the whole update through draw completion with the host clock. Running continuously more than halved the median time spent on the GPU. That is consistent with changes in GPU frequency. We did not measure frequency or power directly.
+
+| Schedule | Update median ms | Update p95 ms | Edit GPU median ms | CPU s per 60 | Peak MB |
+|---|---:|---:|---:|---:|---:|
+| 120 Hz | 6.42 | 8.58 | 3.93 | 0.119 | 1,028 |
+| Back to back | 3.05 | 5.48 | 1.58 | 0.069 | 1,028 |
+| 120 Hz and one extra draw between updates | 6.40 | 7.67 | 3.79 | 0.118 | 1,028 |
+
+Medians across five sets after warm-up at `61efbc21`, reversing order between sets in one process. Peak is lifetime physical footprint. We excluded the extra draw from update latency and included it in CPU time. It added 8.52 ms of GPU work per 60 inputs. The p95 ranges overlapped, and the median update improved by under 1%. We left out the extra draw. Repeating old pictures would spend battery without advancing an edit.
