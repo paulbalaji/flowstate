@@ -209,9 +209,47 @@ fn interpolate(levels: Levels, raw: []const u16, width: usize, height: usize, ou
         .noise = settings.noise,
         .directions = settings.directions,
     };
+    if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test)
+        return reconstructMetal(&frame);
     const parallel = raw.len >= 256 * 1024;
     runPass(.green, &frame, parallel);
     runPass(.colour, &frame, parallel);
+}
+
+const Sensor = extern struct {
+    width: u32,
+    height: u32,
+    black: i32,
+    white: i32,
+    red: f32,
+    blue: f32,
+    iso: f32,
+    strength: f32,
+    chroma: f32,
+    shared: u32,
+    low: u32,
+};
+
+extern fn sg_metal_bayer(raw: [*]const u16, rgb: [*][3]u16, sensor: *const Sensor, mode: u32) bool;
+
+fn reconstructMetal(frame: *const Frame) !void {
+    if (frame.raw.len > std.math.maxInt(i32) / 3) return error.InvalidDimensions;
+    const levels = frame.levels;
+    const sensor = Sensor{
+        .width = @intCast(frame.width),
+        .height = @intCast(frame.height),
+        .black = levels.black,
+        .white = levels.white,
+        .red = @floatCast(frame.neutral[0]),
+        .blue = @floatCast(frame.neutral[2]),
+        .iso = @floatFromInt(frame.noise.iso),
+        .strength = @floatCast(isoStrength(frame.noise.iso)),
+        .chroma = @floatCast(frame.noise.colourStrength()),
+        .shared = @intFromBool(frame.directions == .shared and levels.relative),
+        .low = @intFromBool(frame.noise.low_iso_colour),
+    };
+    const mode: u32 = if (levels.relative) 1 else if (levels.profile_green) 3 else if (levels.edge_green) 2 else 0;
+    if (!sg_metal_bayer(frame.raw.ptr, frame.output.ptr, &sensor, mode)) return error.Metal;
 }
 
 const Frame = struct {
@@ -1211,6 +1249,61 @@ test "Bayer reconstruction preserves RGB16 across camera modes, phases and strip
                 }
             }
             try testing.expectEqual(case.hash, digest.final());
+        }
+    }
+}
+
+test "Metal reconstruction matches Zig across sensor levels and interpolation modes" {
+    if (comptime @import("builtin").os.tag != .macos) return error.SkipZigTest;
+    if (!@import("preview.zig").sg_metal_available()) return error.SkipZigTest;
+    const allocator = std.heap.page_allocator;
+    const width = 67;
+    const height = 265;
+    // A decoder may skip optical black rows before the active mosaic.
+    const storage = try allocator.alloc(u16, width * height + 2);
+    defer allocator.free(storage);
+    const raw = storage[2..];
+    const reference = try allocator.alloc([3]u16, raw.len);
+    defer allocator.free(reference);
+    const output = try allocator.alloc([3]u16, raw.len);
+    defer allocator.free(output);
+
+    const layouts = [_]Levels{
+        q3_levels,                                                                   zr_levels,
+        .{ .black = 512, .relative = true },                                         .{ .black = 1008, .relative = true },
+        .{ .black = 2048, .white = 14351, .relative = true },                        .{ .black = 64, .white = 16314, .edge_green = true },
+        .{ .black = 64, .white = 16314, .edge_green = true, .profile_green = true }, .{ .black = 0, .white = 65535 },
+    };
+    for (layouts) |levels| {
+        const white: usize = @intCast(levels.white);
+        for (raw, 0..) |*sample, i| {
+            sample.* = @intCast(switch (i % 53) {
+                0 => white,
+                1 => 0,
+                else => (i * 1543 + i / width * 75) % white,
+            });
+        }
+        for ([_]DirectionMode{ .local, .shared }) |mode| {
+            const frame = Frame{
+                .levels = levels,
+                .raw = raw,
+                .width = width,
+                .height = height,
+                .output = reference,
+                .neutral = .{ 0.42, 1, 0.63 },
+                .noise = if (mode == .shared) .{ .low_iso_colour = levels.black == 512 } else .{ .iso = 3200, .colour = true },
+                .directions = mode,
+            };
+            runPass(.green, &frame, false);
+            runPass(.colour, &frame, false);
+            var gpu = frame;
+            gpu.output = output;
+            try reconstructMetal(&gpu);
+            for (reference, output, 0..) |expected, actual, i| {
+                const measured = (i % width & 1) + (i / width & 1);
+                try std.testing.expectEqual(expected[measured], actual[measured]);
+                for (expected, actual) |a, b| try std.testing.expect(@abs(@as(i32, a) - b) <= 8);
+            }
         }
     }
 }

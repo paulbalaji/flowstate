@@ -1857,3 +1857,206 @@ kernel void glowFinish(device RGB *pixels [[buffer(0)]], device const RGB *field
     if (features) sharp = glowScatter(sharp,glowSample(fields+p.count*w*h,w,h,at,pitch),p.radial);
     pixels[j] = original+(sharp-c);
 }
+
+// RGGB after each decoder has aligned the four phases. Keep the measured
+// channel at full precision. A separate green plane lets all colour sites
+// read only finished neighbours, including across threadgroup boundaries.
+namespace bayer {
+struct Sensor {
+    int width, height, black, white;
+    float red, blue, iso, strength, chroma;
+    uint shared, low;
+};
+
+inline int mirror(int i, int count) {
+    if (count == 2) return i & 1;
+    return count - 1 - abs(abs(i) - (count - 1));
+}
+
+inline int scaled(int value, constant Sensor &s) {
+    int span = 16 * (s.white - s.black);
+    int a = clamp(value - 16 * s.black, 0, span);
+    // Round the rational value exactly, even for a full 16-bit sensor.
+    long numerator = long(a) * 65535 + span / 2;
+    int q = int(float(numerator) / float(span));
+    long r = numerator - long(q) * span;
+    return q + int(r >= span) - int(r < 0);
+}
+
+inline int quant(float v) { return int(round(clamp(v, 0.f, 65535.f))); }
+inline int fade(int a, int b, int w) { return (a * (1024 - w) + b * w + 512) >> 10; }
+
+inline int additive(int c, int4 h, int4 v, float n, bool interior, constant Sensor &s, float gain = 0) {
+    int hg = h.x + h.y, vg = v.x + v.y;
+    int h2 = 2 * c - h.z - h.w, v2 = 2 * c - v.z - v.w;
+    int base = 4 * (hg + vg) + 2 * (h2 + v2) + int(round(gain * (h2 + v2)));
+    if (!interior || c == s.white) return scaled(base, s);
+    float a = abs(h.x - h.y), b = abs(v.x - v.y);
+    float dh = a * n + abs(h2), dv = b * n + abs(v2);
+    float noise = sqrt(4 + float(max(0, hg + vg - 4 * s.black)) * n * n + float(max(0, 8 * (c - s.black) - h2 - v2)));
+    float excess = abs(dh - dv) - 3 * noise;
+    if (excess <= 0) return scaled(base, s);
+    float weight = excess / (dh + dv);
+    float contrast = min(1.f, (dh < dv ? b : a) / max(1, (dh < dv ? vg : hg) - 2 * s.black));
+    float directional = 8 * (dh < dv ? hg : vg) + 2 * (1 + contrast) * (dh < dv ? h2 : v2) / n;
+    float value = (1 - weight) * base + weight * directional;
+    return scaled(int(round(clamp(value, 0.f, float(16 * s.white)))), s);
+}
+
+inline float lift(int x, constant Sensor &s) { return float(max(0, x - s.black) + 192); }
+
+inline float2 estimate(device const ushort *raw, int i, int step, float n, constant Sensor &s) {
+    float offset = 192 * (n - 1) * s.strength;
+    float centre = lift(raw[i], s) + offset;
+    float gl = lift(raw[i-step], s), gr = lift(raw[i+step], s);
+    float cl = lift(raw[i-2*step], s) + offset, cr = lift(raw[i+2*step], s) + offset;
+    float green = sqrt(gl * gr), colour = sqrt(cl * cr), delta = centre - colour;
+    float signal = green - 192, threshold = s.iso / 4;
+    float w = s.iso > 0 ? signal * signal / (signal * signal + threshold * threshold) : 0;
+    float q = (n + s.strength * ((1 + 2 * w) / 3) * (1 - n)) / 2 * (1 - s.chroma / 8);
+    float gain = 1 + q * delta / (colour + 0.5f * (1 - q) * delta);
+    float slope = 2 * (gl - gr) / (gl + gr), mismatch = slope - 2 * (cl - cr) / (cl + cr);
+    float bend = 4 * delta / (centre + colour);
+    return float2(green * gain, abs(slope) + max(abs(mismatch), abs(bend)));
+}
+
+inline float4 direction(device const ushort *raw, int i, int y, constant Sensor &s) {
+    float n = y & 1 ? s.blue : (s.low ? max(0.5f, s.red) : s.red);
+    float2 a = estimate(raw, i, 1, n, s), b = estimate(raw, i, s.width, n, s);
+    float floorWeight = max(0.f, 0.375f - max(a.y, b.y));
+    float h = max(floorWeight, b.y), v = max(floorWeight, a.y);
+    return float4(a.x, b.x, h*h, v*v);
+}
+
+inline int voteIndex(int x, int y, constant Sensor &s) { return y * ((s.width + 1) / 2) + x / 2; }
+inline int margin(int x, int y, constant Sensor &s) { return min(min(x, y), min(s.width-1-x, s.height-1-y)); }
+}
+
+kernel void bayerVotes(device const ushort *raw [[buffer(0)]], device float *votes [[buffer(3)]],
+                       constant bayer::Sensor &s [[buffer(4)]], uint2 pos [[thread_position_in_grid]]) {
+    int y = pos.y, x = 2 * pos.x + (y & 1);
+    if (bayer::margin(x, y, s) < 2) return;
+    float4 d = bayer::direction(raw, y * s.width + x, y, s);
+    votes[bayer::voteIndex(x, y, s)] = d.z / (d.z + d.w);
+}
+
+kernel void bayerGreen(device const ushort *raw [[buffer(0)]], device ushort *green [[buffer(2)]],
+                       device const float *votes [[buffer(3)]], constant bayer::Sensor &s [[buffer(4)]],
+                       uint2 pos [[thread_position_in_grid]]) {
+    using namespace bayer;
+    int x = pos.x, y = pos.y, i = y * s.width + x, c = raw[i], measured = scaled(16 * c, s);
+    if ((x ^ y) & 1) { green[i] = measured; return; }
+    int4 h, v;
+    for (int j = 0; j < 4; ++j) {
+        int offset = (j & 1 ? 1 : -1) * (1 + j / 2);
+        h[j] = raw[y * s.width + mirror(x + offset, s.width)];
+        v[j] = raw[mirror(y + offset, s.height) * s.width + x];
+    }
+    int edge = margin(x, y, s);
+    float n = y & 1 ? s.blue : s.red;
+    if (features == 0 || edge < 2 || c == s.white) {
+        green[i] = additive(c, h, v, n, edge >= 2, s);
+        return;
+    }
+    float4 d = direction(raw, i, y, s);
+    float dir = (d.x * d.z + d.y * d.w) / (d.z + d.w);
+    if (s.shared && edge >= 4) {
+        int pitch = (s.width + 1) / 2, j = voteIndex(x, y, s), k = voteIndex(x - 1, y, s);
+        float diag = votes[k-pitch] + votes[k-pitch+1] + votes[k+pitch] + votes[k+pitch+1];
+        float axis = votes[j-2*pitch] + votes[j+2*pitch] + votes[j-1] + votes[j+1];
+        float corners = votes[j-2*pitch-1] + votes[j-2*pitch+1] + votes[j+2*pitch-1] + votes[j+2*pitch+1];
+        float share = (20 * votes[j] + 8 * diag + 2 * axis + corners) / 64;
+        dir = d.x * share + d.y * (1 - share);
+    }
+    float value = dir + 0.875f * s.strength * (0.5f * (d.x + d.y) - dir);
+    int code = scaled(int(round(clamp(16 * (value + s.black - 192), 0.f, float(16 * s.white)))), s);
+    int original = code;
+    if (code < 1024) code = fade(additive(c, h, v, n, true, s), code, code);
+    if (measured > 64511) code = fade(additive(c, h, v, n, false, s), code, 65535 - measured);
+    if (features >= 2) {
+        float gradient = max(abs(h.x - h.y), abs(v.x - v.y));
+        float signal = max(1, h.x + h.y + v.x + v.y - 4 * s.black);
+        float energy = gradient * gradient;
+        int weight = int(round(1024 * energy / (energy + 16 * signal)));
+        float red = 4 * max(0, c - s.black), expected = signal * n;
+        int dist = min(1024, min(min(measured, 65535 - measured), min(original, 65535 - original)));
+        float gain = features == 3 && !(y & 1) ? (1/n - 2) * min(red, expected) / max(red, expected) * (dist / 1024.f) : 0;
+        code = fade(additive(c, h, v, n, true, s, gain), code, weight);
+    }
+    green[i] = code;
+}
+
+namespace bayer {
+struct Site { int g, c, below; };
+
+inline Site site(device const ushort *raw, device const ushort *green, int x, int y, constant Sensor &s) {
+    int i = mirror(y, s.height) * s.width + mirror(x, s.width);
+    return {int(green[i]), scaled(16 * raw[i], s), max(0, s.black - int(raw[i]))};
+}
+
+inline float correction(Site a, Site b, int g, float n, float scale) {
+    if ((a.g < b.g) != (a.c < b.c) || min(min(a.g, b.g), min(a.c, b.c)) == 0 ||
+        max(max(a.g, b.g), max(a.c, b.c)) == 65535 || g < min(a.g, b.g) || g > max(a.g, b.g)) return 0;
+    float dg = b.g - a.g, dc = b.c - a.c;
+    float strength = min(abs(dg) / sqrt(16 + (a.g + b.g) * scale), abs(dc) / sqrt(16 + (a.c + b.c) * scale));
+    if (strength <= 3) return 0;
+    return (1 - 3 / strength) * (dc / dg - n) * (g - (a.g + b.g) * 0.5f);
+}
+
+inline float sumPair(Site a, Site b, int g, float n) {
+    return (a.c + n * (g - a.g)) + (b.c + n * (g - b.g));
+}
+
+inline int pairCode(Site a, Site b, int g, float n, float strength, bool relative, float scale) {
+    float s = a.g + b.g, m = a.c + b.c, d = g - s / 2;
+    float base = sumPair(a, b, g, n) * 0.5f + correction(a, b, g, n, scale);
+    if (!relative) return quant(base);
+    if (strength > 0 && (!a.c || !b.c)) return quant(base - strength * (a.below + b.below) * (scale / 2));
+    int lo = min(g, min(min(a.g, b.g), min(a.c, b.c)));
+    if (!lo || abs(d) * 4 >= s) return quant(base);
+    int hi = 65535 - max(g, max(max(a.g, b.g), max(a.c, b.c)));
+    float support = min(1.f, min(lo, hi) / 1024.f) * min(1.f, 4 - 16 * abs(d) / s);
+    float ratio = m / 2 + d * ((m + 2048 * n) / (s + 2048));
+    return quant(base + support * (ratio - base));
+}
+
+inline int diagonalCode(Site a, Site b, Site c, Site d, int g, int m, float n, float strength, bool relative, float scale) {
+    float avg = (sumPair(a, b, g, n) + sumPair(c, d, g, n)) * 0.25f;
+    if (!relative) {
+        if (m == 65535) return quant(avg);
+        float ja = abs((a.c - b.c) - n * (a.g - b.g)), jb = abs((c.c - d.c) - n * (c.g - d.g));
+        float noise = sqrt(16 + (a.c + b.c + c.c + d.c) * scale * (1 + n) / 2);
+        float wa = noise + max(0.f, jb - 3 * noise), wb = noise + max(0.f, ja - 3 * noise);
+        float ca = correction(a, b, g, n, scale), cb = correction(c, d, g, n, scale);
+        if (wa != wb) return quant((wa * (sumPair(a, b, g, n) / 2 + ca) + wb * (sumPair(c, d, g, n) / 2 + cb)) / (wa + wb));
+        return quant(avg + (ca + cb) / 2);
+    }
+    float ac = pairCode(a, b, g, n, strength, true, scale), bc = pairCode(c, d, g, n, strength, true, scale);
+    float ga = abs(a.g - b.g), gb = abs(c.g - d.g), t = g / 8.f + 256;
+    float mean = (ac + bc) / 2, weighted = (ac * (gb + t) + bc * (ga + t)) / (ga + gb + 2 * t);
+    int code = quant(weighted + strength * (mean - weighted));
+    return m > 64511 ? fade(quant(avg), code, 65535 - m) : code;
+}
+}
+
+kernel void bayerColour(device const ushort *raw [[buffer(0)]], device packed_ushort3 *rgb [[buffer(1)]],
+                        device const ushort *green [[buffer(2)]], constant bayer::Sensor &s [[buffer(4)]],
+                        uint2 pos [[thread_position_in_grid]]) {
+    using namespace bayer;
+    int x = pos.x, y = pos.y, i = y * s.width + x, g = green[i], row = 2 * (y & 1);
+    bool relative = features != 0 && margin(x, y, s) >= 2;
+    float n = row ? s.blue : s.red, other = row ? s.red : s.blue;
+    float scale = 65535.f / (s.white - s.black);
+    ushort3 pixel;
+    pixel.y = g;
+    if ((x ^ y) & 1) {
+        pixel[row] = pairCode(site(raw, green, x-1, y, s), site(raw, green, x+1, y, s), g, n, s.chroma, relative, scale);
+        pixel[2-row] = pairCode(site(raw, green, x, y-1, s), site(raw, green, x, y+1, s), g, other, s.chroma, relative, scale);
+    } else {
+        pixel[row] = scaled(16 * raw[i], s);
+        pixel[2-row] = diagonalCode(site(raw, green, x-1, y-1, s), site(raw, green, x+1, y+1, s),
+                                     site(raw, green, x+1, y-1, s), site(raw, green, x-1, y+1, s),
+                                     g, pixel[row], other, s.chroma, relative, scale);
+    }
+    rgb[i] = pixel;
+}

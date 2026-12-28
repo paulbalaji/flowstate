@@ -81,6 +81,8 @@ bool sg_metal_warm(void) {
         if (!sg_metal_library()) return false;
         const uint32_t canvas = 1u << 28;
         const Pass passes[] = {
+            {"bayerGreen", 1}, {"bayerColour", 1}, {"bayerVotes"},
+            {"bayerGreen"}, {"bayerColour"},
             {"nativeProfile"}, {"colour", canvas | 3}, {"colour", canvas | 1}, {"colour", 2}, {"colour"},
             {"sceneRows"}, {"sceneKey"}, {"sceneKey", 1}, {"reduceGuide"}, {"reduceGuide", 1},
             {"expandGuide"}, {"expandGuide", 1}, {"expandGuide", 2}, {"deliver", canvas},
@@ -94,6 +96,7 @@ bool sg_metal_warm(void) {
             {"resample"}, {"geometry"}, {"geometry", 1}, {"geometry", 2}, {"geometry", 3},
             {"falloff"}, {"falloff", 1}, {"shade"}, {"soften"}, {"soften", 1}, {"grainField"},
             {"deliver", canvas | 1}, {"deliver", canvas | 2}, {"deliver", canvas | 3},
+            {"bayerGreen", 2}, {"bayerGreen", 3},
             {"glowSource"}, {"glowGate"}, {"glowGate", 1}, {"glowGate", 2}, {"glowGate", 3}, {"glowReduce"}, {"glowExpand"},
             {"glowTrail"}, {"glowTrail", 1}, {"glowTrail", 2}, {"glowTrail", 3}, {"glowTrail", 4}, {"glowTrail", 5},
             {"glowRestore"}, {"glowRestore", 1}, {"glowAccumulate"}, {"glowAccumulate", 1}, {"glowFinish"}, {"glowFinish", 1},
@@ -117,6 +120,58 @@ static id<MTLBuffer> borrowed(void *data, size_t size) {
                                             length:NSRoundUpToMultipleOfPageSize(size)
                                            options:MTLResourceStorageModeShared
                                        deallocator:nil];
+}
+
+// The input and destination are disjoint page allocations. Only green
+// and the optional half-resolution direction votes live between passes.
+typedef struct {
+    uint32_t width, height;
+    int32_t black, white;
+    float red, blue, iso, strength, chroma;
+    uint32_t shared, low;
+} Sensor;
+
+bool sg_metal_bayer(const uint16_t *raw, uint16_t *rgb, const Sensor *sensor, uint32_t mode) {
+    @autoreleasepool {
+        if (!sg_metal_library()) return false;
+        id<MTLDevice> device = library.device;
+        const NSUInteger w = sensor->width, h = sensor->height;
+        const NSUInteger bytes = w * h * sizeof(uint16_t);
+        // CR2 omits masked rows at the start of the decoded pages.
+        const NSUInteger start = (uintptr_t)raw % NSPageSize();
+        id<MTLBuffer> input = borrowed((void *)((uintptr_t)raw - start), bytes + start);
+        id<MTLBuffer> output = borrowed(rgb, 3 * bytes);
+        id<MTLBuffer> green = [device newBufferWithLength:bytes options:MTLResourceStorageModePrivate];
+        const NSUInteger voteBytes = sensor->shared ? ((w + 1) / 2) * h * sizeof(float) : sizeof(float);
+        id<MTLBuffer> votes = [device newBufferWithLength:voteBytes options:MTLResourceStorageModePrivate];
+        id<MTLCommandQueue> queue = [device newCommandQueue];
+        if (!input || !output || !green || !votes || !queue) return false;
+        const Pass passes[] = {{"bayerVotes"}, {"bayerGreen", mode}, {"bayerColour", mode == 1}};
+        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+            id<MTLCommandBuffer> command = [queue commandBuffer];
+            id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
+            if (!encoder) continue;
+            [encoder setBuffer:input offset:start atIndex:0];
+            [encoder setBuffer:output offset:0 atIndex:1];
+            [encoder setBuffer:green offset:0 atIndex:2];
+            [encoder setBuffer:votes offset:0 atIndex:3];
+            [encoder setBytes:sensor length:sizeof(*sensor) atIndex:4];
+            for (unsigned i = sensor->shared ? 0 : 1; i < 3; ++i) {
+                id<MTLComputePipelineState> state = pipeline(&passes[i]);
+                if (!state) { [encoder endEncoding]; return false; }
+                [encoder setComputePipelineState:state];
+                NSUInteger width = state.threadExecutionWidth;
+                NSUInteger rows = MIN(4, state.maxTotalThreadsPerThreadgroup / width);
+                [encoder dispatchThreads:MTLSizeMake(i == 0 ? (w + 1) / 2 : w, h, 1)
+                   threadsPerThreadgroup:MTLSizeMake(width, rows, 1)];
+            }
+            [encoder endEncoding];
+            [command commit];
+            [command waitUntilCompleted];
+            if (command.status == MTLCommandBufferStatusCompleted) return true;
+        }
+        return false;
+    }
 }
 
 void *sg_metal_prepare(size_t bytes, size_t tables, void *samples, size_t sharedBytes, void *linear,
