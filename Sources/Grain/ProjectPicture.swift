@@ -91,7 +91,7 @@ private struct Thumbnail {
         data = try Data(contentsOf: file)
         let side = 16
         // Reading a JPEG at an eighth of its size is several times faster.
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil), let image = Imaging.thumbnail(source, edge: 80),
+        guard let source = Imaging.previewSource(data), let image = Imaging.thumbnail(source, edge: 80),
               let values = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = values[kCGImagePropertyPixelWidth] as? Double, let height = values[kCGImagePropertyPixelHeight] as? Double,
               width > 0, height > 0,

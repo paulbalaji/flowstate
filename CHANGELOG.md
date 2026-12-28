@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A project’s picture shows your edits once you’ve seen them in Grid. After a preset on many photos, it used to show them without it until you opened them in Loupe or Develop.
 - Grid can show a saved JPEG with its brush strokes while its drive is away.
+- Missing brush strokes in one project no longer hide them in another. Grid redraws incomplete previews when the original is available.
 
 ## [0.7.0] - 2026-12-28
 

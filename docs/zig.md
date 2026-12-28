@@ -76,6 +76,8 @@ For JPEG, HEIC, PNG and TIFF, Core Image supplies colour conversion. [Zig](../Zi
 
 Grid reuses a finished 640 px JPEG when the original, edits and rendering version match. After 0.6 seconds without changes, it saves the final refinement at quality 0.94. Try, quick pictures and offline stand-ins never replace it. Changed RAW edits can reuse the editable 2,048 px frame while the original is connected.
 
+Two projects can name the same brush strokes even when one has lost the paint. Incomplete masks have no finished picture key. Saved JPEGs need an end marker because ImageIO can draw a partial scan. A saved RAW frame must pass its checksum and unpack to its recorded length.
+
 These two extras share one limit across all projects, including those on external drives. At each write flowstate checks free space on the Mac and removes the oldest extras above 5 GB or 10% of free space, whichever is smaller. The folder is in Application Support, so flowstate manages space itself. Missing files are drawn again from the original.
 
 An offline photo can show an older preview, marked **Preview out of date**, until the original is back.

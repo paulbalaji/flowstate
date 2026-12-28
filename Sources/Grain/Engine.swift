@@ -777,10 +777,11 @@ extension Imaging {
     func engineProxyPreview(_ photo: Photo, edge: Int, geometryOnly: Bool) throws -> CGImage? {
         guard let own = loupeProxy(photo), let ready = engineProxy(photo) else { return nil }
         let edits = photo.edits, loupe = edge == 2048
-        func saved(_ source: CGImageSource?) -> CGImage? {
-            source.flatMap { Self.thumbnail($0, edge: edits.needsDetail ? 2048 : edge) }
+        let proxyEdge = edits.needsDetail ? 2048 : edge
+        func saved(_ data: Data) -> CGImage? {
+            Self.previewSource(data).flatMap { Self.thumbnail($0, edge: proxyEdge) }
         }
-        var proxy = saved(CGImageSourceCreateWithURL((loupe ? own : ready) as CFURL, nil))
+        var proxy = Self.read(loupe ? own : ready, edge: proxyEdge)
         if proxy != nil { show(loupe ? own : ready, for: photo) }
         if proxy == nil {
             let frame: EngineFrame, prepared = engine.frame(photo)
@@ -807,8 +808,8 @@ extension Imaging {
             }
             if edge == 640, !geometryOnly, edits == photo.initialEdits,
                let small = try? saveThumbnail(rendered, for: photo),
-               let image = saved(CGImageSourceCreateWithData(small as CFData, nil)) { return image }
-            proxy = saved(CGImageSourceCreateWithData(data as CFData, nil))
+               let image = saved(small) { return image }
+            proxy = saved(data)
         }
         guard let proxy else { return nil }
         // Add and Copy have already rendered the default picture for Grid.

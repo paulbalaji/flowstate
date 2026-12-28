@@ -439,12 +439,12 @@ package actor Imaging {
     // The picture every preview starts from: this photo's version without edits.
     nonisolated func neutralKey(_ photo: Photo, lens: Bool) -> PreviewKey { Self.key(photo, lens ? "1" : "0") }
 
-    nonisolated func file(_ key: PreviewKey) -> URL? { key.file.map { previews.appending(path: $0) } }
+    nonisolated func file(_ key: PreviewKey?) -> URL? { key?.file.map { previews.appending(path: $0) } }
 
     static func exists(_ url: URL?) -> Bool { url.map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
 
-    nonisolated func beforeLamps(_ key: PreviewKey) -> URL? {
-        guard key.decoder == "raw2" else { return nil }
+    nonisolated func beforeLamps(_ key: PreviewKey?) -> URL? {
+        guard let key, key.decoder == "raw2" else { return nil }
         return file(PreviewKey(digest: key.digest, version: key.version, decoder: "raw", picture: key.picture))
     }
 
@@ -455,17 +455,21 @@ package actor Imaging {
     private nonisolated func cannotDraw(_ photo: Photo) -> Bool { engineFailure(photo) != nil || isAway(photo) }
 
     // An original that is offline or can't be read keeps the picture it had.
-    nonisolated func savedFile(_ key: PreviewKey, of photo: Photo) -> URL? {
+    nonisolated func savedFile(_ key: PreviewKey?, of photo: Photo) -> URL? {
+        guard let key else { return nil }
         let url = file(key)
         guard !Self.exists(url), let earlier = beforeLamps(key), Self.exists(earlier), cannotDraw(photo) else { return url }
         return earlier
     }
 
-    private nonisolated func finishedKey(_ photo: Photo) throws -> PreviewKey {
-        Self.key(photo, try PreviewKey.picture(photo.edits))
+    // The edit names the brush strokes but their data lives in the project.
+    // A damaged copy must never share a finished picture with an intact one.
+    private nonisolated func finishedKey(_ photo: Photo, grid: Bool = false) throws -> PreviewKey? {
+        guard photo.edits.masks?.incomplete != true else { return nil }
+        return Self.key(photo, try (grid ? "grid_" : "") + PreviewKey.picture(photo.edits))
     }
 
-    private nonisolated func loupeKey(_ photo: Photo) throws -> PreviewKey {
+    private nonisolated func loupeKey(_ photo: Photo) throws -> PreviewKey? {
         if photo.edits != photo.initialEdits { return try finishedKey(photo) }
         return photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)
     }
@@ -474,9 +478,8 @@ package actor Imaging {
 
     // The camera thumbnail remains available until this exact picture is ready.
     // The rendering version identifies the defaults. Other edits need their own key.
-    nonisolated func gridKey(_ photo: Photo) throws -> PreviewKey {
-        let name = photo.edits == photo.initialEdits ? "grid" : try "grid_" + PreviewKey.picture(photo.edits)
-        return Self.key(photo, name)
+    nonisolated func gridKey(_ photo: Photo) throws -> PreviewKey? {
+        photo.edits == photo.initialEdits ? Self.key(photo, "grid") : try finishedKey(photo, grid: true)
     }
 
     func savePreview(_ image: CGImage, for photo: Photo, to url: URL) throws {
@@ -629,8 +632,16 @@ package actor Imaging {
         }
     }
 
-    private static func read(_ url: URL, edge: Int) -> CGImage? {
-        CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { thumbnail($0, edge: edge) }
+    // ImageIO can return a thumbnail from half a JPEG. Our own encoder
+    // always ends a saved picture with the JPEG end marker.
+    static func previewSource(_ data: Data) -> CGImageSource? {
+        guard data.suffix(2).elementsEqual([0xff, 0xd9]) else { return nil }
+        return CGImageSourceCreateWithData(data as CFData, nil)
+    }
+
+    static func read(_ url: URL, edge: Int) -> CGImage? {
+        guard let data = try? Data(contentsOf: url), let source = previewSource(data) else { return nil }
+        return thumbnail(source, edge: edge)
     }
 
     // Only for finding older pictures. This build never writes any, so listing a
@@ -926,10 +937,10 @@ package actor Imaging {
 
     // The saved picture with these exact edits. Only for an original that can't be read.
     private func finishedPreview(_ photo: Photo, edge: Int) throws -> Preview? {
-        let key = try finishedKey(photo)
+        guard let key = try finishedKey(photo) else { return nil }
         if let file = savedFile(key, of: photo), let image = Self.read(file, edge: edge) { return Preview(image) }
         // The grid of a noisy RAW may have saved nothing else.
-        if edge == 640, cannotDraw(photo), let image = older(try gridKey(photo), edge: edge) { return Preview(image, source: .outdated) }
+        if edge == 640, cannotDraw(photo), let grid = try gridKey(photo), let image = older(grid, edge: edge) { return Preview(image, source: .outdated) }
         return older(key, edge: edge).map { Preview($0, source: .outdated) }
     }
 

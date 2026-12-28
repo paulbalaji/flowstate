@@ -155,15 +155,48 @@ extension Checks {
         let brush = try await app.brush(photo, target: .new)
         try brush.down(BrushTip(radius: 0.2, feather: 0.5, flow: 1))
         try brush.input(CGPoint(x: 30, y: 30), in: CGSize(width: 90, height: 60))
-        photo = try brush.lift(in: library)
+        photo = try brush.lift()
         let exposure = MaskSlider.all.first { $0.name == "Exposure" }!
-        photo.edits.masks = try MaskSet.apply(.slide(mask: 0, slider: exposure.id, 2), to: photo.edits.masks).record
-        let plain = try await app.thumbnail(app.ingest(source)), drawn = try await app.thumbnail(photo)
-        await app.tilesSaved()
+        photo.edits.masks = try MaskSet.apply(.slide(mask: 0, slider: exposure.id, -3), to: photo.edits.masks).record
+        try library.save([photo])
+        let plain = try await app.thumbnail(app.ingest(source)), drawn = try await app.preview(photo, edge: 640)
+
+        // Two projects share the same previews. The one missing its paint opens first.
+        let file = folder.appending(path: "Damaged.flowstate")
+        let damaged = try Catalogue.project(file, cache: folder, create: true)
+        try damaged.save([photo])
+        try run(file, "DELETE FROM brush_nodes")
+        guard let broken = try damaged.load().first, broken.edits.masks?.maskWarning != nil else { throw Failure("Expected missing paint") }
+        func reopen(_ picture: Photo) async throws -> CGImage {
+            let reader = Imaging(previews: library.previews, alone: { true })
+            let tile = try await reader.thumbnail(picture)
+            await reader.tilesSaved()
+            return tile.image
+        }
+        let reader = Imaging(previews: library.previews)
+        let before = try Set(files.contentsOfDirectory(atPath: library.previews.path))
+        _ = try await reopen(broken)
+        try await reader.saveLoupe(broken)
+        let after = try Set(files.contentsOfDirectory(atPath: library.previews.path))
+        for _ in 0..<2 {
+            guard let intact = try library.load().first else { throw Failure("Missing brushed photo") }
+            let difference = try codes(drawn, await reopen(intact))
+            try expect(difference < 4, "missing paint in another project leaves the intact brush visible, \(difference) of 255")
+        }
+        try expect(before == after, "Grid and Loupe save no picture with missing paint")
+        try expect(try await reader.savedThumbnail(broken) == nil, "a missing brush never borrows the intact tile")
+        try expect(try reader.projectPicture([broken])?.key != reader.projectPicture([photo])?.key, "the damaged project's picture cannot borrow the brush")
+
+        guard let tile = try files.contentsOfDirectory(at: library.previews, includingPropertiesForKeys: nil)
+            .first(where: { $0.lastPathComponent.contains(".grid_edits_") && $0.pathExtension == "jpg" }) else { throw Failure("Missing saved brush") }
+        let bytes = try Data(contentsOf: tile)
+        try bytes.prefix(bytes.count / 2).write(to: tile)
+        try expect(try await reader.savedThumbnail(photo) == nil, "a half-written JPEG is never a finished Grid picture")
+        _ = try await reopen(photo)
         try files.removeItem(at: source)
         let shown = try? await Imaging(previews: library.previews, alone: { true }).thumbnail(photo)
         guard let shown else { throw Failure("FAIL a brushed JPEG has no picture in Grid while its drive is away") }
-        try expect(try shown.source == .rendered && codes(drawn.image, shown.image) < min(4, codes(drawn.image, plain.image)), "a brushed JPEG keeps its picture in Grid while its drive is away")
+        try expect(try shown.source == .rendered && codes(drawn, shown.image) < min(4, codes(drawn, plain.image)), "a brushed JPEG keeps its picture in Grid while its drive is away")
     }
 
     /// The mean difference of two pictures, in 8-bit steps.

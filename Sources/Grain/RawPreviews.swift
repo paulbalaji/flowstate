@@ -31,7 +31,7 @@ final class RawPreviews: Sendable {
     }
 
     private func file(_ photo: Photo) -> URL? {
-        guard photo.digest.utf8.count == 64, photo.digest.allSatisfy(\.isHexDigit) else { return nil }
+        guard photo.edits.masks?.incomplete != true, photo.digest.utf8.count == 64, photo.digest.allSatisfy(\.isHexDigit) else { return nil }
         return folder.appending(path: photo.digest + ".frame")
     }
 
