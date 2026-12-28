@@ -1063,3 +1063,19 @@ The portrait EOS 5D Mark IV conversion had twelve lossy 8-bit tiles in its 2,048
 | 5D IV rwr 070, DNG | 18.29 | 42.29 | 12.60 | 33.82 |
 
 The visible loss ruled both out before timing. The other ten indexed CR3s were not scored.
+
+### Keep full-size JPEG decoding for Grid (#140)
+
+In a stage probe on the 15 JPEGs of Grid 50, the +1 EV pictures took 5.46 s (6.54 CPU s). ImageIO decoding took 1.90 s, banded ProPhoto conversion and reduction 2.97 s, saving the neutral JPEG 0.32 s and editing the 640 px pictures 0.07 s. All three scales shared a process peaking at 1,601 MB RSS.
+
+ImageIO half size took 3.06 s (4.15 CPU s), quarter size 2.18 s (1.74 CPU s). At +1 EV, p99.9 ΔE00 was 4.64–7.09 and 7.49–8.33 respectively. Ten quarter-size Sony previews changed from 640 × 426 to 640 × 427 and were excluded from that score. With stronger edits the ranges across all fifteen were 8.98–19.77 and 11.98–25.19. Fine detail and colours changed visibly.
+
+Five alternating pairs after warm-up, a fresh process per 15 full-quality pictures, 48 GiB M5 Pro. The memory ceiling was a 5% increase. The three-worker trial used independent thumbnail actors.
+
+| Median for 15 JPEGs | One | Three |
+|---|---:|---:|
+| Elapsed (s) | 5.59 | 2.25 |
+| CPU (s) | 6.72 | 6.86 |
+| Peak RSS (MB) | 1,024 | 1,514 |
+
+The 2.48× speedup cost 48% more memory. A second pilot shared one Core Image context and reserved one of the three workers for the 60 MP files. Even the lowest of three parallel peaks (1,269 MB) exceeded the highest serial peak (1,045 MB). The parallel runs took 2.78–2.80 s (6.62–6.67 CPU s), over the 2.50 s goal. Neither approach shipped.
