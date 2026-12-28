@@ -150,7 +150,8 @@ import SwiftUI
                 touching.append("\(a.0) and \(b.0) in \(what)")
             }
             // Flag top left, warning top right, the others bottom left. Where there is room the flag lies on the photo's own corner.
-            guard flag.1.maxX < warning.1.minX, closed.1.minY >= flag.1.maxY, fold.1.minY >= flag.1.maxY, closed.1.minX < warning.1.minX else {
+            guard !touching.isEmpty || flag.1.maxX < warning.1.minX && closed.1.minY >= flag.1.maxY && fold.1.minY >= flag.1.maxY
+                && closed.1.minX < warning.1.minX else {
                 throw Failure("A mark is in another corner in \(what)")
             }
             if (0.6...1.6).contains(Double(shape.1) / Double(shape.2)), let picture = bare.box(where: { $0 < bare.width * 8 * Int(side * 0.7) && bare.luminance($0) > (k % 2 == 0 ? 0.9 : 0.2) }) {
@@ -163,7 +164,7 @@ import SwiftUI
     }
     guard touching.isEmpty else { throw Failure("Marks touch: " + touching.joined(separator: "; ")) }
 
-    // On white, mid grey and black. A rejected photo is dim, its mark is not.
+    // On white, mid grey and black, without a plate. A rejected photo is dim, its mark is not.
     for (name, white) in [("white", 1.0), ("grey", 0.5), ("black", 0.0)] {
         let data = try plainPicture(600, 400, white: white), url = folder.appending(path: name + ".jpg")
         try data.write(to: url)
@@ -172,14 +173,22 @@ import SwiftUI
         Task { _ = try? await lib.viewer.thumbnail(pictured) }
         try waitFor("No thumbnail on \(name)") { lib.viewer.cachedPreview(pictured, edge: 640) != nil }
         for (place, side, strip) in places {
-            let marks = strip ? FilmstripCell.marks(photo, side: side) : PhotoMarks.grid(photo, frame: CGSize(width: side - 12, height: side * 0.72 - 5))
+            let marks = strip ? FilmstripCell.marks(photo, side: side) : PhotoMarks.grid(photo, frame: CGSize(width: side - 12, height: side * 0.72 - 5), surface: .well)
             let inset = strip ? CGPoint(x: FilmstripCell.inset(side), y: FilmstripCell.inset(side)) : CGPoint(x: 6, y: 5)
             let plate = CGRect(x: inset.x + marks.places.flag.x, y: inset.y + marks.places.flag.y, width: marks.height, height: marks.height)
-            photo.flag = .pick
-            let pick = try draw(photo, side, strip: strip).contrast(in: plate)
-            photo.flag = .reject
-            let drawing = try draw(photo, side, strip: strip), reject = drawing.contrast(in: plate) { drawing.red($0) }
-            guard pick >= 4.5, reject >= 3 else { throw Failure(String(format: "On \(name) in \(place) a pick has %.1f to 1 and a reject %.1f to 1", pick, reject)) }
+            for (state, current, selected) in [("neither", false, false), ("selected", false, true), ("current", true, true)] {
+                for flag in [Flag.pick, .reject] {
+                    photo.flag = flag
+                    calm()
+                    if selected { lib.selected = [photo.id] }
+                    if current { lib.current = photo.id }
+                    let drawing = try draw(photo, side, strip: strip), found = drawing.contrast(in: plate)
+                    guard found >= 3 else { throw Failure(String(format: "On \(name) in \(place), \(state), a \(flag) has %.1f to 1", found)) }
+                    // Red only says it again, where it can be read.
+                    let red = drawing.contrast(in: plate) { drawing.red($0) }
+                    guard name != "black" || (red > 1) == (flag == .reject) else { throw Failure("On black in \(place) a \(flag) has the wrong colour") }
+                }
+            }
         }
     }
 
@@ -250,7 +259,7 @@ import SwiftUI
                 try waitFor("A click on the count in the filmstrip does not \(opens ? "open" : "close") \(name) at \(size)") { lib.stack(photo.id)?.expanded == opens }
             }
             for opens in [true, false] {
-                let tile = try element { $0.hasPrefix(name + " · Picked") }, grid = PhotoMarks.grid(photo, frame: CGSize(width: tile.width - 12, height: tile.height - 28))
+                let tile = try element { $0.hasPrefix(name + " · Picked") }, grid = PhotoMarks.grid(photo, frame: CGSize(width: tile.width - 12, height: tile.height - 28), surface: .well)
                 try single()
                 try window.click(CGPoint(x: tile.minX + 6 + 9, y: tile.minY + 23 + grid.places.lift + (grid.places.smallCount ? 5 : 12)))
                 try waitFor("A click on the count in Grid does not \(opens ? "open" : "close") \(name) at \(size), \(stage.state)") { lib.stack(photo.id)?.expanded == opens }

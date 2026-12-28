@@ -27,7 +27,8 @@ struct CompareView: View {
                                 .frame(width: area.width, height: area.height)
                                 .overlay {
                                     // The caption says it to VoiceOver.
-                                    PhotoMarks(photo, frame: area, symbol: 12, inset: 4, below: 0, fills: session.state.zoom).flag(photo.flag)
+                                    CompareFlag(engine: lib.viewer, photo: photo, area: area,
+                                                centre: session.state.zoom ? CGPoint(x: pane.x, y: pane.y) : nil).id(photo.id)
                                         .accessibilityHidden(true)
                                 }
                             caption(photo, slot: i).frame(width: max(0, width - 12), height: 24)
@@ -140,5 +141,35 @@ struct CompareView: View {
         }
         .buttonStyle(ToolButtonStyle()).font(.system(size: Style.body))
         .padding(.horizontal, 8).frame(height: 32).background(Color.panel)
+    }
+}
+
+/// Compare draws its photos on a canvas, so the flag looks at the thumbnail.
+private struct CompareFlag: View {
+    let engine: Imaging
+    let photo: Photo
+    let area: CGSize
+    /// Set at 100%.
+    let centre: CGPoint?
+    @Environment(\.displayScale) private var scale
+    @ViewState private var tones: PhotoTones?
+    @ViewState private var settled: CGPoint?
+
+    @ViewBuilder var body: some View {
+        let size = photo.shownSize, whole = centre == nil || size.width <= 0 || size.height <= 0
+        let marks = PhotoMarks(photo, frame: area, symbol: 12, inset: 4, below: 0, surface: .well, fills: !whole)
+        let pixels = WorkspaceLayout.viewport(photo: size, backing: CGSize(width: min(area.width * scale, size.width), height: min(area.height * scale, size.height)),
+                                              centre: settled ?? centre ?? .zero, zoom: 1)
+        // The whole pane, which is larger than a small photo.
+        let pane = pixels.insetBy(dx: (pixels.width - area.width * scale) / 2, dy: (pixels.height - area.height * scale) / 2)
+        PhotoFlag(photo: photo.id, flag: photo.flag, marks: marks, tones: tones ?? engine.cachedThumbnail(photo)?.tones,
+                  part: whole ? nil : CGRect(x: pane.minX / size.width, y: pane.minY / size.height, width: pane.width / size.width, height: pane.height / size.height))
+            .task(id: photo.edits) {
+                if let preview = try? await engine.thumbnail(photo), !Task.isCancelled { tones = preview.tones }
+            }
+            // A flag that changed with everything passing under it would blink while the photo is dragged.
+            .task(id: centre) {
+                do { if settled != nil { try await Task.sleep(for: .milliseconds(150)) }; settled = centre } catch {}
+            }
     }
 }

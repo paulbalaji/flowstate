@@ -105,6 +105,8 @@ extension NSFont {
     static var warning: Color {
         Contrast.shared.increased ? Color(red: 0.84, green: 0.70, blue: 0.39) : Color(red: 0.80, green: 0.64, blue: 0.27)
     }
+    // A flag on a photo. Whichever stands out more, or red for a rejected photo.
+    static let flagLight = Color(white: 245 / 255), flagDark = Color(white: 16 / 255)
     static let danger = Color(red: 0.86, green: 0.43, blue: 0.39)
     /// The same red on a button, which is lighter than the panel.
     static var mountedDanger: Color {

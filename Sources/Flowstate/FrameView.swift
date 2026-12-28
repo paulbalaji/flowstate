@@ -46,8 +46,9 @@ struct FrameView: View {
     /// The one just applied. Its pictures stand in until the grid has saved its own.
     var tried: PresetTrial?
     var photoOpacity = 1.0
-    /// Set where the photo carries marks. The warning then keeps to its corner.
-    var corner: (marks: PhotoMarks, issue: OriginalIssue?)?
+    /// Set where the photo carries marks. The flag and the warning then keep to their corners.
+    var marks: PhotoMarks?
+    var issue: OriginalIssue?
     var before = false
     var clipping = false
     var stepping = false
@@ -83,7 +84,7 @@ struct FrameView: View {
                             profile: before ? .colour : photo.edits.profile,
                             loupeEdits: openingIn?.develop == false ? photo.edits : nil, revision: originalRevision)
         if edge == 640 {
-            Thumbnail(engine: engine, photo: photo, originalRevision: originalRevision, photoOpacity: photoOpacity, corner: corner, trial: trial, tried: tried)
+            Thumbnail(engine: engine, photo: photo, originalRevision: originalRevision, photoOpacity: photoOpacity, marks: marks, issue: issue, trial: trial, tried: tried)
         } else {
             var picture: Photo {
                 var copy = photo
@@ -390,7 +391,8 @@ private struct Thumbnail: View {
     let photo: Photo
     let originalRevision: Int
     let photoOpacity: Double
-    let corner: (marks: PhotoMarks, issue: OriginalIssue?)?
+    let marks: PhotoMarks?
+    let issue: OriginalIssue?
     let trial: PresetTrial?
     let tried: PresetTrial?
     private let edge = 640
@@ -420,7 +422,7 @@ private struct Thumbnail: View {
                               edits: photo.edits)
         let outdated = rendered?.request == request && rendered?.preview.outdated == true && rendered?.revision != originalRevision
         let ready = outdated ? nil : rendered?.request == request ? rendered?.preview
-            : trial?.picture(photo) ?? engine.cachedPreview(photo, edge: edge).map { Imaging.Preview($0) }
+            : trial?.picture(photo) ?? engine.cachedThumbnail(photo)
         // A refreshed original may keep its last matching edit during an audit.
         // In Try the last picture stays until the next preset is drawn.
         let current = ready ?? (rendered?.request.sameSource(as: request) == true || trial != nil && rendered?.request.path == photo.id
@@ -448,13 +450,17 @@ private struct Thumbnail: View {
             if image == nil ? error == nil || photo.isRaw : trial != nil && ready == nil && error == nil {
                 progress(request, shown: error == nil)
             }
-            if let corner { warning(corner.marks, corner.issue, current: error == nil ? current : nil) }
-            if corner == nil, error == nil, current?.source == .camera {
+            if let marks {
+                PhotoFlag(photo: photo.id, flag: photo.flag, marks: marks, tones: image == nil ? nil : current?.tones,
+                          opacity: waiting ? 0.4 * photoOpacity : photoOpacity, missing: image == nil && error != nil)
+                warning(marks, current: error == nil ? current : nil)
+            }
+            if marks == nil, error == nil, current?.source == .camera {
                 FrameView.profileBadge
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .help("Camera preview. Open in Develop to see \(photo.edits.profile.title).")
             }
-            if corner == nil, error == nil, current?.outdated == true {
+            if marks == nil, error == nil, current?.outdated == true {
                 let reason = engine.engineFailure(photo)
                 Label(reason.map { "Preview out of date. " + $0 } ?? "Preview out of date", systemImage: "clock.arrow.circlepath")
                     .font(.system(size: Style.small)).foregroundStyle(Color.warning).photoPlate()
@@ -491,9 +497,9 @@ private struct Thumbnail: View {
                 // or opened in Develop, share the settled picture when idle.
                 if trial == nil, result.source == .rendered, photo.edits != photo.initialEdits || engine.hasEngineFrame(photo), engine.needsFit(photo) {
                     try await Task.sleep(for: .milliseconds(600))
-                    if let image = try await engine.settledThumbnail(photo) {
+                    if let settled = try await engine.settledThumbnail(photo) {
                         try Task.checkCancellation()
-                        rendered = (request, Imaging.Preview(image), originalRevision)
+                        rendered = (request, settled, originalRevision)
                     }
                 }
             } catch {
@@ -505,7 +511,7 @@ private struct Thumbnail: View {
         }
     }
 
-    @ViewBuilder private func warning(_ marks: PhotoMarks, _ issue: OriginalIssue?, current: Imaging.Preview?) -> some View {
+    @ViewBuilder private func warning(_ marks: PhotoMarks, current: Imaging.Preview?) -> some View {
         let old = current?.outdated == true
         let preview = old ? "Preview out of date. " + (engine.engineFailure(photo) ?? "Reconnect the original to try updating this preview.")
             : current?.source == .camera ? "Camera preview. Open in Develop to see \(photo.edits.profile.title)." : nil

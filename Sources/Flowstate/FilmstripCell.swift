@@ -70,9 +70,9 @@ struct FilmstripCell: View {
     static func inset(_ side: CGFloat) -> CGFloat { max(3, (side * 0.06).rounded()) }
     /// The space below the frame, for the stars.
     static func margin(_ side: CGFloat) -> CGFloat { min(18, max(14, (side * 0.21).rounded())) }
-    static func marks(_ photo: Photo, side: CGFloat) -> PhotoMarks {
+    static func marks(_ photo: Photo, side: CGFloat, surface: Color = .well) -> PhotoMarks {
         let frame = CGSize(width: side - 2 * inset(side), height: side - margin(side) - inset(side))
-        return PhotoMarks(photo, frame: frame, symbol: (margin(side) * 0.6).rounded(), inset: 2, below: photo.virtualCopy == nil ? 16 : 10)
+        return PhotoMarks(photo, frame: frame, symbol: (margin(side) * 0.6).rounded(), inset: 2, below: photo.virtualCopy == nil ? 16 : 10, surface: surface)
     }
 
     let engine: Imaging
@@ -93,12 +93,13 @@ struct FilmstripCell: View {
     }
 
     var body: some View {
-        let inset = Self.inset(side), marks = Self.marks(photo, side: side)
+        let inset = Self.inset(side), surface: Color = current ? .mount : selected ? .selected : .well
+        let marks = Self.marks(photo, side: side, surface: surface)
         let details = "Frame \(number) · " + photo.frameDescription(issue: issue, export: export)
 
         VStack(spacing: 0) {
             FrameView(engine: engine, photo: photo, edge: 640, originalRevision: originalRevision, photoOpacity: photoOpacity,
-                      corner: (marks, issue))
+                      marks: marks, issue: issue)
                 .labelStyle(.iconOnly)
                 .frame(width: marks.frame.width, height: marks.frame.height)
                 .overlay(alignment: .bottomLeading) {
@@ -110,7 +111,6 @@ struct FilmstripCell: View {
                         }.fill(Color.active).frame(width: 10, height: 10).padding(.bottom, marks.places.lift)
                     }
                 }
-                .overlay { marks.flag(photo.flag) }
                 .overlay { if let export { marks.export(export) } }
                 .padding(.top, inset)
             caption(width: marks.frame.width, size: marks.symbol)
@@ -118,7 +118,7 @@ struct FilmstripCell: View {
         }
         .frame(width: side)
         .foregroundStyle(current || selected ? Color.active : .restInk)
-        .background(current ? Color.mount : selected ? .selected : .clear)
+        .background(current || selected ? surface : .clear)
         .contentShape(Rectangle()).onHover { hovering = $0 }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(details)

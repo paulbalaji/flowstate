@@ -597,10 +597,10 @@ extension Imaging {
                                nativeSize: base.nativeSize)
     }
 
-    package func settledThumbnail(_ photo: Photo) async throws -> CGImage? {
+    package func settledThumbnail(_ photo: Photo) async throws -> Preview? {
         guard let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo)) else { return nil }
         try Task.checkCancellation()
-        return try gridImage(image)
+        return Preview(try gridImage(image))
     }
 
     func gridImage(_ image: CGImage) throws -> CGImage {

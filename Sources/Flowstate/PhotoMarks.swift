@@ -1,4 +1,5 @@
 import Grain
+import GrainZig
 import SwiftUI
 
 /// Everything drawn on a photo in the filmstrip, Grid, Compare and Try has one corner of its own:
@@ -18,27 +19,32 @@ import SwiftUI
     var words: Bool { inset > 2 }
     var height: CGFloat { symbol + 2 * inset }
     let places: WorkspaceLayout.Marks
+    /// Size of the photo with its crop and turns.
+    private let photo: CGSize
+    /// What is behind the photo, for a flag beside a narrow or a dimmed one.
+    let surface: Color
 
     /// `below` is the height of what can be at the bottom left. In Compare at 100% the photo fills its frame.
-    init(_ photo: Photo, frame: CGSize, symbol: CGFloat, inset: CGFloat, below: CGFloat, fills: Bool = false) {
-        (self.frame, self.symbol, self.inset) = (frame, symbol, inset)
+    init(_ photo: Photo, frame: CGSize, symbol: CGFloat, inset: CGFloat, below: CGFloat, surface: Color, fills: Bool = false) {
+        (self.frame, self.symbol, self.inset, self.surface) = (frame, symbol, inset, surface)
+        self.photo = photo.shownSize
         let height = symbol + 2 * inset, square = CGSize(width: height, height: height)
         // Room is kept for the flag even without one, so that P moves nothing.
         places = WorkspaceLayout.Marks(frame: frame, photo: fills ? frame : photo.shownSize, flag: square, warning: height, below: below,
                                        small: photo.virtualCopy == nil ? Self.smallCount : below, centre: square)
     }
 
-    static func grid(_ photo: Photo, frame: CGSize) -> PhotoMarks { PhotoMarks(photo, frame: frame, symbol: 12, inset: 4, below: 24) }
+    static func grid(_ photo: Photo, frame: CGSize, surface: Color) -> PhotoMarks { PhotoMarks(photo, frame: frame, symbol: 12, inset: 4, below: 24, surface: surface) }
 
-    func flag(_ flag: Flag) -> some View {
-        ZStack {
-            if flag != .none {
-                FlagMark(flag: flag, size: symbol).frame(width: symbol, height: symbol).foregroundStyle(Color.active).photoPlate(inset)
-            }
-        }
-        .padding(.leading, places.flag.x).padding(.top, places.flag.y)
-        .frame(width: frame.width, height: frame.height, alignment: .topLeading)
-        .allowsHitTesting(false)
+    /// Where the flag is, in fractions of the photo as it lies in the frame, or of the whole photo if only `part` is shown.
+    fileprivate func flagArea(in part: CGRect?) -> CGRect {
+        let scale = min(frame.width / max(1, photo.width), frame.height / max(1, photo.height))
+        let shown = part ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+        let size = part == nil ? CGSize(width: photo.width * scale, height: photo.height * scale) : frame
+        guard size.width > 0, size.height > 0 else { return .zero }
+        let x = places.flag.x + inset - (frame.width - size.width) / 2, y = places.flag.y + inset + symbol / 14 - (frame.height - size.height) / 2
+        return CGRect(x: shown.minX + x / size.width * shown.width, y: shown.minY + y / size.height * shown.height,
+                      width: symbol / size.width * shown.width, height: symbol * 12 / 14 / size.height * shown.height)
     }
 
     func export(_ mark: ExportMark) -> some View {
@@ -48,6 +54,46 @@ import SwiftUI
             .foregroundStyle(failed ? Color.well : .ink)
             .padding(.top, places.centreTop)
             .frame(width: frame.width, height: frame.height, alignment: .top)
+    }
+}
+
+/// The flag lies on the photo itself, light on a dark corner and dark on a light one.
+struct PhotoFlag: View {
+    let photo: Photo.ID
+    let flag: Flag
+    let marks: PhotoMarks
+    /// Nil until there is a picture. The flag then stays as it was.
+    let tones: PhotoTones?
+    var opacity = 1.0
+    /// The part of the photo in the frame at 100%, in fractions of it.
+    var part: CGRect?
+    /// There is no picture and none will come.
+    var missing = false
+    @ViewState private var last: (photo: Photo.ID, look: PhotoTones.Look)?
+
+    private static let inks: sg_flag_inks = {
+        func luminance(_ colour: Color) -> Double {
+            let light = colour.resolve(in: EnvironmentValues())
+            return 0.2126 * Double(light.linearRed) + 0.7152 * Double(light.linearGreen) + 0.0722 * Double(light.linearBlue)
+        }
+        return sg_flag_inks(light: luminance(.flagLight), dark: luminance(.flagDark), red: luminance(.danger))
+    }()
+
+    var body: some View {
+        if flag != .none {
+            // Cells are used again for other photos.
+            let before = last?.photo == photo ? last?.look : nil
+            let look = tones == nil && !missing && before != nil ? before! : PhotoTones.look(
+                on: tones, flag: marks.flagArea(in: part), opacity: opacity, surface: Double(marks.surface.resolve(in: EnvironmentValues()).red),
+                inks: Self.inks, rejected: flag == .reject, last: before)
+            FlagMark(flag: flag, size: marks.symbol, outline: !look.outlined ? nil : look.ink == .dark ? .flagLight : .flagDark)
+                .foregroundStyle(look.ink == .red ? Color.danger : look.ink == .dark ? .flagDark : .flagLight)
+                .frame(width: marks.symbol, height: marks.symbol).padding(marks.inset)
+                .padding(.leading, marks.places.flag.x).padding(.top, marks.places.flag.y)
+                .frame(width: marks.frame.width, height: marks.frame.height, alignment: .topLeading)
+                .allowsHitTesting(false)
+                .onChange(of: look, initial: true) { last = (photo, look) }
+        }
     }
 }
 
@@ -110,9 +156,11 @@ struct Stars: View {
 struct FlagMark: View {
     let flag: Flag
     var size: CGFloat = 12
+    var outline: Color?
 
     var body: some View {
-        if flag == .reject { Glyph(.reject, size: size, label: "Rejected").foregroundStyle(Color.danger) }
-        else if flag == .pick { Glyph(.pick, size: size, label: "Picked") }
+        if flag != .none {
+            Glyph(flag == .reject ? .reject : .pick, size: size, label: flag == .reject ? "Rejected" : "Picked", outline: outline)
+        }
     }
 }

@@ -963,14 +963,14 @@ struct Workspace: View {
         let current = trial == nil && lib.current == item.id, selected = lib.selected.contains(item.id)
         // Photos lie on the table without a card each. Selecting one puts a mount behind it.
         let text = current || selected ? Color.active : .restInk
-        let marks = PhotoMarks.grid(item, frame: CGSize(width: max(1, grid.cell - 12), height: max(1, grid.height - 5)))
+        let surface: Color = current ? .mount : selected ? .selected : backdrop
+        let marks = PhotoMarks.grid(item, frame: CGSize(width: max(1, grid.cell - 12), height: max(1, grid.height - 5)), surface: surface)
         let details = item.frameDescription(issue: lib.issue(for: item), export: lib.exporting[item.id], trying: trial != nil)
         return VStack(spacing: 0) {
             FrameView(engine: lib.viewer, photo: item, edge: 640, originalRevision: lib.revision(for: item), trial: trial, tried: lib.appliedTrial,
-                      photoOpacity: trial == nil && item.flag == .reject && !current ? 0.4 : 1, corner: (marks, lib.issue(for: item)))
+                      photoOpacity: trial == nil && item.flag == .reject && !current ? 0.4 : 1, marks: marks, issue: lib.issue(for: item))
                 .labelStyle(.iconOnly)
                 .frame(width: marks.frame.width, height: marks.frame.height)
-                .overlay { marks.flag(item.flag) }
                 .overlay(alignment: .bottom) {
                     HStack(alignment: .bottom, spacing: 4) {
                         stackBadge(item, marks.places.smallCount ? .small : .full)
@@ -1001,7 +1001,7 @@ struct Workspace: View {
             }
         }
         .padding(.horizontal, 6).padding(.top, 5)
-        .background(current ? Color.mount : selected ? .selected : .clear)
+        .background(current || selected ? surface : .clear)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(details)
         .accessibilityAddTraits(.isButton)

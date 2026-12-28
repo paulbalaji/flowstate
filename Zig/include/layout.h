@@ -1,6 +1,8 @@
 #ifndef FLOWSTATE_LAYOUT_H
 #define FLOWSTATE_LAYOUT_H
 
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -56,6 +58,16 @@ typedef struct {
 } sg_mark_places;
 // flag and warning share one row at the top. below is the height of what sits at the bottom left, 0 if nothing can.
 sg_mark_places sg_place_marks(sg_extent frame, sg_extent photo, sg_extent flag, double warning, double below, double small, sg_extent centre);
+
+// A flag lies on the photo without a plate, so its colour depends on what is under it.
+enum { SG_FLAG_LIGHT = 1, SG_FLAG_DARK = 2, SG_FLAG_RED = 3 };
+typedef struct { uint8_t ink; bool outlined; } sg_flag_look;
+typedef struct { double x, y, width, height; } sg_flag_area;   // in fractions of the photo
+typedef struct { double light, dark, red; } sg_flag_inks;       // relative luminances
+// rgba is a small copy of the photo or NULL. surface is the grey around it and behind a dimmed one, from 0 to 1.
+// last is how the same flag looked until now, zeroes at first. It keeps the flag from flickering.
+sg_flag_look sg_flag_look_on(const uint8_t *rgba, size_t width, size_t height, sg_flag_area flag, double opacity,
+                             double surface, sg_flag_inks inks, bool rejected, sg_flag_look last);
 
 sg_extent sg_initial_size(double available_width, double available_height);
 sg_workspace_metrics sg_workspace_layout(double width, double height, uint32_t left, uint32_t right);

@@ -29,6 +29,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - If a card is disconnected after copying has finished, the import goes on with the copies.
 - Import says how many videos and other files it leaves out, before and after a copy.
 - Each XMP file is copied right after its photo. If you stop, a photo without its XMP file counts as not copied.
+- Flags, stars and other marks no longer crowd each other in the filmstrip, Grid, Compare and Try. The flag is at the top left of the photo, light or dark to suit what is under it. The stack count is at the bottom left and warnings are at the top right. Stars are below the photo, one for each. A rejected photo is dimmed but its X isn’t.
+- The status bar says which photo you are on, such as **42 of 800 photos**. The filmstrip no longer numbers its photos and Grid no longer marks cropped ones. The tooltip in the filmstrip still says both.
+- After an export, photos that got no file have a yellow mark, so they don’t look like photos that are still waiting.
 - Previews take up less space. An edit replaces the preview it drew before instead of leaving it on disk.
 
 ### Fixed

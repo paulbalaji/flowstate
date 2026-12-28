@@ -118,7 +118,7 @@ Run `Scripts/install.sh` to install or update the copy in `/Applications`.
 ## First shoot
 
 1. **Import** with ⇧⌘I. Choose **Add** to leave files in place or **Copy** to save them to another drive. You can start rating photos while Add reads their details.
-2. **Cull** in Grid (G), Loupe (E) or Compare (C). Press 1 to 5 to rate, 0 to clear, P to pick, X to reject and U to unflag. Hold Shift to advance.
+2. **Cull** in Grid (G), Loupe (E) or Compare (C). Press 1 to 5 to rate, 0 to clear, P to pick, X to reject and U to unflag. Hold Shift to advance. The flag is at the top left of the photo and the stars are below it. Rejected photos are dimmed. The status bar says which photo you are on, such as **42 of 800 photos**.
 3. **Develop** with D. Press R to crop, W for white balance, V for Monochrome, J for clipping, `\` for the original and Y for before and after. Click a slider’s name, then use `+` and `−` to change it. Double-click the name to reset it.
 4. **Export** with ⇧⌘E. Choose JPEGs, TIFFs, original RAWs or JPEGs with RAWs. Only selected photos are exported.
 
@@ -140,7 +140,7 @@ Add saves larger previews in the background. Loupe prepares the next two photos 
 
 **Bursts (unreleased, planned for 0.6.0).** Click **Stack** after import or choose **Photo → Stack Bursts** for the selection, or the current view with one photo selected. flowstate suggests three or more shots from one camera in the same folder, at most 0.35 seconds apart. It needs fractions of a second in the capture times. If you import more frames of a burst later, even from the same card to another folder, it offers to add them to the stack you have, behind the photo on top. After Stop, it waits for the next import and then offers the whole burst. For photos you added before 0.6.0, slow bursts or missing times, select the originals and press ⌘G. Nothing folds away until you ask.
 
-The badge counts shots. A matching RAW and JPEG count once, with the RAW first. Press S to see all the files or close the stack, ⇧S to put a shot on top and ⇧⌘G to unstack. A closed stack selects just the top photo, including for export, Sync and Try. **Show in Library** opens the stack when the photo is inside one. Filters and collections show matching photos separately when only part of a stack matches. Statistics count all matching photos. Virtual copies stay separate.
+The badge at the bottom left of the photo counts shots. Click it to open or close the stack. A matching RAW and JPEG count once, with the RAW first. Press S to see all the files or close the stack, ⇧S to put a shot on top and ⇧⌘G to unstack. A closed stack selects just the top photo, including for export, Sync and Try. **Show in Library** opens the stack when the photo is inside one. Filters and collections show matching photos separately when only part of a stack matches. Statistics count all matching photos. Virtual copies stay separate.
 
 Select one closed stack and press C to compare its shots. Use the arrows to outline your favourite. ⌘Return picks that photo, moves it to the top and rejects the other unmarked shots, including those off screen. It leaves other picks and rated shots alone. ⌘Z undoes the whole choice.
 
