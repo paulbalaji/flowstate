@@ -38,11 +38,15 @@ extension Font {
     static func figures(_ size: CGFloat) -> Font { Font(NSFont.figures(size)) }
 
     static func fileName(_ size: CGFloat, weight: NSFont.Weight = .regular) -> Font {
-        Font(NSFont.lettering(.systemFont(ofSize: size, weight: weight), [kStylisticAltSixOnSelector]))
+        Font(NSFont.fileName(size, weight: weight))
     }
 }
 
 extension NSFont {
+    static func fileName(_ size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
+        lettering(.systemFont(ofSize: size, weight: weight), [kStylisticAltSixOnSelector])
+    }
+
     static func figures(_ size: CGFloat) -> NSFont {
         lettering(.monospacedDigitSystemFont(ofSize: size, weight: .regular),
                   [kStylisticAltOneOnSelector, kStylisticAltTwoOnSelector])
