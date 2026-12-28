@@ -72,7 +72,7 @@ extension Checks {
         do {
             var reader: OpaquePointer?
             defer { sqlite3_close(reader) }
-            guard sqlite3_open(root.appending(path: "Catalogue.sqlite").path, &reader) == SQLITE_OK,
+            guard sqlite3_open(root.appending(path: "Project.sqlite").path, &reader) == SQLITE_OK,
                   sqlite3_exec(reader, "BEGIN; SELECT * FROM photos", nil, nil, nil) == SQLITE_OK else { throw Failure("Missing reader") }
             let reports = try await engine.export(stale, journal: journal)
             let report = reports[0]

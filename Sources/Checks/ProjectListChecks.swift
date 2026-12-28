@@ -6,6 +6,47 @@ import SQLite3
 import UniformTypeIdentifiers
 
 extension Checks {
+    /// The default file in an earlier release, including a committed edit still in its write-ahead log.
+    static func defaultProjectChecks(_ sample: Photo, root: URL) async throws {
+        let home = root.appending(path: "Earlier"), old = home.appending(path: "Catalogue.sqlite")
+        let file = home.appending(path: "Project.sqlite"), manager = FileManager.default
+        try manager.createDirectory(at: home, withIntermediateDirectories: true)
+        let source = root.appending(path: "Before the move")
+        try Catalogue(at: source).save([sample])
+        let path = ProjectList(home: source).defaultFile.path
+        var db: OpaquePointer?
+        guard sqlite3_open(path, &db) == SQLITE_OK else { throw Failure("No source") }
+        do {
+            defer { sqlite3_close(db) }
+            guard sqlite3_exec(db, "PRAGMA journal_mode=WAL; UPDATE photos SET record=json_set(record,'$.rating',5)", nil, nil, nil) == SQLITE_OK
+                else { throw Failure("No saved rating") }
+            for suffix in ["", "-wal", "-shm"] {
+                try manager.copyItem(atPath: path + suffix, toPath: old.path + suffix)
+            }
+        }
+        let identity = ProjectIdentity(at: old)
+        var list = ProjectList(home: home)
+        let id = list.opened(old, identity: identity, bookmark: nil)
+        list.update(id, picture: "Earlier")
+        try await expectError("another instance keeps the default file in place") {
+            try ProjectList.moveDefault(in: home, alone: { false })
+        }
+        let stray = home.appending(path: "Project.sqlite-wal")
+        try Data([42]).write(to: stray)
+        try await expectError("a leftover log cannot be applied to the incoming project") {
+            try ProjectList.moveDefault(in: home, alone: { true })
+        }
+        try manager.removeItem(at: stray)
+        try ProjectList.moveDefault(in: home, alone: { true })
+        try expect(try !manager.fileExists(atPath: old.path) && ProjectIdentity(at: file) == identity &&
+                   Catalogue(at: home).load().first?.rating == 5, "the default project keeps its identity and committed log")
+        list = ProjectList(home: home)
+        try expect(list.records.count == 1 && list[id]?.file == file && list[id]?.picture == "Earlier", "the old tile follows the file after a restart")
+        try Data([42]).write(to: old)
+        try ProjectList.moveDefault(in: home, alone: { true })
+        try expect(try Data(contentsOf: old) == Data([42]) && ProjectIdentity(at: file) == identity, "both files stay when both names exist")
+    }
+
     static func projectListChecks(_ sample: Photo, root: URL) async throws {
         let manager = FileManager.default, home = root.appending(path: "List Home")
         let list = home.appending(path: "Projects/list.json")

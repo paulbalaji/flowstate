@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import GrainZig
 import os
 
 /// Tells a file from any other with the same name and path.
@@ -110,16 +111,53 @@ package struct ProjectList {
     package var hidesDefault: Bool { saved.hidesDefault == true }
     private var file: URL { folder.appending(path: "list.json") }
 
+    package static let defaultName = "Project.sqlite"
+    private static let previousName = "Catalogue.sqlite"
+
+    /// Before the list, a preview reader or a Finder request can open the file.
+    package static func moveDefault(in home: URL, alone: () -> Bool = SavedPreviews.alone) throws {
+        let folder = home.resolvingSymlinksInPath()
+        let old = folder.appending(path: previousName), file = folder.appending(path: defaultName)
+        let failed = Failure("Couldn’t update the Default project. Check write permissions and free space, then reopen flowstate.")
+        let busy = Failure("Quit the other copy of flowstate before updating the Default project.")
+        func exists(_ path: String) throws -> Bool {
+            var info = stat()
+            if lstat(path, &info) == 0 { return true }
+            guard errno == ENOENT else { throw failed }
+            return false
+        }
+        guard try !exists(file.path), try exists(old.path) else { return }
+        let directory = open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard directory >= 0 else { throw failed }
+        defer { close(directory) }
+        guard flock(directory, LOCK_EX | LOCK_NB) == 0 else { throw busy }
+        guard try !exists(file.path) else { return }
+        guard alone() else { throw busy }
+        for suffix in ["-wal", "-shm", "-journal"] where try exists(file.path + suffix) {
+            throw Failure("A recovery file is already beside the Default project. Keep both files and check your backup.")
+        }
+        guard sg_catalogue_move_default(old.path, file.path) else { throw failed }
+    }
+
     /// `recents` only counts when there is no list yet, newest first.
     package init(home: URL, recents: [URL] = []) {
         folder = home.appending(path: "Projects")
-        defaultFile = home.appending(path: "Catalogue.sqlite")
+        defaultFile = home.appending(path: ProjectList.defaultName)
         saved = Saved(projects: [])
         if let data = try? Data(contentsOf: file) {
             if let found = try? JSONDecoder().decode(Saved.self, from: data) {
                 saved = found
                 // The home folder can have another name, as after moving to a new Mac.
-                for index in records.indices where records[index].isDefault { saved.projects[index].file = defaultFile }
+                // A crash after renaming the file can leave the list at the old name.
+                var moved = false
+                for index in records.indices {
+                    if records[index].file.lastPathComponent == Self.previousName {
+                        saved.projects[index].bookmark = nil
+                        moved = true
+                    } else if !records[index].isDefault { continue }
+                    saved.projects[index].file = defaultFile
+                }
+                if moved { save() }
                 sort()
                 return
             }
@@ -244,7 +282,7 @@ package struct ProjectList {
 
     private static func inBin(_ file: URL) -> Bool { file.pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" } }
 
-    static func isDefault(_ file: URL) -> Bool { file.lastPathComponent == "Catalogue.sqlite" }
+    static func isDefault(_ file: URL) -> Bool { file.lastPathComponent == ProjectList.defaultName }
 
     static func drive(of file: URL) -> String? {
         let path = file.pathComponents

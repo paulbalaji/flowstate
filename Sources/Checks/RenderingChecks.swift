@@ -667,7 +667,7 @@ extension Checks {
         } catch is DecodingError {}
         let bytes = try Data(contentsOf: file), home = folder.appending(path: "Home")
         try manager.createDirectory(at: home, withIntermediateDirectories: false)
-        try manager.copyItem(at: file, to: home.appending(path: "Catalogue.sqlite"))
+        try manager.copyItem(at: file, to: home.appending(path: "Project.sqlite"))
         let backup = folder.appending(path: "Refused.flowstate")
         let refused: [(String, () async throws -> Void)] = [
             ("project", { _ = try Catalogue.project(file, cache: cache) }),
@@ -684,7 +684,7 @@ extension Checks {
                            "a newer \(name) is refused, found \(error.localizedDescription)")
             }
         }
-        try expect(try Data(contentsOf: file) == bytes && Data(contentsOf: home.appending(path: "Catalogue.sqlite")) == bytes &&
+        try expect(try Data(contentsOf: file) == bytes && Data(contentsOf: home.appending(path: "Project.sqlite")) == bytes &&
                    !manager.fileExists(atPath: backup.path), "and its bytes stay the same")
 
         // Offline, the next renderer shows the last saved picture.

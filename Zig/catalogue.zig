@@ -287,6 +287,20 @@ fn make(newest: i64, out: *?*Catalogue) ?*Catalogue {
     return self;
 }
 
+// Finish recovery under the old name. Switching out of WAL checkpoints committed
+// edits. No writes after that: keep other writers out through the exclusive rename.
+pub export fn sg_catalogue_move_default(source: [*:0]const u8, destination: [*:0]const u8) bool {
+    var db: ?*c.sqlite3 = null;
+    defer _ = c.sqlite3_close(db);
+    return c.sqlite3_open_v2(source, &db, c.SQLITE_OPEN_READWRITE | c.SQLITE_OPEN_NOFOLLOW, null) == c.SQLITE_OK and
+        c.sqlite3_db_readonly(db, "main") == 0 and
+        scalarEquals(db, "PRAGMA application_id", "0") and
+        scalarEquals(db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='photos'", "1") and
+        scalarEquals(db, "PRAGMA journal_mode=DELETE", "delete") and
+        c.sqlite3_exec(db, "BEGIN EXCLUSIVE", null, null, null) == c.SQLITE_OK and
+        stillAtPath(db) and c.renamex_np(source, destination, c.RENAME_EXCL) == 0;
+}
+
 pub export fn sg_catalogue_open(path: [*:0]const u8, project: bool, create: bool, newest: i64, out: *?*Catalogue) i32 {
     return status((make(newest, out) orelse return -1).connect(path, project, create));
 }

@@ -82,6 +82,7 @@ import UniformTypeIdentifiers
         try await cardChecks()
         try await filterChecks(photo, engine: engine)
         try await projectChecks(photo, root: root)
+        try await defaultProjectChecks(photo, root: root)
         try await projectListChecks(photo, root: root)
         try await projectReadChecks(photo, root: root)
         try projectPictureChecks(photo, root: root)

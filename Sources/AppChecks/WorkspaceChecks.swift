@@ -1367,7 +1367,7 @@ let menuCheck = "--check-menu"
     }
     var projects = try start("First launch never settled")
     guard projects.library == nil, projects.message == nil, projects.list.records.isEmpty,
-          !FileManager.default.fileExists(atPath: home.appending(path: "Catalogue.sqlite").path) else {
+          !FileManager.default.fileExists(atPath: home.appending(path: "Project.sqlite").path) else {
         throw Failure("First launch made a catalogue nobody asked for")
     }
     let files = ["A", "B"].map { root.appending(path: "Start \($0).flowstate") }
@@ -2426,7 +2426,7 @@ private struct LateField: View {
     do { _ = try Catalogue(at: damaged) }
     var db: OpaquePointer?
     defer { sqlite3_close(db) }
-    guard sqlite3_open(damaged.appending(path: "Catalogue.sqlite").path, &db) == SQLITE_OK,
+    guard sqlite3_open(damaged.appending(path: "Project.sqlite").path, &db) == SQLITE_OK,
           sqlite3_exec(db, "INSERT INTO catalogue_metadata VALUES('import/','{')", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot damage the destinations") }
     let other = try Stage(damaged, photo: first)
     defer { other.close() }
@@ -4168,7 +4168,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     let resetPhotos = lib.photos.map(\.edits)
     var writer: OpaquePointer?
     defer { sqlite3_close(writer) }
-    guard sqlite3_open(root.appending(path: "Basic/Catalogue.sqlite").path, &writer) == SQLITE_OK else {
+    guard sqlite3_open(root.appending(path: "Basic/Project.sqlite").path, &writer) == SQLITE_OK else {
         throw Failure("Cannot open test writer")
     }
     // Neither a failed rating nor the transient slider preview should
@@ -5792,7 +5792,7 @@ private func checkImportSafety() throws -> Bool {
     let projects = Projects(library: current)
     var writer: OpaquePointer?
     defer { sqlite3_close(writer) }
-    guard sqlite3_open(folder.appending(path: "Catalogue.sqlite").path, &writer) == SQLITE_OK,
+    guard sqlite3_open(folder.appending(path: "Project.sqlite").path, &writer) == SQLITE_OK,
           sqlite3_exec(writer, "BEGIN EXCLUSIVE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot hold project open") }
     projects.open(projects.list.defaultFile)
     try nextTurn("The window did not respond while the catalogue was locked")

@@ -382,7 +382,7 @@ package final class Catalogue {
     package private(set) var upgrade: Upgrade?
 
     package convenience init(at root: URL) throws {
-        try self.init(file: root.appending(path: "Catalogue.sqlite"), cache: root, project: false, create: true, rendering: Rendering.current)
+        try self.init(file: root.appending(path: ProjectList.defaultName), cache: root, project: false, create: true, rendering: Rendering.current)
     }
 
     // Tests stand in for the build with the next renderer through rendering.

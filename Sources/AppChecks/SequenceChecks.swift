@@ -121,7 +121,7 @@ private enum Action: CaseIterable {
         var connection: OpaquePointer?, rows: OpaquePointer?
         defer { sqlite3_finalize(rows); sqlite3_close(connection) }
         let query = "SELECT json_extract(p.value,'$.filename') || hex(x.fingerprint) FROM exports x JOIN export_values p ON x.photo=p.id"
-        guard sqlite3_open_v2(project.appending(path: "Catalogue.sqlite").path, &connection, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
+        guard sqlite3_open_v2(project.appending(path: "Project.sqlite").path, &connection, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
               sqlite3_prepare_v2(connection, query, -1, &rows, nil) == SQLITE_OK else { throw Failure("Cannot read receipts") }
         var code = sqlite3_step(rows), countRows = 0
         while code == SQLITE_ROW {

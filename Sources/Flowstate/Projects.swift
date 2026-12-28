@@ -267,7 +267,7 @@ final class Projects {
     // are complete. Only the main actor uses it after the handover.
     @concurrent private static func prepare(_ file: URL, for record: ProjectRecord?, root: URL, create: Bool) async throws -> sending (Catalogue, ProjectIdentity?, Data?, [Photo], ProjectSummary, [URL], [SavedFilter], Library.InitialIndex) {
         let db: Catalogue
-        if file.path == root.appending(path: "Catalogue.sqlite").path {
+        if file.path == root.appending(path: ProjectList.defaultName).path {
             // Opening must not bring back an empty one.
             guard FileManager.default.fileExists(atPath: file.path) else { throw Failure("The Default project wasn’t found.") }
             db = try Catalogue(at: root)
@@ -277,7 +277,7 @@ final class Projects {
             db = try Catalogue.project(path, cache: root, create: create)
         }
         try Task.checkCancellation()
-        let identity = ProjectIdentity(at: db.projectURL ?? root.appending(path: "Catalogue.sqlite"))
+        let identity = ProjectIdentity(at: db.projectURL ?? root.appending(path: ProjectList.defaultName))
         // The drive could have changed since it was asked.
         if let record, !record.matches(identity) { throw problem(record, .missing) }
         let photos = try db.loadUpdated()
@@ -385,7 +385,7 @@ final class Projects {
     private final class DefaultCatalogue: NSObject, NSOpenSavePanelDelegate {
         func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
             url.hasDirectoryPath || url.pathExtension.lowercased() == "flowstate"
-                || url.standardizedFileURL.path == Projects.home.appending(path: "Catalogue.sqlite").standardizedFileURL.path
+                || url.standardizedFileURL.path == Projects.home.appending(path: ProjectList.defaultName).standardizedFileURL.path
         }
     }
 

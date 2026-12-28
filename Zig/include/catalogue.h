@@ -45,6 +45,9 @@ int32_t sg_catalogue_classic_edits(sg_catalogue *catalogue, const char *key, con
 // Status results are 0 on success and -1 on failure unless stated otherwise.
 // Strings passed in are NUL-terminated UTF-8 and are not retained.
 
+// Recover and rename an earlier default file without replacing an existing one.
+bool sg_catalogue_move_default(const char *source, const char *destination);
+
 // Always sets *out. On failure *out is either NULL (out of memory) or a handle
 // good only for error reporting and sg_catalogue_close; the caller must
 // close it. create = false never creates a file and requires a writable project.

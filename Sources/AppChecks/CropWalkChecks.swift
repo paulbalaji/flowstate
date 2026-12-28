@@ -114,7 +114,7 @@ import SQLite3
         for name in ["Export", "Export Again", "Copy", "Save Preset"] {
             var writer: OpaquePointer?
             defer { sqlite3_close(writer) }
-            guard sqlite3_open(root.appending(path: "Walk refused/Catalogue/Catalogue.sqlite").path, &writer) == SQLITE_OK,
+            guard sqlite3_open(root.appending(path: "Walk refused/Catalogue/Project.sqlite").path, &writer) == SQLITE_OK,
                   sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock the catalogue") }
             switch name {
             case "Export": lib.sheet = .export
@@ -355,7 +355,7 @@ import SQLite3
         let expected = lib.cropEdits
         var writer: OpaquePointer?
         defer { sqlite3_close(writer) }
-        guard undo.canRedo, sqlite3_open(root.appending(path: "Walk failed/Catalogue/Catalogue.sqlite").path, &writer) == SQLITE_OK,
+        guard undo.canRedo, sqlite3_open(root.appending(path: "Walk failed/Catalogue/Project.sqlite").path, &writer) == SQLITE_OK,
               sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock the catalogue") }
         let saved = lib.keepTool()
         guard sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot unlock the catalogue") }
