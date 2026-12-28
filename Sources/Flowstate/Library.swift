@@ -2253,17 +2253,20 @@ final class Library {
         var changed = [Photo.ID]()
         var receipts = OriginalAudit.Receipts()
         var failures = [String]()
-        let readers = listed.count == files.count ? await viewer.referenceReaders(listed) : []
+        let readers = await viewer.referenceReaders(listed)
         await withTaskGroup(of: Int.self) { group in
-            var next = 0, ready = Set<Int>()
+            var row = 0, next = 0, ready = Set<Int>()
             while let slot = queue.next() {
                 let file = files[slot]
                 workingFile = file.lastPathComponent
                 unfinished?.left = files.count - queue.progress.completed
                 status = "Adding \(queue.progress.completed+1) of \(files.count)  ·  \(file.lastPathComponent)"
-                if !readers.isEmpty {
-                    // Bound the window by admissions, even if the first file stalls.
-                    while next < min(slot + readers.count, listed.count) {
+                // Known and missing paths have a queue slot but no new row.
+                // Only advance the read window when its own file is due.
+                if !readers.isEmpty, row < listed.count, listed[row].url == file {
+                    // Keep the first new photo as early as in a serial import.
+                    let width = row == 0 && listed.count != files.count ? 1 : readers.count
+                    while next < min(row + width, listed.count) {
                         let index = next, reader = readers[next % readers.count], photo = listed[next]
                         group.addTask(priority: .utility) { [viewer] in
                             await viewer.prepareReference(photo, using: reader)
@@ -2271,7 +2274,8 @@ final class Library {
                         }
                         next += 1
                     }
-                    while ready.remove(slot) == nil, let index = await group.next() { ready.insert(index) }
+                    while ready.remove(row) == nil, let index = await group.next() { ready.insert(index) }
+                    row += 1
                 }
                 do {
                     try Task.checkCancellation()

@@ -1263,7 +1263,7 @@ private enum Interruption { case cancel, abandon, move }
 
 @MainActor private func checkImportCulling(_ root: URL) throws {
     // An import can finish between two keystrokes. Keep rating the same burst.
-    let files = (1...3).map { root.appending(path: "References/frame-\($0).jpg") }
+    let files = (1...6).map { root.appending(path: "References/frame-\($0).jpg") }
     let out = root.appending(path: "Card")
     try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
     for destination in [nil, out] {
@@ -1271,13 +1271,19 @@ private enum Interruption { case cancel, abandon, move }
         try db.save(files.prefix(2).map { try workspacePhoto($0, bytes: Data(contentsOf: $0)) })
         let lib = try Library(catalogue: db)
         defer { lib.stopMonitoring() }
-        lib.ingest([files[2]], destination: destination, photographer: "")
+        // Add has to skip the known path without shifting the next new row.
+        let input = destination == nil ? [files[2], files[3], files[0], files[4], files[5]] : [files[2]]
+        lib.ingest(input, destination: destination, photographer: "")
         _ = lib.cull(.flag(.pick, advance: true))
         try waitFor("Import did not finish between ratings") { lib.job == nil }
         _ = lib.cull(.rate(5, advance: false))
         let saved = try db.load()
         guard lib.job == nil, lib.error == nil, saved.first?.flag == .pick,
-              saved.map(\.rating) == [0, 5, 0] else { throw Failure("Import redirected a rating to another photo") }
+              saved.map(\.rating) == (destination == nil ? [0, 5, 0, 0, 0, 0] : [0, 5, 0]) else { throw Failure("Import redirected a rating to another photo") }
+        if destination == nil {
+            let expected = try files.map { try workspacePhoto($0, bytes: Data(contentsOf: $0)).digest }
+            guard saved.map(\.url) == files, saved.map(\.digest) == expected else { throw Failure("Add shifted a photo past a known path") }
+        }
     }
 }
 
