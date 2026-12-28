@@ -427,6 +427,23 @@ package actor EngineQueue {
         return try EngineFrame(data)
     }
 
+    // A speculative decode must never hold this actor while the next photo
+    // waits. The canvas cancels on navigation, including during the read.
+    package func prepareZoom(_ photo: Photo) async {
+        guard !underPressure, original == nil, !Task.isCancelled,
+              let size = frame(photo.digest)?.originalSize, size.width * size.height <= 65_000_000,
+              let frame = try? await Self.openForZoom(photo),
+              !Task.isCancelled, !underPressure, original == nil else { return }
+        original = (photo.digest, frame)
+    }
+
+    @concurrent private static func openForZoom(_ photo: Photo) async throws -> EngineFrame {
+        try Task.checkCancellation()
+        let frame = try EngineFrame(Imaging.verifiedOriginal(photo))
+        try Task.checkCancellation()
+        return try frame.applying(photo.edits)
+    }
+
     private func native(_ photo: Photo, keep: Bool = true) throws -> EngineFrame {
         if keep { retainOnly(photo.digest) }
         let frame: EngineFrame
@@ -706,13 +723,18 @@ extension Imaging {
                                nativeSize: base.nativeSize)
     }
 
-    package func settledThumbnail(_ photo: Photo) async throws -> Preview? {
+    /// The finished picture for the grid. Nil if the original is away.
+    package func settledThumbnail(_ photo: Photo, after quick: Preview) async throws -> Preview? {
         let release = await startPhoto(photo, .grid, bytesPerPixel: 48)
         defer { release() }
         try Task.checkCancellation()
-        guard let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo)) else { return nil }
+        let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo))
         try Task.checkCancellation()
-        return Preview(try gridImage(image))
+        // `needsFit` goes by the ISO alone until the original is open. Many cameras need nothing finer at that ISO.
+        guard image != nil || !isAway(photo) else { return nil }
+        let preview = settle(try image.map { Preview(try gridImage($0)) } ?? quick, for: photo)
+        keepTile(preview, for: photo)
+        return preview
     }
 
     nonisolated func gridImage(_ image: CGImage) throws -> CGImage {
@@ -789,10 +811,11 @@ extension Imaging {
     func engineProxyPreview(_ photo: Photo, edge: Int, geometryOnly: Bool) throws -> CGImage? {
         guard let own = loupeProxy(photo), let ready = engineProxy(photo) else { return nil }
         let edits = photo.edits, loupe = edge == 2048
-        func saved(_ source: CGImageSource?) -> CGImage? {
-            source.flatMap { Self.thumbnail($0, edge: edits.needsDetail ? 2048 : edge) }
+        let proxyEdge = edits.needsDetail ? 2048 : edge
+        func saved(_ data: Data) -> CGImage? {
+            Self.previewSource(data).flatMap { Self.thumbnail($0, edge: proxyEdge) }
         }
-        var proxy = saved(CGImageSourceCreateWithURL((loupe ? own : ready) as CFURL, nil))
+        var proxy = Self.read(loupe ? own : ready, edge: proxyEdge)
         if proxy != nil { show(loupe ? own : ready, for: photo) }
         if proxy == nil {
             let frame: EngineFrame, prepared = engine.frame(photo)
@@ -819,8 +842,8 @@ extension Imaging {
             }
             if edge == 640, !geometryOnly, edits == photo.initialEdits,
                let small = try? saveThumbnail(rendered, for: photo),
-               let image = saved(CGImageSourceCreateWithData(small as CFData, nil)) { return image }
-            proxy = saved(CGImageSourceCreateWithData(data as CFData, nil))
+               let image = saved(small) { return image }
+            proxy = saved(data)
         }
         guard let proxy else { return nil }
         // Add and Copy have already rendered the default picture for Grid.

@@ -19,11 +19,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Zooming to 100% and exporting are faster on large photos edited with Highlights, Shadows, Clarity or Dehaze.
 - In Develop, jumping to a distant part of an edited RAW at 100% is faster after you pause to inspect the photo.
 - On Macs with at least 16 GB of memory, nearby detail comes into focus faster as you move around an edited photo without masks at 100%. With 24 GB or more, this can extend across the photo.
-- RAW photos can reopen faster in Develop and update faster in Grid after an edit. flowstate keeps up to 5 GB of extra previews.
+- RAW photos can reopen faster in Develop and update faster in Grid after an edit. Extra RAW and Grid previews share a limit of 5 GB or 10% of free space, whichever is smaller.
+- Develop prepares for 100% after you pause on a RAW photo at Fit.
 - Loupe previews finish sooner in the background after Add.
 - Grid can update several JPEGs at once when memory allows. Missing filmstrip previews wait for a pause in Develop edits.
 - RAW photos open faster on the Leica Q3, Nikon ZR, Canon EOS R6 Mark III, Canon EOS 5D Mark IV, Sony α7 IV and Ricoh GR III.
 - Grid updates faster after you apply a preset to many RAW photos.
+- Grid can show saved edits at once after a restart. It used to draw every edited photo again.
 - Large photos with Highlights, Shadows or Texture applied finish faster in Develop and on export.
 - In Develop, Fit shows high ISO RAW photos sooner and brings in finer detail gradually.
 - Texture and sharpening respond faster at 100% on RAW photos when the colour stays the same.
@@ -31,6 +33,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Stopping Add while a large JPEG is opening no longer reports a drive failure.
+- A project’s picture shows your edits once you’ve seen them in Grid. After a preset on many photos, it used to show them without it until you opened them in Loupe or Develop.
+- Grid can show a saved JPEG with its brush strokes while its drive is away.
+- Missing brush strokes in one project no longer hide them in another. Grid redraws incomplete previews when the original is available.
 
 ## [0.7.0] - 2026-12-28
 

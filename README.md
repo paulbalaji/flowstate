@@ -82,7 +82,7 @@ In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos 
 - New RAW photos start with **Noise Reduction → Colour** at 25 and no sharpening. Reset restores these defaults. Existing photos keep their settings.
 - Lens corrections are automatic. You can still adjust distortion and vignetting manually.
 - Copy, Sync and Paste carry the profile.
-- When the original is offline, Loupe, Compare and Develop can show the preview saved by Add. Grid and the filmstrip mark camera previews until your RAW colours are ready.
+- When the original is offline, Loupe, Compare and Develop can show the preview saved by Add. Grid can show saved pictures of edited photos. Grid and the filmstrip mark camera previews until your RAW colours are ready.
 
 ## Export TIFFs
 
@@ -144,7 +144,7 @@ Sort by import order, capture time or highest rating. Filter by rating, camera, 
 
 In Loupe or Develop, choose **Fit**, **100%** or **200%**. At Fit, pause after dragging to see the detail in a tight crop. In Develop, uncropped high ISO RAWs can appear sooner while finer detail fades in (unreleased). With clipping warnings or Reduce Motion on, the opening preview stays until the finer detail is ready. At 100%, one photo pixel fills one screen pixel, including on Retina. Texture and sharpening can respond faster here on RAWs when the colour stays the same (unreleased). Click to zoom in on a detail, then drag to pan. On large photos with Texture and Shadows or Highlights, the first detail can appear sooner when Clarity, Dehaze and Luminance noise reduction are off (unreleased). On Macs with at least 16 GB of memory, nearby detail appears faster once an edited photo without masks has settled at 100%. With 24 GB or more, this can extend across the photo. In Develop, pausing at 100% can also speed up distant moves on an edited RAW on smaller Macs (unreleased). Z or Space switches between the last two sizes. The same area stays in view when you step through photos or switch between Loupe and Develop. Reconnect offline originals to check focus.
 
-On Macs with at least 16 GB of memory, Add can read several photos at once from the internal drive (unreleased). Photos keep their import order. Add saves larger previews in the background. When you reopen a RAW or change its edits, Develop and Grid can reuse a preview while the original is connected (unreleased). These extra previews use up to 5 GB, with the oldest removed first. Zooming to 100% and exporting still use the original.
+On Macs with at least 16 GB of memory, Add can read several photos at once from the internal drive (unreleased). Photos keep their import order. Add saves larger previews in the background. Grid reuses a finished picture when the edits match. With the original connected, Develop and Grid can also reuse a smaller RAW preview after you change the edits (unreleased). Together these extra previews use up to 5 GB or 10% of free space on your Mac, whichever is smaller. The oldest go first. Zooming to 100% and exporting still use the original.
 
 Loupe prepares the next two photos and one behind as you browse. On an unedited RAW, **Camera preview** means you’re seeing the camera’s colours. At 100%, Loupe uses that preview only if it covers the full photo. Wait for **Loading 100%** to clear before judging focus.
 

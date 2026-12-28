@@ -414,7 +414,7 @@ External, mixed or removable drives, batches with known files and originals over
 Keep ImageIO's thumbnail choice because a smaller embedded JPEG can be a mask.
 
 Loupe and the editable RAW preview share one decode after Add. The preview stores the reduced camera frame before repairs, checked against the original and its timestamps.
-Coarse timestamps, damage or memory pressure prevent reuse. Evict oldest first above 5 GB, with at most 10 MB per file.
+Coarse timestamps, damage or memory pressure prevent reuse. Each RAW preview uses at most 10 MB and shares the [space limit](zig.md#saved-previews) with finished Grid pictures.
 Keep Try's direct reduction. Halving the preview softens fine lines when its short side is odd.
 
 Grid reuses the original for a settled tile instead of opening it twice. Up to three JPEGs can draw together.
@@ -424,6 +424,7 @@ A missing filmstrip preview waits for a pause in Develop redraws to leave the sl
 
 Fit can show the reduced RAW while native detail finishes. Keep the opening cover for crops, clipping warnings and Reduce Motion.
 Below 16 GiB, Fit leaves the full decode for native detail to make room for export.
+After 250 ms at Fit, Develop can prepare a RAW for zoom at preview priority. Zoom joins that read. Moving on cancels it without blocking the next canvas. Low Power Mode and serious thermal pressure skip it.
 Reuse unchanged colour during Texture and sharpening drags. A distant pan can reuse finished tone and noise guides for the same RAW and edits.
 When wider filters allow, run Texture on just the section with a 21 px margin.
 
