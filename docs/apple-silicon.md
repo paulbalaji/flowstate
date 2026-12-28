@@ -1045,3 +1045,22 @@ with 33% less peak memory. Project opening was within noise. One part
 of it, reading picks and dates for the summary, took longer with the
 extra indirection (3.96 to 8.10 ms, 0.0040 to 0.0081 CPU s, 342 to
 236 MB peak). Paste and preset ranges overlap. No physical 8 GB test.
+
+### Opening Compare
+
+With one or two photos selected, Compare follows the Grid order. Look up
+both positions in the visible index. Scanning the whole list to find a
+second selected photo was particularly expensive when there was none.
+Stacks, larger selections and the filtered list during Add still search
+their own order.
+
+Same 50,000-photo setup as above, against `8e3b7a99`. Median of five runs
+of five events each. Pressing C on photo 11 includes the workspace layout.
+The separate model check starts on photo 49,999 and verifies its neighbour,
+then compares with photo 2 and checks the order after sorting.
+
+| Compare | Before ms | After ms | Before CPU s | After CPU s | Before MB | After MB |
+|---|---:|---:|---:|---:|---:|---:|
+| C in Grid | 51.92 | 19.61 | 0.05214 | 0.01977 | 412 | 411 |
+| One selected, model | 47.80 | 0.008 | 0.04776 | 0.000008 | 258 | 259 |
+| Two selected, model | 17.41 | 0.001 | 0.01739 | 0.000001 | 258 | 259 |
