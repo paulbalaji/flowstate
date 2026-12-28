@@ -162,7 +162,7 @@ pub export fn sg_scene_release(scene: *Scene) void {
     scene.* = .{ .whole = scene.whole };
 }
 
-const Original = union(enum) {
+pub const Original = union(enum) {
     camera: raw.Source,
     picture: struct { pixels: []const Pixel, settings: rgb.Settings },
 
@@ -183,12 +183,14 @@ const Original = union(enum) {
 
     fn read(self: Original, pic: *d.Picture, grid: bool) !void {
         self.attach(pic);
-        const size = pic.canvas.?;
+        const size = pic.canvas orelse Size{ pic.width, pic.height };
         const n = pic.width * pic.height;
         switch (self) {
             .camera => |src| {
                 const frame = src.frame;
-                if (preview.nativeAvailable(frame)) return preview.profileSection(frame, src.settings, pic, grid);
+                if (preview.nativeAvailable(frame)) {
+                    if (preview.profileSection(frame, src.settings, pic, grid)) |_| return else |err| if (err != error.Metal) return err;
+                }
                 var response: raw.ProfileTables = undefined;
                 var job = try raw.profileJob(frame, src.settings, &response, pic.rows(0, pic.height), null);
                 if (!grid and frame.rotation == .none and pic.width == size[0]) {
@@ -213,19 +215,22 @@ const Original = union(enum) {
                 try job.render();
             },
             .picture => |src| {
-                const samples = try allocator.alloc(Pixel, n);
-                defer allocator.free(samples);
-                for (0..pic.height) |j| {
-                    const y = coordinate(j, size[1], pic.origin[1], grid);
-                    for (samples[j * pic.width ..][0..pic.width], 0..) |*dst, i| {
-                        const x = coordinate(i, size[0], pic.origin[0], grid);
-                        dst.* = src.pixels[y * size[0] + x];
+                const section = grid or n != src.pixels.len;
+                const samples: []Pixel = if (section) try allocator.alloc(Pixel, n) else &.{};
+                defer if (section) allocator.free(samples);
+                if (section) {
+                    for (0..pic.height) |j| {
+                        const y = coordinate(j, size[1], pic.origin[1], grid);
+                        for (samples[j * pic.width ..][0..pic.width], 0..) |*dst, i| {
+                            const x = coordinate(i, size[0], pic.origin[0], grid);
+                            dst.* = src.pixels[y * size[0] + x];
+                        }
                     }
                 }
                 var response: @import("develop_tone.zig").Table = undefined;
                 const ev = src.settings.exposure_ev;
                 if (ev > 0) rgb.buildExposure(&response, ev);
-                const job = rgb.Source{ .pixels = samples, .light = try rgb.lighting(src.settings), .response = if (ev > 0) &response else null };
+                const job = rgb.Source{ .pixels = if (section) samples else src.pixels, .light = try rgb.lighting(src.settings), .response = if (ev > 0) &response else null };
                 try d.parallel(pic, &job, rgb.Source.rows);
                 if (src.settings.profile) |profile| try d.apply(pic, profile.*, allocator);
             },
@@ -242,14 +247,42 @@ const Original = union(enum) {
         return noise.noiseFloor(&grid);
     }
 
+    fn useMetal(self: Original, size: Size, s: d.Settings) bool {
+        const area = size[0] * size[1];
+        const wide = s.clarity != 0 or s.dehaze != 0 or s.highlights != 0 or s.shadows != 0;
+        // Stay within the native frame budget and the plan's pass count.
+        // A masked RGB scene needs an immutable unmasked image for the
+        // key. Glow needs its own working light and stays with Zig too.
+        if (!wide or s.glow.on() or area <= 2048 * 2048 or area > 65_000_000 or @max(size[0], size[1]) > 16384) return false;
+        return switch (self) {
+            .camera => |src| preview.nativeAvailable(src.frame),
+            .picture => s.masks == null and preview.sg_metal_available(),
+        };
+    }
+
+    // The first stage still to run, for both native detail and export.
+    pub fn startScene(self: Original, pic: *d.Picture, s: d.Settings) !@import("develop_cache.zig").Stage {
+        if (pic.full_long_edge == @max(pic.width, pic.height) and self.useMetal(.{ pic.width, pic.height }, s)) {
+            const source = if (self == .camera) self.camera else null;
+            self.attach(pic);
+            if (self == .picture) try self.read(pic, false);
+            if (preview.nativeScene(pic, s, source)) |_| return .luminance else |err| {
+                if (err == error.Cancelled) return err;
+            }
+        }
+        // A failed command can leave a partially edited plane.
+        try self.read(pic, false);
+        return .calibration;
+    }
+
     fn develop(self: Original, size: Size, src: *d.Picture, s: d.Settings, scene: ?*Scene, maps: ?*const Native) !void {
         // A local adjustment is anchored to the entire upright image. Process
         // the spatial passes before extracting the requested rectangle.
         if (s.masks != null) {
             var whole = try (Rect{ .width = size[0], .height = size[1] }).picture(size);
             defer allocator.free(whole.pixels);
-            try self.read(&whole, false);
-            try d.applyRange(&whole, s, allocator, null, .calibration, .calibration, .distortion);
+            const first = try self.startScene(&whole, s);
+            try d.applyRange(&whole, s, allocator, null, first, .calibration, .distortion);
             extract(whole, src);
             return;
         }
@@ -267,28 +300,29 @@ const Original = union(enum) {
                 // Without another wide filter or a noise sample, no
                 // pixel after Glow can affect a distant part of the frame.
                 const crop = s.texture != 0 and !denoise and s.clarity == 0 and s.dehaze == 0 and
-                    r.width * r.height < size[0] * size[1] / 4;
+                    r.width * r.height < size[0] * size[1] / 4 and !self.useMetal(size, s);
                 const keep = if (scene != null) Scene.nearby(size, r, ready or crop) else null;
                 const full = Rect{ .width = size[0], .height = size[1] };
                 const area = (keep orelse r).expanded(size, if (s.texture != 0) @import("texture.zig").radius else 0);
                 var work = try (if (ready) area else full).picture(size);
                 defer allocator.free(work.pixels);
-                try self.read(&work, false);
                 var guides: @import("guides.zig").Guides = undefined;
-                var first = @import("develop_cache.zig").Stage.calibration;
+                var first: @import("develop_cache.zig").Stage = .calibration;
                 if (ready) {
+                    try self.read(&work, false);
                     guides = maps.?.guides;
                     guides.reuse.texture = false;
                     work.guides = &guides;
                 } else if (crop and !area.holds(full)) {
+                    try self.read(&work, false);
                     try d.applyRange(&work, s, allocator, null, .calibration, .calibration, .glow);
                     var part = try area.picture(size);
                     extract(work, &part);
                     allocator.free(work.pixels);
                     work = part;
                     first = .vibrance;
-                }
-                try d.applyRange(&work, s, allocator, null, first, .calibration, .dehaze);
+                } else first = try self.startScene(&work, s);
+                if (first != .luminance) try d.applyRange(&work, s, allocator, null, first, .calibration, .dehaze);
                 if (denoise) src.noise_floor = if (ready) maps.?.floor else noise.noiseFloor(&work);
                 extract(work, src);
                 if (scene) |slot| {
@@ -306,8 +340,9 @@ const Original = union(enum) {
     }
 
     fn encode(self: Original, dst: *d.Picture, r: Rect, output: [*]Pixel) !void {
-        if (self == .camera and preview.nativeAvailable(self.camera.frame))
-            return preview.deliverNative(dst, r, output);
+        if (self == .camera and preview.nativeAvailable(self.camera.frame)) {
+            if (preview.deliverNative(dst, r, output)) |_| return else |err| if (err != error.Metal) return err;
+        }
         const Rows = struct {
             rect: Rect,
             out: [*]Pixel,

@@ -1123,6 +1123,31 @@ pub export fn sg_preview_local(s: *const d.Settings) bool {
     return s.masks == null and s.highlights == 0 and s.shadows == 0 and s.clarity == 0 and s.dehaze == 0 and s.luminance == 0 and s.chroma == 0 and s.grain == 0;
 }
 
+// The caller owns a full, upright page allocation. RAW starts from
+// packed camera samples and RGB from already decoded working light.
+// Keep the original intact so any failed submission can restart in Zig.
+pub fn nativeScene(pic: *d.Picture, s: d.Settings, source: ?raw.Source) !void {
+    const w = pic.width;
+    const h = pic.height;
+    const frame = if (source) |src| src.frame else null;
+    const samples = if (frame) |f| std.mem.sliceAsBytes(f.colour.storage[0 .. w * h]) else null;
+    var input: [*]f32 = undefined;
+    var pixels: [*]Pixel = undefined;
+    var tables: *Tables = undefined;
+    const metal = sg_metal_prepare(w * h * 12, @sizeOf(Tables), if (samples) |v| v.ptr else null, if (samples) |v| v.len else 0, pic.rows(0, h).ptr, &input, &pixels, &tables) orelse return error.Metal;
+    defer sg_metal_release(metal);
+
+    var plan = Plan{ .native = true };
+    defer plan.masks.deinit();
+    try plan.masks.encode(s, w, h, if (frame) |f| f.meter else .{});
+    var picture = Preview{ .metal = metal, .tables = tables, .output = pixels, .width = w, .height = h, .edge = pic.full_long_edge, .frame = frame, .linear = false };
+    try picture.colour(&plan, if (source) |src| src.settings else .{}, s, 1, false);
+    _ = try plan.spatial(w, h, pic.full_long_edge, s);
+    if (pic.cancelled) |ask| if (ask()) return error.Cancelled;
+    var seconds: f64 = 0;
+    try picture.submit(&plan, &seconds, null);
+}
+
 // Metal borrows full pages from the decoder. Reduced frames contain
 // floating-point averages and use the preview's colour pass instead.
 pub fn nativeAvailable(frame: *const raw.Prepared) bool {
