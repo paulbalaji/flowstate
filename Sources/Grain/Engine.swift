@@ -626,7 +626,10 @@ extension Imaging {
                             _ draw: (UnsafeMutableBufferPointer<UInt16>, Int, Int) throws -> Int32) throws -> CGImage {
         var w = 0, h = 0
         guard sg_develop_size(width, height, develop, &w, &h) == 0 else { throw Failure("Could not apply these settings.") }
-        var pixels = Data(count: w * h * 8)
+        // A full-size RGB16 output can leave hundreds of MB in the
+        // allocator between exports. Give its pages back with the image.
+        let count = w * h * 8
+        var pixels = try Data(bytesNoCopy: allocatePages(count), count: count, deallocator: .unmap)
         let status = try pixels.withUnsafeMutableBytes { try draw($0.bindMemory(to: UInt16.self), w, h) }
         if status == 9 { throw CancellationError() }
         guard status == 0 else { throw Failure("Could not apply these settings (\(status)).") }
