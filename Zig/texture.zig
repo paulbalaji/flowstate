@@ -67,3 +67,26 @@ test "texture reveals or softens fine blue detail across a strong brightness edg
         try std.testing.expectEqual(0.25, data[2]);
     }
 }
+
+test "Texture across row and column boundaries matches a single window with the same surround" {
+    const allocator = std.testing.allocator;
+    // Just over eight megapixels, with odd dimensions on both axes.
+    const side = 2897;
+    const pixels = try allocator.alloc(f32, 3 * side * side);
+    defer allocator.free(pixels);
+    var whole = develop.Picture{ .pixels = pixels, .width = side, .height = side, .full_long_edge = side };
+    for (pixels, 0..) |*v, i| v.* = @as(f32, @floatFromInt(1 + (i * 43) % 173)) / 173;
+
+    const size = 151;
+    const start = (side - size) / 2;
+    var data: [3 * size * size]f32 = undefined;
+    var patch = develop.Picture{ .pixels = &data, .width = size, .height = size, .full_long_edge = size };
+    for (0..size) |y| @memcpy(patch.rows(y, y + 1), whole.rows(start + y, start + y + 1)[start..][0..size]);
+    try apply(&patch, .{ .texture = 100 }, allocator);
+    try apply(&whole, .{ .texture = 100 }, allocator);
+    for (radius..size - radius) |y| {
+        const expected = patch.rows(y, y + 1)[radius .. size - radius];
+        const actual = whole.rows(start + y, start + y + 1)[start + radius .. start + size - radius];
+        try std.testing.expectEqualSlices([3]f32, expected, actual);
+    }
+}
