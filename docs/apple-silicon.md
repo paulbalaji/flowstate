@@ -1009,3 +1009,39 @@ With the 8 GiB policy on this Mac, neither build saved any section in five pairs
 One trace at `296d24c2` took 414 ms. Reading the prepared camera frame through its profile took 102 ms, Contrast and endpoints 29 ms, Highlights and Shadows 47 ms, Vibrance 36 ms, Texture 102 ms and Clarity 43 ms. The global passes still need the full image.
 
 One experiment to try next on an unmasked frame is to run the existing CPU Contrast and endpoint tables on completed rows while Metal profiles the next band. `profileRect` already divides the 6,336 rows into 25 submissions. Overlapping half of the 29 ms would save about 14 ms. This is an estimate. It assumes the tables are built once and the CPU and GPU have enough shared memory bandwidth.
+
+## Culling large projects (#140)
+
+A rating changed one record but copied the entire project array. At 50,000
+photos that moved 100.4 MB of records, plus retains and releases, confirmed
+by sampling the workspace during a run of star keys. Each photo now owns
+one record through Swift's copy-on-write storage. A new list copies 8 bytes
+per photo. Only a changed photo needs a separate record. Existing selections,
+export jobs and Undo still hold their own values. Encoding goes directly
+through the record, so the catalogue format stays the same.
+
+M5 Pro 48 GiB, macOS 27.3.1, Swift 6.4.4 release and Zig 0.17.1 safe.
+Five alternating pairs after a warm-up pair against `61efbc21`, separate
+processes in quiet slots. Synthetic catalogue with distinct paths and a
+shared JPEG digest, warm storage, no original audit. Median time and
+process CPU per operation, maximum process RSS in decimal MB through
+each step. Model timings include saving. The key run is separate and
+includes flushing a 1,320 × 830 pt background workspace after each
+event, excluding presentation. Each run alternated two ratings 20 times.
+
+| 50,000 photos | Before ms | After ms | Before CPU s | After CPU s | Before MB | After MB |
+|---|---:|---:|---:|---:|---:|---:|
+| Rating key | 11.76 | 5.86 | 0.01184 | 0.00591 | 602 | 406 |
+| Load through first index | 344.24 | 336.08 | 1.019 | 1.019 | 364 | 258 |
+| Rating in the model | 6.86 | 1.22 | 0.00669 | 0.00113 | 565 | 259 |
+| Exposure on one photo | 5.84 | 0.85 | 0.00576 | 0.00082 | 565 | 259 |
+| Paste to 1,000 selected | 44.41 | 38.80 | 0.04425 | 0.03864 | 574 | 265 |
+| Undo Paste | 34.65 | 28.74 | 0.03452 | 0.02860 | 575 | 265 |
+| Sync from one to 999 | 39.07 | 32.22 | 0.03891 | 0.03206 | 575 | 266 |
+| Exposure preset on 1,000 | 44.17 | 39.11 | 0.04402 | 0.03898 | 578 | 268 |
+
+Rating keys took 11.36 to 11.95 ms before and 5.55 to 6.02 ms after,
+with 33% less peak memory. Project opening was within noise. One part
+of it, reading picks and dates for the summary, took longer with the
+extra indirection (3.96 to 8.10 ms, 0.0040 to 0.0081 CPU s, 342 to
+236 MB peak). Paste and preset ranges overlap. No physical 8 GB test.
