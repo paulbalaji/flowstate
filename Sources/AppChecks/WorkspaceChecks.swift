@@ -1850,7 +1850,7 @@ let menuCheck = "--check-menu"
 
 /// The real workspace, with the mouse and the keyboard.
 @MainActor final class Stage {
-    var lib: Library
+    let lib: Library
     let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
     let spoken: SpokenView
 
@@ -2357,7 +2357,7 @@ private struct LateField: View {
                                          "Changed · Check the crop, which was made with Transform on · raw-2.CR3"] else {
         throw Failure("Export wrote \(try names()), \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
     }
-    try stage.click(Page.export.rawValue)
+    try stage.click("Exported for Lightroom")
     try stage.click("Done")
     // The saved choice comes back with Export Again, which leaves what is there.
     try Data([1]).write(to: folder.appending(path: "raw.xmp"))
@@ -2365,7 +2365,7 @@ private struct LateField: View {
     try waitFor("Export Again did not finish") { lib.job == nil }
     guard try names() == written, try Data(contentsOf: folder.appending(path: "raw.xmp")) == Data([1]), try Data(contentsOf: raw.url) == bytes,
           lib.exportSummary?.title == "Nothing exported" else { throw Failure("Export Again changed files: \(lib.exportSummary?.title ?? "no summary")") }
-    try stage.click(Page.export.rawValue)
+    try stage.click("Nothing exported")
     try stage.click("Done")
 
     // No edits go along here, so Lightroom is no part of it, even when a drive without a Trash keeps the previous file.
