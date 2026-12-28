@@ -454,7 +454,9 @@ Glow keeps its CPU stages. Retry a failed command once from the original input a
 
 ### Export memory
 
-Make the Find Original signature before encoding, converting 256 rows at a time. A 60 MP Display P3 TIFF took 1,318 MB from finished picture through encoding, down from 2,607 MB. Give ImageIO the converted pages for TIFF and write to a page-backed buffer so the publisher can release it directly. Keep the deferred JPEG input because changing it changed the encoder (20.95 to 22.76 MB on the same photo). That leaves 1,142 MB for JPEG, down from 1,431 MB.
+For TIFF, convert 256 rows at a time, take the Find Original signature from those pages, then encode to a page-backed buffer. A 60 MP Display P3 TIFF took 1,318 MB from finished picture through encoding, down from 2,607 MB.
+
+Keep JPEG on the deferred Core Image input. Materialising the input changed the encoder. Converting a second time for the signature saved one-photo memory but live malloc allocations grew from 20 to 45 MB between the sixth and 144th export against 16 to 18 MB without it. All 20 JPEGs matched when we removed that extra conversion.
 
 ### RAW reconstruction
 

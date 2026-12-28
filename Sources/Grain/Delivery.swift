@@ -808,25 +808,22 @@ extension Imaging {
         let photo = output.source
         if output.kind == .original { return (try Data(contentsOf: photo.url), nil) }
         return try autoreleasepool {
-            let jpeg = output.kind == .jpeg
-            guard let space = jpeg ? Self.rgb : options.space.space, let working = Self.proPhotoSpace() else {
-                throw Failure("Could not create the image.")
+            if output.kind == .jpeg {
+                let (image, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA8, includeCredit: options.includeCredit)
+                return (try exportJPEG(image, options: options, metadata: metadata), Picture(image)?.signature)
+            }
+            guard let space = options.space.space, let working = Self.proPhotoSpace() else {
+                throw Failure("\(options.space.rawValue) is unavailable on this Mac.")
             }
             // Finish reconstruction before allocating the converted picture.
             let (image, metadata, signature) = try autoreleasepool {
                 let (source, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16,
                                                          outputSpace: working, includeCredit: options.includeCredit)
-                let converted = try context.convertedForExport(source, format: jpeg ? .RGBA8 : .RGBA16, space: space)
-                let signature = autoreleasepool { Picture(converted)?.signature }
-                // Keep Core Image's deferred JPEG input. Materialising it
-                // switches ImageIO to a different JPEG encoder.
-                let image = jpeg ? try context.convert(source, format: .RGBA8, space: space) : converted
-                return (image, metadata, signature)
+                let converted = try context.convertedForTIFF(source, space: space)
+                return (converted, metadata, Picture(converted)?.signature)
             }
             try Task.checkCancellation()
-            let data = try jpeg ? exportJPEG(image, options: options, metadata: metadata)
-                                : exportTIFF(image, metadata: metadata)
-            return (data, signature)
+            return (try exportTIFF(image, metadata: metadata), signature)
         }
     }
 }
@@ -877,13 +874,11 @@ extension Imaging {
 }
 
 private extension CIContext {
-    // Limit Core Image scratch space while making the Find Original image.
-    // TIFF can also encode directly from these pages.
-    func convertedForExport(_ picture: CGImage, format: CIFormat, space: CGColorSpace) throws -> CGImage {
-        if format == .RGBA16 && space == picture.colorSpace { return picture }
+    // Bound Core Image scratch space. The signature and TIFF share these pages.
+    func convertedForTIFF(_ picture: CGImage, space: CGColorSpace) throws -> CGImage {
+        if space == picture.colorSpace { return picture }
         let w = picture.width, h = picture.height
-        let bits = format == .RGBA8 ? 8 : 16
-        let stride = w * bits / 2
+        let stride = w * 8
         let pages = try Imaging.allocatePages(h * stride)
         var pixels = Data(bytesNoCopy: pages, count: h * stride, deallocator: .unmap)
         try pixels.withUnsafeMutableBytes { buffer in
@@ -896,7 +891,7 @@ private extension CIContext {
                         throw Failure("Could not create the image.")
                     }
                     let image = CIImage(cgImage: strip)
-                    guard let band = createCGImage(image, from: image.extent, format: format, colorSpace: space),
+                    guard let band = createCGImage(image, from: image.extent, format: .RGBA16, colorSpace: space),
                           let bytes = band.dataProvider?.data, let data = CFDataGetBytePtr(bytes),
                           band.bytesPerRow >= stride, CFDataGetLength(bytes) >= rows * band.bytesPerRow else {
                         throw Failure("Could not create the image.")
@@ -907,10 +902,9 @@ private extension CIContext {
                 }
             }
         }
-        let order: CGBitmapInfo = bits == 16 ? .byteOrder16Little : .byteOrderDefault
-        let layout = order.rawValue | picture.alphaInfo.rawValue
+        let layout = CGBitmapInfo.byteOrder16Little.rawValue | picture.alphaInfo.rawValue
         guard let provider = CGDataProvider(data: pixels as CFData),
-              let result = CGImage(width: w, height: h, bitsPerComponent: bits, bitsPerPixel: bits * 4,
+              let result = CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64,
                                    bytesPerRow: stride, space: space, bitmapInfo: CGBitmapInfo(rawValue: layout),
                                    provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
         else { throw Failure("Could not create the image.") }
