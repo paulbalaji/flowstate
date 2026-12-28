@@ -1336,6 +1336,42 @@ introduced five new reversals on Monochrome −100 and increased missed
 changes from 688 to 1,483. Count a miss when Lightroom moves more
 than 1 L\* and the prediction moves less than 0.25 L\*.
 
+### RAW Exposure at the white point
+
+At `368116a4`, Basic and a mask covering the whole photo lose highlights
+at different stages. Both work in linear ProPhoto RGB. Basic scales the
+scene before [neutralising saturated sites](../Zig/sdr_profile.zig#L1739).
+The built-in profile [clips each channel to 1](../Zig/sdr_profile.zig#L372)
+before applying the tone curve. When all three reach white, Develop can
+retain their common excess, but the differences between them are gone.
+The [Metal profile](../Zig/preview.metal#L332) uses the same order.
+
+The [mask](../Zig/masks.zig#L361) multiplies the result **after** the
+curve. At +2 EV every channel on both frames was exactly four times
+its reset value before delivery. There is no further highlight roll-off.
+[Output gamut mapping](../Zig/gamut.zig#L136) squeezes the colour towards
+white. In the GR III sunset the red and blue channels already exceed
+green at reset. Where the gradient takes (0.523, 0.427, 0.476) to
+(1.160, 0.948, 1.056), red and blue run out of room before green.
+That leaves a pink band along the edge of the white area.
+
+Use As Shot and Colour, reduce the upright RAW with `sg_raw_reduce`,
+then count pixels with **all three channels above 1** from
+`sg_raw_profile_linear` before encoding. Use a full-strength linear mask
+from (1, 0) to (2, 0). Each column counts pixels across the entire frame.
+
+| Public sample | Pixels | Reset | Basic +1 EV | Mask +1 EV | Basic +2 EV | Mask +2 EV |
+|---|---:|---:|---:|---:|---:|---:|
+| GR III pixls51870_200_1, 800 × 1200 | 960,000 | 2 | 88 | 63,896 | 6,889 | 315,623 |
+| 5D IV Photography Blog 53, 640 × 960 | 614,400 | 0 | 0 | 42,736 | 0 | 176,462 |
+
+Check delivered white separately with `sg_raw_profile`. At +2 EV in
+Basic, 6,825 GR III pixels with all channels below 1 at reset became
+65535 in all three ProPhoto RGB16 channels. The Canon had none. Raising
+local Highlights, Shadows, Whites or Contrast individually to +100 gave
+no such pixels on either photo. These are two diagnostic frames only.
+Matching the mask to Basic alone would still lose colour in the Ricoh sky.
+
 ### Exposure through zero in Develop
 
 At `a7474c2`, moving from −0.01 to 0 to +0.01 EV briefly replaced the RAW preview with a JPEG. The 512 px ZR Navigator also changed height from 342 to 341 pixels and back. Keep the 2048 px decoder active at zero, including for Before. A cold preview can take longer because it checks the digest and decodes the RAW. Grid and filmstrip keep the JPEG. Offline fallback frames retry the original on reconnect.
