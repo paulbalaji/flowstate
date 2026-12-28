@@ -147,7 +147,7 @@ jobs:
           compiled: app
       - name: Package the app and build the tools that go with it
         run: |
-          Scripts/package.sh tools
+          Scripts/package.sh tools --summary all
           # Preserve executable permissions and the signed bundle across runners.
           tar -C .build -cf "$RUNNER_TEMP/app.tar" flowstate.app AppChecks AppChecks.app-sha256 RenderPairs Screenshots wordmark.svg howe-ridge.jpg
       - uses: actions/upload-artifact@v7
