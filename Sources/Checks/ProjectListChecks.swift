@@ -125,7 +125,8 @@ extension Checks {
         try damaged.write(to: list)
         projects = ProjectList(home: home, recents: [old])
         try expect(try projects.records.map(\.name) == ["Default catalogue", "Old"]
-                   && Data(contentsOf: home.appending(path: "Projects/list damaged.json")) == damaged, "a damaged list is kept aside and started again")
+                   && manager.contentsOfDirectory(at: home.appending(path: "Projects"), includingPropertiesForKeys: nil)
+                       .filter { $0.lastPathComponent.hasPrefix("list damaged ") }.map { try Data(contentsOf: $0) } == [damaged], "a damaged list is kept aside and started again")
     }
 
     /// Reading another project leaves its folder exactly as it was, whatever state it is in.

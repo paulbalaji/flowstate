@@ -1561,6 +1561,30 @@ let menuCheck = "--check-menu"
     NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
     let kept = ProjectList(home: home)[current]
     guard kept?.picture == nil, kept?.summary?.photos == 1 else { throw Failure("A photo rejected before quitting stays on the tile") }
+
+    // Somebody can export into the folder of the pictures. Only the picture of a project that left the list may go.
+    let exported = ["Export.jpg", UUID().uuidString + ".jpg"].map { projects.list.folder.appending(path: $0) }, own = projects.list.picture(other.id)
+    for file in exported { try workspaceJPEG().write(to: file) }
+    func left(_ step: String, own expected: Bool) throws {
+        for file in exported where !FileManager.default.fileExists(atPath: file.path) { throw Failure("\(step) deletes \(file.lastPathComponent)") }
+        guard FileManager.default.fileExists(atPath: own.path) == expected else { throw Failure("\(step) \(expected ? "deletes" : "keeps") the picture of Switch One") }
+    }
+    projects.showWall()
+    projects.closeWall()
+    try left("Leaving Projects", own: true)
+    projects.showWall()
+    projects.remove(other)
+    projects.undoRemove()
+    projects.closeWall()
+    try left("Undo", own: true)
+    projects.showWall()
+    projects.remove(other)
+    try left("Remove from List", own: true)
+    projects.closeWall()
+    try left("Leaving Projects after Remove from List", own: false)
+    let next = Projects()
+    try waitFor("Cannot start again") { !next.opening }
+    try left("The next start", own: false)
 }
 
 /// Every project on one screen, with the mouse and the keyboard.

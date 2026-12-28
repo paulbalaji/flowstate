@@ -46,6 +46,7 @@ final class Projects {
                 // A number typed without Return counts too, even if another app is in front.
                 if let entry = self.library?.keyboard.entry { entry.window?.makeFirstResponder(nil) }
                 _ = self.library?.keepEverything()
+                self.forgetRemoved()
                 self.remember()
                 // Quitting is no crash, however long the drive takes.
                 self.list.settle()
@@ -86,8 +87,14 @@ final class Projects {
     }
 
     private func leaveWall() {
-        (wall, message, removed) = (false, nil, nil)
-        list.sweep()
+        (wall, message) = (false, nil)
+        forgetRemoved()
+    }
+
+    /// Undo is over, so the picture can go too.
+    private func forgetRemoved() {
+        if let removed { list.deletePicture(removed.id) }
+        removed = nil
     }
 
     /// Why no other project can open now.
@@ -136,6 +143,8 @@ final class Projects {
                 list.update(record.id, read.0)
                 if let key = read.1 { list.update(record.id, picture: key) }
             }
+            // Removed from the list for good while it was read.
+            if list[record.id] == nil, removed?.id != record.id { list.deletePicture(record.id) }
             if Task.isCancelled { unreadable.remove(record.id) }
             filling = nil
             if showsWall { fill() }
@@ -160,6 +169,7 @@ final class Projects {
 
     func remove(_ record: ProjectRecord) {
         guard record.id != current, let record = list.remove(record.id) else { return }
+        forgetRemoved()
         (removed, message) = (record, nil)
     }
 
@@ -227,7 +237,7 @@ final class Projects {
             guard case .success(let key) = drawn else { return }
             list.update(current, picture: key)
             // Nothing to show, as after rejecting the last photo, or no longer on the list.
-            if key == nil || list[current] == nil { try? FileManager.default.removeItem(at: file) }
+            if key == nil || list[current] == nil { list.deletePicture(current) }
         }
     }
 
@@ -237,7 +247,7 @@ final class Projects {
         // Quitting has no time for a new picture, but a rejected photo must not stay as the only one.
         if library.photos.allSatisfy({ $0.flag == .reject }) {
             list.update(current, picture: nil)
-            try? FileManager.default.removeItem(at: list.picture(current))
+            list.deletePicture(current)
         }
     }
 

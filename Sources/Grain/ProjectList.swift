@@ -121,12 +121,9 @@ package struct ProjectList {
                 // The home folder can have another name, as after moving to a new Mac.
                 for index in records.indices where records[index].isDefault { saved.projects[index].file = defaultFile }
                 sort()
-                sweep()
                 return
             }
-            let aside = folder.appending(path: "list damaged.json")
-            try? FileManager.default.removeItem(at: aside)
-            try? FileManager.default.moveItem(at: file, to: aside)
+            try? FileManager.default.moveItem(at: file, to: folder.appending(path: "list damaged \(UUID().uuidString).json"))
         }
         var files = recents
         // Every flowstate before the list made one, used or not.
@@ -199,14 +196,8 @@ package struct ProjectList {
         save()
     }
 
-    /// Deletes the pictures of projects that left the list.
-    package func sweep() {
-        let kept = Set(records.map { picture($0.id).lastPathComponent })
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        for file in files where file.pathExtension == "jpg" && !kept.contains(file.lastPathComponent) {
-            try? FileManager.default.removeItem(at: file)
-        }
-    }
+    /// Only by the name flowstate gave it. Whatever else is in the folder belongs to someone else.
+    package func deletePicture(_ id: ProjectRecord.ID) { try? FileManager.default.removeItem(at: picture(id)) }
 
     /// Forgets the entry. The project file stays.
     package mutating func remove(_ id: ProjectRecord.ID) -> ProjectRecord? {
