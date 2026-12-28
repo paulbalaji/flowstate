@@ -4,7 +4,7 @@ import Grain
 
 /// The checks of the app, on the same compiled library. The app that people download has none of this in it.
 /// AppChecks workspace flowstate.app | AppChecks controls | AppChecks everything flowstate.app
-/// Each runs in pieces that take about as long as each other. FLOWSTATE_PART=0/2 runs every second piece, for the first of two Macs.
+/// Each runs in pieces that take about as long as each other. FLOWSTATE_PART=0/3 runs every third piece, for the first of three Macs.
 @main @MainActor enum AppChecks {
     static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())
