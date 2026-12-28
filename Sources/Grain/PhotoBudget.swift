@@ -33,7 +33,7 @@ package struct PhotoBudget {
         let lock = OSAllocatedUnfairLock(initialState: PhotoBudget())
         for name in [ProcessInfo.thermalStateDidChangeNotification, .NSProcessInfoPowerStateDidChange] {
             _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in
-                lock.withLock { $0.admit() }
+                update { _ in }
             }
         }
         return lock
@@ -49,21 +49,27 @@ package struct PhotoBudget {
     // A pan can keep part or all of its linear frame after the draw ends.
     static func detail(from previous: UInt64, to current: UInt64) {
         guard previous != current else { return }
-        shared.withLock {
-            $0.reserved = $0.reserved - previous + current
-            $0.admit()
-        }
+        update { $0.reserved = $0.reserved - previous + current }
     }
 
     package static func memoryPressure(_ low: Bool) {
-        shared.withLock {
-            $0.pressure = low
-            $0.admit()
-        }
+        update { $0.pressure = low }
     }
 
-    private mutating func admit() {
-        guard screens == 0, !waiting.isEmpty else { return }
+    // Cancellation takes the Swift task lock before ours. Resuming a task
+    // can take its lock, so always release ours before waking any waiter.
+    private static func update<T: Sendable>(_ change: @Sendable (inout PhotoBudget) -> T) -> T {
+        let (result, ready) = shared.withLock { queue in
+            let result = change(&queue)
+            return (result, queue.admit())
+        }
+        for request in ready { request.turn.resume(returning: true) }
+        return result
+    }
+
+    private mutating func admit() -> [Request] {
+        guard screens == 0, !waiting.isEmpty else { return [] }
+        var ready = [Request]()
         let mac = ProcessInfo.processInfo
         let serial = pressure || mac.isLowPowerModeEnabled || mac.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
         let slots = serial ? 1 : max(1, mac.activeProcessorCount / 2)
@@ -77,8 +83,9 @@ package struct PhotoBudget {
             if running > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + next.bytes > next.limit { break }
             running += 1
             reserved += next.bytes
-            waiting.removeFirst().turn.resume(returning: true)
+            ready.append(waiting.removeFirst())
         }
+        return ready
     }
 
     // The caller defers release immediately, including on cancellation.
@@ -93,27 +100,27 @@ package struct PhotoBudget {
             let id = UUID()
             let admitted = await withTaskCancellationHandler {
                 await withCheckedContinuation { turn in
-                    shared.withLock { queue in
-                        guard !Task.isCancelled else { return turn.resume(returning: false) }
+                    let queued = update { queue in
+                        guard !Task.isCancelled else { return false }
                         let index = queue.waiting.firstIndex { $0.work.rawValue > work.rawValue } ?? queue.waiting.endIndex
                         queue.waiting.insert(Request(id: id, work: work, bytes: cost, limit: limit, turn: turn), at: index)
-                        queue.admit()
+                        return true
                     }
+                    if !queued { turn.resume(returning: false) }
                 }
             } onCancel: {
-                shared.withLock { queue in
-                    guard let i = queue.waiting.firstIndex(where: { $0.id == id }) else { return }
-                    queue.waiting.remove(at: i).turn.resume(returning: false)
-                    queue.admit()
+                let cancelled = update { queue -> Request? in
+                    guard let i = queue.waiting.firstIndex(where: { $0.id == id }) else { return nil }
+                    return queue.waiting.remove(at: i)
                 }
+                cancelled?.turn.resume(returning: false)
             }
             if !admitted { return {} }
         }
         return {
-            shared.withLock {
+            update {
                 if work == .screen { $0.screens -= 1 } else { $0.running -= 1 }
                 $0.reserved -= cost
-                $0.admit()
             }
         }
     }
