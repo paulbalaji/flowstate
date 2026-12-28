@@ -10,12 +10,13 @@ struct FirstProject: View {
     @FocusState private var focused: Bool
 
     var body: some View {
+        let hint = "Create a project or drop photos, a folder or a card here."
         Button { projects.choose(create: true) } label: {
             VStack(spacing: layout.spacing) {
                 FlatButtonBody(look: ControlLook(hovering: hovering, focused: focused), primary: true) {
                     Text("New Project…").font(.system(size: Style.body, weight: .medium)).padding(.horizontal, 11)
                 }
-                Text("Create a project or drop photos, a folder or a card here.")
+                Text(hint)
                     .multilineTextAlignment(.center).padding(.horizontal, 8)
             }
             .frame(width: layout.picture_width, height: layout.picture_height)
@@ -24,6 +25,7 @@ struct FirstProject: View {
             .overlay { if projects.dropping { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.active, lineWidth: 1.5) } }
             .contentShape(Rectangle())
         }
+        .accessibilityLabel("New Project…").accessibilityHint(hint)
         .buttonStyle(.plain).keyboardShortcut(.defaultAction).focused($focused).onHover { hovering = $0 }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) {

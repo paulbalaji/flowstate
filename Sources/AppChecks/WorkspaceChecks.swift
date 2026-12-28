@@ -1670,7 +1670,9 @@ let menuCheck = "--check-menu"
         .frame(width: 1320, height: 830).environment(\.controlActiveState, .key), in: window)
     defer { view.close() }
     window.orderBack(nil)
-    try waitFor("The first start doesn’t offer a project") { view.contains("New Project…") && view.contains("Open Other…") && view.texts.contains("Create a project or drop photos, a folder or a card here.") }
+    try waitFor("The first start doesn’t offer one project-sized button and Open Other") {
+        view.labels.filter { $0 == "New Project…" }.count == 1 && view.frame("New Project…").width >= 260 && view.contains("Open Other…")
+    }
     for file in files {
         projects.open(file)
         try waitFor("Cannot open \(file.lastPathComponent)") { !projects.opening && !projects.showsWall && projects.file?.lastPathComponent == file.lastPathComponent }
