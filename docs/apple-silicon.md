@@ -459,6 +459,9 @@ For #141, measure the native profile through delivery directly. Scaling an idle 
 ### Full-size edits on Metal
 
 First zoom and full export share Metal passes through Dehaze on large photos with Highlights, Shadows, Clarity or Dehaze.
+Large RAWs without masks also use Metal for light edits. A section reads the full sensor plane from its own starting pixel.
+Submit independent colour work in bands of at most 256 rows. Live texture draws have a separate queue so they can start while exports are running.
+Check Exposure through a completed Fit draw while exporting a mixed batch, including the 8 GiB policy.
 Measure Clarity after Texture to preserve strong edits at 100%. The tone pyramid, a 256-row Texture buffer and the Clarity grid reuse one allocation.
 Glow keeps its CPU stages. Retry a failed command once from the original input and report a second failure.
 
