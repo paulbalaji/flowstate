@@ -64,7 +64,7 @@ class Card(NamedTuple):
 
     @property
     def alt(self):
-        title = f"{self.note} {self.title}" if self.line else f"{self.title}, {self.note}"
+        title = f"{self.title}, {self.note}" if self.note else f"flowstate {self.title}"
         return escape(". ".join(part for part in (title, self.line.rstrip("."), self.about) if part))
 
 
@@ -95,8 +95,8 @@ class Page:
         folder = file.parent.relative_to(ROOT).as_posix()
         self.path = "/" if folder == "." else f"/{folder}/"
         release = re.fullmatch(r"/blog/(\d+)-(\d+)-(\d+)/", self.path)
-        self.headline = f"What’s new in flowstate {'.'.join(release.groups())}" if release else ""
-        self.title = self.headline or self.find(r"<title>(.*?)</title>")
+        self.headline = f"{'.'.join(release.groups())} Release Notes" if release else ""
+        self.title = f"{self.headline} · flowstate" if release else self.find(r"<title>(.*?)</title>")
         self.description = self.find(r'<meta name="description" content="(.*?)">')
         self.main = self.find(r"(<main>.*</main>)")
         if release:
@@ -120,7 +120,7 @@ class Page:
         note = unescape(re.sub("<[^>]+>", "", self.find(r'<p class="when">(.*?)</p>'))).split(",")[0] or "flowstate"
         line = unescape(self.line)
         if self.headline:
-            note, title = self.headline.rsplit(" ", 1)
+            title, note = self.headline.split()[0], ""
         drawing = self.file.with_name("preview.svg")
         if drawing.is_file():
             return Card(title, note, drawing, "50% 50%", re.search(r"<title>(.*?)</title>", drawing.read_text())[1], line)
