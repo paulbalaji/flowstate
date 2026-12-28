@@ -60,6 +60,11 @@ pub const Action = enum(u8) {
     heal = 55,
     hide_spots = 56,
     delete_spot = 57,
+    stack = 58,
+    unstack = 59,
+    toggle_stack = 60,
+    promote = 61,
+    add_target = 62,
     _,
 };
 
@@ -111,6 +116,7 @@ pub fn resolve(scalar: u32, input: Input) Command {
             } };
         }
         if (direction != 0 and input.single) return .{ .action = .magnify, .value = direction };
+        if (key == 'g') return .{ .action = if (shift) .unstack else .stack };
         if (key == 'u') return .{ .action = .auto, .shift = shift };
         if (shift) return .{ .action = switch (key) {
             'i' => .ingest,
@@ -153,6 +159,7 @@ pub fn resolve(scalar: u32, input: Input) Command {
         0xf702, 0xf703 => return .{ .action = .navigate, .value = if (key == 0xf702) -1 else 1, .shift = shift },
         else => {},
     }
+    if (key == 's' and !input.masking and !input.cropping) return .{ .action = if (shift) .promote else .toggle_stack };
     if (input.masking and input.brushing and (key == '[' or key == ']'))
         return .{ .action = .brush_size, .value = if (key == '[') -1 else 1, .shift = shift };
     if (input.masking) switch (key) {
@@ -180,6 +187,7 @@ pub fn resolve(scalar: u32, input: Input) Command {
         ' ' => .space,
         't' => .toolbar,
         'c' => if (input.develop) .none else .compare_photos,
+        'b' => .add_target,
         'g' => .grid,
         'e' => .loupe,
         'd' => .develop,
@@ -303,7 +311,9 @@ test "command chords take precedence and never trigger bare actions" {
         try expectKey(key, option, .{ .action = action });
         try expectKey(key, .{ .command = true, .option = true, .shift = true }, .{});
     }
-    for ("pxg13vzc") |key| try expectKey(key, cmd, .{});
+    try expectKey('g', cmd, .{ .action = .stack });
+    try expectKey('g', shifted, .{ .action = .unstack });
+    for ("pxbs13vzc") |key| try expectKey(key, cmd, .{});
     for ("3pxu+Rc") |key| try expectKey(key, option, .{});
 }
 

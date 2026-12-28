@@ -167,6 +167,11 @@ extension KeyedDecodingContainer {
 package struct Photo: Identifiable, Codable, Sendable {
     // Versions share source bytes and preview storage, but edit independently.
     // An absolute path always starts with /, so a version cannot shadow a master.
+    package struct Stack: Codable, Equatable, Sendable {
+        package let id: UUID
+        package var shot: UInt32
+    }
+    package var stack: Stack?
     package var virtualCopy: String?
     package var copyName: String?
     // Independent of file paths, including after Locate Original.
@@ -191,6 +196,7 @@ package struct Photo: Identifiable, Codable, Sendable {
         copy.virtualCopy = UUID().uuidString
         copy.copyName = nil
         copy.snapshots = nil
+        copy.stack = nil
         copy.classicID = nil
         return copy
     }

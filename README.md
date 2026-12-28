@@ -146,6 +146,14 @@ In Loupe or Develop, choose **Fit**, **100%** or **200%**. At Fit, pause after d
 
 Add saves larger previews in the background. Loupe prepares the next two photos and one behind as you browse. On an unedited RAW, **Camera preview** means you’re seeing the camera’s colours. At 100%, Loupe uses that preview only if it covers the full photo. Wait for **Loading 100%** to clear before judging focus.
 
+**Bursts (unreleased, planned for 0.6.0).** Click **Stack** after import or choose **Photo → Stack Bursts** for the selection, or the current view with one photo selected. flowstate suggests three or more shots from one camera in the same folder, at most 0.35 seconds apart. It needs fractions of a second in the capture times. If you import more frames of a burst later, it offers to add them to the stack you have, behind the photo on top. After Stop, it waits for the next import and then offers the whole burst. For photos you added before 0.6.0, slow bursts or missing times, select the originals and press ⌘G. Nothing folds away until you ask.
+
+The badge counts shots. A matching RAW and JPEG count once, with the RAW first. Press S to see all the files or close the stack, ⇧S to put a shot on top and ⇧⌘G to unstack. A closed stack selects just the top photo, including for export and Sync. **Show in Library** opens the stack when the photo is inside one. Filters and collections show matching photos separately when only part of a stack matches. Statistics count all matching photos. Virtual copies stay separate.
+
+Select one closed stack and press C to compare its shots. Use the arrows to outline your favourite. ⌘Return picks that photo, moves it to the top and rejects the other unmarked shots, including those off screen. It leaves other picks and rated shots alone. ⌘Z undoes the whole choice.
+
+To collect favourites across folders in the unreleased build, right-click a collection and choose **Set as Target Collection**. Press B to add the selection. The target symbol stays beside that collection when you reopen the project on this Mac. Pressing B again leaves existing members alone.
+
 Press **C** in Library to compare up to six selected photos. With one selected, you’ll see its neighbour too. During Add you can compare photos that have finished loading.
 
 - Left and Right step through candidates. Return swaps the active candidate with the first photo.

@@ -47,7 +47,7 @@ extension Library {
 
     func openMatch(_ match: OriginalMatch) {
         originalSearch = nil
-        if !visible.contains(where: { $0.id == match.photo.id }) { recall(SavedFilter(name: "")) }
+        if reveal([match.photo.id]).isEmpty { recall(SavedFilter(name: "")) }
         select(match.photo)
         send(.develop)
         status = match.exact ? "Exported from this photo on \(match.date ?? "")" : "Possible match"
