@@ -289,3 +289,25 @@ compressed, uncompressed and lossless modes and eight ZR sizes or crops.
 The iPhone check covered only lossless JPEG ProRAW. JPEG XL and Bayer DNG
 were not checked. A changed colour noise setting missed the cache on all
 27 files. A synthetic replacement still failed the original check.
+
+### Keep a single Grid reader for fresh Add
+
+On the same twelve RAWs, compared one thumbnail actor with two, assigning
+each digest to one actor and keeping both apart from the viewer. Add
+had saved camera thumbnails for all twelve. None needed RAW preparation,
+above the plan's 80% saved-hit cutoff for a second decoder.
+
+| Fresh Add | One ms | Two ms | One CPU s | Two CPU s | One RSS MB | Two RSS MB |
+|---|---:|---:|---:|---:|---:|---:|
+| List, verify and save camera pictures | 826 | 828 | 0.720 | 0.723 | 407 | 407 |
+| Read twelve Grid tiles | 21 | 15 | 0.027 | 0.029 | 408 | 409 |
+| Add through the first twelve tiles | 847 | 844 | 0.747 | 0.752 | 408 | 409 |
+| Ten warm Fit changes with thumbnail requests | 37 | 35 | 0.032 | 0.033 | 794 | 794 |
+
+The test requested thumbnails together after resolving the references.
+Fit changed Contrast while requesting the other eleven thumbnails again.
+The twelve image hashes matched. Reading tiles alone improved 1.40×,
+but saved just 6 ms. The first screen including Add improved 1.00×,
+below the 1.30× gate. Reverted. Investigate reference reads and metadata
+before adding more thumbnail workers. This excludes catalogue publication,
+window presentation and the later background Loupe pass.
