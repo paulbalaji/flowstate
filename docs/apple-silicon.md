@@ -433,7 +433,8 @@ A missing filmstrip preview waits for a pause in Develop redraws to leave the sl
 ### Editing and moving at 100%
 
 Fit can show the reduced RAW while native detail finishes. Keep the opening cover for crops, clipping warnings and Reduce Motion.
-Below 16 GiB, Fit leaves the full decode for native detail to make room for export.
+Below 16 GiB, Fit can keep one unfiltered RAW while dragging so the next change needn’t reopen it.
+Release it when the drag ends, on memory pressure or before a rendered export.
 After 250 ms at Fit, Develop can prepare a RAW for zoom at preview priority. Zoom joins that read. Moving on cancels it without blocking the next canvas. Low Power Mode and serious thermal pressure skip it.
 Reuse unchanged colour during Texture and sharpening drags. A distant pan can reuse finished tone and noise guides for the same RAW and edits.
 When wider filters allow, run Texture on just the section with a 21 px margin.

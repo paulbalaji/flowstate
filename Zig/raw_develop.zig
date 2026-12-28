@@ -2736,6 +2736,8 @@ test "Metal colour reduction preserves native area means and calibrated noise ac
             }
             try t.expectEqual(cpu.?.noise_curve == null, metal.?.noise_curve == null);
             if (cpu.?.noise_curve) |curve| {
+                // This noise pattern stays clear of bucket boundaries.
+                // With clipped edges, f32 rounding can move a site to a neighbour.
                 for (curve.buckets, metal.?.noise_curve.?.buckets) |a, b| {
                     try t.expectEqual(a.count, b.count);
                     // Metal subtracts the centred moments in f32. Bound

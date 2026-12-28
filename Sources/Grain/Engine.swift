@@ -312,6 +312,7 @@ package actor EngineQueue {
     private struct Cache {
         // The reduced frame as decoded, and its latest repairs.
         var frames = [(digest: String, frame: EngineFrame, repaired: EngineFrame?)]()
+        var drag: (digest: String, source: EngineFrame?)?
         var failures = [String: String]()
         var unsupported = Set<String>()
     }
@@ -363,7 +364,13 @@ package actor EngineQueue {
     package func memoryPressure(_ active: Bool) {
         underPressure = active
         reductions.memoryPressure(active)
-        if active { endPan() }
+        if active { endPan(); trackDrag(nil) }
+    }
+
+    // Smaller Macs normally discard the decode after Fit. The draft owns
+    // at most one unfiltered plane. Ending it also disarms an unfinished read.
+    package nonisolated func trackDrag(_ digest: String?) {
+        cache.withLock { $0.drag = digest.map { ($0, nil) } }
     }
 
     private var finished: (digest: String, size: CGSize, samples: PictureSamples)?
@@ -439,6 +446,7 @@ package actor EngineQueue {
     }
 
     package func retainOnly(_ digest: String?) {
+        cache.withLock { if $0.drag?.digest != digest { $0.drag = nil } }
         if original?.digest != digest { guides = nil; section = nil; light = nil; original = nil }
         if finished?.digest != digest { finished = nil; repaired = nil }
         if pan?.digest != digest { endPan() }
@@ -476,13 +484,18 @@ package actor EngineQueue {
         return try frame.applying(photo.edits)
     }
 
+    private func decoded(_ digest: String) -> EngineFrame? {
+        if let original, original.digest == digest { return original.frame }
+        return cache.withLock { $0.drag?.digest == digest ? $0.drag?.source : nil }
+    }
+
     private func native(_ photo: Photo, keep: Bool = true) throws -> EngineFrame {
         if keep { retainOnly(photo.digest) }
         let frame: EngineFrame
-        if let original, original.digest == photo.digest {
-            if original.frame.suits(photo.edits) { return original.frame }
+        if let source = decoded(photo.digest) {
+            if source.suits(photo.edits) { return source }
             if keep { endPan(); guides = nil; section = nil }
-            frame = try original.frame.applying(photo.edits)
+            frame = try source.applying(photo.edits)
         } else {
             frame = try EngineFrame(Imaging.verifiedOriginal(photo)).applying(photo.edits)
         }
@@ -598,30 +611,35 @@ package actor EngineQueue {
         do {
             let full: EngineFrame?
             let frame: EngineFrame
-            if let stored = reductions.read(photo, stamp: stamp) {
+            // A held decode can reduce directly. Avoid reading and hashing
+            // the last saved setting on every pointer sample.
+            let held = decoded(photo.digest)
+            if held == nil, let stored = reductions.read(photo, stamp: stamp) {
                 full = nil
                 frame = stored
                 if keep { retainOnly(photo.digest) }
             } else {
                 var plain = photo.edits
                 plain.repairs = nil
-                let fresh = original?.digest != photo.digest
                 let source: EngineFrame
                 // Once Grid has settled, let two admitted reads run alongside
                 // the current reduction. Keep the first tiles and Develop first.
-                if fresh, (imaging?.memory ?? 0) >= 24 << 30, !underPressure, unpacking < 2 {
+                if held == nil, (imaging?.memory ?? 0) >= 24 << 30, !underPressure, unpacking < 2 {
                     unpacking += 1
                     defer { unpacking -= 1 }
                     source = try await Self.openForZoom(photo)
                     try await yieldToScreen()
                     // The canvas may have prepared the same RAW during the read.
                     if self.frame(photo.digest, colour: plain.rawColour) != nil { return (.ready, source) }
-                } else if imaging == nil, let original, !fresh {
+                } else if imaging == nil, let held {
                     // Only a settled or zoomed request needs a new native plane.
-                    source = original.frame
+                    source = held
                 } else if imaging == nil, !keep {
                     // Without a native cache, filter straight into Fit.
                     source = try EngineFrame(Imaging.verifiedOriginal(photo))
+                    if !underPressure, source.width * source.height <= 65_000_000 {
+                        cache.withLock { if $0.drag?.digest == photo.digest { $0.drag?.source = source } }
+                    }
                 } else {
                     source = try native(photo, keep: keep)
                 }
@@ -629,7 +647,7 @@ package actor EngineQueue {
                 frame = try source.preview(plain)
                 try Task.checkCancellation()
                 // Only a fresh decode verified the digest against this file.
-                if fresh { reductions.save(frame, for: photo, stamp: stamp) }
+                if held == nil { reductions.save(frame, for: photo, stamp: stamp) }
             }
             try Task.checkCancellation()
             cache.withLock { cache in
