@@ -97,20 +97,22 @@ package actor Imaging {
         // Add assigns a temporary identity until the original has been checked.
         let photo = photo.needsDetails ? try reference(photo).restoringChanges(from: photo) : photo
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
+        // Keep the gap between successive slider frames free. Otherwise
+        // three full exports can start just as the next frame is due.
+        let release = await startPhoto(photo, .screen)
+        defer { DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(16), execute: release) }
         let masks = photo.edits.masks
         let native = masks?.needsOriginal == true
         // Coalesce cold requests with preparation for the inspector. The
         // actor stays available for thumbnails while the original loads.
         if photo.isRaw, !hasEngineFrame(photo) {
-            if case .failed(let reason) = try await prepareEngine(photo), photo.rendering?.earlier == nil {
+            if case .failed(let reason) = try await engine.prepare(photo), photo.rendering?.earlier == nil {
                 throw Failure(reason)
             }
         }
         try Task.checkCancellation()
         if let lastCanvas, lastCanvas.id == photo.id, lastCanvas.digest == photo.digest,
            lastCanvas.revision == revision, lastCanvas.edits == photo.edits { return lastCanvas.frame }
-        let release = !photo.isRaw && activePicture?.digest != photo.digest ? await startPhoto(photo, .screen) : nil
-        defer { release?() }
         let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
         canvasRenderer = renderer
         let frame = try autoreleasepool {

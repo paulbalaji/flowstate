@@ -3,7 +3,7 @@ import ImageIO
 import os
 
 // All projects, including their independent export and preview actors, share
-// this queue. Reserve once per original, never for a cached slider draw.
+// this queue. The canvas can always start ahead of a batch.
 package struct PhotoBudget {
     package enum Work: Int { case screen, grid, batch, preview }
 
