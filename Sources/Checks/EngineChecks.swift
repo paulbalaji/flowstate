@@ -180,36 +180,70 @@ extension Checks {
         }
     }
 
-    // Pan once, edit while offline and move beyond the previous section.
-    // Compare the actual RGBA16 bytes with a fresh calculation at each stop.
-    private static func panChecks(_ original: Photo, viewer: Imaging) async throws {
+    // Keep the noisy original in memory, then take the drive away. Group
+    // the edits by stage to avoid a whole 24 MP render for every slider.
+    private static func panChecks(_ original: Photo, previews: URL) async throws {
+        let viewer = Imaging(previews: previews, memory: 16 << 30)
         var photo = original
-        var basic = BasicEdits()
-        basic.shadows = 40
-        photo.edits.basic = basic
-        let first = CGRect(x: 200, y: 300, width: 180, height: 120)
+        photo.edits.basic = try editFixture([.shadows]).basic
+        let first = CGRect(x: 1100, y: 1100, width: 180, height: 120)
+        let next = first.offsetBy(dx: 320, dy: 0)
         func pixels(_ item: Photo, _ rect: CGRect, pan: Bool) async throws -> Data {
             guard let data = try await viewer.nativeImage(item, rect: rect, pan: pan)?.dataProvider?.data else {
                 throw Failure("Missing full-size section")
             }
             return data as Data
         }
-        _ = try await pixels(photo, first, pan: true)
+        func compare(_ item: Photo, _ label: String, kept: Bool = true) async throws {
+            _ = try await pixels(item, first, pan: true)
+            let shown = try await pixels(item, next, pan: true)
+            let saved = await viewer.engine.hasPanDetail
+            let fresh = try await pixels(item, next, pan: false)
+            try expect(shown == fresh && saved == kept, "offline pan matches fresh detail after \(label)")
+        }
+
+        let small = Imaging(previews: previews, memory: 8 << 30)
+        _ = try await small.nativeImage(photo, rect: first, pan: true)
+        try expect(await !small.engine.hasPanDetail, "an 8 GB Mac keeps no extra section")
+
+        try await compare(photo, "opening")
         let away = original.url.appendingPathExtension("away")
         try FileManager.default.moveItem(at: original.url, to: away)
         defer { try? FileManager.default.moveItem(at: away, to: original.url) }
-        for step in 1...3 {
-            if step == 2 { photo.edits.exposure = 1.5 }
-            if step == 3 {
-                photo = photo.copyVersion()
-                photo.edits.white = WhiteBalance(3200, 12)
-                photo.edits.profile = .mono
-            }
-            let rect = first.offsetBy(dx: CGFloat(step * 360), dy: 0)
-            let shown = try await pixels(photo, rect, pan: true)
-            let expected = try await pixels(photo, rect, pan: false)
-            try expect(shown == expected, "offline pan \(step) uses the current photo and edits")
+        let groups: [(String, Set<EditGroup>)] = [
+            ("Exposure", [.exposure]),
+            ("tone and curves", [.contrast, .highlights, .whites, .blacks, .parametricCurve, .pointCurve]),
+            ("colour", [.whiteBalance, .mixer, .grading, .calibration, .saturation, .vibrance]),
+            ("detail", [.texture, .clarity, .dehaze, .luminanceNoise, .colorNoise, .sharpening]),
+            ("crop and lens corrections", [.crop, .rotation, .distortion, .lensVignette, .vignette]),
+            ("Heal, Grain and Glow", [.heal, .grain, .glow]),
+            ("a gradient", [.masks])
+        ]
+        for (label, group) in groups {
+            var item = photo
+            item.edits = try editFixture(group.union([.shadows]))
+            item.edits.finishing = item.edits.finishing ?? photo.edits.finishing
+            try await compare(item, label, kept: !group.contains(.masks))
         }
+        var copy = photo.copyVersion()
+        copy.edits.profile = .mono
+        copy.edits.white = WhiteBalance(3200, 12)
+        try await compare(copy, "a monochrome virtual copy")
+        try await compare(original, "Before", kept: false)
+        try await compare(photo, "After")
+        await viewer.engine.invalidatePan()
+        try expect(await !viewer.engine.hasPanDetail, "starting an edit invalidates the previous section")
+        try await compare(photo, "releasing the slider")
+        await viewer.engine.endPan()
+        try expect(await !viewer.engine.hasPanDetail, "leaving 100% drops the section")
+        try await compare(photo, "returning to 100%")
+        await viewer.engine.memoryPressure(true)
+        try expect(await !viewer.engine.hasPanDetail, "a memory warning releases the section")
+        try await compare(photo, "a memory warning", kept: false)
+        await viewer.engine.memoryPressure(false)
+        try await compare(photo, "memory pressure clears")
+        await viewer.engine.retainOnly(nil)
+        try expect(await !viewer.engine.hasPanDetail, "leaving the photo drops the section")
     }
 
     // At high ISO the grid draws a quicker, slightly noisier picture. Loupe once
@@ -247,7 +281,7 @@ extension Checks {
                 try FileManager.default.moveItem(at: away, to: original)
                 try expect(offline.outdated && offline.image.width == 2048, "Loupe borrows the grid's picture while a noisy RAW is offline")
                 try await viewer.saveLoupe(photo)
-                try await panChecks(photo, viewer: viewer)
+                try await panChecks(photo, previews: previews)
             }
             guard let file = viewer.engineProxy(photo) else { throw Failure("Missing preview name") }
             try files.append(Data(contentsOf: file))
