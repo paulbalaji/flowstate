@@ -968,7 +968,7 @@ struct Workspace: View {
         let details = item.frameDescription(issue: lib.issue(for: item), export: lib.exporting[item.id], trying: trial != nil)
         return VStack(spacing: 0) {
             FrameView(engine: lib.viewer, photo: item, edge: 640, originalRevision: lib.revision(for: item), trial: trial, tried: lib.appliedTrial,
-                      photoOpacity: trial == nil && item.flag == .reject && !current ? 0.4 : 1, marks: marks, issue: lib.issue(for: item))
+                      photoOpacity: trial == nil && item.flag == .reject && !current ? PhotoMarks.rejected : 1, marks: marks, issue: lib.issue(for: item))
                 .labelStyle(.iconOnly)
                 .frame(width: marks.frame.width, height: marks.frame.height)
                 .overlay(alignment: .bottom) {

@@ -89,7 +89,7 @@ struct FilmstripCell: View {
     private var photoOpacity: Double {
         if export == .waiting { return 0.32 }
         if current || hovering { return 1 }
-        return photo.flag == .reject ? 0.4 : 1
+        return photo.flag == .reject ? PhotoMarks.rejected : 1
     }
 
     var body: some View {

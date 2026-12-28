@@ -452,7 +452,7 @@ private struct Thumbnail: View {
             }
             if let marks {
                 PhotoFlag(photo: photo.id, flag: photo.flag, marks: marks, tones: image == nil ? nil : current?.tones,
-                          opacity: waiting ? 0.4 * photoOpacity : photoOpacity, missing: image == nil && error != nil)
+                          opacity: waiting ? 0.4 * photoOpacity : photoOpacity, dims: trial == nil, missing: image == nil && error != nil)
                 warning(marks, current: error == nil ? current : nil)
             }
             if marks == nil, error == nil, current?.source == .camera {

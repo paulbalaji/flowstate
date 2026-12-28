@@ -23,10 +23,10 @@ fn contrast(a: f64, b: f64) f64 {
     return (@max(a, b) + 0.05) / (@min(a, b) + 0.05);
 }
 
-/// `pixels` is a small copy of the photo, RGBA. `flag` is where the flag lies on it, in fractions of its size. Outside the photo and
-/// behind a dimmed one is the grey `surface`. `last` is how the same flag looked until now.
-export fn sg_flag_look_on(pixels: ?[*]const u8, width: usize, height: usize, flag: Area, opacity: f64, surface: f64, inks: Inks, rejected: bool, last: Look) Look {
-    const side = 8;
+const side = 8;
+
+/// What is under the flag, and its mean.
+fn under(pixels: ?[*]const u8, width: usize, height: usize, flag: Area, opacity: f64, surface: f64) struct { [side * side]f64, f64 } {
     var light: [side * side]f64 = undefined;
     var sum: f64 = 0;
     for (&light, 0..) |*sample, i| {
@@ -42,9 +42,21 @@ export fn sg_flag_look_on(pixels: ?[*]const u8, width: usize, height: usize, fla
         sample.* = 0.2126 * linear(colour[0]) + 0.7152 * linear(colour[1]) + 0.0722 * linear(colour[2]);
         sum += sample.*;
     }
-    const mean = sum / light.len;
-    const bright = contrast(inks.light, mean);
-    const dark = contrast(inks.dark, mean);
+    return .{ light, sum / light.len };
+}
+
+/// `pixels` is a small copy of the photo, RGBA. `flag` is where the flag lies on it, in fractions of its size. Outside the photo and
+/// behind a dimmed one is the grey `surface`. A rejected photo is dimmed until it is current or under the pointer: `other` is the opacity
+/// it has then or had before, so that one ink can serve both. `last` is how the same flag looked until now.
+export fn sg_flag_look_on(pixels: ?[*]const u8, width: usize, height: usize, flag: Area, opacity: f64, other: f64, surface: f64, inks: Inks, rejected: bool, last: Look) Look {
+    const samples, const mean = under(pixels, width, height, flag, opacity, surface);
+    var bright = contrast(inks.light, mean);
+    var dark = contrast(inks.dark, mean);
+    if (other != opacity) {
+        const then = under(pixels, width, height, flag, other, surface)[1];
+        const both = [2]f64{ @min(bright, contrast(inks.light, then)), @min(dark, contrast(inks.dark, then)) };
+        if (@max(both[0], both[1]) >= 3) bright, dark = both;
+    }
     const ink: Ink = if (rejected and contrast(inks.red, mean) >= @as(f64, if (last.ink == .red) 3 else red_enough))
         .red
     else switch (last.ink) {
@@ -58,16 +70,16 @@ export fn sg_flag_look_on(pixels: ?[*]const u8, width: usize, height: usize, fla
         else => inks.light,
     };
     var missing: usize = 0;
-    for (light) |sample| missing += @intFromBool(contrast(own, sample) < lost - 1e-6);
+    for (samples) |sample| missing += @intFromBool(contrast(own, sample) < lost - 1e-6);
     // A sixteenth is enough. Among leaves the rest is hard to make out too. It goes again below half of that.
-    return .{ .ink = ink, .outlined = missing * @as(usize, if (last.outlined and last.ink == ink) 32 else 16) >= light.len };
+    return .{ .ink = ink, .outlined = missing * @as(usize, if (last.outlined and last.ink == ink) 32 else 16) >= samples.len };
 }
 
 const test_inks = Inks{ .light = 0.913, .dark = 0.0052, .red = 0.271 };
 const test_flag = Area{ .x = 0, .y = 0, .width = 1, .height = 1 };
 
 fn onGrey(level: u8, opacity: f64, rejected: bool, last: Look) Look {
-    return sg_flag_look_on(&[4]u8{ level, level, level, 255 }, 1, 1, test_flag, opacity, 10.0 / 255.0, test_inks, rejected, last);
+    return sg_flag_look_on(&[4]u8{ level, level, level, 255 }, 1, 1, test_flag, opacity, if (!rejected) opacity else if (opacity == 1) 0.4 else 1, 10.0 / 255.0, test_inks, rejected, last);
 }
 
 test "a flag has three to one on every grey, whatever it was before" {
@@ -108,17 +120,29 @@ test "an exposure that goes back and forth changes a flag once at most" {
     try std.testing.expect(look.ink == .light and onGrey(middle + 12, 1, false, look).ink == .light);
 }
 
+test "a rejected photo that was current or under the pointer looks like one that never was" {
+    for (0..256) |i| {
+        const level: u8 = @intCast(i);
+        const rest = onGrey(level, 0.4, true, .{});
+        const back = onGrey(level, 0.4, true, onGrey(level, 1, true, rest));
+        std.testing.expectEqual(rest, back) catch |e| {
+            std.debug.print("on {d} it was {s} and is {s}\n", .{ level, @tagName(rest.ink), @tagName(back.ink) });
+            return e;
+        };
+    }
+}
+
 test "an outline comes only where part of the flag would be lost" {
     var pixels: [64 * 4]u8 = undefined;
     for (0..64) |i| @memset(pixels[i * 4 ..][0..4], if (i / 8 < 4) 255 else 20); // a horizon through the flag
-    const look = sg_flag_look_on(&pixels, 8, 8, test_flag, 1, 0, test_inks, false, .{});
+    const look = sg_flag_look_on(&pixels, 8, 8, test_flag, 1, 1, 0, test_inks, false, .{});
     try std.testing.expect(look.outlined);
     for (0..64) |i| @memset(pixels[i * 4 ..][0..4], if (i % 2 == 0) 30 else 70);
-    try std.testing.expect(!sg_flag_look_on(&pixels, 8, 8, test_flag, 1, 0, test_inks, false, .{}).outlined);
+    try std.testing.expect(!sg_flag_look_on(&pixels, 8, 8, test_flag, 1, 1, 0, test_inks, false, .{}).outlined);
     // Beside a narrow photo lies the surface, also under a flag that is half on it.
     @memset(&pixels, 255);
-    const beside = sg_flag_look_on(&pixels, 8, 8, .{ .x = -2, .y = 0, .width = 1, .height = 1 }, 1, 0, test_inks, false, .{});
+    const beside = sg_flag_look_on(&pixels, 8, 8, .{ .x = -2, .y = 0, .width = 1, .height = 1 }, 1, 1, 0, test_inks, false, .{});
     try std.testing.expectEqual(Look{ .ink = .light }, beside);
-    try std.testing.expect(sg_flag_look_on(&pixels, 8, 8, .{ .x = -0.5, .y = 0, .width = 1, .height = 1 }, 1, 0, test_inks, false, .{}).outlined);
-    try std.testing.expectEqual(Look{ .ink = .light }, sg_flag_look_on(null, 0, 0, test_flag, 1, 0, test_inks, false, .{}));
+    try std.testing.expect(sg_flag_look_on(&pixels, 8, 8, .{ .x = -0.5, .y = 0, .width = 1, .height = 1 }, 1, 1, 0, test_inks, false, .{}).outlined);
+    try std.testing.expectEqual(Look{ .ink = .light }, sg_flag_look_on(null, 0, 0, test_flag, 1, 1, 0, test_inks, false, .{}));
 }

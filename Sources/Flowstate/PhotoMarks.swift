@@ -11,6 +11,8 @@ import SwiftUI
 /// Stars are never on the photo. `Stars` draws them below it.
 @MainActor struct PhotoMarks {
     static let smallCount: CGFloat = 10
+    /// A rejected photo that is neither current nor under the pointer. Its mark stays as it is.
+    static let rejected = 0.4
 
     let frame: CGSize
     /// Width of a symbol, and the plate around it.
@@ -65,11 +67,17 @@ struct PhotoFlag: View {
     /// Nil until there is a picture. The flag then stays as it was.
     let tones: PhotoTones?
     var opacity = 1.0
+    /// Whether being rejected dims the photo here.
+    var dims = false
     /// The part of the photo in the frame at 100%, in fractions of it.
     var part: CGRect?
     /// There is no picture and none will come.
     var missing = false
-    @ViewState private var last: (photo: Photo.ID, look: PhotoTones.Look)?
+    @ViewState private var last: Shown?
+
+    private struct Shown: Equatable {
+        let photo: Photo.ID, look: PhotoTones.Look
+    }
 
     private static let inks: sg_flag_inks = {
         func luminance(_ colour: Color) -> Double {
@@ -84,7 +92,8 @@ struct PhotoFlag: View {
             // Cells are used again for other photos.
             let before = last?.photo == photo ? last?.look : nil
             let look = tones == nil && !missing && before != nil ? before! : PhotoTones.look(
-                on: tones, flag: marks.flagArea(in: part), opacity: opacity, surface: Double(marks.surface.resolve(in: EnvironmentValues()).red),
+                on: tones, flag: marks.flagArea(in: part), opacity: opacity,
+                other: flag != .reject || !dims ? opacity : opacity == 1 ? PhotoMarks.rejected : 1, surface: Double(marks.surface.resolve(in: EnvironmentValues()).red),
                 inks: Self.inks, rejected: flag == .reject, last: before)
             FlagMark(flag: flag, size: marks.symbol, outline: !look.outlined ? nil : look.ink == .dark ? .flagLight : .flagDark)
                 .foregroundStyle(look.ink == .red ? Color.danger : look.ink == .dark ? .flagDark : .flagLight)
@@ -92,7 +101,7 @@ struct PhotoFlag: View {
                 .padding(.leading, marks.places.flag.x).padding(.top, marks.places.flag.y)
                 .frame(width: marks.frame.width, height: marks.frame.height, alignment: .topLeading)
                 .allowsHitTesting(false)
-                .onChange(of: look, initial: true) { last = (photo, look) }
+                .onChange(of: Shown(photo: photo, look: look), initial: true) { last = $1 }
         }
     }
 }

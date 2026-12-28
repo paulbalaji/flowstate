@@ -65,9 +65,10 @@ typedef struct { uint8_t ink; bool outlined; } sg_flag_look;
 typedef struct { double x, y, width, height; } sg_flag_area;   // in fractions of the photo
 typedef struct { double light, dark, red; } sg_flag_inks;       // relative luminances
 // rgba is a small copy of the photo or NULL. surface is the grey around it and behind a dimmed one, from 0 to 1.
+// other is the opacity a rejected photo has when it is current, or when it isn't. Otherwise the same as opacity.
 // last is how the same flag looked until now, zeroes at first. It keeps the flag from flickering.
 sg_flag_look sg_flag_look_on(const uint8_t *rgba, size_t width, size_t height, sg_flag_area flag, double opacity,
-                             double surface, sg_flag_inks inks, bool rejected, sg_flag_look last);
+                             double other, double surface, sg_flag_inks inks, bool rejected, sg_flag_look last);
 
 sg_extent sg_initial_size(double available_width, double available_height);
 sg_workspace_metrics sg_workspace_layout(double width, double height, uint32_t left, uint32_t right);

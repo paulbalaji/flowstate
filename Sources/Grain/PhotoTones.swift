@@ -30,11 +30,12 @@ package struct PhotoTones: Sendable {
         (self.pixels, self.width, self.height) = (pixels, width, height)
     }
 
-    /// `flag` is in fractions of the photo. `surface` is the grey around it and behind a dimmed one.
-    package static func look(on tones: PhotoTones?, flag: CGRect, opacity: Double, surface: Double, inks: sg_flag_inks, rejected: Bool, last: Look?) -> Look {
+    /// `flag` is in fractions of the photo. `surface` is the grey around it and behind a dimmed one. `other` is the opacity a rejected photo
+    /// has when it is current, or when it isn’t.
+    package static func look(on tones: PhotoTones?, flag: CGRect, opacity: Double, other: Double, surface: Double, inks: sg_flag_inks, rejected: Bool, last: Look?) -> Look {
         func look(_ pixels: UnsafePointer<UInt8>?) -> sg_flag_look {
             sg_flag_look_on(pixels, tones?.width ?? 0, tones?.height ?? 0,
-                            sg_flag_area(x: flag.minX, y: flag.minY, width: flag.width, height: flag.height), opacity, surface, inks, rejected,
+                            sg_flag_area(x: flag.minX, y: flag.minY, width: flag.width, height: flag.height), opacity, other, surface, inks, rejected,
                             sg_flag_look(ink: last?.ink.rawValue ?? 0, outlined: last?.outlined ?? false))
         }
         let found = tones.map { $0.pixels.withUnsafeBufferPointer { look($0.baseAddress) } } ?? look(nil)

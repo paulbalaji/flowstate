@@ -192,6 +192,31 @@ import SwiftUI
         }
     }
 
+    // In Try the words at the bottom right leave the other corners alone, with captions and without.
+    calm()
+    lib.selected = [tops[3].id, tops[4].id, tops[5].id]
+    lib.tryPreset()
+    guard let trial = lib.presetTrial else { throw Failure("Try does not open") }
+    for captions in [true, false] {
+        if !captions { for _ in 0..<2 { lib.send(.gridStyle) } }
+        for (i, item) in trial.items.enumerated() {
+            for side in grids {
+                func tile() throws -> Drawing { try Drawing(workspace.trialTile(trial, index: i, grid: WorkspaceLayout.Grid(width: side + 10, preferred: side)).frame(width: side)) }
+                let what = "Try, grid \(Int(side)), \(item.name), \(captions ? "with" : "without") captions", ready = try tile()
+                trial.toggle(item.id)
+                guard let words = try tile().changes(from: ready) else { throw Failure("Nothing says that a photo is left out in \(what)") }
+                trial.toggle(item.id)
+                let marks = PhotoMarks.grid(item, frame: CGSize(width: side - 12, height: side * 0.72 - 5), surface: .well), bottom = 5 + marks.frame.height - marks.places.lift
+                let flag = CGRect(x: 6 + marks.places.flag.x, y: 5 + marks.places.flag.y, width: marks.height, height: marks.height)
+                // The stack symbol and one figure.
+                let count = CGRect(x: 6, y: bottom - 24, width: marks.places.smallCount ? 22 : 30, height: 24)
+                guard words.maxY <= bottom + 0.5, !words.intersects(flag), !words.intersects(count) else { throw Failure("The words at \(words) lie on the flag or the stack count in \(what)") }
+            }
+        }
+    }
+    lib.send(.gridStyle)
+    lib.cancelPresentation()
+
     // Waiting is a dark plate on a dim photo, not exported a light plate on a normal one. That holds without colour.
     var photo = tops[3]
     photo.stack = nil
