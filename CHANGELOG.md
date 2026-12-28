@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The mask overlay redraws faster as you paint on large photos.
 - Brush and saved masks with Follow Edges respond faster when the full RAW photo is already open.
 - Compare opens faster in large projects.
 - Rating photos and saving individual edits are faster in large projects.
