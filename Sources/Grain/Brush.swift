@@ -63,7 +63,7 @@ extension MaskSet {
 package struct BrushGuide: Sendable {
     let width, height: Int
     let rgba: [UInt8]?
-    fileprivate var rawDigest: String?
+    var rawDigest: String?
 
     func bind(_ set: OpaquePointer, book: BrushBook?, live: OpaquePointer? = nil) throws {
         defer { withExtendedLifetime(book) {} }
