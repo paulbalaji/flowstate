@@ -86,12 +86,11 @@ struct PresetPanel: View {
             }
         }
         .onAppear {
-            if let preset = session?.pinned {
-                opened.insert(preset.group)
-                focused = preset.id
-                scroll.scrollTo(preset.id)
-            } else if session != nil { focused = Self.current }
+            guard let preset = session?.pinned else { return }
+            opened.insert(preset.group)
+            scroll.scrollTo(preset.id)
         }
+        .takesKeys(lib.keyboard) { if let session { focused = session.pinned?.id ?? Self.current } }
         .onChange(of: lib.current) { focused = nil }
         .onChange(of: lib.active?.digest) { focused = nil }
         // The arrow keys go on from the preset that was clicked.

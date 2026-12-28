@@ -257,6 +257,7 @@ import os
         print("PASS folder tree, scope filters, selection, verified moves and project isolation")
         print(try checkPointer() ? "PASS drag pointers across sliders, release, sheets, focus loss and removal" : "SKIP drag pointers · no macOS GUI session")
         check("Stop and retry a stalled reopen in Develop") { try checkStalledReopen(root) }
+        check("Loupe drops its old picture when the drive is back, and a virtual copy keeps a preview that only its tile shows") { try checkSavedPictures(root) }
         check("Compare import targets") { try checkCompareImport(root) }
         check("Undo after cancelled Add") { try checkInterruptedMarks(root, .cancel) }
         check("Undo after abandoning a stalled Add") { try checkInterruptedMarks(root, .abandon) }
@@ -284,6 +285,7 @@ import os
             try checkFirstMeeting(root)
             return true
         }
+        check("What opens takes the keyboard without a click, and not from someone who types") { try checkOpeningKeys(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
@@ -1823,6 +1825,15 @@ let menuCheck = "--check-menu"
         print("Keyboard after \(step): \((ContinuousClock.now - start) / .milliseconds(1)) ms, at first \(before)")
     }
 
+    /// What opens takes the keyboard without a click.
+    func someoneHasKeys(after step: String) throws {
+        try waitFor("\(step) leaves nobody with the keyboard: \(state)") { window.firstResponder !== window }
+        try nextTurn("The keyboard did not move")
+    }
+
+    func write(_ text: String) throws { for letter in text { try key(0, String(letter)) } }
+    var typed: String? { (window.firstResponder as? NSTextView)?.string }
+
     /// Lists `card` as the source.
     func open(_ card: URL, _ button: String) throws {
         // Import starts in the last card, or else in the user's Pictures.
@@ -1830,6 +1841,92 @@ let menuCheck = "--check-menu"
         try click("Import…")
         if spoken.texts.contains(where: { $0.hasPrefix("Choose a folder on the left") }) { throw Failure("Import asks for a folder that is already chosen") }
         try waitFor("The folder was not listed") { self.spoken.contains(button) }
+    }
+}
+
+/// Each one opens twice, always with the photo holding the keyboard before.
+@MainActor private func checkOpeningKeys(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let base = root.resolvingSymlinksInPath().appending(path: "Opening", directoryHint: .isDirectory), card = base.appending(path: "Card", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: card.appending(path: "DCIM"), withIntermediateDirectories: true)
+    for i in 1...2 { _ = try cardPhoto(card.appending(path: "DCIM/card-\(i).jpg"), 600 + i) }
+    let first = try cardPhoto(base.appending(path: "first.jpg"), 0), real = ImportWorkspace.cards
+    defer { ImportWorkspace.cards = real }
+    ImportWorkspace.cards = { _ in [card] }
+    func stage(_ people: [String]) throws -> Stage {
+        try Stage(base.appending(path: "Project \(people.count)"), photo: first, others: people.enumerated().map { i, person in
+            var photo = try workspacePhoto(base.appending(path: "\(i).jpg"), bytes: Data([UInt8(i), 6]))
+            photo.photographer = person
+            return photo
+        })
+    }
+    let named = try stage(["Ann Lee", "Cy Moss"])
+    defer { named.close() }
+    for turn in ["first", "second"] {
+        try named.open(card, "Import 2 photos")
+        try named.someoneHasKeys(after: "Import, \(turn) time,")
+        try named.key(125, "\u{F701}")
+        try waitFor("↓ does not choose the first name, \(turn) time: \(named.state)") { named.spoken.isSelected("Cy Moss") }
+        try named.click("Cancel")
+        try named.photoHasKeys(after: "Import")
+    }
+    let empty = try stage([])
+    defer { empty.close() }
+    for turn in ["first", "second"] {
+        try empty.open(card, "Import 2 photos")
+        try empty.someoneHasKeys(after: "Import without names, \(turn) time,")
+        try empty.write("Pax")
+        guard empty.typed == "Pax" else { throw Failure("Import does not take a name, \(turn) time: \(empty.state)") }
+        // Another panel shows the field then. It must not take the keyboard by itself.
+        try empty.click("Add")
+        try empty.click("Copy")
+        for _ in 0..<10 { try nextTurn("Copy did not open") }
+        guard empty.window.firstResponder === empty.window else { throw Failure("Add and Copy move the keyboard: \(empty.state)") }
+        try empty.click("Cancel")
+        try empty.photoHasKeys(after: "Import")
+        empty.lib.beginPreset()
+        try empty.someoneHasKeys(after: "Save Preset, \(turn) time,")
+        try empty.write("Mine")
+        guard empty.typed?.hasSuffix("Mine") == true else { throw Failure("Save Preset does not take a name, \(turn) time: \(empty.state)") }
+        empty.lib.cancelPresentation()
+        try nextTurn("Save Preset did not close")
+        try empty.photoHasKeys(after: "Save Preset")
+    }
+    // Someone who clicks into a field in the turn between keeps the keyboard.
+    for clicks in [false, true] {
+        let keyboard = WorkspaceKeys.Focus(), other = NSTextField(frame: CGRect(x: 0, y: 0, width: 80, height: 22))
+        let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 200, height: 100), styleMask: .borderless, backing: .buffered, defer: false)
+        let shown = try SpokenView(LateField(keyboard: keyboard) {
+            window.contentView?.addSubview(other)
+            if clicks { window.makeFirstResponder(other) }
+        }, in: window)
+        defer { shown.close() }
+        try waitFor("The field did not appear") { shown.contains("Late") }
+        for _ in 0..<10 { try nextTurn("The keyboard did not move") }
+        guard window.firstResponder is NSTextView, (other.currentEditor() != nil) == clicks else {
+            throw Failure("A field that appears \(clicks ? "takes the keyboard from someone" : "does not take the keyboard")")
+        }
+    }
+    return true
+}
+
+/// A field that comes later than the window, and what happens in the same turn.
+private struct LateField: View {
+    let keyboard: WorkspaceKeys.Focus
+    let meanwhile: () -> Void
+    @ViewState private var late = false
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        VStack {
+            if late {
+                TextField("", text: .constant("")).accessibilityLabel("Late").focused($typing)
+                    .takesKeys(keyboard) { typing = true }.onAppear(perform: meanwhile)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(WorkspaceKeys(focus: keyboard, presenting: false, suspendHover: {}, handle: { _ in false }))
+        .task { late = true }
     }
 }
 
@@ -5404,6 +5501,58 @@ private func checkImportSafety() throws -> Bool {
         throw Failure("Lost the earlier RAW preview after reopening")
     }
     print("PASS Develop reopens the offline RAW with its saved 0.3.0 preview")
+}
+
+/// Pictures that a RAW has only in memory or shares with a copy. The files here can't be developed.
+@MainActor private func checkSavedPictures(_ root: URL) throws -> Bool {
+    let folder = root.appending(path: "Saved pictures"), bytes = Data("no picture".utf8), file = folder.appending(path: "raw.dng")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    var raw = try workspacePhoto(file, bytes: bytes, width: 24, height: 16)
+    raw.edits = raw.initialEdits
+    func run(_ what: String, _ work: @escaping @MainActor () async throws -> Void) throws {
+        var result: Result<Void, Error>?
+        Task { do { result = .success(try await work()) } catch { result = .failure(error) } }
+        try waitFor(what) { result != nil }
+        try result?.get()
+    }
+
+    // The picture from 0.5.2, while the drive is away.
+    let catalogue = try Catalogue(at: folder.appending(path: "Project"))
+    try catalogue.save([raw])
+    let lib = try Library(catalogue: catalogue)
+    guard let name = lib.viewer.engineProxy(raw) else { throw Failure("Missing preview name") }
+    let old = URL(fileURLWithPath: name.path.replacingOccurrences(of: ".raw2.", with: ".raw."))
+    guard old != name else { throw Failure("0.5.2 used the same name") }
+    try workspaceJPEG().write(to: old)
+    lib.showOriginalIssues([file: .offline])
+    try run("Loupe did not read its picture") { await lib.viewer.prepareLoupe(raw, native: false) }
+    guard lib.viewer.loupePreview(raw, native: false)?.image.width == 24 else { throw Failure("Loupe has no picture while the drive is away") }
+    try bytes.write(to: file)
+    lib.showOriginalIssues([:])
+    guard lib.viewer.loupePreview(raw, native: false) == nil else { throw Failure("Loupe keeps the picture from 0.5.2 after the drive is back") }
+
+    // The tile of a copy finds the picture of the photo in memory.
+    let engine = Imaging(previews: folder.appending(path: "Shared"), alone: { true })
+    try FileManager.default.createDirectory(at: folder.appending(path: "Shared"), withIntermediateDirectories: true)
+    var edited = raw, later = raw
+    edited.edits.exposure = 1
+    later.edits.exposure = 2
+    guard let unedited = engine.engineProxy(raw), let shared = engine.engineProxy(edited), let next = engine.engineProxy(later) else { throw Failure("Missing preview name") }
+    for url in [unedited, shared, next] { try workspaceJPEG().write(to: url) }
+    engine.show(shared, for: edited, new: true)
+    try run("The photo has no tile") { _ = try await engine.thumbnail(edited) }
+    let copy = edited.copyVersion()
+    guard engine.cachedPreview(copy, edge: 640) != nil else { throw Failure("The copy finds no picture in memory") }
+    let window = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 200, height: 150), styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = NSHostingView(rootView: FrameView(engine: engine, photo: copy, edge: 640))
+    defer { window.close() }
+    window.contentView?.layoutSubtreeIfNeeded()
+    let settled = ContinuousClock.now
+    try waitFor("The tile did not appear") { settled.duration(to: .now) > .milliseconds(500) }
+    engine.show(next, for: later, new: true)
+    guard FileManager.default.fileExists(atPath: shared.path) else { throw Failure("An edit of the photo deletes the preview its copy shows") }
+    return true
 }
 
 @MainActor private func checkStalledReopen(_ root: URL) throws -> Bool {

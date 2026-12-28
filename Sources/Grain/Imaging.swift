@@ -301,8 +301,10 @@ package actor Imaging {
             if saved.drew(photo.digest), let file = engineProxy(photo), Self.exists(file) { show(file, for: photo) }
             return Preview(image)
         }
-        guard let image = try savedGrid(photo) else { return nil }
+        guard let url = try savedFile(gridKey(photo), of: photo), let image = Self.read(url, edge: 640) else { return nil }
         try Task.checkCancellation()
+        // The earlier picture of an offline RAW is drawn again once its original is back.
+        guard try url == file(gridKey(photo)) else { return Preview(image) }
         let frame = Frame(source: neutralKey(photo, lens: photo.edits.lens), edits: photo.edits, image: image)
         remember(frame, at: .display(640), limit: 24)
         return Preview(image)
@@ -936,6 +938,9 @@ package actor Imaging {
                     return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
                 }
                 if photo.needsRawPreview(edge: edge) { cacheable = false }
+                // As in the grid, an earlier picture only stands in while the original is away.
+                let key = try Self.engineKey(photo)
+                if savedFile(key, of: photo) != file(key) { cacheable = false }
                 if !photo.pendingBalance, let image = try engineProxyPreview(photo, edge: edge, geometryOnly: geometryOnly) { return image }
                 // A proxy with a different white or mix can only stand in until preparation finishes.
                 cacheable = false

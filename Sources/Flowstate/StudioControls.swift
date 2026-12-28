@@ -1,6 +1,16 @@
 import SwiftUI
 
 extension View {
+    /// Takes the keyboard once, one turn after this is on screen, unless someone types by then. In the turn before, the photo
+    /// still gives it up, and before macOS 27 that would win.
+    func takesKeys(_ keyboard: WorkspaceKeys.Focus, when asked: Binding<Bool> = .constant(true), _ take: @escaping () -> Void) -> some View {
+        onChange(of: asked.wrappedValue, initial: true) {
+            guard asked.wrappedValue else { return }
+            asked.wrappedValue = false
+            DispatchQueue.main.async { if keyboard.free { take() } }
+        }
+    }
+
     func dialogueSurface() -> some View {
         foregroundStyle(Color.ink).background(Color.panel).clipped()
             .overlay(Rectangle().strokeBorder(Color.controlEdge).allowsHitTesting(false))
