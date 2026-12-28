@@ -709,7 +709,7 @@ final class Library {
     private(set) var exporting = [Photo.ID: ExportMark]()
     /// The photos of the last import that would make a stack or join one. Gone with the next action, not when
     /// something in the background updates the grid.
-    private(set) var burstOffer: (photos: [Photo.ID], label: String)?
+    private(set) var burstOffer: (photos: [Photo.ID], earlier: [Photo.ID], label: String)?
     var status = "Ready" { didSet { exportedFolder = nil } }
     /// Find Exported Edit says this about one photo only.
     @ObservationIgnored var matchStatus: String?
@@ -2027,7 +2027,7 @@ final class Library {
         if !unfinished.isEmpty { ingest(unfinished, destination: nil, photographer: "") }
     }
 
-    /// What the import under way has finished so far.
+    /// The originals an Add under way has finished so far.
     @ObservationIgnored private(set) var incoming: (added: [URL], copied: Bool)?
     @ObservationIgnored private var capturePriority = Set<Photo.ID>()
 
@@ -2090,6 +2090,7 @@ final class Library {
         while let slot = queue.next() {
             let file = files[slot]
             workingFile = file.lastPathComponent
+            unfinished?.left = files.count - queue.progress.completed
             status = "Adding \(queue.progress.completed+1) of \(files.count)  ·  \(file.lastPathComponent)"
             do {
                 try Task.checkCancellation()
@@ -2131,6 +2132,7 @@ final class Library {
             } catch is CancellationError { break }
             catch { queue.finish(failed: 1); failures.append("\(file.path) · \(error.localizedDescription)") }
         }
+        unfinished = nil
         await viewer.finishAdding()
         failures += await captureFailures
         guard generation == jobGeneration else { return }
@@ -2163,11 +2165,11 @@ final class Library {
         status = ImportReceipt(added: queue.progress.written, skipped: queue.progress.skipped,
                                failed: failures.count, folder: nil, cancelled: Task.isCancelled).text
         if !failures.isEmpty || error != nil {
-            error = ([error, status].compactMap { $0 } + failures).joined(separator: "\n")
+            error = ([error, status].compactMap { $0 } + ImportReceipt.reasons(failures)).joined(separator: "\n")
         }
     }
 
-    func ingest(_ files: [URL], destination: URL?, second: URL? = nil, subfolder: String? = nil, omitted: Int = 0,
+    func ingest(_ files: [URL], destination: URL?, second: URL? = nil, subfolder: String? = nil, listed: [URL]? = nil, known: [URL: ImportedPhotos.Copy] = [:], others: String? = nil,
                 photographer: String, reviewing: Bool = false, saved: CardImport.Destination? = nil,
                 tracking: URL? = nil) {
         let discovery = reviewing ? monitor?.discovery : nil
@@ -2183,14 +2185,16 @@ final class Library {
         run(wait: "Finish importing first", finally: { await CardImport.removeEmpty(folders.made) }) { [self] in
             workingFile = files.count == 1 ? files[0].lastPathComponent : nil
             status = "Preparing import…"
-            if destination != nil { unfinished = UnfinishedWork(importing: true, left: files.count, total: files.count) }
+            unfinished = UnfinishedWork(importing: true, left: files.count, total: files.count)
             guard !files.isEmpty else { throw Failure("No supported photographs found.") }
             let generation = jobGeneration
             var folder: URL?, other: URL?, sources = Set<URL>(), parent: CardImport.Destination?, waiting = 0
             let cards = importCards
+            // With a second copy, a photo that the project has only goes to the drive that lacks it. Without one, a tick means copy it anyway.
+            let owned = second == nil ? [] : Set(known.keys), wanted = second == nil ? Set(known.keys) : []
             if let destination {
                 let copies = try await CardImport.prepareCopies(destination, second: second,
-                    photographer: subfolder, saved: saved, cards: cards, files: files)
+                    photographer: subfolder, saved: saved, cards: cards, files: files, owned: owned)
                 folders.made = copies.made
                 (folder, other, sources, parent) = (copies.folder, copies.second, copies.sources, copies.parent)
                 try Task.checkCancellation()
@@ -2200,11 +2204,9 @@ final class Library {
             incoming = ([], folder != nil)
             defer { if generation == jobGeneration { incoming = nil } }
             if folder == nil && !reviewing {
+                // Before the long part. Whatever Stop, Quit or an unreadable file leaves out comes back in the review.
+                if let tracking, !trackingIncludes(tracking) { includeTrackedFolder(tracking) }
                 try await addReferences(files, batch: batch, follow: follow)
-                // A file that could not be read comes back in the review.
-                if let tracking, generation == jobGeneration, !Task.isCancelled, !trackingIncludes(tracking) {
-                    includeTrackedFolder(tracking)
-                }
                 if generation == jobGeneration, let incoming { offerBursts(incoming.added) }
                 return
             }
@@ -2215,9 +2217,14 @@ final class Library {
             try Task.checkCancellation()
             let separate = try await batch.checkDrives(second: backup, cards: cards, sources: sources)
             try Task.checkCancellation()
-            let plan = try await batch.plan(files, second: backup)
+            let plan = try await batch.plan(files, second: backup, wanted: wanted) { [self] checked, total in
+                guard generation == jobGeneration else { return }
+                status = "Checking \(checked.formatted()) of \(total.formatted()) earlier \(total == 1 ? "copy" : "copies")"
+            }
             try Task.checkCancellation()
             var completed = 0
+            let listed = listed ?? files
+            var done = Set<URL>()
             var added = Set<URL>()
             var failures = plan.failures
             var first: Photo?
@@ -2231,7 +2238,7 @@ final class Library {
                             select(first)
                         }
                         startMonitoring()
-                        offerBursts(Array(added))
+                        offerBursts(Array(added), earlier: known.values.map(\.url))
                     }
                 }
             }
@@ -2254,6 +2261,7 @@ final class Library {
                     } else {
                         let result = try await batch.copy(planned, second: backup)
                         if let item = result.item, !planned.sidecar { ready.append(item) }
+                        if result.failures.isEmpty { done.insert(file) }
                         failures.append(contentsOf: result.failures)
                     }
                 } catch is CancellationError { break }
@@ -2261,16 +2269,18 @@ final class Library {
                 completed += 1
             }
             let transferFailures = failures.count
+            // From here on only the copies are read, so the import goes on if the card disconnects.
+            if folder != nil { importCards.removeAll() }
             for (i, item) in ready.enumerated() {
                 if Task.isCancelled { waiting = ready.count - i; break }
                 let file = item.source
                 // A review only counts once the whole batch is in the catalogue.
                 if !reviewing { unfinished?.left = ready.count - i }
                 workingFile = file.lastPathComponent
-                status = "Opening \(i+1) of \(ready.count)  ·  \(file.lastPathComponent)"
+                status = "Opening \(i+1) of \(ready.count)  ·  " + (folder == nil ? file.lastPathComponent : "Finished copying")
                 do {
                     let photo = try await batch.open(item) { [self] photo in
-                        try await discovery?.validateAddition(file)
+                        if folder == nil { try await discovery?.validateAddition(file) }
                         try Task.checkCancellation()
                         // Between grid refreshes the newest copies are not indexed yet.
                         if let existing = model.find(photo.id) ?? photos[model.count...].firstIndex(where: { $0.id == photo.id }) {
@@ -2291,7 +2301,6 @@ final class Library {
                     guard let photo, added.insert(photo.url).inserted else { continue }
                     if reviewing { reviewed.append(photo); continue }
                     if first == nil { first = photo }
-                    incoming?.added.append(file)
                     if added.count == 1 || added.count % 25 == 0 { index() }
                 } catch is CancellationError { waiting = ready.count - i; break }
                 catch { failures.append("\(file.path) · \(error.localizedDescription)") }
@@ -2320,7 +2329,7 @@ final class Library {
                 if folder == nil {
                     status = ImportReceipt(added: added.count, skipped: completed - added.count - failures.count,
                                            failed: failures.count, folder: nil, cancelled: Task.isCancelled).text
-                    if !failures.isEmpty { error = ([status] + failures).joined(separator: "\n") }
+                    if !failures.isEmpty { error = ([status] + ImportReceipt.reasons(failures)).joined(separator: "\n") }
                     return
                 }
             }
@@ -2328,35 +2337,39 @@ final class Library {
             if let backup { changed += await backup.recheck() }
             failures += changed.map { "\($0.path) · The checked copy changed or disappeared." }
             let failed = transferFailures + changed.count
-            let unchecked = plan.items.count - completed
-            let total = await batch.copiedPhotos
+            let left = plan.missing(done)
+            let new = await batch.newPhotos.union(await backup?.newPhotos ?? []), out = await batch.leftOut
             guard generation == jobGeneration else { return }
-            let qualifier = omitted == 0 ? "" : "selected "
-            let drives = backup == nil ? "" : (separate ? " on both drives" : " in both folders")
+            // Copies from an earlier import can be on a third drive.
+            let drives = backup == nil ? "" : (separate ? " on " : " in ") + (out.isEmpty ? "both " : "two ") + (separate ? "drives" : "folders")
+            let ticked = Set(files), unticked = listed.filter { !ticked.contains($0) }, marked = unticked.compactMap { known[$0] }
+            let elsewhere = (backup == nil ? Array(out.values) : []) + marked
+            var omitted = [String]()
+            if !elsewhere.isEmpty { omitted.append("\(elsewhere.count) already in " + ImportedPhotos.places(elsewhere)) }
+            if unticked.count > marked.count { omitted.append("\(unticked.count - marked.count) left unselected") }
+            if let others { omitted.append(others + " not copied") }
             let checks = failed == 1 ? "1 failed check" : "\(failed) failed checks"
-            if Task.isCancelled || unchecked > 0 {
-                status = "Cancelled with \(unchecked) unchecked and \(checks)."
+            if Task.isCancelled || completed < plan.items.count {
+                status = left == 0 ? "Cancelled." : "Cancelled. \(photoCountLabel(left)) not copied yet."
+                if failed > 0 { status += " \(checks)." }
                 if waiting > 0 { status += " \(photoCountLabel(waiting)) copied but not added. Import again to add \(waiting == 1 ? "it" : "them")." }
-                for file in plan.items.dropFirst(completed) {
-                    failures.append("\(file.url.path) · Cancelled before verification.")
-                }
             } else if failed > 0 {
                 let reason = failures.first?.components(separatedBy: " · ").last ?? "Check the import report."
-                status = "Copy incomplete (\(checks), \(added.count) imported) · \(reason)"
+                status = (["Copy incomplete (\(checks), \(added.count) imported)"] + omitted + [reason]).joined(separator: " · ")
             } else {
-                let subject = total == 1 ? "1 \(qualifier)photo is" : "All \(total) \(qualifier)photos are"
-                var details = [String]()
-                if omitted > 0 { details.append("\(omitted) left unselected") }
-                if notAdded > 0 { details.append("\(notAdded) could not be added") }
-                let note = details.isEmpty ? "" : ", \(details.joined(separator: ", "))"
-                status = "\(subject) copied and checked\(drives)\(note)."
-                if failures.isEmpty, total > 0, let parent {
+                let there = files.count - new.count - (backup == nil ? out.count : 0)
+                if there > 0 { omitted.insert("\(there) already" + (backup == nil ? " there" : drives), at: 0) }
+                if notAdded > 0 { omitted.append("\(notAdded) could not be added") }
+                // What was not copied comes first, because the offer to stack a burst can cut off the end.
+                status = (omitted.isEmpty ? "" : omitted.joined(separator: ", ") + " · ")
+                    + (new.isEmpty ? "Checked again, nothing new to copy." : (omitted.isEmpty && new.count > 1 ? "All " : "") + photoCountLabel(new.count) + " copied and checked\(drives).")
+                if failures.isEmpty, let parent {
                     try catalogue.remember(parent, for: photographer)
                 }
             }
             if !separate { status += " flowstate can’t tell whether the drives are separate." }
-            if !failures.isEmpty || error != nil {
-                error = ([error, status].compactMap { $0 } + failures).joined(separator: "\n")
+            if left > 0 || !failures.isEmpty || error != nil {
+                error = ([error, status].compactMap { $0 } + ImportReceipt.reasons(failures)).joined(separator: "\n")
             }
         }
     }
@@ -2576,17 +2589,33 @@ struct ImportReceipt {
         return parts.joined(separator: " ")
     }
 
+    /// One line for each reason, however many photos it stopped.
+    static func reasons(_ failures: [String]) -> [String] {
+        var order = [String](), groups = [String: [String]]()
+        for failure in failures {
+            let parts = failure.components(separatedBy: " · "), name = (parts[0] as NSString).lastPathComponent
+            // macOS puts the name of the file into the reason.
+            let reason = parts.count == 1 ? failure
+                : parts.dropFirst().joined(separator: " · ").replacingOccurrences(of: " “\(name)”", with: "")
+            if groups[reason] == nil { order.append(reason) }
+            groups[reason, default: []].append(failure)
+        }
+        return order.map { reason in
+            let lines = groups[reason, default: []]
+            if lines.count == 1 || lines[0] == reason { return lines[0] }
+            let names = lines.prefix(3).map { ($0.components(separatedBy: " · ")[0] as NSString).lastPathComponent }.joined(separator: ", ")
+            let more = lines.count > 3 ? " and \((lines.count - 3).formatted()) more" : ""
+            return "\(lines.count.formatted()) photos · \(reason) (\(names)\(more))"
+        }
+    }
+
     /// A card pulled out part of the way.
-    static func disconnected(_ card: URL, _ progress: (added: [URL], copied: Bool)?) -> String {
+    static func disconnected(_ card: URL, _ added: [URL]?) -> String {
         let label = "Card disconnected.", root = card.pathComponents
         // Photos added from a disk in the same import still open.
-        let count = progress.map { progress in
-            progress.copied ? progress.added.count : progress.added.filter { $0.pathComponents.starts(with: root) }.count
-        } ?? 0
-        guard let progress, count > 0 else { return label + " Reconnect the card to import from it." }
-        let photos = photoCountLabel(count)
-        return label + (progress.copied ? " \(photos) copied so far. Reconnect the card to copy the rest."
-            : " \(photos) added so far. \(count == 1 ? "The file is" : "The files are") still on the card. Reconnect it to continue.")
+        let count = added?.filter { $0.pathComponents.starts(with: root) }.count ?? 0
+        guard count > 0 else { return label + " Reconnect the card to import from it." }
+        return label + " \(photoCountLabel(count)) added so far. \(count == 1 ? "The file is" : "The files are") still on the card. Reconnect it to continue."
     }
 }
 
@@ -2788,22 +2817,27 @@ extension Library {
     }
 
     /// A stopped import offers nothing, as its last burst may be half there. The next one sees those frames too.
-    private func offerBursts(_ files: [URL]) {
+    /// `earlier` are photos that Import left on the card, because the project has them in another folder.
+    private func offerBursts(_ files: [URL], earlier: [URL] = []) {
         guard !Task.isCancelled else { return }
         let added = files.compactMap { model.find(PathKey($0.path), visible: true) }.map { visible[$0].id }
-        let plan = burstPlan(added)
+        let earlier = earlier.compactMap { model.find(PathKey($0.path)) }.map { photos[$0].id }
+        let plan = burstPlan(added, earlier)
         let offer = [plan.count == 0 ? nil : "Stack " + bursts(plan.count) + " (\(plan.shots) shots)",
                      plan.grown == 0 ? nil : "Add " + photoCountLabel(plan.joining) + " to " + stacks(plan.grown)].compactMap { $0 }
-        if !offer.isEmpty { burstOffer = (added, offer.joined(separator: ", ")) }
+        if !offer.isEmpty { burstOffer = (added, earlier, offer.joined(separator: ", ")) }
     }
 
-    /// What the added photos make together with the photos that were in their folders before.
-    private func burstPlan(_ added: [Photo.ID]) -> StackPlan {
+    /// What the added photos make together with the photos that were in their folders before, and with the rest of the card.
+    private func burstPlan(_ added: [Photo.ID], _ earlier: [Photo.ID]) -> StackPlan {
         let fresh = Set(added.compactMap { model.find($0) })
         let places = Set(fresh.map { folders.folder(at: $0) })
         guard !places.isEmpty else { return StackPlan(photos, slots: []) }
         let slots = photos.indices.filter { photos[$0].virtualCopy == nil && !photos[$0].needsDetails && places.contains(folders.folder(at: $0)) }
-        return StackPlan(photos, slots: slots, model: model, fresh: fresh)
+        // A photo that is in both folders counts once.
+        let here = Set(slots.map { photos[$0].digest })
+        let others = places.count > 1 ? [] : earlier.compactMap { model.find($0) }.filter { !here.contains(photos[$0].digest) }
+        return StackPlan(photos, slots: slots + others, model: model, fresh: fresh, together: others.isEmpty ? [] : Set(slots + others))
     }
 
     private func bursts(_ count: Int) -> String { count == 1 ? "1 burst" : "\(count) bursts" }
@@ -2823,7 +2857,7 @@ extension Library {
 
     func acceptBursts() {
         guard canStack, let offer = burstOffer else { return }
-        applyStacks(burstPlan(offer.photos))
+        applyStacks(burstPlan(offer.photos, offer.earlier))
     }
 
     private func stackSelection() {
