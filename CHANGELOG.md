@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Import and Export fill the window and keep your choices when you switch views. Check the crop in Export or press ⇧⌘E and Return to use the last settings.
+- Export marks the current photo as Library does. The destination and previous export line up with the other settings. Stop and Show in Finder stay beside the progress bar.
 - Finished JPEGs and TIFFs can open together in Finder or another app you choose. Export Again and export presets remember the app. A shortcut offers full JPEG quality before a second compression.
 - The top of the window is one bar instead of two, which leaves more room for photos. Your project is beside the window’s buttons. Click it to see all projects and again to go back. Import, Library, Develop and Export are on the right, with a line under the one you are in. While you export, the line under Export fills.
 - Drag the window by the empty part of the bar. Double-click there to zoom or minimise it, as set in System Settings.

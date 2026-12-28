@@ -84,11 +84,10 @@ private struct ExportTile: View {
 
     var body: some View {
         Button(action: choose) {
-            Rectangle().fill(selected ? Color.selected : Color.panel).frame(width: 120, height: 82)
+            Rectangle().fill(selected ? Color.mount : Color.panel).frame(width: 120, height: 82)
                 .overlay {
                     if let image { Image(decorative: image, scale: 1).resizable().scaledToFit().padding(5) }
                 }
-                .overlay { if selected { Rectangle().strokeBorder(Color.active, lineWidth: 2) } }
         }
         .buttonStyle(BareButtonStyle()).accessibilityLabel(photo.name)
         .accessibilityAddTraits(selected ? .isSelected : [])
