@@ -77,6 +77,8 @@ struct WriteLocation: Codable, Sendable {
             problem = "“\(name)” is full. Free up space and try again."
         } else if code == EACCES || code == EPERM || code == EROFS {
             problem = "Can’t write to “\(folder.lastPathComponent)” on “\(name)”. Check write permissions or choose another folder."
+        } else if code == ENAMETOOLONG, !catalogue {
+            problem = "The file name is too long. Choose a short prefix for the exported files."
         } else {
             return nil
         }

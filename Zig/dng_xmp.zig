@@ -99,3 +99,26 @@ test "replacing XMP on a big-endian copy preserves the next IFD and rejects a tr
     try std.testing.expectEqual(8, tiff.short(result.rows[0][8..], result.order));
     try std.testing.expectEqualSlices(u8, source[8..], second[8..source.len]);
 }
+
+test "a turned copy has the digest that its original predicts, and any other change shows" {
+    const digest = @import("dng_digest.zig").sg_dng_digest;
+    const original = @import("gr3_dng.zig").fixture();
+    var plain: [32]u8 = undefined;
+    var expected: [32]u8 = undefined;
+    var actual: [32]u8 = undefined;
+    try std.testing.expect(digest(&original, original.len, 0, &plain));
+    for ([_]u16{ 1, 3, 6, 8 }) |turn| {
+        var size: usize = 0;
+        const copy = (sg_dng_embed(&original, original.len, "<turned/>", 9, turn, &size) orelse return error.TestUnexpectedResult)[0..size];
+        defer alloc.free(copy);
+        try std.testing.expect(digest(&original, original.len, turn, &expected));
+        try std.testing.expect(digest(copy.ptr, copy.len, 0, &actual));
+        try std.testing.expectEqual(expected, actual);
+        try std.testing.expectEqual(turn == 1, std.mem.eql(u8, &plain, &actual));
+        // Another turn than the one asked for, and a changed sensor byte.
+        try std.testing.expect(digest(&original, original.len, 9 - turn, &expected));
+        try std.testing.expect(!std.mem.eql(u8, &expected, &actual));
+        copy[656] ^= 1;
+        try std.testing.expect(!digest(copy.ptr, copy.len, 0, &expected) or !std.mem.eql(u8, &expected, &actual));
+    }
+}

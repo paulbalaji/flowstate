@@ -224,6 +224,7 @@ import UniformTypeIdentifiers
         let cr3 = try standIn(plain, at: other.appending(path: "sample.CR3"))
         try await lightroomDelivery(cr3, engine: engine, folder: folder)
         try await lightroomThroughAdd(cr3, engine: engine, folder: folder)
+        try await lightroomOriginals(engine, folder: folder)
         var large = try standIn(plain, at: plain.url.deletingPathExtension().appendingPathExtension("DNG"), size: (9520, 6336))
         var small = plain
         small.edits = Edits()

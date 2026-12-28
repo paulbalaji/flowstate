@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import Grain
 import GrainZig
+import ImageIO
 
 /// Edits written for Lightroom, read back by the same code that reads a Lightroom catalogue.
 extension Checks {
@@ -514,6 +515,51 @@ extension Checks {
         print("PASS 200 random edits return from both kinds of Lightroom copy with their crop, masks and metadata, and what was cleared is gone")
     }
 
+    /// Public photos on the development Mac. A made-up layout once hid that a turned DNG could not be exported at all.
+    static func lightroomOriginals(_ engine: Imaging, folder: URL) async throws {
+        let names = ["GRIII/pixls51870_200_1.DNG", "GRIII/ct1904_RicohGRIII_F5-6_100.DNG", "Q3/fotopolis_L1000161.DNG"]
+        var up = URL(fileURLWithPath: FileManager.default.currentDirectoryPath), found = [URL]()
+        while found.isEmpty, up.path != "/" {
+            found = names.map { up.appending(path: ".build/samples/" + $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+            up.deleteLastPathComponent()
+        }
+        guard found.count == names.count else { return print("SKIP Lightroom copies of public DNGs · .build/samples is not on this Mac") }
+        let out = folder.appending(path: "Turned", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: out) }
+        var options = ExportOptions()
+        (options.format, options.includeLightroomEdits, options.conflict) = (.raw, true, .number)
+        let clockwise = [1, 6, 3, 8]
+        func orientation(_ data: Data) throws -> Int {
+            guard let image = CGImageSourceCreateWithData(data as CFData, nil),
+                  let fields = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any] else { throw Failure("Unreadable copy") }
+            return fields[kCGImagePropertyOrientation] as? Int ?? 1
+        }
+        for url in found {
+            let before = try Data(contentsOf: url), original = try await engine.ingest(url)
+            for turns in 0..<4 {
+                var photo = original
+                photo.edits.turns = turns
+                photo.edits.exposure = 0.5
+                if turns > 0 { TimeCorrection.shift(seconds: 90).apply(to: &photo) }
+                let report = try await engine.export(engine.prepareExport([photo], catalogue: [photo], folder: out, options: options))[0]
+                guard let copy = report.written.first else { throw Failure("\(url.lastPathComponent) turned \(turns) times: \(report.failed) \(report.skipped)") }
+                let bytes = try Data(contentsOf: copy), again = try await engine.ingest(copy)
+                guard try before == Data(contentsOf: url), let picture = again.dngDigest, (picture == original.dngDigest) == (turns == 0),
+                      again.capture == original.capture, again.displayCapture == photo.displayCapture, again.edits.turns == 0,
+                      let from = clockwise.firstIndex(of: try orientation(before)), try orientation(bytes) == clockwise[(from + turns) % 4] else {
+                    throw Failure("\(url.lastPathComponent) turned \(turns) times came back as \(try orientation(bytes)), \(again.displayCapture)")
+                }
+                // The same copy with one bit of the picture changed is another picture.
+                var damaged = bytes
+                damaged[before.count / 2] ^= 1
+                guard Imaging.dngDigest(copy, damaged) != picture else { throw Failure("A damaged copy of \(url.lastPathComponent) passes") }
+                try FileManager.default.removeItem(at: copy)
+            }
+        }
+        print("PASS \(found.count) public DNGs reach Lightroom at every quarter turn with their corrected time, and a damaged copy shows")
+    }
+
     /// The files as they are exported, through Add: where they are and with Copy.
     static func lightroomThroughAdd(_ jpeg: Photo, engine: Imaging, folder: URL) async throws {
         let files = FileManager.default, base = folder.appending(path: "Lightroom Add")
@@ -673,6 +719,17 @@ extension Checks {
         try Data(String(contentsOf: numbered, encoding: .utf8).replacingOccurrences(of: "xmptk=\"flowstate\"", with: "xmptk=\"Other\"").utf8).write(to: theirs)
         try expect(try LightroomCopy.correctedTime(Self.photo(input, at: result.written[0], bytes), bytes) == photo.displayCapture && photo.displayCapture != photo.capture &&
                    LightroomCopy.correctedTime(Self.photo(input, at: out.appending(path: "theirs.CR3"), bytes), bytes) == nil, "a corrected time returns from our own XMP only")
+        // The numbered name for the previous file is longer than the drive allows.
+        var longest = ExportOptions()
+        longest.conflict = .replace
+        let long = String(repeating: "a", count: 250) + ".jpg", source = folder.appending(path: long), taken = out.appending(path: long)
+        try files.copyItem(at: input.url, to: source)
+        defer { try? files.removeItem(at: source) }
+        try existing.write(to: taken)
+        let lengthy = try Self.photo(input, at: source, Data(contentsOf: source))
+        let stuck = try await engine.export(engine.prepareExport([lengthy], catalogue: [lengthy], folder: out, options: longest))[0]
+        try expect(try stuck.written.isEmpty && stuck.failed.count == 1 && stuck.failed[0].contains("too long") && Data(contentsOf: taken) == existing,
+                   "a file name that can’t take a number ends its export with a reason and leaves the previous file")
         options.prefix = "renamed"
         let home = photo.url.deletingLastPathComponent()
         let same = try await engine.export(engine.prepareExport([photo], catalogue: [photo], folder: home, options: options))[0]
@@ -724,6 +781,23 @@ extension Checks {
         try expect(theirsKept.time == nil && theirsKept.times == ["2001-02-03T04:05:06+09:00"] && ours.time == "2026:04:20 05:13:39" && ours.times.count == 1 &&
                    reset.time == nil && reset.times.isEmpty && [theirsKept, ours, reset].allSatisfy { $0.ratings == 1 && $0.abouts == [""] && $0.label == 1 },
                    "a DNG keeps another app’s metadata, whose time is no correction, and a time that was reset goes")
+
+        // A layout with a digest, turned. The copy proves its picture and brings a corrected time back.
+        guard let before = Imaging.dngDigest(dng, foreign) else { throw Failure("The GR III fixture has no digest") }
+        for turns in 0..<4 {
+            for corrected in [false, true] {
+                var photo = try Self.photo(input, at: dng, foreign)
+                photo.edits.turns = turns
+                if corrected { TimeCorrection.shift(seconds: 90).apply(to: &photo) }
+                var copy = try LightroomCopy(photo, data: foreign).raw
+                let after = Imaging.dngDigest(dng, copy), time = try LightroomCopy.correctedTime(Self.photo(input, at: dng, copy), copy)
+                copy[foreign.count / 2] ^= 1
+                guard after != nil, (after == before) == (turns == 0), time == (corrected ? photo.displayCapture : nil), Imaging.dngDigest(dng, copy) != after else {
+                    throw Failure("A DNG turned \(turns) times, corrected \(corrected): time \(time ?? "none")")
+                }
+            }
+        }
+        print("PASS a DNG with a digest reaches Lightroom at every quarter turn with its corrected time, and a damaged copy shows")
 
         // A RAW with the same name can arrive once the XMP file is there.
         let parent = open(out.path, O_RDONLY | O_DIRECTORY)

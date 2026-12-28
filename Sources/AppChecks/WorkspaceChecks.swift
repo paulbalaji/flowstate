@@ -2035,6 +2035,26 @@ let menuCheck = "--check-menu"
     try waitFor("Export Again did not finish") { lib.job == nil }
     guard try names() == written, try Data(contentsOf: folder.appending(path: "raw.xmp")) == Data([1]), try Data(contentsOf: raw.url) == bytes,
           lib.exportSummary?.title == "Nothing exported" else { throw Failure("Export Again changed files: \(lib.exportSummary?.title ?? "no summary")") }
+    try stage.click("Done")
+
+    // No edits go along here, so Lightroom is no part of it, even when a drive without a Trash keeps the previous file.
+    let plain = base.appending(path: "Plain", directoryHint: .isDirectory)
+    try manager.createDirectory(at: plain, withIntermediateDirectories: true)
+    try Data([2]).write(to: plain.appending(path: "raw.CR3"))
+    var batch: Result<DeliveryBatch, Error>?
+    Task {
+        do { batch = .success(try await lib.worker.prepareExport([raw], catalogue: lib.photos, folder: plain, options: options) { _ in throw Failure("No Trash") }) }
+        catch { batch = .failure(error) }
+    }
+    try waitFor("No plan for a plain RAW") { batch != nil }
+    if let ready = try batch?.get() { lib.export(ready) }
+    try waitFor("Export does not ask before replacing") { stage.spoken.contains("Replace") }
+    try stage.click("Replace")
+    try waitFor("The plain RAW did not finish") { lib.job == nil && lib.replacement == nil }
+    guard lib.exportSummary?.title == "Exported", lib.exportSummary?.details == ["Replaced · raw.CR3 · Previous file kept as raw-2.CR3."],
+          try manager.contentsOfDirectory(atPath: plain.path).sorted() == ["raw-2.CR3", "raw.CR3"] else {
+        throw Failure("A plain RAW reads \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
+    }
     return true
 }
 
