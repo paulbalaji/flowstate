@@ -189,7 +189,7 @@ A page for a feature or a plan goes in `website/features/NAME/` and keeps that a
 
 At a release:
 
-1. Write the post in `website/blog/0-7-0/`, with `article:published_time` set to when the release went out, and add it to `website/blog/index.html`. Say what changed for someone editing photos, why, and what to know before updating. Link to the feature pages. Leave the full list to the changelog. The headline is always “What’s new in flowstate 0.7.0”, with one `<p class="line">` below it that names the two or three biggest things, and the blog list repeats both.
+1. Write the post in `website/blog/0-7-0/`, with `article:published_time` set to when the release went out, and add it to `website/blog/index.html`. Say what changed for someone editing photos, why, and what to know before updating. Link to the feature pages. Leave the full list to the changelog. The headline is always “0.7.0 Release Notes”, with one `<p class="line">` below it that names the two or three biggest things, and the blog list repeats both.
 2. Move the version from Roadmap to Releases and update it on the home page and under Install.
 3. Change **Planned for** to **Since** on the pages of the features it adds.
 
