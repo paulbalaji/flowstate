@@ -547,19 +547,20 @@ import UniformTypeIdentifiers
 
     static func pictureChecks() async throws {
         async let crops: Void = apart { try await CropChecks.run($0, engine: $1) }
-        async let tools: Void = apart { try await EditToolChecks.run($0, engine: $1) }
         try await subjectChecks()
         try await brushChecks()
         try await maskPlaceCheck()
         try await maskTurnCheck()
         try await maskGuardOnPicture()
-        _ = try await (crops, tools)
+        try await crops
     }
 
     static func fileChecks() async throws {
         async let settings: Void = apart { root, _ in try await editSettingsChecks(root: root) }
+        // Pictures, but the file checks leave a core to spare for them.
+        async let tools: Void = apart { try await EditToolChecks.run($0, engine: $1) }
         try await run()
-        try await settings
+        _ = try await (settings, tools)
     }
 
     static func main() async {

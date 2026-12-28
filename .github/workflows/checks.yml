@@ -193,8 +193,9 @@ jobs:
           .build/toolchain/bin/python -m pip install --no-compile --disable-pip-version-check 'numpy>=2,<3' 'Pillow>=11.1,<13' 'tifffile>=2024.1'
           RENDER_PAIRS="$PWD/.build/RenderPairs" SCREENSHOTS="$PWD/.build/Screenshots" .build/toolchain/bin/python -W error Scripts/run_tests.py test_app_tools test_reference_render test_iphone_import test_app_score
 
-  # The pieces of AppChecks take about as long as each other. Each Mac runs two of the six, side by side.
-  # GitHub gives us about five Macs at once: these, install-15 and the native half that is still busy.
+  # The pieces of AppChecks take about as long as each other. Each Mac runs two or three of the seven, side by side.
+  # GitHub gives us about five Macs at once: these, install-15 and the second native half. The first half
+  # is short, so that its Mac is free when these start.
   checks-26:
     needs: [site, package]
     if: contains(fromJSON(needs.site.outputs.jobs), 'checks-26')
