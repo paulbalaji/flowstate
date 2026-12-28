@@ -126,15 +126,15 @@ extension Imaging {
             if let grid = try? gridKey(photo) {
                 let embedded = photo.edits == photo.initialEdits ? Self.key(photo, "embedded") : nil
                 // After an update, the one from before it stands in until the grid has drawn the photo again.
-                let earlier = photo.rendering?.earlier?.version
-                func before(_ key: PreviewKey?) -> PreviewKey? {
-                    guard let key, let earlier else { return nil }
-                    return PreviewKey(digest: key.digest, version: earlier, decoder: key.decoder, picture: key.picture)
+                let earlier = (photo.rendering?.previous ?? []).flatMap { rendering in
+                    let keys = [grid, embedded].map { key in
+                        key.map { PreviewKey(digest: $0.digest, version: rendering.version, decoder: $0.decoder, picture: $0.picture) }
+                    }
+                    return [keys[0].flatMap(file), keys[0].flatMap(beforeLamps), keys[1].flatMap(file)]
                 }
                 // Not `savedFile`, which asks the original's drive. The first one again, in case
                 // the grid wrote it just now and removed the others.
-                let files = [file(grid), beforeLamps(grid), embedded.flatMap(file), before(grid).flatMap(file),
-                             before(grid).flatMap(beforeLamps), before(embedded).flatMap(file), file(grid)]
+                let files = [file(grid), beforeLamps(grid), embedded.flatMap(file)] + earlier + [file(grid)]
                 for file in files.compactMap({ $0 }) {
                     guard let thumbnail = try? Thumbnail(file) else { continue }
                     found[slot] = thumbnail

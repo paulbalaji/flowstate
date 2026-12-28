@@ -20,6 +20,101 @@ extension Checks {
         try await treatmentChecks(folder)
         try await upgradeChecks(folder)
         try await thirdVersionChecks(folder)
+        try await laterVersionChecks(folder)
+    }
+
+    // Stands in for the next two updates. Every picture is saved by the app itself, and then the drive is lost.
+    private static func laterVersionChecks(_ root: URL) async throws {
+        enum Saved { case added, grid, loupe }
+        let files = FileManager.default
+        func drawn(_ image: CGImage) throws -> [UInt8] {
+            let context = CGContext(data: nil, width: 48, height: 48, bitsPerComponent: 8, bytesPerRow: 192,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+            guard let context, let data = context.data else { throw Failure("No canvas") }
+            context.interpolationQuality = .high
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 48, height: 48))
+            return [UInt8](UnsafeRawBufferPointer(start: data, count: 48 * 192))
+        }
+        func apart(_ a: [UInt8], _ b: [UInt8]) -> Double { zip(a, b).reduce(0) { $0 + abs(Double($1.0) - Double($1.1)) } / Double(48 * 48 * 3) }
+        var toned = Edits(), cropped = Edits(), turned = Edits()
+        toned.exposure = 0.5
+        toned.contrast = 1.3
+        turned.turns = 1
+        cropped.framing = CropFraming(rect: [0.1, 0.05, 0.5, 0.9], angle: 7)
+        cropped.finishing = FinishingEdits()
+        cropped.finishing?.vertical = 20
+        let kinds: [(name: String, saved: Saved, changes: [Edits], late: Bool)] = [
+            ("a camera thumbnail", .added, [Edits()], false), ("an unedited photo in Grid", .grid, [Edits()], false),
+            ("an unedited photo", .loupe, [Edits()], false), ("an edited photo in Grid", .grid, [toned], false),
+            ("an edited photo", .loupe, [toned], false), ("a turned photo in Grid", .grid, [turned], false),
+            ("a turned photo", .loupe, [turned], false), ("a cropped photo in Grid", .grid, [cropped], false),
+            ("a cropped photo", .loupe, [cropped], false), ("a virtual copy", .loupe, [toned, turned], false),
+            ("a photo edited while away", .loupe, [toned, turned], true)
+        ]
+        var problems = [String]()
+        for name in ["later.dng", "later.jpg"] {
+            for kind in kinds {
+                let folder = root.appending(path: UUID().uuidString), drive = folder.appending(path: "Drive")
+                try files.createDirectory(at: drive, withIntermediateDirectories: true)
+                defer { try? files.removeItem(at: folder) }
+                let source = drive.appending(path: name), file = folder.appending(path: "Later.flowstate")
+                if name.hasSuffix("dng") { try noisyDNG.write(to: source) } else { try fixture(at: source, stripes: true) }
+                let library = try Catalogue.project(file, cache: folder, create: true), previews = library.previews
+                let app = Imaging(previews: previews, alone: { true })
+                let batch = try await ImportBatch(engine: app, destination: nil, photographer: "", library: [])
+                guard let listed = try await batch.list([source]).first else { throw Failure("Add lists no photo") }
+                let added = try await app.reference(listed)
+                await app.finishAdding()
+                var photos = kind.changes.enumerated().map { index, change in
+                    var photo = index == 0 ? added : added.copyVersion()
+                    let noise = photo.initialEdits.finishing
+                    photo.edits = change
+                    if let noise {
+                        photo.edits.finishing = change.finishing ?? FinishingEdits()
+                        photo.edits.finishing?.chroma = noise.chroma
+                    }
+                    return photo
+                }
+                if kind.saved != .added {
+                    for photo in photos {
+                        var photo = photo
+                        if kind.late { photo.edits = photo.initialEdits }
+                        _ = try await app.prepareEngine(photo)
+                        _ = try await app.thumbnail(photo)
+                        if kind.saved == .loupe {
+                            _ = try await app.load(photo, edge: 2048)
+                            try await app.saveLoupe(photo)
+                            try await app.renewThumbnail(photo)
+                        }
+                    }
+                }
+                try library.save(photos)
+                try files.moveItem(at: drive, to: folder.appending(path: "Unplugged"))
+                func shown() async -> [Imaging.Preview?] {
+                    let viewer = Imaging(previews: previews, alone: { true })
+                    var pictures = [Imaging.Preview?]()
+                    for photo in photos {
+                        pictures.append(try? await viewer.thumbnail(photo))
+                        pictures.append(try? await viewer.load(photo, edge: 2048))
+                    }
+                    return pictures
+                }
+                let before = await shown()
+                for version in [nextVersion, nextVersion + 1] {
+                    photos = try Catalogue.project(file, cache: folder, rendering: version).loadUpdated()
+                    guard photos.allSatisfy({ $0.renderingVersion == version }) else { throw Failure("Not updated") }
+                    for (index, pair) in zip(before, await shown()).enumerated() {
+                        let photo = photos[index / 2], place = "\(kind.name)\(index > 1 ? " (copy)" : "") of \(name) \(index % 2 == 0 ? "in Grid" : "in Loupe") after update \(version - Rendering.current)"
+                        guard let old = pair.0?.image else { throw Failure("Nothing to compare for \(place)") }
+                        guard let new = pair.1?.image else { problems.append(place + " is missing"); continue }
+                        let size = photo.shownSize, ratio = Double(new.width) / Double(new.height) * size.height / size.width
+                        if abs(ratio - 1) > 0.02 { problems.append(place + " has another shape") }
+                        else if try apart(drawn(old), drawn(new)) > 1 { problems.append(place + " looks different") }
+                    }
+                }
+            }
+        }
+        try expect(problems.isEmpty, "after an update, every photo whose drive is away keeps its picture\(problems.map { "\n  " + $0 }.joined())")
     }
 
     private static func thirdVersionChecks(_ folder: URL) async throws {
