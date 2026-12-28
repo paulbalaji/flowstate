@@ -301,10 +301,7 @@ private struct ImportTile: View {
                 HStack(spacing: 5) {
                     Image(systemName: checked ? "checkmark.square" : "square").font(.system(size: 13))
                     VStack(alignment: .leading, spacing: 0) {
-                        ViewThatFits(in: .vertical) {
-                            if already == nil { Text(url.lastPathComponent).fixedSize(horizontal: false, vertical: true) }
-                            Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
-                        }.font(.fileName(Style.body))
+                        Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle).font(.fileName(Style.body))
                         if let already { Text(already).font(.system(size: Style.small)).lineLimit(1).truncationMode(.middle) }
                     }.frame(maxHeight: 30)
                     Spacer(minLength: 0)

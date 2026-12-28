@@ -977,7 +977,7 @@ extension Checks {
 
     static func exportedJPEG(_ photo: Photo, engine: Imaging, folder: URL, edge: Int) async throws -> CGImage {
         let report = try await deliver(photo, engine: engine, folder: folder, edge: edge)
-        guard let jpeg = try report.renderedJPEG?.verifiedURL(), let source = CGImageSourceCreateWithURL(jpeg as CFURL, nil),
+        guard let jpeg = try report.renderedFile?.verifiedURL(), let source = CGImageSourceCreateWithURL(jpeg as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             throw Failure("FAIL \(photo.name) export \(report.failed)")
         }

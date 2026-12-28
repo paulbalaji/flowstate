@@ -322,7 +322,9 @@ import os
             return true
         }
         check("marks for photos an export did not write") { try checkExportMarks(root) }
-        check("Export with edits for Lightroom keeps both files of a photo and its virtual copy, and Escape keeps nothing") { try checkLightroomExport(root) }
+        check("After export keeps the chosen app in settings and presets") { try checkAfterExport() }
+        check("Return exports from Develop with the name on screen and keeps zoom") { try checkQuickExport(root) }
+        check("Export with edits for Lightroom keeps both files of a photo and its virtual copy, and Escape saves nothing") { try checkLightroomExport(root) }
         check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
         check("small targets reach into the empty space around them") { try checkTargets() }
         // The figures belong to the normal greys, whatever this Mac has switched on.
@@ -1915,7 +1917,7 @@ let menuCheck = "--check-menu"
         try named.someoneHasKeys(after: "Import, \(turn) time,")
         try named.key(125, "\u{F701}")
         try waitFor("↓ does not choose the first name, \(turn) time: \(named.state)") { named.spoken.isSelected("Cy Moss") }
-        try named.click("Cancel")
+        try named.click("Clear")
         try named.photoHasKeys(after: "Import")
     }
     let empty = try stage([])
@@ -1930,7 +1932,7 @@ let menuCheck = "--check-menu"
         try empty.click("Copy")
         for _ in 0..<10 { try nextTurn("Copy did not open") }
         guard empty.window.firstResponder === empty.window else { throw Failure("Add and Copy move the keyboard: \(empty.state)") }
-        try empty.click("Cancel")
+        try empty.click("Clear")
         try empty.photoHasKeys(after: "Import")
         empty.lib.beginPreset()
         try empty.someoneHasKeys(after: "Save Preset, \(turn) time,")
@@ -2030,8 +2032,6 @@ private struct LateField: View {
         try stage.open(shoot, "Import 3 photos")
         try waitFor("Import does not offer to track the folder") { spoken.contains("Track this folder") }
     }
-    /// The top bar has an Import too.
-    func buttons(_ name: String) -> Int { spoken.all().filter { spoken.label($0) == name }.count }
     func untouched(_ what: String) throws {
         guard lib.job == nil, lib.photos.map(\.url) == [first], lib.photos[0].rating == 0, lib.photos[0].flag == .none,
               lib.trackedFolders.isEmpty, try catalogue.trackedFolders().isEmpty, try catalogue.importDestinations().isEmpty,
@@ -2040,6 +2040,13 @@ private struct LateField: View {
 
     try open()
     try untouched("Opening Import")
+    try click("2.jpg")
+    try key(5, "g")
+    guard lib.sheet == nil else { throw Failure("G stays in Import") }
+    try stage.key(34, "i", [.command, .shift])
+    try nextTurn("Import did not reopen")
+    guard spoken.contains("Import 2 photos"), !spoken.isSelected("2.jpg") else { throw Failure("Leaving Import lost the ticks") }
+    try click("2.jpg")
     try click("Track this folder")
     try stage.clickField("Photographer")
     // Each of these is a shortcut in the grid.
@@ -2055,14 +2062,14 @@ private struct LateField: View {
 
     try open()
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didUnmountNotification, object: nil, userInfo: [NSWorkspace.volumeURLUserInfoKey: shoot])
-    try waitFor("Import keeps the photos of a lost drive") { buttons("Import") == 2 && !spoken.contains("Import 3 photos") }
+    try waitFor("Import keeps the photos of a lost drive") { spoken.contains("Import 0 photos") && !spoken.contains("Import 3 photos") }
     guard spoken.texts.contains("Drive disconnected. Choose another source.") || spoken.contains("Drive disconnected. Choose another source.") else {
         throw Failure("Import does not say that the drive is gone")
     }
-    try spoken.press("Import", last: true)
+    try click("Import 0 photos")
     try untouched("A lost drive")
-    try click("Cancel")
-    guard lib.sheet == nil else { throw Failure("Cancel does not close Import") }
+    try click("Clear")
+    guard lib.sheet == nil else { throw Failure("Clear does not close Import") }
 
     try open()
     try click("Track this folder")
@@ -2081,7 +2088,7 @@ private struct LateField: View {
     lib.offeredCard = shoot
     try click(Page.importing.rawValue)
     try waitFor("Import does not say what is already in the catalogue") { spoken.texts.contains("3 photos are already in the catalogue") }
-    guard buttons("Import") == 2, !spoken.isSelected("1.jpg") else { throw Failure("Import offers photos that are already in the catalogue") }
+    guard spoken.contains("Import 0 photos"), !spoken.isSelected("1.jpg") else { throw Failure("Import offers photos that are already in the catalogue") }
     try click("Select photos already in the project")
     guard spoken.contains("Import 3 photos"), spoken.isSelected("1.jpg") else { throw Failure("Photos in the catalogue cannot be ticked") }
     try click("Deselect photos already in the project")
@@ -2092,7 +2099,7 @@ private struct LateField: View {
     try click("2.jpg")
     try stage.click("3.jpg", modifiers: .shift)
     guard spoken.contains("Import 1 photo"), spoken.isSelected("1.jpg") else { throw Failure("Shift-click does not untick a range") }
-    try click("Cancel")
+    try click("Clear")
 
     // Closing the window in the middle of a review stops the folder watch, not the import.
     try add(4...9)
@@ -2115,6 +2122,82 @@ private struct LateField: View {
     guard lib.error == nil, try catalogue.load().count == 10, try files() == arrived else {
         throw Failure("Closing the window lost the review: \(lib.error ?? lib.status)")
     }
+    return true
+}
+
+/// Retiring the JPEGmini switch must leave a single handoff choice that Export Again and presets can use.
+@MainActor private func checkAfterExport() throws -> Bool {
+    let defaults = UserDefaults.standard
+    let old = "openExportsInJPEGmini", keys = [old, "afterExport", "recentExportApps"]
+    let saved = keys.map { defaults.object(forKey: $0) }
+    defer { for (key, value) in zip(keys, saved) { defaults.set(value, forKey: key) } }
+    defaults.set(true, forKey: old)
+    AfterExport.migrate()
+    guard defaults.object(forKey: old) == nil, case .application(let chosen) = AfterExport.saved,
+          chosen.identifier == ExportApp.jpegmini.identifier else { throw Failure("The post-processing choice was lost") }
+    var options = ExportOptions()
+    options.afterExport = .application(chosen)
+    let presets = try ExportPreset.change([], name: "Delivery", settings: options)
+    AfterExport.finder.remember()
+    AfterExport.migrate()
+    guard AfterExport.saved == .finder,
+          try ExportPreset.load(JSONEncoder().encode(presets)).first?.settings.action == .application(chosen) else {
+        throw Failure("A previous post-processing choice replaced the current choice or changed the preset")
+    }
+    return true
+}
+
+/// Export from a zoomed photo. Return must use the settings on screen even if the preview is still loading.
+@MainActor private func checkQuickExport(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let base = root.resolvingSymlinksInPath().appending(path: "Quick export")
+    let folder = base.appending(path: "Deliver", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = base.appending(path: "Lake.jpg")
+    try workspaceJPEG().write(to: file)
+    let stage = try Stage(base.appending(path: "Project"), photo: file), lib = stage.lib
+    let previous = lib.previousExport
+    defer { stage.close(); lib.previousExport = previous }
+    var plan: Result<DeliveryBatch.Previous, Error>?
+    Task {
+        do { plan = .success(try await lib.worker.prepareExport(lib.selection, catalogue: lib.photos, folder: folder, options: ExportOptions()).previous) }
+        catch { plan = .failure(error) }
+    }
+    try waitFor("No previous export") { plan != nil }
+    lib.previousExport = try plan?.get()
+    try stage.key(2, "d")
+    try stage.key(6, "z")
+    let photo = lib.current, state = lib.workspace
+    guard lib.develop, state.zoom != 0 else { throw Failure("No zoomed photo") }
+    try stage.key(14, "e", [.command, .shift])
+    try stage.clickField("Filename prefix")
+    try stage.write("edge")
+    guard stage.typed == "edge" else { throw Failure("G, D or E left the prefix field") }
+    try stage.key(36, "\r")
+    try stage.photoHasKeys(after: "Finishing the prefix")
+    guard lib.sheet == .export, lib.job == nil else { throw Failure("Typing Return started an export") }
+    try stage.key(53, "\u{1b}")
+    try stage.key(14, "e", [.command, .shift])
+    try waitFor("Lost the name on returning to Export") { stage.spoken.texts.contains("edge-0001.jpg") }
+    try stage.key(36, "\r")
+    try waitFor("Return left Export open: \(stage.state)") { lib.sheet == nil && lib.job == nil }
+    try stage.photoHasKeys(after: "Export")
+    guard lib.develop, lib.current == photo, lib.workspace.zoom == state.zoom, lib.workspace.sidebar == state.sidebar,
+          lib.workspace.inspector == state.inspector, lib.workspace.strip == state.strip,
+          try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["edge-0001.jpg"] else {
+        throw Failure("Export lost the photo, panels, zoom or file: \(stage.state)")
+    }
+
+    // The KB limit takes precedence. Leave without sending anything to the application.
+    lib.previousExport?.options.afterExport = .application(ExportApp.jpegmini)
+    try stage.key(14, "e", [.command, .shift])
+    try waitFor("The JPEG quality suggestion is missing") { stage.spoken.contains("Use 100%") }
+    try stage.click("Limit JPEG file size")
+    guard !stage.spoken.contains("Use 100%") else { throw Failure("The quality suggestion ignores the size limit") }
+    try stage.click("Limit JPEG file size")
+    try stage.click("Use 100%")
+    guard lib.exportDraft?.options.quality == 1, !stage.spoken.contains("Use 100%") else { throw Failure("Quality did not change") }
+    try stage.key(53, "\u{1b}")
     return true
 }
 
@@ -2156,17 +2239,19 @@ private struct LateField: View {
     lib.previousExport = try plan?.get()
     func open() throws {
         try stage.click(Page.export.rawValue)
-        try waitFor("Export does not offer the last folder: \(stage.spoken.texts)") { stage.spoken.texts.contains(folder.path) && stage.spoken.contains(tick) }
-        try stage.click(tick)
+        try waitFor("Export does not offer the last folder: \(stage.spoken.texts)") { stage.spoken.texts.contains(folder.folderLabel) && stage.spoken.contains(tick) }
     }
     try open()
+    try stage.click(tick)
     try stage.key(53, "\u{1b}")
-    guard lib.sheet == nil, try names().isEmpty, lib.previousExport?.options.includeLightroomEdits == false else { throw Failure("Escape kept the tick or wrote a file") }
+    guard lib.sheet == nil, try names().isEmpty, lib.previousExport?.options.includeLightroomEdits == false else { throw Failure("Escape saved the tick or wrote a file") }
 
     try open()
-    try waitFor("Export is not ready") { stage.spoken.contains("Export 2 photos") }
+    try waitFor("Export is not ready: \(stage.spoken.texts)") {
+        stage.spoken.all().contains { stage.spoken.label($0) == "Export 2 photos" && $0.value(forKey: "accessibilityEnabled") as? Bool == true }
+    }
     try stage.click("Export 2 photos")
-    try waitFor("Export did not start: \(lib.error ?? "")") { lib.sheet == nil }
+    try waitFor("Export did not start: \(stage.spoken.texts) \(lib.error ?? "")") { lib.sheet == nil }
     try waitFor("Export did not finish") { lib.job == nil }
     let written = ["raw-2.CR3", "raw-2.xmp", "raw.CR3", "raw.xmp"]
     guard try names() == written, try exposure("raw.xmp") == "1", try exposure("raw-2.xmp") == "-1",
@@ -2175,6 +2260,7 @@ private struct LateField: View {
                                          "Changed · Check the crop, which was made with Transform on · raw-2.CR3"] else {
         throw Failure("Export wrote \(try names()), \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
     }
+    try stage.click(Page.export.rawValue)
     try stage.click("Done")
     // The saved choice comes back with Export Again, which leaves what is there.
     try Data([1]).write(to: folder.appending(path: "raw.xmp"))
@@ -2182,6 +2268,7 @@ private struct LateField: View {
     try waitFor("Export Again did not finish") { lib.job == nil }
     guard try names() == written, try Data(contentsOf: folder.appending(path: "raw.xmp")) == Data([1]), try Data(contentsOf: raw.url) == bytes,
           lib.exportSummary?.title == "Nothing exported" else { throw Failure("Export Again changed files: \(lib.exportSummary?.title ?? "no summary")") }
+    try stage.click(Page.export.rawValue)
     try stage.click("Done")
 
     // No edits go along here, so Lightroom is no part of it, even when a drive without a Trash keeps the previous file.
@@ -2224,11 +2311,12 @@ private struct LateField: View {
     // Correcting the name keeps the folder and the subfolder choice.
     try stage.open(card, "Import 3 photos")
     try stage.click("Copy")
+    try stage.click("Change destination")
     try waitFor("Copy does not start in the last folder") { stage.spoken.contains("Picked") }
     try stage.clickField("Photographer")
     for (code, text) in [(UInt16(11), "B"), (31, "o"), (11, "b")] { try stage.key(code, text) }
     try stage.click("Picked")
-    try waitFor("The folder was not chosen: \(stage.spoken.texts)") { stage.spoken.texts.contains { $0.hasPrefix("Picked / Bob,") } }
+    try waitFor("The folder was not chosen: \(stage.spoken.texts)") { stage.spoken.texts.contains { $0.hasPrefix("Picked / Bob\n") } }
     try stage.click("Create photographer subfolder")
     try stage.clickField("Photographer")
     for (code, text) in [(UInt16(49), " "), (1, "S")] { try stage.key(code, text) }
@@ -2415,9 +2503,10 @@ private struct LateField: View {
     }
     guard spoken.texts.contains("Import leaves out 1 video and 2 other files") else { throw Failure("Import does not say what it leaves out: \(spoken.texts)") }
     try stage.click("Copy")
+    try stage.click("Change destination")
     try waitFor("DROP 2 is not offered") { spoken.contains("DROP 2") }
     try stage.click("DROP 2")
-    try waitFor("DROP 2 was not chosen: \(spoken.texts)") { spoken.texts.contains { $0.hasPrefix("DROP 2, 5 photos") } }
+    try waitFor("DROP 2 was not chosen: \(spoken.texts)") { spoken.texts.contains { $0.contains("DROP 2\n5 photos") } }
     try stage.click("Import 5 photos")
     try done("DROP 2")
     guard try names(drop2) == late, lib.photos.count == count + 5 else { throw Failure("DROP 2 has \(try names(drop2)), project \(lib.photos.count)") }
@@ -2438,7 +2527,7 @@ private struct LateField: View {
     guard spoken.texts.contains("5 photos are already in DROP 2"), spoken.isSelected(pair), !spoken.isSelected("6.jpg") else {
         throw Failure("Import trusts a drive that is away: \(spoken.texts)")
     }
-    try stage.click("Cancel")
+    try stage.click("Clear")
     try manager.moveItem(at: away, to: drop1)
     lib.monitor?.request()
     try done("The drive")
@@ -2449,7 +2538,7 @@ private struct LateField: View {
     try waitFor("Import does not name both folders") { spoken.texts.contains("10 photos are already in DROP 1 and DROP 2") }
     try stage.click("Select photos already in the project")
     try stage.click("Copy")
-    try waitFor("DROP 2 was not kept: \(spoken.texts)") { spoken.texts.contains { $0.hasPrefix("DROP 2, 10 photos") } }
+    try waitFor("DROP 2 was not kept: \(spoken.texts)") { spoken.texts.contains { $0.contains("DROP 2\n10 photos") } }
     try stage.click("Import 10 photos")
     try done("Select them")
     guard try names(drop2) == late.union([pair, "1.xmp", "2.jpg", "3.jpg", "4.jpg", "5.jpg"]), lib.photos.count == count + 10 else {
@@ -2492,14 +2581,14 @@ private struct LateField: View {
     try none.open(plain, "Import 2 photos")
     guard !none.spoken.contains("Someone new…"), none.spoken.contains("Photographer") else { throw Failure("A project without names shows a list") }
     try none.click("Copy")
-    try none.click("Cancel")
+    try none.click("Clear")
 
     let one = try stage(["Ann Lee"])
     defer { one.close() }
     try one.open(plain, "Import 2 photos")
     guard order(one, ["Someone new…", "Ann Lee", "From the photo"]) == ["From the photo", "Ann Lee", "Someone new…"], one.spoken.isSelected("From the photo"),
           !one.spoken.isSelected("Ann Lee") else { throw Failure("One name: \(one.spoken.labels)") }
-    try one.click("Cancel")
+    try one.click("Clear")
 
     // Three, the last import by Cy.
     let three = try stage(["Ann Lee", long, "Cy Moss"]), lib = three.lib, spoken = three.spoken
@@ -2511,7 +2600,7 @@ private struct LateField: View {
     try three.click("Copy")
     guard order(three, names.sorted()) == names, spoken.isSelected("From the photo") else { throw Failure("Copy has another order or a choice") }
     try three.click("Ann Lee")
-    try waitFor("One click does not bring back the folder: \(spoken.texts)") { spoken.texts.contains { $0.hasPrefix("Ann’s work / Ann Lee, 2 photos") } }
+    try waitFor("One click does not bring back the folder: \(spoken.texts)") { spoken.texts.contains { $0.hasPrefix("Ann’s work / Ann Lee\n2 photos") } }
     // The keys go on from there, stop at the end and come back.
     try down(three)
     guard spoken.isSelected(long), !spoken.isSelected("Ann Lee") else { throw Failure("↓ does not choose the next one") }
@@ -2552,7 +2641,7 @@ private struct LateField: View {
     guard order(three, ["Cy Moss", "Ann Lee", "From the photo"]) == ["From the photo", "Ann Lee", "Cy Moss"], spoken.isSelected("From the photo") else {
         throw Failure("The camera chooses someone")
     }
-    try three.click("Cancel")
+    try three.click("Clear")
 
     // Thirty scroll. The panel keeps its size, also in the smallest window.
     let crowd = (1...30).map { String(format: "Person %02d", $0) }, many = try stage(crowd)
@@ -2624,7 +2713,7 @@ private struct LateField: View {
     expect("Cy Moss", "Add")
     try stage.click("Copy")
     expect("Cy Moss", "From Add to Copy")
-    try waitFor("Cy's folder is not back: \(spoken.texts)") { goes("Shoot / Cy Moss, 1 photo") }
+    try waitFor("Cy's folder is not back: \(spoken.texts)") { goes("Shoot / Cy Moss\n1 photo") }
 
     // Ann's folder is gone. Cy's must not take its place.
     try stage.click("Ann Lee")
@@ -2643,7 +2732,7 @@ private struct LateField: View {
     expect(nil, "Half a name")
     try type([(49, " "), (46, "M"), (31, "o"), (1, "s"), (1, "s")])
     expect("Cy Moss", "A known name, typed")
-    try waitFor("The typed name does not bring back the folder: \(spoken.texts)") { goes("Shoot / Cy Moss, 1 photo") }
+    try waitFor("The typed name does not bring back the folder: \(spoken.texts)") { goes("Shoot / Cy Moss\n1 photo") }
     try stage.click("Add")
     expect("Cy Moss", "From Copy to Add")
 
@@ -2660,7 +2749,7 @@ private struct LateField: View {
     try stage.photoHasKeys(after: "Escape while typing")
     try stage.open(one, "Import 1 photo")
     expect("From the photo", "Import after Escape")
-    try stage.click("Cancel")
+    try stage.click("Clear")
     guard wrong.isEmpty else { throw Failure(wrong.joined(separator: " | ")) }
     return true
 }
@@ -6270,9 +6359,9 @@ private final class CountedHost<Content: View>: NSHostingView<Content> {
     func isSelected(_ name: String) -> Bool {
         all().contains { label($0) == name && $0.responds(to: Selector(("isAccessibilitySelected"))) && $0.value(forKey: "accessibilitySelected") as? Bool == true }
     }
-    func press(_ name: String, last: Bool = false) throws {
-        let action = Selector(("accessibilityPerformPress")), named = all().filter { label($0) == name && $0.responds(to: action) }
-        guard let target = last ? named.last : named.first, target.perform(action) != nil else {
+    func press(_ name: String) throws {
+        let action = Selector(("accessibilityPerformPress"))
+        guard let target = all().first(where: { label($0) == name && $0.responds(to: action) }), target.perform(action) != nil else {
             throw Failure("VoiceOver cannot press \(name)")
         }
     }

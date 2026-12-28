@@ -88,6 +88,7 @@ struct Flowstate: App {
 
     init() {
         // Not from the window: with some homes it never appears in the background.
+        AfterExport.migrate()
         Self.started?(projects)
     }
 
@@ -162,7 +163,7 @@ struct Flowstate: App {
                     .disabled(projects.busy || library == nil)
                 Button("Import Lightroom Catalogue…") { projects.chooseClassic() }
                     .disabled(projects.busy || library == nil)
-                Button("Export…") { library?.show(.export) }.keyboardShortcut("e")
+                Button("Export…") { library?.exportSelection() }.keyboardShortcut("e")
                     .disabled(projects.busy || library?.current == nil)
                 Button("Export Again") { library?.exportAgain() }
                     .keyboardShortcut("e", modifiers: [.option, .shift, .command])
@@ -322,7 +323,14 @@ struct Workspace: View {
             let layout = WorkspaceLayout(size: geometry.size, leftVisible: state.sidebar && !state.full,
                                          rightVisible: state.inspector && !state.full && lib.active != nil)
             Group {
-                if let trial = lib.presetTrial {
+                if lib.page == .importing { Color.well }
+                else if lib.page == .export {
+                    if lib.exportSummary != nil || lib.exportProgress != nil {
+                        ExportProgress(lib: lib)
+                    } else if let draft = lib.exportDraft {
+                        ExportWorkspace(lib: lib, draft: draft)
+                    }
+                } else if let trial = lib.presetTrial {
                     trySelection(trial, size: geometry.size)
                 } else if let session = lib.comparison {
                     CompareView(lib: lib, session: session)
@@ -334,8 +342,12 @@ struct Workspace: View {
         .environment(\.focusPhoto, focusPhoto)
         .background(WorkspaceKeys(focus: lib.keyboard, presenting: lib.presenting, suspendHover: lib.suspendHover, handle: handle))
         .dropDestination(for: URL.self) { urls, _ in
-            guard !projects.busy, urls.count == 1, let url = urls.first else { return false }
-            return lib.findOriginal(url)
+            guard !projects.busy, let url = urls.first, urls.allSatisfy(\.isFileURL) else { return false }
+            // A single exported photo still finds the edit it came from.
+            if urls.count == 1, !url.hasDirectoryPath, !lib.photos.isEmpty { return lib.findOriginal(url) }
+            lib.droppedFiles = urls
+            lib.show(.importing)
+            return true
         }
         .studioOverlay(presented: lib.originalSearch != nil, cancel: lib.cancelPresentation) {
             if let search = lib.originalSearch { FindOriginal(lib: lib, search: search) }
@@ -392,8 +404,17 @@ struct Workspace: View {
                 .padding(Style.margin).frame(width: 420).dialogueSurface()
             }
         }
-        .studioOverlay(presented: lib.sheet != nil, modal: lib.page == .library || lib.page == .develop, cancel: lib.cancelPresentation) {
-            if let sheet = lib.sheet {
+        .overlay {
+            if let draft = lib.importDraft {
+                ImportWorkspace(lib: lib, projects: projects).id(draft)
+                    .accessibilityElement(children: .contain)
+                    .opacity(lib.page == .importing ? 1 : 0)
+                    .disabled(lib.page != .importing).allowsHitTesting(lib.page == .importing)
+                    .accessibilityHidden(lib.page != .importing)
+            }
+        }
+        .studioOverlay(presented: lib.dialogue != nil, cancel: lib.cancelPresentation) {
+            if let sheet = lib.dialogue {
                 Group {
                     switch sheet {
                     case .savePreset, .renamePreset:
@@ -405,7 +426,6 @@ struct Workspace: View {
                     case .perspective:
                         if let photo = lib.sheetSource { PerspectiveGuides(lib: lib, drawn: photo) }
                     case .classicImport: ClassicSheet(lib: lib, project: projects.title)
-                    case .ingest: ImportWorkspace(lib: lib).padding([.horizontal, .bottom], 12)
                     case .findOriginals: FindOriginals(lib: lib)
                     case .statistics: StatisticsSheet(photos: lib.statisticsPhotos, scope: lib.scope.title, dismiss: lib.cancelPresentation)
                     default: Dialog(lib: lib, sheet: sheet)
@@ -432,11 +452,6 @@ struct Workspace: View {
                         Button("Replace", role: .destructive) { lib.confirmReplacement() }
                     }.buttonStyle(StudioButtonStyle())
                 }.padding(Style.margin).frame(maxWidth: 400).dialogueSurface()
-            }
-        }
-        .studioOverlay(presented: lib.exportSummary != nil, cancel: lib.cancelPresentation) {
-            if let summary = lib.exportSummary {
-                ExportResults(lib: lib, summary: summary)
             }
         }
         .studioOverlay(presented: lib.error != nil, cancel: lib.cancelPresentation) {
@@ -675,7 +690,13 @@ struct Workspace: View {
                 }
             }
             Spacer(minLength: 2)
+            if let summary = lib.exportSummary {
+                Button(summary.title) { lib.show(.export) }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
+            }
             if lib.job != nil {
+                if lib.exportProgress != nil {
+                    Button(lib.status) { lib.show(.export) }.fixedSize()
+                }
                 ProgressView().controlSize(.small)
                 Button("Stop") { lib.stopJob() }.buttonStyle(StudioButtonStyle(height: 20))
             } else if lib.checkingOriginals {
@@ -687,7 +708,7 @@ struct Workspace: View {
                 Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
             if let warning = lib.active?.edits.masks?.maskWarning { Text(warning) }
-            else if lib.status != "Ready", !lib.checkingOriginals || lib.job != nil { Text(lib.status).lineLimit(1).help(lib.status) }
+            else if lib.exportProgress == nil, lib.status != "Ready", !lib.checkingOriginals || lib.job != nil { Text(lib.status).lineLimit(1).help(lib.status) }
             if let folder = lib.exportedFolder {
                 Button("Show in Finder") { Finder.show(folder) }
             }
@@ -1082,6 +1103,26 @@ struct Workspace: View {
             if !event.isARepeat { lib.cancelPresentation() }
             return true
         }
+        if lib.page == .export, lib.job == nil, lib.exportSummary == nil, !lib.asking, [36, 76].contains(event.keyCode),
+           event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) {
+            if !event.isARepeat { lib.exportAsked = true }
+            return true
+        }
+        if lib.page == .importing || lib.page == .export, !lib.asking, let input = WorkspaceShortcut.input(event),
+           let key = WorkspaceShortcut.resolve(input, modifiers: event.modifierFlags) {
+            switch key {
+            case .grid, .develop, .loupe:
+                lib.sheet = nil
+                if lib.current != nil { lib.send(key) }
+                lib.keyboard.photoAsked += 1
+            case .navigate(let step, false) where lib.page == .export && lib.job == nil && lib.exportSummary == nil:
+                lib.exportDraft?.move(step)
+            case .export: lib.exportSelection()
+            case .ingest: lib.show(.importing)
+            default: return false
+            }
+            return true
+        }
         // A number opens a moment before it has the keyboard. Digits typed meanwhile must not rate the photo.
         if let entry = lib.keyboard.entry {
             if entry.takeKeyboard() { entry.window?.sendEvent(event) }
@@ -1168,7 +1209,7 @@ struct Workspace: View {
         guard let photo = lib.active else { return false }
         if lib.send(key) || lib.cull(key) { return true }
         switch key {
-        case .export: lib.show(.export)
+        case .export: lib.exportSelection()
         case .adjust(let direction, let coarse, let fine):
             guard let adjustment else { return false }
             adjustment.step(direction, coarse: coarse, fine: fine, in: lib)

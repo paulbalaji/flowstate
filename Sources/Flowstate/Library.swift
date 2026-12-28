@@ -645,8 +645,12 @@ final class Library {
         search.current(in: photos, model: model)
     }
     /// A question or message, also in front of Import and Export.
-    var asking: Bool { presetTrial != nil || upgrade != nil || originalSearch != nil || error != nil || exportSummary != nil || replacement != nil }
+    var asking: Bool { presetTrial != nil || upgrade != nil || originalSearch != nil || error != nil || replacement != nil }
     var presenting: Bool { asking || sheet != nil }
+
+    // Pages and dialogues share selection capture and tool confirmation. Only a dialogue covers the workspace.
+    var dialogue: Sheet? { page == .importing || page == .export ? nil : sheet }
+    @ObservationIgnored private var returnTo: Sheet?
 
     func cancelPresentation() {
         if error != nil {
@@ -655,12 +659,16 @@ final class Library {
             while undo?.redoActionName == "Retry Undo" { undo?.redo() }
             while undo?.undoActionName == "Retry Redo" { undo?.undo() }
         } else if replacement != nil { replacement = nil }
-        else if exportSummary != nil { exportSummary = nil }
         else if originalSearch != nil { originalSearch = nil }
         else if subsetAction != nil { subsetAction = nil }
         else if upgrade != nil { upgrade = nil }
         else if presetTrial != nil { endTrial() }
         else if sheet == .classicImport { closeClassic() }
+        else if sheet == nil, exportSummary != nil { exportSummary = nil; exportBatch = nil }
+        else if let previous = returnTo, job == nil {
+            sheet = previous
+            returnTo = nil
+        }
         else { sheet = nil }
     }
 
@@ -691,6 +699,9 @@ final class Library {
     private(set) var editingSnapshot: Photo.Snapshot?
     var sheet: Sheet? {
         didSet {
+            if oldValue != sheet {
+                returnTo = (oldValue == .ingest && sheet == .export || oldValue == .export && sheet == .ingest) ? oldValue : nil
+            }
             if sheet != nil { burstOffer = nil }
             subsetAction = nil
             // Capture the selection only after committing the active tool.
@@ -703,14 +714,30 @@ final class Library {
             switch sheet {
             case .snapshot, .removePhoto, .savePreset:
                 whenOpened = (active.map { [$0] } ?? [], active)
-            case .album, .credit, .time, .export, .findOriginals, .copySettings, .syncSettings, .perspective:
+            case .export:
+                let draft = exportDraft ?? ExportDraft()
+                let targets = draft.ids.compactMap { id in model.find(id).map { photos[$0] } }
+                if targets.isEmpty || exportNotice != nil { draft.select(selection, active: current) }
+                else {
+                    draft.ids = targets.map(\.id)
+                    if !draft.ids.contains(where: { $0 == draft.current }) {
+                        draft.current = draft.ids.first { !draft.removed.contains($0) }
+                    }
+                    if draft.current == nil { draft.removed = []; draft.current = draft.ids.first }
+                }
+                whenOpened = (targets.isEmpty || exportNotice != nil ? selection : targets, active)
+                exportDraft = draft
+            case .album, .credit, .time, .findOriginals, .copySettings, .syncSettings, .perspective:
                 whenOpened = (selection, active)
             default:
                 whenOpened = ([], nil)
             }
             if let sheetSource { readOrientation(of: [sheetSource]) }
             if sheet == nil { editingPreset = nil }
-            if sheet != .export { exportNotice = nil }
+            if sheet != .export { exportNotice = nil; exportAsked = false }
+            if sheet == .ingest, importDraft == nil || offeredCard != nil || !reviewAdditions.isEmpty || !droppedFiles.isEmpty {
+                importDraft = UUID()
+            }
             if sheet != .ingest { reviewAdditions = [] }
             if sheet != .findOriginals { reviewingMoves = false; locatingFolder = nil }
         }
@@ -723,6 +750,17 @@ final class Library {
     var reviewAdditions = [URL]()
     var locatingFolder: URL?
     var reviewingMoves = false
+    // Only a new source, explicit cancellation or a confirmed import ends a draft.
+    var importDraft: UUID?
+    var droppedFiles = [URL]()
+    var recentSources = [URL]()
+    func discardImport() {
+        importDraft = nil
+        droppedFiles = []
+        offeredCard = nil
+        if job == nil { importCards.removeAll() }
+        if sheet == .ingest { sheet = nil }
+    }
     var offeredCard: URL?
     var importCards = Set<URL>()
     /// The photos of the last export that have no file yet.
@@ -2463,6 +2501,9 @@ final class Library {
         let details: [String]
         let retry: DeliveryBatch?
     }
+    var exportDraft: ExportDraft?
+    var exportAsked = false
+    var exportBatch: DeliveryBatch?
     var exportSummary: ExportSummary?
     var exportedFolder: URL?
     var exportNotice: String?
@@ -2473,8 +2514,9 @@ final class Library {
     var previousExport: DeliveryBatch.Previous? {
         get {
             if let known = Self.savedExport { return known }
-            let saved = UserDefaults.standard.data(forKey: "previousExport")
+            var saved = UserDefaults.standard.data(forKey: "previousExport")
                 .flatMap { try? JSONDecoder().decode(DeliveryBatch.Previous.self, from: $0) }
+            if saved?.options.afterExport == nil { saved?.options.afterExport = AfterExport.saved }
             Self.savedExport = .some(saved)
             return saved
         }
@@ -2484,8 +2526,20 @@ final class Library {
         }
     }
 
+    func exportSelection() {
+        guard canShow(.export) else { return }
+        if job == nil {
+            if let draft = exportDraft, draft.ids != selection.map(\.id) { draft.select(selection, active: current) }
+            exportSummary = nil
+            exportBatch = nil
+        }
+        show(.export)
+    }
+
     func exportAgain() {
         guard job == nil, !presenting, !selected.isEmpty, WorkspaceKeys.finishEntry(), keepTool(), draft == nil else { return }
+        exportSummary = nil
+        exportBatch = nil
         guard let previous = previousExport else {
             exportNotice = "No previous export. Choose a folder."
             sheet = .export
@@ -2524,6 +2578,8 @@ final class Library {
         guard let summary = exportSummary else { return }
         let ids = Set(summary.groups.flatMap { $0.items.map { $0.source.id } })
         exportSummary = nil
+        exportBatch = nil
+        sheet = nil
         if reveal(ids).count != ids.count { recall(SavedFilter(name: "")) }
         send(.grid)
         select(ids)
@@ -2540,16 +2596,17 @@ final class Library {
 
     private func startExport(_ batch: DeliveryBatch) {
         sheet = nil
+        exportDraft = nil
+        exportSummary = nil
         // Export can have asked about existing files in the meantime.
         let batch = batch.updating { latest($0) }
         run(wait: Self.exportWait) { [self] in try await deliver(batch) }
     }
 
     private func deliver(_ batch: DeliveryBatch) async throws {
+        exportBatch = batch
         previousExport = batch.previous
-        if batch.options.format.includesJPEG, await JPEGmini.application() != nil {
-            UserDefaults.standard.set(batch.options.jpegmini, forKey: "openExportsInJPEGmini")
-        }
+        if batch.options.format != .raw { batch.options.action.remember() }
         try Task.checkCancellation()
         let generation = jobGeneration
         journal = Catalogue.Journal(catalogue)
@@ -2579,17 +2636,18 @@ final class Library {
         if !skipped.isEmpty { status += "  ·  \(skipped.count) skipped" }
         if missing.count > stopped { status += "  ·  \(missing.count - stopped) failed" }
         if stopped > 0 { status += "  ·  \(stopped) unfinished" }
-        let rendered = results.compactMap(\.renderedJPEG)
+        let rendered = results.compactMap(\.renderedFile)
         var handoffFailed = false
-        if batch.options.jpegmini && !rendered.isEmpty && !Task.isCancelled {
+        let action = batch.options.action
+        if action != .nothing, !rendered.isEmpty, !Task.isCancelled {
             do {
-                try await JPEGmini.open(rendered)
+                try await action.open(rendered)
                 try Task.checkCancellation()
-                status += "  ·  Sent \(rendered.count) to JPEGmini"
+                if case .application(let app) = action { status += "  ·  Sent \(rendered.count) to \(app.name)" }
             } catch is CancellationError { }
             catch {
                 handoffFailed = true
-                details.insert("JPEGmini handoff failed. \(error.localizedDescription)", at: 0)
+                details.insert("\(action.title) failed. The exported files are still on disk. \(error.localizedDescription)", at: 0)
             }
         }
         guard generation == jobGeneration else { return }
@@ -2603,6 +2661,7 @@ final class Library {
         if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, lightroom.isEmpty, !handoffFailed, written > 0,
            !results.contains(where: \.retainedPrevious) {
             exportedFolder = batch.folder
+            exportBatch = nil
             return
         }
         let title: String
@@ -3050,7 +3109,7 @@ extension Library {
     }
 
     func reviewClassic(_ url: URL) {
-        guard job == nil, !presenting, WorkspaceKeys.finishEntry() else { return }
+        guard job == nil, (!presenting || sheet == .ingest), WorkspaceKeys.finishEntry() else { return }
         classicPlan = nil
         classicDone = false
         classicProgress = 0

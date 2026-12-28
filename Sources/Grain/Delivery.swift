@@ -47,19 +47,21 @@ package struct Delivery: Sendable {
         var replacesEdits = false
         var skip: String?
         var problem: String?
+        var numberedFrom: String?
     }
     fileprivate enum Kind { case jpeg, tiff, original }
 
     package var didPublish: (@Sendable (Int32) throws -> Void)?
     fileprivate var outputs = [Output]()
     fileprivate var missingRaw: String?
+    fileprivate var members = [Photo.ID]()
     package var photoIDs: [Photo.ID] { outputs.map(\.source.id) }
     package var filenames: [String] { outputs.map(\.name) }
 }
 
 // Only the rendering branch can create a handoff. Recheck the output after
 // the entire batch, since another app may replace an early file meanwhile.
-package struct RenderedJPEG: Sendable {
+package struct RenderedFile: Sendable {
     private let url: URL
     private let stamp: FileStamp
     private let digest: String
@@ -296,7 +298,7 @@ private func replace(_ url: URL, confirmed: FileStamp, previousDigest: String,
 }
 
 package struct DeliveryReport: Sendable {
-    package fileprivate(set) var renderedJPEG: RenderedJPEG?
+    package fileprivate(set) var renderedFile: RenderedFile?
     package fileprivate(set) var written = [URL]()
     package fileprivate(set) var replaced = [URL: String]()
     package fileprivate(set) var retainedPrevious = false
@@ -398,7 +400,7 @@ package struct DeliveryReport: Sendable {
         }
         if case .kept = previous { retainedPrevious = true }
         replaced[url] = previous?.note
-        if output.kind == .jpeg { renderedJPEG = RenderedJPEG(url, stamp: published, digest: expected) }
+        if output.kind != .original { renderedFile = RenderedFile(url, stamp: published, digest: expected) }
         if let lightroom { self.lightroom.append((output.name, lightroom.notes)) }
         written.append(url)
     }
@@ -547,6 +549,8 @@ extension ExportOptions {
             let source = selection[plan.source]
             var item = Delivery()
             let raw = plan.raw.map { selection[$0] }
+            item.members = [plan.raw, plan.jpeg].compactMap { $0.map { selection[$0].id } }
+            if item.members.isEmpty { item.members = [source.id] }
             if format.includesJPEG, let slot = plan.jpeg {
                 var jpeg = selection[slot]
                 if example == nil, slot != plan.raw, let raw, raw.hasDeliveryEdits, !jpeg.hasDeliveryEdits { jpeg = raw }
@@ -576,7 +580,9 @@ package struct DeliveryBatch: Sendable {
     // Remember the destination and choices, never a selection or an authorisation to replace files.
     package struct Previous: Codable, Sendable {
         fileprivate let location: WriteLocation
-        package let options: ExportOptions
+        package var options: ExportOptions
+
+        package var folder: URL { location.folder }
 
         @concurrent package func availableFolder() async -> URL? {
             let folder = URL(fileURLWithPath: location.folder.path, isDirectory: true)
@@ -612,6 +618,40 @@ package struct DeliveryBatch: Sendable {
             }
         }
         return batch
+    }
+
+    /// The same names, pairs and conflicts as the job, without publishing anything.
+    package var names: [Photo.ID: String] {
+        var names = [Photo.ID: String]()
+        for plan in plans {
+            let label = plan.filenames.joined(separator: " + ")
+            for id in plan.members.isEmpty ? plan.photoIDs : plan.members { names[id] = label }
+        }
+        return names
+    }
+
+    /// JPEG + RAW pairs can draw from the edits of either photo.
+    package var paired: [Photo.ID: Photo] {
+        var pairs = [Photo.ID: Photo]()
+        for plan in plans where plan.members.count > 1 {
+            guard let source = plan.outputs.first?.source else { continue }
+            for id in plan.members where id != source.id { pairs[id] = source }
+        }
+        return pairs
+    }
+
+    package var pictures: [Photo] { plans.compactMap { $0.outputs.first?.source } }
+
+    package var warning: String? {
+        for plan in plans {
+            if let missing = plan.missingRaw { return missing + " · No RAW selected." }
+            for file in plan.outputs {
+                if let problem = file.problem ?? file.skip { return file.name + " · " + problem }
+                if let from = file.numberedFrom { return from + " exists. Saving as " + file.name + "." }
+                if file.replacing != nil { return file.name + " exists. Replace asks before overwriting." }
+            }
+        }
+        return nil
     }
 
     package var replacements: [String] {
@@ -682,6 +722,7 @@ extension Imaging {
                     var info = stat()
                     let exists = lstat(url.path, &info) == 0
                     let code = errno
+                    if name != output.name { output.numberedFrom = output.name }
                     output.name = name
                     if lightroom {
                         if LightroomCopy.sameFolder(output.source.url, folder) { output.skip = LightroomCopy.ownFolder }
@@ -804,17 +845,31 @@ extension Imaging {
         return report
     }
 
+    package func exportPreview(_ photo: Photo, options: ExportOptions) throws -> CGImage {
+        try Task.checkCancellation()
+        if options.format == .raw {
+            guard photo.isRaw else { throw Failure("No RAW selected for this photo.") }
+            return try preview(photo, edge: 2048, original: true)
+        }
+        return try exportPicture(photo, options: options, includeCredit: nil).image
+    }
+
+    private func exportPicture(_ photo: Photo, options: ExportOptions, includeCredit: Bool?) throws -> (image: CGImage, metadata: [CFString: Any]) {
+        if options.format == .tiff {
+            guard let space = options.space.space else { throw Failure("\(options.space.rawValue) is unavailable on this Mac.") }
+            return try exportFrame(photo, edge: options.longEdge, format: .RGBA16, outputSpace: space, includeCredit: includeCredit)
+        }
+        return try exportFrame(photo, edge: options.longEdge, format: .RGBA8, includeCredit: includeCredit)
+    }
+
     private func render(_ output: Delivery.Output, options: ExportOptions) throws -> (Data, Data?) {
         let photo = output.source
         if output.kind == .original { return (try Data(contentsOf: photo.url), nil) }
         return try autoreleasepool {
+            let (image, metadata) = try exportPicture(photo, options: options, includeCredit: options.includeCredit)
             if output.kind == .jpeg {
-                let (image, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA8, includeCredit: options.includeCredit)
                 return (try exportJPEG(image, options: options, metadata: metadata), Picture(image)?.signature)
             }
-            guard let space = options.space.space else { throw Failure("\(options.space.rawValue) is unavailable on this Mac.") }
-            let (image, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16, outputSpace: space,
-                                                    includeCredit: options.includeCredit)
             try Task.checkCancellation()
             return (try exportTIFF(image, metadata: metadata), Picture(image)?.signature)
         }

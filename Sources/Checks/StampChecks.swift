@@ -70,7 +70,7 @@ extension Checks {
             let rendered = try await engine.deliver(options.plan([photo])[0], folder: folder, options: options)
             guard let output = rendered.written.first else { throw Failure("Missing JPEG \(rendered.failed)") }
             try roundFile(output)
-            try expect(try rendered.renderedJPEG?.verifiedURL() == output, "post-processing at \(step) ns")
+            try expect(try rendered.renderedFile?.verifiedURL() == output, "post-processing at \(step) ns")
 
             let copy = folder.appending(path: photo.name)
             try Imaging.copyVerified(photo.url, to: copy, expected: photo.digest, flush: { fd in
