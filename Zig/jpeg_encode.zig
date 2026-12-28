@@ -460,9 +460,18 @@ const small = [3]Table{
 // file size limit needs to try more than one quality.
 fn quantisation(quality: f64) [3]Table {
     const q = quality * 100;
+    // Below 70%, spend fewer bits on detail before sacrificing the average
+    // colour of an 8 × 8 block. Anchors run from 10% to 70% in steps of ten.
+    const detail = [_]f64{ 6.6, 5.6, 4, 2.55, 1.7, 1.15, 1 };
+    const colour = [_]f64{ 24, 20, 15, 12, 9, 7, 6 };
+    const position = @min(6, q / 10 - 1);
+    const interval: usize = @min(5, @as(usize, @intFromFloat(position)));
+    const fraction = position - @as(f64, @floatFromInt(interval));
+    const scale = std.math.lerp(detail[interval], detail[interval + 1], fraction);
+    const average = std.math.lerp(colour[interval], colour[interval + 1], fraction);
     var result: [3]Table = undefined;
     for (&result, fine, small, 0..) |*dst, high, low, channel| {
-        for (dst, high, low) |*v, h, l| {
+        for (dst, high, low, 0..) |*v, h, l, i| {
             const a: f64 = @floatFromInt(h);
             const b: f64 = @floatFromInt(l);
             const delivery = @round(if (channel == 0) b * 1.09 else b * 1.04);
@@ -473,8 +482,10 @@ fn quantisation(quality: f64) [3]Table {
                 a + (delivery - a) * ((92 - q) / 12)
             else if (q >= 70)
                 delivery + (compact - delivery) * ((80 - q) / 10)
+            else if (channel != 0 and i == 0)
+                average
             else
-                compact * (1 + 3 * (70 - q) / q);
+                compact * scale;
             v.* = @intFromFloat(std.math.clamp(@round(step), 1, 255));
         }
     }
