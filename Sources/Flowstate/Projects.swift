@@ -130,13 +130,13 @@ final class Projects {
     private func fill() {
         guard filling == nil, !opening,
               let record = list.records.first(where: { $0.summary == nil && $0.id != current && !unreadable.contains($0.id) }) else { return }
-        let root = root, picture = list.picture(record.id)
+        let root = root, picture = list.picture(record.id), extras = list.extras(record.id)
         // A record that fails is tried again after the next start.
         unreadable.insert(record.id)
         filling = (record.file, Task {
             var read: (ProjectSummary, String?)?
             if let (record, file) = try? await locate(record), !Task.isCancelled {
-                let reader = Task.detached(priority: .utility) { try Self.read(record, at: file, root: root, picture: picture) }
+                let reader = Task.detached(priority: .utility) { try Self.read(record, at: file, root: root, picture: picture, extras: extras) }
                 read = try? await withTaskCancellationHandler { try await reader.value } onCancel: { reader.cancel() }
             }
             // Opened in the meantime: that knows better.
@@ -152,12 +152,13 @@ final class Projects {
         })
     }
 
-    nonisolated private static func read(_ record: ProjectRecord, at file: URL, root: URL, picture: URL) throws -> (ProjectSummary, String?) {
+    nonisolated private static func read(_ record: ProjectRecord, at file: URL, root: URL, picture: URL, extras: URL) throws -> (ProjectSummary, String?) {
         let photos = try Catalogue.read(file, cache: root)
-        let drawn = try Imaging(previews: root.appending(path: "Previews")).projectPicture(photos)
+        let imaging = Imaging(previews: root.appending(path: "Previews")), drawn = try imaging.projectPicture(photos)
         try Task.checkCancellation()
         guard record.matches(ProjectIdentity(at: file)) else { throw problem(record, .missing) }
         try drawn?.jpeg?.write(to: picture, options: .atomic)
+        if let choice = drawn?.extras { try? ProjectExtras.save(choice, to: extras, imaging) }
         return (ProjectSummary(photos), drawn?.key)
     }
 
@@ -218,28 +219,36 @@ final class Projects {
     }
 
     @ObservationIgnored private(set) var drawing: Task<Void, Never>?
+    /// The photos in the file beside the picture of the open project, once it is known to be up to date.
+    @ObservationIgnored private var extras: [Photo.ID]?
 
     /// Renews the picture of the open project behind everything else. Nothing waits for it.
     func draw() {
         guard let library, let current else { return }
-        let photos = library.photos, imaging = library.viewer, file = list.picture(current), before = drawing
+        let photos = library.photos, imaging = library.viewer, file = list.picture(current), others = list.extras(current), before = drawing
         drawing = Task {
             // One after the other, so that the latest photos win.
             await before?.value
             let known = list[current]?.picture
-            let drawn = await Task.detached(priority: .utility) { () -> Result<String?, Error> in
+            let drawn = await Task.detached(priority: .utility) { () -> Result<ProjectPicture?, Error> in
                 Result {
                     let known = FileManager.default.fileExists(atPath: file.path) ? known : nil
                     let picture = try imaging.projectPicture(photos, unless: known)
                     try picture?.jpeg?.write(to: file, options: .atomic)
-                    return picture?.key
+                    return picture
                 }
             }.value
-            guard case .success(let key) = drawn else { return }
+            guard case .success(let picture) = drawn else { return list.deleteExtras(current) }
+            let key = picture?.key
             // Without anything to draw from, the picture from before stays. Unless every photo is rejected or gone.
             let empty = photos.allSatisfy { $0.flag == .reject }
             if key != nil || empty { list.update(current, picture: key) }
-            if empty || list[current] == nil { list.deletePicture(current) }
+            if empty || list[current] == nil { return list.deletePicture(current) }
+            // The picture is on screen by now.
+            guard let choice = picture?.extras,
+                  (try? await Task.detached(priority: .utility) { try ProjectExtras.save(choice, to: others, imaging) }.value) != nil,
+                  list[current] != nil else { return list.deleteExtras(current) }
+            if current == self.current { extras = choice.photos }
         }
     }
 
@@ -251,6 +260,8 @@ final class Projects {
             list.update(current, picture: nil)
             list.deletePicture(current)
         }
+        // Nor may one that was rejected or removed turn up in it again.
+        if extras.map(library.keeps) != true { list.deleteExtras(current) }
     }
 
     /// Where the user can see it: over the open project, or in the place of one.
@@ -366,7 +377,7 @@ final class Projects {
                 remember()
                 library = next
                 let id = list.opened(db.projectURL ?? list.defaultFile, identity: identity, bookmark: bookmark, replacing: record?.id ?? repairing)
-                current = id
+                (current, extras) = (id, nil)
                 // Only Library on screen proves that it opens.
                 list.begin(id)
                 list.update(id, summary)

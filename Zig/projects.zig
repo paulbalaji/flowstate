@@ -3,6 +3,9 @@ const std = @import("std");
 const alloc = std.heap.c_allocator;
 
 const most = 9;
+const most_extras = 12;
+/// With fewer, a picture would show the same few photos over and over.
+const least_extras = 4;
 
 const Photo = extern struct {
     family: usize,
@@ -77,7 +80,7 @@ fn choose(photos: []const Photo, count: usize, moments: bool, out: []usize) !usi
         }
     }.less);
     const items = shown.items[0..if (moments) oneOfEach(photos, shown.items) else shown.items.len];
-    const wanted = @min(count, items.len, most);
+    const wanted = @min(count, items.len, most_extras);
     if (wanted == 0) return 0;
 
     var days: std.ArrayList([2]usize) = .empty;
@@ -87,10 +90,10 @@ fn choose(photos: []const Photo, count: usize, moments: bool, out: []usize) !usi
         days.items[days.items.len - 1][1] = at + 1;
     }
     // More days than photos: neighbouring days share one.
-    var parts: [most][2]usize = undefined;
+    var parts: [most_extras][2]usize = undefined;
     const n = @min(days.items.len, wanted);
     for (0..n) |k| parts[k] = .{ days.items[k * days.items.len / n][0], days.items[(k + 1) * days.items.len / n - 1][1] };
-    var share: [most]usize = @splat(1);
+    var share: [most_extras]usize = @splat(1);
     // What is left goes to the days with the most photos for each one shown.
     for (n..wanted) |_| {
         var next: ?usize = null;
@@ -125,7 +128,76 @@ fn choose(photos: []const Photo, count: usize, moments: bool, out: []usize) !usi
 }
 
 export fn sg_mosaic_choose(photos: [*]const Photo, length: usize, count: usize, moments: bool, slots: [*]usize) isize {
-    return @intCast(choose(photos[0..length], count, moments, slots[0..@min(count, most)]) catch return -1);
+    return @intCast(choose(photos[0..length], count, moments, slots[0..@min(count, most_extras)]) catch return -1);
+}
+
+fn extras(photos: []const Photo, shown: []const usize, out: []usize) !usize {
+    const rest = try alloc.dupe(Photo, photos);
+    defer alloc.free(rest);
+    const taken = try alloc.alloc(bool, photos.len);
+    defer alloc.free(taken);
+    @memset(taken, false);
+    for (shown) |i| taken[photos[i].family] = true;
+    for (rest) |*p| p.repeated = p.repeated or (p.family < taken.len and taken[p.family]);
+    // Nothing from the moments on show, unless little else is left.
+    var n = try choose(rest, most_extras, true, out);
+    if (n < least_extras) n = try choose(rest, most_extras, false, out);
+    std.mem.sort(usize, out[0..n], photos, struct {
+        fn less(all: []const Photo, a: usize, b: usize) bool {
+            return all[a].worth() > all[b].worth();
+        }
+    }.less);
+    return if (n < least_extras) 0 else n;
+}
+
+export fn sg_mosaic_extras(photos: [*]const Photo, length: usize, shown: [*]const usize, shown_count: usize, slots: *[most_extras]usize) isize {
+    return @intCast(extras(photos[0..length], shown[0..shown_count], slots) catch return -1);
+}
+
+const Turn = extern struct { frame: u32, extra: u32 };
+const most_turns = 12;
+
+/// Every frame but the largest has a turn before any has a second one.
+export fn sg_mosaic_turns(frames: [*]const Frame, count: usize, ratios: [*]const f64, extra_count: usize, seed: u64, turns: *[most_turns]Turn) usize {
+    if (count < 2 or count > most or extra_count < least_extras or extra_count > most_extras) return 0;
+    var random = std.Random.DefaultPrng.init(seed);
+    var largest: usize = 0;
+    for (0..count) |i| {
+        if (frames[i].width * frames[i].height > frames[largest].width * frames[largest].height) largest = i;
+    }
+    var order: [most]usize = undefined;
+    var n: usize = 0;
+    for (0..count) |i| if (i != largest) {
+        order[n] = i;
+        n += 1;
+    };
+    var on_show: [most]?usize = @splat(null);
+    var last_seen: [most_extras]usize = @splat(0);
+    var last: usize = largest;
+    var made: usize = 0;
+    while (made < most_turns) {
+        const before = made;
+        random.random().shuffle(usize, order[0..n]);
+        if (n > 1 and order[0] == last) std.mem.swap(usize, &order[0], &order[n - 1]);
+        for (order[0..n]) |frame| {
+            if (made == most_turns or frame == last) continue;
+            const tall = frames[frame].width < frames[frame].height;
+            var next: ?usize = null;
+            for (0..extra_count) |i| {
+                if ((ratios[i] < 1) != tall or std.mem.indexOfScalar(?usize, &on_show, i) != null) continue;
+                // The best that wasn't there yet, then the one that was away the longest.
+                if (next == null or last_seen[i] < last_seen[next.?]) next = i;
+            }
+            const extra = next orelse continue;
+            if (on_show[frame]) |gone| last_seen[gone] = made + 1;
+            on_show[frame] = extra;
+            turns[made] = .{ .frame = @intCast(frame), .extra = @intCast(extra) };
+            made += 1;
+            last = frame;
+        }
+        if (made == before) break;
+    }
+    return made;
 }
 
 const side = 16;
@@ -520,4 +592,79 @@ test "typing finds the first name with a word that starts like it" {
         .{ "ë", -1 },
         .{ "", -1 },
     }) |c| try testing.expectEqual(c[1], sg_wall_find(names, names.len, c[0].ptr, c[0].len));
+}
+
+test "extra photos are none of those on show, the best first, and enough or none" {
+    var random = std.Random.DefaultPrng.init(153);
+    const r = random.random();
+    var photos: [200]Photo = undefined;
+    for (0..300) |round| {
+        const length = r.uintLessThan(usize, if (round % 2 == 0) 20 else photos.len);
+        for (photos[0..length], 0..) |*p, i| p.* = .{
+            .family = if (i > 0 and r.uintLessThan(u8, 6) == 0) photos[i - 1].family else i,
+            .rating = r.uintLessThan(u8, 6),
+            .day = 20260601 + r.uintLessThan(u32, 3),
+            .second = r.uintLessThan(u32, 3000),
+            .flag = r.uintLessThan(u8, 3),
+            .hidden = r.uintLessThan(u8, 5) == 0,
+        };
+        var shown: [most]usize = undefined;
+        const m: usize = @intCast(sg_mosaic_choose(&photos, length, most, true, &shown));
+        var slots: [most_extras]usize = undefined;
+        const n: usize = @intCast(sg_mosaic_extras(&photos, length, &shown, m, &slots));
+        try testing.expect(n == 0 or (n >= least_extras and n <= most_extras));
+        for (slots[0..n], 0..) |slot, i| {
+            const p = photos[slot];
+            try testing.expect(!p.hidden and p.flag != 2);
+            for (shown[0..m]) |s| try testing.expect(photos[s].family != p.family);
+            for (slots[0..i]) |s| try testing.expect(photos[s].family != p.family and photos[s].worth() >= p.worth());
+        }
+    }
+    // Everything else is from the moment on show. Better that than nothing.
+    var burst: [8]Photo = undefined;
+    for (&burst, 0..) |*p, i| p.* = .{ .family = i, .day = 20260614, .second = 100 };
+    var slots: [most_extras]usize = undefined;
+    try testing.expectEqual(7, sg_mosaic_extras(&burst, 8, &.{3}, 1, &slots));
+    try testing.expectEqual(0, sg_mosaic_extras(&burst, 4, &.{3}, 1, &slots));
+}
+
+test "a photo turns up only in a frame of its shape, once at a time, and the largest frame stays" {
+    var random = std.Random.DefaultPrng.init(1530);
+    const r = random.random();
+    for (0..2000) |round| {
+        const count = 1 + r.uintLessThan(usize, most);
+        const n = r.uintLessThan(usize, most_extras + 1);
+        var shapes: [most]f64 = undefined;
+        for (shapes[0..count]) |*v| v.* = if (r.boolean()) 1.5 else 2.0 / 3.0;
+        var ratios: [most_extras]f64 = undefined;
+        for (ratios[0..n]) |*v| v.* = if (r.uintLessThan(u8, 3) == 0) 2.0 / 3.0 else 1.5;
+        var frames: [most]Frame = undefined;
+        _ = sg_mosaic_arrange(&shapes, count, 338, 334, 2, &frames);
+        var turns: [most_turns]Turn = undefined;
+        const made = sg_mosaic_turns(&frames, count, &ratios, n, round, &turns);
+        if (n < least_extras or count < 2) try testing.expectEqual(0, made);
+        var on_show: [most]?usize = @splat(null);
+        for (turns[0..made], 0..) |turn, i| {
+            const f = frames[turn.frame];
+            for (frames[0..count], 0..) |other, k| {
+                if (k != turn.frame and other.width * other.height > f.width * f.height) break;
+            } else for (frames[0..turn.frame]) |other| {
+                if (other.width * other.height == f.width * f.height) break;
+            } else return error.LargestFrameChanged;
+            try testing.expect(turn.extra < n and (ratios[turn.extra] < 1) == (f.width < f.height));
+            try testing.expect(i == 0 or turns[i - 1].frame != turn.frame);
+            for (on_show) |v| try testing.expect(v != turn.extra);
+            on_show[turn.frame] = turn.extra;
+        }
+        // Nothing stands in the way: all twelve, and every photo once first.
+        const wide = for (ratios[0..n]) |v| {
+            if (v < 1) break false;
+        } else for (frames[0..count]) |f| {
+            if (f.width < f.height) break false;
+        } else true;
+        if (wide and count > 2 and n > count) {
+            try testing.expectEqual(most_turns, made);
+            for (turns[0..n], 0..) |turn, i| for (turns[0..i]) |t| try testing.expect(t.extra != turn.extra);
+        }
+    }
 }

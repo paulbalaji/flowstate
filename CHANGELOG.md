@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The top of the window is one bar instead of two, which leaves more room for photos. Your project is beside the window’s buttons. Click it to see all projects and again to go back. Import, Library, Develop and Export are on the right, with a line under the one you are in. While you export, the line under Export fills.
 - Drag the window by the empty part of the bar. Double-click there to zoom or minimise it, as set in System Settings.
 - Projects: the margins are equal and pictures stand further apart. The name and the day you last opened a project share one line, the number of photos and their dates the next. Rest the pointer on a project to see its drive.
+- Rest the pointer on a project and more of its photos take turns in the picture. The largest photo stays. This starts once you have opened the project in this version. Nothing moves with Reduce Motion or in Low Power Mode.
 - The Import and Export buttons at the bottom left of Library are gone. Use the bar, ⇧⌘I or ⇧⌘E.
 - F5 no longer hides the bar, because the window’s buttons are in it. Shift-Tab still hides all panels and F shows only the photo.
 - Nearby detail comes into focus faster as you move around an edited photo at 100% on Macs with 16 GB of memory or more.

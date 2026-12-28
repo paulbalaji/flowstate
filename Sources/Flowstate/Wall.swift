@@ -148,8 +148,9 @@ private struct ProjectTile: View {
     let layout: sg_wall
     let outlined: Bool
     fileprivate static let plate = RoundedRectangle(cornerRadius: 6)
-    @ViewState private var picture: CGImage?
+    @ViewState private var picture: (key: String, image: CGImage)?
     @ViewState private var hovering = false
+    @ViewState private var pointer = OtherPhotos.Pointer()
 
     private var current: Bool { record.id == projects.current }
     private var words: ProjectWords { ProjectWords(record, projects.places[record.id], mounted: projects.mounted, current: current) }
@@ -160,8 +161,14 @@ private struct ProjectTile: View {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack {
                     Color(white: 30 / 255)
-                    if let picture { Image(decorative: picture, scale: 2).resizable() }
-                    else if record.summary?.photos == 0 { Text("No photos yet") }
+                    if let picture {
+                        Image(decorative: picture.image, scale: 2).resizable()
+                        if hovering, usable, case .ready = projects.places[record.id] {
+                            OtherPhotos(projects: projects, project: record.id, picture: picture, pointer: pointer, visit: pointer.visit)
+                                .id(pointer.visit)
+                                .transition(.opacity.animation(OtherPhotos.back))
+                        }
+                    } else if record.summary?.photos == 0 { Text("No photos yet") }
                     // Without a picture of a project that was read, there's nothing to show, as with only rejects.
                     else if record.summary == nil { Text("Preview unavailable") }
                 }.frame(width: layout.picture_width, height: layout.picture_height)
@@ -182,7 +189,12 @@ private struct ProjectTile: View {
             .overlay { if outlined { Self.plate.strokeBorder(Color.active, lineWidth: 1.5) } }
             .contentShape(Rectangle())
         }
-        .buttonStyle(TileStyle(hovering: hovering)).focusable(false).disabled(!usable).onHover { hovering = $0 }
+        .buttonStyle(TileStyle(hovering: hovering)).focusable(false).disabled(!usable)
+        .onContinuousHover {
+            pointer.moved = .now
+            let here = if case .active = $0 { true } else { false }
+            if hovering != here { (hovering, pointer.visit) = (here, pointer.visit + 1) }
+        }
         .help(([record.file.path] + [words.away].compactMap { $0 }).joined(separator: "\n"))
         .contextMenu {
             Button("Show in Finder") { Finder.reveal(record.file) }
@@ -193,9 +205,9 @@ private struct ProjectTile: View {
         .accessibilityLabel(([record.name] + words.spoken).filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(current ? .isSelected : [])
         .task(id: record.picture) {
-            guard record.picture != nil else { picture = nil; return }
+            guard let key = record.picture else { picture = nil; return }
             let file = projects.list.picture(record.id)
-            picture = await Task.detached(priority: .userInitiated) { ProjectWords.read(file) }.value
+            picture = await Task.detached(priority: .userInitiated) { ProjectWords.read(file) }.value.map { (key, $0) }
         }
     }
 
@@ -206,6 +218,92 @@ private struct ProjectTile: View {
             Spacer(minLength: 0)
             Text(right).foregroundStyle(Color.quietInk).fixedSize()
         }.foregroundStyle(warns ? Color.warning : .quietInk)
+    }
+}
+
+/// While the pointer rests on a project, more of its photos take turns in the picture. The largest one stays, and the
+/// saved picture under this never changes.
+struct OtherPhotos: View {
+    /// Not observed, so that moving the pointer draws nothing.
+    final class Pointer {
+        var moved = ContinuousClock.now
+        /// Changes when it comes and when it leaves.
+        var visit = 0
+    }
+
+    let projects: Projects
+    let project: ProjectRecord.ID
+    let picture: (key: String, image: CGImage)
+    let pointer: Pointer
+    /// SwiftUI keeps this until it has faded, also if the pointer is back by then. That one is another visit.
+    let visit: Int
+    @Environment(\.controlActiveState) private var window
+    @ViewState private var shown = [(turn: Int, image: CGImage)]()
+    @ViewState private var menu = false
+    /// Changes when the wall scrolls.
+    @ViewState private var scrolled = 0
+
+    fileprivate static let back = Animation.linear(duration: 0.2)
+    /// Reduce Motion and Low Power Mode.
+    @MainActor static var quiet = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled }
+    /// The checks don't wait as long as people do, and count what still runs.
+    @MainActor static var pace = 1.0
+    @MainActor private(set) static var running = 0
+    @MainActor private(set) static var turns = 0
+
+    private struct Moment: Equatable {
+        let picture: String, active: Bool, scrolled: Int
+    }
+
+    var body: some View {
+        ZStack { ForEach(shown, id: \.turn) { Image(decorative: $0.image, scale: 2).resizable().transition(.opacity) } }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                GeometryReader { place in
+                    Color.clear.onChange(of: place.frame(in: .global).origin) {
+                        pointer.moved = .now
+                        if !shown.isEmpty { scrolled += 1 }
+                    }
+                }
+            }
+            .allowsHitTesting(false)
+            .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in menu = true }
+            .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in menu = false }
+            .task(id: Moment(picture: picture.key, active: window == .key && !menu, scrolled: scrolled)) {
+                Self.running += 1
+                await takeTurns()
+                Self.running -= 1
+            }
+    }
+
+    private var goesOn: Bool { !Task.isCancelled && pointer.visit == visit && !Self.quiet() }
+
+    private func takeTurns() async {
+        if !shown.isEmpty { withAnimation(Self.back) { shown = [] } }
+        guard window == .key, !menu, !Self.quiet() else { return }
+        pointer.moved = .now
+        let rest = Duration.seconds(0.45 * Self.pace)
+        while pointer.moved.duration(to: .now) < rest {
+            guard (try? await Task.sleep(for: rest - pointer.moved.duration(to: .now))) != nil else { return }
+        }
+        // A photo that was just rejected is still in the file until then.
+        await projects.drawing?.value
+        let file = projects.list.extras(project), key = picture.key
+        guard goesOn, projects.list[project]?.picture == key,
+              let extras = await Task.detached(priority: .userInitiated, operation: { ProjectExtras(file, of: key) }).value else { return }
+        var image = picture.image
+        for (index, turn) in extras.turns().enumerated() {
+            let before = image
+            guard goesOn, let next = await Task.detached(priority: .userInitiated, operation: { extras.draw(turn, on: before) }).value, goesOn else { break }
+            image = next
+            Self.turns += 1
+            withAnimation(.easeInOut(duration: 0.7 * Self.pace)) { shown.append((index, next)) }
+            try? await Task.sleep(for: .seconds(1.8 * Self.pace))
+            guard !Task.isCancelled else { return }
+            // Covered by the last one since its fade ended.
+            shown.removeFirst(shown.count - 1)
+        }
+        if Self.quiet(), !shown.isEmpty { withAnimation(Self.back) { shown = [] } }
     }
 }
 

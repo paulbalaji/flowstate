@@ -294,6 +294,7 @@ import os
         check("Projects: open, go back, type a name and use the arrows with real clicks and keys, and nothing opens during an export") {
             try checkWall(root)
         }
+        check("more photos take turns under the pointer, never a rejected one, and nothing moves or goes on when it shouldn’t") { try checkOtherPhotos(root) }
         check("One bar for the window’s buttons, the project and the four views, with clicks, drags, double-clicks and keys") { try checkTopBar(root) }
         check("nothing of a project runs or starts once another opens, Back Up holds the switch, and a rejected photo leaves the tile") {
             try checkSwitching(root)
@@ -801,6 +802,21 @@ class PointerWindow: NSWindow {
             try nextTurn("The window did not process the click")
             contentView?.layoutSubtreeIfNeeded()
         }
+    }
+
+    /// The pointer without a button. SwiftUI only listens after it came in through the view's own tracking area.
+    private var entered = false
+    func point(_ point: CGPoint) throws {
+        mouse = point
+        let time = ProcessInfo.processInfo.systemUptime
+        guard let host = contentView, let area = host.trackingAreas.first,
+              let enter = NSEvent.enterExitEvent(with: .mouseEntered, location: point, modifierFlags: [], timestamp: time, windowNumber: windowNumber, context: nil,
+                                                 eventNumber: 0, trackingNumber: unsafeBitCast(area, to: Int.self), userData: nil),
+              let move = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: time, windowNumber: windowNumber, context: nil,
+                                            eventNumber: 0, clickCount: 0, pressure: 0) else { throw Failure("No pointer") }
+        if !entered { host.mouseEntered(with: enter) }
+        entered = true
+        host.mouseMoved(with: move)
     }
 
     /// Clicks a slider's name, which gives it the keyboard and + and −. Works however small the window is.

@@ -10,6 +10,8 @@ package struct ProjectPicture: Sendable {
     package let key: String
     /// Nil if the picture from before shows the same.
     package let jpeg: Data?
+    /// Other photos for the same frames.
+    package let extras: ProjectExtras.Choice
 
     /// In points. Saved at twice that.
     static let size = CGSize(width: 338, height: 334)
@@ -21,33 +23,43 @@ package struct ProjectPicture: Sendable {
         return (cost, frames)
     }
 
-    fileprivate static func draw(_ thumbnails: [Thumbnail], _ frames: [sg_mosaic_frame]) throws -> CGImage {
-        let scale = 2.0
+    private static let scale = 2.0
+
+    static func context() throws -> CGContext {
         guard let context = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8,
                                       bytesPerRow: 0, space: Imaging.rgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
             throw Failure("Cannot draw the project’s picture.")
         }
+        context.interpolationQuality = .high
+        return context
+    }
+
+    static func fill(_ context: CGContext, _ frame: sg_mosaic_frame, with image: CGImage) {
+        // Whole pixels, so that the gaps stay sharp. Quartz counts from the bottom.
+        let left = (frame.x * scale).rounded(), right = ((frame.x + frame.width) * scale).rounded()
+        let top = (frame.y * scale).rounded(), bottom = ((frame.y + frame.height) * scale).rounded()
+        let area = CGRect(x: left, y: Double(context.height) - bottom, width: right - left, height: bottom - top)
+        let width = Double(image.width), height = Double(image.height)
+        let fill = max(area.width / width, area.height / height)
+        context.saveGState()
+        context.clip(to: area)
+        context.draw(image, in: CGRect(x: area.midX - width * fill / 2, y: area.midY - height * fill / 2,
+                                       width: width * fill, height: height * fill))
+        context.restoreGState()
+    }
+
+    fileprivate static func draw(_ thumbnails: [Thumbnail], _ frames: [sg_mosaic_frame]) throws -> CGImage {
+        let context = try context()
         let grey = 30.0 / 255
         context.setFillColor(CGColor(colorSpace: Imaging.rgb, components: [grey, grey, grey, 1])!)
         context.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height))
-        context.interpolationQuality = .high
         for (thumbnail, frame) in zip(thumbnails, frames) {
             try Task.checkCancellation()
             try autoreleasepool {
                 guard let source = CGImageSourceCreateWithData(thumbnail.data as CFData, nil), let image = Imaging.thumbnail(source, edge: 640) else {
                     throw Failure("Cannot read a saved preview.")
                 }
-                // Whole pixels, so that the gaps stay sharp. Quartz counts from the bottom.
-                let left = (frame.x * scale).rounded(), right = ((frame.x + frame.width) * scale).rounded()
-                let top = (frame.y * scale).rounded(), bottom = ((frame.y + frame.height) * scale).rounded()
-                let area = CGRect(x: left, y: Double(context.height) - bottom, width: right - left, height: bottom - top)
-                let width = Double(image.width), height = Double(image.height)
-                let fill = max(area.width / width, area.height / height)
-                context.saveGState()
-                context.clip(to: area)
-                context.draw(image, in: CGRect(x: area.midX - width * fill / 2, y: area.midY - height * fill / 2,
-                                               width: width * fill, height: height * fill))
-                context.restoreGState()
+                fill(context, frame, with: image)
             }
         }
         guard let image = context.makeImage() else { throw Failure("Cannot draw the project’s picture.") }
@@ -120,8 +132,7 @@ extension Imaging {
             return sg_mosaic_photo(photo, family: family < 0 ? index : family)
         }
         var found: [Int: Thumbnail] = [:]
-        func thumbnail(_ slot: Int) -> Bool {
-            if found[slot] != nil { return true }
+        func files(_ slot: Int) -> (edited: [URL], unedited: [URL]) {
             let photo = photos[slot]
             // Not `savedFile`, which asks the original's drive. The first one again, in case
             // the grid wrote it just now and removed the others.
@@ -135,6 +146,11 @@ extension Imaging {
             // The grid draws an edit without saving it. Until Loupe or Develop does, the photo before its edits stands in.
             let unedited = files([Self.key(photo, "grid"), Self.key(photo, "embedded")])
             let edited = photo.edits == photo.initialEdits ? [] : (try? gridKey(photo)).map { files([$0]) } ?? []
+            return (edited, unedited)
+        }
+        func thumbnail(_ slot: Int) -> Bool {
+            if found[slot] != nil { return true }
+            let (edited, unedited) = files(slot)
             for (index, file) in (edited + unedited).enumerated() {
                 guard let thumbnail = try? Thumbnail(file) else { continue }
                 found[slot] = thumbnail
@@ -172,6 +188,7 @@ extension Imaging {
         if chosen.count < 5 { chosen = try different(moments: false, limit: 60) }
         guard !chosen.isEmpty else { return nil }
 
+        var rest = all
         for slot in all.indices { all[slot].hidden = true }
         for slot in chosen { all[slot].hidden = false }
         let days = Set(chosen.map { all[$0].day }).count
@@ -186,6 +203,25 @@ extension Imaging {
         let thumbnails = best.0.map { found[$0]! }
         let names = thumbnails.map(\.name).joined(separator: "\n")
         let key = String(PreviewKey.hex(SHA256.hash(data: Data(names.utf8))).prefix(32))
-        return try ProjectPicture(key: key, jpeg: key == known ? nil : jpeg(ProjectPicture.draw(thumbnails, best.1.frames), quality: 0.88))
+        // Asks only whether their thumbnails are there. The first few without one make way for others.
+        func extras() throws -> [(photo: Photo, file: URL)] {
+            var slots = [Int](repeating: 0, count: Int(SG_MOSAIC_EXTRAS))
+            for _ in 0..<12 {
+                try Task.checkCancellation()
+                let count = sg_mosaic_extras(rest, rest.count, best.0, best.0.count, &slots)
+                guard count >= 0 else { throw Failure("Not enough memory.") }
+                let extras = slots.prefix(count).compactMap { slot in
+                    let (edited, unedited) = files(slot)
+                    let file = (edited + unedited).first(where: Self.exists)
+                    if file == nil { rest[slot].hidden = true }
+                    return file.map { (photos[slot], $0) }
+                }
+                if extras.count == count { return extras }
+            }
+            return []
+        }
+        let others = try extras()
+        return try ProjectPicture(key: key, jpeg: key == known ? nil : jpeg(ProjectPicture.draw(thumbnails, best.1.frames), quality: 0.88),
+                                  extras: .init(picture: key, frames: best.1.frames, files: others.map(\.file), photos: others.map(\.photo.id)))
     }
 }
