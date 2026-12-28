@@ -24,6 +24,8 @@ package struct Rendering: Codable, Hashable, Sendable {
     package var earlier: Earlier?
     // Older updates can still identify the only saved preview of an offline RAW.
     package var history: [Earlier]?
+    /// Every version this photo had before, the newest first.
+    var previous: [Earlier] { ((history ?? []) + [earlier].compactMap(\.self)).reversed() }
 }
 
 extension Photo {
