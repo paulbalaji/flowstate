@@ -1009,3 +1009,18 @@ With the 8 GiB policy on this Mac, neither build saved any section in five pairs
 One trace at `296d24c2` took 414 ms. Reading the prepared camera frame through its profile took 102 ms, Contrast and endpoints 29 ms, Highlights and Shadows 47 ms, Vibrance 36 ms, Texture 102 ms and Clarity 43 ms. The global passes still need the full image.
 
 One experiment to try next on an unmasked frame is to run the existing CPU Contrast and endpoint tables on completed rows while Metal profiles the next band. `profileRect` already divides the 6,336 rows into 25 submissions. Overlapping half of the 29 ms would save about 14 ms. This is an estimate. It assumes the tables are built once and the CPU and GPU have enough shared memory bandwidth.
+
+### Reject a shortcut from the Q3 mosaic to Fit (#140)
+
+**Keep native reconstruction for the first open.** We compared two shortcuts with flowstate at `61efbc21`, using the same 2,048 px Colour render on two upright Q3 originals. One was ISO 100 and one above the native refinement threshold. Neither was tuned. Strong edits were +3 EV, Shadows +100, Highlights −100, Texture and Clarity +60, white balance 2,850 K and tint −60. The table shows p99.9 ΔE00 in 8-bit sRGB against the normal reduction, before refinement. The target is below 1 without visible artefacts.
+
+| Reconstruction | ISO 100, plain | ISO 100, strong | High ISO, plain | High ISO, strong |
+|---|---:|---:|---:|---:|
+| 2×2 cells | 8.59 | 10.42 | 27.97 | 79.53 |
+| Bilinear | 7.07 | 8.66 | 4.21 | 28.49 |
+
+The cell probe integrated each Bayer phase over the mapped footprint, using a separate radial correction per colour. It reused the control's calibration and meter, omitting native colour noise reduction. Colour speckles were visible in the dark. Bilinear interpolation kept measured sites and mirrored edges, then used the existing lens correction, noise filter and reduction. It still changed over 30% of the high ISO picture by more than eight codes in at least one channel after strong edits. Both experiments ended here.
+
+On the ISO 100 file, reading and preparing the frame took 456 ms and 4.45 CPU s at the median, compared with 66 ms and 0.42 CPU s for the cells alone. Five alternating pairs after warm-up on the 48 GiB M5 Pro, one process peaking at 863 MB RSS across both paths. The comparison excludes verification, profiling and display. The cell timing is an optimistic bound, since it omits the meter and noise filter.
+
+**Keep native high ISO refinement too.** With normal colour noise reduction, replacing the settled 2,048 px picture with the reduced preview gave p99.9 ΔE00 of 3.61 on the Q3 and 3.60 on an α7 IV at ISO 12,800. Under the same strong edits those rose to 12.20 and 12.22. The profile and tone adjustments still depend on the samples averaged away.
