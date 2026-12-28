@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Add finishes sooner on the Mac’s internal drive when the Mac has at least 16 GB of memory. You can keep browsing and editing as photos arrive.
 - Nearby detail comes into focus faster as you move around an edited photo at 100% on Macs with 16 GB of memory or more.
 - RAW photos open faster on the Leica Q3, Nikon ZR, Canon EOS R6 Mark III, Canon EOS 5D Mark IV, Sony α7 IV and Ricoh GR III.
 - Grid updates faster after you apply a preset to many RAW photos.

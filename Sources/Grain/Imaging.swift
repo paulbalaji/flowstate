@@ -356,7 +356,7 @@ package actor Imaging {
         }
     }
 
-    init(exportingWith worker: Imaging) {
+    init(sharingContextWith worker: Imaging) {
         engine = EngineQueue()
         frames = OSAllocatedUnfairLock(initialState: [:])
         unreadable = OSAllocatedUnfairLock(initialState: [])

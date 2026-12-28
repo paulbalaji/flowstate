@@ -2166,51 +2166,68 @@ final class Library {
         var changed = [Photo.ID]()
         var receipts = OriginalAudit.Receipts()
         var failures = [String]()
-        while let slot = queue.next() {
-            let file = files[slot]
-            workingFile = file.lastPathComponent
-            unfinished?.left = files.count - queue.progress.completed
-            status = "Adding \(queue.progress.completed+1) of \(files.count)  ·  \(file.lastPathComponent)"
-            do {
-                try Task.checkCancellation()
-                guard let pending = model.find(PathKey(file.path)).map({ photos[$0] }), pending.needsDetails else {
-                    guard try await batch.transfer(file) == nil else { throw Failure("The file became available after scanning. Add it again.") }
-                    queue.finish(skipped: 1)
-                    continue
+        let readers = listed.count == files.count ? await viewer.referenceReaders(listed) : []
+        await withTaskGroup(of: Int.self) { group in
+            var next = 0, ready = Set<Int>()
+            while let slot = queue.next() {
+                let file = files[slot]
+                workingFile = file.lastPathComponent
+                unfinished?.left = files.count - queue.progress.completed
+                status = "Adding \(queue.progress.completed+1) of \(files.count)  ·  \(file.lastPathComponent)"
+                if !readers.isEmpty {
+                    // Bound the window by admissions, even if the first file stalls.
+                    while next < min(slot + readers.count, listed.count) {
+                        let index = next, reader = readers[next % readers.count], photo = listed[next]
+                        group.addTask(priority: .utility) { [viewer] in
+                            await viewer.prepareReference(photo, using: reader)
+                            return index
+                        }
+                        next += 1
+                    }
+                    while ready.remove(slot) == nil, let index = await group.next() { ready.insert(index) }
                 }
-                // An offline Classic reference has no stamp until the drive returns.
-                guard let stamp = await batch.referenceStamp(pending) else {
-                    queue.finish(skipped: 1)
-                    continue
-                }
-                let details = try await viewer.reference(pending)
-                try Task.checkCancellation()
-                guard let i = model.find(pending.id), photos[i].digest == pending.digest, photos[i].pendingStamp == pending.pendingStamp,
-                      pending.pendingStamp != nil || (try? FileStamp(file)) == stamp else {
-                    throw Failure("The photo changed during import.")
-                }
-                var slots = [i]
-                for id in copies[pending.id] ?? [] {
-                    guard let slot = model.find(id), photos[slot].digest == pending.digest else {
+                do {
+                    try Task.checkCancellation()
+                    guard let pending = model.find(PathKey(file.path)).map({ photos[$0] }), pending.needsDetails else {
+                        guard try await batch.transfer(file) == nil else { throw Failure("The file became available after scanning. Add it again.") }
+                        queue.finish(skipped: 1)
+                        continue
+                    }
+                    // An offline Classic reference has no stamp until the drive returns.
+                    guard let stamp = await batch.referenceStamp(pending) else {
+                        queue.finish(skipped: 1)
+                        continue
+                    }
+                    let details = try await viewer.reference(pending)
+                    try Task.checkCancellation()
+                    guard let i = model.find(pending.id), photos[i].digest == pending.digest, photos[i].pendingStamp == pending.pendingStamp,
+                          pending.pendingStamp != nil || (try? FileStamp(file)) == stamp else {
                         throw Failure("The photo changed during import.")
                     }
-                    slots.append(slot)
-                }
-                let family = slots.map { details.restoringChanges(from: photos[$0]) }
-                try catalogue.save(family, admission: pending.digest)
-                for (slot, photo) in zip(slots, family) {
-                    if current == photo.id { endPreview() }
-                    photos[slot] = photo
-                    if let pending = draft, pending.id == photo.id { draft = details.restoringChanges(from: pending) }
-                    changed.append(photo.id)
-                }
-                incoming?.added.append(file)
-                receipts[file] = (stamp, details.digest)
-                queue.finish(written: 1)
-                if queue.progress.refresh { index(changed: changed.compactMap { model.find($0) }); changed.removeAll() }
-            } catch is CancellationError { break }
-            catch { queue.finish(failed: 1); failures.append("\(file.path) · \(error.localizedDescription)") }
+                    var slots = [i]
+                    for id in copies[pending.id] ?? [] {
+                        guard let slot = model.find(id), photos[slot].digest == pending.digest else {
+                            throw Failure("The photo changed during import.")
+                        }
+                        slots.append(slot)
+                    }
+                    let family = slots.map { details.restoringChanges(from: photos[$0]) }
+                    try catalogue.save(family, admission: pending.digest)
+                    for (slot, photo) in zip(slots, family) {
+                        if current == photo.id { endPreview() }
+                        photos[slot] = photo
+                        if let pending = draft, pending.id == photo.id { draft = details.restoringChanges(from: pending) }
+                        changed.append(photo.id)
+                    }
+                    incoming?.added.append(file)
+                    receipts[file] = (stamp, details.digest)
+                    queue.finish(written: 1)
+                    if queue.progress.refresh { index(changed: changed.compactMap { model.find($0) }); changed.removeAll() }
+                } catch is CancellationError { break }
+                catch { queue.finish(failed: 1); failures.append("\(file.path) · \(error.localizedDescription)") }
+            }
         }
+        guard generation == jobGeneration else { return }
         unfinished = nil
         await viewer.finishAdding()
         failures += await captureFailures
