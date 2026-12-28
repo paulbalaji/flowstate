@@ -9,8 +9,8 @@
 extern "C" {
 #endif
 
-// One picture stands for a project: up to nine of its photos.
-enum { SG_MOSAIC_PHOTOS = 9 };
+// One picture stands for a project: up to nine of its photos. Up to twelve more can take turns in it.
+enum { SG_MOSAIC_PHOTOS = 9, SG_MOSAIC_EXTRAS = 12, SG_MOSAIC_TURNS = 12 };
 
 // In import order. family is the slot of the original that virtual copies share.
 typedef struct {
@@ -24,7 +24,7 @@ typedef struct {
     bool repeated;   // Looks like one that was chosen.
 } sg_mosaic_photo;
 
-// Writes the slots of at most count photos in the order they were taken and returns how many.
+// Writes the slots of at most count photos, and at most SG_MOSAIC_EXTRAS, in the order they were taken and returns how many.
 // Every shoot day has one before any day has two. With moments, frames taken within seconds
 // of each other count as one, and all of them are repeated if one is. Returns -1 without memory.
 intptr_t sg_mosaic_choose(const sg_mosaic_photo *photos, size_t length, size_t count, bool moments, size_t *slots);
@@ -44,6 +44,16 @@ typedef struct { double x, y, width, height; } sg_mosaic_frame;
 // also between different numbers of photos. Infinite unless count is 1 to SG_MOSAIC_PHOTOS.
 double sg_mosaic_arrange(const double *ratios, size_t count, double width, double height, double gap,
                          sg_mosaic_frame *frames);
+
+// Up to SG_MOSAIC_EXTRAS photos that can take the place of those on show, the best first. None if there are fewer
+// than four, -1 without memory.
+intptr_t sg_mosaic_extras(const sg_mosaic_photo *photos, size_t length, const size_t *shown, size_t shown_count, size_t *slots);
+
+typedef struct { uint32_t frame, extra; } sg_mosaic_turn;
+// Which extra photo goes into which frame, one after the other, and how many turns there are. Never the largest frame,
+// the same frame twice running, an upright photo in a wide frame or a photo that is still in another one.
+size_t sg_mosaic_turns(const sg_mosaic_frame *frames, size_t count, const double *ratios, size_t extras, uint64_t seed,
+                       sg_mosaic_turn *turns);
 
 // The screen with every project. All in points. margin is on the left and right, spacing between tiles both ways.
 typedef struct { double tile, picture_width, picture_height, margin, spacing; uint32_t columns; } sg_wall;

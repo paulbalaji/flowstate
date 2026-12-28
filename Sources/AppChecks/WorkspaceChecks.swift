@@ -300,6 +300,7 @@ import os
         check("Projects: open, go back, type a name and use the arrows with real clicks and keys, and nothing opens during an export") {
             try checkWall(root)
         }
+        check("more photos take turns under the pointer, never a rejected one, and nothing moves or goes on when it shouldn’t") { try checkOtherPhotos(root) }
         check("One bar for the window’s buttons, the project and the four views, with clicks, drags, double-clicks and keys") { try checkTopBar(root) }
         check("nothing of a project runs or starts once another opens, Back Up holds the switch, and a rejected photo leaves the tile") {
             try checkSwitching(root)
@@ -811,6 +812,21 @@ class PointerWindow: NSWindow {
             try nextTurn("The window did not process the click")
             contentView?.layoutSubtreeIfNeeded()
         }
+    }
+
+    /// The pointer without a button. SwiftUI only listens after it came in through the view's own tracking area.
+    private var entered = false
+    func point(_ point: CGPoint) throws {
+        mouse = point
+        let time = ProcessInfo.processInfo.systemUptime
+        guard let host = contentView, let area = host.trackingAreas.first,
+              let enter = NSEvent.enterExitEvent(with: .mouseEntered, location: point, modifierFlags: [], timestamp: time, windowNumber: windowNumber, context: nil,
+                                                 eventNumber: 0, trackingNumber: unsafeBitCast(area, to: Int.self), userData: nil),
+              let move = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: time, windowNumber: windowNumber, context: nil,
+                                            eventNumber: 0, clickCount: 0, pressure: 0) else { throw Failure("No pointer") }
+        if !entered { host.mouseEntered(with: enter) }
+        entered = true
+        host.mouseMoved(with: move)
     }
 
     /// Clicks a slider's name, which gives it the keyboard and + and −. Works however small the window is.
@@ -1951,12 +1967,14 @@ func menuStep(_ name: String) {
         try self.init(Library(catalogue: catalogue))
     }
 
-    init(_ lib: Library) throws {
+    /// `whole` has the projects too.
+    init(_ lib: Library, whole: Bool = false) throws {
         self.lib = lib
         let projects = Projects(library: lib)
-        spoken = try SpokenView(BelowTopBar(projects: projects) { _ in
-            Workspace(lib: lib, projects: projects, canvasShade: .constant(Style.canvasShade)).modifier(CardMonitor(lib: lib))
-        }, in: window)
+        spoken = whole ? try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade)), in: window)
+            : try SpokenView(BelowTopBar(projects: projects) { _ in
+                Workspace(lib: lib, projects: projects, canvasShade: .constant(Style.canvasShade)).modifier(CardMonitor(lib: lib))
+            }, in: window)
         window.orderBack(nil)
         try waitFor("No workspace key monitor") { lib.keyboard.view?.handle != nil && lib.monitor != nil }
     }
@@ -2601,12 +2619,21 @@ private struct LateField: View {
     try stage.click("2.jpg")
     try stage.click("Library")
     stage.close()
-    stage = try Stage(lib)
+    stage = try Stage(lib, whole: true)
     try stage.click("Import")
-    try waitFor("Reopening lost the folder, photographer or ticks") {
-        stage.spoken.contains("Import 2 photos") && !stage.spoken.isSelected("2.jpg") &&
-            stage.spoken.texts.contains { $0.hasPrefix("To Picked / Bob\n") }
+    func kept(_ step: String) throws {
+        try waitFor("\(step) lost the folder, photographer or ticks") {
+            stage.spoken.contains("Import 2 photos") && !stage.spoken.isSelected("2.jpg") &&
+                stage.spoken.texts.contains { $0.hasPrefix("To Picked / Bob\n") }
+        }
     }
+    try kept("Reopening")
+    guard let title = stage.spoken.labels.first(where: { $0.hasSuffix(", show projects") }) else { throw Failure("Import has no project name") }
+    try stage.click(title)
+    let back = "Back to " + title.replacingOccurrences(of: ", show projects", with: "")
+    try waitFor("The project’s name on Import does not show the others") { stage.spoken.contains(back) && !stage.spoken.contains("Import 2 photos") }
+    try stage.click(back)
+    try kept("A look at the projects")
     try stage.click("2.jpg")
     try stage.click("Create photographer subfolder")
     try stage.clickField("Photographer")

@@ -1042,6 +1042,8 @@ final class Library {
     var active: Photo? {
         model.find(current).map { photos[$0] }
     }
+    /// Whether all of these are still here and none was rejected.
+    func keeps(_ ids: [Photo.ID]) -> Bool { ids.allSatisfy { model.find($0).map { photos[$0].flag != .reject } == true } }
     var selection: [Photo] {
         if selected.count == 1, let active, selected.contains(active.id) { return [active] }
         let items = visible

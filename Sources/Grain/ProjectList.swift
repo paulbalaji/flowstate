@@ -185,7 +185,14 @@ package struct ProjectList: Sendable {
     }
 
     /// Only by the name flowstate gave it. Whatever else is in the folder belongs to someone else.
-    package func deletePicture(_ id: ProjectRecord.ID) { try? FileManager.default.removeItem(at: picture(id)) }
+    package func deletePicture(_ id: ProjectRecord.ID) {
+        try? FileManager.default.removeItem(at: picture(id))
+        deleteExtras(id)
+    }
+
+    package func extras(_ id: ProjectRecord.ID) -> URL { folder.appending(path: id.uuidString + ".extras") }
+
+    package func deleteExtras(_ id: ProjectRecord.ID) { try? FileManager.default.removeItem(at: extras(id)) }
 
     /// Forgets the entry. The project file stays.
     package mutating func remove(_ id: ProjectRecord.ID) -> ProjectRecord? {
