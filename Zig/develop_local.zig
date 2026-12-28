@@ -15,7 +15,7 @@ const Tone = struct {
 
     // Pass small differences to the next scale. Retain large steps in the
     // guide so a contrasting field cannot pull detail across a strong edge.
-    pub fn remap(_: Tone, value: f32, parent: f32, _: usize) f32 {
+    pub fn remap(value: f32, parent: f32) f32 {
         const delta = parent - value;
         const t = delta / 0.28;
         return value + delta / (1 + t * t);

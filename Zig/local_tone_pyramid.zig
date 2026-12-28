@@ -33,18 +33,6 @@ pub const Level = struct {
         return (src[i -| 1] + 3 * (src[i] + src[@min(i + 1, last)]) + src[@min(i + 2, last)]) * 0.125;
     }
 
-    fn reduce(self: Level, finer: Level) void {
-        for (0..self.height) |y| {
-            const a = finer.row(2 * y -| 1);
-            const b = finer.row(2 * y);
-            const c = finer.row(@min(2 * y + 1, finer.height - 1));
-            const d = finer.row(@min(2 * y + 2, finer.height - 1));
-            for (self.row(y), 0..) |*v, x| {
-                v.* = (across(a, x) + 3 * (across(b, x) + across(c, x)) + across(d, x)) * 0.125;
-            }
-        }
-    }
-
     fn expand(self: Level, y: usize) Pair {
         return .{
             .a = self.row(y / 2),
@@ -83,10 +71,35 @@ const Pair = struct {
     }
 };
 
-/// remap receives a Gaussian sample, its expanded guide and the scale
-/// in current pixels. adjust receives original RGB, light and final guide.
+/// remap receives a Gaussian sample and its expanded guide.
+/// adjust receives original RGB, light and final guide.
 pub fn filter(pic: *Picture, scratch: std.mem.Allocator, op: anytype) !void {
     const Op = @TypeOf(op);
+    // Each row depends only on the completed neighbouring level and its
+    // own samples. Join the workers before changing levels.
+    const Step = struct {
+        coarse: Level,
+        fine: Level,
+
+        fn reduce(self: @This(), first: usize, end: usize) void {
+            for (first..end) |y| {
+                const a = self.fine.row(2 * y -| 1);
+                const b = self.fine.row(2 * y);
+                const c = self.fine.row(@min(2 * y + 1, self.fine.height - 1));
+                const d = self.fine.row(@min(2 * y + 2, self.fine.height - 1));
+                for (self.coarse.row(y), 0..) |*v, x| {
+                    v.* = (Level.across(a, x) + 3 * (Level.across(b, x) + Level.across(c, x)) + Level.across(d, x)) * 0.125;
+                }
+            }
+        }
+
+        fn reconstruct(self: @This(), first: usize, end: usize) void {
+            for (first..end) |y| {
+                const pair = self.coarse.expand(y);
+                for (self.fine.row(y), 0..) |*v, x| v.* = Op.remap(v.*, pair.at(x, v.*));
+            }
+        }
+    };
     const Pass = struct {
         coarse: Level,
         filter_op: Op,
@@ -96,7 +109,7 @@ pub fn filter(pic: *Picture, scratch: std.mem.Allocator, op: anytype) !void {
                 const pair = self.coarse.expand(y + picture.origin[1]);
                 for (picture.rows(y, y + 1), 0..) |*rgb, x| {
                     const v = light(rgb.*);
-                    const guide = self.filter_op.remap(v, pair.at(x + picture.origin[0], v), 1);
+                    const guide = Op.remap(v, pair.at(x + picture.origin[0], v));
                     rgb.* = self.filter_op.adjust(rgb.*, v, guide, y * picture.width + x);
                 }
             }
@@ -120,7 +133,12 @@ pub fn filter(pic: *Picture, scratch: std.mem.Allocator, op: anytype) !void {
         const level = Level{ .values = try storage.alloc(f32, w * h), .width = w, .height = h };
         levels[count] = level;
         count += 1;
-        if (count == 1) try develop.parallel(pic, level, Level.first) else level.reduce(levels[count - 2]);
+        if (count == 1) {
+            try develop.parallel(pic, level, Level.first);
+        } else {
+            const step = Step{ .coarse = level, .fine = levels[count - 2] };
+            develop.strips(step, h, develop.stripCount(w, h), Step.reduce);
+        }
         if (@max(w, h) <= 24) break;
     }
     var i = count - 1;
@@ -128,12 +146,9 @@ pub fn filter(pic: *Picture, scratch: std.mem.Allocator, op: anytype) !void {
         const coarse = levels[i];
         i -= 1;
         const dest = levels[i];
-        const scale = @as(usize, 1) << @intCast(i + 1);
-        for (0..dest.height) |y| {
-            if (y % 64 == 0) if (pic.cancelled) |ask| if (ask()) return error.Cancelled;
-            const pair = coarse.expand(y);
-            for (dest.row(y), 0..) |*v, x| v.* = op.remap(v.*, pair.at(x, v.*), scale);
-        }
+        if (pic.cancelled) |ask| if (ask()) return error.Cancelled;
+        const step = Step{ .coarse = coarse, .fine = dest };
+        develop.strips(step, dest.height, develop.stripCount(dest.width, dest.height), Step.reconstruct);
     }
     if (pic.guides) |g| {
         g.tone = levels[0];
