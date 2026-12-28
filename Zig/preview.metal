@@ -2142,13 +2142,11 @@ kernel void clearMeter(device uint *bins [[buffer(0)]], uint i [[thread_position
     bins[i] = 0;
 }
 
-kernel void readMeter(device const packed_ushort3 *source [[buffer(0)]], device atomic_uint *bins [[buffer(1)]],
-                      constant uint &width [[buffer(5)]], uint2 p [[thread_position_in_grid]]) {
-    uint sum = 0;
-    for (uint y = 0; y < 8; ++y) {
-        uint first = (8 * p.y + y) * width + 8 * p.x;
-        for (uint x = 0; x < 8; ++x) sum += source[first + x].g;
-    }
+kernel void readMeter(device const RGB *cells [[buffer(0)]], device atomic_uint *bins [[buffer(1)]],
+                      constant uint &stride [[buffer(5)]], uint2 p [[thread_position_in_grid]]) {
+    // Only complete cells enter the meter. Their green sums fit in 22 bits
+    // and dividing by 64 to form the mean loses no precision.
+    uint sum = uint(cells[p.y * stride + p.x].g * 64);
     atomic_fetch_add_explicit(bins + max(256u, sum), 1u, memory_order_relaxed);
 }
 
@@ -2249,12 +2247,12 @@ inline float3 unclipped(float3 mean, device const float2 *table) {
 }
 
 kernel void cameraMeans(device const packed_ushort3 *source [[buffer(0)]], device RGB *cells [[buffer(1)]],
-                        constant cameraNoise::Filter &f [[buffer(5)]], uint2 p [[thread_position_in_grid]],
+                        constant uint2 &sensor [[buffer(5)]], uint2 p [[thread_position_in_grid]],
                         uint2 size [[threads_per_grid]]) {
-    uint2 end = min((p + 1) * 8, uint2(f.width, f.height));
+    uint2 end = min((p + 1) * 8, sensor);
     uint3 sum = 0;
     for (uint y = p.y * 8; y < end.y; ++y)
-        for (uint x = p.x * 8; x < end.x; ++x) sum += uint3(source[y * f.width + x]);
+        for (uint x = p.x * 8; x < end.x; ++x) sum += uint3(source[y * sensor.x + x]);
     uint2 span = end - p * 8;
     cells[p.y * size.x + p.x] = float3(sum) / (span.x * span.y);
 }
@@ -2300,7 +2298,8 @@ kernel void cameraRatios(device const RGB *cells [[buffer(0)]], device RGB *rati
     }
 }
 
-kernel void cameraCoarse(device RGB *cells [[buffer(0)]], device const RGB *ratios [[buffer(1)]],
+kernel void cameraCoarse(device const RGB *cells [[buffer(0)]], device const RGB *ratios [[buffer(1)]],
+                         device RGB *result [[buffer(2)]],
                          constant cameraNoise::Filter &f [[buffer(5)]], uint2 position [[thread_position_in_grid]], uint2 extent [[threads_per_grid]]) {
     int2 p = int2(position), size = int2(extent);
     using namespace cameraNoise;
@@ -2322,7 +2321,7 @@ kernel void cameraCoarse(device RGB *cells [[buffer(0)]], device const RGB *rati
         }
     }
     float share = noise / max(1.f, noise + .5f * total(centre * centre));
-    cells[i] = near + share * (pooled / weight - near);
+    result[i] = near + share * (pooled / weight - near);
 }
 
 kernel void cameraResidual(device const RGB *cells [[buffer(0)]], device const RGB *ratios [[buffer(1)]],

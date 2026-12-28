@@ -46,6 +46,7 @@ const Plane = struct {
     pooled: f64 = 0,
 };
 
+const chroma = @import("raw_chroma.zig");
 const raw_noise = @import("raw_noise.zig");
 const pages = @import("pages.zig");
 const measured = @import("camera_profiles.zig");
@@ -81,6 +82,7 @@ pub const Prepared = struct {
     sony_mono: bool = true,
     full_long_edge: usize = 0,
     noise: ?raw_noise.Model = null,
+    chroma_calibration: ?chroma.Calibration = null,
     spread: ?*preview.Spread = null,
     noise_curve: ?*preview.Curve = null,
     tables: ?*const preview.Tables = null,
@@ -473,7 +475,21 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
     return publish(frame, out.?, w.?, h.?);
 }
 
+fn colourCalibration(frame: *const Prepared) !?chroma.Calibration {
+    const model = frame.noise orelse raw_noise.estimateCamera(frame.pixels(frame.colour), frame.sensorWidth()) orelse return null;
+    const t = try cameraTransform(frame, .{});
+    var weights: [3]f32 = undefined;
+    for (&weights, 0..) |*v, i| v.* = @floatCast(t.forward[3 + i] / t.neutral[i]);
+    return chroma.Calibration.init(model, weights, t.neutral, frame.iso);
+}
+
 fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize) c_int {
+    if (frame.input.built_in and !frame.input.imported) {
+        frame.chroma_calibration = colourCalibration(frame) catch {
+            sg_raw_release(frame);
+            return 4;
+        };
+    }
     const pixels = frame.pixels(frame.colour);
     const reading = if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test)
         @import("preview.zig").meterCamera(&frame.colour.buffer, pixels, frame.sensorWidth())
@@ -504,15 +520,13 @@ pub export fn sg_raw_colour(src: *const Prepared, amount: f32, detail: f32, smoo
     if (amount > 0) {
         const pixels = src.pixels(src.colour);
         const w = src.sensorWidth();
-        if (src.noise orelse raw_noise.estimateCamera(pixels, w)) |model| {
-            const t = cameraTransform(src, .{}) catch {
-                allocator.destroy(dst);
-                return 4;
-            };
-            var weights: [3]f32 = undefined;
-            for (&weights, 0..) |*v, i| v.* = @floatCast(t.forward[3 + i] / t.neutral[i]);
+        const calibration = if (src.input.built_in) src.chroma_calibration else colourCalibration(src) catch {
+            allocator.destroy(dst);
+            return 4;
+        };
+        if (calibration) |*cal| {
             const settings = stages.Settings{ .chroma = amount, .chroma_detail = detail, .smoothness = smoothness };
-            const plane = @import("raw_chroma.zig").filter(allocator, pixels, w, model, weights, t.neutral, src.iso, &settings, &dst.colour.buffer) catch |err| {
+            const plane = chroma.apply(allocator, pixels, w, cal, &settings, &dst.colour.buffer) catch |err| {
                 allocator.destroy(dst);
                 return cameraFailure(err, 5);
             };

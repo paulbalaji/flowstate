@@ -18,6 +18,15 @@ typedef struct {
 @implementation SGPreview
 @end
 
+// Both planes are immutable. The filtered result only needs its own samples.
+@interface SGCamera : NSObject {
+@public
+    id<MTLBuffer> samples, means;
+}
+@end
+@implementation SGCamera
+@end
+
 static id<MTLLibrary> library;
 // Keep the number of competing queues independent of the export worker count.
 static id<MTLCommandQueue> nativeQueue;
@@ -232,7 +241,9 @@ void *sg_metal_prepare(size_t bytes, size_t tables, void *samples, size_t shared
         picture->queue = (linear || samples) ? nativeQueue : [library.device newCommandQueue];
         const size_t sizes[] = {bytes, bytes / 3 * 2, tables};
         if (samples) {
-            picture->buffers[0] = camera ? (__bridge id<MTLBuffer>)camera : borrowed(samples, sharedBytes);
+            SGCamera *source = (__bridge SGCamera *)camera;
+            picture->buffers[0] = source ? source->samples : borrowed(samples, sharedBytes);
+            if (source) picture->buffers[11] = source->means;
             if (picture->buffers[0].contents != samples || picture->buffers[0].length < sharedBytes) return NULL;
         }
         if (linear) {
@@ -313,11 +324,13 @@ void sg_metal_lend(void *handle, void *whole) {
     ((__bridge SGPreview *)handle)->buffers[11] = ((__bridge SGPreview *)whole)->buffers[8];
 }
 
-// Only the camera buffer crosses the boundary. Its scratch and lookup
-// tables retire with the command that produced it.
+// Keep the 8 × 8 means from metering for changes to colour noise.
 void *sg_metal_camera(void *handle, bool filtered) {
     SGPreview *picture = (__bridge SGPreview *)handle;
-    return (__bridge_retained void *)picture->buffers[filtered ? 1 : 0];
+    SGCamera *camera = [SGCamera new];
+    camera->samples = picture->buffers[filtered ? 1 : 0];
+    if (!filtered) camera->means = picture->buffers[7];
+    return (__bridge_retained void *)camera;
 }
 
 void sg_metal_release(void *handle) {
