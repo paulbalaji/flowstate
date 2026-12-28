@@ -46,6 +46,8 @@ struct FrameView: View {
     /// The one just applied. Its pictures stand in until the grid has saved its own.
     var tried: PresetTrial?
     var photoOpacity = 1.0
+    /// Set where the photo carries marks. The warning then keeps to its corner.
+    var corner: (marks: PhotoMarks, issue: OriginalIssue?)?
     var before = false
     var clipping = false
     var stepping = false
@@ -81,7 +83,7 @@ struct FrameView: View {
                             profile: before ? .colour : photo.edits.profile,
                             loupeEdits: openingIn?.develop == false ? photo.edits : nil, revision: originalRevision)
         if edge == 640 {
-            Thumbnail(engine: engine, photo: photo, originalRevision: originalRevision, photoOpacity: photoOpacity, trial: trial, tried: tried)
+            Thumbnail(engine: engine, photo: photo, originalRevision: originalRevision, photoOpacity: photoOpacity, corner: corner, trial: trial, tried: tried)
         } else {
             var picture: Photo {
                 var copy = photo
@@ -388,6 +390,7 @@ private struct Thumbnail: View {
     let photo: Photo
     let originalRevision: Int
     let photoOpacity: Double
+    let corner: (marks: PhotoMarks, issue: OriginalIssue?)?
     let trial: PresetTrial?
     let tried: PresetTrial?
     private let edge = 640
@@ -445,12 +448,13 @@ private struct Thumbnail: View {
             if image == nil ? error == nil || photo.isRaw : trial != nil && ready == nil && error == nil {
                 progress(request, shown: error == nil)
             }
-            if error == nil, current?.source == .camera {
+            if let corner { warning(corner.marks, corner.issue, current: error == nil ? current : nil) }
+            if corner == nil, error == nil, current?.source == .camera {
                 FrameView.profileBadge
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .help("Camera preview. Open in Develop to see \(photo.edits.profile.title).")
             }
-            if error == nil, current?.outdated == true {
+            if corner == nil, error == nil, current?.outdated == true {
                 let reason = engine.engineFailure(photo)
                 Label(reason.map { "Preview out of date. " + $0 } ?? "Preview out of date", systemImage: "clock.arrow.circlepath")
                     .font(.system(size: Style.small)).foregroundStyle(Color.warning).photoPlate()
@@ -498,6 +502,18 @@ private struct Thumbnail: View {
                     trial?.failed(photo.id, error.localizedDescription)
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func warning(_ marks: PhotoMarks, _ issue: OriginalIssue?, current: Imaging.Preview?) -> some View {
+        let old = current?.outdated == true
+        let preview = old ? "Preview out of date. " + (engine.engineFailure(photo) ?? "Reconnect the original to try updating this preview.")
+            : current?.source == .camera ? "Camera preview. Open in Develop to see \(photo.edits.profile.title)." : nil
+        if let issue {
+            WarningMark(marks: marks, symbol: issue.badgeSymbol, title: issue.badgeTitle,
+                        help: [issue.badgeTitle + " · " + issue.badgeHelp, preview].compactMap { $0 }.joined(separator: "\n"))
+        } else if let preview {
+            WarningMark(marks: marks, symbol: old ? "clock.arrow.circlepath" : "camera.filters", help: preview)
         }
     }
 

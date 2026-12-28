@@ -53,6 +53,10 @@ const Inspector = extern struct {
 
 const Floating = extern struct { right: f64, top: f64, height: f64, tight: u32 };
 
+const MarkPlaces = extern struct { flag_x: f64, top: f64, warning_right: f64, warning_room: f64, lift: f64, centre_y: f64, small: u32 };
+/// The least space between two marks.
+const mark_gap = 2;
+
 fn dimension(value: f64) f64 {
     return if (std.math.isFinite(value)) @max(0, value) else 0;
 }
@@ -206,6 +210,97 @@ test "workspace reserves exactly one gap for each visible side panel" {
             try std.testing.expectEqual(@as(f64, if (right != 0) 304 else 0), layout.right);
             try std.testing.expectEqual(@as(f64, if (left != 0) 136 else 0), layout.navigator);
         }
+    }
+}
+
+// The flag, the warning and what sits at the bottom left keep to the corners of the photo itself. Where two would
+// touch, they give way outwards into the empty space of the frame. If that is still too little, the stack count takes
+// its small form and only then the flag leaves the photo's edge.
+pub export fn sg_place_marks(frame: Extent, photo: Extent, flag: Extent, warning: f64, below: f64, small: f64, centre: Extent) MarkPlaces {
+    const scale = if (photo.width > 0 and photo.height > 0) @min(frame.width / photo.width, frame.height / photo.height) else 0;
+    const shown: Extent = if (scale > 0) .{ .width = photo.width * scale, .height = photo.height * scale } else frame;
+    const side = (frame.width - shown.width) / 2;
+    const edge = (frame.height - shown.height) / 2;
+
+    const crowded = @max(0, flag.width + mark_gap + warning - shown.width);
+    const warning_right = @max(0, side - crowded);
+    const flag_x = @max(0, @min(side, frame.width - warning_right - warning - mark_gap - flag.width));
+
+    var top = @max(0, @min(edge, frame.height - flag.height));
+    const room = frame.height - top - flag.height - mark_gap;
+    const bare = below > room;
+    const lift = if (bare) 0 else @min(edge, room - below);
+    if (bare) top = @max(0, @min(top, frame.height - small - mark_gap - flag.height));
+
+    const under = top + flag.height + mark_gap;
+    const left = (frame.width - centre.width) / 2;
+    const beside = left >= flag_x + flag.width + mark_gap and left + centre.width + mark_gap <= frame.width - warning_right - warning;
+    const middle = (frame.height - centre.height) / 2;
+    return .{
+        .flag_x = flag_x,
+        .top = top,
+        .warning_right = warning_right,
+        .warning_room = frame.width - warning_right - flag_x - flag.width - mark_gap,
+        .lift = lift,
+        .centre_y = @min(if (beside) middle else @max(middle, under), frame.height - centre.height),
+        .small = @intFromBool(bare),
+    };
+}
+
+const Box = struct {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+
+    fn apart(a: Box, b: Box) bool {
+        const near = mark_gap - 1e-9;
+        return a.x + a.width + near <= b.x or b.x + b.width + near <= a.x or
+            a.y + a.height + near <= b.y or b.y + b.height + near <= a.y;
+    }
+};
+
+test "marks on a photo never touch, from the smallest filmstrip to the largest grid, whatever its shape" {
+    const Case = struct { frame: Extent, flag: Extent, warning: f64, below: f64, small: f64, centre: Extent };
+    const cases = [_]Case{
+        // The smallest and the largest filmstrip, a virtual copy, and the smallest and the largest grid.
+        .{ .frame = .{ .width = 44, .height = 33 }, .flag = .{ .width = 12, .height = 12 }, .warning = 12, .below = 16, .small = 10, .centre = .{ .width = 14, .height = 14 } },
+        .{ .frame = .{ .width = 44, .height = 33 }, .flag = .{ .width = 12, .height = 12 }, .warning = 12, .below = 10, .small = 10, .centre = .{ .width = 14, .height = 14 } },
+        .{ .frame = .{ .width = 96, .height = 85 }, .flag = .{ .width = 15, .height = 15 }, .warning = 15, .below = 16, .small = 10, .centre = .{ .width = 17, .height = 17 } },
+        .{ .frame = .{ .width = 118, .height = 89 }, .flag = .{ .width = 20, .height = 20 }, .warning = 20, .below = 24, .small = 10, .centre = .{ .width = 20, .height = 20 } },
+        .{ .frame = .{ .width = 318, .height = 233 }, .flag = .{ .width = 20, .height = 20 }, .warning = 20, .below = 24, .small = 10, .centre = .{ .width = 20, .height = 20 } },
+    };
+    for (cases) |c| {
+        var step: f64 = -40;
+        while (step <= 40) : (step += 1) {
+            const shape = @exp2(step / 10); // from 1:16 to 16:1
+            const m = sg_place_marks(c.frame, .{ .width = 1000 * shape, .height = 1000 }, c.flag, c.warning, c.below, c.small, c.centre);
+            const height = if (m.small != 0) c.small else c.below;
+            // The count can be as wide as the frame.
+            const boxes = [_]Box{
+                .{ .x = m.flag_x, .y = m.top, .width = c.flag.width, .height = c.flag.height },
+                .{ .x = c.frame.width - m.warning_right - c.warning, .y = m.top, .width = c.warning, .height = c.flag.height },
+                .{ .x = 0, .y = c.frame.height - m.lift - height, .width = c.frame.width, .height = height },
+            };
+            for (boxes, 0..) |a, i| {
+                try std.testing.expect(a.x >= -1e-9 and a.y >= -1e-9 and a.x + a.width <= c.frame.width + 1e-9 and a.y + a.height <= c.frame.height + 1e-9);
+                for (boxes[i + 1 ..], i + 1..) |b, j| if (!a.apart(b)) {
+                    std.debug.print("marks {d} and {d} touch on a photo of {d:.2}:1 in {d} by {d}\n", .{ i, j, shape, c.frame.width, c.frame.height });
+                    return error.MarksTouch;
+                };
+            }
+            // During an export the middle holds a mark and there is no count.
+            const middle: Box = .{ .x = (c.frame.width - c.centre.width) / 2, .y = m.centre_y, .width = c.centre.width, .height = c.centre.height };
+            try std.testing.expect(middle.y + middle.height <= c.frame.height + 1e-9);
+            for (boxes[0..2]) |top| try std.testing.expect(top.apart(middle));
+            // Words beside the warning stay clear of the flag too.
+            try std.testing.expect(m.warning_room >= c.warning - 1e-9 and c.frame.width - m.warning_right - m.warning_room >= m.flag_x + c.flag.width + mark_gap - 1e-9);
+        }
+        // An ordinary photo has room for all of them on its own corners.
+        const usual = sg_place_marks(c.frame, .{ .width = 3, .height = 2 }, c.flag, c.warning, c.below, c.small, c.centre);
+        const height = c.frame.width / 1.5;
+        try std.testing.expect(usual.small == 0 and usual.flag_x == 0 and usual.warning_right == 0);
+        try std.testing.expectApproxEqAbs((c.frame.height - height) / 2, usual.top, 1e-9);
     }
 }
 

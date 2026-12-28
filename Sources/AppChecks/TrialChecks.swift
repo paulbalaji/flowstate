@@ -435,7 +435,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     /// The tile's mount beside the photo, and how much the place of the Developed symbol in the caption stands out from it.
     func marks(_ photo: Photo) throws -> (mount: Double, symbol: Double) {
         guard let mount = try light(photo, at: { [CGPoint(x: $0.minX + 2, y: $0.midY)] }).first else { throw Failure("No mount") }
-        let symbol = try light(photo) { place in (0..<484).map { CGPoint(x: place.maxX - 33 + Double($0 % 22) / 2, y: place.minY + 6 + Double($0 / 22) / 2) } }
+        let symbol = try light(photo) { place in (0..<484).map { CGPoint(x: place.maxX - 17 + Double($0 % 22) / 2, y: place.minY + 6 + Double($0 / 22) / 2) } }
         return (mount, symbol.map { abs($0 - mount) }.max() ?? 0)
     }
     try waitFor("Try does not show the photos as they are") {
@@ -580,7 +580,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
         try same(name)
     }
     guard let frame = (spoken.read(try tile(closed.name), "accessibilityFrame") as? NSValue)?.rectValue else { throw Failure("The closed stack has no place") }
-    let place = stage.window.convertFromScreen(frame), badge = CGPoint(x: place.minX + 20, y: place.maxY - 18)
+    let place = stage.window.convertFromScreen(frame), badge = CGPoint(x: place.minX + 20, y: place.minY + 23 + 14)
     for left in [Set([closed.id]), []] {
         try stage.window.click(badge)
         try waitFor("A click on the badge does not belong to the photo") { session.excluded == left }

@@ -46,6 +46,17 @@ typedef struct {
 } sg_floating_metrics;
 
 sg_layout_defaults sg_layout_config(void);
+// Places of the marks on a photo, in points from the top left of its frame.
+typedef struct {
+    double flag_x, top;                // the flag, and the top of the warning beside it
+    double warning_right, warning_room; // from the right of the frame, and the width left for its words
+    double lift;                       // from the bottom of the frame to whatever is at the bottom left
+    double centre_y;
+    uint32_t small;                    // the stack count takes its small form
+} sg_mark_places;
+// flag and warning share one row at the top. below is the height of what sits at the bottom left, 0 if nothing can.
+sg_mark_places sg_place_marks(sg_extent frame, sg_extent photo, sg_extent flag, double warning, double below, double small, sg_extent centre);
+
 sg_extent sg_initial_size(double available_width, double available_height);
 sg_workspace_metrics sg_workspace_layout(double width, double height, uint32_t left, uint32_t right);
 sg_grid_metrics sg_grid_layout(double width, double preferred, double viewport_height, uint8_t style);

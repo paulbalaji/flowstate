@@ -22,8 +22,14 @@ struct CompareView: View {
                         let i = slot ?? count
                         let photo = lib.photos[session.slots[pane.index]]
                         VStack(spacing: 0) {
+                            let area = CGSize(width: max(0, width - 12), height: max(0, height - 36))
                             frame(photo, pane: pane, slot: slot)
-                                .frame(width: max(0, width - 12), height: max(0, height - 36))
+                                .frame(width: area.width, height: area.height)
+                                .overlay {
+                                    // The caption says it to VoiceOver.
+                                    PhotoMarks(photo, frame: area, symbol: 12, inset: 4, below: 0, fills: session.state.zoom).flag(photo.flag)
+                                        .accessibilityHidden(true)
+                                }
                             caption(photo, slot: i).frame(width: max(0, width - 12), height: 24)
                         }
                         .frame(width: width, height: height)
@@ -83,8 +89,7 @@ struct CompareView: View {
                 Text(photo.name).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle)
                 if photo.virtualCopy != nil { Text(photo.copyName ?? "Virtual copy").lineLimit(1) }
                 Spacer(minLength: 0)
-                if photo.rating > 0 { Text(String(repeating: "★", count: min(5, photo.rating))).font(.figures(Style.small)) }
-                FlagMark(flag: photo.flag, size: 12)
+                Stars(count: photo.rating)
             }
             .font(.system(size: Style.small)).padding(.horizontal, 7)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -92,6 +97,7 @@ struct CompareView: View {
             .background(active ? Color.mount : .panel)
         }
         .buttonStyle(BareButtonStyle()).accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityLabel((slot == 0 ? "Select · " : "") + photo.frameDescription(issue: lib.issue(for: photo), export: lib.exporting[photo.id]))
         .help("Select this photo (↑ or ↓)")
     }
 

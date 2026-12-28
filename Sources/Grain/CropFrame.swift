@@ -134,6 +134,12 @@ extension Photo {
         (5...8).contains(exifOrientation ?? orientationRead ?? 1) ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
     }
 
+    /// The same with its quarter turns and its crop. Only the shape counts here.
+    package var shownSize: CGSize {
+        let size = uprightSize
+        return edits.cropFrame(photo: edits.turns % 2 == 0 ? size : CGSize(width: size.height, height: size.width)).size
+    }
+
     /// What a copied crop was made for. Sizes arrive only once Add has read the photo.
     package var cropSize: CGSize? { needsDetails ? nil : uprightSize }
 
