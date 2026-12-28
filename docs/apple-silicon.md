@@ -1073,3 +1073,5 @@ With Texture active and less than a quarter of the original requested, crop afte
 An editable RAW preview keeps the unbalanced 2,048 px camera samples before repairs. The file binds a checked original, its timestamps, colour noise reduction and rendering version to the compressed data. Unknown or coarse file times, damage and memory pressure take the ordinary path. Each preview uses at most 10 MB, with the oldest removed above 5 GB. A hit defers full reconstruction until native refinement or zoom.
 
 After Add, the same decode makes Loupe and the editable RAW preview, including on noisy photos. Readers take spare places in the shared photo budget at utility priority. Higher priority delayed Develop redraws.
+
+For #141, reject projecting from an idle Fit by pixel count. Full-size profile through delivery took 113 ms on the Q3 and 65 ms on the α7 IV with reused buffers, against projections of 286 and 157 ms.
