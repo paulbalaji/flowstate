@@ -78,6 +78,18 @@ private final class BarWindow: PointerWindow {
     window.setContentSize(WorkspaceLayout.minimum)
     try row("Small again")
 
+    // The name and its symbol, as they are drawn. A message hides their frame.
+    let named = try place(forward)
+    func look() throws -> Data {
+        view.host.layoutSubtreeIfNeeded()
+        let area = view.host.convert(named, from: nil)
+        guard let bitmap = view.host.bitmapImageRepForCachingDisplay(in: area) else { throw Failure("No picture of the bar") }
+        view.host.cacheDisplay(in: area, to: bitmap)
+        guard let bytes = bitmap.bitmapData else { throw Failure("No picture of the bar") }
+        return Data(bytes: bytes, count: bitmap.bytesPerRow * bitmap.pixelsHigh)
+    }
+    let usual = try look()
+
     // Clicks, down to the corners. Above and beside them macOS resizes the window.
     try click("Develop")
     try shows(.develop, "Develop")
@@ -88,10 +100,12 @@ private final class BarWindow: PointerWindow {
     // Off, it is a piece of the empty bar.
     try click(forward, asks: ["drag"])
     guard !projects.showsWall else { throw Failure("A click behind Export opens the projects") }
+    try waitFor("The project’s name looks broken on Export") { try look() == usual }
     lib.offeredCard = card
     let first = try place("Import")
     try click("Import", at: CGPoint(x: first.minX + 1, y: first.minY + 1))
     try shows(.importing, "The corner of Import")
+    try waitFor("The project’s name looks broken on Import") { try look() == usual }
     try click("Develop")
     try shows(.develop, "Develop after Import")
     guard lib.sheet == nil else { throw Failure("Import stays open") }
@@ -101,6 +115,7 @@ private final class BarWindow: PointerWindow {
     let library = try place("Library")
     lib.error = "A message"
     try waitFor("The message has no button") { view.contains("OK") }
+    try waitFor("The project’s name ignores a message") { try look() != usual }
     try window.click(CGPoint(x: library.midX, y: library.midY))
     guard lib.page == .develop, lib.error != nil else { throw Failure("A click beside a message leaves Develop") }
     try click("OK")

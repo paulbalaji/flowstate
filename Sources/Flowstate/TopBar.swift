@@ -30,7 +30,8 @@ extension Library {
         guard !asking, sheet == nil || sheet == .ingest || sheet == .export else { return false }
         return switch page {
         case .library: true
-        case .develop, .export: current != nil
+        case .develop: current != nil
+        case .export: current != nil || exportProgress != nil || exportSummary != nil
         case .importing: job == nil
         }
     }
@@ -141,13 +142,15 @@ struct TopBar: View {
     }
 
     private var project: some View {
-        Button { if onWall { projects.closeWall() } else { projects.showWall() } } label: {
+        // Only a dialogue that needs an answer dims the name.
+        let dimmed = !onWall && projects.library?.canShow(.library) == false
+        return Button { if onWall { projects.closeWall() } else { projects.showWall() } } label: {
             HStack(spacing: 7) {
                 Image(systemName: onWall ? "chevron.left" : "square.grid.2x2").frame(width: 16)
-                ProjectName(name: projects.title)
+                ProjectName(name: projects.title, dimmed: dimmed)
             }.font(.system(size: Style.body, weight: .medium))
         }
-        .buttonStyle(TopBarStyle(leading: 6, trailing: 6))
+        .buttonStyle(TopBarStyle(dimmed: dimmed, leading: 6, trailing: 6))
         .disabled(onWall ? projects.opening : !projects.canShowWall)
         .help(onWall ? "Back to \(projects.title) (Esc)" : "\(projects.title)\nProjects (⇧⌘O)")
         .accessibilityLabel(onWall ? "Back to \(projects.title)" : "\(projects.title), show projects")
@@ -156,12 +159,12 @@ struct TopBar: View {
 
 private struct ProjectName: View {
     let name: String
-    @Environment(\.isEnabled) private var enabled
+    let dimmed: Bool
     @Environment(\.controlActiveState) private var window
 
     var body: some View {
         Text(name).font(.system(size: Style.heading, weight: .semibold)).lineLimit(1).truncationMode(.tail)
-            .foregroundStyle(!enabled ? Color.disabledInk : window == .inactive ? .restInk : .ink)
+            .foregroundStyle(dimmed ? Color.disabledInk : window == .inactive ? .restInk : .ink)
     }
 }
 
@@ -169,6 +172,8 @@ private struct TopBarStyle: ButtonStyle {
     var active = false
     /// Fills the line under a word that isn't active.
     var progress: Double?
+    /// Nil follows whether it can be clicked.
+    var dimmed: Bool?
     let leading: CGFloat, trailing: CGFloat
     @Environment(\.isEnabled) private var enabled
     @Environment(\.isFocused) private var focused
@@ -178,7 +183,7 @@ private struct TopBarStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let away = window == .inactive
         configuration.label
-            .foregroundStyle(active ? (away ? Color.restInk : .active) : !enabled ? .disabledInk : hovering ? .ink : .restInk)
+            .foregroundStyle(active ? (away ? Color.restInk : .active) : dimmed ?? !enabled ? .disabledInk : enabled && hovering ? .ink : .restInk)
             .frame(height: TopBar.height)
             .overlay(alignment: .bottom) {
                 if active { Rectangle().fill(away ? Color.quietInk : .activeFill).frame(height: 2) }

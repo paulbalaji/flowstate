@@ -45,8 +45,8 @@ typedef struct { double x, y, width, height; } sg_mosaic_frame;
 double sg_mosaic_arrange(const double *ratios, size_t count, double width, double height, double gap,
                          sg_mosaic_frame *frames);
 
-// The screen with every project. All in points.
-typedef struct { double tile, picture_width, picture_height, row, spacing; uint32_t columns; } sg_wall;
+// The screen with every project. All in points. margin is on the left and right, spacing between tiles both ways.
+typedef struct { double tile, picture_width, picture_height, margin, spacing; uint32_t columns; } sg_wall;
 sg_wall sg_wall_layout(size_t count, double width, double height);
 // dx and dy are -1, 0 or 1. Stays where it is at an edge. position is -1 without a choice.
 intptr_t sg_wall_move(intptr_t position, size_t count, uint32_t columns, int32_t dx, int32_t dy);

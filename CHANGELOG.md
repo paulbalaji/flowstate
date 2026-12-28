@@ -10,12 +10,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The Default project will look empty in 0.7.0 or 0.8.0. To go back, quit flowstate. In `~/Library/Application Support/flowstate`, move `Projects/list.json` aside and rename `Project.sqlite` to `Catalogue.sqlite` without replacing any file.
 - Use **Back Up Project…**, **Restore Project…** and **Export Project Metadata…** in the File menu. Only Lightroom uses the word catalogue now.
-- Import and Export fill the window and keep your choices when you switch views. Check the crop in Export or press ⇧⌘E and Return to use the last settings.
+- Import and Export keep your choices when you switch views, visit Projects or close the window. Import keeps the ticks if it can’t start copying.
+- Export follows your selection. Editing one photo in the set keeps the others. Press ⇧⌘E to take the current selection again. ⌘Z brings back a photo removed from Export.
+- Export shows the result when you watch it finish. You can see a failed export in full view too.
+- In Export, the arrow keys adjust the focused Quality slider. Tab moves on to the next field.
 - Import scrolls faster on large cards and loads the visible photos first. Press Tab to choose a photographer. Select none unticks the photos without leaving Import. Source and destination folders stay above the drives.
 - Export marks the current photo as Library does. The destination and previous export line up with the other settings. Stop and Show in Finder stay beside the progress bar.
 - Finished JPEGs and TIFFs can open together in Finder or another app you choose. Export Again and export presets remember the app. A shortcut offers full JPEG quality before a second compression.
 - The top of the window is one bar instead of two, which leaves more room for photos. Your project is beside the window’s buttons. Click it to see all projects and again to go back. Import, Library, Develop and Export are on the right, with a line under the one you are in. While you export, the line under Export fills.
 - Drag the window by the empty part of the bar. Double-click there to zoom or minimise it, as set in System Settings.
+- Projects: the margins are equal and pictures stand further apart. The name and the day you last opened a project share one line, the number of photos and their dates the next. Rest the pointer on a project to see its drive.
 - The Import and Export buttons at the bottom left of Library are gone. Use the bar, ⇧⌘I or ⇧⌘E.
 - F5 no longer hides the bar, because the window’s buttons are in it. Shift-Tab still hides all panels and F shows only the photo.
 - Nearby detail comes into focus faster as you move around an edited photo at 100% on Macs with 16 GB of memory or more.

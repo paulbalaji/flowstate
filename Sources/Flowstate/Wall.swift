@@ -33,7 +33,7 @@ struct Wall: View {
                     }
                 } else { grid(layout) }
                 Hairline()
-                tools.focused($onButton).padding(.horizontal, Style.edge).frame(height: Self.footer - 2)
+                tools.focused($onButton).padding(.horizontal, 2 * Self.edge).frame(height: Self.footer - 2)
             }
             .background(Color.panel)
             .background(WorkspaceKeys(focus: keyboard, presenting: false, suspendHover: {}) { press($0, layout) })
@@ -51,17 +51,19 @@ struct Wall: View {
     }
 
     private static let footer: CGFloat = 38
+    /// Around the tiles, and in them around the picture and words.
+    fileprivate static let edge: CGFloat = 8
 
     private func grid(_ layout: sg_wall) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(layout.tile), spacing: layout.spacing), count: Int(layout.columns)),
-                          alignment: .leading, spacing: 0) {
+                          alignment: .leading, spacing: layout.spacing) {
                     ForEach(records) { record in
                         let outline = outlined.map { records[$0].id == record.id } == true
                         ProjectTile(projects: projects, record: record, layout: layout, outlined: outline).id(record.id)
                     }
-                }.padding(.vertical, 5).padding(.horizontal, Style.edge).frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(.vertical, Self.edge).padding(.horizontal, layout.margin).frame(maxWidth: .infinity, alignment: .leading)
             }
             .onChange(of: chosen) { if let chosen { proxy.scrollTo(chosen) } }
         }
@@ -131,7 +133,13 @@ struct Wall: View {
 
 /// Photos stay as they are while another project can't be opened. Only the name goes quiet.
 private struct TileStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.label }
+    let hovering: Bool
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(!enabled ? .clear : configuration.isPressed ? Color.controlPressed : hovering ? .control : .clear, in: ProjectTile.plate)
+    }
 }
 
 private struct ProjectTile: View {
@@ -139,6 +147,7 @@ private struct ProjectTile: View {
     let record: ProjectRecord
     let layout: sg_wall
     let outlined: Bool
+    fileprivate static let plate = RoundedRectangle(cornerRadius: 6)
     @ViewState private var picture: CGImage?
     @ViewState private var hovering = false
 
@@ -156,19 +165,25 @@ private struct ProjectTile: View {
                     // Without a picture of a project that was read, there's nothing to show, as with only rejects.
                     else if record.summary == nil { Text("Preview unavailable") }
                 }.frame(width: layout.picture_width, height: layout.picture_height)
-                Text(record.name).font(.system(size: Style.heading, weight: .semibold)).foregroundStyle(usable ? Color.ink : .quietInk)
-                    .truncationMode(.middle).frame(height: 18).padding(.top, 6)
-                line(words.warns ? Color.warning : .quietInk, words.second, words.short, words.opened)
-                line(.quietInk, words.third, nil, words.drive ?? "")
+                HStack(spacing: 6) {
+                    Text(record.name).font(.system(size: Style.heading, weight: .semibold))
+                        .foregroundStyle(current ? Color.active : usable ? .ink : .quietInk)
+                    Spacer(minLength: 0)
+                    Text(words.opened).foregroundStyle(current ? Color.ink : .quietInk).fixedSize()
+                }.frame(height: 18).padding(.top, 6)
+                ViewThatFits(in: .horizontal) {
+                    line(words.first, words.last, warns: words.warns)
+                    // The name of a drive to connect matters more than how many photos there are.
+                    line(words.short ?? words.first, words.warns ? "" : words.last, warns: words.warns)
+                }.frame(height: 17)
             }
             .lineLimit(1).font(.figures(Style.body)).foregroundStyle(Color.quietInk)
-            .padding(EdgeInsets(top: 5, leading: 5, bottom: 10, trailing: 5))
-            .background(hovering && usable ? Color.control : .clear)
-            .overlay { if outlined { RoundedRectangle(cornerRadius: 4).strokeBorder(Color.active, lineWidth: 1.5).padding(1) } }
+            .padding(Wall.edge)
+            .overlay { if outlined { Self.plate.strokeBorder(Color.active, lineWidth: 1.5) } }
             .contentShape(Rectangle())
         }
-        .buttonStyle(TileStyle()).focusable(false).disabled(!usable).onHover { hovering = $0 }
-        .help(record.file.path)
+        .buttonStyle(TileStyle(hovering: hovering)).focusable(false).disabled(!usable).onHover { hovering = $0 }
+        .help(([record.file.path] + [words.away].compactMap { $0 }).joined(separator: "\n"))
         .contextMenu {
             Button("Show in Finder") { Finder.reveal(record.file) }
             Button("Back Up…") { projects.backUp(record) }
@@ -184,24 +199,25 @@ private struct ProjectTile: View {
         }
     }
 
-    private func line(_ colour: Color, _ left: String, _ short: String?, _ right: String) -> some View {
+    private func line(_ left: String, _ right: String, warns: Bool) -> some View {
         HStack(spacing: 6) {
-            ViewThatFits(in: .horizontal) {
-                Text(left)
-                Text(short ?? left).truncationMode(.middle)
-            }.foregroundStyle(colour)
+            if warns { Image(systemName: "exclamationmark.triangle") }
+            Text(left).truncationMode(.middle)
             Spacer(minLength: 0)
-            Text(right).fixedSize()
-        }.frame(height: 17)
+            Text(right).foregroundStyle(Color.quietInk).fixedSize()
+        }.foregroundStyle(warns ? Color.warning : .quietInk)
     }
 }
 
 /// What a tile says under its picture.
 struct ProjectWords: Equatable {
-    var second = "", third = "", opened = ""
+    /// The two ends of the second line: how many photos and when they were taken, or why it can't be opened and how many.
+    var first = "", last = "", opened = ""
     /// Without the picks, for a narrow tile.
     var short: String?
     var drive: String?
+    /// Where the photos are, if none of them can be reached.
+    var away: String?
     var warns = false
     private var current = false
 
@@ -213,25 +229,26 @@ struct ProjectWords: Equatable {
         if let summary = record.summary, summary.photos > 0 {
             short = summary.photos == 1 ? "1 photo" : "\(summary.photos.formatted()) photos"
             counts = short! + (summary.picks > 0 ? ", \(summary.picks.formatted()) picked" : "")
-            let away = summary.drives.filter { !mounted.contains($0) }
-            third = Self.taken(summary.first, summary.last)
-            if !away.isEmpty, away.count == summary.drives.count {
-                third = "Originals on \(away.formatted(.list(type: .and))), not connected"
+            let drives = summary.drives.filter { !mounted.contains($0) }
+            last = Self.taken(summary.first, summary.last)
+            if !drives.isEmpty, drives.count == summary.drives.count {
+                last = "Originals not connected"
+                away = "Originals on \(drives.formatted(.list(type: .and))), not connected"
             }
         }
-        second = counts
+        first = counts
         guard !current else { return }
         switch place {
-        case .disconnected: second = "Connect \(record.drive ?? "the drive") to open"
-        case .missing: second = "Project file not found"
-        case .stalled: second = "\(record.drive ?? "The drive") isn’t responding"
+        case .disconnected: first = "Connect \(record.drive ?? "the drive") to open"
+        case .missing: first = "Project file not found"
+        case .stalled: first = "\(record.drive ?? "The drive") isn’t responding"
         case .ready, nil: return
         }
-        (third, short, warns) = (counts, nil, true)
+        (last, short, warns) = (short ?? "", nil, true)
         if place != .missing { drive = nil }
     }
 
-    var spoken: [String] { [second, third, drive.map { "on \($0)" } ?? "", current ? "Current project" : opened] }
+    var spoken: [String] { [first, warns ? last : away ?? last, drive.map { "on \($0)" } ?? "", current ? "Current project" : opened] }
 
     static func opened(_ date: Date, _ now: Date) -> String {
         let calendar = Calendar.current
