@@ -37,6 +37,8 @@ If you need tethering or merging for your work, flowstate doesn't replace Lightr
 
 ## Never
 
+Export preserves the original and your edits, including grain. Making a smaller file is the only reason JPEG compression should change the picture.
+
 flowstate never changes the source file or the way a photo is rendered between editing and delivery without telling you.
 
 This page describes where we are going. What works today is in the [README](../README.md) and the [changelog](../CHANGELOG.md).
