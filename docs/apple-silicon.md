@@ -541,3 +541,76 @@ We repeated the 33-file comparison above with the same exclusions. All 132 secti
 | α7 IV 12,800 | Clarity | 11.39 | 12.03 | 0.016 | 0.017 | 1897 | 1896 | 5 |
 | α7 IV 12,800 | Luminance | 9.77 | 9.28 | 0.015 | 0.014 | 1914 | 1915 | 5 |
 | α7 IV 12,800 | Exposure | 17.74 | 17.93 | 0.023 | 0.022 | 1915 | 1915 | 5 |
+
+### First move immediately after an edit
+
+**Stage reuse alone cannot reach 250 ms after Exposure or the measured preset.** At Q3 ISO 100 the first move took 632.2 ms after Exposure. Two passes that have to change took 372.9 ms together, already above both 250 ms and the 252.9 ms needed for a 60% reduction. The same two passes took 369.8 ms after the preset. We stopped at the trace and kept the existing behaviour.
+
+Exposure changes the gain in `raw_develop.profileJob`. That changes the light entering the Highlights and Shadows pyramid and the RGB entering Texture. Clarity measures its surround across the photo **after** Texture, so even a small move needs the new field. Reusing the old one or measuring only the visible area would change the result. The live drag guides also reject a change in RAW settings in `Native.matches`.
+
+We added timers to a disposable build of `c970858c`. Same Mac and offscreen draw as above, from the request for a 640 px move back to the centre until Metal finished. One warm-up and five fresh processes per photo in quiet slots. Each process first decoded the original and saved a nearby quarter. Before each edit we restored the same settings and position. We excluded one disturbed Sony run and repeated it in full. Its Exposure took 534 ms as the one-minute load average rose from 9.12 to 10.47.
+
+The 1,920 × 1,280 view had 160 px padding. Starting edits were +0.3 EV, Contrast +16, Highlights −30, Shadows +24, Whites +12, Blacks −10, Texture +15, Clarity +12, Vibrance +15 and Saturation +8, with RAW colour noise reduction at 25. We scheduled 60 updates per slider at 120 Hz, ending at Sharpening 55 or +0.9 EV. The synthetic XMP preset set +0.7 EV, Contrast +20, Saturation −25, Clarity +10 and Vibrance +35. The move started immediately, before any settled render of the new edit. This excludes UI events, preset parsing, cancelled work in flight and screen refresh.
+
+Medians are independent. CPU sums all threads per move. Peak is the largest physical footprint from process start through the draw in decimal MB. Whole photo includes the RAW profile and Develop through Dehaze. The smaller subtotal measures just the combined Highlights and Shadows pass plus Texture.
+
+| Photo and ISO | Edit | Whole photo ms | Highlights, Shadows and Texture ms | Total ms | CPU s | Peak MB |
+|---|---|---:|---:|---:|---:|---:|
+| Q3 100 | Sharpening | 535.1 | 367.7 | 672.3 | 3.424 | 2343 |
+| Q3 100 | Exposure | 531.3 | 372.9 | 632.2 | 3.384 | 2350 |
+| Q3 100 | Preset | 545.4 | 369.8 | 651.6 | 3.383 | 2350 |
+| Q3 12,500 | Sharpening | 551.2 | 368.0 | 692.5 | 3.524 | 2711 |
+| Q3 12,500 | Exposure | 540.6 | 367.5 | 641.7 | 3.423 | 2717 |
+| Q3 12,500 | Preset | 552.2 | 373.3 | 652.0 | 3.427 | 2717 |
+| α7 IV 12,800 | Sharpening | 301.0 | 189.6 | 387.0 | 1.908 | 1892 |
+| α7 IV 12,800 | Exposure | 280.9 | 192.2 | 351.0 | 1.819 | 1898 |
+| α7 IV 12,800 | Preset | 302.7 | 197.5 | 368.9 | 1.826 | 1898 |
+
+| Stage, ms | Q3 100 Sharpening | Q3 100 Exposure | Q3 100 Preset | Q3 12,500 Sharpening | Q3 12,500 Exposure | Q3 12,500 Preset | α7 IV 12,800 Sharpening | α7 IV 12,800 Exposure | α7 IV 12,800 Preset |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| RAW profile | 48.3 | 38.0 | 55.2 | 60.0 | 43.2 | 53.0 | 42.0 | 25.4 | 38.4 |
+| Tone | 29.5 | 31.2 | 28.3 | 29.8 | 29.8 | 29.4 | 17.2 | 16.3 | 15.8 |
+| Highlights and Shadows | 125.1 | 128.6 | 127.2 | 126.4 | 125.9 | 126.1 | 65.2 | 65.5 | 68.7 |
+| Vibrance | 36.7 | 37.2 | 38.0 | 37.9 | 37.8 | 38.4 | 19.9 | 19.7 | 19.7 |
+| Saturation | 7.7 | 8.2 | 7.8 | 7.8 | 7.6 | 7.9 | 3.9 | 4.0 | 4.6 |
+| Texture | 242.6 | 245.2 | 242.9 | 241.6 | 241.6 | 244.5 | 125.7 | 125.6 | 128.8 |
+| Clarity | 46.5 | 45.5 | 45.8 | 51.4 | 51.2 | 50.9 | 26.2 | 26.1 | 25.9 |
+| Extract | 0.7 | 0.6 | 0.7 | 0.6 | 0.7 | 0.7 | 1.1 | 0.7 | 1.0 |
+| Save quarter | 13.7 | 13.7 | 13.9 | 13.8 | 14.6 | 13.7 | 7.8 | 7.5 | 7.5 |
+| Sharpening | 9.1 | 0.0 | 0.0 | 8.8 | 0.0 | 0.0 | 9.4 | 0.0 | 0.0 |
+| Encode | 9.9 | 9.4 | 10.3 | 7.2 | 9.2 | 8.6 | 7.2 | 7.6 | 8.6 |
+| Draw | 0.9 | 0.9 | 0.5 | 1.0 | 1.4 | 0.5 | 0.8 | 0.8 | 0.9 |
+| Other | 86.4 | 76.4 | 79.2 | 94.9 | 77.9 | 85.0 | 69.4 | 52.6 | 52.4 |
+
+Tone includes Contrast, Whites and Blacks. Calibration, Glow, Mixer, curves, B&W Mix, Colour Grading, Dehaze, section noise reduction, lens vignette, post-crop vignette and Grain were inactive, each below 0.02 ms. Geometry was unchanged. Other includes allocations, releasing the previous quarter and temporary buffers, queueing, conversion for display and timer overhead. The profile timer begins after allocating the whole picture.
+
+#### Which work survives a move?
+
+`PhotoSurface.request` invalidates the saved section on hold. A direct edit such as a preset also misses because `EngineQueue.region` compares all edits. For these unmasked RAWs, `Original.develop` in `Zig/region.zig` calls `Original.read`, then `develop.applyRange` on the whole photo, saves the nearby quarter through Dehaze and finishes the new section. All three edits keep the decoded original.
+
+Each row gives the first output that can change. Recalculate that stage and the active stages below it in processing order. A new viewport always needs its own detail, projection if enabled, finishing and delivery. Earlier valid results are only useful if stored at the right resolution and coverage.
+
+| Edit | First affected work | Can the saved quarter supply the new section? |
+|---|---|---|
+| RAW Colour noise reduction or Heal | Filter or repair the source before profiling | No |
+| Exposure, Temp, Tint, measured preset | RAW profile, including gain and white balance | No |
+| Calibration | Primaries and shadow tint | No |
+| Contrast, Whites, Blacks | Tone transfer | No |
+| Highlights, Shadows | Local adjustment. The input pyramid stays valid but the adjusted RGB changes | No |
+| Glow | Light spread | No |
+| Vibrance, Mixer, curves, B&W Mix, Saturation, Colour Grading | Respective colour pass. Monochrome can also disable Vibrance and the Mixer | No |
+| Texture | Fine detail, then any Clarity and Dehaze maps | No |
+| Clarity | Surround adjustment, then any Dehaze map | No |
+| Dehaze | Atmospheric adjustment | No |
+| Luminance noise reduction | Noise filter | Only with the whole-photo noise estimate. Today a save with noise off omits it |
+| Sharpening, lens vignette, crop, geometry, post-crop vignette, Grain | Respective section pass | Yes, if the expanded source rectangle fits |
+| Mask | Earliest local control, possibly Exposure during profiling | No. Active masks process the whole photo through lens correction. Brush masks use the full export and crop it |
+| Other preset | Earliest effective change | Only for changes after Dehaze, subject to the same limits |
+
+Only **1 of 15** actions could directly reuse the quarter across edits. Sharpening Amount qualifies. All 11 Basic tone and presence sliders, both white balance sliders and the tested preset change the saved pixels. Ten Basic sliders leave the RAW profile valid, but the saved quarter is already past their edits. Actual usage shares are unknown.
+
+#### What could still help?
+
+* For Sharpening, keep the quarter and rerun detail. Use the existing stage order in `Zig/develop_cache.zig` to compare effective edits, retaining the source, RAW settings, mask and coverage checks. At ISO 100 that would skip 535.1 ms of measured whole-photo passes and the 13.7 ms save. This is a potential saving, untested across edits.
+* Starting refinement on release has no head start on an immediate move. At ISO 100, even with perfect overlap, the measured whole-photo work after Exposure would need over 281 ms of advance work to fit inside 250 ms. A completed move cost 3.384 CPU seconds. Discarding speculative renders would waste CPU and GPU work. Battery energy was not measured.
+* For all three edits, first investigate faster sums in `Zig/neighbourhood.zig` and `Zig/local_tone_pyramid.zig` while preserving their order. Faster code could still produce identical pixels. This trace only rules out meeting both targets by retaining valid stages.
