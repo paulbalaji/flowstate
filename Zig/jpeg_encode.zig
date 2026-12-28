@@ -1,0 +1,397 @@
+//! Baseline sequential JPEG. Each restart interval is independent in both
+//! passes. Only the four Huffman histograms have to meet between passes.
+const std = @import("std");
+const develop = @import("develop.zig");
+const alloc = std.heap.c_allocator;
+const Vec = @Vector(8, f32);
+const Block = [8]Vec;
+const Table = [64]u8;
+const order = [64]u8{
+    0,  1,  8,  16, 9,  2,  3,  10, 17, 24, 32, 25, 18, 11, 4,  5,
+    12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6,  7,  14, 21, 28,
+    35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51,
+    58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+};
+
+fn splat(x: f32) Vec {
+    return @splat(x);
+}
+
+// Scaled Arai, Agui and Nakajima transform. Fold the final scale
+// factors of both axes into quantisation.
+fn dct(a: Block) Block {
+    @setFloatMode(.optimized);
+    const s0 = a[0] + a[7];
+    const s1 = a[1] + a[6];
+    const s2 = a[2] + a[5];
+    const s3 = a[3] + a[4];
+    const d0 = a[0] - a[7];
+    const d1 = a[1] - a[6];
+    const d2 = a[2] - a[5];
+    const d3 = a[3] - a[4];
+    const e = (s1 - s2 + s0 - s3) * splat(0.707106781);
+    const p = d3 + d2;
+    const q = (d2 + d1) * splat(0.707106781);
+    const r = d1 + d0;
+    const z = (p - r) * splat(0.382683432);
+    const u = p * splat(0.541196100) + z;
+    const v = r * splat(1.306562965) + z;
+    return .{ s0 + s3 + s1 + s2, d0 + q + v, s0 - s3 + e, d0 - q - u, s0 + s3 - s1 - s2, d0 - q + u, s0 - s3 - e, d0 + q - v };
+}
+
+fn transpose(a: Block) Block {
+    var b: Block = undefined;
+    inline for (0..8) |i| {
+        inline for (0..8) |j| b[i][j] = a[j][i];
+    }
+    return b;
+}
+
+fn weights(table: Table) Block {
+    const scale = [8]f32{ 1, 1.387039845, 1.306562965, 1.175875602, 1, 0.785694958, 0.541196100, 0.275899379 };
+    var out: Block = undefined;
+    for (0..8) |i| {
+        inline for (0..8) |j| out[i][j] = 1 / (8 * scale[i] * scale[j] * @as(f32, @floatFromInt(table[8 * i + j])));
+    }
+    return out;
+}
+
+// Map the nonzero lanes of each row to a bit set in scan order.
+const masks = blk: {
+    @setEvalBranchQuota(50000);
+    var m: [8][256]u64 = @splat(@splat(0));
+    for (order, 0..) |k, i| {
+        for (0..256) |b| {
+            if (i != 0 and b & (1 << (k % 8)) != 0) m[k / 8][b] |= 1 << i;
+        }
+    }
+    break :blk m;
+};
+const Token = struct { index: u16, bits: u16 };
+const Histogram = [1024]u32;
+const Segment = struct {
+    counts: Histogram = @splat(0),
+    tokens: []Token,
+    used: usize = 0,
+    bytes: []u8 = undefined,
+
+    inline fn add(s: *Segment, base: u16, run: u16, value: i16) void {
+        const n = 16 - @clz(@abs(value));
+        const index = base + run * 16 + n;
+        const extra: u16 = @bitCast(value - @as(i16, @intFromBool(value < 0)));
+        s.tokens[s.used] = .{ .index = index, .bits = extra & ((@as(u16, 1) << @intCast(n)) - 1) };
+        s.used += 1;
+        s.counts[index] += 1;
+    }
+
+    fn block(s: *Segment, a: Block, w: *const Block, prev: *i16, base: u16) void {
+        @setFloatMode(.optimized);
+        const t = transpose(dct(transpose(dct(a))));
+        var values: [8]@Vector(8, i16) = undefined;
+        var nonzero: u64 = 0;
+        inline for (0..8) |i| {
+            const q: @Vector(8, i16) = @intFromFloat(@round(t[i] * w[i]));
+            values[i] = q;
+            nonzero |= masks[i][@as(u8, @bitCast(q != @as(@Vector(8, i16), @splat(0))))];
+        }
+        const v: *const [64]i16 = @ptrCast(&values);
+        s.add(base, 0, v[0] - prev.*);
+        prev.* = v[0];
+        var next: u16 = 1;
+        while (nonzero != 0) : (nonzero &= nonzero - 1) {
+            const i = @ctz(nonzero);
+            var run = i - next;
+            while (run >= 16) : (run -= 16) s.add(base + 256, 15, 0);
+            s.add(base + 256, run, v[order[i]]);
+            next = @as(u16, i) + 1;
+        }
+        if (next != 64) s.add(base + 256, 0, 0);
+    }
+};
+
+const Picture = struct {
+    rgba: [*]const u8,
+    width: usize,
+    height: usize,
+    stride: usize,
+    cols: usize,
+    rows: usize,
+    interval: usize,
+    segments: []Segment,
+    factors: [3]Block,
+
+    fn read(self: *const Picture, x: usize, y: usize) [3]Block {
+        @setFloatMode(.optimized);
+        var result: [3]Block = undefined;
+        for (0..8) |row| {
+            const src = self.rgba + @min(self.height - 1, y + row) * self.stride + 4 * x;
+            var pixels: @Vector(8, u32) = undefined;
+            if (x + 8 <= self.width) {
+                pixels = @as(*align(1) const @Vector(8, u32), @ptrCast(src)).*;
+            } else {
+                inline for (0..8) |i| pixels[i] = std.mem.readInt(u32, src[@as(usize, 4) * @min(i, self.width - x - 1) ..][0..4], .little);
+            }
+            const mask: @Vector(8, u32) = @splat(255);
+            const r: Vec = @floatFromInt(pixels & mask);
+            const g: Vec = @floatFromInt((pixels >> @splat(8)) & mask);
+            const b: Vec = @floatFromInt((pixels >> @splat(16)) & mask);
+            const l = r * splat(0.299) + g * splat(0.587) + b * splat(0.114);
+            result[0][row] = l - splat(128);
+            result[1][row] = (b - l) * splat(0.564334086);
+            result[2][row] = (r - l) * splat(0.713266762);
+        }
+        return result;
+    }
+
+    fn analyse(self: *const Picture, first: usize, end: usize) void {
+        for (first..end) |i| {
+            const s = &self.segments[i];
+            var prev: [3]i16 = @splat(0);
+            for (i * self.interval..@min(self.rows, (i + 1) * self.interval)) |y| {
+                for (0..self.cols) |x| {
+                    const blocks = self.read(8 * x, 8 * y);
+                    inline for (0..3) |c| s.block(blocks[c], &self.factors[c], &prev[c], if (c == 0) 0 else 512);
+                }
+            }
+        }
+    }
+};
+
+const Code = struct { bits: u32, length: u6 };
+const Header = struct {
+    data: [2048]u8 = undefined,
+    used: usize = 0,
+    fn byte(h: *Header, b: u8) void {
+        h.data[h.used] = b;
+        h.used += 1;
+    }
+    fn word(h: *Header, w: usize) void {
+        h.byte(@intCast(w >> 8));
+        h.byte(@truncate(w));
+    }
+    fn marker(h: *Header, m: u8, len: usize) void {
+        h.byte(255);
+        h.byte(m);
+        if (len != 0) h.word(len);
+    }
+};
+
+const Symbol = struct {
+    weight: u64,
+    value: u8,
+    fn less(_: void, a: Symbol, b: Symbol) bool {
+        return a.weight < b.weight or (a.weight == b.weight and a.value < b.value);
+    }
+};
+
+// Reserve the last (all ones) code with a dummy symbol. If the tree
+// exceeds 16 bits, raise the minimum weight and rebuild it.
+fn huffman(h: *Header, id: u8, hist: []const u64, codes: []Code) void {
+    var symbols: [256]Symbol = undefined;
+    var n: usize = 0;
+    for (hist, 0..) |w, i| if (w != 0) {
+        symbols[n] = .{ .weight = w, .value = @intCast(i) };
+        n += 1;
+    };
+    std.mem.sortUnstable(Symbol, symbols[0..n], {}, Symbol.less);
+    var depth: [513]u16 = undefined;
+    var floor: u64 = 1;
+    while (true) : (floor *= 2) {
+        var weights_list: [513]u64 = undefined;
+        var parent: [512]u16 = undefined;
+        weights_list[0] = 1;
+        for (symbols[0..n], 1..) |s, i| weights_list[i] = @max(floor, s.weight);
+        var leaf: usize = 0;
+        var node = n + 1;
+        for (n + 1..2 * n + 1) |i| {
+            weights_list[i] = 0;
+            for (0..2) |_| {
+                const take_leaf = leaf <= n and (node == i or weights_list[leaf] <= weights_list[node]);
+                const child = if (take_leaf) leaf else node;
+                if (take_leaf) leaf += 1 else node += 1;
+                parent[child] = @intCast(i);
+                weights_list[i] += weights_list[child];
+            }
+        }
+        depth[2 * n] = 0;
+        var i = 2 * n;
+        while (i != 0) {
+            i -= 1;
+            depth[i] = depth[parent[i]] + 1;
+        }
+        if (depth[0] <= 16) break;
+    }
+    h.marker(0xc4, 19 + n);
+    h.byte(id);
+    var counts: [16]u8 = @splat(0);
+    for (depth[1 .. n + 1]) |d| counts[d - 1] += 1;
+    for (counts) |count| h.byte(count);
+    var code: u32 = 0;
+    var prev: u5 = 0;
+    var i = n;
+    while (i != 0) : (i -= 1) {
+        const d: u5 = @intCast(depth[i]);
+        const symbol = symbols[i - 1].value;
+        code <<= d - prev;
+        h.byte(symbol);
+        const extra: u5 = @intCast(symbol & 15);
+        codes[symbol] = .{ .bits = code << extra, .length = d + extra };
+        code += 1;
+        prev = d;
+    }
+}
+
+const Writer = struct {
+    codes: [1024]Code = undefined,
+    segments: []Segment,
+    fn emit(self: *const Writer, first: usize, end: usize) void {
+        for (self.segments[first..end]) |*s| {
+            var acc: u64 = 0;
+            var n: u6 = 0;
+            var pos: usize = 0;
+            for (s.tokens[0..s.used]) |tok| {
+                const code = self.codes[tok.index];
+                acc = (acc << code.length) | code.bits | tok.bits;
+                n += code.length;
+                if (n >= 32) {
+                    n -= 32;
+                    const bytes: u32 = @truncate(acc >> n);
+                    // Most groups contain no FF. Write those four bytes together.
+                    const v = ~bytes;
+                    if ((v -% 0x01010101) & ~v & 0x80808080 == 0) {
+                        std.mem.writeInt(u32, s.bytes[pos..][0..4], bytes, .big);
+                        pos += 4;
+                    } else {
+                        inline for (.{ 24, 16, 8, 0 }) |shift| {
+                            const b: u8 = @truncate(bytes >> shift);
+                            s.bytes[pos] = b;
+                            pos += 1;
+                            if (b == 255) {
+                                s.bytes[pos] = 0;
+                                pos += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            const pad = (0 -% n) & 7;
+            acc = (acc << pad) | ((@as(u64, 1) << pad) - 1);
+            n += pad;
+            while (n > 0) {
+                n -= 8;
+                const b: u8 = @truncate(acc >> n);
+                s.bytes[pos] = b;
+                pos += 1;
+                if (b == 255) {
+                    s.bytes[pos] = 0;
+                    pos += 1;
+                }
+            }
+            s.bytes = s.bytes[0..pos];
+        }
+    }
+};
+
+fn encode(rgba: [*]const u8, width: usize, height: usize, stride: usize, tables: [3]Table, interval: usize) ![]u8 {
+    if (width == 0 or height == 0 or width > 65500 or height > 65500 or stride < 4 * width or stride > std.math.maxInt(usize) / height) return error.InvalidSize;
+    const cols = (width + 7) / 8;
+    const rows = (height + 7) / 8;
+    const count = (rows + interval - 1) / interval;
+    const segments = try alloc.alloc(Segment, count);
+    defer alloc.free(segments);
+    // Each token consumes at least one coefficient, including EOB and ZRL.
+    const tokens = try alloc.alloc(Token, cols * rows * 192);
+    defer alloc.free(tokens);
+    for (segments, 0..) |*s, i| {
+        const start = i * interval * cols * 192;
+        s.* = .{ .tokens = tokens[start..@min(tokens.len, start + interval * cols * 192)] };
+    }
+    const picture = Picture{ .rgba = rgba, .width = width, .height = height, .stride = stride, .cols = cols, .rows = rows, .interval = interval, .segments = segments, .factors = .{ weights(tables[0]), weights(tables[1]), weights(tables[2]) } };
+    const tasks = @min(count, 96);
+    develop.strips(&picture, count, tasks, Picture.analyse);
+    var hist: [1024]u64 = @splat(0);
+    var total: usize = 0;
+    for (segments) |s| {
+        for (&hist, s.counts) |*w, c| w.* += c;
+        total += s.used;
+    }
+    // At most 16 code bits plus 11 magnitude bits, even if every
+    // byte needs stuffing. Allow a final partial byte per segment.
+    const buffer = try alloc.alloc(u8, total * 7 + count * 2);
+    defer alloc.free(buffer);
+    var offset: usize = 0;
+    for (segments) |*s| {
+        s.bytes = buffer[offset..][0 .. s.used * 7 + 2];
+        offset += s.bytes.len;
+    }
+    var h = Header{};
+    h.marker(0xd8, 0);
+    h.marker(0xdb, 197);
+    for (tables, 0..) |table, i| {
+        h.byte(@intCast(i));
+        for (order) |k| h.byte(table[k]);
+    }
+    h.marker(0xc0, 17);
+    h.byte(8);
+    h.word(height);
+    h.word(width);
+    h.byte(3);
+    for (0..3) |i| {
+        h.byte(@intCast(i + 1));
+        h.byte(0x11);
+        h.byte(@intCast(i));
+    }
+    var writer = Writer{ .segments = segments };
+    for ([_]u8{ 0, 0x10, 1, 0x11 }, 0..) |id, i| huffman(&h, id, hist[i * 256 ..][0..256], writer.codes[i * 256 ..][0..256]);
+    if (count > 1) {
+        h.marker(0xdd, 4);
+        h.word(cols * interval);
+    }
+    h.marker(0xda, 12);
+    for ([_]u8{ 3, 1, 0, 2, 0x11, 3, 0x11, 0, 63, 0 }) |b| h.byte(b);
+    develop.strips(&writer, count, tasks, Writer.emit);
+    var length = h.used;
+    for (segments) |s| length += s.bytes.len + 2;
+    const out = try alloc.alloc(u8, length);
+    @memcpy(out[0..h.used], h.data[0..h.used]);
+    offset = h.used;
+    for (segments, 0..) |s, i| {
+        @memcpy(out[offset..][0..s.bytes.len], s.bytes);
+        offset += s.bytes.len;
+        out[offset] = 255;
+        out[offset + 1] = if (i + 1 == count) 0xd9 else 0xd0 + @as(u8, @intCast(i % 8));
+        offset += 2;
+    }
+    return out;
+}
+
+test "a horizontal change lands in the first AC coefficient" {
+    var tokens: [64]Token = undefined;
+    var segment = Segment{ .tokens = &tokens };
+    var prev: i16 = 0;
+    const ramp: Vec = .{ -7, -5, -3, -1, 1, 3, 5, 7 };
+    segment.block(@splat(ramp), &weights(@splat(1)), &prev, 0);
+    try std.testing.expectEqual(0, prev);
+    // No zero before the first horizontal frequency. A transposed block
+    // would start with a run of one.
+    try std.testing.expectEqual(256 + 6, tokens[1].index);
+}
+
+test "a skewed histogram leaves the all-ones code free within 16 bits" {
+    var hist: [256]u64 = @splat(0);
+    hist[0] = 1;
+    hist[1] = 1;
+    for (2..40) |i| hist[i] = hist[i - 1] + hist[i - 2];
+    var h = Header{};
+    var codes: [256]Code = undefined;
+    huffman(&h, 0x10, &hist, &codes);
+    var free: usize = 1;
+    var used: usize = 0;
+    for (h.data[5..21]) |n| {
+        free *= 2;
+        try std.testing.expect(free > n);
+        free -= n;
+        used += n;
+    }
+    try std.testing.expectEqual(40, used);
+}
