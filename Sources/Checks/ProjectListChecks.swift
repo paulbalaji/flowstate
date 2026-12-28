@@ -17,6 +17,10 @@ extension Checks {
         func add(_ file: URL, to projects: inout ProjectList) throws -> ProjectRecord.ID {
             try projects.opened(file, identity: ProjectIdentity(at: file), bookmark: file.bookmarkData())
         }
+        func ready(_ file: URL) -> ProjectPlace? {
+            let file = file.resolvingSymlinksInPath()
+            return ProjectIdentity(at: file).map { .ready(file, $0) }
+        }
         let old = root.appending(path: "Old.flowstate"), older = root.appending(path: "Older.flowstate")
         try expect(ProjectList(home: home).records.isEmpty && !manager.fileExists(atPath: home.path), "reading an absent project list writes nothing")
         let standardCatalogue = try Catalogue(at: home)
@@ -57,12 +61,16 @@ extension Checks {
         let moved = root.appending(path: "Renamed.flowstate")
         try manager.moveItem(at: one.file, to: moved)
         let place = await ProjectList.find(one)
-        try expect(place == .ready(moved.resolvingSymlinksInPath()), "find a project that was moved and renamed")
+        try expect(place == ready(moved), "find a project that was moved and renamed")
         let bin = root.appending(path: ".Trash")
         try manager.createDirectory(at: bin, withIntermediateDirectories: true)
         try manager.moveItem(at: moved, to: bin.appending(path: "Renamed.flowstate"))
         let binned = await ProjectList.find(one), kept = await ProjectList.find(two)
-        try expect(binned == .missing && kept == .ready(two.file.resolvingSymlinksInPath()), "a project in the Bin is not opened from there")
+        try expect(binned == .missing && kept == ready(two.file), "a project in the Bin is not opened from there")
+        // Seen once, a project is this file and no other.
+        let recent = ProjectRecord(two.file), found = ProjectList.look(for: recent)
+        guard case .ready(let file, let identity) = found else { throw Failure("No project") }
+        try expect(!recent.matches(identity) && recent.seen(file, identity).matches(identity), "a file nobody has seen yet matches nothing")
         let away = ProjectRecord(URL(filePath: "/Volumes/No Such Drive/Away.flowstate"))
         let absent = await ProjectList.find(away)
         try expect(absent == .disconnected && away.drive == "No Such Drive", "a drive that is away is not a missing file")
@@ -83,16 +91,19 @@ extension Checks {
         try expect(second != first && projects[first] == known, "another project in the same place gets its own tile")
         let shoot = URL(filePath: "/Volumes/Card/Shoot.flowstate"), mine = ProjectIdentity(volume: "mine", file: "7")
         let onDrive = projects.opened(shoot, identity: mine, bookmark: nil)
-        for (volume, file, found) in [("mine", "7", ProjectPlace.ready(shoot)), ("mine", "8", .missing), ("other", "7", .disconnected), (nil, "7", .disconnected)] {
+        for (volume, file, found) in [("mine", "7", ProjectPlace.ready(shoot, mine)), ("mine", "8", .missing), ("other", "7", .disconnected), (nil, "7", .disconnected)] {
             let place = ProjectList.look(for: projects[onDrive]!, mounted: ["Card"]) { .init(volume: volume, file: $0 == shoot ? file : "2") }
             try expect(place == found, "a project on drive \(volume ?? "without an identifier"), file \(file), is \(found)")
         }
         let unnamed = projects.opened(URL(filePath: "/Volumes/Old/Shoot.flowstate"), identity: .init(volume: nil, file: "7"), bookmark: nil)
         let guess = ProjectList.look(for: projects[unnamed]!, mounted: ["Old"]) { _ in .init(volume: nil, file: "7") }
         try expect(guess == .disconnected, "a drive that can't be told from another is not guessed at")
+        let waiting = projects[onDrive]!, chosen = projects.opened(shoot, identity: .init(volume: "other", file: "9"), bookmark: nil, replacing: onDrive)
+        projects.update(waiting, seen: shoot, mine)
+        try expect(chosen == onDrive && projects[onDrive]?.matches(.init(volume: "other", file: "9")) == true, "a late answer about the last file doesn't undo choosing another")
         // A new Mac has another disk with everything in its place.
         let home2 = projects.opened(twin, identity: .init(volume: "old Mac", file: "7"), bookmark: nil)
-        try expect(ProjectList.look(for: projects[home2]!) == .ready(twin), "projects open after moving to a new Mac")
+        try expect(ProjectList.look(for: projects[home2]!) == ready(twin), "projects open after moving to a new Mac")
 
         // A drive that hangs answers late and holds up no other.
         let hang = DispatchSemaphore(value: 0), clock = ContinuousClock()
@@ -137,7 +148,8 @@ extension Checks {
         let plain = try state()
         let photos = try Catalogue.read(file, cache: cache)
         try expect(try photos.map(\.id) == [sample.id, second.id] && photos[1].rating == 4 && state() == plain, "reading a project that isn't open changes nothing")
-        let record = ProjectRecord(file), copy = root.appending(path: "Read Only Backup.flowstate")
+        guard let identity = ProjectIdentity(at: file) else { throw Failure("No project") }
+        let record = ProjectRecord(file).seen(file, identity), copy = root.appending(path: "Read Only Backup.flowstate")
         try await Catalogue.backup(record, at: file, to: copy)
         try expect(try state() == plain && manager.fileExists(atPath: copy.path), "backing up a project that isn't open changes nothing")
 

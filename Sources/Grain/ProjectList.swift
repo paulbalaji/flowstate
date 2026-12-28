@@ -30,7 +30,7 @@ package struct ProjectRecord: Codable, Identifiable, Equatable, Sendable {
     /// Where the file was last seen. `find` looks for it again.
     package internal(set) var file: URL
     var bookmark: Data?
-    /// Survives a move on the same drive. Nil until the project has been open.
+    /// Survives a move on the same drive. Nil until the file was seen for the first time.
     var identity: ProjectIdentity?
     package internal(set) var opened: Date?
     /// Nil until the project has been read once.
@@ -48,10 +48,18 @@ package struct ProjectRecord: Codable, Identifiable, Equatable, Sendable {
     /// Whether what was found is this project and not another one in its place.
     package func matches(_ found: ProjectIdentity?) -> Bool {
         guard let found else { return false }
-        if isDefault || opened == nil { return true }
+        if isDefault { return true }
         guard let identity, let volume = identity.volume else { return false }
         // The disk of this Mac only has another identifier after everything moved to a new Mac.
         return found == identity || drive == nil && found.volume != volume
+    }
+
+    /// What `find` returned. From here on only this file is the project.
+    package func seen(_ file: URL, _ found: ProjectIdentity) -> ProjectRecord {
+        guard !isDefault else { return self }
+        var record = self
+        (record.file, record.identity) = (file, found)
+        return record
     }
 }
 
@@ -80,7 +88,7 @@ package struct ProjectSummary: Codable, Equatable, Sendable {
 }
 
 package enum ProjectPlace: Equatable, Sendable {
-    case ready(URL), disconnected, missing
+    case ready(URL, ProjectIdentity), disconnected, missing
     /// The drive is there but doesn't answer.
     case stalled
 }
@@ -168,12 +176,18 @@ package struct ProjectList {
         save()
     }
 
-    /// Found after a move. Only its drive answered, so nothing else changes.
-    package mutating func update(_ id: ProjectRecord.ID, file: URL) {
-        guard let index = records.firstIndex(where: { $0.id == id }), !records[index].isDefault,
-              records[index].file.path != file.path else { return }
-        saved.projects[index].file = file
-        save()
+    /// What `find` returned for `record`: seen for the first time, or after a move.
+    /// Saved before anything of the file is shown.
+    @discardableResult
+    package mutating func update(_ record: ProjectRecord, seen file: URL, _ found: ProjectIdentity) -> ProjectRecord {
+        let seen = record.seen(file, found)
+        // A slow drive can answer after another file was chosen for the tile.
+        if seen != record, let index = records.firstIndex(where: { $0.id == record.id }),
+           records[index].file == record.file, records[index].identity == record.identity {
+            (saved.projects[index].file, saved.projects[index].identity) = (file, seen.identity)
+            save()
+        }
+        return seen
     }
 
     package func picture(_ id: ProjectRecord.ID) -> URL { folder.appending(path: id.uuidString + ".jpg") }
@@ -254,22 +268,24 @@ package struct ProjectList {
     /// Asks the drive, so it can take for ever. `find` never does.
     package static func look(for record: ProjectRecord, mounted: Set<String> = mountedDrives(),
                              at disk: (URL) -> ProjectIdentity? = { ProjectIdentity(at: $0) }) -> ProjectPlace {
-        func there(_ url: URL) -> Bool {
+        func there(_ url: URL) -> ProjectPlace? {
             // A bookmark follows its file into the Bin.
-            !url.pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" } && record.matches(disk(url))
+            guard !url.pathComponents.contains(where: { $0 == ".Trash" || $0 == ".Trashes" }), let found = disk(url),
+                  // Until the first look there's only the path that macOS remembered.
+                  record.identity == nil || record.matches(found) else { return nil }
+            return .ready(url, found)
         }
         var stale = false
         if let bookmark = record.bookmark,
            let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &stale),
-           there(url) { return .ready(url.standardizedFileURL.resolvingSymlinksInPath()) }
+           let place = there(url.standardizedFileURL.resolvingSymlinksInPath()) { return place }
         if let drive = record.drive {
             guard mounted.contains(drive) else { return .disconnected }
-            // Another drive can have the same name.
-            if record.opened != nil {
-                guard let volume = record.identity?.volume, disk(URL(filePath: "/Volumes/" + drive))?.volume == volume else { return .disconnected }
-            }
+            // Another drive can have the same name. One without an identifier could be any.
+            guard let volume = disk(URL(filePath: "/Volumes/" + drive))?.volume,
+                  record.identity == nil || record.identity?.volume == volume else { return .disconnected }
         }
-        return there(record.file) ? .ready(record.file) : .missing
+        return there(record.file) ?? .missing
     }
 
     // One line per drive. A drive that hangs keeps one thread, whatever is asked of it,

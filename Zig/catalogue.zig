@@ -307,6 +307,11 @@ pub export fn sg_catalogue_untouched(path: [*:0]const u8) bool {
     , "0");
 }
 
+// SQLite itself refuses every change on this connection while it is held.
+pub export fn sg_catalogue_hold(self: *Catalogue, held: bool) i32 {
+    return status(self.exec(if (held) "PRAGMA query_only=1" else "PRAGMA query_only=0"));
+}
+
 pub export fn sg_catalogue_resume_schema(self: *Catalogue) i32 {
     return status(self.resumeSchema());
 }

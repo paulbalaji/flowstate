@@ -467,6 +467,9 @@ package final class Catalogue {
 
     private func failure() -> Failure { location.catalogueFailure(db) }
 
+    /// Nothing can save while another project takes over, and never again once it has.
+    package func hold(_ held: Bool) throws { try check(sg_catalogue_hold(db, held)) }
+
     package func revision() throws -> Int64 {
         let current = sg_catalogue_revision(db)
         guard current >= 0 else { throw failure() }

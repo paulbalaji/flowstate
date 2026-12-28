@@ -45,7 +45,7 @@ final class Projects {
                 guard let self else { return }
                 // A number typed without Return counts too, even if another app is in front.
                 if let entry = self.library?.keyboard.entry { entry.window?.makeFirstResponder(nil) }
-                _ = self.library?.keepTool()
+                _ = self.library?.keepEverything()
                 self.remember()
                 // Quitting is no crash, however long the drive takes.
                 self.list.settle()
@@ -72,7 +72,7 @@ final class Projects {
     var canShowWall: Bool { !showsWall && !opening && library?.presenting == false }
 
     func showWall() {
-        guard canShowWall, let library, library.keepTool() else { return }
+        guard canShowWall, let library, library.keepEverything() else { return }
         library.savePosition()
         message = nil
         remember()
@@ -109,7 +109,7 @@ final class Projects {
             Task {
                 let place = await ProjectList.find(record)
                 places[record.id] = place
-                if case .ready(let file) = place { list.update(record.id, file: file) }
+                if case .ready(let file, let found) = place { list.update(record, seen: file, found) }
             }
         }
         fill()
@@ -127,7 +127,7 @@ final class Projects {
         unreadable.insert(record.id)
         filling = (record.file, Task {
             var read: (ProjectSummary, String?)?
-            if case .ready(let file) = await ProjectList.find(record), !Task.isCancelled {
+            if let (record, file) = try? await locate(record), !Task.isCancelled {
                 let reader = Task.detached(priority: .utility) { try Self.read(record, at: file, root: root, picture: picture) }
                 read = try? await withTaskCancellationHandler { try await reader.value } onCancel: { reader.cancel() }
             }
@@ -181,8 +181,7 @@ final class Projects {
         backingUp = (record.name, Task {
             let text: String
             do {
-                let place = await ProjectList.find(record)
-                guard case .ready(let file) = place else { throw Self.problem(record, place) }
+                let (record, file) = try await locate(record)
                 try await Catalogue.backup(record, at: file, to: destination)
                 text = "Verified backup · \(destination.lastPathComponent)"
             } catch { text = error.localizedDescription }
@@ -235,6 +234,11 @@ final class Projects {
     private func remember() {
         guard let library, let current else { return }
         list.update(current, ProjectSummary(library.photos, folders: library.originalFolders))
+        // Quitting has no time for a new picture, but a rejected photo must not stay as the only one.
+        if library.photos.allSatisfy({ $0.flag == .reject }) {
+            list.update(current, picture: nil)
+            try? FileManager.default.removeItem(at: list.picture(current))
+        }
     }
 
     /// Where the user can see it: over the open project, or in the place of one.
@@ -284,6 +288,13 @@ final class Projects {
 
     func open(_ record: ProjectRecord) { open(record.file, record: record) }
 
+    /// The file of a project, and the entry that knows it by now.
+    private func locate(_ record: ProjectRecord) async throws -> (ProjectRecord, URL) {
+        let place = await ProjectList.find(record)
+        guard case .ready(let file, let found) = place else { throw Self.problem(record, place) }
+        return (list.update(record, seen: file, found), file)
+    }
+
     nonisolated private static func problem(_ record: ProjectRecord, _ place: ProjectPlace) -> Failure {
         let drive = record.drive.map { "“\($0)”" } ?? "The drive"
         let text = switch place {
@@ -328,14 +339,12 @@ final class Projects {
                 if let filling, filling.file.path == url.path { await filling.reader.value }
                 if let backup { try await Catalogue.restore(from: backup, to: url) }
                 try Task.checkCancellation()
-                var file = url
+                var (seen, file) = (record, url)
                 if let record {
-                    let place = await ProjectList.find(record)
+                    (seen, file) = try await locate(record)
                     try Task.checkCancellation()
-                    guard case .ready(let found) = place else { throw Self.problem(record, place) }
-                    file = found
                 }
-                let (db, identity, bookmark, photos, summary, folders, filters, index) = try await Self.prepare(file, for: record, root: root, create: create)
+                let (db, identity, bookmark, photos, summary, folders, filters, index) = try await Self.prepare(file, for: seen, root: root, create: create)
                 try Task.checkCancellation()
                 let next = Library(catalogue: db, loaded: photos, folders: folders, filters: filters, prepared: index)
                 draw()

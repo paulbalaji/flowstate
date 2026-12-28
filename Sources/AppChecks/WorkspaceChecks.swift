@@ -271,6 +271,14 @@ import os
             try checkSwitching(root)
             return true
         }
+        check("work that ends after its project was closed saves nothing, and the last crop is saved before") {
+            try checkLateSaves(root)
+            return true
+        }
+        check("a project that only had its picture drawn is not mistaken for another") {
+            try checkFirstMeeting(root)
+            return true
+        }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app") { try checkAppMenu(root) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
@@ -1352,6 +1360,101 @@ let menuCheck = "--check-menu"
           FileManager.default.fileExists(atPath: projects.list.picture(entry).path) else { throw Failure("Cannot fill in an older project beside \(projects.title)") }
 }
 
+/// Work that ends after its project was closed. SQLite refuses every change on the closed project's connection,
+/// so only a second connection could get past it. Two places open one: `Projects.prepare` for the next project,
+/// and `Catalogue.backup` for its own copy.
+/// `later` is what can come late, from a search for each await and each queued block before a save. A job from
+/// `run` holds the switch, but one that was abandoned goes on.
+@MainActor private func checkLateSaves(_ root: URL) throws {
+    let home = root.appending(path: "Late"), previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
+    guard setenv("FLOWSTATE_HOME", home.path, 1) == 0 else { throw Failure("Cannot isolate project") }
+    defer { if let previous { setenv("FLOWSTATE_HOME", previous, 1) } else { unsetenv("FLOWSTATE_HOME") } }
+    let files = ["One", "Two"].map { root.appending(path: "Late \($0).flowstate") }
+    let photos = try (0..<2).map { i in
+        let photo = try workspacePhoto(root.appending(path: "Late \(i).jpg"), bytes: Data([UInt8(i)]))
+        try Data([UInt8(i)]).write(to: photo.url)
+        return photo
+    }
+    for file in files { try Catalogue.project(file, cache: home, create: true).save(photos) }
+    let projects = Projects()
+    projects.open(files[0])
+    try waitFor("Cannot open the first project") { !projects.opening }
+    projects.shown()
+    guard let first = projects.library else { throw Failure("No project") }
+
+    // Leaving a photo saves its crop a moment later. That is the photographer's own work, so it comes first.
+    first.select(first.photos[0])
+    first.send(.crop)
+    first.cropEdits.crop = .square
+    first.current = photos[1].id
+    projects.open(files[1])
+    let left = try Catalogue.read(files[0], cache: home)[0].edits.crop
+    try waitFor("Cannot open the second project") { !projects.opening }
+    projects.shown()
+    guard projects.library !== first, projects.title == "Late Two" else { throw Failure("\(projects.title) is open") }
+
+    func photo() -> Photo { first.photos[0] }
+    let later: [(String, () throws -> Void)] = [
+        ("Subject in Masking", {
+            first.current = photo().id
+            first.stage(masks: MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","edits":{"exposure":-1},"components":[{"id":"top","shape":{"linear":{"start":[0.1,0.2],"end":[0.5,0.8]}}}]}]}"#))
+            first.saveStagedMasks()
+        }),
+        ("Auto in Transform", { var edits = photo().edits; edits.exposure += 1; first.commit(photo(), edits) }),
+        ("a crop", { var edits = photo().edits; edits.crop = .portrait; first.saveGesture(photo(), edits) }),
+        ("a rating", { first.mark({ $0.rating = 4 }, on: [photo().id]) }),
+        ("a preset", { first.change([photo().id]) { $0.edits.contrast = 20 } }),
+        ("a smart collection", { first.saveFilter(named: "Late") }),
+        ("a tracked folder", { first.includeTrackedFolder(root) }),
+        // What an abandoned Add, the check of originals and a white balance from the RAW engine call.
+        ("the catalogue", { var late = photo(); late.rating = 2; try first.catalogue.save([late]) })
+    ]
+    var written = [String]()
+    for (name, save) in later {
+        let before = try Data(contentsOf: files[0])
+        first.error = nil
+        try? save()
+        if try Data(contentsOf: files[0]) != before { written.append(name) }
+    }
+    guard written.isEmpty, left == .square else {
+        throw Failure("Saved after the project was closed: \(written.joined(separator: ", ")). Its last crop is \(left)")
+    }
+}
+
+/// A project that only had its picture drawn is known by its file from then on.
+@MainActor private func checkFirstMeeting(_ root: URL) throws {
+    let home = root.appending(path: "Meeting"), previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
+    guard setenv("FLOWSTATE_HOME", home.path, 1) == 0 else { throw Failure("Cannot isolate project") }
+    defer { if let previous { setenv("FLOWSTATE_HOME", previous, 1) } else { unsetenv("FLOWSTATE_HOME") } }
+    let files = ["One", "Two"].map { root.appending(path: "Meeting \($0).flowstate") }
+    for (i, file) in files.enumerated() {
+        let photo = try workspacePhoto(root.appending(path: "Meeting \(i).jpg"), bytes: Data([UInt8(i)]))
+        try Catalogue.project(file, cache: home, create: true).save([photo])
+        try workspaceJPEG().write(to: home.appending(path: "Previews").appending(path: Imaging.key(photo, "embedded").file!))
+    }
+    // As after the update, from macOS's list of recent projects.
+    var list = ProjectList(home: home, recents: files)
+    list.begin(list.records[0].id)
+    list.settle()
+    let projects = Projects()
+    try waitFor("Cannot open the first project") { !projects.opening }
+    projects.shown()
+    projects.showWall()
+    projects.look()
+    func other() -> ProjectRecord { projects.list.records.first { $0.name == "Meeting Two" }! }
+    try waitFor("The other project has no picture") { other().picture != nil }
+    try FileManager.default.removeItem(at: files[1])
+    try Catalogue.project(files[1], cache: home, create: true).save([])
+    let copy = root.appending(path: "Meeting Backup.flowstate")
+    projects.backUp(other(), to: copy)
+    try waitFor("Back Up never ends") { projects.backingUp == nil }
+    projects.open(other())
+    try waitFor("Opening never ends") { !projects.opening }
+    guard projects.title == "Meeting One", !FileManager.default.fileExists(atPath: copy.path) else {
+        throw Failure("Another file is taken for a project that was only looked at")
+    }
+}
+
 /// Nothing of a project runs once another opens, and nothing else opens during a backup.
 @MainActor private func checkSwitching(_ root: URL) throws {
     let home = root.appending(path: "Switch"), previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
@@ -1387,6 +1490,8 @@ let menuCheck = "--check-menu"
     try waitFor("Opened nothing") { !projects.opening }
     guard projects.library === first, first.error != nil, first.monitor != nil else { throw Failure("A project does nothing after another one failed") }
     first.error = nil
+    first.change([first.photos[0].id]) { $0.rating = 3 }
+    guard try Catalogue.read(files[0], cache: home)[0].rating == 3 else { throw Failure("A project can’t save after another one failed") }
     projects.open(files[1])
     try opened(1)
     first.startMonitoring()
@@ -1416,6 +1521,16 @@ let menuCheck = "--check-menu"
     projects.showWall()
     try waitFor("A rejected photo stays on the tile") { projects.list[current]?.picture == nil }
     try waitFor("The picture of a rejected photo stays on disk") { !FileManager.default.fileExists(atPath: projects.list.picture(current).path) }
+
+    // Also when quitting straight after.
+    projects.closeWall()
+    second.change([second.photos[0].id]) { $0.flag = .none }
+    projects.draw()
+    try waitFor("The project has no picture again") { projects.list[current]?.picture != nil }
+    second.change([second.photos[0].id]) { $0.flag = .reject }
+    NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+    let kept = ProjectList(home: home)[current]
+    guard kept?.picture == nil, kept?.summary?.photos == 1 else { throw Failure("A photo rejected before quitting stays on the tile") }
 }
 
 /// Every project on one screen, with the mouse and the keyboard.
