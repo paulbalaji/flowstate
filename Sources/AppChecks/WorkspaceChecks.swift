@@ -297,6 +297,10 @@ import os
             try checkProjectStart(root)
             return true
         }
+        check("closing the window while the earlier project moves keeps it on the list, beside one that opens next") {
+            try checkEarlierProject(root)
+            return true
+        }
         check("Projects: open, go back, type a name and use the arrows with real clicks and keys, and nothing opens during an export") {
             try checkWall(root)
         }
@@ -1449,6 +1453,44 @@ let menuCheck = "--check-menu"
 }
 
 /// What opens when flowstate starts, and what doesn't.
+/// Delete in 1.0 with EarlierProject.
+@MainActor private func checkEarlierProject(_ root: URL) throws {
+    let home = root.appending(path: "Earlier"), previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
+    guard setenv("FLOWSTATE_HOME", home.path, 1) == 0 else { throw Failure("Cannot isolate project") }
+    defer { if let previous { setenv("FLOWSTATE_HOME", previous, 1) } else { unsetenv("FLOWSTATE_HOME") } }
+    let source = home.appending(path: "Catalogue.sqlite"), other = root.appending(path: "Earlier Other.flowstate")
+    let photo = try workspacePhoto(root.appending(path: "Earlier.jpg"), bytes: Data([1]))
+    try Catalogue.fixture(at: home).save([photo])
+    try FileManager.default.moveItem(at: home.appending(path: "Shoot.flowstate"), to: source)
+    var db: OpaquePointer?
+    defer { sqlite3_close(db) }
+    guard sqlite3_open(source.path, &db) == SQLITE_OK, sqlite3_exec(db, "PRAGMA application_id=0", nil, nil, nil) == SQLITE_OK else {
+        throw Failure("Cannot make an earlier project")
+    }
+    sqlite3_close(db)
+    db = nil
+    _ = try Catalogue.project(other, cache: home, create: true)
+    var list = ProjectList(home: home)
+    _ = list.opened(source, identity: ProjectIdentity(at: source), bookmark: nil)
+    // The new list is on disk, but the app doesn't have it yet.
+    let listed = DispatchSemaphore(value: 0), go = DispatchSemaphore(value: 0)
+    EarlierProject.reached = { if $0 == .listed { listed.signal(); go.wait() } }
+    defer { EarlierProject.reached = { _ in } }
+    let projects = Projects()
+    do {
+        defer { go.signal() }
+        try waitFor("The move never listed Photos") { listed.wait(timeout: .now()) == .success }
+        projects.stopOpening()
+        projects.open(other)
+    }
+    try waitFor("The other project never opened") { !projects.opening && projects.library != nil }
+    try waitFor("The move never ended") { !FileManager.default.fileExists(atPath: source.path) }
+    let names = Set(ProjectList(home: home).records.map(\.name))
+    guard projects.title == "Earlier Other", names == ["Photos", "Earlier Other"], Set(projects.list.records.map(\.name)) == names else {
+        throw Failure("\(projects.title) is open and the list has \(names.sorted())")
+    }
+}
+
 @MainActor private func checkProjectStart(_ root: URL) throws {
     let home = root.appending(path: "Start"), previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
     guard setenv("FLOWSTATE_HOME", home.path, 1) == 0 else { throw Failure("Cannot isolate project") }

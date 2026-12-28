@@ -23,6 +23,8 @@ final class Projects {
     /// What is opening, for the screen and for what Stop says.
     private(set) var loading: String?
     var opening: Bool { loader != nil }
+    /// The earlier project is becoming Photos. Nothing may change the list until its new one is here.
+    private var moving = false
     private var launchProject: URL?
     /// The project that is being backed up without being open.
     private(set) var backingUp: (name: String, task: Task<Void, Never>)?
@@ -38,17 +40,14 @@ final class Projects {
         list = ProjectList(home: root, recents: recents)
         if let library { self.library = library }
         else if EarlierProject.exists(in: root) {
-            loading = "Photos"
+            (loading, moving) = ("Photos", true)
             loader = Task { [list] in
                 do {
-                    let updated = try await EarlierProject.move(list, to: Self.projectFolder)
-                    guard !Task.isCancelled else { return }
-                    self.list = updated
-                    loader = nil
+                    self.list = try await EarlierProject.move(list, to: Self.projectFolder)
+                    (loader, moving) = (nil, false)
                     resume()
                 } catch {
-                    guard !Task.isCancelled else { return }
-                    loader = nil
+                    (loader, moving) = (nil, false)
                     launchProject = nil
                     message = error.localizedDescription
                 }
@@ -327,7 +326,7 @@ final class Projects {
     }
 
     func stopOpening() {
-        guard let loader else { return }
+        guard let loader, !moving else { return }
         loader.cancel()
         self.loader = nil
         launchProject = nil
