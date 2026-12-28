@@ -110,10 +110,10 @@ struct FrontWall: View {
         try waitFor("Something goes on after \(why)") { OtherPhotos.running == 0 }
     }
     /// Starts and stays until a few photos have changed.
-    func starts(_ step: String) throws {
+    func starts(_ step: String, turns: Int = 3) throws {
         let before = OtherPhotos.turns
         try rest()
-        try waitFor("Nothing takes turns \(step)") { OtherPhotos.turns >= before + 3 }
+        try waitFor("Nothing takes turns \(step)") { OtherPhotos.turns >= before + turns }
     }
 
     try showWall()
@@ -235,7 +235,8 @@ struct FrontWall: View {
     }
     try good.write(to: file)
     let last = try pixels()
-    try starts("from the file as it was")
+    // Fewer photos are left, and not all of them fit.
+    try starts("from the file as it was", turns: 1)
     try window.point(away)
     try waitFor("The saved picture doesn’t come back") { try pixels() == last }
     try FileManager.default.removeItem(at: files[0])
