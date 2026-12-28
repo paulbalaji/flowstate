@@ -3,6 +3,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 action=$1
+if [[ $action == library && $3 == FlowstateMac ]]; then
+    # Only the crop cursor follows the live keyboard. A queued click carries its own modifiers.
+    awk '
+        FILENAME == "Sources/Flowstate/CropCanvas.swift" { sub(/func updateCursor\(command: Bool = NSEvent\.modifierFlags/, "") }
+        /NSEvent[[:space:]]*\.[[:space:]]*modifierFlags/ {
+            print FILENAME ":" FNR ": use the event’s modifierFlags for this action"
+            exit 1
+        }
+    ' Sources/Flowstate/*.swift >&2
+fi
 build=(swift build -c release)
 unset FLOWSTATE_TIMING
 if [[ $action == timing ]]; then

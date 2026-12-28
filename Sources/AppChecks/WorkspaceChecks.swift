@@ -194,7 +194,7 @@ import os
             }
         }
         if hasSession {
-            check("a double-click opens a photo from the grid") {
+            check("Command and Shift clicks select photos and a double-click opens Loupe") {
                 try checkGridClicks(root)
                 return true
             }
@@ -316,6 +316,9 @@ import os
         check("What opens takes the keyboard without a click, and not from someone who types") { try checkOpeningKeys(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
+        check("Export after Projects, Done, Library, Escape, Close and Develop with ⇧⌘E, ⌥⇧⌘E, Return and arrows") {
+            try checkAppMenu(root, export: true)
+        }
         check("New drives leave the destination folder under the pointer") { try checkFolderUnderPointer(root, source: false) }
         check("New drives leave the source folder under the pointer") { try checkFolderUnderPointer(root, source: true) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
@@ -343,6 +346,7 @@ import os
     check("No key reaches a photo that a closed stack hides, however it was selected") { try checkHiddenPhotos(root) }
     check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
     check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
+    check("Shift-click in Filters shows the whole ISO range") { try checkFilterRange(root) }
     check("a changed folder cannot redirect an export or retry") { try checkExportDestination(root, replace: false) }
     check("Undo during removal keeps restored copies with their original") { try checkRemovalAfterUndo(root) }
     check("Find Exported Edit shows the current edit after Undo") { try checkCurrentMatch(root) }
@@ -1122,7 +1126,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         lib.paste()
         lib.sheet = .export
         guard lib.error == nil, lib.comparison === pair, lib.active?.id == frames[1].id,
-              lib.sheetTargets == [frames[1].id], try db.load().map(\.edits.exposure) == [1, 1, 0] else {
+              lib.sheet == .export, lib.selection.map(\.id) == [frames[1].id], try db.load().map(\.edits.exposure) == [1, 1, 0] else {
             throw Failure("Compare pasted or exported a different photo after import")
         }
         lib.sheet = nil
@@ -1371,33 +1375,55 @@ private enum Interruption { case cancel, abandon, move }
 /// Starts the app in a process of its own to check its menu bar, which does not exist outside the running app.
 let menuCheck = "--check-menu"
 
-@MainActor private func checkAppMenu(_ root: URL) throws -> Bool {
+@MainActor private func checkAppMenu(_ root: URL, export: Bool = false) throws -> Bool {
     guard hasSession else { return false }
-    let app = Process(), output = Pipe(), home = root.appending(path: "Menu"), shoot = root.appending(path: "Menu photos")
+    let root = root.appending(path: export ? "Export visits" : "Menus")
+    let app = Process(), output = root.appending(path: "Menu.txt"), home = root.appending(path: "Menu"), shoot = root.appending(path: "Menu photos")
     guard let sample = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg") else { throw Failure("No sample photo") }
     for folder in [home, shoot] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    // Keep colour for the before/after Monochrome check, at a fraction of the export work.
+    let jpeg: Data, width: Int, height: Int
+    if export {
+        guard let source = CGImageSourceCreateWithURL(sample as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 96
+              ] as CFDictionary),
+              let small = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [:]) else { throw Failure("No menu photo") }
+        (jpeg, width, height) = (small, image.width, image.height)
+    } else { (jpeg, width, height) = (try Data(contentsOf: sample), 1600, 1067) }
     let photos = try (0..<3).map { i in
-        let url = shoot.appending(path: "\(i).jpg"), data = try Data(contentsOf: sample) + Data([UInt8(i)])
+        let url = shoot.appending(path: "\(i).jpg"), data = jpeg + Data([UInt8(i)])
         try data.write(to: url)
-        return try workspacePhoto(url, bytes: data, width: 1600, height: 1067)
+        var photo = try workspacePhoto(url, bytes: data, width: width, height: height)
+        if export, i == 2 { photo.albums.insert("Finalists") }
+        return photo
     }
     let shootProject = try Catalogue.fixture(at: home)
     try shootProject.save(photos)
     let other = root.appending(path: "Menu Other.flowstate")
-    _ = try Catalogue.project(other, cache: home, create: true)
+    let second = try Catalogue.project(other, cache: home, create: true)
+    if export { try second.save(photos) }
     var listed = ProjectList(home: home)
     _ = listed.opened(other, identity: ProjectIdentity(at: other), bookmark: nil)
     _ = listed.opened(shootProject.file, identity: ProjectIdentity(at: shootProject.file), bookmark: nil)
     app.executableURL = Bundle.main.executableURL
-    app.arguments = [menuCheck]
+    app.arguments = export ? [menuCheck, "Export"] : [menuCheck]
     app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
-    app.standardOutput = output
+    try Data().write(to: output)
+    let log = try FileHandle(forWritingTo: output)
+    app.standardOutput = log
+    func trace() -> String { (try? String(contentsOf: output, encoding: .utf8)) ?? "" }
     try app.run()
     defer { if app.isRunning { app.terminate(); app.waitUntilExit() } }
-    try waitFor("The app did not check its menu") { !app.isRunning }
-    guard app.terminationStatus == 0 else {
-        throw Failure(String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+    // The child flushes a line at each step. Give each its own deadline, including launch and quit.
+    while app.isRunning {
+        let start = try log.offset()
+        try waitFor("The app did not check its menu\n\(trace())") { try log.offset() != start || !app.isRunning }
     }
+    guard app.terminationStatus == 0 else {
+        throw Failure(trace())
+    }
+    if export { return true }
     // It ended like a force quit, long after the project had opened.
     var list = ProjectList(home: home)
     guard list.records.map(\.name) == ["Shoot", "Menu Other"], list.takeUnfinished() == nil else {
@@ -1804,15 +1830,39 @@ let menuCheck = "--check-menu"
     return true
 }
 
+private let menuStart = ContinuousClock.now
+
+func menuStep(_ name: String) {
+    let elapsed = menuStart.duration(to: .now)
+    print("\(Int(elapsed / .milliseconds(1))) ms · \(name)")
+    fflush(stdout)
+}
+
 /// Runs in the app that `checkAppMenu` starts. The menu bar only stays up to date while the app's own event loop goes on.
 @MainActor func checkMenu(_ projects: Projects) {
     reportCrashesHere()
+    menuStep("Open project")
     @MainActor func wait(_ failure: @autoclosure () -> String, _ ready: @MainActor () -> Bool) async throws {
         for _ in 0..<100 {
             if ready() { return }
             try await Task.sleep(for: .milliseconds(100))
         }
         throw Failure("Timed out after 10 s: \(failure())")
+    }
+    if CommandLine.arguments.last == "Export" {
+        // Wait for the app window to appear. Stage needs the run loop free to drain the main queue.
+        let order = Flowstate.goBehind
+        Flowstate.goBehind = {
+            Flowstate.goBehind = order
+            order()
+            RunLoop.main.perform {
+                MainActor.assumeIsolated {
+                    do { try checkExportVisits(projects); exit(0) }
+                    catch { print(error.localizedDescription); exit(1) }
+                }
+            }
+        }
+        return
     }
     Task {
         do {
@@ -1828,7 +1878,9 @@ let menuCheck = "--check-menu"
             @MainActor func item(_ title: String) -> String {
                 NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items).first { $0.title == title }.map { "\($0.isEnabled) \($0.keyEquivalent) \($0.keyEquivalentModifierMask.rawValue)" } ?? "none"
             }
+            menuStep("Projects")
             try await wait("⇧⌘O doesn’t show the projects: \(item("Projects…")), \(projects.canShowWall)") { projects.showsWall || press(31, [.maskCommand, .maskShift]) && projects.showsWall }
+            menuStep("Undo Remove from List")
             projects.remove(projects.list.records[1])
             try await wait("⌘Z doesn’t bring a project back: \(item("Undo Remove from List"))") { projects.list.records.count == 2 || press(6, .maskCommand) && projects.list.records.count == 2 }
             projects.closeWall()
@@ -1836,6 +1888,7 @@ let menuCheck = "--check-menu"
             guard let window = NSApp.windows.first(where: { $0.styleMask.contains(.titled) && $0.frame.width >= WorkspaceLayout.minimum.width }) else { throw Failure("No window") }
             let bar = SpokenView(reading: window)
             @MainActor func click(_ page: Page) async throws {
+                menuStep(page.rawValue)
                 try await wait("The bar has no \(page.rawValue): \(bar.labels)") { bar.frame(page.rawValue).width > 0 }
                 let place = window.convertFromScreen(bar.frame(page.rawValue))
                 for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -1850,6 +1903,7 @@ let menuCheck = "--check-menu"
             let card = Projects.home.appending(path: "Card")
             try FileManager.default.createDirectory(at: card.appending(path: "DCIM"), withIntermediateDirectories: true)
             for key in [false, true] {
+                menuStep(key ? "⌘I" : "File → Import")
                 var menus: [NSMenu] { NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] }
                 @MainActor func item() -> NSMenuItem? {
                     // SwiftUI fills a menu when it is about to open.
@@ -1869,7 +1923,9 @@ let menuCheck = "--check-menu"
                 try await wait("\(key ? "⌘I" : "File → Import…") does not open Import") { lib.sheet == .ingest }
                 lib.sheet = nil
             }
+            menuStep("Try and Undo")
             try await checkTrialMenu(lib) { failure, ready in try await wait(failure, ready) }
+            menuStep("Check project opened")
             // Library was on screen, so its project no longer counts as opening.
             try await wait("The app still thinks that its project is opening") {
                 var list = ProjectList(home: Projects.home)
@@ -1885,7 +1941,7 @@ let menuCheck = "--check-menu"
 
 /// The real workspace, with the mouse and the keyboard.
 @MainActor final class Stage {
-    let lib: Library
+    var lib: Library
     let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
     let spoken: SpokenView
 
@@ -1903,6 +1959,14 @@ let menuCheck = "--check-menu"
         }, in: window)
         window.orderBack(nil)
         try waitFor("No workspace key monitor") { lib.keyboard.view?.handle != nil && lib.monitor != nil }
+    }
+
+    init(projects: Projects) throws {
+        guard let library = projects.library else { throw Failure("No open project") }
+        lib = library
+        spoken = try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade)), in: window)
+        window.orderBack(nil)
+        try waitFor("No workspace for this project") { lib.keyboard.view?.window === window }
     }
 
     func close() { lib.stopMonitoring(); spoken.close() }
@@ -2320,19 +2384,23 @@ private struct LateField: View {
     guard written == ["Shore.jpg"] else { throw Failure("Shore was selected but Return exported \(written)") }
     try FileManager.default.removeItem(at: folder.appending(path: "Shore.jpg"))
 
-    // A visit to one member keeps the set. The shortcut on that page takes the selection anew.
+    // Browsing selected photos in Develop keeps the selection for both ways into Export.
     try stage.key(0, "a", .command)
     try stage.click("Export")
     try stage.click("Remove from export")
     try stage.key(6, "z", .command)
     guard stage.spoken.contains("Export 2 photos") else { throw Failure("Undo lost a photo from Export") }
-    try stage.click("Library")
+    try stage.click("Develop")
     try stage.key(123, "\u{f702}")
     try stage.click("Export")
     guard stage.spoken.contains("Export 2 photos") else { throw Failure("A visit to one member lost the set") }
     try stage.key(14, "e", [.command, .shift])
-    guard stage.spoken.contains("Export 1 photo"), lib.sheetTargets == lib.selected else { throw Failure("Export still has the old set") }
+    guard stage.spoken.contains("Export 2 photos"), lib.selected.count == 2, lib.current == lib.visible.first?.id else {
+        throw Failure("Browsing the selection in Develop changed it: \(stage.state)")
+    }
     try stage.key(53, "\u{1b}")
+    try stage.click("Library")
+    try stage.click("Lake.jpg")
     try stage.key(2, "d")
     try stage.key(6, "z")
     let photo = lib.current, state = lib.workspace
@@ -2428,7 +2496,7 @@ private struct LateField: View {
                                          "Changed · Check the crop, which was made with Transform on · raw-2.CR3"] else {
         throw Failure("Export wrote \(try names()), \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
     }
-    try stage.click(Page.export.rawValue)
+    try stage.click("Exported for Lightroom")
     try stage.click("Done")
     // The saved choice comes back with Export Again, which leaves what is there.
     try Data([1]).write(to: folder.appending(path: "raw.xmp"))
@@ -2436,7 +2504,7 @@ private struct LateField: View {
     try waitFor("Export Again did not finish") { lib.job == nil }
     guard try names() == written, try Data(contentsOf: folder.appending(path: "raw.xmp")) == Data([1]), try Data(contentsOf: raw.url) == bytes,
           lib.exportSummary?.title == "Nothing exported" else { throw Failure("Export Again changed files: \(lib.exportSummary?.title ?? "no summary")") }
-    try stage.click(Page.export.rawValue)
+    try stage.click("Nothing exported")
     try stage.click("Done")
 
     // No edits go along here, so Lightroom is no part of it, even when a drive without a Trash keeps the previous file.
@@ -3827,14 +3895,22 @@ func checkMixedDeliveries(_ root: URL) throws {
     let photo = lib.photos[1]
     try waitFor("No photo in the grid") { spoken.frame(photo.name).width > 0 }
     let tile = window.convertFromScreen(spoken.frame(photo.name)), place = CGPoint(x: tile.midX, y: tile.midY)
+    try window.click(place, modifiers: .command)
+    guard lib.selected.count == 2 else { throw Failure("Command-click in Grid did not add the second photo") }
+    window.passDoubleClickTime()
     try window.click(place)
-    guard lib.current == photo.id, !lib.loupe else { throw Failure("A click at \(place) does not select the photo at once") }
+    guard lib.current == photo.id, lib.selected == [photo.id], !lib.loupe else { throw Failure("A click at \(place) does not select just that photo at once") }
     RunLoop.main.run(until: Date(timeIntervalSinceNow: NSEvent.doubleClickInterval + 0.1))
     guard !lib.loupe else { throw Failure("One click opened Loupe") }
     for count in 1...2 { try window.click(place, count: count) }
     guard lib.current == photo.id, lib.loupe else {
         throw Failure("Double-click at \(place), tile \(window.convertFromScreen(spoken.frame(photo.name))), active \(lib.active?.name ?? "none"), Loupe \(lib.loupe)")
     }
+    let first = "Frame 1 · " + lib.photos[0].name
+    try waitFor("No first photo in the filmstrip") { spoken.frame(first).width > 0 }
+    let frame = window.convertFromScreen(spoken.frame(first))
+    try window.click(CGPoint(x: frame.midX, y: frame.midY), modifiers: .shift)
+    guard lib.selected.count == 2 else { throw Failure("Shift-click in the filmstrip did not select both photos") }
 }
 
 @MainActor private func checkGlowClicks(_ root: URL) throws {
@@ -5611,6 +5687,31 @@ private func checkImportSafety() throws -> Bool {
     }
     lib.showSubfolders(true)
     guard lib.includeSubfolders, lib.sheetSelection.isEmpty else { throw Failure("Show Photos in Subfolders after the dialogue") }
+    return true
+}
+
+@MainActor private func checkFilterRange(_ root: URL) throws -> Bool {
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "ISO filter"))
+    let photos = try [100, 200, 400, 800].enumerated().map { index, iso in
+        try workspacePhoto(root.appending(path: "\(iso).jpg"), bytes: Data([UInt8(index)]), iso: Double(iso))
+    }
+    try catalogue.save(photos)
+    let lib = try Library(catalogue: catalogue)
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 390, height: 300), styleMask: .borderless, backing: .buffered, defer: false)
+    let choices = MetadataChoices(lib: lib, field: .iso, space: window.frame.size)
+    let panel = try SpokenView(choices.frame(width: window.frame.width, height: window.frame.height), in: window)
+    defer { panel.close() }
+    window.orderBack(nil)
+    func click(_ value: String, modifiers: NSEvent.ModifierFlags = []) throws {
+        guard let label = panel.labels.first(where: { $0.contains(value) }) else { throw Failure("No ISO \(value) in \(panel.labels)") }
+        let frame = window.convertFromScreen(panel.frame(label))
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        try window.click(point, modifiers: modifiers)
+    }
+    try click("100")
+    guard lib.visible.map(\.id) == [photos[0].id] else { throw Failure("A click did not filter to ISO 100") }
+    try click("400", modifiers: .shift)
+    guard lib.visible.map(\.id) == photos.prefix(3).map(\.id) else { throw Failure("Shift-click did not show ISO 100 through 400") }
     return true
 }
 

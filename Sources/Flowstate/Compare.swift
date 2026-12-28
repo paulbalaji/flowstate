@@ -162,7 +162,7 @@ extension Library {
         } else {
             let next = advance ? neighbor(1)?.id : nil
             mark(update)
-            if let next, error == nil, let index = visibleIndex(next) { select(visible[index]) }
+            if let next, error == nil, let index = visibleIndex(next) { select(visible[index], extending: keepsSelection(next)) }
         }
         return true
     }

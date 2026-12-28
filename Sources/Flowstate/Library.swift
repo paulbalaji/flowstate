@@ -648,12 +648,19 @@ final class Library {
     var asking: Bool { presetTrial != nil || upgrade != nil || originalSearch != nil || error != nil || replacement != nil }
     var presenting: Bool { asking || sheet != nil }
 
-    // Pages and dialogues share selection capture and tool confirmation. Only a dialogue covers the workspace.
+    // Only a dialogue covers the workspace and captures the selection.
     var onTransferPage: Bool { sheet == .ingest || sheet == .export }
     var dialogue: Sheet? { onTransferPage ? nil : sheet }
-    var pageUndo: ExportDraft? {
-        guard sheet == .export, !asking, exportSummary == nil, exportDraft?.removed.isEmpty == false else { return nil }
-        return exportDraft
+    var removedFromExport = [Photo.ID]()
+    var canUndoRemoval: Bool { sheet == .export && !asking && exportSummary == nil && !removedFromExport.isEmpty }
+    func undoRemoval() {
+        guard canUndoRemoval, let id = removedFromExport.last else { return }
+        guard let index = visibleIndex(id) else {
+            error = "This photo is no longer visible. Check the filters in Library."
+            return
+        }
+        select(visible[index], extending: true)
+        if selected.contains(id) { removedFromExport.removeLast() }
     }
     @ObservationIgnored private var returnTo: Sheet?
 
@@ -669,7 +676,7 @@ final class Library {
         else if upgrade != nil { upgrade = nil }
         else if presetTrial != nil { endTrial() }
         else if sheet == .classicImport { closeClassic() }
-        else if sheet == nil, exportSummary != nil { exportSummary = nil; exportBatch = nil }
+        else if sheet == nil, exportSummary != nil { unreadExports.removeLast() }
         else if let previous = returnTo, job == nil {
             sheet = previous
             returnTo = nil
@@ -704,6 +711,8 @@ final class Library {
     private(set) var editingSnapshot: Photo.Snapshot?
     var sheet: Sheet? {
         didSet {
+            // A result belongs to one visit, including when the shortcut starts a new visit here.
+            if oldValue == .export { viewedExport = nil; exportAsked = false; removedFromExport = [] }
             if oldValue != sheet {
                 returnTo = (oldValue == .ingest && sheet == .export || oldValue == .export && sheet == .ingest) ? oldValue : nil
             }
@@ -719,25 +728,12 @@ final class Library {
             switch sheet {
             case .snapshot, .removePhoto, .savePreset:
                 whenOpened = (active.map { [$0] } ?? [], active)
-            case .export:
-                whenOpened = ([], nil)
-                if exportSummary == nil, exportProgress == nil {
-                    let draft = exportDraft ?? ExportDraft()
-                    let chosen = selection
-                    // A visit to one member in Develop keeps the set. A changed selection keeps only the settings.
-                    let member = chosen.count == 1 && chosen.contains { draft.ids.contains($0.id) && !draft.removed.contains($0.id) }
-                    let targets = member ? draft.ids.compactMap { id in model.find(id).map { photos[$0] } } : chosen
-                    if exportNotice != nil || targets.map(\.id) != draft.ids {
-                        draft.select(chosen, active: current)
-                        whenOpened = (chosen, active)
-                    } else { whenOpened = (targets, active) }
-                    exportDraft = draft
-                }
             case .album, .credit, .time, .findOriginals, .copySettings, .syncSettings, .perspective:
                 whenOpened = (selection, active)
             default:
                 whenOpened = ([], nil)
             }
+            if sheet == .export, exportDraft == nil, exportSummary == nil, exportProgress == nil { exportDraft = ExportDraft() }
             if let sheetSource { readOrientation(of: [sheetSource]) }
             if sheet == nil { editingPreset = nil }
             if sheet != .export { exportNotice = nil; exportAsked = false }
@@ -1291,7 +1287,7 @@ final class Library {
             var next = Set(retained.map { visible[$0].id })
             // Undoing a promotion or clearing a filter can fold the active
             // frame away. Stay on its stack instead of jumping to row one.
-            if let id = current, selected.contains(id), !next.contains(id),
+            if sheet != .export, let id = current, selected.contains(id), !next.contains(id),
                let slot = closedStack(id), let top = model.stack(at: slot)?.top {
                 current = photos[top].id
                 next.insert(photos[top].id)
@@ -1308,6 +1304,8 @@ final class Library {
         case SG_ANCHOR_FIRST_SELECTED:
             current = visible.first { selected.contains($0.id) }?.id
         case SG_ANCHOR_FIRST_VISIBLE:
+            // A filter can empty an open export. Never put another photo in the delivery.
+            if sheet == .export { current = nil; return }
             current = visible.first?.id
             if let current { selected.insert(current) }
         case SG_ANCHOR_NONE:
@@ -1720,7 +1718,7 @@ final class Library {
     }
 
     func applyPrevious() {
-        guard develop, !presenting, WorkspaceKeys.finishEntry(), keepTool(), draft == nil, let current, selected == [current],
+        guard develop, !presenting, WorkspaceKeys.finishEntry(), keepTool(), draft == nil, let current,
               let previousPhoto else { return }
         apply(previousPhoto.edits, raw: previousPhoto.isRaw, to: [current], groups: Set(EditGroup.allCases), copying: previousPhoto)
     }
@@ -1830,10 +1828,13 @@ final class Library {
         return next < 0 ? nil : visible[next]
     }
 
+    /// With one photo on screen, moving inside a selection keeps it. In Grid the arrows select one photo.
+    func keepsSelection(_ id: Photo.ID) -> Bool { (develop || loupe) && selected.contains(id) }
+
     func step(_ amount: Int, extend: Bool = false) {
         guard let next = neighbor(amount) else { return }
         direction = amount < 0 ? -1 : 1
-        select(next, extending: extend)
+        select(next, extending: extend || keepsSelection(next.id))
     }
 
     func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, _ update: @escaping (inout Photo) -> Void) {
@@ -2030,13 +2031,14 @@ final class Library {
         job = Task {
             defer {
                 if generation == jobGeneration {
+                    let wasExporting = exportProgress != nil
                     job = nil
                     jobWait = nil
                     workingFile = nil
                     journal = nil
                     // Reopening while Export Again checks the folder shows progress. If there was no
                     // batch, return to the photo or ask for a new destination once the check is over.
-                    if sheet == .export, exportSummary == nil, exportDraft == nil {
+                    if wasExporting, sheet == .export, exportSummary == nil {
                         if exportNotice != nil { sheet = .export } else { sheet = nil }
                     }
                 }
@@ -2577,7 +2579,8 @@ final class Library {
 
     struct ExportSummary {
         let title: String
-        let folder: URL
+        let batch: DeliveryBatch
+        var folder: URL { batch.folder }
         let counts: String
         let groups: [(reason: String, items: [DeliveryReport.Missing])]
         let details: [String]
@@ -2586,7 +2589,18 @@ final class Library {
     var exportDraft: ExportDraft?
     var exportAsked = false
     var exportBatch: DeliveryBatch?
-    var exportSummary: ExportSummary?
+    // Only the report button opens an unread result. A new delivery has its own photos and progress.
+    private var unreadExports = [ExportSummary]()
+    private var viewedExport: ExportSummary?
+    var exportSummary: ExportSummary? { sheet == .export ? viewedExport : unreadExports.last }
+
+    func showExportReport() {
+        guard !presenting, exportProgress == nil, !unreadExports.isEmpty else { return }
+        viewedExport = unreadExports.last
+        sheet = .export
+        if sheet == .export { unreadExports.removeLast() } else { viewedExport = nil }
+    }
+
     var exportedFolder: URL?
     var exportNotice: String?
     var replacement: DeliveryBatch?
@@ -2610,15 +2624,11 @@ final class Library {
 
     func exportSelection() {
         guard canShow(.export) else { return }
-        // The shortcut explicitly asks for the Library selection, including from the page itself.
-        if exportProgress == nil, exportSummary == nil { exportDraft?.select(selection, active: current) }
         sheet = .export
     }
 
     func exportAgain() {
         guard job == nil, !presenting, !selected.isEmpty, WorkspaceKeys.finishEntry(), keepTool(), draft == nil else { return }
-        if exportSummary != nil { show(.export); return }
-        exportDraft = nil
         guard let previous = previousExport else {
             exportNotice = "No previous export. Choose a folder."
             sheet = .export
@@ -2654,8 +2664,6 @@ final class Library {
     func showMissingExports() {
         guard let summary = exportSummary else { return }
         let ids = Set(summary.groups.flatMap { $0.items.map { $0.source.id } })
-        exportSummary = nil
-        exportBatch = nil
         sheet = nil
         if reveal(ids).count != ids.count { recall(SavedFilter(name: "")) }
         send(.grid)
@@ -2672,9 +2680,8 @@ final class Library {
     }
 
     private func startExport(_ batch: DeliveryBatch) {
+        if sheet == .export, viewedExport == nil { exportDraft = nil }
         sheet = nil
-        exportDraft = nil
-        exportSummary = nil
         // Export can have asked about existing files in the meantime.
         let batch = batch.updating { latest($0) }
         run(wait: Self.exportWait, work: UnfinishedWork(left: batch.count, total: batch.count)) { [self] in
@@ -2690,7 +2697,12 @@ final class Library {
         let generation = jobGeneration
         journal = Catalogue.Journal(catalogue)
         exporting = Dictionary(batch.photoIDs.map { ($0, .waiting) }) { first, _ in first }
-        defer { if generation == jobGeneration { exporting = exporting.mapValues { _ in .unfinished } } }
+        defer {
+            if generation == jobGeneration {
+                exportBatch = nil
+                exporting = exporting.mapValues { _ in .unfinished }
+            }
+        }
         status = "Exporting 0 of \(batch.count)"
         unfinished = UnfinishedWork(left: batch.count, total: batch.count)
         let results = try await viewer.export(batch, journal: journal) { [self] finished, ids, failed in
@@ -2741,8 +2753,8 @@ final class Library {
            !results.contains(where: \.retainedPrevious) {
             exportedFolder = batch.folder
             if sheet == .export {
-                exportSummary = ExportSummary(title: "Exported", folder: batch.folder, counts: status, groups: [], details: [], retry: nil)
-            } else { exportBatch = nil }
+                viewedExport = ExportSummary(title: "Exported", batch: batch, counts: status, groups: [], details: [], retry: nil)
+            }
             return
         }
         let title: String
@@ -2754,9 +2766,10 @@ final class Library {
         } else if !skipped.isEmpty { title = "Some files skipped" }
         else if !warnings.isEmpty { title = "Exported with warnings" }
         else { title = lightroom.isEmpty ? "Exported" : "Exported for Lightroom" }
-        exportSummary = ExportSummary(title: title, folder: batch.folder, counts: status,
-                                      groups: groups.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
-                                      details: details, retry: batch.retry(results))
+        let summary = ExportSummary(title: title, batch: batch, counts: status,
+                                    groups: groups.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
+                                    details: details, retry: batch.retry(results))
+        if sheet == .export { viewedExport = summary } else { unreadExports.append(summary) }
     }
 
     func addToCollection(_ name: String, dropped: [CollectionItem]) -> Bool {
@@ -2778,10 +2791,13 @@ final class Library {
             status = Self.targetHint
             return
         }
-        let count = selected.count
-        let additions = selection.filter { !$0.albums.contains(targetCollection) }
-        if !additions.isEmpty { change(Set(additions.map(\.id))) { $0.albums.insert(targetCollection) } }
-        if error == nil { status = "Added \(additions.count) of \(count) to \(targetCollection)" }
+        let targets = markTargets
+        let additions = targets.filter { id in
+            guard let slot = model.find(id) else { return false }
+            return !photos[slot].albums.contains(targetCollection)
+        }
+        if !additions.isEmpty { change(additions) { $0.albums.insert(targetCollection) } }
+        if error == nil { status = "Added \(additions.count) of \(targets.count) to \(targetCollection)" }
     }
 
     func replaceCollection(_ title: String, with newTitle: String?) {
@@ -2894,6 +2910,13 @@ extension Library {
         let updated = model.updated.intersection(IndexSet(slots))
         let rawReview = model.rawReview.intersection(IndexSet(slots))
         let follow = parent != nil && selected.contains(first.id) && !reveal([parentKey]).isEmpty
+        // Keep a remaining selection. Otherwise take the next visible neighbour, or the previous one at the end.
+        let gone = Set(removed.map(\.id))
+        if !follow, let current, gone.contains(current), selected.isSubset(of: gone), let place = visibleIndex(current) {
+            let next = visible[(place + 1)...].first { !gone.contains($0.id) }
+                ?? visible[..<place].last { !gone.contains($0.id) }
+            if let next { selected.insert(next.id) }
+        }
         model.remove(slots)
         for slot in slots.reversed() { photos.remove(at: slot) }
         if follow {

@@ -118,7 +118,7 @@ private struct ChoiceList<T: Hashable>: View {
     }
 }
 
-private struct MetadataChoices: View {
+struct MetadataChoices: View {
     let lib: Library
     let field: MetadataField
     let space: CGSize
@@ -154,7 +154,7 @@ private struct MetadataChoices: View {
                     ForEach(choices, id: \.self) { choice in
                         let selected = range?.contains(choice) == true
                         Button {
-                            let end = NSEvent.modifierFlags.contains(.shift) ? anchor ?? range?.lowerBound : nil
+                            let end = NSApp.currentEvent?.modifierFlags.contains(.shift) == true ? anchor ?? range?.lowerBound : nil
                             lib.metadata.select(field, value: choice, through: end)
                             if end == nil { anchor = choice }
                             if !field.supportsRange || choice == .missing { dismiss() }

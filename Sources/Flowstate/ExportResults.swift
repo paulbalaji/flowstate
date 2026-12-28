@@ -7,7 +7,7 @@ struct ExportProgress: View {
     @ViewState private var current: Photo.ID?
 
     var body: some View {
-        let batch = lib.exportBatch
+        let batch = lib.exportSummary?.batch ?? lib.exportBatch
         HStack(spacing: 1) {
             if let batch {
                 ExportPicture(lib: lib, photos: batch.pictures, current: $current, options: batch.options,
@@ -95,7 +95,7 @@ struct ExportResults: View {
                 if summary.retry != nil {
                     Button("Try Again", action: lib.retryExport).disabled(lib.job != nil)
                 }
-                Button("Done") { lib.exportSummary = nil; lib.exportBatch = nil; lib.sheet = nil }.keyboardShortcut(.defaultAction)
+                Button("Done") { lib.sheet = nil }.keyboardShortcut(.defaultAction)
                     .buttonStyle(StudioButtonStyle(primary: true))
             }
         }

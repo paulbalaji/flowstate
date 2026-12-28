@@ -489,7 +489,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
         switch sheet {
         case .ingest, .classicImport, .album, .credit, .time, .rename, .statistics, .findOriginals, .renamePreset, .smart, .removePhoto:
             continue // Uses no edits.
-        case .export: confirm = { $0.sheetSelection.first?.edits }
+        case .export: confirm = { $0.selection.first?.edits }
         case .copySettings: confirm = { $0.confirmSettings([.exposure, .masks]); return $0.copied?.source.edits }
         case .syncSettings:
             // Sync leaves a subject behind, and it still has to run.

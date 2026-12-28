@@ -1,11 +1,8 @@
 import SwiftUI
 import Grain
 
-/// A draft belongs to the project. Returning from Develop keeps the set and reads its edits again.
+/// Only unfinished settings belong to the project. The photos come from Library.
 @MainActor @Observable final class ExportDraft {
-    private(set) var ids = [Photo.ID]()
-    var current: Photo.ID?
-    var removed = [Photo.ID]()
     var destination: URL?
     var options = ExportOptions()
     var start = "1"
@@ -16,27 +13,10 @@ import Grain
     var preset: String?
     var collapsed = Set<String>()
     var initialised = false
-
-    func undoRemoval() {
-        if let id = removed.popLast() { current = id }
-    }
-
-    func move(_ step: Int) {
-        let excluded = Set(removed)
-        let strip = ids.filter { !excluded.contains($0) }
-        guard let index = strip.firstIndex(where: { $0 == current }), strip.indices.contains(index + step) else { return }
-        current = strip[index + step]
-    }
-
-    func select(_ photos: [Photo], active: Photo.ID?) {
-        ids = photos.map(\.id)
-        current = active.flatMap { ids.contains($0) ? $0 : nil } ?? ids.first
-        removed = []
-    }
 }
 
 struct ExportWorkspace: View {
-    let lib: Library
+    @Bindable var lib: Library
     @Bindable var draft: ExportDraft
     @ViewState private var apps = ExportApp.recent
     @ViewState private var checking: Task<Void, Never>?
@@ -48,12 +28,9 @@ struct ExportWorkspace: View {
     @ViewState private var warning: String?
     @ViewState private var names = [Photo.ID: String]()
     @ViewState private var paired = [Photo.ID: Photo]()
-    @FocusState private var button: Bool
+    @FocusState private var onPhoto: Bool
 
-    private var photos: [Photo] {
-        let excluded = Set(draft.removed)
-        return lib.sheetSelection.filter { !excluded.contains($0.id) }
-    }
+    private var photos: [Photo] { lib.selection }
     private var options: ExportOptions { draft.options }
     private var destination: URL? { draft.destination }
     private var defaults: ExportOptions {
@@ -104,22 +81,24 @@ struct ExportWorkspace: View {
     }
 
     private struct Listing: Equatable {
-        let format: ExportFormat, removed: [Photo.ID]
+        let format: ExportFormat, ids: [Photo.ID]
     }
     private struct Destination: Equatable {
-        let folder: URL?, options: ExportOptions?, removed: [Photo.ID]
+        let folder: URL?, options: ExportOptions?, ids: [Photo.ID]
     }
 
-    private var listing: Listing { Listing(format: options.format, removed: draft.removed) }
-    private var request: Destination { Destination(folder: destination, options: preview.options, removed: draft.removed) }
+    private var listing: Listing { Listing(format: options.format, ids: photos.map(\.id)) }
+    private var request: Destination { Destination(folder: destination, options: preview.options, ids: photos.map(\.id)) }
 
     var body: some View {
         GeometryReader { area in
             VStack(spacing: 1) {
                 HStack(spacing: 1) {
-                    ExportPicture(lib: lib, photos: photos, current: $draft.current,
+                    ExportPicture(lib: lib, photos: photos, current: $lib.current,
                                   options: preview.options ?? options, paired: paired, names: names, remove: { remove() },
-                                  undo: draft.removed.isEmpty ? nil : { draft.undoRemoval() })
+                                  undo: lib.canUndoRemoval ? { lib.undoRemoval() } : nil)
+                        .focusable().focusEffectDisabled().focused($onPhoto)
+                        .takesKeys(lib.keyboard) { if lib.sheet == .export { onPhoto = true } }
                     settings.frame(width: min(340, max(282, area.size.width * 0.24)))
                 }
                 footer
@@ -128,7 +107,7 @@ struct ExportWorkspace: View {
         .font(.system(size: Style.body)).foregroundStyle(Color.ink).background(Color.well)
         .buttonStyle(StudioButtonStyle()).toggleStyle(StudioToggleStyle())
         .onAppear {
-            includeCredit = lib.sheetSelection.contains { !$0.photographer.isEmpty || !($0.copyright ?? "").isEmpty }
+            includeCredit = photos.contains { !$0.photographer.isEmpty || !($0.copyright ?? "").isEmpty }
             if !draft.initialised {
                 apply(lib.previousExport?.options ?? defaults)
                 draft.initialised = true
@@ -186,9 +165,10 @@ struct ExportWorkspace: View {
 
     private func remove() {
         let set = photos
-        guard set.count > 1, let index = set.firstIndex(where: { $0.id == draft.current }) else { return }
-        draft.removed.append(set[index].id)
-        draft.current = set[index + 1 < set.count ? index + 1 : index - 1].id
+        guard set.count > 1, let index = set.firstIndex(where: { $0.id == lib.current }) else { return }
+        lib.removedFromExport.append(set[index].id)
+        lib.selected.remove(set[index].id)
+        lib.current = set[index + 1 < set.count ? index + 1 : index - 1].id
     }
 
     private var settings: some View {
@@ -216,11 +196,12 @@ struct ExportWorkspace: View {
         }
         .scrollBounceBehavior(.basedOnSize).background(Color.panel)
         .disabled(checking != nil)
-        .onSubmit { lib.keyboard.view?.window?.makeFirstResponder(nil); button = true }
+        .onSubmit { lib.keyboard.view?.window?.makeFirstResponder(nil); onPhoto = true }
     }
 
     @ViewBuilder private func previousActions(_ folder: URL) -> some View {
         Button("Export Again") { lib.sheet = nil; lib.exportAgain() }
+            .disabled(photos.isEmpty)
             .help("Use the current Library selection and the previous settings")
         Button("Show in Finder") { Finder.show(folder) }
     }
@@ -274,6 +255,7 @@ struct ExportWorkspace: View {
     }
 
     private var reason: String? {
+        if photos.isEmpty { return "No photos selected." }
         if lib.job != nil { return "Finish the current job before exporting." }
         if managingPresets { return "Finish editing the preset." }
         if restoring { return "Checking export folder…" }
@@ -283,7 +265,7 @@ struct ExportWorkspace: View {
 
     private var changed: Bool {
         let saved = lib.previousExport?.options ?? defaults
-        return !draft.removed.isEmpty || options != saved || draft.start != String(saved.startNumber)
+        return options != saved || draft.start != String(saved.startNumber)
             || draft.limitSize != (saved.maxJPEGBytes != nil)
             || draft.kilobytes != String((saved.maxJPEGBytes ?? 1_000_000) / 1000)
             || draft.edgePreset == nil && draft.customEdge != String(saved.longEdge)
@@ -300,7 +282,7 @@ struct ExportWorkspace: View {
                     Text(tip).accessibilityHidden(true)
                     Button("Use 100%") {
                         draft.options.quality = 1
-                        button = true
+                        onPhoto = true
                     }.fixedSize().accessibilityValue(tip)
                 }
             }
@@ -326,7 +308,6 @@ struct ExportWorkspace: View {
             }
             Button(checking == nil ? photoCountLabel(photos.count, verb: "Export") : "Checking…", action: submit)
                 .buttonStyle(StudioButtonStyle(primary: true)).fixedSize()
-                .focused($button).takesKeys(lib.keyboard) { button = true }
                 .disabled(checking != nil || photos.isEmpty || lib.job != nil || managingPresets
                           || (!restoring && sample != nil && reason != nil))
         }.padding(Style.edge).background(Color.panel)

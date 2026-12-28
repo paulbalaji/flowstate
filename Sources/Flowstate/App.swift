@@ -141,9 +141,8 @@ struct Flowstate: App {
                 }
             } else if let workspace, workspace.onTransferPage, !workspace.editingText {
                 CommandGroup(replacing: .undoRedo) {
-                    let draft = workspace.pageUndo
-                    Button(draft == nil ? "Undo" : "Undo Remove from Export") { workspace.pageUndo?.undoRemoval() }
-                        .keyboardShortcut("z").disabled(draft == nil)
+                    Button(workspace.canUndoRemoval ? "Undo Remove from Export" : "Undo") { workspace.undoRemoval() }
+                        .keyboardShortcut("z").disabled(!workspace.canUndoRemoval)
                     Button("Redo") {}.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(true)
                 }
             } else if library?.sheet == .classicImport || library?.presetTrial != nil {
@@ -174,7 +173,8 @@ struct Flowstate: App {
                     .disabled(projects.busy || library == nil)
                 Button("Export…") { library?.exportSelection() }.keyboardShortcut("e")
                     .disabled(projects.busy || library?.current == nil)
-                Button("Export Again") { library?.exportAgain() }
+                let count = library?.selected.count ?? 0
+                Button(count > 1 ? "Export \(count) Photos Again" : "Export Again") { library?.exportAgain() }
                     .keyboardShortcut("e", modifiers: [.option, .shift, .command])
                     .disabled(projects.busy || library?.current == nil)
             }
@@ -238,7 +238,7 @@ struct Flowstate: App {
                 Button("Paste Settings") { library?.paste() }
                     .disabled(projects.busy || library?.canPaste != true)
                 Button("Paste Settings from Previous") { library?.applyPrevious() }
-                    .disabled(projects.busy || library?.develop != true || library?.selected.count != 1 ||
+                    .disabled(projects.busy || library?.develop != true ||
                               library?.previousPhoto == nil || library?.originalOffline == true)
                 Divider()
                 Button("Sync Settings…") { library?.beginSettings(.syncSettings) }
@@ -338,7 +338,7 @@ struct Workspace: View {
                     if lib.exportSummary != nil || lib.exportProgress != nil {
                         ExportProgress(lib: lib)
                     } else if let draft = lib.exportDraft {
-                        ExportWorkspace(lib: lib, draft: draft).id(draft.ids)
+                        ExportWorkspace(lib: lib, draft: draft)
                     }
                 } else if let trial = lib.presetTrial {
                     trySelection(trial, size: geometry.size)
@@ -351,7 +351,7 @@ struct Workspace: View {
         .background(Color.well)
         .overlay(alignment: .bottom) {
             if (state.full || lib.comparison != nil), !lib.presenting, let summary = lib.exportSummary {
-                Button(summary.title) { lib.show(.export) }.buttonStyle(StudioButtonStyle()).padding(Style.edge)
+                Button(summary.title, action: lib.showExportReport).disabled(lib.exportProgress != nil).buttonStyle(StudioButtonStyle()).padding(Style.edge)
             }
         }
         .environment(\.focusPhoto, focusPhoto)
@@ -380,6 +380,9 @@ struct Workspace: View {
             }
         }
         .task(id: lib.engineRequest) { await lib.prepareEngine() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
+            if lib.sheet == .export, note.object as? NSWindow === lib.keyboard.view?.window { lib.sheet = nil }
+        }
         .onDisappear { secondary.panel?.close() }
         .onChange(of: undo) { lib.undo = undo }
         .studioOverlay(presented: lib.upgrade != nil, cancel: lib.cancelPresentation) {
@@ -697,7 +700,7 @@ struct Workspace: View {
             }
             Spacer(minLength: 2)
             if let summary = lib.exportSummary {
-                Button(summary.title) { lib.show(.export) }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
+                Button(summary.title, action: lib.showExportReport).disabled(lib.exportProgress != nil).buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
             if lib.job != nil {
                 if lib.exportProgress != nil {
@@ -1065,11 +1068,11 @@ struct Workspace: View {
     func interactiveTile(_ item: Photo, @ViewBuilder content: () -> some View, @ViewBuilder count: () -> some View) -> some View {
         let opens = lib.canStack && lib.stack(item.id)?.partial == false
         return content().overlay(alignment: .topLeading) { if !opens { count() } }.contentShape(Rectangle())
-        // macOS counts clicks when they happen. SwiftUI can time out between two queued clicks.
+        // By the time SwiftUI handles a queued click, Command or Shift may have changed.
         .onTapGesture {
-            let same = lib.current == item.id
-            lib.select(item, modifiers: NSEvent.modifierFlags)
-            if same, !lib.develop, lib.current == item.id, let event = NSApp.currentEvent,
+            let same = lib.current == item.id, event = NSApp.currentEvent
+            lib.select(item, modifiers: event?.modifierFlags ?? [])
+            if same, !lib.develop, lib.current == item.id, let event,
                event.type == .leftMouseUp, event.clickCount == 2 { lib.send(.loupe) }
         }
         .overlay(alignment: .topLeading) { if opens { count() } }
@@ -1077,7 +1080,7 @@ struct Workspace: View {
         .contextMenu {
             Button("Create Virtual Copy") { lib.select(item); lib.createCopy() }.disabled(!lib.canVersion)
             Button(item.virtualCopy == nil ? "Remove Photo from Project…" : "Remove Virtual Copy…") {
-                lib.select(item)
+                lib.select(item, extending: lib.selected.contains(item.id))
                 lib.askToRemove()
             }.disabled(!lib.canVersion)
             Divider()
@@ -1127,7 +1130,7 @@ struct Workspace: View {
         if event.modifierFlags.contains(.command), event.modifierFlags.isDisjoint(with: [.option, .control]),
            event.characters(byApplyingModifiers: .command) == "z" {
             if lib.onTransferPage {
-                if !event.modifierFlags.contains(.shift), !event.isARepeat { lib.pageUndo?.undoRemoval() }
+                if !event.modifierFlags.contains(.shift), !event.isARepeat { lib.undoRemoval() }
                 return true
             }
             if lib.holdingDrag {
@@ -1155,9 +1158,16 @@ struct Workspace: View {
            event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) { return false }
         // On the photo Tab hides panels, as in Lightroom Classic. From a control, or with Keyboard navigation on, it moves focus.
         if event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
-           !lib.onTransferPage || owner == .slider || (lib.sheet == .ingest && lib.keyboard.reachesAll()),
+           lib.page != .importing || owner == .slider || lib.keyboard.reachesAll(),
            owner != .photo || lib.keyboard.reachesAll(), let window = event.window {
             tabbing = true
+            // With Keyboard navigation off, Quality is the only slider between the photo and the fields.
+            if lib.page == .export, !lib.asking, owner != .slider, !lib.keyboard.reachesAll(), !event.modifierFlags.contains(.shift),
+               let quality = lib.keyboard.rows.allObjects.first(where: { $0.window === window && $0.enabled && !$0.isHiddenOrHasHiddenAncestor }) {
+                window.selectKeyView(following: quality)
+                quality.focus()
+                return true
+            }
             // Develop cycles back to the photo. In Export the naming fields follow Quality.
             if owner == .slider, !lib.presenting, !lib.keyboard.reachesAll(), let (rows, focused) = lib.keyboard.panelRows() {
                 let next = focused + (event.modifierFlags.contains(.shift) ? -1 : 1)
@@ -1192,7 +1202,10 @@ struct Workspace: View {
                 if lib.current != nil { lib.send(key) }
                 lib.keyboard.photoAsked += 1
             case .navigate(let step, false) where lib.page == .export && lib.job == nil && lib.exportSummary == nil:
-                lib.exportDraft?.move(step)
+                let photos = lib.selection
+                if let index = photos.firstIndex(where: { $0.id == lib.current }), photos.indices.contains(index + step) {
+                    lib.current = photos[index + step].id
+                }
             case .export: lib.exportSelection()
             case .ingest: lib.show(.importing)
             default: return false

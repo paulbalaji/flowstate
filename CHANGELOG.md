@@ -12,9 +12,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Earlier photos you added without naming a project are in **Photos.flowstate** in `~/Pictures/flowstate`, with **Photos Backup.flowstate** beside it. If the name is taken, look for **Photos 2**. To go back, open the backup in your previous version of flowstate.
 - Use **Back Up Project…**, **Restore Project…** and **Export Project Metadata…** in the File menu. Only Lightroom uses the word catalogue now.
 - Import and Export keep your choices when you switch views, visit Projects or close the window. Import keeps the ticks if it can’t start copying.
-- Export follows your selection. Editing one photo in the set keeps the others. Press ⇧⌘E to take the current selection again. ⌘Z brings back a photo removed from Export.
-- Export shows the result when you watch it finish. You can see a failed export in full view too.
-- In Export, the arrow keys adjust the focused Quality slider. Tab moves on to the next field.
+- Export uses the current Library selection. Clicking one photo selects just that one. Removing a photo from Export deselects it in Library too.
+- Moving between selected photos with the arrow keys in Develop or Loupe keeps the selection, so marks you make back in Grid apply to all selected photos.
+- In Develop and Loupe, B adds the current photo to the target collection. Previous works with several photos selected in Develop. The File menu shows how many photos Export Again will write.
+- Leaving Export closes the result. A failure you haven’t opened stays on the status line, even in full view. Export Again leaves unfinished settings alone.
+- In Export, ← and → move through the photos. Tab moves into the settings. ⌘Z brings back a photo removed from Export. In a text field, Undo and Redo only affect typing.
 - Import scrolls faster on large cards and loads the visible photos first. Press Tab to choose a photographer. Select none unticks the photos without leaving Import. Source and destination folders stay above the drives.
 - Export marks the current photo as Library does. The destination and previous export line up with the other settings. Stop and Show in Finder stay beside the progress bar.
 - Finished JPEGs and TIFFs can open together in Finder or another app you choose. Export Again and export presets remember the app. A shortcut offers full JPEG quality before a second compression.
@@ -50,6 +52,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Grid, the filmstrip and filters remember whether you held Command or Shift when you clicked, even if the Mac was busy.
+- Removing a single photo keeps you on a neighbouring photo. If a filter hides the entire selection in Export, no other photo takes its place. Undo tells you when a removed photo is hidden.
 - In Import, you can start typing a photographer’s name as soon as you choose **Someone new…**.
 - Moving earlier photos into a project works with read-only files, links and missing mask data. An interrupted move reuses complete copies on the next start. Renaming the project keeps your latest edits in view.
 - With Keyboard navigation on, you can Tab to a photographer in Import and press Space to choose them.

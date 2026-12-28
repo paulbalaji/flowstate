@@ -83,7 +83,7 @@ import SQLite3
     guard !lib.visible.contains(where: { $0.id == hidden }), lib.active?.id == hidden,
           lib.active?.flag == .pick else { throw Failure("A filtered candidate lost its next mark") }
     lib.sheet = .export
-    guard lib.sheetTargets == [hidden] else { throw Failure("Export missed a filtered candidate") }
+    guard lib.sheet == .export, lib.selection.map(\.id) == [hidden] else { throw Failure("Export missed a filtered candidate") }
     lib.sheet = nil
     try key("d")
     undo.beginUndoGrouping()
@@ -511,7 +511,7 @@ import SQLite3
         lib.export(batch)
         lib.clearFilters()
         try waitFor("Export did not stop") { lib.job == nil && lib.exportSummary != nil }
-        try stage.click(Page.export.rawValue)
+        try stage.click("Export cancelled")
         try waitFor("Stopped exports have no Show in Library") { stage.spoken.contains("Show in Library") }
         try stage.click("Show in Library")
         attempt { try reaches(hidden, "Show in Library after a stopped export") }

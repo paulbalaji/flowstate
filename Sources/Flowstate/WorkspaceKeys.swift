@@ -94,6 +94,19 @@ struct WorkspaceKeys: NSViewRepresentable {
             }
             guard let view, let window = view.window, view.acceptsKeys, event.window === window else { return event }
             if let editor = window.firstResponder as? NSTextView {
+                // An exhausted field editor forwards even canUndo and undo() to the window.
+                // Only run a named text action of its own. Always consume the shortcut.
+                if event.modifierFlags.contains(.command), event.modifierFlags.isDisjoint(with: [.control, .option]),
+                   event.characters(byApplyingModifiers: .command) == "z" {
+                    guard !editor.hasMarkedText(), let undo = editor.undoManager, undo !== window.undoManager else { return nil }
+                    let redo = event.modifierFlags.contains(.shift)
+                    let action = redo ? undo.redoActionName : undo.undoActionName
+                    let inherited = redo ? window.undoManager?.redoActionName : window.undoManager?.undoActionName
+                    guard !action.isEmpty, action != inherited else { return nil }
+                    if redo { undo.redo() } else { undo.undo() }
+                    editor.didChangeText()
+                    return nil
+                }
                 guard view.presenting, event.keyCode == 53, !editor.hasMarkedText() else { return event }
             }
             return view.handle?(event) == true ? nil : event
