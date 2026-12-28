@@ -399,7 +399,7 @@ Develop starts immediately. Grid and Try take the next places, then Add and expo
 The process budget is 2.5 GB below 16 GiB of RAM, 5 GB from 16 GiB, 8 GB from 24 GiB and 12 GB from 36 GiB.
 Memory pressure, serious heat or Low Power Mode restrict queued work to one photo at a time.
 Export allows up to three originals at 64 bytes per pixel before resizing. Replacements stay serial. The worker gives back its memory allowance once it has flushed and verified the temporary file, before moving the previous file to the Trash.
-Release RGB scratch before converting the finished picture. For TIFF, convert 256 rows at a time and reuse the converted pixels for Find Original.
+Release RGB scratch before converting the finished picture. TIFF and Find Original share the conversion. Below 36 GiB, convert 256 rows at a time to bound temporary storage.
 Below 16 GiB, a rendered export releases cached native samples. The canvas and visible tile stay on screen. A later pan can read the original again.
 
 Only Develop needs the unfiltered camera pixels to change colour noise reduction again. Export releases them and the file bytes before rendering.
