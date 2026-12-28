@@ -211,3 +211,18 @@ On the Sony α7 IV ISO 12800 sample, first draw finished 212 ms sooner. The last
 | Frames retained | 1 | 15 |
 
 The Sony and a 5D Mark IV at ISO 6400 showed no channel reversals during refinement. Every intermediate channel stayed within one 8-bit code of the linear blend of the two endpoints. The final frames matched across 17 inputs from seven cameras.
+
+## Reusing colour at 100% (#75, #140)
+
+Keep the existing colour buffer for a local RAW drag. In an isolated pass test, omitting unchanged colour saved 26–27% of GPU time on Texture and 43–45% on sharpening. Both cleared the 20% threshold. A section now uses the same edit comparison as Fit. Loading a different sensor area, including a larger margin, forces fresh colour. So do changes to colour, a fused pass without an intermediate, a failed render and Glow, which borrows light from the whole photo. No new image buffer is needed.
+
+M5 Pro, 1,920 × 1,280 centre section, +0.3 EV and contrast, five alternating pairs after warm-up. Each run moved one slider through 60 positions. Wall and GPU times are medians of updates 2–60 using the preview buffer API, excluding presentation. CPU includes all 60 and hashing the last output. Peak process footprint including preparation was 824 MB for both builds.
+
+| Camera and slider | Wall before (ms) | Wall after (ms) | GPU before (ms) | GPU after (ms) | CPU before (s/drag) | CPU after (s/drag) |
+|---|---:|---:|---:|---:|---:|---:|
+| Q3 ISO 100 Texture | 3.96 | 2.82 | 3.60 | 2.61 | 0.0217 | 0.0115 |
+| Q3 ISO 100 sharpening | 2.67 | 1.53 | 2.30 | 1.33 | 0.0209 | 0.0112 |
+| α7 IV ISO 12800 Texture | 3.65 | 2.63 | 3.27 | 2.42 | 0.0215 | 0.0113 |
+| α7 IV ISO 12800 sharpening | 2.31 | 1.28 | 1.95 | 1.08 | 0.0211 | 0.0109 |
+
+All 34 comparisons matched byte for byte, hashing eight slider positions twice per control on a 513 × 327 section of each of 17 RAW inputs from the seven cameras. The set included Canon C-RAW, Dual Pixel and converted DNGs, Sony uncompressed, lossless and both compressed depths, and the two high ISO samples above and in the Fit check. No claim about every supported camera mode or the input-to-display target.

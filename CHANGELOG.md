@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Texture and sharpening respond faster at 100% on RAW photos when the colour stays the same.
 - In Develop, Fit shows high ISO RAW photos sooner and brings in finer detail gradually.
 - Import selects a connected card and shows the destination, selection size and free space together. It doesn’t start a copy that won’t fit. Click a folder to use it.
 - Eject a card from the list of sources in Import.

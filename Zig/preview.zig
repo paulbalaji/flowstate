@@ -916,13 +916,6 @@ pub const Preview = struct {
         if (!(@abs(options.exposure_ev) <= 5)) return error.InvalidAmount;
         var s = if (options.develop) |settings| settings.* else d.Settings{};
         if (options.monochrome) s.black_and_white = true;
-        if (self.rect) |rect| return self.section(rect, options, s, seconds, target);
-        var plan = Plan{};
-        const w = self.width;
-        const h = self.height;
-        defer plan.masks.deinit();
-        try plan.masks.encode(s, w, h, if (self.frame) |frame| frame.meter else .{});
-        const active = plan.masks.active;
         var camera_settings = options;
         camera_settings.develop = null;
         const noise_changed = self.frame != null and self.frame.?.noise_curve != null and
@@ -934,6 +927,13 @@ pub const Preview = struct {
             self.previous = null;
             self.grain_key = null;
         }
+        if (self.rect) |rect| return self.section(rect, options, s, first, seconds, target);
+        var plan = Plan{};
+        const w = self.width;
+        const h = self.height;
+        defer plan.masks.deinit();
+        try plan.masks.encode(s, w, h, if (self.frame) |frame| frame.meter else .{});
+        const active = plan.masks.active;
         if (reuse) |out| out.* = .{};
         if (s.masks) |set| if (set.brushes.get(@import("brush_stroke.zig").pending)) |canvas| {
             if (canvas.dirty) |r| {
@@ -954,13 +954,18 @@ pub const Preview = struct {
         if (@backingInt(first) < @backingInt(restart.Stage.distortion)) self.spatial_slot = try plan.spatial(w, h, self.edge, s);
         try self.finish(&plan, s, self.spatial_slot, first);
         try self.submit(&plan, seconds, target);
-        try self.edits.remember(s);
-        self.edits.stage = .grain;
-        self.previous = camera_settings;
+        try self.remember(options, s, .grain);
     }
 
-    // Nothing here is kept between two frames. Every stage left on works on a neighbourhood at most.
-    fn section(self: *Preview, rect: region.Rect, options: raw.Settings, s: d.Settings, seconds: *f64, target: ?*anyopaque) !void {
+    fn remember(self: *Preview, options: raw.Settings, s: d.Settings, stage: restart.Stage) !void {
+        try self.edits.remember(s);
+        self.edits.stage = stage;
+        self.previous = options;
+        self.previous.?.develop = null;
+    }
+
+    // Slot 4 holds the colour of the loaded sensor area, including the margin for neighbours.
+    fn section(self: *Preview, rect: region.Rect, options: raw.Settings, s: d.Settings, first: restart.Stage, seconds: *f64, target: ?*anyopaque) !void {
         const frame = self.frame.?;
         const canvas = [2]usize{ frame.width, frame.height };
         if (!sg_preview_local(&s)) return error.Invalidated;
@@ -969,6 +974,7 @@ pub const Preview = struct {
         const moved = !geometry.unchanged(canvas[0], canvas[1], s);
         var plan = Plan{};
         if (colourOnly(canvas[0], canvas[1], s)) {
+            self.previous = null;
             if (!std.meta.eql(self.source, rect)) try self.load(rect, rect);
             try self.borrow(options, s, canvas);
             try self.colour(&plan, options, s, 1, true);
@@ -976,17 +982,22 @@ pub const Preview = struct {
         }
         const need = (if (moved) rect.reach(g, canvas) else rect).expanded(canvas, region.support(s));
         // Leave room for the next steps of a slider that moves the photo.
-        if (!self.source.holds(need)) try self.load(if (moved) need.expanded(canvas, 64) else need, rect);
-        try self.borrow(options, s, canvas);
+        const loaded = self.source.holds(need);
+        if (!loaded) try self.load(if (moved) need.expanded(canvas, 64) else need, rect);
         plan.sizes[4] = self.width * self.height * 12;
-        try self.colour(&plan, options, s, 4, false);
+        // Glow also depends on the light borrowed from the whole picture.
+        if (!loaded or s.glow.on() or @backingInt(first) < @backingInt(restart.Stage.texture)) {
+            try self.borrow(options, s, canvas);
+            try self.colour(&plan, options, s, 4, false);
+        }
         var input = lens(&plan, s, try plan.spatial(self.width, self.height, self.edge, s), self.source, canvas, false);
         if (moved) {
             project(&plan, g, canvas, self.source, rect, input);
             input = 9;
         }
         try self.deliver(&plan, s, input, g, rect, if (moved) 0 else (rect.y - self.source.y) * self.width + rect.x - self.source.x);
-        return self.submit(&plan, seconds, target);
+        try self.submit(&plan, seconds, target);
+        try self.remember(options, s, .texture);
     }
 
     // Light spreads from outside the section, so the whole photo at Fit works
@@ -1555,6 +1566,24 @@ test "live RAW sections rotate the sensor once and keep the same pixels across e
         for (actual[0..4], [_]usize{ 1, 2, 5, 6 }) |pixel, i| {
             for (full[i], pixel) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
         }
+    }
+    // Texture expands the source beyond the visible rectangle. Changing
+    // colour or returning from a fused colour pass must also discard it.
+    for ([_]d.Settings{
+        .{ .vignette = -20 },
+        .{ .texture = 30 },
+        .{ .texture = -20 },
+        .{ .texture = -20, .contrast = 40 },
+        .{},
+        .{ .sharpen = 50 },
+    }) |edits| {
+        const fresh = sg_preview_region(&frame, rect) orelse return error.Metal;
+        defer sg_preview_release(fresh);
+        const options = raw.Settings{ .develop = &edits };
+        var seconds: f64 = undefined;
+        const expected = sg_preview_render(fresh, &options, &seconds) orelse return error.Metal;
+        const actual = sg_preview_render(section, &options, &seconds) orelse return error.Metal;
+        try std.testing.expectEqualSlices(Pixel, expected[0..4], actual[0..4]);
     }
 }
 
