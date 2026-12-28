@@ -8,13 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- RAW photos can reopen faster in Develop and update faster in Grid after an edit. flowstate keeps up to 5 GB of extra previews.
+- RAW photos can reopen faster in Develop and update faster in Grid after an edit. Extra RAW and Grid previews share a limit of 5 GB or 10% of free space, whichever is smaller.
 - Loupe previews finish sooner in the background after Add.
 - Grid can update several JPEGs at once when memory allows. Missing filmstrip previews wait for a pause in Develop edits.
 - Nearby detail comes into focus faster as you move around an edited photo at 100% on Macs with 16 GB of memory or more.
 - RAW photos open faster on the Leica Q3, Nikon ZR, Canon EOS R6 Mark III, Canon EOS 5D Mark IV, Sony α7 IV and Ricoh GR III.
 - Grid updates faster after you apply a preset to many RAW photos.
-- Edited photos you’ve seen in Grid are there at once after a restart. Grid used to draw them again every time.
+- Grid can show saved edits at once after a restart. It used to draw every edited photo again.
 - Large photos with Highlights, Shadows or Texture applied finish faster in Develop and on export.
 - In Develop, Fit shows high ISO RAW photos sooner and brings in finer detail gradually.
 - Texture and sharpening respond faster at 100% on RAW photos when the colour stays the same.
@@ -22,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - A project’s picture shows your edits once you’ve seen them in Grid. After a preset on many photos, it used to show them without it until you opened them in Loupe or Develop.
-- A JPEG with a brush keeps its picture in Grid while its drive isn’t connected.
+- Grid can show a saved JPEG with its brush strokes while its drive is away.
 
 ## [0.7.0] - 2026-12-28
 

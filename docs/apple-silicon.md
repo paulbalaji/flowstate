@@ -1020,6 +1020,6 @@ One experiment to try next on an unmasked frame is to run the existing CPU Contr
 - Keep full JPEG decoding. Subsampling shifted colours.
 - Grid can draw three JPEGs at once within the shared photo budget. The extra readers go away when the visible requests finish. Uncached filmstrip work waits for a 200 ms pause in Develop redraws to keep sliders responsive.
 
-An editable RAW preview keeps the unbalanced 2,048 px camera samples before repairs. The file binds a checked original, its timestamps, colour noise reduction and rendering version to the compressed data. Unknown or coarse file times, damage and memory pressure take the ordinary path. Each preview uses at most 10 MB, with the oldest removed above 5 GB. A hit defers full reconstruction until native refinement or zoom.
+An editable RAW preview keeps the unbalanced 2,048 px camera samples before repairs. The file binds a checked original, its timestamps, colour noise reduction and rendering version to the compressed data. Unknown or coarse file times, damage and memory pressure take the ordinary path. Each preview uses at most 10 MB and shares the [space limit](zig.md) with finished Grid pictures.
 
 After Add, the same decode makes Loupe and the editable RAW preview, including on noisy photos. Readers take spare places in the shared photo budget at utility priority. Higher priority delayed Develop redraws.

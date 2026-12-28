@@ -2,7 +2,7 @@ import AppKit
 import os
 
 // Writes preview files and removes the ones they replace. Projects share the
-// folder, and one can be on a drive that is offline now. So only two kinds go:
+// folder, and one can be on a drive that is offline now. Apart from the space limit, only two kinds go:
 // the same picture under an earlier name, and one that an edit since this
 // catalogue opened drew and replaced.
 package final class SavedPreviews: Sendable {
@@ -26,8 +26,12 @@ package final class SavedPreviews: Sendable {
     }
 
     package func write(_ data: Data, to url: URL) throws {
-        try data.write(to: url, options: .atomic)
         let name = url.lastPathComponent
+        if name.contains(".none.grid_edits_") {
+            try Self.saveExtra(data, named: name, in: folder, raw: false)
+        } else {
+            try data.write(to: url, options: .atomic)
+        }
         let exact = name.replacingOccurrences(of: ".quick_", with: ".")
         var replaced = [exact.replacingOccurrences(of: ".raw2.", with: ".raw.")]
         if name == exact { replaced.append(name.replacingOccurrences(of: ".none.raw_", with: ".none.quick_raw_")) }
@@ -86,5 +90,68 @@ package final class SavedPreviews: Sendable {
             guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFREG else { continue }
             unlinkat(directory, name, 0)
         }
+    }
+}
+
+// Count only editable RAW frames and finished Grid edits. The original
+// thumbnails and Loupe pictures may be all that's left of an offline shoot.
+extension SavedPreviews {
+    private static let space = OSAllocatedUnfairLock(initialState: (folder: Optional<URL>.none, bytes: 0))
+
+    static func saveExtra(_ data: Data, named name: String, in folder: URL, raw: Bool) throws {
+        let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+        let root = open(folder.path, flags)
+        guard root >= 0 else { throw POSIXError(.ENOENT) }
+        defer { close(root) }
+        if raw { mkdirat(root, "Reductions", 0o700) }
+        let frames = openat(root, "Reductions", flags)
+        defer { if frames >= 0 { close(frames) } }
+        let directory = raw ? frames : root
+        guard directory >= 0 else { throw POSIXError(.ENOENT) }
+        let temporary = "." + UUID().uuidString
+        let fd = openat(directory, temporary, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw POSIXError(.EIO) }
+        defer { _ = unlinkat(directory, temporary, 0) }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try file.write(contentsOf: data)
+        try file.close()
+        try space.withLock { estimate in
+            var disk = statfs()
+            guard fstatfs(directory, &disk) == 0 else { throw POSIXError(.EIO) }
+            let limit = min(5_000_000_000, Int(disk.f_bavail) * Int(disk.f_bsize) / 10)
+            guard renameat(directory, temporary, directory, name) == 0 else { throw POSIXError(.EIO) }
+            // Replacements and deletions only overestimate. Scan on first
+            // write and at the limit, not for every tile of a large project.
+            estimate.bytes += data.count
+            if estimate.folder == folder, estimate.bytes <= limit { return }
+            let bytes = try trim(folder, root: root, frames: frames, limit: limit)
+            estimate = (folder, bytes)
+        }
+    }
+
+    private static func trim(_ folder: URL, root: Int32, frames: Int32, limit: Int) throws -> Int {
+        var total = 0, files = [(directory: Int32, name: String, date: timespec, size: Int)]()
+        func count(_ url: URL, _ directory: Int32, _ pattern: String) throws {
+            let match = try NSRegularExpression(pattern: pattern)
+            for name in try FileManager.default.contentsOfDirectory(atPath: url.path) {
+                var info = stat()
+                guard match.firstMatch(in: name, range: NSRange(location: 0, length: name.utf16.count)) != nil,
+                      fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                      info.st_mode & S_IFMT == S_IFREG else { continue }
+                total += Int(info.st_size)
+                files.append((directory, name, info.st_mtimespec, Int(info.st_size)))
+            }
+        }
+        try count(folder, root, #"^[0-9a-f]{64}-v[0-9]+\.(raw2?|linear)\.none\.grid_edits_[0-9a-f]{32}\.jpg\z"#)
+        if frames >= 0 {
+            try count(folder.appending(path: "Reductions"), frames, #"^[0-9a-fA-F]{64}\.frame\z"#)
+        }
+        guard total > limit else { return total }
+        files.sort { ($0.date.tv_sec, $0.date.tv_nsec) < ($1.date.tv_sec, $1.date.tv_nsec) }
+        for entry in files {
+            if unlinkat(entry.directory, entry.name, 0) == 0 { total -= entry.size }
+            if total <= limit { break }
+        }
+        return total
     }
 }
