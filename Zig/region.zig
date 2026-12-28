@@ -249,12 +249,11 @@ pub const Original = union(enum) {
         const area = size[0] * size[1];
         const wide = s.clarity != 0 or s.dehaze != 0 or s.highlights != 0 or s.shadows != 0;
         // Stay within the native frame budget and the plan's pass count.
-        // A masked RGB scene needs an immutable unmasked image for the
-        // key. Glow needs its own working light and stays with Zig too.
+        // Glow needs its own working light.
         if (!wide or s.glow.on() or area <= 2048 * 2048 or area > 65_000_000 or @max(size[0], size[1]) > 16384) return false;
         return switch (self) {
             .camera => |src| preview.nativeAvailable(src.frame),
-            .picture => s.masks == null and preview.nativeMetal(),
+            .picture => preview.nativeMetal(),
         };
     }
 

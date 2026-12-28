@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Zooming to 100% is faster on large photos edited with Texture and Shadows or Highlights, with Clarity, Dehaze and Luminance noise reduction off.
+- Zooming to 100% and exporting are faster on large photos edited with Highlights, Shadows, Clarity or Dehaze.
 - In Develop, jumping to a distant part of an edited RAW at 100% is faster after you pause to inspect the photo.
 - On Macs with at least 16 GB of memory, nearby detail comes into focus faster as you move around an edited photo without masks at 100%. With 24 GB or more, this can extend across the photo.
 - RAW photos open faster on the Leica Q3, Nikon ZR, Canon EOS R6 Mark III, Canon EOS 5D Mark IV, Sony α7 IV and Ricoh GR III.

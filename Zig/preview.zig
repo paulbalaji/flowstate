@@ -170,12 +170,12 @@ const Plan = struct {
 
     // Keep the pyramid packed into one temporary allocation. Offset zero
     // belongs to the first half-resolution plane.
-    fn scene(self: *Plan, w: usize, h: usize, camera: bool) void {
-        const step = sceneStep(w, h);
+    fn scene(self: *Plan, w: usize, h: usize, camera: bool, compact: bool) void {
+        const step = if (compact) 1 else sceneStep(w, h);
         const rows = sceneCount(h, step);
         const samples = [4]u32{ @intCast(w), @intCast(h), @intCast(step), @intCast(rows) };
         self.sizes[8] = (rows + 1) * 16;
-        self.add("sceneRows", 0, rows, 1, .{ self.light(), 8, 0, 0 }, samples);
+        self.add("sceneRows", 0, rows, 1, .{ if (compact) 7 else self.light(), 8, 0, 0 }, samples);
         self.add("sceneKey", @intFromBool(camera), 1, 1, .{ 8, 0, 0, 0 }, samples);
     }
 
@@ -213,7 +213,7 @@ const Plan = struct {
             if (self.dirty == null) self.add("reduceGuide", @intFromBool(count == 1), c.width, c.height, .{ self.light(), 7, 0, 0 }, [2]Level{ l, c });
             if (@max(c.width, c.height) <= 24) break;
         }
-        self.sizes[7] = offset * 4;
+        self.sizes[7] = @max(self.sizes[7], offset * 4);
         while (count > 0) {
             count -= 1;
             // A warm stroke reuses the pyramid. Only the final level
@@ -783,12 +783,18 @@ pub const Preview = struct {
             if (local and masked != 0 and !cached and plan.dirty == null) {
                 const step = Plan.sceneStep(self.width, self.height);
                 data.spacing = @intCast(step);
-                plan.add("colour", (flags & early & ~masked) | (1 << 19), Plan.sceneCount(self.width, step), Plan.sceneCount(self.height, step), .{ src, plan.light(), 0, 0 }, data);
-                plan.scene(self.width, self.height, self.frame != null);
+                const cols = Plan.sceneCount(self.width, step);
+                const rows = Plan.sceneCount(self.height, step);
+                // In-place RGB cannot overwrite the input to the masked
+                // pass. Pack the same samples into the future pyramid.
+                const compact = flags & in_place != 0;
+                if (compact) plan.sizes[7] = cols * rows * 12;
+                plan.add("colour", (flags & early & ~masked) | (1 << 19), cols, rows, .{ src, if (compact) 7 else plan.light(), 0, 0 }, data);
+                plan.scene(if (compact) cols else self.width, if (compact) rows else self.height, self.frame != null, compact);
             }
             plan.add("colour", flags & early, self.width, self.height, .{ src, plan.light(), 0, 0 }, data);
             plan.limit();
-            if (local and masked == 0 and !cached and plan.dirty == null) plan.scene(self.width, self.height, self.frame != null);
+            if (local and masked == 0 and !cached and plan.dirty == null) plan.scene(self.width, self.height, self.frame != null, false);
             if (local) {
                 try plan.local(self.width, self.height, s, if (self.frame) |frame| frame.meter else null);
                 plan.limit();
@@ -2221,25 +2227,29 @@ test "native Texture preserves the overlap through a wrap and a short last band"
     if (!sg_metal_available()) return error.SkipZigTest;
     const w = 73;
     const h = 845;
-    const actual = try allocator.alloc(sdr.Linear, w * h);
-    defer allocator.free(actual);
-    for (actual, 0..) |*pixel, i| {
-        const v = @as(f32, @floatFromInt(i * 59 % 283)) / 283;
-        pixel.* = .{ v, 1 - v, v * v };
-    }
-    const expected = try allocator.dupe(f32, @as([*]const f32, @ptrCast(actual.ptr))[0 .. w * h * 3]);
+    const plane = try allocator.alloc(f32, w * h * 3);
+    defer allocator.free(plane);
+    var pic = d.Picture{ .width = w, .height = h, .full_long_edge = h, .pixels = plane };
+    const expected = try allocator.alloc(f32, plane.len);
     defer allocator.free(expected);
-    var pic = d.Picture{ .width = w, .height = h, .full_long_edge = h, .pixels = expected };
-    const texture = @import("texture.zig");
-    try texture.apply(&pic, .{ .texture = 60 }, allocator);
-    var input: [*]f32 = undefined;
-    var pixels: [*]Pixel = undefined;
-    var tables: *Tables = undefined;
-    const metal = sg_metal_prepare(w * h * 12, @sizeOf(Tables), null, 0, actual.ptr, &input, &pixels, &tables) orelse return error.Metal;
-    defer sg_metal_release(metal);
-    var plan = Plan{};
-    plan.window(1, w, h, 0, texture.radius, texture.strength(60), 0, 0);
-    var seconds: f64 = 0;
-    if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) return error.Metal;
-    for (actual, pic.rows(0, h)) |a, b| for (a, b) |x, y| try std.testing.expectApproxEqAbs(y, x, 0.00001);
+    var reference = pic;
+    reference.pixels = expected;
+    const m = @import("masks.zig");
+    const across = m.Component{ .shape = .{ .linear = .{ .start = .{ 0.2, 0 }, .end = .{ 0.8, 0.02 } } } };
+    var set = try m.Set.init(&.{.{ .components = &.{across}, .edits = .{ .whites = 35, .shadows = 40 } }});
+    defer set.deinit();
+    for ([_]d.Settings{
+        .{ .texture = 60 },
+        .{ .texture = 60, .contrast = 30, .highlights = -40, .masks = &set, .clarity = 25 },
+    }) |s| {
+        for (pic.rows(0, h), 0..) |*pixel, i| {
+            const v = @as(f32, @floatFromInt(i * 59 % 283)) / 283;
+            pixel.* = .{ v, 1 - v, v * v };
+        }
+        @memcpy(expected, plane);
+        try d.apply(&reference, s, allocator);
+        try nativeScene(&pic, s, null);
+        const tolerance: f32 = if (s.masks == null) 0.00001 else 0.00015;
+        for (plane, expected) |x, y| try std.testing.expectApproxEqAbs(y, x, tolerance);
+    }
 }

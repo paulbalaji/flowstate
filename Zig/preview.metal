@@ -544,6 +544,7 @@ kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]]
                    device const Tables &t [[buffer(4)]], constant Colour &p [[buffer(5)]],
                    device const Selection *masks [[buffer(6)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
     pos += origin;
+    uint2 samplePosition = pos;
     // Only the pixels that sceneRows reads.
     if (features & (1u << 19)) pos = min(uint2(p.width, p.count / p.width) - 1, p.spacing / 2) + pos * p.spacing;
     uint i = pos.y * p.width + pos.x;
@@ -644,7 +645,11 @@ kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]]
         target.write(float4(encode(v, t)) / 65535.f, pos);
     else if (features & 1)
         ((device ushort4 *)dst)[i] = encode(v, t);
-    else if (features & (1u << 24))
+    else if ((features & (1u << 24)) && (features & (1u << 19))) {
+        uint first = min(p.width - 1, p.spacing / 2);
+        uint cols = (p.width - 1 - first) / p.spacing + 1;
+        ((device RGB *)dst)[samplePosition.y * cols + samplePosition.x] = v;
+    } else if (features & (1u << 24))
         src[i] = v;
     else
         ((device RGB *)dst)[i] = v;
