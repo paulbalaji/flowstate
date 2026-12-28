@@ -118,6 +118,10 @@ package struct ProjectList: Sendable {
         saved.projects = recents.map(ProjectRecord.init)
     }
 
+    package mutating func keepProjects() {
+        saved.projects.removeAll { $0.file.pathExtension.lowercased() != "flowstate" }
+    }
+
     package subscript(id: ProjectRecord.ID) -> ProjectRecord? { records.first { $0.id == id } }
 
     /// Taken once. The next start is an ordinary one again.
@@ -218,7 +222,7 @@ package struct ProjectList: Sendable {
             record.file = file
             record.identity = ProjectIdentity(at: file)
             record.bookmark = try file.bookmarkData()
-            saved.projects.insert(record, at: index ?? 0)
+            saved.projects.insert(record, at: index ?? saved.projects.count)
         }
         try write()
     }

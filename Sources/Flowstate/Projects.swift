@@ -35,20 +35,24 @@ final class Projects {
 
     init(library: Library? = nil) {
         let recents = library != nil ? [] : (Self.recent?.recentDocumentURLs ?? []).filter { ProjectList.wasProject($0) }
-        list = ProjectList(home: root, recents: recents)
+        let saved = ProjectList(home: root, recents: recents)
+        list = saved
+        list.keepProjects()
         if let library { self.library = library }
         else if EarlierProject.exists(in: root) {
             loading = "Photos"
             loader = Task {
                 do {
-                    let updated = try await EarlierProject.move(list, to: Self.projectFolder)
+                    let updated = try await EarlierProject.move(saved, to: Self.projectFolder)
                     guard !Task.isCancelled else { return }
                     list = updated
+                    list.keepProjects()
                     loader = nil
                     resume()
                 } catch {
                     guard !Task.isCancelled else { return }
                     loader = nil
+                    launchProject = nil
                     message = error.localizedDescription
                 }
             }

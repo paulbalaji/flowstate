@@ -35,7 +35,15 @@ package enum EarlierProject {
         let original = try FileStamp(descriptor: fd)
         guard try FileStamp(source) == original else { throw changed }
         let sidecars = ["-journal", "-wal", "-shm"].map { URL(fileURLWithPath: source.path + $0) }
-        let stamps = try sidecars.map { try FileStamp($0) }
+        func sidecarStamps() throws -> [FileStamp?] {
+            try sidecars.map { file in
+                var info = stat()
+                if lstat(file.path, &info) != 0, errno == ENOENT { return nil }
+                guard info.st_mode & S_IFMT == S_IFREG else { throw Failure("Cannot read \(file.lastPathComponent).") }
+                return FileStamp(info)
+            }
+        }
+        let stamps = try sidecarStamps()
         let previous = list.records.first { $0.file.lastPathComponent == name }?.id
         var list = list
         if original.size != 0 || stamps.contains(where: { $0 != nil }) {
@@ -59,17 +67,16 @@ package enum EarlierProject {
                 let saved = stage.appending(path: "Backup.flowstate")
                 try manager.copyItem(at: copy, to: saved)
                 try Task.checkCancellation()
-                guard try FileStamp(source) == original, try sidecars.map({ try FileStamp($0) }) == stamps else { throw changed }
+                guard try FileStamp(source) == original, try sidecarStamps() == stamps else { throw changed }
                 try Catalogue.publishProject(copy, to: project)
                 try list.replace(previous, with: project)
                 try Catalogue.publishProject(saved, to: backup)
             } else { try list.replace(previous, with: nil) }
         } else { try list.replace(previous, with: nil) }
-        guard try FileStamp(source) == original, try sidecars.map({ try FileStamp($0) }) == stamps else { throw changed }
-        guard unlink(source.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        for (file, stamp) in zip(sidecars, stamps) where stamp != nil {
-            guard unlink(file.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        }
+        guard try FileStamp(source) == original, try sidecarStamps() == stamps else { throw changed }
+        if stamps.contains(where: { $0 != nil }) {
+            guard sg_catalogue_retire(source.path) else { throw Failure("Couldn’t finish saving changes to the earlier file.") }
+        } else if unlink(source.path) != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         return list
     }
 
