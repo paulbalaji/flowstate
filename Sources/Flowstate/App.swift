@@ -1113,6 +1113,7 @@ struct Workspace: View {
             if !event.isARepeat { lib.cancelPresentation() }
             return true
         }
+        if lib.sheet == .ingest, !lib.asking, lib.importDraft?.handle(event, in: lib) == true { return true }
         if lib.page == .export, lib.job == nil, lib.exportSummary == nil, !lib.asking, [36, 76].contains(event.keyCode),
            event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) {
             if !event.isARepeat { lib.exportAsked = true }

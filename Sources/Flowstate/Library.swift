@@ -736,7 +736,8 @@ final class Library {
                 importDraft?.probing?.cancel()
                 importDraft = ImportDraft()
             }
-            if sheet != .ingest { reviewAdditions = [] }
+            if sheet == .ingest { importDraft?.opened(in: self) }
+            else { reviewAdditions = [] }
             if sheet != .findOriginals { reviewingMoves = false; locatingFolder = nil }
         }
     }
