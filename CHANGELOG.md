@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Exporting a selection is faster. When memory allows, flowstate exports up to three photos at once and gives priority to the photo you open.
 - Adding a shoot from the internal drive is faster on Macs with at least 16 GB of memory. You can keep browsing and editing as photos arrive.
 - The mask overlay redraws faster as you paint on large photos.
-- Brush and saved masks with Follow Edges respond faster when the full RAW photo is already open.
+- Brush and saved masks with Follow Edges respond faster when the full RAW photo is already open. Switching between brushes on the same RAW is faster too.
 - Compare opens faster in large projects.
 - Rating photos and saving individual edits are faster in large projects.
 - Zooming to 100% and exporting are faster on large photos edited with Highlights, Shadows, Clarity or Dehaze.
