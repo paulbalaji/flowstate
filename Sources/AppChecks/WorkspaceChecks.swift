@@ -1879,12 +1879,16 @@ let menuCheck = "--check-menu"
         try waitFor("A click on \(name) does not let you type") { self.window.firstResponder is NSTextView }
     }
 
-    func key(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
+    func sendKey(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)
         else { throw Failure("No key event") }
         // Like the key monitor: a field keeps its keys, except for Escape in a dialogue.
         if try window.firstResponder is NSTextView && code != 53 || !window.handles(event, in: lib) { window.sendEvent(event) }
+    }
+
+    func key(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
+        try sendKey(code, text, flags)
         try nextTurn("The window did not process the key")
     }
 
@@ -1950,9 +1954,14 @@ let menuCheck = "--check-menu"
         try named.someoneHasKeys(after: "Import, \(turn) time,")
         try named.key(125, "\u{F701}")
         guard named.spoken.isSelected("From the photo") else { throw Failure("↓ in the grid assigns a photographer") }
-        try named.key(48, "\t")
+        // Both events can arrive before the next layout.
+        let before = named.spoken.layouts()
+        try named.sendKey(48, "\t")
         try named.key(125, "\u{F701}")
-        try waitFor("↓ does not choose the first name, \(turn) time: \(named.state)") { named.spoken.isSelected("Cy Moss") }
+        guard named.lib.importDraft?.name == "Cy Moss" else {
+            throw Failure("↓ after Tab, \(turn) time: name “\(named.lib.importDraft?.name ?? "no draft")”, layouts \(before) → \(named.spoken.layouts()), \(named.state)")
+        }
+        try waitFor("Cy Moss is chosen but not ticked, \(turn) time: \(named.state)") { named.spoken.isSelected("Cy Moss") }
         try named.click("Library")
         try named.photoHasKeys(after: "Import")
     }
@@ -3734,7 +3743,9 @@ func checkMixedDeliveries(_ root: URL) throws {
     RunLoop.main.run(until: Date(timeIntervalSinceNow: NSEvent.doubleClickInterval + 0.1))
     guard !lib.loupe else { throw Failure("One click opened Loupe") }
     for count in 1...2 { try window.click(place, count: count) }
-    guard lib.current == photo.id, lib.loupe else { throw Failure("A double-click at \(place) does not open Loupe") }
+    guard lib.current == photo.id, lib.loupe else {
+        throw Failure("Double-click at \(place), tile \(window.convertFromScreen(spoken.frame(photo.name))), active \(lib.active?.name ?? "none"), Loupe \(lib.loupe)")
+    }
 }
 
 @MainActor private func checkGlowClicks(_ root: URL) throws {

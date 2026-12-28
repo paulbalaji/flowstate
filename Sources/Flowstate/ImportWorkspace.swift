@@ -329,6 +329,8 @@ struct ImportWorkspace: View {
                                 .onKeyPress(keys: [.tab]) { press in
                                     guard press.modifiers.isEmpty, !lib.keyboard.reachesAll() else { return .ignored }
                                     if people.isEmpty { enteringCredit = true } else { choosingCredit = true }
+                                    // Apply Tab before an arrow or a letter already waiting in the event queue.
+                                    lib.keyboard.view?.window?.contentView?.layoutSubtreeIfNeeded()
                                     return .handled
                                 }
                         }

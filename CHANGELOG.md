@@ -30,6 +30,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - In Develop, Fit shows high ISO RAW photos sooner and brings in finer detail gradually.
 - Texture and sharpening respond faster at 100% on RAW photos when the colour stays the same.
 
+### Fixed
+
+- A double-click on a photo opens Loupe even when the Mac is busy. In Import, pressing ↓ straight after Tab chooses the first photographer.
+
 ## [0.7.0] - 2026-12-28
 
 ### Before you update
