@@ -19,6 +19,8 @@ typedef struct {
 @end
 
 static id<MTLLibrary> library;
+// Keep the number of competing queues independent of the export worker count.
+static id<MTLCommandQueue> nativeQueue;
 static NSCache<NSString *, id<MTLComputePipelineState>> *pipelines;
 
 static id<MTLComputePipelineState> pipeline(const Pass *pass) {
@@ -67,6 +69,7 @@ void *sg_metal_library(void) {
             library = [device newLibraryWithData:data error:&error];
 #endif
             if (!library) NSLog(@"Develop preview failed: %@", error);
+            nativeQueue = [device newCommandQueue];
             pipelines = [NSCache new];
             pipelines.countLimit = 128;
         });
@@ -148,7 +151,7 @@ bool sg_metal_bayer(const uint16_t *raw, uint16_t *rgb, const Sensor *sensor, ui
         id<MTLBuffer> green = [device newBufferWithLength:bytes options:MTLResourceStorageModePrivate];
         const NSUInteger voteBytes = sensor->shared ? ((w + 1) / 2) * h * sizeof(float) : sizeof(float);
         id<MTLBuffer> votes = [device newBufferWithLength:voteBytes options:MTLResourceStorageModePrivate];
-        id<MTLCommandQueue> queue = [device newCommandQueue];
+        id<MTLCommandQueue> queue = nativeQueue;
         if (!input || !output || !green || !votes || !queue) return false;
         const Pass passes[] = {{"bayerVotes"}, {"bayerGreen", mode}, {"bayerColour", mode == 1}};
         for (unsigned attempt = 0; attempt < 2; ++attempt) {
@@ -186,7 +189,7 @@ bool sg_metal_lens(const uint16_t *source, size_t bytes, uint16_t *target, size_
         id<MTLBuffer> input = borrowed((void *)source, bytes);
         id<MTLBuffer> output = borrowed(target, columns * rows * 6);
         id<MTLBuffer> invalid = [device newBufferWithLength:sizeof(uint32_t) options:MTLResourceStorageModeShared];
-        id<MTLCommandQueue> queue = [device newCommandQueue];
+        id<MTLCommandQueue> queue = nativeQueue;
         id<MTLComputePipelineState> state = pipeline(&(Pass){"cameraCrop"});
         if (!state || !input || !output || !invalid || !queue) return false;
         for (unsigned attempt = 0; attempt < 2; ++attempt) {
@@ -216,7 +219,7 @@ void *sg_metal_prepare(size_t bytes, size_t tables, void *samples, size_t shared
     @autoreleasepool {
         if (!sg_metal_library()) return NULL;
         SGPreview *picture = [SGPreview new];
-        picture->queue = [library.device newCommandQueue];
+        picture->queue = (linear || samples) ? nativeQueue : [library.device newCommandQueue];
         const size_t sizes[] = {bytes, bytes / 3 * 2, tables};
         if (samples) {
             picture->buffers[0] = camera ? (__bridge id<MTLBuffer>)camera : borrowed(samples, sharedBytes);
@@ -301,8 +304,8 @@ void sg_metal_lend(void *handle, void *whole) {
     ((__bridge SGPreview *)handle)->buffers[11] = ((__bridge SGPreview *)whole)->buffers[8];
 }
 
-// Only the camera buffer crosses the boundary. The queue, scratch and
-// lookup tables retire with the command that produced it.
+// Only the camera buffer crosses the boundary. Its scratch and lookup
+// tables retire with the command that produced it.
 void *sg_metal_camera(void *handle, bool filtered) {
     SGPreview *picture = (__bridge SGPreview *)handle;
     return (__bridge_retained void *)picture->buffers[filtered ? 1 : 0];
