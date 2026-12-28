@@ -325,6 +325,49 @@ thumbnails. Three full rows of three and the filmstrip accounted for all
 a sliver of a fourth row. All 30 completed requests after the jump used
 camera thumbnails for the last 18 photos. Twelve appeared in both Grid
 and the filmstrip. We found no earlier rows holding up the destination
-screen. This was a check of request order, with no change to time against
-the 1.5× target. Sharing reads between Grid and the filmstrip would be a
+screen. We checked request order only. There was no Grid change to
+measure against the 1.5× target. Sharing reads between Grid and the filmstrip would be a
 different experiment.
+
+### Give full rows priority in Try
+
+The fourth row did intersect the viewport. Its top was at 664 pt and
+the viewport ended at 786 pt. Of each tile's 217 pt, 122 pt were visible.
+The earlier 888 ms difference included the work on these four partially
+visible photos. The previous timer counted only the twelve fully in view.
+
+Rechecked on the same M5 Pro with the first twelve and four distinct
+neighbours above, in a 400-photo selection cycling those sixteen
+originals. Each run used a fresh process and the same saved previews.
+The workspace was 1,320 × 830 pt with 242 pt preferred thumbnails. We
+pinned the same Exposure preset 200 ms after entering Try. The clock
+starts at pinning, so previous reads can already be under way. We polled
+for edited previews and flushed the window at twelve and sixteen.
+These are availability times in a background workspace, excluding screen
+presentation. Zig 0.17.1 safe, Swift 6.4.4 optimised. Medians of five
+alternating pairs after a warm-up pair in exclusive slots, against
+`2492c98b`. CPU and peak RSS are cumulative at each milestone from
+pinning and process launch respectively.
+
+| Ready | Before ms | After ms | Before CPU s | After CPU s | Before RSS MB | After RSS MB |
+|---|---:|---:|---:|---:|---:|---:|
+| First of twelve | 1068 | 138 | 11.09 | 1.12 | 1821 | 1264 |
+| Twelve | 4422 | 3408 | 49.72 | 38.50 | 2190 | 2273 |
+| Sixteen | 4422 | 4441 | 49.72 | 49.57 | 2190 | 2273 |
+
+Keep two concurrent opens. Use the current tile bounds when a slot frees
+up, favouring the pointer and current photo among equally visible tiles.
+A new preset waits for an earlier open of the same photo to finish. An
+additional trace jumped to the end with two opens in flight. Both finished.
+Every subsequent open belonged to the last screen.
+
+All five pairs delivered twelve at least 15% sooner, with a median
+speedup of 1.30×. The first tile arrived sooner in four pairs. The old
+order varied enough to beat the new one once. All sixteen finished
+0.4% later at the median. Median peak RSS rose 3.8%, within the 5% noise
+threshold. Cache limits are unchanged. All sixteen edited tile hashes
+matched in every run.
+
+A separate comparison of the 27 files listed in the import experiment
+matched Grid and edited Try hashes across all seven cameras, with the
+same iPhone exclusions.

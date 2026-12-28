@@ -847,7 +847,7 @@ struct Workspace: View {
                                 ForEach(start..<min(start + grid.columns, items.count), id: \.self) { index in
                                     let item = items[index]
                                     if let session, let index = session.index[item.id] {
-                                        trialTile(session, index: index, grid: grid)
+                                        trialTile(session, index: index, grid: grid, height: height)
                                             .frame(width: grid.cell)
                                     } else {
                                         interactiveTile(item) { tile(item, height: grid.height, stars: grid.cell >= 190) }
@@ -866,6 +866,7 @@ struct Workspace: View {
                     }
                 }
                 .onChange(of: lib.current, initial: true) { old, id in
+                    session?.current = id
                     if old == id, let position {
                         proxy.scrollTo("grid", anchor: UnitPoint(x: 0, y: position))
                     } else if let id, let index = session == nil ? lib.visibleIndex(id) : session?.index[id] {
@@ -893,7 +894,7 @@ struct Workspace: View {
         }
     }
 
-    private func trialTile(_ session: PresetTrial, index: Int, grid: WorkspaceLayout.Grid) -> some View {
+    private func trialTile(_ session: PresetTrial, index: Int, grid: WorkspaceLayout.Grid, height: CGFloat) -> some View {
         var photo = session.items[index]
         let id = photo.id
         let change = session.plan.isEmpty ? nil : session.plan[index]
@@ -913,6 +914,19 @@ struct Workspace: View {
                 .padding(.bottom, state.grid_style == 0 ? 0 : state.grid_style == 1 ? 23 : 42)
             }
             .contentShape(Rectangle())
+            .onGeometryChange(for: Int.self) { area in
+                let frame = area.frame(in: .scrollView)
+                if frame.minY >= 0 && frame.maxY <= height { return 0 }
+                return frame.minY < height && frame.maxY > 0 ? 1 : 2
+            } action: { session.visibility[id] = $0 }
+            .onHover { inside in
+                if inside { session.hovered = id }
+                else if session.hovered == id { session.hovered = nil }
+            }
+            .onDisappear {
+                session.visibility[id] = nil
+                if session.hovered == id { session.hovered = nil }
+            }
             .onTapGesture { session.toggle(id) }
             .help([excluded ? "Click to include" : session.failures[id] ?? (label.isEmpty ? "Click to leave out" : label), only].filter { !$0.isEmpty }.joined(separator: " · "))
             .accessibilityValue([label.isEmpty ? "Included" : label, only].filter { !$0.isEmpty }.joined(separator: ", "))

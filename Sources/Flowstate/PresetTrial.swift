@@ -31,8 +31,11 @@ import SwiftUI
     // 24 reduced RAWs take about 200 MB, enough for the rows in view.
     private static let kept = 24
     @ObservationIgnored private var originals = [Imaging.TrialOriginal]()
-    @ObservationIgnored private var waiting = [(since: ContinuousClock.Instant, turn: CheckedContinuation<Void, Never>)]()
-    @ObservationIgnored private var turns = 2
+    @ObservationIgnored var visibility = [Photo.ID: Int]()
+    @ObservationIgnored var current: Photo.ID?
+    @ObservationIgnored var hovered: Photo.ID?
+    @ObservationIgnored private var waiting = [(id: Photo.ID, turn: CheckedContinuation<Void, Never>)]()
+    @ObservationIgnored private var active = Set<Photo.ID>()
     @ObservationIgnored private var closed = false
     @ObservationIgnored var gridPosition: Double?
 
@@ -174,7 +177,7 @@ import SwiftUI
     /// Draws a picture that no saved preview can give.
     func render(_ photo: Photo) async throws -> Imaging.Preview {
         guard Imaging.canReduce(photo) else {
-            return try await opening { try await self.viewer.trialRender(photo) }
+            return try await opening(photo.id) { try await self.viewer.trialRender(photo) }
         }
         return try await viewer.trialRender(photo, from: original(photo))
     }
@@ -192,7 +195,7 @@ import SwiftUI
             return originals.last
         }
         if let found = ready() { return found }
-        return try await opening {
+        return try await opening(photo.id) {
             if let found = ready() { return found }
             let next = try await self.viewer.openTrial(photo)
             // Kept even if this preset is no longer wanted. The next one needs the same original.
@@ -202,15 +205,31 @@ import SwiftUI
         }
     }
 
-    // Reading a RAW keeps most cores busy, so two at a time. The row that came into
-    // view last goes first, and a quick scroll never waits for photos it has passed.
-    func opening<T: Sendable>(_ work: () async throws -> T) async throws -> T {
-        if turns == 0 { await withCheckedContinuation { waiting.append((.now, $0)) } } else { turns -= 1 }
-        defer {
-            if let last = waiting.last?.since, let next = waiting.firstIndex(where: { $0.since >= last - .milliseconds(30) }) {
-                waiting.remove(at: next).turn.resume()
-            } else { turns += 1 }
+    // Reconsider the visible rows whenever either opening finishes. A change of
+    // preset can queue the same photo again while its original is still opening.
+    private func admit() {
+        func priority(_ id: Photo.ID) -> (Int, Int, Int) {
+            (visibility[id] ?? 2, id == hovered ? 0 : id == current ? 1 : 2, index[id] ?? 0)
         }
+        while active.count < 2, let next = waiting.indices.filter({ !active.contains(waiting[$0].id) })
+            .min(by: { priority(waiting[$0].id) < priority(waiting[$1].id) }) {
+            let request = waiting.remove(at: next)
+            active.insert(request.id)
+            request.turn.resume()
+        }
+    }
+
+    private func opening<T: Sendable>(_ id: Photo.ID, _ work: () async throws -> T) async throws -> T {
+        try Task.checkCancellation()
+        await withCheckedContinuation { turn in
+            waiting.append((id, turn))
+            if active.count < 2 { Task { admit() } }
+        }
+        defer {
+            active.remove(id)
+            admit()
+        }
+        try Task.checkCancellation()
         return try await work()
     }
 
