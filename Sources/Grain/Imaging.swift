@@ -357,9 +357,11 @@ package actor Imaging {
         return file(PreviewKey(digest: key.digest, version: key.version, decoder: "raw", picture: key.picture))
     }
 
-    private nonisolated func cannotDraw(_ photo: Photo) -> Bool {
-        engineFailure(photo) != nil || (try? FileStamp(photo.url))?.placeholder ?? true
-    }
+    private nonisolated func isAway(_ photo: Photo) -> Bool { (try? FileStamp(photo.url))?.placeholder ?? true }
+
+    @concurrent package nonisolated func originalIsAway(_ photo: Photo) async -> Bool { isAway(photo) }
+
+    private nonisolated func cannotDraw(_ photo: Photo) -> Bool { engineFailure(photo) != nil || isAway(photo) }
 
     // An original that is offline or can't be read keeps the picture it had.
     nonisolated func savedFile(_ key: PreviewKey, of photo: Photo) -> URL? {
@@ -905,9 +907,10 @@ package actor Imaging {
         } catch {
             if !(error is CancellationError) && !Task.isCancelled {
                 unreadable.withLock { _ = $0.insert(photo.id) }
-                // The new decoder can refuse an online original the old app could read.
+                // The new decoder can refuse an online original the old app could read, and
+                // a brush on a JPEG needs an original that may be away.
                 // Keep its last picture for browsing only, never for editing or export.
-                if photo.isRaw, !geometryOnly {
+                if photo.isRaw || isAway(photo), !geometryOnly {
                     var requested = photo
                     if original { requested.edits = requested.initialEdits }
                     if let saved = try? finishedPreview(requested, edge: edge) { return Preview(saved.image, source: .outdated) }

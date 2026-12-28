@@ -261,7 +261,7 @@ import os
         print("PASS folder tree, scope filters, selection, verified moves and project isolation")
         print(try checkPointer() ? "PASS drag pointers across sliders, release, sheets, focus loss and removal" : "SKIP drag pointers · no macOS GUI session")
         check("Stop and retry a stalled reopen in Develop") { try checkStalledReopen(root) }
-        check("Loupe drops its old picture when the drive is back, and a virtual copy keeps a preview that only its tile shows") { try checkSavedPictures(root) }
+        check("Loupe and Grid draw a photo again when its drive is back, and a virtual copy keeps a preview that only its tile shows") { try checkSavedPictures(root) }
         check("Compare import targets") { try checkCompareImport(root) }
         check("Undo after cancelled Add") { try checkInterruptedMarks(root, .cancel) }
         check("Undo after abandoning a stalled Add") { try checkInterruptedMarks(root, .abandon) }
@@ -5541,6 +5541,22 @@ private func checkImportSafety() throws -> Bool {
     try waitFor("The tile did not appear") { settled.duration(to: .now) > .milliseconds(500) }
     engine.show(next, for: later, new: true)
     guard FileManager.default.fileExists(atPath: shared.path) else { throw Failure("An edit of the photo deletes the preview its copy shows") }
+
+    // The tile of a JPEG without a saved picture, while its drive is away and after it is back.
+    let source = folder.appending(path: "away.jpg"), jpeg = try workspaceJPEG()
+    var lost = try workspacePhoto(source, bytes: jpeg, width: 24, height: 16)
+    lost.edits.exposure = 1
+    func tile(_ revision: Int) -> FrameView { FrameView(engine: engine, photo: lost, edge: 640, originalRevision: revision) }
+    let host = NSHostingView(rootView: tile(0))
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    let gone = ContinuousClock.now
+    try waitFor("The tile did not settle") { gone.duration(to: .now) > .milliseconds(500) }
+    guard engine.cachedPreview(lost, edge: 640) == nil else { throw Failure("The tile drew a photo that is away") }
+    try jpeg.write(to: source)
+    host.rootView = tile(1)
+    host.layoutSubtreeIfNeeded()
+    try waitFor("The tile of a JPEG stays unavailable after the drive is back") { engine.cachedPreview(lost, edge: 640) != nil }
     return true
 }
 

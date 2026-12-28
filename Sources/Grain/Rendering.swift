@@ -92,7 +92,7 @@ extension Photo {
         edits.tint = nil
     }
 
-    package var renderingVersion: Int { rendering?.version ?? 1 }
+    package var renderingVersion: Int { max(1, rendering?.version ?? 1) }
 
     package mutating func updateRendering(to version: Int, previousProfile: String? = nil) {
         guard version > renderingVersion else { return }

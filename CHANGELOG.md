@@ -31,7 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- After an update, photos whose drive isn’t connected keep their last saved picture, with your turns, crop and other edits. Some RAW photos used to lie on their side, and some photos said **Preview unavailable** although a picture was saved.
+- After an update, photos whose drive isn’t connected keep their last saved picture, with your turns, crop and other edits. Some RAW photos used to lie on their side, and some photos said **Preview unavailable** although a picture was saved. JPEGs with a brush are included, and a JPEG that couldn’t load without its drive loads once it’s back.
 - The photo and Navigator stay visible when you move a slider while the original is loading or the window is covered.
 - A double-click on the count of a stack opens and closes the stack. It used to open the photo in Loupe as well.
 - Undo and Redo also take back the message about the change. “Applied City to 8 photos” used to stay on screen after ⌘Z.

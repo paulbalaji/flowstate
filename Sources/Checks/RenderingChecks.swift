@@ -71,6 +71,8 @@ extension Checks {
         add(1, jpeg, "Tint", true) { $0.tint = 20 }
         add(1, jpeg, "a straightened crop", true) { $0.framing = CropFraming(rect: [0.15, 0.15, 0.8, 0.8], angle: 5) }
         add(1, jpeg, "Vertical", true, finish([\.vertical: 30]))
+        // A damaged entry counts as the oldest version. It must not stop the project from opening.
+        for version in [0, -1] { add(version, jpeg, "Vertical and a damaged version", true, finish([\.vertical: 30])) }
         // 0.2.0
         add(2, raw, "no edits", true)
         add(2, jpeg, "no edits", false)
@@ -186,11 +188,13 @@ extension Checks {
             ("an edited photo", .loupe, [toned], false), ("a turned photo in Grid", .grid, [turned], false),
             ("a turned photo", .loupe, [turned], false), ("a cropped photo in Grid", .grid, [cropped], false),
             ("a cropped photo", .loupe, [cropped], false), ("a virtual copy", .loupe, [toned, turned], false),
-            ("a photo edited while away", .loupe, [toned, turned], true)
+            ("a photo edited while away", .loupe, [toned, turned], true),
+            ("a brushed photo", .loupe, [toned], false)
         ]
         var problems = [String]()
         for name in ["later.dng", "later.jpg"] {
-            for kind in kinds {
+            // The only brushed photos with a saved picture are the ones that aren't RAW.
+            for kind in kinds where name.hasSuffix("jpg") || kind.name != "a brushed photo" {
                 let folder = root.appending(path: UUID().uuidString), drive = folder.appending(path: "Drive")
                 try files.createDirectory(at: drive, withIntermediateDirectories: true)
                 defer { try? files.removeItem(at: folder) }
@@ -211,6 +215,15 @@ extension Checks {
                         photo.edits.finishing?.chroma = noise.chroma
                     }
                     return photo
+                }
+                if kind.name == "a brushed photo" {
+                    try library.save(photos)
+                    let brush = try await app.brush(photos[0], target: .new)
+                    try brush.down(BrushTip(radius: 0.2, feather: 0.5, flow: 1))
+                    try brush.input(CGPoint(x: 30, y: 30), in: CGSize(width: 90, height: 60))
+                    photos[0] = try brush.lift(in: library)
+                    let exposure = MaskSlider.all.first { $0.name == "Exposure" }!
+                    photos[0].edits.masks = try MaskSet.apply(.slide(mask: 0, slider: exposure.id, 2), to: photos[0].edits.masks).record
                 }
                 if kind.saved != .added {
                     for photo in photos {
@@ -242,7 +255,7 @@ extension Checks {
                     guard photos.allSatisfy({ $0.renderingVersion == version }) else { throw Failure("Not updated") }
                     for (index, pair) in zip(before, await shown()).enumerated() {
                         let photo = photos[index / 2], place = "\(kind.name)\(index > 1 ? " (copy)" : "") of \(name) \(index % 2 == 0 ? "in Grid" : "in Loupe") after update \(version - Rendering.current)"
-                        guard let old = pair.0?.image else { throw Failure("Nothing to compare for \(place)") }
+                        guard let old = pair.0?.image else { problems.append(place + " was missing before"); continue }
                         guard let new = pair.1?.image else { problems.append(place + " is missing"); continue }
                         let size = photo.shownSize, ratio = Double(new.width) / Double(new.height) * size.height / size.width
                         if abs(ratio - 1) > 0.02 { problems.append(place + " has another shape") }

@@ -405,7 +405,8 @@ private struct Thumbnail: View {
     private let edge = 640
     @ViewState private var rendered: (request: Request, preview: Imaging.Preview, revision: Int)?
     @ViewState private var draft: (request: Request, preview: Imaging.Preview)?
-    @ViewState private var failure: (request: Request, reason: String)?
+    /// With the revision it failed at if the original was away, so that it tries again.
+    @ViewState private var failure: (request: Request, reason: String, away: Int?)?
     @ViewState private var loading: Request?
 
     private struct Work: Equatable {
@@ -435,7 +436,8 @@ private struct Thumbnail: View {
         // In Try the last picture stays until the next preset is drawn.
         let current = ready ?? (rendered?.request.sameSource(as: request) == true || trial != nil && rendered?.request.path == photo.id
                                 ? rendered?.preview : tried?.picture(photo))
-        let failed = failure?.request == request ? failure : nil
+        let returned = failure?.request == request && failure?.away.map { $0 != originalRevision } == true
+        let failed = failure?.request == request && !returned ? failure : nil
         // Let upgraded photos ask for their earlier preview even if the new
         // decoder has already refused the original. Keep the refusal visible.
         let broken = photo.rendering?.earlier == nil ? engine.engineFailure(photo) : nil
@@ -444,7 +446,7 @@ private struct Thumbnail: View {
         let image = error != nil && photo.isRaw ? nil : shown?.image
         // Its old look is not what the preset does.
         let waiting = trial != nil && ready == nil && quick == nil && error == nil && loading == request
-        let task = Work(request: request, retry: outdated ? originalRevision : nil)
+        let task = Work(request: request, retry: outdated || returned ? originalRevision : nil)
 
         #if TIMING
         let input = WindowTiming.input
@@ -513,8 +515,9 @@ private struct Thumbnail: View {
                     }
                 }
             } catch {
+                let away = await engine.originalIsAway(photo)
                 if !Task.isCancelled {
-                    failure = (request, error.localizedDescription)
+                    failure = (request, error.localizedDescription, away ? originalRevision : nil)
                     trial?.failed(photo.id, error.localizedDescription)
                 }
             }
