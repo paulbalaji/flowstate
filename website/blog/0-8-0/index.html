@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Move around a photo at 100% with less waiting in flowstate 0.8.0. Grid finishes sooner after a preset and keeps finished pictures after a restart.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-28T12:00:00Z">
+  <meta property="og:url" content="https://flowstate.rocks/blog/0-8-0/">
+  <meta property="og:title" content="Less waiting at 100% · flowstate 0.8.0">
+  <meta property="og:description" content="Move around a photo at 100% with less waiting in flowstate 0.8.0. Grid finishes sooner after a preset and keeps finished pictures after a restart.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/0-8-0/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Less waiting at 100%, flowstate 0.8.0. Part of a picture: The same cliff in 0.8.0, just after the same move. All of it is sharp">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Less waiting at 100% · flowstate 0.8.0</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/0-8-0/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when">flowstate 0.8.0, 28 December 2026</p>
+        <h1 id="title">Less waiting at 100%</h1>
+      </div>
+      <div>
+        <p>When you move around an edited photo at 100%, the next part is usually sharp much sooner. Grid also finishes sooner after a preset. Your photos look the same as before.</p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.8.0/flowstate-0.8.0.zip">Download 0.8.0</a> <span>Free and open source. <a href="#before">Before you update</a></span></p>
+      </div>
+    </section>
+
+    <section class="pick photo" role="radiogroup" aria-labelledby="move-title">
+      <input id="move-one" name="move" type="radio">
+      <input id="move-two" name="move" type="radio" checked>
+      <div class="view">
+        <picture class="one"><source type="image/avif" srcset="/photos/move-070.avif"><img src="/photos/move-070.jpg" fetchpriority="high" width="1500" height="1000" alt="A cliff at 100% in 0.7.0, just after a move. The left half is still blurred"></picture>
+        <picture class="two"><source type="image/avif" srcset="/photos/move-080.avif"><img src="/photos/move-080.jpg" data-card="0% 50%" fetchpriority="high" width="1500" height="1000" alt="The same cliff in 0.8.0, just after the same move. All of it is sharp"></picture>
+      </div>
+      <div class="panel">
+        <h2 id="move-title">0.1 seconds after a move</h2>
+        <p class="bar">
+          <label for="move-one">0.7.0</label>
+          <label for="move-two">0.8.0</label>
+        </p>
+        <p>In 0.7.0, the left half is still blurred. In 0.8.0, it’s already sharp.</p>
+        <p class="note">Golden Valley, an edited JPEG on an M5 Pro. This is a small part of the screen, enlarged.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="hundred-title">
+      <h2 id="hundred-title">Check a whole photo</h2>
+      <div>
+        <p>flowstate used to redo part of the edit each time you moved. Now it keeps what it needs for the area around you. Going to 100% in the first place is quicker too.</p>
+        <p>To move around faster, your Mac needs 16 GB of memory or more. It doesn’t work for photos with masks. How much sooner a photo is sharp varies from one to the next.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="grid-title">
+      <h2 id="grid-title">Grid after a preset</h2>
+      <div>
+        <p>Apply a preset to a lot of RAWs and Grid finishes sooner.</p>
+        <p>flowstate now saves those finished pictures. The next time you start it, photos you’ve edited appear finished in Grid instead of being drawn again.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="numbers" aria-labelledby="numbers-title">
+      <h2 id="numbers-title">What we measured</h2>
+      <div>
+        <!-- Every measured time of this release is in this table. The note below says how we measured. -->
+        <table>
+          <thead><tr><td></td><th scope="col">0.7.0</th><th scope="col">0.8.0</th></tr></thead>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="3">Move at 100%</th></tr>
+            <tr><th scope="row">Leica Q3 RAW</th><td>598 ms</td><td>15 ms</td></tr>
+            <tr><th scope="row">Sony α7 IV RAW</th><td>332 ms</td><td>15 ms</td></tr>
+            <tr><th scope="row">JPEG</th><td>362 ms</td><td>27 ms</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="3">Zoom to 100%</th></tr>
+            <tr><th scope="row">Leica Q3 RAW</th><td>607 ms</td><td>429 ms</td></tr>
+            <tr><th scope="row">Sony α7 IV RAW</th><td>336 ms</td><td>238 ms</td></tr>
+            <tr><th scope="row">JPEG</th><td>444 ms</td><td>352 ms</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="3">Finish Grid after a preset</th></tr>
+            <tr><th scope="row">50 photos</th><td>30 s</td><td>16 s</td></tr>
+          </tbody>
+        </table>
+        <p class="fine">Medians of five runs on an M5 Pro with 48 GB. The photos were edited and had no masks. Each move was 640 pixels. The 50 photos were 35 RAWs and 15 JPEGs. We timed flowstate without a window, so it takes slightly longer until you see it.</p>
+        <p>Opening a photo or moving a slider takes about as long as before.</p>
+      </div>
+    </section>
+
+    <section class="facts" aria-labelledby="smaller-title">
+      <h2 id="smaller-title">Smaller changes</h2>
+      <ul>
+        <li><strong>Large photos</strong> With Highlights, Shadows or Texture applied, they finish faster in Develop and on export.</li>
+        <li><strong>Texture and sharpening</strong> On RAWs at 100%, both respond faster.</li>
+        <li><strong>High ISO RAWs</strong> At Fit in Develop, finer detail now fades in after the photo appears.</li>
+      </ul>
+    </section>
+
+    <section class="prose" id="before" aria-labelledby="before-title">
+      <h2 id="before-title">Before you update</h2>
+      <div>
+        <p>If you use 0.7.0, just update. Your photos and exports look the same, and 0.7.0 can still open your projects if you want to go back.</p>
+        <p>Updating from 0.6.0 or earlier? Read <a href="/blog/0-7-0/#before">the notes for 0.7.0</a> first.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="all-title">
+      <h2 id="all-title">Release notes and plans</h2>
+      <div>
+        <p><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.8.0">Full release notes for 0.8.0</a> · <a href="/roadmap/">Roadmap</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

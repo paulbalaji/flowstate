@@ -211,6 +211,14 @@ figcaption { max-width: 44rem; margin-top: .875rem; font-size: .875rem }
 .steps li { counter-increment: step; position: relative; padding-left: 2.25rem }
 .steps li + li { margin-top: 1rem }
 .steps li::before { content: counter(step); position: absolute; left: 0; color: var(--bright); font-weight: 600 }
+/* Measured times. */
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums }
+th { padding: .5rem 0; text-align: left; font-weight: 400 }
+td, thead th { padding: .5rem 0 .5rem 1rem; text-align: right }
+tbody [scope=rowgroup] { padding-top: 1.25rem; color: var(--bright); font-weight: 600 }
+tbody tr:not(:first-child) > * { border-top: 1px solid var(--line) }
+td:last-child { color: var(--bright) }
+.prose .fine { margin-top: 1.25rem; font-size: .875rem }
 /* A few sentences next to a picture. */
 .beside { display: grid; grid-template-columns: 1fr 1.6fr; gap: 1.75rem var(--gutter); align-items: center }
 .beside h2 { margin-bottom: 1.25rem }
