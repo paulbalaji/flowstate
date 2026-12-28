@@ -1026,6 +1026,8 @@ A 2,048 px guide visibly lost small gaps in a Q3 stroke.
 
 Read edits with each record. Grid needs them for marks and previews, and deferring them saved little on ordinary projects.
 
+Keep preset discovery off the main thread. Scanning a large folder overlapped the first rating and Exposure drag.
+
 Keep the SwiftUI Grid. Isolating cells and hosting them in an AppKit scroll view both missed 8.3 ms per arrow step.
 
 A single brush or Subject already has coverage for every pixel. Reading
