@@ -22,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Grid and the filmstrip now choose the flag colour from the photo even if its preview takes time to load. Grid, the filmstrip and filters remember Command and Shift clicks even when the Mac is busy. If a filter hides every selected photo, Export no longer picks a different one.
+- Flags keep the same colour across thumbnail sizes, even if the preview takes time to load. At 100%, the flag follows the part of the photo behind it. Grid, the filmstrip and filters remember Command and Shift clicks even when the Mac is busy. If a filter hides every selected photo, Export no longer picks a different one.
 - Transparent areas stay white in JPEG exports larger than 4,096 pixels. If the keywords don’t fit in IPTC, the JPEG keeps them in XMP.
 
 ## [0.8.1] - 2026-12-28

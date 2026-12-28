@@ -93,7 +93,7 @@ struct PhotoFlag: View {
             // Cells are used again for other photos.
             let before = last?.photo == photo ? last?.look : nil
             let look = tones == nil && !missing && before != nil ? before! : PhotoTones.look(
-                on: tones, flag: marks.flagArea(in: part), opacity: opacity,
+                on: tones, flag: marks.flagArea(in: part), whole: part == nil, opacity: opacity,
                 other: flag != .reject || !dims ? opacity : opacity == 1 ? PhotoMarks.rejected : 1, surface: Double(marks.surface.resolve(in: EnvironmentValues()).red),
                 inks: Self.inks, rejected: flag == .reject, last: before)
             FlagMark(flag: flag, size: marks.symbol, outline: !look.outlined ? nil : look.ink == .dark ? .flagLight : .flagDark)

@@ -3,7 +3,7 @@ const std = @import("std");
 /// The colour of a flag that lies on the photo itself.
 pub const Ink = enum(u8) { none, light, dark, red };
 const Look = extern struct { ink: Ink = .none, outlined: bool = false };
-const Area = extern struct { x: f64, y: f64, width: f64, height: f64 };
+const Area = extern struct { x: f64, y: f64, width: f64, height: f64, corner: f64 = -1 };
 /// Relative luminances.
 const Inks = extern struct { light: f64, dark: f64, red: f64 };
 
@@ -45,21 +45,31 @@ fn under(pixels: ?[*]const u8, width: usize, height: usize, flag: Area, opacity:
     return .{ light, sum / light.len };
 }
 
+/// All sizes use the same patch of the thumbnail, measured once before dimming.
+export fn sg_flag_corner(pixels: [*]const u8, width: usize, height: usize) f64 {
+    return under(pixels, width, height, .{ .x = 0.03, .y = 0.03, .width = 0.08, .height = 0.08 }, 1, 0)[1];
+}
+
 /// `pixels` is a small copy of the photo, RGBA. `flag` is where the flag lies on it, in fractions of its size. Outside the photo and
 /// behind a dimmed one is the grey `surface`. A rejected photo is dimmed until it is current or under the pointer: `other` is the opacity
 /// it has then or had before, so that one ink can serve both. `last` is how the same flag looked until now.
 export fn sg_flag_look_on(pixels: ?[*]const u8, width: usize, height: usize, flag: Area, opacity: f64, other: f64, surface: f64, inks: Inks, rejected: bool, last: Look) Look {
-    const samples, const mean = under(pixels, width, height, flag, opacity, surface);
+    // The actual footprint still determines the outline. At 100% it also
+    // determines the ink, since the corner may have scrolled out of sight.
+    const samples, const local = under(pixels, width, height, flag, opacity, surface);
+    const whole = flag.corner >= 0;
+    const mean = if (whole) flag.corner else local;
+    const previous: Ink = if (whole) .none else last.ink;
     var bright = contrast(inks.light, mean);
     var dark = contrast(inks.dark, mean);
-    if (other != opacity) {
+    if (!whole and other != opacity) {
         const then = under(pixels, width, height, flag, other, surface)[1];
         const both = [2]f64{ @min(bright, contrast(inks.light, then)), @min(dark, contrast(inks.dark, then)) };
         if (@max(both[0], both[1]) >= 3) bright, dark = both;
     }
-    const ink: Ink = if (rejected and contrast(inks.red, mean) >= @as(f64, if (last.ink == .red) 3 else red_enough))
+    const ink: Ink = if (rejected and contrast(inks.red, mean) >= @as(f64, if (previous == .red) 3 else red_enough))
         .red
-    else switch (last.ink) {
+    else switch (previous) {
         .light => if (dark > bright * lead) .dark else .light,
         .dark => if (bright > dark * lead) .light else .dark,
         else => if (bright >= dark) .light else .dark,
@@ -145,4 +155,16 @@ test "an outline comes only where part of the flag would be lost" {
     try std.testing.expectEqual(Look{ .ink = .light }, beside);
     try std.testing.expect(sg_flag_look_on(&pixels, 8, 8, .{ .x = -0.5, .y = 0, .width = 1, .height = 1 }, 1, 1, 0, test_inks, false, .{}).outlined);
     try std.testing.expectEqual(Look{ .ink = .light }, sg_flag_look_on(null, 0, 0, test_flag, 1, 1, 0, test_inks, false, .{}));
+}
+
+test "a pick over mid-grey agrees at different sizes until the photo is zoomed" {
+    var pixels: [100 * 100 * 4]u8 = @splat(132);
+    for (0..16) |y| @memset(pixels[y * 400 ..][0 .. 12 * 4], 115);
+    const corner = sg_flag_corner(&pixels, 100, 100);
+    const grid = sg_flag_look_on(&pixels, 100, 100, .{ .corner = corner, .x = 0.03, .y = 0.04, .width = 0.08, .height = 0.10 }, 1, 1, 0, test_inks, false, .{});
+    const strip = sg_flag_look_on(&pixels, 100, 100, .{ .corner = corner, .x = 0.03, .y = 0.06, .width = 0.15, .height = 0.19 }, 1, 1, 0, test_inks, false, .{});
+    const zoom = sg_flag_look_on(&pixels, 100, 100, .{ .x = 0.5, .y = 0.5, .width = 0.01, .height = 0.01 }, 1, 1, 0, test_inks, false, .{});
+    try std.testing.expectEqual(Ink.light, grid.ink);
+    try std.testing.expectEqual(grid.ink, strip.ink);
+    try std.testing.expectEqual(Ink.dark, zoom.ink);
 }
