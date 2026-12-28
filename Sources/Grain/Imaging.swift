@@ -736,12 +736,17 @@ package actor Imaging {
             if full.count <= limit { return full }
             quality = sg_jpeg_next(&search, false)
         }
-        // ImageIO supplies the destination profile and the same capture and credit
-        // fields as before. Only the metadata of this one-pixel image is used.
-        guard let pixel = image.cropping(to: CGRect(x: 0, y: 0, width: 1, height: 1)) else {
-            throw Failure("Cannot read the image.")
+        // Above 4096 px ImageIO also writes credit into EXIF. A crop loses
+        // those tags, so use one blank row of JPEG blocks in the same colour space.
+        let header: CGImage?
+        if max(width, height) > 4096, metadata[kCGImagePropertyIPTCDictionary] != nil {
+            header = context.createCGImage(CIImage(color: .white), from: CGRect(x: 0, y: 0, width: 4097, height: 8),
+                                           format: .RGBA8, colorSpace: image.colorSpace)
+        } else {
+            header = image.cropping(to: CGRect(x: 0, y: 0, width: 1, height: 1))
         }
-        let sample = try jpeg(pixel, quality: 1, metadata: metadata)
+        guard let header else { throw Failure("Cannot read the image.") }
+        let sample = try jpeg(header, quality: 1, metadata: metadata)
         func compress(_ pixels: UnsafePointer<UInt8>, stride: Int, premultiplied: Bool) throws -> Data {
             var best: Data?
             while quality > 0 {

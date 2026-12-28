@@ -116,6 +116,32 @@ extension Checks {
                            "\(format) includes only requested catalogue fields (credit enabled \(include))")
             }
         }
+        // Check the metadata as written by this Mac, including fields which
+        // ImageIO adds only to larger images.
+        let wide = folder.appending(path: "wide.jpg")
+        try fixture(at: wide, stripes: true, width: 4200, height: 128)
+        var credited = try await engine.ingest(wide)
+        credited.photographer = photo.photographer
+        credited.copyright = photo.copyright
+        for edge in [4096, 4200] {
+            var options = ExportOptions()
+            options.includeCredit = true
+            options.longEdge = edge
+            var reference: NSDictionary?
+            for quality in [1, options.quality, 0.1] {
+                options.prefix = UUID().uuidString
+                options.quality = quality
+                let receipt = try await engine.deliver(options.plan([credited])[0], folder: folder, options: options)
+                guard let file = try receipt.renderedJPEG?.verifiedURL(),
+                      let image = CGImageSourceCreateWithData(try Data(contentsOf: file) as CFData, nil),
+                      let fields = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) else { throw Failure("Missing JPEG credit.") }
+                if let reference {
+                    try expect(reference.isEqual(fields), "JPEG metadata matches maximum quality at \(edge) px and \(quality)")
+                } else {
+                    reference = fields as NSDictionary
+                }
+            }
+        }
         photo.editKeywords((0..<4000).map { "keyword-\($0)" }.joined(separator: ","), replacing: photo.keywords)
         var large = ExportOptions()
         large.includeCredit = true

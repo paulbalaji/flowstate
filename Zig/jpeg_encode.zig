@@ -515,8 +515,8 @@ pub export fn sg_jpeg_trim_iptc(bytes: [*]u8, length: usize) usize {
     return length;
 }
 
-// ImageIO writes the same APP markers for a one-pixel image in the
-// destination colour space. Only the EXIF dimensions describe that pixel.
+// Use the profile and credit from the ImageIO sample, but write the
+// dimensions of the delivered photo into EXIF.
 fn metadata(sample: []const u8, width: usize, height: usize) ![]u8 {
     const tiff = @import("dng_warp.zig");
     if (!std.mem.startsWith(u8, sample, "\xff\xd8")) return error.InvalidHeader;
