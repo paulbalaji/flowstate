@@ -819,7 +819,7 @@ fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, tar
     if (target.native) {
         @import("preview.zig").profileNative(frame, edits, output) catch |err| return Destination.failure(err);
     } else {
-        var response: profile.Response = undefined;
+        var response: ProfileTables = undefined;
         var job = profileJob(frame, edits, &response, output, null) catch |err| return if (err == error.InvalidAmount) 8 else 4;
         if (output.len == 0) {
             job.rgba = @as([*]Pixel, @ptrCast(target.data.?))[0 .. frame.width * frame.height];
@@ -830,10 +830,36 @@ fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, tar
     }
     var develop_settings = if (edits.develop) |d| d.* else stages.Settings{};
     develop_settings.black_and_white = choice == .monochrome;
-    return target.finish(frame, output, null, .{ .meter = frame.meter }, develop_settings, null, .texture);
+    return target.finish(frame, output, null, .{ .meter = frame.meter, .source = .{ .frame = frame, .settings = edits } }, develop_settings, null, .texture);
 }
 
-pub fn profileJob(frame: *const Prepared, edits: Settings, response: *profile.Response, output: []Linear, matrix: ?*[3]Linear) !sdr.Render {
+pub const Source = struct {
+    frame: *const Prepared,
+    settings: Settings,
+
+    pub fn sample(self: Source, pic: *stages.Picture, left: usize, top: usize, step: usize) !void {
+        var options = self.settings;
+        var edits = if (options.develop) |d| d.* else stages.Settings{};
+        edits.masks = null;
+        options.develop = &edits;
+        var response: ProfileTables = undefined;
+        const job = try profileJob(self.frame, options, &response, &.{}, null);
+        for (0..pic.height) |y| {
+            for (pic.rows(y, y + 1), 0..) |*pixel, x| {
+                const i = self.frame.sensorIndex(left + x * step, top + y * step);
+                pixel.* = try job.extended(i, try job.develop(i));
+            }
+        }
+    }
+};
+
+pub const ProfileTables = struct {
+    tone: profile.Response,
+    noise: preview.Curve.Projection,
+};
+
+pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTables, output: []Linear, matrix: ?*[3]Linear) !sdr.Render {
+    const response = &tables.tone;
     const calibration = if (frame.model == .iphone and std.mem.eql(u8, frame.model.iphone.model, wb.iphone_models[2]))
         measured.telephoto
     else
@@ -843,7 +869,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, response: *profile.Re
     // Only the DNG baseline comes from the file. Keep the comparison
     // profiles' exposure assumptions out of our camera calibration.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;
-    const job = sdr.Render{
+    var job = sdr.Render{
         .camera = frame.colour.storage,
         .averages = frame.colour.averages,
         .rgba = &.{},
@@ -855,6 +881,16 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, response: *profile.Re
         .treatment = .prophoto,
         .response = response,
     };
+    const settings = edits.develop orelse &stages.Settings{};
+    if (matrix == null) {
+        if (settings.masks) |set| {
+            try set.prepare(frame.width, frame.height, null);
+            if (set.frame.has("exposure")) {
+                job.local = &set.frame;
+                job.rotation = frame.rotation;
+            }
+        }
+    }
     // Metal also needs the matrix for each pixel. Develop needs it here
     // only to project the reduced frame's noise through the same response.
     if (matrix != null or frame.noise_curve != null) {
@@ -867,10 +903,10 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, response: *profile.Re
         }
         if (matrix) |out| out.* = columns;
         if (frame.noise_curve) |curve| {
-            const settings = edits.develop orelse &stages.Settings{};
             if (!(settings.luminance >= 0 and settings.luminance <= 100 and settings.chroma >= 0 and settings.chroma <= 100))
                 return error.InvalidAmount;
-            curve.apply(response, columns, job.transform.neutral, job.ramp, settings);
+            curve.apply(response, columns, job.transform.neutral, job.ramp, settings, &tables.noise);
+            if (settings.masks != null) job.noise = &tables.noise;
         }
     }
     return job;

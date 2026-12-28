@@ -1372,6 +1372,26 @@ local Highlights, Shadows, Whites or Contrast individually to +100 gave
 no such pixels on either photo. These are two diagnostic frames only.
 Matching the mask to Basic alone would still lose colour in the Ricoh sky.
 
+### Moving local Exposure before white recovery
+
+Add mask stops to Basic in scene light. Keep the weights for rebuilding
+white tied to the sensor so a feather cannot move the saturation threshold.
+On reduced noisy photos scale the estimated spread with the light too.
+
+This change alone fails the brightness check. Compare Colour at 960 px
+against Classic 16.1, process 15.4, using full coverage and a linear
+gradient from (0.2, 0.5) to (0.8, 0.5) at −2, −1, +0.5, +1, +2 and +4 EV.
+On seven held-back photos (one per camera), mean ΔE00 over 84 renders
+fell from 5.54 to 2.99. The two negative gradients added 3,028 pure white
+sRGB8 pixels across 14 renders. Raising exposure added none compared with
+the previous masks at the same settings.
+
+Reproduce the reversal on α7 IV dkamera 06 at pixel (432, 0), counting
+from zero at top left. From +2 to +4 EV the full mask loses 0.00729
+linear sRGB luminance. Basic differs by at most one 16-bit code per
+channel at both stops, so the reversal is present in Basic too. Check the
+noise integration at the white endpoint before changing highlight roll-off.
+
 ### Exposure through zero in Develop
 
 At `a7474c2`, moving from −0.01 to 0 to +0.01 EV briefly replaced the RAW preview with a JPEG. The 512 px ZR Navigator also changed height from 342 to 341 pixels and back. Keep the 2048 px decoder active at zero, including for Before. A cold preview can take longer because it checks the digest and decodes the RAW. Grid and filmstrip keep the JPEG. Offline fallback frames retry the original on reconnect.

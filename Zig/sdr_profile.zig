@@ -253,6 +253,9 @@ pub const Render = struct {
     width: usize,
     transform: Transform,
     ramp: f64,
+    local: ?*const @import("masks.zig").Frame = null,
+    rotation: @import("raw_rotation.zig").Rotation = .none,
+    noise: ?*const @import("raw_preview.zig").Curve.Projection = null,
     sensor: union(enum) { matrix_only: union(enum) { colour, soften_white: f64 }, iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, detail }, canon5d4: ?headroom.PatchShoulder },
     black: f64 = 0,
     pooled_black: f64 = 0,
@@ -299,7 +302,22 @@ pub const Render = struct {
         return rgb;
     }
 
+    fn localGain(self: *const Render, i: usize) f64 {
+        const frame = self.local orelse return 1;
+        const upright = switch (self.rotation) {
+            .none => i,
+            .half => frame.width * frame.height - 1 - i,
+            .right => (i % self.width) * frame.width + frame.width - 1 - i / self.width,
+            .left => (self.width - 1 - i % self.width) * frame.width + i / self.width,
+        };
+        return @exp2(@as(f64, frame.exposure(upright)));
+    }
+
     pub fn linearPixel(self: *const Render, i: usize) !RGB {
+        return self.lightAt(i, self.localGain(i));
+    }
+
+    fn lightAt(self: *const Render, i: usize, gain: f64) !RGB {
         var src = self.cameraSample(i);
         if (self.pooled_black > 0) src = recoverShadows(self.camera, self.width, i, src, self.pooled_black / self.ramp);
         if (self.canon_bias > 0) src = canon_shadow.adjust(src, self.transform.neutral, self.canon_bias);
@@ -311,7 +329,7 @@ pub const Render = struct {
             .iphone => try headroom.develop(self.transform, src, self.ramp, self.transform.look, null, false),
             .matrix_only => blk: {
                 var rgb = try matrix.applyForward(self.transform.forward, self.transform.neutral, src);
-                for (&rgb) |*c| c.* *= self.ramp;
+                for (&rgb) |*c| c.* *= self.ramp * gain;
                 recoverWhite(src, self.transform.neutral, &rgb);
                 break :blk gamut.sceneColour(rgb);
             },
@@ -367,7 +385,8 @@ pub const Render = struct {
                 return curve.develop(self.transform, headroom.unpack(self.camera[i]), self.ramp, self.black, self.response, self.look);
             }
         }
-        const light = try self.linearPixel(i);
+        const gain = self.localGain(i);
+        const light = try self.lightAt(i, gain);
         var linear = light;
         if (self.sensor == .matrix_only) {
             for (&linear) |*c| c.* = std.math.clamp(c.*, 0, 1);
@@ -376,7 +395,10 @@ pub const Render = struct {
             if (self.canon_mono_pass) return canon_mono.project(look, self.response, linear);
             return profile.applyLook(look, self.response, linear);
         }
-        const toned = curves.applyTone(linear, self.response, profile.lookup);
+        const toned = if (gain != 1 and self.noise != null)
+            self.noise.?.tone(linear, gain)
+        else
+            curves.applyTone(linear, self.response, profile.lookup);
         if (self.sensor != .matrix_only) return toned;
         const colour = skyBlue(balanceChroma(linear, toned));
         const result = switch (self.sensor.matrix_only) {

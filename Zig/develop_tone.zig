@@ -152,6 +152,7 @@ pub const Table = [steps + 1]f32;
 pub const Camera = struct {
     meter: Meter,
     curve: ?Curve = null,
+    source: ?@import("raw_develop.zig").Source = null,
 };
 
 // Compose the edits before the profile point curve. Sample its inverse
@@ -281,10 +282,16 @@ const Variable = struct {
 pub fn apply(picture: *develop.Picture, global: develop.Settings, scratch: std.mem.Allocator) !void {
     const local = picture.local;
     // Keep it for a restart after this stage too, whatever Highlights is now.
-    if (local.has("exposure") or local.has("temperature") or local.has("tint") or local.has("contrast") or local.has("whites") or local.has("blacks"))
+    const measure = picture.cache != null or global.highlights != 0 or global.shadows != 0 or local.has("highlights") or local.has("shadows");
+    if (measure and (local.has("exposure") or local.has("temperature") or local.has("tint") or local.has("contrast") or local.has("whites") or local.has("blacks")))
         picture.scene = try @import("develop_local.zig").unmasked(picture, global, scratch);
-    if (local.has("exposure") or local.has("temperature") or local.has("tint"))
+    if ((picture.camera == null and local.has("exposure")) or local.has("temperature") or local.has("tint"))
         try develop.parallel(picture, local, @import("masks.zig").Frame.gains);
+    try controls(picture, global, scratch);
+}
+
+pub fn controls(picture: *develop.Picture, global: develop.Settings, scratch: std.mem.Allocator) !void {
+    const local = picture.local;
     if (!(@abs(global.contrast) <= 100 and @abs(global.whites) <= 100 and @abs(global.blacks) <= 100)) return error.InvalidAmount;
     // For constant coverage use the identical table and rounding as a
     // global adjustment. Only a varying amount needs per-sample maths.
