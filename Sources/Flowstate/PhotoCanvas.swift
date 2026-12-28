@@ -265,7 +265,7 @@ package final class PhotoSurface: NSView {
             guard !mac.isLowPowerModeEnabled, mac.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue else { return }
             let release = await view.engine.startPhoto(photo, .preview)
             guard let self, !Task.isCancelled else { release(); return }
-            opening = Task(priority: .utility) { [weak self] in
+            opening = Task(priority: .medium) { [weak self] in
                 defer { release() }
                 await view.engine.engine.prepareZoom(photo)
                 if !Task.isCancelled { self?.opening = nil }
