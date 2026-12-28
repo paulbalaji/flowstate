@@ -93,6 +93,8 @@ struct HealCanvas: View {
             guide = nil
             var plain = photo
             plain.edits = Edits()
+            // With the same noise reduction Heal can use the original that Develop has open.
+            plain.edits.apply(photo.edits, groups: [.colorNoise])
             plain.edits.profile = photo.edits.profile
             do {
                 let image = try await lib.viewer.preview(plain, edge: 2048)

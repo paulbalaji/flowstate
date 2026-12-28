@@ -331,7 +331,7 @@ import SQLite3
     try offered(nil, "Copy of one photo")
     for (range, label) in [(1...3, "Stack 1 burst (3 shots)"), (4...5, "Add 2 photos to 1 stack")] {
         _ = try writeBurst(range, minute: 30, in: card)
-        let button = "Import \(range.upperBound) photos"
+        let button = "Import \(range.count) photos"
         try stage.open(card, button)
         try stage.click("Copy")
         try waitFor("Copy does not start in the last folder") { spoken.texts.contains { $0.hasPrefix("Copies,") } }
@@ -351,6 +351,41 @@ import SQLite3
     lib.selected = Set(copied.map(\.id))
     try stage.key(5, "g", .command)
     guard lib.visible.count == 5, try stacked().count == 50, lib.active?.name == "30-01.jpg" else { throw Failure("⌘G does not stack the selection") }
+
+    // Half a burst went to one folder, stacked or not. The card comes back with the rest, for another folder.
+    for (minute, stacks) in [(40, false), (50, true)] {
+        let old = try manager.contentsOfDirectory(at: card.appending(path: "DCIM"), includingPropertiesForKeys: nil)
+        for file in old { try manager.removeItem(at: file) }
+        let one = copies.appending(path: "One \(minute)", directoryHint: .isDirectory), two = copies.appending(path: "Two \(minute)", directoryHint: .isDirectory)
+        for folder in [one, two] { try manager.createDirectory(at: folder, withIntermediateDirectories: false) }
+        lib.ingest(try writeBurst(1...3, minute: minute, in: card), destination: one, photographer: "")
+        try offered("Stack 1 burst (3 shots)", "The first half")
+        if stacks { try stage.click("Stack 1 burst (3 shots)") }
+        // Import then starts in the second folder.
+        let other = base.appending(path: "other-\(minute).jpg")
+        try (workspaceJPEG() + Data([UInt8(minute)])).write(to: other)
+        lib.ingest([other], destination: two, photographer: "")
+        try offered(nil, "Copy of another photo")
+        _ = try writeBurst(4...5, minute: minute, in: card)
+        try stage.open(card, "Import 2 photos")
+        guard spoken.texts.contains("3 photos are already in One \(minute)") else { throw Failure("Import does not say where the first half is") }
+        try stage.click("Copy")
+        try waitFor("Copy does not start in the last folder") { spoken.texts.contains { $0.hasPrefix("Two \(minute),") } }
+        // As from a card. The check has no removable drive.
+        lib.importCards = [card]
+        try CardImport.$testDrives.withValue([card, copies]) { try stage.click("Import 2 photos") }
+        let label = stacks ? "Add 2 photos to 1 stack" : "Stack 1 burst (5 shots)"
+        try offered(label, "The second half")
+        guard spoken.texts.contains(where: { $0 == "3 already in One \(minute) · 2 photos copied and checked." }) else {
+            throw Failure("The offer hides what was copied: \(lib.status), \(spoken.texts)")
+        }
+        try stage.click(label)
+        let burst = try lib.catalogue.load().filter { $0.name.hasPrefix("\(minute)-") }
+        guard burst.count == 5, Set(burst.map(\.stack?.id)).count == 1, burst.map(\.stack?.shot) == [1, 2, 3, 4, 5],
+              burst.map({ $0.url.deletingLastPathComponent().lastPathComponent }) == ["One \(minute)", "One \(minute)", "One \(minute)", "Two \(minute)", "Two \(minute)"] else {
+            throw Failure("Two folders split a burst: \(burst.map(\.stack))")
+        }
+    }
     return true
 }
 

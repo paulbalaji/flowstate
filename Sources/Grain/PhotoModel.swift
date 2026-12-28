@@ -323,21 +323,23 @@ package struct StackPlan {
     package private(set) var grown = 0, joining = 0
 
     /// Suggests only what brings one of the `fresh` photos into a stack, or without them any of the photos.
-    package init(_ photos: [Photo], slots: [Int], manualTop: Int? = nil, model: PhotoModel? = nil, fresh: Set<Int>? = nil) {
+    /// A burst stays in one folder, except among the photos in `together`.
+    package init(_ photos: [Photo], slots: [Int], manualTop: Int? = nil, model: PhotoModel? = nil, fresh: Set<Int>? = nil, together: Set<Int> = []) {
         var fields = Fields()
-        var last = [UUID: UInt32](), listed = Set(slots), growing = Set<UUID>()
+        var last = [UUID: UInt32](), listed = Set(slots), growing = Set<UUID>(), together = together
         let stacked = slots.filter { model?.stack(at: $0) != nil }
         for slot in stacked where last[photos[slot].stack!.id] == nil {
             let members = model!.members(at: slot)
             last[photos[slot].stack!.id] = members.compactMap { photos[$0].stack?.shot }.max()
             listed.formUnion(members)
+            if !together.isDisjoint(with: members) { together.formUnion(members) }
         }
         guard listed.count >= 2 else { return }
         var frames = listed.sorted().map { i in
             let photo = photos[i]
             var row = sg_burst_frame()
             let camera = photo.camera.trimmingCharacters(in: .whitespacesAndNewlines)
-            let source = [photo.url.deletingLastPathComponent().path, photo.exif?.make ?? "",
+            let source = [together.contains(i) ? "" : photo.url.deletingLastPathComponent().path, photo.exif?.make ?? "",
                           camera, photo.exif?.serial ?? ""]
             row.source = fields.raw(camera.isEmpty ? "" : source.joined(separator: "\0"))
             row.stem = fields.raw(photo.url.deletingPathExtension().lastPathComponent)

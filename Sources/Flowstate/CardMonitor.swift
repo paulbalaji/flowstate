@@ -79,7 +79,7 @@ struct CardMonitor: ViewModifier {
                 mounted.remove(volume)
                 offers.removeAll(where: removed)
                 guard lib.importCards.contains(where: removed) || lib.offeredCard.map(removed) == true else { return }
-                let notice = ImportReceipt.disconnected(volume, lib.incoming)
+                let notice = ImportReceipt.disconnected(volume, lib.incoming?.added)
                 lib.stopJob()
                 if lib.sheet == .ingest { lib.sheet = nil }
                 lib.offeredCard = nil

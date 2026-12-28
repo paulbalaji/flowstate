@@ -73,7 +73,7 @@ package enum CardImport {
     }
 
     @concurrent package static func prepareCopies(_ first: URL, second: URL?, photographer: String?, saved: Destination?,
-                                                   cards: Set<URL>, files: [URL]) async throws -> Copies {
+                                                   cards: Set<URL>, files: [URL], owned: Set<URL> = []) async throws -> Copies {
         if let saved {
             guard saved.folder == first, await saved.available() else {
                 throw Failure("The saved destination is unavailable. Choose the folder again.")
@@ -90,7 +90,7 @@ package enum CardImport {
         }
         _ = try checkDrives(first, second, cards: cards, sources: sources)
         for folder in [first, second].compactMap({ $0 }) {
-            if let shortage = await shortage(files, in: folder, photographer: photographer) { throw Failure(shortage + ".") }
+            if let shortage = await shortage(folder == first ? files.filter { !owned.contains($0) } : files, in: folder, photographer: photographer) { throw Failure(shortage + ".") }
         }
         var made = [URL]()
         func folder(in shoot: URL) throws -> URL {
@@ -185,6 +185,9 @@ package enum CardImport {
         }
     }
 
+    /// Folders that count as drives of their own, for checks on a Mac with one disk.
+    @TaskLocal package static var testDrives = [URL]()
+
     package static func checkDrives(_ first: URL, _ second: URL?, cards: Set<URL>, sources: Set<URL> = []) throws -> Bool {
         try Task.checkCancellation()
         if cards.isEmpty && second == nil { return true }
@@ -196,6 +199,11 @@ package enum CardImport {
         }
         func distinct(_ folder: URL, from others: Set<URL>, copy: String) throws -> Bool {
             guard !others.isEmpty else { return true }
+            if !testDrives.isEmpty {
+                func root(_ url: URL) -> URL? { testDrives.first { url.standardizedFileURL.pathComponents.starts(with: $0.standardizedFileURL.pathComponents) } }
+                guard others.allSatisfy({ root($0) != root(folder) }) else { throw Failure("Choose another drive for the \(copy) copy.") }
+                return true
+            }
             let target = drive(folder)
             var separate = target.complete && !target.devices.isEmpty
             for other in others {

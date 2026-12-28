@@ -45,6 +45,7 @@ struct ImportWorkspace: View {
     @ViewState private var trackable: URL?
     @ViewState private var track = false
     @ViewState private var probing: Task<Void, Never>?
+    @ViewState private var checking = false
     @ViewState private var roots = [URL]()
 
     private var copy: Bool { importing.copy }
@@ -154,8 +155,10 @@ struct ImportWorkspace: View {
         .task(id: room) {
             shortage = nil
             let files = selection.selectedFiles
+            // Only the second drive gets photos that the project already has.
+            let first = second == nil ? files : files.filter { selection.known[$0] == nil }
             for folder in room.folders where shortage == nil {
-                let found = await CardImport.shortage(files, in: folder, photographer: subfolder)
+                let found = await CardImport.shortage(folder == destination ? first : files, in: folder, photographer: subfolder)
                 guard !Task.isCancelled else { return }
                 shortage = found
             }
@@ -192,7 +195,7 @@ struct ImportWorkspace: View {
                                       importing: true, selected: !roots.isEmpty, other: chooseFiles, foundCard: useCard)
                             .frame(width: max(210, layout.left))
                     }
-                    ImportGrid(selection: selection)
+                    ImportGrid(selection: selection, checking: checking)
                         .overlay {
                             if dropping { Rectangle().strokeBorder(Color.active, lineWidth: 2).allowsHitTesting(false) }
                         }
@@ -244,11 +247,13 @@ struct ImportWorkspace: View {
             guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL,
                   roots.contains(where: { $0.pathComponents.starts(with: volume.pathComponents) }) else { return }
             probing?.cancel()
+            checking = false
             selection.reset()
             trackable = nil
             roots = []
             message = "Drive disconnected. Choose another source."
         }
+        .onChange(of: copy && second != nil, initial: true) { selection.secondCopy = copy && second != nil }
         .onDisappear { probing?.cancel(); selection.cancel() }
         .task(id: saved) {
             guard let saved else { return }
@@ -278,7 +283,8 @@ struct ImportWorkspace: View {
         probing?.cancel()
         selection.reset()
         self.roots = roots
-        message = "Checking source…"
+        message = nil
+        checking = true
         probing = Task {
             let cards = await CardImport.sources(folders)
             guard !Task.isCancelled, lib.sheet == .ingest else { return }
@@ -296,7 +302,7 @@ struct ImportWorkspace: View {
         if changed { name = ""; picked = nil; subfolderChoice = nil }
         lib.offeredCard = nil
         lib.importCards = cards
-        message = nil
+        checking = false
         importing.open(removable: !cards.isEmpty, review: review)
         if changed && !cards.isEmpty { enteringCredit = true }
         if review {
@@ -308,7 +314,7 @@ struct ImportWorkspace: View {
             message = "Choose a photo folder inside this location."
             return
         }
-        selection.scan(roots, folderCount: folderCount)
+        selection.scan(roots, folderCount: folderCount, in: lib)
     }
 
     private func chooseFiles() {
@@ -334,7 +340,7 @@ struct ImportWorkspace: View {
         guard !copy || destination != nil && shortage == nil else { return }
         lib.ingest(selection.selectedFiles, destination: copy ? destination : nil, second: copy ? second : nil,
                    subfolder: subfolder,
-                   omitted: selection.files.count - selection.selectedCount,
+                   listed: selection.files, known: selection.known, others: selection.others,
                    photographer: credit, reviewing: reviewing, saved: saved, tracking: track && !copy ? trackable : nil)
         lib.sheet = nil
     }
