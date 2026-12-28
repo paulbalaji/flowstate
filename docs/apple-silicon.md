@@ -635,3 +635,110 @@ In the Zig 0.17.1 safe Apple M1 object, we counted static floating arithmetic an
 1. Distribute Texture first. Each of 12 bands launches 48 strips twice but only four strips run the vertical sums. Split independent columns, preserving the first row of each sum.
 2. Reduce and expand independent pyramid rows in parallel, joining between levels.
 3. Only then consider changing the pixel loops. Changing accumulation order or precision risks different output.
+
+#### Changes and controls
+
+We kept the three changes below, in order. For each step we timed the two stages together on the same synthetic 9,520 × 6,336 image of RGB floats. The meter, Highlights −30, Shadows +24 and Texture +15 were fixed. One warm-up, then the median of three quiet runs. These checks isolate Develop from the decoder, Metal and the window.
+
+| Change | Before ms | After ms |
+|---|---:|---:|
+| Distribute each band over all workers, splitting vertical sums by column | 311.7 | 202.5 |
+| Distribute the remaining pyramid levels by row | 202.5 | 157.8 |
+| Apply Highlights and Shadows to four pixels at once | 158.1 | 131.8 |
+
+The final version checks whether a mask affects the pixel before using its result, including the last one to three pixels of a row. A fresh comparison took 329.3 ms before and 134.1 ms after. The hash of the floats stayed identical at every step. Moving just the gain out of the loop, using 48 bands instead of 12, and inlining the parent calculation each saved under 5% overall and came back out. The four-pixel operation uses the strength already computed for validation and still scales each mask sample individually.
+
+We also tested packing the six horizontal values into 24 bytes instead of a 32-byte vector slot. Over two opposite run orders with 12 measured passes per build, 128.8 ms fell to 124.0 ms. We left it out at 3.7%.
+
+The two directions of the rolling window still meet at a barrier. We divide only the rows newly entering each band, and divide a vertical strip into independent ranges of columns. Every double sum starts on its original row and visits the same samples in the same order. The pyramid also joins between levels, never within a level. Cancellation stays on the caller and is checked at every level in both directions. No change to buffer sizes, precision or the order of the edits.
+
+To separate scheduling from computation we timed the dispatch calls and all their callbacks in a second synthetic run. The overhead column sums the time from submission to the first callback and from the last callback to return. It does not count workers waiting for other workers. Concurrency is summed callback duration divided by dispatch duration, using the medians after warm-up. Serial levels have no dispatch. Horizontal and vertical overhead together stayed below 1 ms. The gain came from keeping workers busy.
+
+| Part | Calls before | Calls after | Overhead before ms | Overhead after ms | Concurrency before | Concurrency after |
+|---|---:|---:|---:|---:|---:|---:|
+| First reduction | 1 | 1 | 0.05 | 0.04 | 12.6 | 11.0 |
+| Remaining reductions | 0 | 4 | 0 | 0.07 | 1 | 7.7 |
+| Expansion | 0 | 5 | 0 | 0.08 | 1 | 13.0 |
+| Final tone | 1 | 1 | 0.04 | 0.02 | 12.9 | 13.0 |
+| Texture horizontal | 12 | 12 | 0.36 | 0.35 | 3.9 | 11.8 |
+| Texture vertical | 12 | 12 | 0.38 | 0.33 | 4.0 | 12.7 |
+
+The new object still has 59/67 and 55/80 vector instructions in the two Texture workers. In `Tone.adjust`, all 60 floating arithmetic instructions attributed to the tone adjustment from weighting to output now use vector destinations. Sample gathering, mask evaluation and parent lookup still include scalar work.
+
+#### RAW comparison
+
+Apple M5 Pro, macOS 27.3.1, Zig 0.17.1 safe, Swift 6.4.4 release. Compared `827cffe5` with `f25d589a`. We used separate processes in quiet slots, the same 640 px move at 100% and the same +0.3 to +0.9 EV edit described above. The two views were already drawn and guides prepared. We measured through offscreen Metal completion before a settled render could run. Five pairs per camera alternating the order, then five in the opposite order to check small changes in other stages and memory. All samples included. Q3 ISO 100 and α7 IV ISO 12,800. The medians of sums can differ from sums of medians.
+
+**Both speed targets passed. The strict limits on other stages and peak memory did not.** Highlights, Shadows and Texture together ran 2.31× faster on the Q3 and 2.21× faster on the Sony. The whole first move sped up by 1.51× and 1.45× respectively. The largest increases in unmodified stages were Clarity on the Q3 (+1.89 ms) and the Sony RAW profile (+1.24 ms). Clarity rose 3.9% on each camera. These are observed differences. The comparison cannot attribute them to a particular cause. No Clarity or profile code changed.
+
+| Median ms | Q3 before | Q3 after | α7 IV before | α7 IV after |
+|---|---:|---:|---:|---:|
+| RAW profile | 38.64 | 38.31 | 23.10 | 24.34 |
+| Tone | 32.80 | 32.69 | 17.26 | 17.32 |
+| Highlights and Shadows | 135.76 | 53.28 | 67.95 | 29.02 |
+| Vibrance | 39.88 | 39.61 | 21.12 | 21.53 |
+| Saturation | 8.78 | 8.85 | 4.66 | 4.70 |
+| Texture | 263.25 | 120.71 | 135.08 | 63.21 |
+| Clarity | 48.86 | 50.75 | 27.56 | 28.64 |
+| Extract | 0.65 | 0.64 | 0.62 | 0.62 |
+| Save quarter | 14.33 | 14.39 | 7.56 | 7.85 |
+| Encode | 9.27 | 8.71 | 6.41 | 6.58 |
+| Other including draw | 78.05 | 77.48 | 45.83 | 46.09 |
+| Highlights, Shadows and Texture | 399.60 | 173.16 | 203.43 | 91.99 |
+| First move | 672.07 | 446.47 | 364.34 | 250.65 |
+
+| Q3 pass | Before ms | After ms | Before CPU s | After CPU s |
+|---|---:|---:|---:|---:|
+| First reduction | 8.35 | 8.11 | 0.053 | 0.053 |
+| Remaining reductions | 11.77 | 3.04 | 0.012 | 0.014 |
+| Expansion | 53.56 | 5.44 | 0.053 | 0.059 |
+| Final tone | 57.78 | 34.07 | 0.702 | 0.412 |
+| Texture across | 85.18 | 30.94 | 0.340 | 0.355 |
+| Texture down and adjust | 161.66 | 74.20 | 0.642 | 0.884 |
+
+CPU time for the combined passes fell from 1.826 to 1.798 seconds on the Q3 and from 0.953 to 0.946 on the Sony. For the full move it fell from 3.533 to 3.499 seconds on the Q3 and rose from 1.868 to 1.880 on the Sony. Texture used more CPU even as it finished sooner. The two changes to the pyramid saved enough CPU to offset that increase within the combined passes.
+
+The table gives the maximum physical footprint in decimal MB from process start, including the viewer and Metal allocations. On the Q3, the largest 100% drag peak was already present at the end of Sharpening, the first slider. The peak resident set across those runs was 2,128 MB on both builds.
+
+| Peak MB | Q3 before | Q3 after | α7 IV before | α7 IV after |
+|---|---:|---:|---:|---:|
+| Immediate move | 2335.02 | 2336.15 | 1842.10 | 1843.81 |
+| Fit sliders | 1045.22 | 1044.99 | 980.94 | 980.86 |
+| 100% sliders | 2342.00 | 2370.16 | 1890.91 | 1891.01 |
+
+#### Slider latency
+
+Median per-run p95 in ms, 60 updates scheduled at 120 Hz through completion of a 1,920 × 1,280 offscreen draw. We did three alternating pairs per camera and zoom. For Sony at 100%, Exposure rose by 1.12 ms in those three. We added three pairs in the opposite order and retained all six. At 100%, Sharpening, Clarity and Luminance used native detail for every frame. Highlights, Shadows, Texture and Exposure used the moving Fit preview for every frame on both builds. All 28 comparisons passed the larger of 5% or 1 ms. The biggest increase was 0.78 ms for Sony Exposure at 100%. This excludes window presentation.
+
+| Fit ms | Q3 before | Q3 after | α7 IV before | α7 IV after |
+|---|---:|---:|---:|---:|
+| Sharpening | 7.99 | 7.69 | 7.13 | 7.46 |
+| Highlights | 8.64 | 8.85 | 9.45 | 8.72 |
+| Shadows | 7.59 | 8.28 | 8.13 | 7.77 |
+| Texture | 8.51 | 8.66 | 8.86 | 7.60 |
+| Clarity | 7.99 | 8.33 | 8.97 | 7.77 |
+| Luminance | 8.04 | 8.28 | 8.86 | 9.22 |
+| Exposure | 8.88 | 8.72 | 8.43 | 8.37 |
+
+| 100% ms | Q3 before | Q3 after | α7 IV before | α7 IV after |
+|---|---:|---:|---:|---:|
+| Sharpening | 7.75 | 8.13 | 8.17 | 8.11 |
+| Highlights | 8.34 | 8.43 | 7.94 | 8.00 |
+| Shadows | 8.04 | 8.18 | 8.03 | 7.96 |
+| Texture | 8.01 | 8.15 | 7.90 | 7.44 |
+| Clarity | 8.69 | 8.44 | 8.42 | 8.36 |
+| Luminance | 8.39 | 8.57 | 8.25 | 7.99 |
+| Exposure | 9.42 | 9.89 | 9.72 | 10.50 |
+
+#### Export and pixels
+
+Ten distinct Q3 RAWs at ISO 100 to 12,500, identical starting edits including +0.3 EV. We timed one full two-worker `Imaging.export` batch per build from submission through delivery of ten full-size ProPhoto RGB 16-bit TIFFs. Both wrote ten files with no failures or skips. We also ran the same ten frames separately with `writeComparisonTIFF` in sRGB, alternating the build order for consecutive photos. The separate timings sum ten exports. Both exclude ingestion. Peak is the largest physical footprint from process launch in each workload.
+
+| Work | Before s | After s | Before CPU s | After CPU s | Before peak MB | After peak MB |
+|---|---:|---:|---:|---:|---:|---:|
+| Ten-photo batch | 12.44 | 10.91 | 94.25 | 92.51 | 9062 | 8963 |
+| Ten individual exports | 15.75 | 13.52 | 93.05 | 92.92 | 2279 | 2302 |
+
+The batch was 1.14× faster and its peak fell 1.1%. Individual exports took less time on every frame but the maximum footprint rose 1.0%. Their maximum resident set was 2,311 MB on both builds. On a separate ISO 100 trace, peak footprint through Texture was 1,573 MB in both builds. By the end of TIFF output it reached 1,889 and 1,912 MB respectively. The trace localises the difference to work after Develop, without establishing its cause.
+
+On one RAW from each required camera, SHA-256 matched on all 28 native sections and seven full decoded 16-bit TIFFs. We used +5 EV, Highlights −90, Shadows +100, Texture +95, Clarity +34, Dehaze +14, a curve, noise reduction, sharpening, grain, distortion, a 2° rotation and a quarter turn. Sections included adjacent 193 × 191 centre tiles and opposite corners. Thirteen more synthetic RGB float comparisons included one to seven columns, odd portrait and landscape dimensions over eight megapixels and fractional preview radii. The new Zig test compares a 2,897 px square across both band and column boundaries with the interior of a smaller window. No tuning or Lightroom timing.
