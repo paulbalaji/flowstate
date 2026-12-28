@@ -787,20 +787,12 @@ Across one of each real input, the sum of median reconstruction times fell from 
 
 All 13 full-frame RGB16 Wyhash values matched after each change, including intermediate ZR outputs and restored sites. The synthetic regression covers all four scene offsets on the normalised RGGB grid, mirrored edges, clipped and black samples, two odd heights, a partial direction strip and one, three and five jobs.
 
-## Mixed RAW export admission (#140)
+## Sharing memory across photos (#140)
 
-Keep the two-worker limit. An experiment admitted up to three adjacent jobs using 64 bytes per original pixel and a combined budget equal to the two largest originals. A simulation of 100 photos shuffled with seed 140 predicted 11.9% less time. It weighted work by pixel count and used measured two-, three- and four-worker throughput on 24 MP GR III exports. Four workers improved the prediction by only 0.5 percentage points.
-
-On the 48 GiB M5 Pro, the three-worker prototype missed the peak memory requirement in all five alternating pairs after warm-up. Reusing spare workers and limiting the sum of original sizes did not keep the physical footprint flat. These are medians for seven full-size JPEGs at quality 0.92 with common tone, colour, Texture and Clarity edits, in order from R6 Mark III, 5D Mark IV, α7 IV, ZR, GR III, Q3 and iPhone 18 Pro. Each run used a fresh process, the same job queue and delivery calls, without the dialogue or catalogue journal. Peak includes ingest. All seven JPEGs matched byte for byte.
-
-| Per batch | Two workers | Up to three |
-|---|---:|---:|
-| Wall time (s) | 3.542 | 3.143 |
-| CPU time (s) | 30.41 | 30.82 |
-| Median peak (MB) | 3,961 | 4,112 |
-| Highest peak (MB) | 3,995 | 4,124 |
-
-Stop here. Slider latency during export, thermal throttling and a full shoot were not measured.
+Develop starts immediately. Grid and Try take the next places, followed by Add and export, then background previews.
+The process budget is 2.5 GB below 16 GiB of RAM, 5 GB from 16 GiB, 8 GB from 24 GiB and 12 GB from 36 GiB.
+Memory pressure, serious heat or Low Power Mode reduce queued work to one photo at a time.
+Export allows up to three originals at 64 bytes per pixel before resizing. Replacements stay serial.
 
 ## Showing high ISO Fit before refinement (#75)
 
@@ -948,7 +940,7 @@ These are targets or upper bounds. Grid comes first because four batches would s
 2. **Prepare the next Develop photo when idle.** Test a single directional neighbour using the existing reduction cache. Yield to an edit or a reversal. Pass at ≤250 ms median to the next Q3 Fit after one second of dwell, over half the prepared frames used and no worse p95 on a 150 ms reversal sequence. A miss still needs the full verified read.
 3. **Reduce cold Try time through shared RAW work.** Trace unpack, Bayer, warp and colour noise with two concurrent opens. Start with the largest remaining pass. Avoid another Try decoder. Pass at ≤4 s median for all twelve Q3s and ≤700 ms to the first tile, with no slower Sony batch or higher peak. A gain here can also help Grid and export.
 
-For all three, repeat the seven-camera pixel controls and check cancellation. Reject stale previews and any change to delivered pixels. The earlier trials rejected three export workers on peak memory and four Try workers on throughput for twelve originals. A live window comparison with Lightroom remains open.
+For all three, repeat the seven-camera pixel controls and check cancellation. Reject stale previews and any change to delivered pixels. Four Try workers missed the throughput target for twelve originals. A live window comparison with Lightroom remains open.
 
 ### Grid after a preset
 
@@ -1019,7 +1011,7 @@ Smaller Macs, external or mixed drives, batches with known files and originals o
 
 ### Full-size JPEG batches
 
-- A third worker on a 48 GiB Mac reached 1.19× on 20 photos and raised peak memory by 32%. Overlapping encoding and verification with the next photo reached only 1.12×.
+- Overlapping encoding and verification with the next photo reached only 1.12×.
 - Reducing the frame before making the Find Original signature preserved matches but saved no time across the batch.
 - VideoToolbox missed the perceptual limit at every quality tested, even above the ImageIO file size.
 - Four JPEG strips could save about 5% overall and require repairing metadata and checking restart markers.

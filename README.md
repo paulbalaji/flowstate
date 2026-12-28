@@ -207,6 +207,8 @@ If Amount is zero, choosing any type except Standard sets it to 25. One Undo tak
 
 ### Name, size and post-process exports
 
+Export can work on up to three photos at once, depending on the size of the originals and available memory. Replacements run one at a time.
+
 Export reuses your last settings and folder if available. Save export settings as a preset. If a name is taken, skip the file, add a number or confirm replacement. Replace moves the previous file to the Trash or keeps a numbered copy beside the new file. A completed export offers **Show in Finder** on the status line. Skipped or failed files stay in the summary.
 
 Under Metadata, click Credit to set the photographer, copyright and keywords for a selection. JPEGs and TIFFs include them by default if a selected photo has a credit or copyright.

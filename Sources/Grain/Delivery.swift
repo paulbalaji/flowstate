@@ -624,11 +624,9 @@ package struct DeliveryBatch: Sendable {
     package func workers(memory: UInt64) -> Int {
         // Stop after a confirmed replacement before touching the next file.
         guard replacements.isEmpty else { return 1 }
-        let pixels = plans.flatMap(\.outputs).map {
-            let size = $0.source.width.multipliedReportingOverflow(by: $0.source.height)
-            return size.overflow ? Int.max : size.partialValue
-        }.max() ?? 0
-        return sg_delivery_workers(memory, pixels, Int(Imaging.bytesPerPixel))
+        // Resizing happens after Develop. Account for full originals.
+        let largest = plans.flatMap(\.outputs).map { Double($0.source.width) * Double($0.source.height) }.max() ?? 0
+        return min(count, PhotoBudget.exportWorkers(largest, memory: memory))
     }
 }
 
@@ -769,6 +767,8 @@ extension Imaging {
                 report.skipped.append("\(output.name) · \(skip)")
                 continue
             }
+            let release = await startPhoto(output.source, .batch, bytesPerPixel: Int(Self.bytesPerPixel))
+            defer { release() }
             await journal?.started(output.name)
             do {
                 try Task.checkCancellation()

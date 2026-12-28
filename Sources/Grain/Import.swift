@@ -162,9 +162,9 @@ extension Imaging {
     }
 
     // Only read ahead on one internal volume. Keep removable media, mixed
-    // batches, large originals and small Macs on the single reader.
+    // batches and large originals on the single reader.
     package func referenceReaders(_ listed: [Photo]) -> [Imaging] {
-        guard memory >= 16 << 30, listed.count > 1, let first = listed.first,
+        guard listed.count > 1, let first = listed.first,
               let device = first.pendingStamp?.identity.device,
               listed.allSatisfy({ photo in
                   guard let stamp = photo.pendingStamp else { return false }
@@ -172,15 +172,25 @@ extension Imaging {
               }),
               let volume = try? first.url.resourceValues(forKeys: [.volumeIsInternalKey, .volumeIsLocalKey]),
               volume.volumeIsInternal == true, volume.volumeIsLocal == true else { return [] }
-        return (0..<min(4, listed.count)).map { _ in Imaging(sharingContextWith: self) }
+        return (0..<min(memory >= 16 << 30 ? 4 : 1, listed.count)).map { _ in Imaging(sharingContextWith: self) }
     }
 
     // Grid can finish a visible reference first. A speculative result never
     // replaces it, and reference checks the stamp again at admission.
-    package func prepareReference(_ photo: Photo, using reader: Imaging) async {
+    package func prepareReference(_ photo: Photo, using reader: Imaging, priority: PhotoBudget.Work = .batch) async {
         guard additions[photo.digest] == nil, !Task.isCancelled, let pending = photo.pending, let stamp = pending.stamp else { return }
+        let release = await PhotoBudget.start(priority, bytes: UInt64(clamping: stamp.size) + 64_000_000, memory: memory)
+        defer { release() }
+        guard additions[photo.digest] == nil, !Task.isCancelled else { return }
         let result = await reader.readReference(photo.url, stamp: stamp, credit: pending.credit)
         if !Task.isCancelled, additions[photo.digest] == nil { additions[photo.digest] = result }
+    }
+
+    package func admitReference(_ photo: Photo) async throws -> Photo {
+        if additions[photo.digest] != nil { return try reference(photo) }
+        let release = await PhotoBudget.start(.batch, bytes: UInt64(clamping: photo.pendingStamp?.size ?? 0) + 64_000_000, memory: memory)
+        defer { release() }
+        return try reference(photo)
     }
 
     package func reference(_ photo: Photo) throws -> Photo {

@@ -175,9 +175,3 @@ pub export fn sg_delivery_conflict(number: bool, replace: bool, exists: bool, or
 pub export fn sg_delivery_number(stem: [*:0]const u8, number: usize, out: [*]u8, capacity: usize) usize {
     return (std.fmt.bufPrint(out[0..capacity], "{s}-{d}", .{ std.mem.span(stem), number }) catch return 0).len;
 }
-
-// Resize follows Develop, so budget for the full original even for a
-// small JPEG. Leave half of memory for the viewer and other applications.
-pub export fn sg_delivery_workers(memory: u64, pixels: usize, bytes_per_pixel: usize) usize {
-    return if (pixels > 0 and bytes_per_pixel > 0 and pixels <= memory / 4 / bytes_per_pixel) 2 else 1;
-}

@@ -1029,15 +1029,16 @@ final class Library {
         }
     }
 
-    init(catalogue: Catalogue, loaded: [Photo], folders: [URL], filters: [SavedFilter], prepared: InitialIndex? = nil) {
+    init(catalogue: Catalogue, loaded: [Photo], folders: [URL], filters: [SavedFilter], prepared: InitialIndex? = nil,
+         memory: UInt64 = ProcessInfo.processInfo.physicalMemory) {
         _ = Self.warmPreview
         let initial = prepared ?? InitialIndex(catalogue, loaded)
         self.folders = initial.folders
         model = initial.model
         self.catalogue = catalogue
-        viewer = Imaging(previews: catalogue.previews)
+        viewer = Imaging(previews: catalogue.previews, memory: memory)
         upgrade = catalogue.upgrade
-        worker = Imaging(previews: catalogue.previews)
+        worker = Imaging(previews: catalogue.previews, memory: memory)
         trackedFolders = folders
         savedFilters = filters
         let position = initial.position
@@ -1730,8 +1731,9 @@ final class Library {
     private func prepare(_ photo: Photo, native: Bool) {
         let key = request(photo, native: native)
         guard preparing[key] == nil, viewer.loupePreview(photo, native: native) == nil else { return }
-        preparing[key] = Task(priority: photo.id == current ? .userInitiated : .utility) { [weak self, viewer] in
-            await viewer.prepareLoupe(photo, native: native)
+        let visible = photo.id == current
+        preparing[key] = Task(priority: visible ? .userInitiated : .utility) { [weak self, viewer] in
+            await viewer.prepareLoupe(photo, native: native, visible: visible)
             if !Task.isCancelled { self?.preparing[key] = nil }
         }
     }
@@ -2017,7 +2019,7 @@ final class Library {
         self.job = nil
         jobWait = nil
         finishAdding()
-        worker = Imaging(previews: catalogue.previews)
+        worker = Imaging(previews: catalogue.previews, memory: viewer.memory)
         exporting = [:]
         if incoming != nil {
             // Keep edited provisional rows for recovery, just as on a crash.
@@ -2198,7 +2200,7 @@ final class Library {
                         queue.finish(skipped: 1)
                         continue
                     }
-                    let details = try await viewer.reference(pending)
+                    let details = try await viewer.admitReference(pending)
                     try Task.checkCancellation()
                     guard let i = model.find(pending.id), photos[i].digest == pending.digest, photos[i].pendingStamp == pending.pendingStamp,
                           pending.pendingStamp != nil || (try? FileStamp(file)) == stamp else {

@@ -644,6 +644,8 @@ extension Imaging {
     }
 
     package func settledCanvas(_ photo: Photo, over base: CanvasFrame, main: Bool) async throws -> CanvasFrame? {
+        let release = await startPhoto(photo, .screen, bytesPerPixel: 48)
+        defer { release() }
         guard base.source == .rendered, let image = try await engine.fit(photo, keep: main, imaging: self, picture: activeOriginal(photo)) else { return nil }
         try Task.checkCancellation()
         return try CanvasFrame(renderer: base.renderer, context: context, image: CIImage(cgImage: image),
@@ -651,6 +653,9 @@ extension Imaging {
     }
 
     package func settledThumbnail(_ photo: Photo) async throws -> Preview? {
+        let release = await startPhoto(photo, .grid, bytesPerPixel: 48)
+        defer { release() }
+        try Task.checkCancellation()
         guard let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo)) else { return nil }
         try Task.checkCancellation()
         return Preview(try gridImage(image))
