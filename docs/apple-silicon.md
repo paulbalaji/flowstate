@@ -435,6 +435,11 @@ Limit this to 65 MP, charge the saved region to the shared budget and release it
 Photo records share storage until edited. Compare uses Grid's index for one or two photos and keeps its own order during Add or in stacks.
 Use existing coverage for a single brush or Subject overlay, and reuse the open camera frame for guided brushes.
 
+Shift with a flag or rating remembers the next photo by ID and uses the visible index after the mark changes the order or filter.
+Keep edits with each record. Deferring reads saved little, and Grid uses them for marks and previews.
+Both isolated SwiftUI cells and an AppKit scroll view missed 8.3 ms per arrow step.
+Preset discovery stays off the main thread. Scanning overlapped the first rating and Exposure drag.
+
 For #141, measure the native profile through delivery directly. Scaling an idle Fit by pixel count overstates the work.
 
 ### Full-size edits on Metal

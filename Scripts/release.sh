@@ -11,13 +11,21 @@ if [[ -z ${ZIG:-} && -x .build/toolchain/bin/python-zig ]]; then
 fi
 git fetch --quiet origin "refs/tags/$1:refs/tags/$1"
 # A tag passes only when some run did every job for the same app code. Scripts/ci_jobs.py sees to that.
-[[ $(gh run list --workflow checks.yml --event push --branch "$1" --commit "$(git rev-parse "$1^{commit}")" \
-    --status success --json databaseId --jq length) -gt 0 ]] || fail "CI has not passed on $1"
+commit=$(git rev-parse "$1^{commit}")
+run=$(gh run list --workflow checks.yml --event push --branch "$1" --commit "$commit" \
+    --status success --json databaseId --jq '.[0].databaseId // empty')
+[[ -n $run ]] || fail "CI has not passed on $1"
 
 work=$(mktemp -d)
 trap 'rm -R "$work"' EXIT
 mkdir "$work/source" "$work/test"
-git archive "$1" | tar -x -C "$work/source"
+git archive "$commit" | tar -x -C "$work/source"
+build="$work/source/.build"
+gh run download "$run" --name shaders --dir "$build" || fail "Missing Metal library for $1"
+[[ $(cat "$build/preview.commit") == "$commit" ]] || fail "Metal library is from a different commit"
+[[ -s $build/preview.metallib ]] || fail "Empty Metal library for $1"
+hashes=$(cd "$work/source" && shasum -a 256 Zig/preview.metal .build/preview.metallib | cut -d " " -f 1)
+[[ $(cat "$build/preview.sha256") == "$hashes" ]] || fail "preview.metal or its compiled library differs from CI"
 awk -v heading="## [$version]" '
     index($0, heading) == 1 { found = 1; next }
     found && (/^## / || /^\[[^]]*\]: /) { exit }
@@ -29,7 +37,7 @@ cat >> "$work/notes.md" <<NOTES
 Download \`flowstate-$version.zip\`, open it and move flowstate to Applications. The app isn't notarised by Apple yet, so macOS blocks it the first time. [How to open it](https://github.com/paulbalaji/flowstate/blob/$1/README.md#install)
 NOTES
 
-"$work/source/Scripts/package.sh" app-checks
+"$work/source/Scripts/package.sh" app-checks -Dmetallib="$build/preview.metallib"
 app="$work/source/.build/flowstate.app"
 binary="$app/Contents/MacOS/flowstate"
 [[ $(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist") == "$version" ]] ||

@@ -156,6 +156,16 @@ jobs:
           path: ${{ runner.temp }}/app.tar
           if-no-files-found: error
           retention-days: 1
+      - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag'
+        with:
+          name: shaders
+          include-hidden-files: true
+          path: |
+            .build/preview.commit
+            .build/preview.sha256
+            .build/preview.metallib
+          if-no-files-found: error
 
   # The rest checks the packaged app, and the library that is in it.
   install-15:

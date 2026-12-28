@@ -5,9 +5,12 @@ source_file=$1
 native=$2
 output=$3
 dir=$(dirname "$output")
-if xcrun -f metal >/dev/null 2>&1; then
+if [[ $# == 4 ]]; then
+    xxd -i -n shader "$4" > "$dir/preview.h"
+elif xcrun -f metal >/dev/null 2>&1; then
     xcrun metal -std=metal3.1 -mmacosx-version-min=14.0 -fno-fast-math -c "$source_file" -o "$dir/preview.air"
     xcrun metallib "$dir/preview.air" -o "$dir/preview.metallib"
+    shasum -a 256 "$source_file" "$dir/preview.metallib" | cut -d " " -f 1 > "$dir/preview.sha256"
     xxd -i -n shader "$dir/preview.metallib" > "$dir/preview.h"
 else
     # Command Line Tools has no offline compiler. Validate with the local

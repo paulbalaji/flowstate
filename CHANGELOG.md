@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Downloaded releases use precompiled shaders so the first edit after an update can appear sooner.
+- Holding Shift to flag or rate a photo and move on is faster near the end of a large project.
 - Export can process three photos at once when memory allows. The photo you open takes priority over work in the background.
 - Add finishes sooner on the Mac’s internal drive when the Mac has at least 16 GB of memory. You can keep browsing and editing as photos arrive.
 - The mask overlay redraws faster as you paint on large photos.

@@ -121,3 +121,5 @@ Run AppChecks with `FLOWSTATE_BACKGROUND=1` and `FLOWSTATE_HOME` set to a tempor
 `AppChecks` and `Checks` run in pieces of similar length, split by `FLOWSTATE_PART`. No check may need what another one leaves behind. In CI the first half of `Checks` must end about when `package` does, since the jobs after it need its Mac. If a piece gets much longer than the others, move the start of `checkSecondPart` or `checkThirdPart`, or correct the seconds in [HeldControlChecks.swift](../Sources/AppChecks/HeldControlChecks.swift).
 
 To save time, CI compiles Swift once for each job, in groups of files and beside the engine, and then only links. [host.sh](../Scripts/host.sh) lists what each job needs. `Scripts/release.sh` builds the app as one module, runs the workspace and controls checks on it and refuses a tag that CI hasn't passed.
+
+Each tag rebuilds and tests the app. The release uses that run’s Metal library and stops if the commit, shader source or library differs. Local builds without the Metal compiler use source.
