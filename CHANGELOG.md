@@ -11,8 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Exporting large photos as Display P3 TIFFs uses less memory.
 - Downloaded releases use precompiled shaders so the first edit after an update can appear sooner.
 - Holding Shift to flag or rate a photo and move on is faster near the end of a large project.
-- Export can process three photos at once when memory allows. The photo you open takes priority over work in the background.
-- Add finishes sooner on the Mac’s internal drive when the Mac has at least 16 GB of memory. You can keep browsing and editing as photos arrive.
+- Exporting a selection is faster. When memory allows, flowstate exports up to three photos at once and gives priority to the photo you open.
+- Adding a shoot from the internal drive is faster on Macs with at least 16 GB of memory. You can keep browsing and editing as photos arrive.
 - The mask overlay redraws faster as you paint on large photos.
 - Brush and saved masks with Follow Edges respond faster when the full RAW photo is already open.
 - Compare opens faster in large projects.
@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Zooming to 100% and exporting are faster on large photos edited with Highlights, Shadows, Clarity or Dehaze.
 - In Develop, jumping to a distant part of an edited RAW at 100% is faster after you pause to inspect the photo.
 - On Macs with at least 16 GB of memory, nearby detail comes into focus faster as you move around an edited photo without masks at 100%. With 24 GB or more, this can extend across the photo.
-- RAW photos can reopen faster in Develop and update faster in Grid after an edit. Extra RAW and Grid previews share a limit of 5 GB or 10% of free space, whichever is smaller.
+- Stepping through RAW photos in Develop is faster once flowstate has prepared their previews. Grid also updates faster after an edit. Extra RAW and Grid previews share a limit of 5 GB or 10% of free space, whichever is smaller.
 - Develop prepares for 100% after you pause on a RAW photo at Fit.
 - Loupe previews finish sooner in the background after Add.
 - Grid can update several JPEGs at once when memory allows. Missing filmstrip previews wait for a pause in Develop edits.
