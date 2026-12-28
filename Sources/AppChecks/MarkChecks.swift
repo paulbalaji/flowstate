@@ -93,7 +93,7 @@ import SwiftUI
             all.append(photo)
         }
     }
-    let catalogue = try Catalogue(at: folder.appending(path: "Project"))
+    let catalogue = try Catalogue.fixture(at: folder.appending(path: "Project"))
     try catalogue.save(all)
     let lib = try Library(catalogue: catalogue)
     let workspace = Workspace(lib: lib, projects: Projects(library: lib), canvasShade: .constant(Style.canvasShade))

@@ -189,7 +189,7 @@ private final class BarWindow: PointerWindow {
     lib.send(.full)
 
     // Nothing to develop or export without a photo.
-    let none = try SpokenView(MainView(projects: Projects(library: Library(catalogue: Catalogue(at: home.appending(path: "Empty")))), canvasShade: .constant(Style.canvasShade)),
+    let none = try SpokenView(MainView(projects: Projects(library: Library(catalogue: Catalogue.fixture(at: home.appending(path: "Empty")))), canvasShade: .constant(Style.canvasShade)),
                               size: WorkspaceLayout.minimum)
     defer { none.close() }
     let left = words.filter { word in none.all().contains { none.label($0) == word && $0.value(forKey: "accessibilityEnabled") as? Bool == true } }

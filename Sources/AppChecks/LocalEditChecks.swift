@@ -17,7 +17,7 @@ import SwiftUI
 }
 
 @MainActor func checkLocalCopies(_ root: URL) throws {
-    let catalogue = try Catalogue(at: root.appending(path: "Local settings"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Local settings"))
     let photos = try (0...1).map {
         var photo = try workspacePhoto(root.appending(path: "local-\($0).jpg"), bytes: Data([UInt8($0)]), width: 480, height: 320)
         photo.edits.masks = MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","edits":{"exposure":-1},"components":[{"id":"top","shape":{"linear":{"start":[0.0857387,0.2\#($0)],"end":[0.5,0.8]}}}]}]}"#)
@@ -69,7 +69,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
 
 @MainActor func localLibrary(_ root: URL, count: Int = 2) throws -> Library {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    let catalogue = try Catalogue(at: root.appending(path: "Project"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Project"))
     guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 480, pixelsHigh: 320, bitsPerSample: 8,
         samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
         let pixels = bitmap.bitmapData else { throw Failure("No bitmap") }

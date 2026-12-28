@@ -12,9 +12,9 @@
 
 ## Data
 
-- Originals stay ordinary files at absolute paths. The project holds paths, metadata and edits as JSON records. `Project.sqlite` in `~/Library/Application Support/flowstate` is the Default project. The `Previews` folder beside it can be rebuilt while the originals are there, and has no size limit.
-- At startup, SQLite finishes any pending writes to the earlier Default project before flowstate renames the file. Its identity and the project list entry stay the same. If both files exist, flowstate uses `Project.sqlite` and leaves the other alone.
-- `FLOWSTATE_HOME` moves the Default project, previews and settings to another folder.
+- Originals stay ordinary files at absolute paths. The project holds paths, metadata and edits as JSON records. Projects share the `Previews` folder in `~/Library/Application Support/flowstate`. Previews can be rebuilt while the originals are there.
+- `FLOWSTATE_HOME` isolates the project list, previews, settings and suggested project folder for checks.
+- Before 1.0, `EarlierProject` hands SQLite a private copy of the earlier database and its journal so recovery leaves the source alone. Only a verified project, a saved list entry and a separate backup allow the source to be removed.
 - Export checks the hash of the original before it renders. A photo whose drive is gone can still show its saved preview.
 - A photo keeps its identity while the project is open, also when its path changes.
 

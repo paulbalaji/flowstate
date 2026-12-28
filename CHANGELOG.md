@@ -8,7 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- The Default project will look empty in 0.7.0 or 0.8.0. To go back, quit flowstate. In `~/Library/Application Support/flowstate`, move `Projects/list.json` aside and rename `Project.sqlite` to `Catalogue.sqlite` without replacing any file.
+- Start with **New Project…** or drop photos, a folder or a card on Projects. Choose a name and a folder, then press Return to continue to Import.
+- Earlier photos you added without naming a project are in **Photos.flowstate** in `~/Pictures/flowstate`, with **Photos Backup.flowstate** beside it. If the name is taken, look for **Photos 2**. To go back, open the backup in your previous version of flowstate.
 - Use **Back Up Project…**, **Restore Project…** and **Export Project Metadata…** in the File menu. Only Lightroom uses the word catalogue now.
 - Import and Export keep your choices when you switch views, visit Projects or close the window. Import keeps the ticks if it can’t start copying.
 - Export follows your selection. Editing one photo in the set keeps the others. Press ⇧⌘E to take the current selection again. ⌘Z brings back a photo removed from Export.

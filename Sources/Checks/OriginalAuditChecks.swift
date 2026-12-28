@@ -89,7 +89,7 @@ extension Checks {
     }
 
     @MainActor private static func dngAuditChecks(_ template: Photo, folder: URL) async throws {
-        let db = try Catalogue(at: folder.appending(path: "DNG"))
+        let db = try Catalogue.fixture(at: folder.appending(path: "DNG"))
         let audit = OriginalAudit(cache: db.previews)
         let file = folder.appending(path: "legacy.dng")
         let bytes = try acceptedDNG

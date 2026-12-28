@@ -86,7 +86,7 @@ import os
             try (third.index == 1 ? checkSecondPart : checkThirdPart)(root, check)
             return failures == 0 ? 0 : 1
         }
-        let library = try Library(catalogue: Catalogue(at: root))
+        let library = try Library(catalogue: Catalogue.fixture(at: root))
         func key(_ input: String) throws {
             guard let action = WorkspaceShortcut.resolve(input, develop: library.develop,
                 single: library.develop || library.loupe, cropping: library.cropTool),
@@ -431,7 +431,7 @@ import os
 
 /// The numbers on the left follow flags, collections and undo.
 @MainActor private func checkTally(_ root: URL) throws {
-    let catalogue = try Catalogue(at: root.appending(path: "Tally"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Tally"))
     var photos = try (0..<4).map { try workspacePhoto(root.appending(path: "tally-\($0).CR2"), bytes: Data([UInt8($0 == 3 ? 2 : $0)])) }
     photos[0].flag = .pick
     photos[1].rating = 5
@@ -572,7 +572,7 @@ private func checkImportMode() throws {
 /// Whatever happens while an eye is held, the saved edits stay whole. Only the picture leaves the
 /// panel out, and it ends by itself with the workspace, the photo, the window or the mouse button.
 @MainActor private func checkHeldPanel(_ root: URL) throws -> Bool {
-    let catalogue = try Catalogue(at: root.appending(path: "Held"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Held"))
     var first = try workspacePhoto(root.appending(path: "held-a.CR2"), bytes: Data([1]))
     first.edits.finishing = FinishingEdits()
     first.edits.finishing?.distortion = 15
@@ -895,7 +895,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
 }
 
 @MainActor private func checkUpdatedPhotos(_ root: URL) throws {
-    let db = try Catalogue(at: root.appending(path: "Upgrade"))
+    let db = try Catalogue.fixture(at: root.appending(path: "Upgrade"))
     var negative = try workspacePhoto(root.appending(path: "offline.dng"), bytes: Data([1]), version: 2)
     negative.edits.exposure = 1
     let original = try workspacePhoto(root.appending(path: "untouched.jpg"), bytes: Data([2]), version: 2)
@@ -956,7 +956,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         try (bytes + Data([UInt8(i)])).write(to: file)
         return file
     }
-    let catalogue = try Catalogue(at: root.appending(path: "ReferencesProject"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "ReferencesProject"))
     let lib = try Library(catalogue: catalogue)
     let undo = UndoManager()
     lib.undo = undo
@@ -981,7 +981,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     guard let active = lib.active, lib.previewEdits(for: active)?.profile == .mono else { throw Failure("No preview during Add") }
     try waitFor("Add did not finish verifying the edited photo") { lib.job == nil }
     defer { lib.stopMonitoring() }
-    let saved = try Catalogue(at: root.appending(path: "ReferencesProject")).load()
+    let saved = try Catalogue.fixture(at: root.appending(path: "ReferencesProject")).load()
     guard lib.current == PathKey(last.path), saved.count == files.count,
           let photo = saved.first(where: { $0.id == PathKey(last.path) }), photo.digest == hash, !photo.needsDetails,
           photo.width == 64, photo.rating == 4, photo.edits.exposure == 1.25,
@@ -1001,7 +1001,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
           lib.active?.digest == hash else { throw Failure("Redo lost the verified edit") }
     for undoFirst in [false, true] {
         let project = root.appending(path: UUID().uuidString)
-        let interrupted = try Library(catalogue: Catalogue(at: project))
+        let interrupted = try Library(catalogue: Catalogue.fixture(at: project))
         defer { interrupted.stopMonitoring() }
         let history = UndoManager()
         interrupted.undo = history
@@ -1010,7 +1010,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         guard let item = interrupted.photos.last, item.needsDetails else { throw Failure("No unfinished photo to cancel") }
         interrupted.select(item)
         interrupted.change { $0.rating = 5 }
-        guard try Catalogue(at: project).load().contains(where: { $0.needsDetails && $0.rating == 5 }) else {
+        guard try Catalogue.fixture(at: project).load().contains(where: { $0.needsDetails && $0.rating == 5 }) else {
             throw Failure("Lost an edit before Add completed")
         }
         // Stop before the nested run loop can finish reading the last frame.
@@ -1018,7 +1018,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         if !undoFirst {
             // Open a separate copy of the saved project, as after a crash.
             let copy = root.appending(path: UUID().uuidString)
-            let saved = try Catalogue(at: copy)
+            let saved = try Catalogue.fixture(at: copy)
             let savedFirst = try workspacePhoto(files[0], bytes: Data(contentsOf: files[0]))
             try saved.save([savedFirst] + interrupted.photos.filter(\.hasPendingEdits))
             let prior = try Library(catalogue: saved)
@@ -1026,7 +1026,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
             prior.select(item)
             prior.send(.develop)
             prior.savePosition()
-            let reopened = try Library(catalogue: Catalogue(at: copy))
+            let reopened = try Library(catalogue: Catalogue.fixture(at: copy))
             defer { reopened.stopMonitoring() }
             guard reopened.job != nil, reopened.develop, reopened.active?.id == item.id,
                   reopened.active?.needsDetails == true else { throw Failure("Missing pending selection on reopen") }
@@ -1041,12 +1041,12 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         }
         if undoFirst {
             history.undo()
-            guard try !Catalogue(at: project).load().contains(where: \.needsDetails) else {
+            guard try !Catalogue.fixture(at: project).load().contains(where: \.needsDetails) else {
                 throw Failure("Undo kept an unedited provisional photo")
             }
         }
         try waitFor("Cancelling Add did not finish") { interrupted.job == nil }
-        let kept = try Catalogue(at: project).load()
+        let kept = try Catalogue.fixture(at: project).load()
         let unfinished = kept.filter(\.needsDetails)
         guard kept.map(\.id) == interrupted.photos.map(\.id),
               unfinished.map(\.url) == (undoFirst ? [] : [last]) else {
@@ -1102,7 +1102,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     let folder = root.appending(path: "CompareCopy")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
     for destination in [nil, folder] {
-        let db = try Catalogue(at: root.appending(path: UUID().uuidString))
+        let db = try Catalogue.fixture(at: root.appending(path: UUID().uuidString))
         var frames = try files.prefix(2).map { try workspacePhoto($0, bytes: Data(contentsOf: $0)) }
         frames[0].edits.exposure = 1
         try db.save(frames)
@@ -1143,7 +1143,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
 private enum Interruption { case cancel, abandon, move }
 
 @MainActor private func checkInterruptedMarks(_ root: URL, _ interruption: Interruption) throws -> Bool {
-    let db = try Catalogue(at: root.appending(path: UUID().uuidString))
+    let db = try Catalogue.fixture(at: root.appending(path: UUID().uuidString))
     let first = try workspacePhoto(root.appending(path: "prior.jpg"), bytes: Data([1]))
     try db.save([first])
     let lib = try Library(catalogue: db)
@@ -1197,7 +1197,7 @@ private enum Interruption { case cancel, abandon, move }
     let out = root.appending(path: "Card")
     try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
     for destination in [nil, out] {
-        let db = try Catalogue(at: root.appending(path: UUID().uuidString))
+        let db = try Catalogue.fixture(at: root.appending(path: UUID().uuidString))
         try db.save(files.prefix(2).map { try workspacePhoto($0, bytes: Data(contentsOf: $0)) })
         let lib = try Library(catalogue: db)
         defer { lib.stopMonitoring() }
@@ -1218,7 +1218,7 @@ private enum Interruption { case cancel, abandon, move }
     let files = (1...4).map { day.appending(path: "\($0).jpg") }
     let bytes = try (1...4).map { try Data(contentsOf: root.appending(path: "References/frame-\($0).jpg")) }
     try bytes[0].write(to: files[0])
-    let db = try Catalogue(at: root.appending(path: "Tracked project"))
+    let db = try Catalogue.fixture(at: root.appending(path: "Tracked project"))
     let lib = try Library(catalogue: db)
     defer { lib.stopMonitoring() }
     let undo = UndoManager()
@@ -1269,7 +1269,7 @@ private enum Interruption { case cancel, abandon, move }
     let whole = mixed.appending(path: "whole.jpg"), half = mixed.appending(path: "half.jpg")
     try bytes[0].write(to: whole)
     try bytes[1].prefix(20).write(to: half)
-    let other = try Library(catalogue: Catalogue(at: root.appending(path: "Mixed project")))
+    let other = try Library(catalogue: Catalogue.fixture(at: root.appending(path: "Mixed project")))
     defer { other.stopMonitoring() }
     other.ingest([whole, half], destination: nil, photographer: "", tracking: mixed)
     try waitFor("Add of a folder with a damaged file") { other.job == nil }
@@ -1309,7 +1309,7 @@ private enum Interruption { case cancel, abandon, move }
     lib.confirmRemoval()
     guard lib.error == nil, lib.photos.map(\.url) == [files[0], files[2], copy] else { throw Failure(lib.error ?? "The photo was not removed") }
     guard try offered(lib).isEmpty else { throw Failure("A removed photo is offered again") }
-    let reopened = try Library(catalogue: Catalogue(at: root.appending(path: "Tracked project")))
+    let reopened = try Library(catalogue: Catalogue.fixture(at: root.appending(path: "Tracked project")))
     defer { reopened.stopMonitoring() }
     reopened.startMonitoring()
     guard try offered(reopened).isEmpty else { throw Failure("A removed photo is offered again after reopening") }
@@ -1331,12 +1331,13 @@ let menuCheck = "--check-menu"
         try data.write(to: url)
         return try workspacePhoto(url, bytes: data, width: 1600, height: 1067)
     }
-    try Catalogue(at: home).save(photos)
+    let shootProject = try Catalogue.fixture(at: home)
+    try shootProject.save(photos)
     let other = root.appending(path: "Menu Other.flowstate")
     _ = try Catalogue.project(other, cache: home, create: true)
     var listed = ProjectList(home: home)
     _ = listed.opened(other, identity: ProjectIdentity(at: other), bookmark: nil)
-    _ = listed.opened(listed.defaultFile, identity: ProjectIdentity(at: listed.defaultFile), bookmark: nil)
+    _ = listed.opened(shootProject.file, identity: ProjectIdentity(at: shootProject.file), bookmark: nil)
     app.executableURL = Bundle.main.executableURL
     app.arguments = [menuCheck]
     app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
@@ -1349,7 +1350,7 @@ let menuCheck = "--check-menu"
     }
     // It ended like a force quit, long after the project had opened.
     var list = ProjectList(home: home)
-    guard list.records.map(\.name) == ["Default project", "Menu Other"], list.takeUnfinished() == nil else {
+    guard list.records.map(\.name) == ["Shoot", "Menu Other"], list.takeUnfinished() == nil else {
         throw Failure("A force quit blames a project that had opened")
     }
     return true
@@ -1367,7 +1368,7 @@ let menuCheck = "--check-menu"
     }
     var projects = try start("First launch never settled")
     guard projects.library == nil, projects.message == nil, projects.list.records.isEmpty,
-          !FileManager.default.fileExists(atPath: home.appending(path: "Project.sqlite").path) else {
+          !FileManager.default.fileExists(atPath: home.path) else {
         throw Failure("First launch made a catalogue nobody asked for")
     }
     let files = ["A", "B"].map { root.appending(path: "Start \($0).flowstate") }
@@ -1669,7 +1670,7 @@ let menuCheck = "--check-menu"
         .frame(width: 1320, height: 830).environment(\.controlActiveState, .key), in: window)
     defer { view.close() }
     window.orderBack(nil)
-    try waitFor("The first start doesn’t offer a project") { view.contains("New Project…") && view.texts.contains("No projects yet") }
+    try waitFor("The first start doesn’t offer a project") { view.contains("New Project…") && view.contains("Open Other…") && view.texts.contains("Create a project or drop photos, a folder or a card here.") }
     for file in files {
         projects.open(file)
         try waitFor("Cannot open \(file.lastPathComponent)") { !projects.opening && !projects.showsWall && projects.file?.lastPathComponent == file.lastPathComponent }
@@ -1837,7 +1838,7 @@ let menuCheck = "--check-menu"
     let spoken: SpokenView
 
     convenience init(_ project: URL, photo: URL, others: [Photo] = []) throws {
-        let catalogue = try Catalogue(at: project)
+        let catalogue = try Catalogue.fixture(at: project)
         try catalogue.save([workspacePhoto(photo, bytes: Data(contentsOf: photo), width: 24, height: 16)] + others)
         try self.init(Library(catalogue: catalogue))
     }
@@ -2470,10 +2471,10 @@ private struct LateField: View {
 
     // Destinations that cannot be read are no reason to keep the photographer out.
     let damaged = base.appending(path: "Damaged")
-    do { _ = try Catalogue(at: damaged) }
+    do { _ = try Catalogue.fixture(at: damaged) }
     var db: OpaquePointer?
     defer { sqlite3_close(db) }
-    guard sqlite3_open(damaged.appending(path: "Project.sqlite").path, &db) == SQLITE_OK,
+    guard sqlite3_open(damaged.appending(path: "Shoot.flowstate").path, &db) == SQLITE_OK,
           sqlite3_exec(db, "INSERT INTO catalogue_metadata VALUES('import/','{')", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot damage the destinations") }
     let other = try Stage(damaged, photo: first)
     defer { other.close() }
@@ -2499,7 +2500,7 @@ private struct LateField: View {
     let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Stopped copy", directoryHint: .isDirectory)
     let card = base.appending(path: "Card"), shoot = base.appending(path: "Shoot", directoryHint: .isDirectory), out = shoot.appending(path: "Ann")
     for folder in [card, shoot] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
-    let lib = try Library(catalogue: Catalogue(at: base.appending(path: "Project")))
+    let lib = try Library(catalogue: Catalogue.fixture(at: base.appending(path: "Project")))
     defer { lib.stopMonitoring() }
     // Nothing arrives, so the photographer's folder goes again.
     lib.ingest([card.appending(path: "gone.jpg")], destination: shoot, subfolder: "Ann", photographer: "Ann")
@@ -2979,7 +2980,7 @@ private struct LateField: View {
     for folder in [card, shoot] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
     func shot(_ name: String, _ n: Int) throws -> URL { try cardPhoto(card.appending(path: name + ".jpg"), n, xmp: true) }
     let few = try ["a", "b", "c"].enumerated().map { try shot($1, $0) }
-    let lib = try Library(catalogue: Catalogue(at: base.appending(path: "Project")))
+    let lib = try Library(catalogue: Catalogue.fixture(at: base.appending(path: "Project")))
     defer { lib.stopMonitoring() }
     func copy(_ files: [URL], to name: String) throws {
         lib.ingest(files, destination: shoot, subfolder: name, photographer: name)
@@ -3082,11 +3083,11 @@ private struct LateField: View {
     let shoot = root.resolvingSymlinksInPath().appending(path: "Card shoot", directoryHint: .isDirectory)
     let other = root.resolvingSymlinksInPath().appending(path: "Elsewhere", directoryHint: .isDirectory)
     for folder in [shoot, other] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false) }
-    let lib = try Library(catalogue: Catalogue(at: project))
+    let lib = try Library(catalogue: Catalogue.fixture(at: project))
     defer { lib.stopMonitoring() }
     for (i, credit) in ["A", "B", "A"].enumerated() {
         let file = root.appending(path: "References/frame-\(i+1).jpg")
-        let choices = try Catalogue(at: project).importDestinations()
+        let choices = try Catalogue.fixture(at: project).importDestinations()
         let saved = i == 1 ? nil : choices[credit] ?? choices[""]
         lib.ingest([file], destination: saved?.folder ?? (i == 1 ? other : shoot),
                    subfolder: i == 1 ? nil : credit, photographer: credit, saved: saved)
@@ -3095,14 +3096,14 @@ private struct LateField: View {
               lib.photos.last?.url.deletingLastPathComponent().path == (i == 1 ? other : shoot.appending(path: credit)).path else {
             throw Failure(lib.error ?? "Copy used another photographer’s folder")
         }
-        guard try Catalogue(at: project).importDestinations()[""]?.folder.path == [shoot, other, shoot][i].path else {
+        guard try Catalogue.fixture(at: project).importDestinations()[""]?.folder.path == [shoot, other, shoot][i].path else {
             throw Failure("A new photographer does not start in the last folder")
         }
     }
-    let saved = try Catalogue(at: project).importDestinations()
+    let saved = try Catalogue.fixture(at: project).importDestinations()
     guard saved["B"]?.folder.path == other.path,
           saved["B"]?.subfolder == false, saved["A"]?.subfolder == true,
-          try Catalogue(at: root.appending(path: "Separate")).importDestinations().isEmpty else {
+          try Catalogue.fixture(at: root.appending(path: "Separate")).importDestinations().isEmpty else {
         throw Failure("Copy destinations crossed projects or lost the shoot folder")
     }
     // The saved folder went away with its drive. Never make a new one in its place.
@@ -3115,7 +3116,7 @@ private struct LateField: View {
 
 @MainActor private func checkCopyRetry(_ root: URL) throws {
     let out = root.appending(path: "Retry")
-    let lib = try Library(catalogue: Catalogue(at: out))
+    let lib = try Library(catalogue: Catalogue.fixture(at: out))
     defer { lib.stopMonitoring() }
     let files = ["one", "two", "Retry"].map { root.appending(path: "\($0)/same.jpg") }
     let bytes = try Data(contentsOf: root.appending(path: "References/frame-1.jpg"))
@@ -3136,7 +3137,7 @@ private struct LateField: View {
     stale.ingest([files[0]], destination: out, photographer: "")
     try waitFor("Copy did not finish checking the restored destination") { stale.job == nil }
     guard stale.job == nil, stale.photos.isEmpty,
-          stale.error?.components(separatedBy: " · ").last == "Another project entry already uses this destination.",
+          stale.error?.components(separatedBy: " · ").last == "Another photo in this project already uses this destination.",
           try lib.catalogue.load().map(\.rating) == [5] else {
         throw Failure("Copy replaced a restored photo")
     }
@@ -3144,7 +3145,7 @@ private struct LateField: View {
 
 @MainActor private func checkCopyFamilies(_ root: URL) throws {
     let out = root.appending(path: "Families")
-    let lib = try Library(catalogue: Catalogue(at: out))
+    let lib = try Library(catalogue: Catalogue.fixture(at: out))
     var files = [URL]()
     let parts = ["CR3", "jpg", "XmP"]
     for n in 1...2 {
@@ -3208,7 +3209,7 @@ private struct LateField: View {
 @MainActor private func checkCopyFirst(_ root: URL) throws {
     let folder = root.appending(path: "First")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-    let lib = try Library(catalogue: Catalogue(at: root.appending(path: "FirstProject")))
+    let lib = try Library(catalogue: Catalogue.fixture(at: root.appending(path: "FirstProject")))
     let files = [root.appending(path: "damaged.CR3"), root.appending(path: "other.NEF")]
     for (i, file) in files.enumerated() { try Data([UInt8(i)]).write(to: file) }
     lib.ingest(files, destination: folder, photographer: "")
@@ -3223,7 +3224,7 @@ private struct LateField: View {
 }
 
 @MainActor func checkPendingSearch(_ root: URL) throws {
-    let catalogue = try Catalogue(at: root.appending(path: "Pending"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Pending"))
     let wanted = try workspacePhoto(root.appending(path: "wanted.jpg"), bytes: Data([1]))
     let hidden = try workspacePhoto(root.appending(path: "other.jpg"), bytes: Data([2]))
     // Exercise the background index with one original and many hidden copies.
@@ -3251,7 +3252,7 @@ private struct LateField: View {
         try (workspaceJPEG() + Data([UInt8(i)])).write(to: file)
         return file
     }
-    let more = try Catalogue(at: root.appending(path: "Pending more"))
+    let more = try Catalogue.fixture(at: root.appending(path: "Pending more"))
     try more.save([wanted, hidden] + (0..<20000).map { _ in hidden.copyVersion() })
     let adding = try Library(catalogue: more)
     adding.ingest(files, destination: nil, photographer: "")
@@ -3302,7 +3303,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     // The Angstrom sign and A + combining ring are equal as text. A volume
     // can store both spellings as different files in the same folder.
     let home = root.appending(path: "Twins")
-    let catalogue = try Catalogue(at: home)
+    let catalogue = try Catalogue.fixture(at: home)
     let composed = URL(string: home.absoluteString + "/%E2%84%AB.jpg")!
     let decomposed = URL(string: home.absoluteString + "/A%CC%8A.jpg")!
     var first = try workspacePhoto(composed, bytes: Data([1]))
@@ -3363,7 +3364,7 @@ func checkMixedDeliveries(_ root: URL) throws {
 
 @MainActor private func checkImportConflicts(_ root: URL) throws {
     let folder = root.appending(path: "Copies")
-    let catalogue = try Catalogue(at: folder)
+    let catalogue = try Catalogue.fixture(at: folder)
     let files = (1...7).map { root.appending(path: "conflict-\($0).jpg") }
     let originals = try files.map { file in
         let target = folder.appending(path: file.lastPathComponent)
@@ -3377,11 +3378,11 @@ func checkMixedDeliveries(_ root: URL) throws {
         lib.ingest(files, destination: folder, photographer: "")
         try waitFor("Import did not end") { lib.job == nil }
     }
-    let failures = files.map { "\($0.path) · Destination \(folder.path) · Another project entry already uses this destination." }
+    let failures = files.map { "\($0.path) · Destination \(folder.path) · Another photo in this project already uses this destination." }
     try runImport()
     guard lib.status.contains("7 failed"),
           lib.error?.components(separatedBy: "\n") == [lib.status, "7 photos · Destination \(folder.path) · " +
-            "Another project entry already uses this destination. (conflict-1.jpg, conflict-2.jpg, conflict-3.jpg and 4 more)"],
+            "Another photo in this project already uses this destination. (conflict-1.jpg, conflict-2.jpg, conflict-3.jpg and 4 more)"],
           originals.allSatisfy({ !FileManager.default.fileExists(atPath: $0.url.path) }) else {
         throw Failure("Import hid a conflict or changed an existing copy")
     }
@@ -3409,7 +3410,7 @@ func checkMixedDeliveries(_ root: URL) throws {
 @MainActor private func checkGrain(_ root: URL) throws -> Bool {
     guard hasSession, MTLCreateSystemDefaultDevice() != nil else { return false }
     // A flat field isolates the texture from the change of subject under a crop.
-    let catalogue = try Catalogue(at: root.appending(path: "Grain"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Grain"))
     let url = root.appending(path: "Grey.png")
     guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 480, pixelsHigh: 320,
             bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false,
@@ -3492,7 +3493,7 @@ func checkMixedDeliveries(_ root: URL) throws {
 
 /// Crop and Heal open, close and undo the same way.
 @MainActor private func checkTools(_ root: URL) throws {
-    let catalogue = try Catalogue(at: root.appending(path: "Tools"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Tools"))
     var photo = try workspacePhoto(root.appending(path: "tools.jpg"), bytes: Data([1]), width: 900, height: 600)
     var spots: OpaquePointer?
     defer { sg_spots_release(spots) }
@@ -3564,7 +3565,7 @@ func checkMixedDeliveries(_ root: URL) throws {
 @MainActor private func checkHeal(_ root: URL) throws {
     guard CGSessionCopyCurrentDictionary() != nil else { print("SKIP Heal · no macOS GUI session"); return }
     _ = NSApplication.shared
-    let catalogue = try Catalogue(at: root.appending(path: "Heal"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Heal"))
     let photo = try workspacePhoto(root.appending(path: "dust.jpg"), bytes: Data([1]), width: 768, height: 512)
     var other = photo
     other.virtualCopy = "copy"
@@ -3677,7 +3678,7 @@ func checkMixedDeliveries(_ root: URL) throws {
 
 @MainActor private func checkGlow(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
-    let catalogue = try Catalogue(at: root.appending(path: "Glow"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Glow"))
     var photo = try workspacePhoto(root.appending(path: "lamp.jpg"), bytes: Data([1]))
     var list = sg_glow_list()
     for style in [1, 3] as [UInt32] { _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), style) }
@@ -3758,7 +3759,7 @@ func checkMixedDeliveries(_ root: URL) throws {
 }
 
 @MainActor private func checkGlowTarget(_ root: URL) throws {
-    let catalogue = try Catalogue(at: root.appending(path: "Glow target")), jpeg = try workspaceJPEG()
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Glow target")), jpeg = try workspaceJPEG()
     let photos = try [[1, 3], [1]].enumerated().map { i, styles in
         var list = sg_glow_list()
         for style in styles { _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), UInt32(style)) }
@@ -3817,7 +3818,7 @@ func checkMixedDeliveries(_ root: URL) throws {
 }
 
 @MainActor private func checkCrop(_ root: URL) throws {
-    let catalogue = try Catalogue(at: root.appending(path: "Crop"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Crop"))
     var first = try workspacePhoto(root.appending(path: "crop-a.jpg"), bytes: Data([1]), width: 900, height: 600)
     first.edits.crop = .classic
     var second = try workspacePhoto(root.appending(path: "crop-b.jpg"), bytes: Data([2]), width: 900, height: 600)
@@ -4020,7 +4021,7 @@ func checkMixedDeliveries(_ root: URL) throws {
 }
 
 @MainActor private func checkExposureMatch(_ root: URL) throws {
-    let catalogue = try Catalogue(at: root.appending(path: "Exposure"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Exposure"))
     var items = try (0..<6).map { i in
         var p = try workspacePhoto(root.appending(path: "shot-\(i).jpg"), bytes: Data([UInt8(i)]),
                                    camera: i < 2 ? "A" : "B")
@@ -4097,7 +4098,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     preset.apply(to: &first)
     preset.apply(to: &second)
     second.edits.exposure = 1
-    let catalogue = try Catalogue(at: root.appending(path: "Detail"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Detail"))
     try catalogue.save([first, second, jpeg])
     let lib = try Library(catalogue: catalogue)
     let undo = UndoManager()
@@ -4144,7 +4145,7 @@ func checkMixedDeliveries(_ root: URL) throws {
 }
 
 @MainActor private func checkBasicReset(_ root: URL) throws {
-    let catalogue = try Catalogue(at: root.appending(path: "Basic"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Basic"))
     var first = try workspacePhoto(root.appending(path: "first.jpg"), bytes: Data([1]))
     first.edits.exposure = 1
     first.edits.tint = 20
@@ -4215,7 +4216,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     let resetPhotos = lib.photos.map(\.edits)
     var writer: OpaquePointer?
     defer { sqlite3_close(writer) }
-    guard sqlite3_open(root.appending(path: "Basic/Project.sqlite").path, &writer) == SQLITE_OK else {
+    guard sqlite3_open(root.appending(path: "Basic/Shoot.flowstate").path, &writer) == SQLITE_OK else {
         throw Failure("Cannot open test writer")
     }
     // Neither a failed rating nor the transient slider preview should
@@ -4260,7 +4261,7 @@ func checkMixedDeliveries(_ root: URL) throws {
 }
 
 @MainActor private func checkMixers(_ root: URL) throws {
-    let catalogue = try Catalogue(at: root.appending(path: "Mixers"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Mixers"))
     let first = try workspacePhoto(root.appending(path: "colour.jpg"), bytes: Data([1]))
     var second = try workspacePhoto(root.appending(path: "mono.jpg"), bytes: Data([2]))
     second.edits.basic = BasicEdits()
@@ -4304,7 +4305,7 @@ func checkMixedDeliveries(_ root: URL) throws {
 }
 
 @MainActor private func checkProfiles(_ root: URL) throws {
-    let catalogue = try Catalogue(at: root.appending(path: "Profiles"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Profiles"))
     let first = try workspacePhoto(root.appending(path: "a.arw"), bytes: Data([1]), camera: "ILCE-7M4")
     let second = try workspacePhoto(root.appending(path: "b.dng"), bytes: Data([2]), camera: "LEICA Q3")
     let jpeg = try workspacePhoto(root.appending(path: "c.jpg"), bytes: Data([3]))
@@ -4368,7 +4369,7 @@ func checkMixedDeliveries(_ root: URL) throws {
 }
 
 @MainActor private func checkAutoTarget(_ root: URL) throws {
-    let catalogue = try Catalogue(at: root.appending(path: "Meter"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Meter"))
     let image = CIImage(color: CIColor(red: 0.2, green: 0.2, blue: 0.2))
         .cropped(to: CGRect(x: 0, y: 0, width: 64, height: 64))
     let file = root.appending(path: "meter.jpg")
@@ -4705,8 +4706,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     library.scope = .folder(archive.deletingLastPathComponent().path)
     library.includeSubfolders = false
     if hasSession { library.heldPanel = "Basic" }
-    _ = try Catalogue(at: home)
-    projects.open(projects.list.defaultFile)
+    projects.open(try Catalogue.fixture(at: home).file)
     guard projects.opening && projects.busy else { throw Failure("The project opened synchronously") }
     try waitFor("Project did not finish opening") { !projects.opening }
     guard projects.library !== library else { throw Failure("Project did not open") }
@@ -4726,7 +4726,7 @@ func checkMixedDeliveries(_ root: URL) throws {
 /// Real mouse events on the curve, its handles and a colour wheel.
 @MainActor private func checkPhotoDrags(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
-    let catalogue = try Catalogue(at: root.appending(path: "PhotoDrags"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "PhotoDrags"))
     let photo = try workspacePhoto(root.appending(path: "drag.jpg"), bytes: Data([1]))
     try catalogue.save([photo])
     let lib = try Library(catalogue: catalogue)
@@ -4876,7 +4876,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard hasSession else { return false }
     let jpeg = try workspaceJPEG(), url = root.appending(path: "typed.jpg")
     try jpeg.write(to: url)
-    let catalogue = try Catalogue(at: root.appending(path: "TypedNumber"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "TypedNumber"))
     try catalogue.save([workspacePhoto(url, bytes: jpeg, width: 24, height: 16)])
     let lib = try Library(catalogue: catalogue)
     lib.send(.develop)
@@ -4954,7 +4954,7 @@ func checkMixedDeliveries(_ root: URL) throws {
 @MainActor private func checkSliderKeys(_ root: URL) throws -> String {
     guard hasSession else { return "SKIP slider keys · no macOS GUI session" }
     _ = NSApplication.shared
-    let catalogue = try Catalogue(at: root.appending(path: "SliderKeys"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "SliderKeys"))
     // A missing picture cannot accept slider changes.
     let jpeg = try workspaceJPEG()
     let photos = try (0...2).map { i in
@@ -5325,7 +5325,7 @@ func checkMixedDeliveries(_ root: URL) throws {
               let corner = NSBitmapImageRep(cgImage: image).colorAt(x: inset, y: inset) else { throw Failure("No profile plate") }
         return corner.alphaComponent
     }
-    let catalogue = try Catalogue(at: root.appending(path: "ProfilePlate"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "ProfilePlate"))
     let photo = try workspacePhoto(root.appending(path: "offline.dng"), bytes: Data())
     try catalogue.save([photo])
     let lib = try Library(catalogue: catalogue)
@@ -5343,11 +5343,11 @@ func checkMixedDeliveries(_ root: URL) throws {
     let file = root.appending(path: "Reach.xmp")
     try Data(#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Exposure2012="+1.00"/></rdf:RDF></x:xmpmeta>"#.utf8).write(to: file)
     guard let preset = Preset.discover(in: [file]).presets.first else { throw Failure("No preset") }
-    let catalogue = try Catalogue(at: root.appending(path: "Reach"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Reach"))
     let photos = try (0...2).map { try workspacePhoto(root.appending(path: "reach-\($0).jpg"), bytes: Data([UInt8($0)])) }
     try catalogue.save(photos)
     let personal = PersonalPresets(root: root.appending(path: "Presets"))
-    let other = try Catalogue(at: root.appending(path: "Author"))
+    let other = try Catalogue.fixture(at: root.appending(path: "Author"))
     var source = photos[0]
     source.edits.exposure = 1
     try other.save([source])
@@ -5479,7 +5479,7 @@ private func checkImportSafety() throws -> Bool {
     let shoot = root.appending(path: "Dialogue"), nested = shoot.appending(path: "Nested")
     var top = try workspacePhoto(shoot.appending(path: "top.jpg"), bytes: Data([1])), below = try workspacePhoto(nested.appending(path: "below.jpg"), bytes: Data([2]))
     (top.photographer, below.photographer) = ("Sam", "Alex")
-    let catalogue = try Catalogue(at: root.appending(path: "Dialogues"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Dialogues"))
     try catalogue.save([top, below])
     let lib = try Library(catalogue: catalogue)
     guard let place = lib.folderRows.first(where: { $0.path.hasSuffix("/Dialogue") })?.path ?? lib.folderRows.first?.path else { throw Failure("No folder") }
@@ -5513,7 +5513,7 @@ private func checkImportSafety() throws -> Bool {
 }
 
 @MainActor private func checkCreditFilter(_ root: URL) throws -> Bool {
-    let catalogue = try Catalogue(at: root.appending(path: "Credits"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Credits"))
     var named = try workspacePhoto(root.appending(path: "credit-a.jpg"), bytes: Data([1]))
     var other = try workspacePhoto(root.appending(path: "credit-b.jpg"), bytes: Data([2]))
     try catalogue.save([named, other])
@@ -5536,7 +5536,7 @@ private func checkImportSafety() throws -> Bool {
 
 @MainActor private func checkRemovalAfterUndo(_ root: URL) throws -> Bool {
     let folder = root.appending(path: "Undo during removal")
-    let catalogue = try Catalogue(at: folder)
+    let catalogue = try Catalogue.fixture(at: folder)
     let photo = try workspacePhoto(folder.appending(path: "Frame.jpg"), bytes: Data([1]))
     let copy = photo.copyVersion()
     try catalogue.save([photo, copy])
@@ -5557,7 +5557,7 @@ private func checkImportSafety() throws -> Bool {
     undo.beginUndoGrouping()
     library.confirmRemoval()
     undo.endUndoGrouping()
-    let saved = try Catalogue(at: folder).load()
+    let saved = try Catalogue.fixture(at: folder).load()
     guard !restored || Set(saved.map(\.id)) == [photo.id, copy.id] else {
         throw Failure("The old confirmation separated a restored copy from its original or removed both")
     }
@@ -5566,7 +5566,7 @@ private func checkImportSafety() throws -> Bool {
 
 @MainActor private func checkCurrentMatch(_ root: URL) throws -> Bool {
     let folder = root.appending(path: "Undo during lookup")
-    let catalogue = try Catalogue(at: folder)
+    let catalogue = try Catalogue.fixture(at: folder)
     let bytes = try workspaceJPEG()
     let photo = try workspacePhoto(root.appending(path: "Match.jpg"), bytes: bytes)
     try bytes.write(to: photo.url)
@@ -5598,7 +5598,7 @@ private func checkImportSafety() throws -> Bool {
 
 @MainActor private func checkRestoredReplacement(_ root: URL) throws -> Bool {
     let folder = root.appending(path: "Retry after Undo")
-    let db = try Catalogue(at: folder)
+    let db = try Catalogue.fixture(at: folder)
     let jpeg = try workspaceJPEG()
     let camera = try workspacePhoto(folder.appending(path: "Print-0001.JPG"), bytes: jpeg)
     try jpeg.write(to: camera.url)
@@ -5653,7 +5653,7 @@ private func checkImportSafety() throws -> Bool {
     let jpeg = try workspaceJPEG()
     let photo = try workspacePhoto(root.appending(path: folder.lastPathComponent + ".jpg"), bytes: jpeg, width: 24, height: 16)
     try jpeg.write(to: photo.url)
-    let catalogue = try Catalogue(at: root.appending(path: UUID().uuidString))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: UUID().uuidString))
     try catalogue.save([photo])
     let lib = try Library(catalogue: catalogue)
     var options = ExportOptions()
@@ -5765,7 +5765,7 @@ private func checkImportSafety() throws -> Bool {
     }
 
     // The picture from 0.5.2, while the drive is away.
-    let catalogue = try Catalogue(at: folder.appending(path: "Project"))
+    let catalogue = try Catalogue.fixture(at: folder.appending(path: "Project"))
     try catalogue.save([raw])
     let lib = try Library(catalogue: catalogue)
     guard let name = lib.viewer.engineProxy(raw) else { throw Failure("Missing preview name") }
@@ -5822,7 +5822,7 @@ private func checkImportSafety() throws -> Bool {
 @MainActor private func checkStalledReopen(_ root: URL) throws -> Bool {
     // Hold the catalogue read at SQLite, without a real stalled volume.
     let folder = root.appending(path: "Delayed")
-    let db = try Catalogue(at: folder)
+    let db = try Catalogue.fixture(at: folder)
     let photos = try (1...2).map { try workspacePhoto(folder.appending(path: "\($0).jpg"), bytes: Data([UInt8($0)])) }
     try db.save(photos)
     let last = try Library(catalogue: db)
@@ -5835,20 +5835,20 @@ private func checkImportSafety() throws -> Bool {
         if let previous { setenv("FLOWSTATE_HOME", previous, 1) }
         else { unsetenv("FLOWSTATE_HOME") }
     }
-    let current = try Library(catalogue: Catalogue(at: root.appending(path: "Current")))
+    let current = try Library(catalogue: Catalogue.fixture(at: root.appending(path: "Current")))
     let projects = Projects(library: current)
     var writer: OpaquePointer?
     defer { sqlite3_close(writer) }
-    guard sqlite3_open(folder.appending(path: "Project.sqlite").path, &writer) == SQLITE_OK,
+    guard sqlite3_open(folder.appending(path: "Shoot.flowstate").path, &writer) == SQLITE_OK,
           sqlite3_exec(writer, "BEGIN EXCLUSIVE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot hold project open") }
-    projects.open(projects.list.defaultFile)
+    projects.open(db.file)
     try nextTurn("The window did not respond while the catalogue was locked")
     guard projects.opening else { throw Failure("Blocked project read held the window") }
     projects.stopOpening()
     guard !projects.busy, projects.library === current, sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else {
         throw Failure("Stopping a blocked open replaced the current project")
     }
-    projects.open(projects.list.defaultFile)
+    projects.open(db.file)
     try waitFor("Reopen did not finish after the drive returned") { !projects.opening }
     guard let lib = projects.library, lib.develop, lib.current == photos[1].id,
           lib.cull(.rate(5, advance: false)), try db.load().map(\.rating) == [0, 5] else {
@@ -5859,7 +5859,7 @@ private func checkImportSafety() throws -> Bool {
 
 @MainActor private func checkStalledExport(_ root: URL) throws -> Bool {
     let folder = root.appending(path: "Blocked")
-    let catalogue = try Catalogue(at: folder)
+    let catalogue = try Catalogue.fixture(at: folder)
     let jpeg = try workspaceJPEG()
     let photos = try ["first", "next"].map { name in
         let file = root.appending(path: name + ".jpg")
@@ -5913,7 +5913,7 @@ private func checkImportSafety() throws -> Bool {
     undo.beginUndoGrouping()
     lib.change([photos[0].id]) { $0.edits.exposure = 1 }
     undo.endUndoGrouping()
-    guard try Catalogue(at: folder).load().first(where: { $0.id == photos[0].id })?.edits.exposure == 1 else {
+    guard try Catalogue.fixture(at: folder).load().first(where: { $0.id == photos[0].id })?.edits.exposure == 1 else {
         throw Failure("Edit blocked by replacement")
     }
     lib.select(lib.photos[0])
@@ -5944,10 +5944,10 @@ private func checkImportSafety() throws -> Bool {
         if let previous { setenv("FLOWSTATE_HOME", previous, 1) }
         else { unsetenv("FLOWSTATE_HOME") }
     }
-    _ = try Catalogue(at: root.appending(path: "BlockedSwitch"))
+    let otherProject = try Catalogue.fixture(at: root.appending(path: "BlockedSwitch"))
     let projects = Projects(library: lib)
     try waitFor("Cannot switch projects while the drive is blocked") { !projects.busy }
-    projects.open(projects.list.defaultFile)
+    projects.open(otherProject.file)
     try waitFor("Cannot close the old project") { !projects.opening }
     guard projects.library !== lib, lib.exportSummary == nil else { throw Failure("Unverified export reported") }
     var search: Result<OriginalSearch, Error>?
@@ -5993,7 +5993,7 @@ private func checkImportSafety() throws -> Bool {
         guard let result else { throw Failure(name) }
         return try result.get()
     }
-    let catalogue = try Catalogue(at: folder.appending(path: "Catalogue"))
+    let catalogue = try Catalogue.fixture(at: folder.appending(path: "Catalogue"))
     let lib = try Library(catalogue: catalogue)
     try catalogue.save(result("Reading the photos") { [worker = lib.worker] in
         var photos = [Photo]()
@@ -6102,7 +6102,7 @@ private func checkImportSafety() throws -> Bool {
 
     // Copying in from a card stops the same way.
     let copies = try destination("Copies")
-    let importer = try Library(catalogue: Catalogue(at: folder.appending(path: "Import"))), importing = Projects(library: importer)
+    let importer = try Library(catalogue: Catalogue.fixture(at: folder.appending(path: "Import"))), importing = Projects(library: importer)
     importer.ingest(originals, destination: copies, photographer: "")
     try waitFor("Nothing was copied") { try !files(copies).isEmpty }
     guard try quit(importer, importing, answer: true).asked.first == "Quit while importing?", importer.job == nil,
@@ -6115,20 +6115,20 @@ private func checkImportSafety() throws -> Bool {
     }
     // Adding photos where they are takes as long on a big folder. The folder is tracked, so the rest comes back.
     let shots = try manager.contentsOfDirectory(at: arrivals, includingPropertiesForKeys: nil), project = folder.appending(path: "Adding")
-    let adder = try Library(catalogue: Catalogue(at: project)), adding = Projects(library: adder)
+    let adder = try Library(catalogue: Catalogue.fixture(at: project)), adding = Projects(library: adder)
     defer { adder.stopMonitoring() }
     adder.ingest(shots, destination: nil, photographer: "", tracking: arrivals)
     try waitFor("Nothing was added") { adder.status.hasPrefix("Adding") && !adder.status.hasPrefix("Adding 1 ") }
     guard try quit(adder, adding, answer: false).asked.contains(where: { $0.hasSuffix("haven’t been imported yet.") }), adder.job != nil else { throw Failure("Quit during Add does not ask") }
-    guard try quit(adder, adding, answer: true).ends, adder.job == nil, try Catalogue(at: project).trackedFolders().map(\.path) == [arrivals.path] else {
+    guard try quit(adder, adding, answer: true).ends, adder.job == nil, try Catalogue.fixture(at: project).trackedFolders().map(\.path) == [arrivals.path] else {
         throw Failure("Quit during Add forgets the folder to track")
     }
-    let added = try Catalogue(at: project).load().count
+    let added = try Catalogue.fixture(at: project).load().count
     adder.monitor?.resume()
     try waitFor("The rest does not wait for review: \(adder.newPhotos.count) of \(total - added)") { !adder.scanningFolders && adder.newPhotos.count == total - added }
 
     // A review is one batch. It keeps asking until that batch is in the catalogue, and quitting keeps the checked copies.
-    let reviewer = try Library(catalogue: Catalogue(at: folder.appending(path: "Review"))), reviewing = Projects(library: reviewer)
+    let reviewer = try Library(catalogue: Catalogue.fixture(at: folder.appending(path: "Review"))), reviewing = Projects(library: reviewer)
     defer { reviewer.stopMonitoring() }
     reviewer.trackFolder(arrivals)
     try waitFor("The folder is not tracked") { reviewer.job == nil }
@@ -6143,7 +6143,7 @@ private func checkImportSafety() throws -> Bool {
         throw Failure("Quitting counts a review that is not saved yet")
     }
     guard try quit(reviewer, reviewing, answer: true).asked.count == 4, reviewer.job == nil else { throw Failure("Quit during a review") }
-    let saved = try Catalogue(at: folder.appending(path: "Review")).load()
+    let saved = try Catalogue.fixture(at: folder.appending(path: "Review")).load()
     guard try whole(reviewed) == total, saved.count >= 2, saved.count < total,
           saved.allSatisfy({ $0.url.deletingLastPathComponent().lastPathComponent == "Reviewed" }) else {
         throw Failure("Quitting during a review saved \(saved.count) of its checked copies")
@@ -6166,7 +6166,7 @@ private func checkImportSafety() throws -> Bool {
     let jpeg = try workspaceJPEG()
     let photos = try ["one", "two"].map { try workspacePhoto(originals.appending(path: $0 + ".jpg"), bytes: jpeg, width: 24, height: 16) }
     try jpeg.write(to: photos[0].url)   // The other original is missing.
-    let catalogue = try Catalogue(at: root.appending(path: "Marks"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Marks"))
     try catalogue.save(photos)
     let lib = try Library(catalogue: catalogue)
     func finish() throws {
@@ -6253,7 +6253,7 @@ private func checkImportSafety() throws -> Bool {
 
     // A replacement may have become an original since Export Again prepared
     // the batch. Recheck the live catalogue on confirmation and on retry.
-    let store = try Catalogue(at: root.appending(path: "Repeat"))
+    let store = try Catalogue.fixture(at: root.appending(path: "Repeat"))
     try store.save([photos[0]])
     let repeating = try Library(catalogue: store)
     undo.removeAllActions()
@@ -6325,7 +6325,7 @@ private func checkImportSafety() throws -> Bool {
     // One photo, two files. The RAW copy succeeds and the JPEG cannot be rendered.
     let raw = try workspacePhoto(originals.appending(path: "three.dng"), bytes: Data([1, 2, 3]))
     try Data([1, 2, 3]).write(to: raw.url)
-    let both = try Library(catalogue: { let store = try Catalogue(at: root.appending(path: "Both")); try store.save([raw]); return store }())
+    let both = try Library(catalogue: { let store = try Catalogue.fixture(at: root.appending(path: "Both")); try store.save([raw]); return store }())
     both.selected = [raw.id]
     var options = ExportOptions()
     options.format = .both
@@ -6352,7 +6352,7 @@ private func checkImportSafety() throws -> Bool {
 /// The right panel as VoiceOver meets it.
 @MainActor private func checkPanelMemory(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
-    let catalogue = try Catalogue(at: root.appending(path: "Memory"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Memory"))
     var photo = try workspacePhoto(root.appending(path: "memory.jpg"), bytes: Data([1]))
     photo.edits.exposure = 1
     try catalogue.save([photo])
@@ -6494,7 +6494,7 @@ private final class CountedHost<Content: View>: NSHostingView<Content> {
 }
 
 @MainActor private func checkCredits(_ root: URL) throws {
-    let catalogue = try Catalogue(at: root.appending(path: "Credit"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Credit"))
     var first = try workspacePhoto(root.appending(path: "a.jpg"), bytes: Data([1]))
     var second = try workspacePhoto(root.appending(path: "b.jpg"), bytes: Data([2]))
     // Read two spellings from old records, including a duplicate on one photo.

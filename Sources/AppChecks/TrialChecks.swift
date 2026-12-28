@@ -25,7 +25,7 @@ import GrainZig
         return try workspacePhoto(url, bytes: data, width: 300, height: 200)
     }
     try prepare(&items)
-    let catalogue = try Catalogue(at: root.appending(path: "Catalogue"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Catalogue"))
     try catalogue.save(items)
     let lib = try Library(catalogue: catalogue), undo = UndoManager()
     undo.groupsByEvent = false
@@ -95,7 +95,7 @@ import GrainZig
 
     // Another project waits, like behind any other dialogue.
     _ = try begin(lib, saved)
-    projects.open(projects.list.defaultFile)
+    projects.open(root.appending(path: "Other.flowstate"))
     guard projects.library === lib, !projects.opening, lib.error != nil, try edits(lib) == before else { throw Failure("Try let another project open") }
     lib.cancelPresentation()
     lib.cancelPresentation()
@@ -290,7 +290,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
         if i % 4 == 3 { photo.edits.glow = model.edits.glow; photo.edits.framing = model.edits.framing }
         return photo
     }
-    let catalogue = try Catalogue(at: root.appending(path: "Catalogue"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Catalogue"))
     try catalogue.save(items)
     let lib = try Library(catalogue: catalogue), undo = UndoManager(), personal = PersonalPresets(root: root.appending(path: "Presets"))
     undo.groupsByEvent = false
@@ -343,7 +343,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     guard let sample = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg") else { throw Failure("No sample photo") }
     let folder = root.appending(path: "Try screen"), data = try Data(contentsOf: sample)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let catalogue = try Catalogue(at: folder.appending(path: "Project"))
+    let catalogue = try Catalogue.fixture(at: folder.appending(path: "Project"))
     let photos = try (0..<4).map { i in
         let url = folder.appending(path: "photo-\(i).jpg")
         try (data + Data([UInt8(i)])).write(to: url)

@@ -460,7 +460,7 @@ extension Checks {
         do {
             _ = try Catalogue.project(file, cache: folder, rendering: 2)
             throw Failure("Version 2 opened the updated catalogue")
-        } catch let error as Failure where error.localizedDescription == "A newer version of flowstate updated this project. Open it with that version." {}
+        } catch let error as Failure where error.localizedDescription == "Made with a newer version of flowstate. Update to open it." {}
     }
 
     private static func recordChecks(_ folder: URL) async throws {
@@ -665,13 +665,10 @@ extension Checks {
             _ = try JSONDecoder().decode(Photo.self, from: Data(text(file, "SELECT record FROM photos").utf8))
             throw Failure("Expected a record this build cannot decode")
         } catch is DecodingError {}
-        let bytes = try Data(contentsOf: file), home = folder.appending(path: "Home")
-        try manager.createDirectory(at: home, withIntermediateDirectories: false)
-        try manager.copyItem(at: file, to: home.appending(path: "Project.sqlite"))
+        let bytes = try Data(contentsOf: file)
         let backup = folder.appending(path: "Refused.flowstate")
         let refused: [(String, () async throws -> Void)] = [
             ("project", { _ = try Catalogue.project(file, cache: cache) }),
-            ("default catalogue", { _ = try Catalogue(at: home) }),
             ("backup", { try await Catalogue.restore(from: file, to: backup) })
         ]
         for (name, open) in refused {
@@ -680,11 +677,11 @@ extension Checks {
                 throw Failure("Opened a newer \(name)")
             } catch {
                 try expect(error.localizedDescription ==
-                           "A newer version of flowstate updated this project. Open it with that version.",
+                           "Made with a newer version of flowstate. Update to open it.",
                            "a newer \(name) is refused, found \(error.localizedDescription)")
             }
         }
-        try expect(try Data(contentsOf: file) == bytes && Data(contentsOf: home.appending(path: "Project.sqlite")) == bytes &&
+        try expect(try Data(contentsOf: file) == bytes &&
                    !manager.fileExists(atPath: backup.path), "and its bytes stay the same")
 
         // Offline, the next renderer shows the last saved picture.

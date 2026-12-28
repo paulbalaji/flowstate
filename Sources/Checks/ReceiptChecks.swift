@@ -5,7 +5,7 @@ import SQLite3
 extension Checks {
     @MainActor static func receiptChecks(_ original: Photo, raw: Photo, engine: Imaging, folder: URL) async throws {
         let root = folder.appending(path: "Receipts")
-        let catalogue = try Catalogue(at: root)
+        let catalogue = try Catalogue.fixture(at: root)
         let journal = Catalogue.Journal(catalogue)
         func receipts(_ url: URL, in library: Catalogue) async throws -> [ExportRecord] {
             let result = try await Catalogue.Journal(library).findOriginal(url, in: library.load(), engine: engine)
@@ -30,7 +30,7 @@ extension Checks {
             guard let url = report.written.first else { throw Failure("Missing delivery. \(report.failed)") }
             let renamed = root.appending(path: UUID().uuidString)
             try FileManager.default.moveItem(at: url, to: renamed)
-            let records = try await receipts(renamed, in: Catalogue(at: root))
+            let records = try await receipts(renamed, in: Catalogue.fixture(at: root))
             guard let record = records.first else { throw Failure("Missing export record") }
             try expect(records.count == 1 && record.photo.url == copy.url && record.photo.virtualCopy == copy.virtualCopy &&
                        record.photo.digest == copy.digest && record.edits == delivered && record.settings == options &&
@@ -58,7 +58,7 @@ extension Checks {
         let stale = try await engine.prepareExport([copy], catalogue: [original], folder: root, options: options) { _ in
             throw POSIXError(.ENOTSUP)
         }
-        let other = Catalogue.Journal(try Catalogue(at: root))
+        let other = Catalogue.Journal(try Catalogue.fixture(at: root))
         try catalogue.save([original.copyVersion()])
         let refused = try await engine.export(stale, journal: other)[0]
         try expect(try refused.failed == ["\(file.lastPathComponent) · The project changed elsewhere. Reopen it before saving."] &&
@@ -72,7 +72,7 @@ extension Checks {
         do {
             var reader: OpaquePointer?
             defer { sqlite3_close(reader) }
-            guard sqlite3_open(root.appending(path: "Project.sqlite").path, &reader) == SQLITE_OK,
+            guard sqlite3_open(root.appending(path: "Shoot.flowstate").path, &reader) == SQLITE_OK,
                   sqlite3_exec(reader, "BEGIN; SELECT * FROM photos", nil, nil, nil) == SQLITE_OK else { throw Failure("Missing reader") }
             let reports = try await engine.export(stale, journal: journal)
             let report = reports[0]

@@ -10,7 +10,7 @@ extension Checks {
         let cache = folder.appending(path: "Fresh previews")
         try manager.createDirectory(at: originals, withIntermediateDirectories: true)
         defer { try? manager.removeItem(at: folder) }
-        let library = try Catalogue(at: folder.appending(path: "Default"))
+        let library = try Catalogue.fixture(at: folder.appending(path: "Source"))
         let source = originals.appending(path: "frame.jpg")
         try fixture(at: source, stripes: true)
         var master = try await Imaging(previews: library.previews).ingest(source)
@@ -31,7 +31,7 @@ extension Checks {
         try await expectError("tracking rejects non-file URLs") {
             try library.saveTrackedFolders([URL(string: "https://example.invalid/photos")!])
         }
-        try expect(try Catalogue(at: folder.appending(path: "Default")).trackedFolders() == tracked,
+        try expect(try Catalogue.fixture(at: folder.appending(path: "Source")).trackedFolders() == tracked,
                    "tracked folders preserve order and offline paths on reopen")
         try library.save([master, copy])
         try library.saveFilters(filters)
@@ -42,16 +42,16 @@ extension Checks {
         newer.rating = 1
         invalid.edits.exposure = .nan
         try await expectError("interrupted multi-photo save rolls back") { try library.save([newer, invalid]) }
-        let snapshot = folder.appending(path: "Default.flowstate")
+        let snapshot = folder.appending(path: "Snapshot.flowstate")
         try await library.backup(to: snapshot)
         try library.save([newer])
         try library.saveFilters([])
         try library.saveTrackedFolders([])
         let project = try Catalogue.project(snapshot, cache: cache)
         try expect(try project.trackedFolders() == tracked && library.trackedFolders().isEmpty,
-                   "clearing tracked folders leaves the default catalogue backup unchanged")
+                   "clearing tracked folders leaves the backup unchanged")
         try expect(try project.load().first?.rating == 5 && project.savedFilters() == filters,
-                   "default backup opens independently and contains only committed changes")
+                   "backup opens independently and contains only committed changes")
 
         let backup = folder.appending(path: "Backup.flowstate")
         try await project.backup(to: backup)

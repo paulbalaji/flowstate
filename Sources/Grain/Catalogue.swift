@@ -359,9 +359,8 @@ package final class Catalogue {
     var atOriginalPath: Bool { sg_catalogue_at_path(db) }
     package let previews: URL
 
-    let file: URL
+    package let file: URL
     private(set) var openedIdentity: FileStamp.Identity?
-    package let projectURL: URL?
     private let rendering: Int
 
     // A restored backup can have the same path and photos but is a different file.
@@ -381,8 +380,11 @@ package final class Catalogue {
     }
     package private(set) var upgrade: Upgrade?
 
-    package convenience init(at root: URL) throws {
-        try self.init(file: root.appending(path: ProjectList.defaultName), cache: root, project: false, create: true, rendering: Rendering.current)
+    /// A disposable project shared by checks and local tools.
+    package static func fixture(at root: URL) throws -> Catalogue {
+        let file = root.appending(path: "Shoot.flowstate")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        return try project(file, cache: root, create: !FileManager.default.fileExists(atPath: file.path))
     }
 
     // Tests stand in for the build with the next renderer through rendering.
@@ -394,23 +396,22 @@ package final class Catalogue {
             // Publish a complete, closed database. Never open an existing destination as a new project.
             let temporary = file.deletingLastPathComponent().appending(path: ".\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: temporary) }
-            _ = try Catalogue(file: temporary, cache: cache, project: true, create: true, rendering: rendering)
+            _ = try Catalogue(file: temporary, cache: cache, create: true, rendering: rendering)
             try Task.checkCancellation()
             try publishProject(temporary, to: file)
         }
-        return try Catalogue(file: file, cache: cache, project: true, create: false, rendering: rendering)
+        return try Catalogue(file: file, cache: cache, create: false, rendering: rendering)
     }
 
-    private init(file: URL, cache: URL, project: Bool, create: Bool, rendering: Int) throws {
+    private init(file: URL, cache: URL, create: Bool, rendering: Int) throws {
         self.file = file
         self.rendering = rendering
-        projectURL = project ? file : nil
         // Projects share these previews. PreviewKey names each file.
         previews = cache.appending(path: "Previews")
         try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: true)
         location = WriteLocation(file.deletingLastPathComponent())
         var handle: OpaquePointer?
-        guard sg_catalogue_open(file.path, project, create, Int64(rendering), &handle) == 0, let handle else {
+        guard sg_catalogue_open(file.path, create, Int64(rendering), &handle) == 0, let handle else {
             // A failed open still hands over its message and must be closed. deinit does not run here.
             defer { sg_catalogue_close(handle) }
             throw location.catalogueFailure(handle)
@@ -438,11 +439,10 @@ package final class Catalogue {
         guard !Self.needsRecovery(file) else { throw Failure("This project needs recovery. Open it first.") }
         self.file = file
         rendering = Rendering.current
-        projectURL = ProjectList.isDefault(file) ? nil : file
         previews = cache.appending(path: "Previews")
         location = WriteLocation(file.deletingLastPathComponent())
         var handle: OpaquePointer?
-        guard sg_catalogue_read(file.path, projectURL != nil, Int64(rendering), &handle) == 0, let handle else {
+        guard sg_catalogue_read(file.path, Int64(rendering), &handle) == 0, let handle else {
             defer { sg_catalogue_close(handle) }
             throw location.catalogueFailure(handle)
         }
@@ -466,9 +466,6 @@ package final class Catalogue {
             return lstat(file.path + suffix, &info) == 0
         }
     }
-
-    /// Whether this Default catalogue holds nothing at all. True only if that is certain.
-    static func isUntouched(_ file: URL) -> Bool { !needsRecovery(file) && sg_catalogue_untouched(file.path) }
 
     deinit {
         // A project can live on a removable drive. Transfer sole ownership
@@ -564,7 +561,7 @@ package final class Catalogue {
             upgrade = Upgrade(slots: affected, rawReview: rawReview, changedRAW: changedRAW,
                               uncertainRAW: uncertainRAW, backup: backup)
         }
-        closeInBackground = projectURL != nil
+        closeInBackground = true
         return photos
     }
 

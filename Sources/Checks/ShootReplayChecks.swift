@@ -297,7 +297,7 @@ extension Checks {
     }
 
     private static func versionRelinkChecks(folder: URL, engine: Imaging) async throws {
-        let db = try Catalogue(at: folder.appending(path: "Versions"))
+        let db = try Catalogue.fixture(at: folder.appending(path: "Versions"))
         let source = folder.appending(path: "Original.jpg")
         try fixture(at: source, stripes: false)
         let master = try await engine.ingest(source)

@@ -48,7 +48,7 @@ extension Checks {
         do {
             _ = try Catalogue.project(file, cache: folder, rendering: 4)
             throw Failure("Older build opened the brush catalogue")
-        } catch let error as Failure where error.localizedDescription == "A newer version of flowstate updated this project. Open it with that version." {}
+        } catch let error as Failure where error.localizedDescription == "Made with a newer version of flowstate. Update to open it." {}
 
         let brush = try await engine.brush(photo, target: .new)
         try brush.down(tip)
@@ -211,7 +211,7 @@ extension Checks {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let library = try Catalogue(at: folder)
+        let library = try Catalogue.fixture(at: folder)
         let source = folder.appending(path: "60MP.jpg")
         let engine = Imaging(previews: folder)
         try fixture(at: source, stripes: true, width: 9504, height: 6336)

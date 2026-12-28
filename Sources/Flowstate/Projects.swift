@@ -27,8 +27,8 @@ final class Projects {
     /// The project that is being backed up without being open.
     private(set) var backingUp: (name: String, task: Task<Void, Never>)?
     var busy: Bool { opening || backingUp != nil || library?.job != nil || library?.presenting == true || library?.drafting == true }
-    var file: URL? { library?.catalogue.projectURL }
-    var title: String { file?.deletingPathExtension().lastPathComponent ?? "Default project" }
+    var file: URL? { library?.catalogue.file }
+    var title: String { file?.deletingPathExtension().lastPathComponent ?? "Projects" }
 
     /// The projects macOS remembers. Test runs have a home of their own and neither read nor change them.
     private static var recent: NSDocumentController? { ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] == nil ? .shared : nil }
@@ -37,8 +37,22 @@ final class Projects {
         let recents = library != nil ? [] : (Self.recent?.recentDocumentURLs ?? []).filter { ProjectList.wasProject($0) }
         list = ProjectList(home: root, recents: recents)
         if let library { self.library = library }
-        else if let unfinished = list.takeUnfinished() { message = "\(unfinished.name) didn’t finish opening last time." }
-        else if let last = list.records.first { open(last) }
+        else if EarlierProject.exists(in: root) {
+            loading = "Photos"
+            loader = Task {
+                do {
+                    let updated = try await EarlierProject.move(list, to: Self.projectFolder)
+                    guard !Task.isCancelled else { return }
+                    list = updated
+                    loader = nil
+                    resume()
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    loader = nil
+                    message = error.localizedDescription
+                }
+            }
+        } else { resume() }
         started = true
         // Closing the window ends the app too.
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [weak self] _ in
@@ -53,6 +67,12 @@ final class Projects {
                 self.list.settle()
             }
         }
+    }
+
+    private func resume() {
+        if let url = launchProject { launchProject = nil; open(url) }
+        else if let unfinished = list.takeUnfinished() { message = "\(unfinished.name) didn’t finish opening last time." }
+        else if let last = list.records.first { open(last) }
     }
 
     // MARK: The screen with every project
@@ -266,23 +286,16 @@ final class Projects {
     // The background task owns the connection until the backup and upgrade
     // are complete. Only the main actor uses it after the handover.
     @concurrent private static func prepare(_ file: URL, for record: ProjectRecord?, root: URL, create: Bool) async throws -> sending (Catalogue, ProjectIdentity?, Data?, [Photo], ProjectSummary, [URL], [SavedFilter], Library.InitialIndex) {
-        let db: Catalogue
-        if file.path == root.appending(path: ProjectList.defaultName).path {
-            // Opening must not bring back an empty one.
-            guard FileManager.default.fileExists(atPath: file.path) else { throw Failure("The Default project wasn’t found.") }
-            db = try Catalogue(at: root)
-        } else {
-            let path = create ? file : file.standardizedFileURL.resolvingSymlinksInPath()
-            try Task.checkCancellation()
-            db = try Catalogue.project(path, cache: root, create: create)
-        }
+        let path = create ? file : file.standardizedFileURL.resolvingSymlinksInPath()
         try Task.checkCancellation()
-        let identity = ProjectIdentity(at: db.projectURL ?? root.appending(path: ProjectList.defaultName))
+        let db = try Catalogue.project(path, cache: root, create: create)
+        try Task.checkCancellation()
+        let identity = ProjectIdentity(at: db.file)
         // The drive could have changed since it was asked.
         if let record, !record.matches(identity) { throw problem(record, .missing) }
         let photos = try db.loadUpdated()
         try Task.checkCancellation()
-        let bookmark = try? db.projectURL?.bookmarkData()
+        let bookmark = try? db.file.bookmarkData()
         let index = Library.InitialIndex(db, photos)
         let summary = ProjectSummary(photos, folders: index.folders.originalFolders(photos))
         return try (db, identity, bookmark, photos, summary, db.trackedFolders(), db.savedFilters(), index)
@@ -318,7 +331,7 @@ final class Projects {
     }
 
     /// `record` is the entry that was chosen. Its file may have moved.
-    func open(_ url: URL, create: Bool = false, restoring backup: URL? = nil, record: ProjectRecord? = nil, repairing: ProjectRecord.ID? = nil) {
+    func open(_ url: URL, create: Bool = false, restoring backup: URL? = nil, record: ProjectRecord? = nil, repairing: ProjectRecord.ID? = nil, importing urls: [URL] = []) {
         // Finder can deliver a project while the last one is opening.
         if opening, library == nil, !create { launchProject = url; return }
         guard !busy else {
@@ -364,14 +377,18 @@ final class Projects {
                 library?.savePosition()
                 library?.heldPanel = nil
                 remember()
+                if !urls.isEmpty {
+                    next.droppedFiles = urls
+                    next.show(.importing)
+                }
                 library = next
-                let id = list.opened(db.projectURL ?? list.defaultFile, identity: identity, bookmark: bookmark, replacing: record?.id ?? repairing)
+                let id = list.opened(db.file, identity: identity, bookmark: bookmark, replacing: record?.id ?? repairing)
                 current = id
                 // Only Library on screen proves that it opens.
                 list.begin(id)
                 list.update(id, summary)
                 leaveWall()
-                if let file = db.projectURL { Self.recent?.noteNewRecentDocumentURL(file) }
+                Self.recent?.noteNewRecentDocumentURL(db.file)
             } catch {
                 guard !Task.isCancelled else { return }
                 library?.reopen()
@@ -381,31 +398,21 @@ final class Projects {
         }
     }
 
-    /// The Default catalogue is no .flowstate file and its folder is hidden, so it needs help to be found again.
-    private final class DefaultCatalogue: NSObject, NSOpenSavePanelDelegate {
-        func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
-            url.hasDirectoryPath || url.pathExtension.lowercased() == "flowstate"
-                || url.standardizedFileURL.path == Projects.home.appending(path: ProjectList.defaultName).standardizedFileURL.path
-        }
-    }
-
     /// `replacing` is the tile whose file is gone.
-    func choose(create: Bool, replacing: ProjectRecord? = nil) {
+    func choose(create: Bool, replacing: ProjectRecord? = nil, importing urls: [URL] = []) {
         guard !busy else { return }
         let panel: NSSavePanel = create ? NSSavePanel() : NSOpenPanel()
-        let helper = DefaultCatalogue()
         panel.title = create ? "New Project" : "Open Project"
         panel.allowedContentTypes = [.flowstate]
         if create {
-            panel.nameFieldStringValue = "Untitled.flowstate"
+            panel.directoryURL = Self.projectFolder
+            panel.nameFieldStringValue = Self.suggestion(urls) + ".flowstate"
+            panel.prompt = "Create"
             panel.message = "Choose a new file. Edits and collections are saved automatically. Originals stay in place."
         } else if let replacing { panel.message = "The file of \(replacing.name) wasn’t found. Choose it here." }
-        else if list.hidesDefault {
-            panel.allowedContentTypes = []
-            panel.directoryURL = root
-            panel.delegate = helper
+        if panel.runModal() == .OK, let file = panel.url {
+            open(file, create: create, repairing: replacing?.id, importing: urls)
         }
-        if panel.runModal() == .OK, let file = panel.url { open(file, create: create, repairing: replacing?.id) }
     }
 
     func chooseClassic() {

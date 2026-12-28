@@ -6,7 +6,7 @@ import SQLite3
 
 @MainActor func checkCompare(_ root: URL) throws {
     try checkStacks(root)
-    let catalogue = try Catalogue(at: root.appending(path: "Compare"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Compare"))
     let frames = try (0..<8).map { i in
         try workspacePhoto(root.appending(path: "burst-\(i).jpg"), bytes: Data([UInt8(i)]))
     }
@@ -127,7 +127,7 @@ import SQLite3
 }
 
 @MainActor private func checkStacks(_ root: URL) throws {
-    let catalogue = try Catalogue(at: root.appending(path: "Stacks"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Stacks"))
     var frames = try (0..<8).map { i in
         try workspacePhoto(root.appending(path: "exposure-\(i).jpg"), bytes: Data([UInt8(i)]), camera: "Test")
     }

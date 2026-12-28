@@ -1,6 +1,5 @@
 import Darwin
 import Foundation
-import GrainZig
 import os
 
 /// Tells a file from any other with the same name and path.
@@ -41,15 +40,13 @@ package struct ProjectRecord: Codable, Identifiable, Equatable, Sendable {
 
     package init(_ file: URL) { (id, self.file) = (UUID(), file) }
 
-    package var isDefault: Bool { ProjectList.isDefault(file) }
-    package var name: String { isDefault ? "Default project" : file.deletingPathExtension().lastPathComponent }
+    package var name: String { file.deletingPathExtension().lastPathComponent }
     /// The name of an external drive. Nil on the startup disk.
     package var drive: String? { ProjectList.drive(of: file) }
 
     /// Whether what was found is this project and not another one in its place.
     package func matches(_ found: ProjectIdentity?) -> Bool {
         guard let found else { return false }
-        if isDefault { return true }
         guard let identity, let volume = identity.volume else { return false }
         // The disk of this Mac only has another identifier after everything moved to a new Mac.
         return found == identity || drive == nil && found.volume != volume
@@ -57,7 +54,6 @@ package struct ProjectRecord: Codable, Identifiable, Equatable, Sendable {
 
     /// What `find` returned. From here on only this file is the project.
     package func seen(_ file: URL, _ found: ProjectIdentity) -> ProjectRecord {
-        guard !isDefault else { return self }
         var record = self
         (record.file, record.identity) = (file, found)
         return record
@@ -95,81 +91,31 @@ package enum ProjectPlace: Equatable, Sendable {
 }
 
 /// The projects on this Mac, the last one opened first. Kept in one file in flowstate's own folder.
-package struct ProjectList {
+package struct ProjectList: Sendable {
     private struct Saved: Codable {
         /// Set while a project opens. Still set at the next start, that project never got as far as Library.
         var opening: UUID?
-        /// The Default catalogue was taken off the list although it has photos.
-        var hidesDefault: Bool?
         var projects: [ProjectRecord]
     }
 
     package let folder: URL
-    package let defaultFile: URL
     private var saved: Saved
     package var records: [ProjectRecord] { saved.projects }
-    package var hidesDefault: Bool { saved.hidesDefault == true }
     private var file: URL { folder.appending(path: "list.json") }
-
-    package static let defaultName = "Project.sqlite"
-    private static let previousName = "Catalogue.sqlite"
-
-    /// Before the list, a preview reader or a Finder request can open the file.
-    package static func moveDefault(in home: URL, alone: () -> Bool = SavedPreviews.alone) throws {
-        let failed = Failure("Couldn’t update the Default project. Quit any other copy of flowstate and check write permissions and free space before trying again.")
-        let busy = Failure("Quit the other copy of flowstate before updating the Default project.")
-        func exists(_ path: String) throws -> Bool {
-            var info = stat()
-            if lstat(path, &info) == 0 { return true }
-            guard errno == ENOENT else { throw failed }
-            return false
-        }
-        guard try !exists(home.appending(path: defaultName).path), try exists(home.appending(path: previousName).path) else { return }
-        // Foundation can shorten /private/var to /var, which SQLite refuses with NOFOLLOW.
-        guard let resolved = realpath(home.path, nil) else { throw failed }
-        defer { free(resolved) }
-        let folder = String(cString: resolved)
-        let old = folder + "/" + previousName, file = folder + "/" + defaultName
-        let directory = open(resolved, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-        guard directory >= 0 else { throw failed }
-        defer { close(directory) }
-        guard flock(directory, LOCK_EX | LOCK_NB) == 0 else { throw busy }
-        guard try !exists(file) else { return }
-        guard alone() else { throw busy }
-        for suffix in ["-wal", "-shm", "-journal"] where try exists(file + suffix) {
-            throw Failure("A recovery file is already beside the Default project. Keep both files and check your backup.")
-        }
-        guard sg_catalogue_move_default(old, file) else { throw failed }
-    }
 
     /// `recents` only counts when there is no list yet, newest first.
     package init(home: URL, recents: [URL] = []) {
         folder = home.appending(path: "Projects")
-        defaultFile = home.appending(path: ProjectList.defaultName)
         saved = Saved(projects: [])
         if let data = try? Data(contentsOf: file) {
             if let found = try? JSONDecoder().decode(Saved.self, from: data) {
                 saved = found
-                // The home folder can have another name, as after moving to a new Mac.
-                // A crash after renaming the file can leave the list at the old name.
-                var moved = false
-                for index in records.indices {
-                    if records[index].file.lastPathComponent == Self.previousName {
-                        saved.projects[index].bookmark = nil
-                        moved = true
-                    } else if !records[index].isDefault { continue }
-                    saved.projects[index].file = defaultFile
-                }
-                if moved { save() }
                 sort()
                 return
             }
             try? FileManager.default.moveItem(at: file, to: folder.appending(path: "list damaged \(UUID().uuidString).json"))
         }
-        var files = recents
-        // Every flowstate before the list made one, used or not.
-        if FileManager.default.fileExists(atPath: defaultFile.path), !Catalogue.isUntouched(defaultFile) { files.insert(defaultFile, at: 0) }
-        saved.projects = files.map(ProjectRecord.init)
+        saved.projects = recents.map(ProjectRecord.init)
     }
 
     package subscript(id: ProjectRecord.ID) -> ProjectRecord? { records.first { $0.id == id } }
@@ -203,7 +149,6 @@ package struct ProjectList {
         var record = index.map { saved.projects.remove(at: $0) } ?? ProjectRecord(file)
         (record.file, record.identity, record.bookmark, record.opened) = (file, identity, bookmark, .now)
         saved.projects.insert(record, at: 0)
-        if record.isDefault { saved.hidesDefault = nil }
         save()
         return record.id
     }
@@ -244,7 +189,6 @@ package struct ProjectList {
     package mutating func remove(_ id: ProjectRecord.ID) -> ProjectRecord? {
         guard let index = records.firstIndex(where: { $0.id == id }) else { return nil }
         let record = saved.projects.remove(at: index)
-        if record.isDefault { saved.hidesDefault = true }
         save()
         return record
     }
@@ -252,7 +196,6 @@ package struct ProjectList {
     package mutating func restore(_ record: ProjectRecord) {
         guard self[record.id] == nil else { return }
         saved.projects.append(record)
-        if record.isDefault { saved.hidesDefault = nil }
         sort()
         save()
     }
@@ -265,12 +208,29 @@ package struct ProjectList {
         }.map(\.element)
     }
 
+    /// Keep the position, opening date and picture when a file changes location.
+    mutating func replace(_ id: ProjectRecord.ID?, with file: URL?) throws {
+        let index = records.firstIndex { $0.id == id }
+        guard index != nil || file != nil else { return }
+        let previous = index.map { saved.projects.remove(at: $0) }
+        if let file {
+            var record = previous ?? ProjectRecord(file)
+            record.file = file
+            record.identity = ProjectIdentity(at: file)
+            record.bookmark = try file.bookmarkData()
+            saved.projects.insert(record, at: index ?? 0)
+        }
+        try write()
+    }
+
+    private func write() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONEncoder().encode(saved).write(to: file, options: .atomic)
+    }
+
     // Losing the list must never stop anyone from working on a photo.
     private func save() {
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try JSONEncoder().encode(saved).write(to: file, options: .atomic)
-        } catch {
+        do { try write() } catch {
             Logger(subsystem: "com.paulbalaji.flowstate", category: "Projects").error("Cannot save the project list: \(error)")
         }
     }
@@ -284,8 +244,6 @@ package struct ProjectList {
     }
 
     private static func inBin(_ file: URL) -> Bool { file.pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" } }
-
-    static func isDefault(_ file: URL) -> Bool { file.lastPathComponent == ProjectList.defaultName }
 
     static func drive(of file: URL) -> String? {
         let path = file.pathComponents

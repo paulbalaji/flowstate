@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 extension Checks {
     @MainActor static func lookupChecks(_ root: URL) async throws {
-        let catalogue = try Catalogue(at: root.appending(path: "Lookup"))
+        let catalogue = try Catalogue.fixture(at: root.appending(path: "Lookup"))
         let engine = Imaging(previews: catalogue.previews)
         let journal = Catalogue.Journal(catalogue)
         func picture(_ name: String, variant: Int) throws -> URL {
@@ -55,7 +55,7 @@ extension Checks {
         let saved = copy.edits
         copy.edits = Edits()
         try catalogue.save([copy])
-        let next = try Catalogue(at: root.appending(path: "Lookup"))
+        let next = try Catalogue.fixture(at: root.appending(path: "Lookup"))
         let photos = try next.load()
         for (url, exact) in [(full, true), (web, false)] {
             let results = try await Catalogue.Journal(next).findOriginal(url, in: photos, engine: engine)

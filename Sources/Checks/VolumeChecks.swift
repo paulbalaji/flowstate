@@ -56,7 +56,7 @@ extension Checks {
                 if format == "Case-sensitive APFS" {
                     try await retryOriginalChecks(photo, engine: engine, folder: volume, sensitive: true)
                 }
-                let library = try Catalogue(at: root.appending(path: "Publication"))
+                let library = try Catalogue.fixture(at: root.appending(path: "Publication"))
                 try library.save([photo])
                 try await publishFiles(photo, library: library, volume: volume, format: format)
             }

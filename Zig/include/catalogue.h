@@ -45,20 +45,15 @@ int32_t sg_catalogue_classic_edits(sg_catalogue *catalogue, const char *key, con
 // Status results are 0 on success and -1 on failure unless stated otherwise.
 // Strings passed in are NUL-terminated UTF-8 and are not retained.
 
-// Recover and rename an earlier default file without replacing an existing one.
-bool sg_catalogue_move_default(const char *source, const char *destination);
-
 // Always sets *out. On failure *out is either NULL (out of memory) or a handle
 // good only for error reporting and sg_catalogue_close; the caller must
 // close it. create = false never creates a file and requires a writable project.
 // Fails without writing if any photo has a rendering version above newest.
-int32_t sg_catalogue_open(const char *path, bool project, bool create, int64_t newest,
+int32_t sg_catalogue_open(const char *path, bool create, int64_t newest,
                           sg_catalogue **out);
 // Opens a catalogue only to read its photos, with the same rules for *out. Fails if it
 // needs recovery, a newer schema or a write-ahead log, so nothing on its drive changes.
-int32_t sg_catalogue_read(const char *path, bool project, int64_t newest, sg_catalogue **out);
-// Whether a Default catalogue holds nothing at all: no photos, saved filters, tracked folders,
-// import settings or exports. False if that can't be read without changing something.
+int32_t sg_catalogue_read(const char *path, int64_t newest, sg_catalogue **out);
 bool sg_catalogue_untouched(const char *path);
 // While held, every write to this open catalogue fails, whoever asks. Reading goes on.
 int32_t sg_catalogue_hold(sg_catalogue *catalogue, bool held);

@@ -20,7 +20,7 @@ import SQLite3
             if files { try bytes.write(to: url) }
             photos.append(try workspacePhoto(url, bytes: bytes, width: size.0, height: size.1, orientation: unread.contains(i) ? nil : 1))
         }
-        let catalogue = try Catalogue(at: folder.appending(path: "Catalogue"))
+        let catalogue = try Catalogue.fixture(at: folder.appending(path: "Catalogue"))
         try catalogue.save(photos)
         let lib = try Library(catalogue: catalogue), undo = UndoManager()
         lib.personal = PersonalPresets(root: folder.appending(path: "Presets"))
@@ -114,7 +114,7 @@ import SQLite3
         for name in ["Export", "Export Again", "Copy", "Save Preset"] {
             var writer: OpaquePointer?
             defer { sqlite3_close(writer) }
-            guard sqlite3_open(root.appending(path: "Walk refused/Catalogue/Project.sqlite").path, &writer) == SQLITE_OK,
+            guard sqlite3_open(root.appending(path: "Walk refused/Catalogue/Shoot.flowstate").path, &writer) == SQLITE_OK,
                   sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock the catalogue") }
             switch name {
             case "Export": lib.sheet = .export
@@ -355,7 +355,7 @@ import SQLite3
         let expected = lib.cropEdits
         var writer: OpaquePointer?
         defer { sqlite3_close(writer) }
-        guard undo.canRedo, sqlite3_open(root.appending(path: "Walk failed/Catalogue/Project.sqlite").path, &writer) == SQLITE_OK,
+        guard undo.canRedo, sqlite3_open(root.appending(path: "Walk failed/Catalogue/Shoot.flowstate").path, &writer) == SQLITE_OK,
               sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock the catalogue") }
         let saved = lib.keepTool()
         guard sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot unlock the catalogue") }
@@ -385,7 +385,7 @@ import SQLite3
         let bytes = try jpeg(6), url = folder.appending(path: "frame.jpg")
         try bytes.write(to: url)
         let photo = try workspacePhoto(url, bytes: bytes, width: 480, height: 320, orientation: nil)
-        let catalogue = try Catalogue(at: folder.appending(path: "Catalogue"))
+        let catalogue = try Catalogue.fixture(at: folder.appending(path: "Catalogue"))
         var copy = photo
         copy.virtualCopy = "Proof"
         try catalogue.save([photo, copy])
@@ -495,7 +495,7 @@ import SQLite3
             let photos = [try workspacePhoto(folder.appending(path: "source.jpg"), bytes: Data([0]), width: 480, height: 320),
                           try workspacePhoto(url, bytes: original, width: 480, height: 320, orientation: nil),
                           try workspacePhoto(slow, bytes: Data([1]), width: 480, height: 320, orientation: nil)]
-            let catalogue = try Catalogue(at: folder.appending(path: name))
+            let catalogue = try Catalogue.fixture(at: folder.appending(path: name))
             try catalogue.save(photos)
             let lib = try Library(catalogue: catalogue)
             lib.select(photos[0])

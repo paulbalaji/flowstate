@@ -7,22 +7,22 @@ extension Catalogue {
 
     @MainActor package func backup(to destination: URL) async throws {
         guard let identity = openedIdentity else { throw Self.moved }
-        try await Self.copyCatalogue(from: file, project: projectURL != nil, to: destination, identity: identity)
+        try await Self.copyCatalogue(from: file, to: destination, identity: identity)
     }
 
     /// A project from the list, found at `file`. Only reads it.
     @concurrent package static func backup(_ record: ProjectRecord, at file: URL, to destination: URL) async throws {
         guard let identity = try FileStamp(file)?.identity, record.matches(ProjectIdentity(at: file)) else { throw Failure("The project file wasn’t found.") }
-        try snapshot(from: file, project: !ProjectList.isDefault(file), to: destination, identity: identity)
+        try snapshot(from: file, to: destination, identity: identity)
     }
 
-    @concurrent private static func copyCatalogue(from source: URL, project: Bool, to destination: URL, identity: FileStamp.Identity) async throws {
+    @concurrent private static func copyCatalogue(from source: URL, to destination: URL, identity: FileStamp.Identity) async throws {
         guard try FileStamp(source)?.identity == identity else { throw moved }
-        try snapshot(from: source, project: project, to: destination, identity: identity)
+        try snapshot(from: source, to: destination, identity: identity)
     }
 
     package static func restore(from source: URL, to destination: URL) async throws {
-        try snapshot(from: source, project: true, to: destination)
+        try snapshot(from: source, to: destination)
     }
 
     func backupBeforeUpdate(to version: Int) throws -> URL {
@@ -44,13 +44,13 @@ extension Catalogue {
         let date = Date.now.ISO8601Format().replacingOccurrences(of: ":", with: "-")
         let name = "\(prefix)\(date) \(UUID().uuidString.prefix(8)).flowstate"
         let destination = directory.appending(path: name)
-        try Self.snapshot(from: file, project: projectURL != nil, to: destination, identity: identity, verified: true)
+        try Self.snapshot(from: file, to: destination, identity: identity, verified: true)
         return destination
     }
 
     // Use a separate SQLite reader. The open catalogue stays on its own actor.
-    private static func snapshot(from source: URL, project: Bool, to destination: URL,
-                                 identity: FileStamp.Identity? = nil, verified: Bool = false) throws {
+    static func snapshot(from source: URL, project: Bool = true, to destination: URL,
+                         identity: FileStamp.Identity? = nil, verified: Bool = false) throws {
         try Task.checkCancellation()
         guard source.isFileURL, destination.isFileURL, destination.pathExtension.lowercased() == "flowstate" else {
             throw Failure("Choose a new .flowstate project file.")

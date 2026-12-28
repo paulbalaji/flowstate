@@ -525,7 +525,7 @@ extension Checks {
         copy.virtualCopy = "copy"
         copy.edits = photo.edits
         copy.edits.profile = .mono
-        let catalogue = try Catalogue(at: folder.appending(path: "Catalogue"))
+        let catalogue = try Catalogue.fixture(at: folder.appending(path: "Catalogue"))
         try catalogue.save([photo, copy])
         let loaded = try catalogue.load()
         try expect(loaded.first { $0.id == photo.id }?.edits == photo.edits &&

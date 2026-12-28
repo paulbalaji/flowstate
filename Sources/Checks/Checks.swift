@@ -46,7 +46,7 @@ import UniformTypeIdentifiers
         let out = root.appending(path: "Output")
         for dir in [card, out] { try manager.createDirectory(at: dir, withIntermediateDirectories: true) }
         defer { try? manager.removeItem(at: root) }
-        let library = try Catalogue(at: root.appending(path: ".library"))
+        let library = try Catalogue.fixture(at: root.appending(path: ".library"))
         let engine = Imaging(previews: library.previews)
         let input = card.appending(path: "sample.JPG")
         let flat = card.appending(path: "plain.jpg")
@@ -82,7 +82,6 @@ import UniformTypeIdentifiers
         try await cardChecks()
         try await filterChecks(photo, engine: engine)
         try await projectChecks(photo, root: root)
-        try await defaultProjectChecks(photo, root: root)
         try await projectListChecks(photo, root: root)
         try await projectReadChecks(photo, root: root)
         try projectPictureChecks(photo, root: root)
@@ -146,7 +145,7 @@ import UniformTypeIdentifiers
         photo.flag = .pick
         photo.albums.insert("Trip")
         try library.save([photo])
-        let reopened = try Catalogue(at: root.appending(path: ".library")).load()
+        let reopened = try Catalogue.fixture(at: root.appending(path: ".library")).load()
         try expect(reopened.count == 3 && reopened.first?.edits == photo.edits && reopened.first?.rating == 4
                    && reopened.first?.flag == .pick && reopened.first?.matches("trip") == true, "catalogue round trip and upsert")
         let preview = try await engine.preview(photo, edge: 500)
@@ -541,7 +540,7 @@ import UniformTypeIdentifiers
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        try await checks(root, Imaging(previews: try Catalogue(at: root.appending(path: ".library")).previews))
+        try await checks(root, Imaging(previews: try Catalogue.fixture(at: root.appending(path: ".library")).previews))
     }
 
     static func pictureChecks() async throws {

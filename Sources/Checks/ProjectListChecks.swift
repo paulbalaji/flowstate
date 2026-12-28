@@ -6,47 +6,6 @@ import SQLite3
 import UniformTypeIdentifiers
 
 extension Checks {
-    /// The default file in an earlier release, including a committed edit still in its write-ahead log.
-    static func defaultProjectChecks(_ sample: Photo, root: URL) async throws {
-        let home = root.appending(path: "Earlier"), old = home.appending(path: "Catalogue.sqlite")
-        let file = home.appending(path: "Project.sqlite"), manager = FileManager.default
-        try manager.createDirectory(at: home, withIntermediateDirectories: true)
-        let source = root.appending(path: "Before the move")
-        try Catalogue(at: source).save([sample])
-        let path = ProjectList(home: source).defaultFile.path
-        var db: OpaquePointer?
-        guard sqlite3_open(path, &db) == SQLITE_OK else { throw Failure("No source") }
-        do {
-            defer { sqlite3_close(db) }
-            guard sqlite3_exec(db, "PRAGMA journal_mode=WAL; UPDATE photos SET record=json_set(record,'$.rating',5)", nil, nil, nil) == SQLITE_OK
-                else { throw Failure("No saved rating") }
-            for suffix in ["", "-wal", "-shm"] {
-                try manager.copyItem(atPath: path + suffix, toPath: old.path + suffix)
-            }
-        }
-        let identity = ProjectIdentity(at: old)
-        var list = ProjectList(home: home)
-        let id = list.opened(old, identity: identity, bookmark: nil)
-        list.update(id, picture: "Earlier")
-        try await expectError("another instance keeps the default file in place") {
-            try ProjectList.moveDefault(in: home, alone: { false })
-        }
-        let stray = home.appending(path: "Project.sqlite-wal")
-        try Data([42]).write(to: stray)
-        try await expectError("a leftover log cannot be applied to the incoming project") {
-            try ProjectList.moveDefault(in: home, alone: { true })
-        }
-        try manager.removeItem(at: stray)
-        try ProjectList.moveDefault(in: home, alone: { true })
-        try expect(try !manager.fileExists(atPath: old.path) && ProjectIdentity(at: file) == identity &&
-                   Catalogue(at: home).load().first?.rating == 5, "the default project keeps its identity and committed log")
-        list = ProjectList(home: home)
-        try expect(list.records.count == 1 && list[id]?.file == file && list[id]?.picture == "Earlier", "the old tile follows the file after a restart")
-        try Data([42]).write(to: old)
-        try ProjectList.moveDefault(in: home, alone: { true })
-        try expect(try Data(contentsOf: old) == Data([42]) && ProjectIdentity(at: file) == identity, "both files stay when both names exist")
-    }
-
     static func projectListChecks(_ sample: Photo, root: URL) async throws {
         let manager = FileManager.default, home = root.appending(path: "List Home")
         let list = home.appending(path: "Projects/list.json")
@@ -64,19 +23,8 @@ extension Checks {
         }
         let old = root.appending(path: "Old.flowstate"), older = root.appending(path: "Older.flowstate")
         try expect(ProjectList(home: home).records.isEmpty && !manager.fileExists(atPath: home.path), "reading an absent project list writes nothing")
-        let standardCatalogue = try Catalogue(at: home)
-        try expect(ProjectList(home: home, recents: [old]).records.map(\.name) == ["Old"], "the list skips an empty Default project")
-        // Anything in it counts. Without a tile nobody would find it again.
-        try standardCatalogue.saveTrackedFolders([root])
-        var early = ProjectList(home: home)
-        try expect(early.records.map(\.name) == ["Default project"], "tracking a folder puts the Default project on the list")
-        early.update(early.records[0].id, ProjectSummary([]))
-        _ = early.remove(early.records[0].id)
-        try expect(ProjectList(home: home).hidesDefault, "a Default project without photos can be opened again after it was removed")
-        try manager.removeItem(at: list)
-        try standardCatalogue.save([sample])
         var projects = ProjectList(home: home, recents: [old, older])
-        try expect(projects.records.map(\.name) == ["Default project", "Old", "Older"], "the first list has the Default project and recent projects")
+        try expect(projects.records.map(\.name) == ["Old", "Older"], "the first list has only recent projects")
 
         // What macOS remembers from before the list. Only the disk of this Mac is asked.
         let remembered = ["/Users/me/A.flowstate", "/Users/me/Gone.flowstate", "/Users/me/.Trash/B.flowstate", "/Users/me/Shoot.lrcat",
@@ -86,11 +34,11 @@ extension Checks {
 
         let a = try add(project("One"), to: &projects), b = try add(project("Two"), to: &projects)
         projects = ProjectList(home: home, recents: [older])
-        try expect(projects.records.map(\.name) == ["Two", "One", "Default project", "Old", "Older"], "last opened comes first after a restart")
+        try expect(projects.records.map(\.name) == ["Two", "One", "Old", "Older"], "last opened comes first after a restart")
         // One write stands for all: a crash leaves the state before or after it.
         projects.begin(a)
         projects = ProjectList(home: home)
-        try expect(projects.takeUnfinished()?.id == a && ProjectList(home: home).records.count == 5, "a crash while opening names its project")
+        try expect(projects.takeUnfinished()?.id == a && ProjectList(home: home).records.count == 4, "a crash while opening names its project")
         projects = ProjectList(home: home)
         try expect(projects.takeUnfinished() == nil, "only the next start hears of a crash")
 
@@ -98,11 +46,6 @@ extension Checks {
         try expect(ProjectList(home: home)[b] == nil && manager.fileExists(atPath: gone.file.path), "removing forgets the entry and leaves the file")
         projects.restore(gone)
         try expect(ProjectList(home: home).records.first?.id == b, "Undo puts a project back in its place")
-        guard let standard = projects.records.first(where: \.isDefault), projects.remove(standard.id) != nil else { throw Failure("No Default project") }
-        try expect(ProjectList(home: home).hidesDefault && ProjectList(home: home).records.count == 4, "the Default project stays off the list once removed")
-        projects.restore(standard)
-        try expect(!ProjectList(home: home).hidesDefault, "Undo brings the Default project back")
-
         // Moves on the same drive, the Bin, and a drive that is away.
         guard let one = projects[a], let two = projects[b] else { throw Failure("Lost a project") }
         let moved = root.appending(path: "Renamed.flowstate")
@@ -171,7 +114,7 @@ extension Checks {
         let damaged = Data("{\"projects\": [".utf8)
         try damaged.write(to: list)
         projects = ProjectList(home: home, recents: [old])
-        try expect(try projects.records.map(\.name) == ["Default project", "Old"]
+        try expect(try projects.records.map(\.name) == ["Old"]
                    && manager.contentsOfDirectory(at: home.appending(path: "Projects"), includingPropertiesForKeys: nil)
                        .filter { $0.lastPathComponent.hasPrefix("list damaged ") }.map { try Data(contentsOf: $0) } == [damaged], "a damaged list is kept aside and started again")
     }

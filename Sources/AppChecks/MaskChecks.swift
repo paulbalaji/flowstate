@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Masking from the pointer to the catalogue: what each drag, key and copy saves.
 @MainActor func checkMasks(_ root: URL) throws {
-    let catalogue = try Catalogue(at: root.appending(path: "Masks"))
+    let catalogue = try Catalogue.fixture(at: root.appending(path: "Masks"))
     var photos = try (0..<3).map { try workspacePhoto(root.appending(path: "mask-\($0).jpg"), bytes: Data([UInt8($0 + 40)]), width: 600, height: 400) }
     let exposure = MaskSlider.all.first { $0.name == "Exposure" }!.id, contrast = MaskSlider.all.first { $0.name == "Contrast" }!.id
     let newer = MaskRecord(json: #"{"version":9,"made":"later"}"#)

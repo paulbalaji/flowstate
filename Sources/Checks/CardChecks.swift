@@ -42,7 +42,7 @@ extension Checks {
 
         let alex = try CardImport.prepare(in: shoot, photographer: "Alex", cards: [cardA])
         let sam = try CardImport.prepare(in: shoot, photographer: "Sam", cards: [cardB])
-        let engine = Imaging(previews: try Catalogue(at: root.appending(path: "Library")).previews)
+        let engine = Imaging(previews: try Catalogue.fixture(at: root.appending(path: "Library")).previews)
         let one = try await ImportBatch(engine: engine, destination: alex, photographer: "Alex", library: [])
         guard let photo = try await one.add(a) else { throw Failure("First card skipped.") }
         let two = try await ImportBatch(engine: engine, destination: sam, photographer: "Sam", library: [photo])
@@ -255,7 +255,7 @@ extension Checks {
         try expect(try await retry.add(a) == nil, "reconnected card skips completed transfer")
 
         // The verified copy can survive a cancellation or a failed catalogue save.
-        let recovered = try Catalogue(at: root.appending(path: "Retry"))
+        let recovered = try Catalogue.fixture(at: root.appending(path: "Retry"))
         let renamed = first.appending(path: "renamed.jpg")
         try manager.copyItem(at: a, to: renamed)
         try manager.copyItem(at: a, to: again.appending(path: renamed.lastPathComponent))
@@ -300,7 +300,7 @@ extension Checks {
                    "retry recovers the matching copy in place with photographer credit")
         try expect(try await resume.add(renamed) == nil, "recover only one record for identical copies in a batch")
         try recovered.save([missing])
-        let saved = try Catalogue(at: root.appending(path: "Retry")).load()
+        let saved = try Catalogue.fixture(at: root.appending(path: "Retry")).load()
         let repeatBatch = try await ImportBatch(engine: engine, destination: again, photographer: "Alex", library: saved)
         let duplicate = try await repeatBatch.add(a)
         try expect(saved.count == 1 && saved.first?.id == photo.id && duplicate == nil,

@@ -177,7 +177,7 @@ extension Checks {
 
         // Another addition occupied the second path after review. The first
         // insert and its ledger entry must disappear when the second fails.
-        let occupied = try Catalogue(at: root.appending(path: "Occupied"))
+        let occupied = try Catalogue.fixture(at: root.appending(path: "Occupied"))
         var collision = plan.photos[1]
         collision.rating = 4
         try occupied.save([collision])
@@ -220,7 +220,7 @@ extension Checks {
           INSERT INTO Adobe_images VALUES(4,'D',4,NULL,3,0,NULL,'',50,50,'AB',NULL);
           """)
         let output = root.appending(path: ".classic-export")
-        let fresh = try Catalogue(at: output)
+        let fresh = try Catalogue.fixture(at: output)
         let complete = try await fresh.reviewClassic(source, existing: [])
         try await fresh.importClassic(complete) { _ in }
         let online = try fresh.load()[0]

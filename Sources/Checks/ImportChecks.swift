@@ -82,13 +82,13 @@ extension Checks {
         await engine.finishAdding()
         let originalA = try Data(contentsOf: a)
         let originalB = try Data(contentsOf: b)
-        let library = try Catalogue(at: shoot)
+        let library = try Catalogue.fixture(at: shoot)
         // Simulate a drive reporting a different canonical spelling after
         // publishing the copy but before a failed catalogue save is retried.
         let card = cardA.appending(path: "A\u{30A}.jpg")
         try manager.copyItem(at: a, to: card)
         let copies = shoot.appending(path: "Retry")
-        let retryDB = try Catalogue(at: copies)
+        let retryDB = try Catalogue.fixture(at: copies)
         let initial = try await ImportBatch(engine: engine, destination: copies, photographer: "", library: [])
         do {
             guard let item = try await initial.transfer(card) else { throw Failure("Missing transfer") }
@@ -129,7 +129,7 @@ extension Checks {
         sam.rating = 5
         sam.edits.exposure = 1.5
         try library.save([sam])
-        let reopened = try Catalogue(at: shoot).load()
+        let reopened = try Catalogue.fixture(at: shoot).load()
         try expect(reopened.filter { $0.matches("sam") }.map(\.id) == [sam.id] &&
                    reopened.filter { $0.matches("alex") }.map(\.id) == [alex.id] &&
                    !reopened.contains { $0.matches("Taylor") }, "corrected photographer persists and filters independently")

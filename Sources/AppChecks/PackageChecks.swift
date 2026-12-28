@@ -51,7 +51,10 @@ import Grain
     defer { if old.isRunning { old.terminate(); old.waitUntilExit() } }
     try waitFor("The app opens with --check-workspace") { !old.isRunning }
     guard old.terminationStatus == 2, !FileManager.default.fileExists(atPath: home.path) else { throw Failure("The app accepts --check-workspace") }
-    _ = try Catalogue(at: home).save([workspacePhoto(root.appending(path: "package.jpg"), bytes: Data([1]))])
+    let project = try Catalogue.fixture(at: home)
+    try project.save([workspacePhoto(root.appending(path: "package.jpg"), bytes: Data([1]))])
+    var list = ProjectList(home: home)
+    _ = list.opened(project.file, identity: ProjectIdentity(at: project.file), bookmark: nil)
     /// Without its name or content, which would need a permission.
     func window() -> Bool {
         let all = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
@@ -66,7 +69,7 @@ import Grain
         guard running.isRunning else { throw Failure("The app ended with \(running.terminationStatus). \(said())") }
         return window()
     }
-    try waitFor("The app does not open the last project") { ProjectList(home: home).records.first?.opened != nil }
+    try waitFor("The app does not open the last project") { ProjectList(home: home).records.first?.summary?.photos == 1 }
     guard NSWorkspace.shared.frontmostApplication?.processIdentifier != running.processIdentifier else { throw Failure("The app came to the front") }
     // Quit as in the menu, so that everything it does on the way out happens.
     guard let quitting = NSRunningApplication(processIdentifier: running.processIdentifier), quitting.terminate() else { throw Failure("The app cannot be asked to quit") }

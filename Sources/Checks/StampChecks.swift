@@ -91,7 +91,7 @@ extension Checks {
                        files.contentsOfDirectory(atPath: folder.path).sorted() == contents,
                        "retry takes over the complete uncatalogued copy at \(step) ns")
 
-            let library = try Catalogue(at: folder.appending(path: "Library"))
+            let library = try Catalogue.fixture(at: folder.appending(path: "Library"))
             try library.save([recovered])
             let moved = folder.appending(path: "Moved.JPG")
             try files.moveItem(at: copy, to: moved)

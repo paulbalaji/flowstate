@@ -2441,7 +2441,7 @@ final class Library {
                         // Between grid refreshes the newest copies are not indexed yet.
                         if let existing = model.find(photo.id) ?? photos[model.count...].firstIndex(where: { $0.id == photo.id }) {
                             guard photos[existing].digest == photo.digest else {
-                                throw Failure("Another project entry already uses this destination.")
+                                throw Failure("Another photo in this project already uses this destination.")
                             }
                             return false
                         }

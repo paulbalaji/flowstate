@@ -42,7 +42,7 @@ extension Library {
     init(_ library: Library, receipts: OriginalAudit.Receipts) {
         self.library = library
         discovery = FolderDiscovery(excluding: library.catalogue.previews)
-        audit = OriginalAudit(cache: library.catalogue.previews, project: library.catalogue.projectURL, receipts: receipts)
+        audit = OriginalAudit(cache: library.catalogue.previews, project: library.catalogue.file, receipts: receipts)
         orientation = NotificationCenter.default.addObserver(forName: OriginalAudit.Orientation.verified, object: nil, queue: nil) { [weak self] note in
             guard let update = note.object as? OriginalAudit.Orientation else { return }
             Task { @MainActor in

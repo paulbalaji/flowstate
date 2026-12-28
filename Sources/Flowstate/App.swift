@@ -22,18 +22,6 @@ func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoC
         print("Cannot keep the settings of a test run apart")
         exit(1)
     }
-    do {
-        try ProjectList.moveDefault(in: Projects.home)
-    } catch {
-        if variables["FLOWSTATE_BACKGROUND"] != nil { print(error.localizedDescription) }
-        else {
-            _ = NSApplication.shared
-            let alert = NSAlert()
-            alert.messageText = error.localizedDescription
-            alert.runModal()
-        }
-        exit(1)
-    }
     Flowstate.main()
 }
 

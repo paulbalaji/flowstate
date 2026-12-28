@@ -26,11 +26,7 @@ struct Wall: View {
             let layout = sg_wall_layout(records.count, area.size.width, area.size.height - Self.footer)
             VStack(spacing: 0) {
                 if records.isEmpty {
-                    EmptyMessage(title: "No projects yet",
-                                 detail: "A project keeps the edits, ratings and collections of a shoot. Your photos stay where they are.") {
-                        Button("New Project…") { projects.choose(create: true) }.buttonStyle(StudioButtonStyle(primary: true))
-                        Button("Open Other…") { projects.choose(create: false) }
-                    }
+                    FirstProject(projects: projects, layout: layout)
                 } else { grid(layout) }
                 Hairline()
                 tools.focused($onButton).padding(.horizontal, 2 * Self.edge).frame(height: Self.footer - 2)
@@ -71,12 +67,10 @@ struct Wall: View {
 
     private var tools: some View {
         HStack(spacing: 8) {
-            if !records.isEmpty {
-                Group {
-                    Button("New Project…") { projects.choose(create: true) }.help("New project (⌥⌘N)")
-                    Button("Open Other…") { projects.choose(create: false) }.help("Open a project that isn’t here (⌘O)")
-                }.disabled(projects.locked != nil)
-            }
+            Group {
+                Button("New Project…") { projects.choose(create: true) }.help("New project (⌥⌘N)")
+                Button("Open Other…") { projects.choose(create: false) }.help("Open a project that isn’t here (⌘O)")
+            }.disabled(projects.locked != nil)
             Group {
                 if let reason = projects.locked { Text(reason) }
                 else if let message = projects.message { Text(message) }

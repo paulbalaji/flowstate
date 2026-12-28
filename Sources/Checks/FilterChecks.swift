@@ -52,7 +52,7 @@ extension Checks {
         try expect(plan.members.map(\.slot) == [1, 2, 0], "only consecutive shots from the same body form a burst")
         for member in plan.members { burst[member.slot].stack = member.stack }
         burst[0].rating = 5
-        let library = try Catalogue(at: folder.appending(path: "Bursts"))
+        let library = try Catalogue.fixture(at: folder.appending(path: "Bursts"))
         try library.save(burst)
         let moved = folder.appending(path: "Moved.jpg")
         try FileManager.default.moveItem(at: burst[0].url, to: moved)
@@ -159,12 +159,12 @@ extension Checks {
         filter.select(.capture, value: .text(start), through: .text(end))
         let smart = SavedFilter(name: "Birds", search: "bird", credit: "Sam", stars: 4, exact: true, metadata: filter)
         let project = folder.appending(path: "Project")
-        let catalogue = try Catalogue(at: project)
+        let catalogue = try Catalogue.fixture(at: project)
         try catalogue.saveFilters([smart])
-        let reopened = try Catalogue(at: project).savedFilters()
+        let reopened = try Catalogue.fixture(at: project).savedFilters()
         try expect(reopened == [smart] && reopened.first?.metadata.matches(first) == true &&
                    reopened.first?.metadata.matches(other) == false, "smart collection saves camera, time, search, credit and rating")
-        let independent = try Catalogue(at: folder.appending(path: "Independent"))
+        let independent = try Catalogue.fixture(at: folder.appending(path: "Independent"))
         try expect(try independent.savedFilters().isEmpty, "smart collections are project specific")
         var tagged = try JSONSerialization.jsonObject(with: JSONEncoder().encode(first)) as? [String: Any] ?? [:]
         tagged["tags"] = ["bird"]
@@ -177,7 +177,7 @@ extension Checks {
         later.rating = 5
         try expect(!smart.matches(later), "saved exact rating excludes higher ratings")
         try catalogue.saveFilters([])
-        try expect(try Catalogue(at: project).savedFilters().isEmpty, "deleting a smart collection survives reopen")
+        try expect(try Catalogue.fixture(at: project).savedFilters().isEmpty, "deleting a smart collection survives reopen")
 
         var legacy = try JSONSerialization.jsonObject(with: JSONEncoder().encode(first)) as? [String: Any] ?? [:]
         legacy["exif"] = nil

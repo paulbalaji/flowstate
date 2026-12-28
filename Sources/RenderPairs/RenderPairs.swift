@@ -83,7 +83,7 @@ import Grain
         guard CommandLine.arguments.count == 2 else { throw Failure("Use Scripts/compare.py") }
         let root = URL(fileURLWithPath: CommandLine.arguments[1])
         let pairs = try JSONDecoder().decode([Pair].self, from: Data(contentsOf: root.appending(path: "inputs.json")))
-        let library = try Catalogue(at: root)
+        let library = try Catalogue.fixture(at: root)
         let engine = Imaging(previews: library.previews)
         for (index, pair) in pairs.enumerated() {
             let result: Result

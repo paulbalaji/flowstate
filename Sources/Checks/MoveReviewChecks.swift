@@ -11,7 +11,7 @@ extension Checks {
         let cameraB = folder.appending(path: "B")
         for dir in [nested, cameraB] { try files.createDirectory(at: dir, withIntermediateDirectories: true) }
         defer { try? files.removeItem(at: folder) }
-        let db = try Catalogue(at: folder)
+        let db = try Catalogue.fixture(at: folder)
         let viewer = Imaging(previews: db.previews)
         let roots = [cameraA, nested, cameraB]
 

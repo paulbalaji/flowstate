@@ -41,7 +41,7 @@ private let quietTime = 300.0
         try manager.createDirectory(at: home, withIntermediateDirectories: true)
         try manager.createDirectory(at: originals, withIntermediateDirectories: false)
         defer { try? manager.removeItem(at: root) }
-        let catalogue = try Catalogue(at: root.appending(path: "catalogue"))
+        let catalogue = try Catalogue.fixture(at: root.appending(path: "catalogue"))
         let engine = Imaging(previews: catalogue.previews)
         var photos = [Photo]()
         for file in files {

@@ -30,8 +30,8 @@ extension Checks {
 
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        try Catalogue(at: root).save([photos[0]])
-        let reopened = try Catalogue(at: root).load()
+        try Catalogue.fixture(at: root).save([photos[0]])
+        let reopened = try Catalogue.fixture(at: root).load()
         try expect(reopened.first?.displayCapture == preview[0] && reopened.first?.capture == original,
                    "catalogue preserves both capture times")
 

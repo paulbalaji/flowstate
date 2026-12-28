@@ -7,7 +7,7 @@ import Grain
         throw Failure("Incorrect photo count label")
     }
     let home = root.appending(path: "Folder checks")
-    let catalogue = try Catalogue(at: home)
+    let catalogue = try Catalogue.fixture(at: home)
     let shoot = home.appending(path: "Shoot")
     let night = shoot.appending(path: "Night")
     let bytes = Data("night original".utf8)
@@ -70,7 +70,7 @@ import Grain
     guard tracked.trackedFolders == [shoot] else { throw Failure("Missing tracked root") }
     // Reopen after clearing tracking without starting a live filesystem observer.
     try catalogue.saveTrackedFolders([])
-    let lib = try Library(catalogue: Catalogue(at: home))
+    let lib = try Library(catalogue: Catalogue.fixture(at: home))
     guard lib.trackedFolders.isEmpty, lib.includeSubfolders else { throw Failure("Folder browser defaults") }
     lib.showOriginalIssues([master.url: .offline])
 

@@ -35,7 +35,7 @@ extension Checks {
         photo.copyright = "© North Press"
         photo.editKeywords("Coast, Water, coast, Cafe\u{301}, Café, Musée", replacing: [])
         photo.editKeywords("", replacing: ["Muse\u{301}e"])
-        let catalogue = try Catalogue(at: folder.appending(path: "Credits"))
+        let catalogue = try Catalogue.fixture(at: folder.appending(path: "Credits"))
         try catalogue.save([photo])
         guard let saved = try catalogue.load().first else { throw Failure("Lost credited photo.") }
         try expect(saved.matches("press François water Cafe\u{301}") && !saved.matches("Musée") &&
@@ -119,7 +119,7 @@ extension Checks {
         let changes: [Change] = sensitive ? [.distinctCase] : [.added, .hardLink, .symbolicFile, .symbolicFolder, .relinked, .moved]
         for change in changes {
             let root = folder.appending(path: "Retry-\(change)")
-            let db = try Catalogue(at: root)
+            let db = try Catalogue.fixture(at: root)
             let input = root.appending(path: "Source.jpg")
             let bytes = try Data(contentsOf: source.url)
             try bytes.write(to: input)
@@ -184,7 +184,7 @@ extension Checks {
 
     @MainActor static func liveOriginalChecks(_ source: Photo, engine: Imaging, folder: URL) async throws {
         let root = folder.appending(path: "Live")
-        let db = try Catalogue(at: root)
+        let db = try Catalogue.fixture(at: root)
         let photos = [source] + (1...3).map { _ in source.copyVersion() }
         try db.save(photos)
         var options = ExportOptions()
@@ -225,7 +225,7 @@ extension Checks {
     @MainActor static func linkedOriginalChecks(_ source: Photo, engine: Imaging, folder: URL) async throws {
         let files = FileManager.default
         let root = folder.appending(path: "Linked")
-        let db = try Catalogue(at: root)
+        let db = try Catalogue.fixture(at: root)
         let originals = root.appending(path: "Originals")
         try files.createDirectory(at: originals, withIntermediateDirectories: false)
         let camera = originals.appending(path: "Camera.jpg")

@@ -4,7 +4,7 @@ import Grain
 
 @MainActor func checkVersions(_ root: URL) throws {
     let cache = root.appending(path: "Versions")
-    let catalogue = try Catalogue(at: cache)
+    let catalogue = try Catalogue.fixture(at: cache)
     let url = cache.appending(path: "Wedding.jpg"), bytes = Data([3, 2, 1])
     var photo = try workspacePhoto(url, bytes: bytes)
     photo.edits.exposure = 1
@@ -84,7 +84,7 @@ import Grain
     try step { library.beginSnapshot(snapshot); library.saveSnapshot("Delivered") }
     try step { library.monochrome() }
     guard let mono = library.active?.edits, mono.profile.isMonochrome, !library.photos[0].edits.profile.isMonochrome,
-          let saved = try Catalogue(at: cache).load().last, saved.snapshots?.first?.name == "Delivered",
+          let saved = try Catalogue.fixture(at: cache).load().last, saved.snapshots?.first?.name == "Delivered",
           saved.snapshots?.first?.edits == photo.edits,
           saved.keywords == ["Bride"], saved.rating == 5, saved.flag == .pick else { throw Failure("Reopening versions") }
     library.selected = [copy.id, raw.id]
@@ -158,7 +158,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
     let file = drive.appending(path: "Proof.png")
     try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: false)
     try portraitPNG.write(to: file)
-    let db = try Catalogue(at: root.appending(path: "Offline edits"))
+    let db = try Catalogue.fixture(at: root.appending(path: "Offline edits"))
     var source = try workspacePhoto(root.appending(path: "Source.png"), bytes: portraitPNG)
     try portraitPNG.write(to: source.url)
     let other = source.copyVersion()
@@ -250,7 +250,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
 @MainActor func checkRestoration(_ root: URL) throws {
     let bytes = portraitPNG
     // A catalogue saved with just a virtual copy must still allow removal and Undo.
-    let db = try Catalogue(at: root.appending(path: "Orphan"))
+    let db = try Catalogue.fixture(at: root.appending(path: "Orphan"))
     let file = root.appending(path: "Orphan.png")
     try bytes.write(to: file)
     let copy = try workspacePhoto(file, bytes: bytes).copyVersion()
@@ -279,7 +279,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
     }
     for (same, renamed) in [(true, false), (true, true), (false, false)] {
         let folder = root.appending(path: UUID().uuidString)
-        let catalogue = try Catalogue(at: folder)
+        let catalogue = try Catalogue.fixture(at: folder)
         let file = folder.appending(path: "portrait.png")
         try bytes.write(to: file)
         var original = try workspacePhoto(file, bytes: same ? bytes : Data([1]))
@@ -344,7 +344,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
 
 @MainActor func checkFindOriginal(_ root: URL) throws {
     let home = root.appending(path: "Find Original")
-    let catalogue = try Catalogue(at: home)
+    let catalogue = try Catalogue.fixture(at: home)
     let url = home.appending(path: "Portrait.png")
     let bytes = portraitPNG
     try bytes.write(to: url)

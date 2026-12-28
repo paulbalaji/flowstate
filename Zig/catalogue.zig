@@ -17,7 +17,7 @@ const save_folders =
     \\ON CONFLICT(key) DO UPDATE SET record=excluded.record
 ;
 const project_schema = std.fmt.comptimePrint("PRAGMA application_id = {d}; {s}", .{ application_id, photos_schema });
-const newer_failure = "A newer version of flowstate updated this project. Open it with that version.";
+const newer_failure = "Made with a newer version of flowstate. Update to open it.";
 const open_failure = "Cannot open the flowstate project.";
 
 const Error = error{Catalogue};
@@ -116,7 +116,7 @@ const Catalogue = struct {
     }
 
     /// Opens a file only to read it. Nothing beside it changes either.
-    fn look(self: *Catalogue, path: [*:0]const u8, project: bool) Error!void {
+    fn read(self: *Catalogue, path: [*:0]const u8) Error!void {
         if (c.sqlite3_open_v2(path, &self.db, c.SQLITE_OPEN_READONLY, null) != c.SQLITE_OK) return self.fail(open_failure);
         // The first query of a database with a write-ahead log makes files beside it. Look
         // through SQLite's own handle: closing another one would drop this process's locks.
@@ -126,16 +126,12 @@ const Catalogue = struct {
         const methods = (file orelse return self.fail(open_failure)).pMethods orelse return self.fail(open_failure);
         if (methods.*.xRead.?(file, &versions, versions.len, 18) != c.SQLITE_OK or versions[0] != 1 or versions[1] != 1)
             return self.fail("This project must be opened first.");
-        if (!scalarEquals(self.db, "PRAGMA application_id", if (project) std.fmt.comptimePrint("{d}", .{application_id}) else "0") or
+        if (!scalarEquals(self.db, "PRAGMA application_id", std.fmt.comptimePrint("{d}", .{application_id})) or
             !try self.hasSchema()) return self.fail("This project must be opened first.");
-    }
-
-    fn read(self: *Catalogue, path: [*:0]const u8, project: bool) Error!void {
-        try self.look(path, project);
         try self.refuseNewer();
     }
 
-    fn connect(self: *Catalogue, path: [*:0]const u8, project: bool, create: bool) Error!void {
+    fn connect(self: *Catalogue, path: [*:0]const u8, create: bool) Error!void {
         const creation: c_int = if (create) c.SQLITE_OPEN_CREATE else 0;
         const flags = @as(c_int, c.SQLITE_OPEN_READWRITE) | creation;
         if (c.sqlite3_open_v2(path, &self.db, flags, null) != c.SQLITE_OK) {
@@ -165,7 +161,7 @@ const Catalogue = struct {
             if (try self.hasSchema()) {
                 try self.commit();
             } else {
-                if (create) try self.exec(if (project) project_schema else photos_schema);
+                if (create) try self.exec(project_schema);
                 try self.completeSchema();
                 if (!existing) try self.commit();
             }
@@ -287,37 +283,24 @@ fn make(newest: i64, out: *?*Catalogue) ?*Catalogue {
     return self;
 }
 
-// Finish recovery under the old name. Switching out of WAL checkpoints committed
-// edits. No writes after that: keep other writers out through the exclusive rename.
-pub export fn sg_catalogue_move_default(source: [*:0]const u8, destination: [*:0]const u8) bool {
+pub export fn sg_catalogue_open(path: [*:0]const u8, create: bool, newest: i64, out: *?*Catalogue) i32 {
+    return status((make(newest, out) orelse return -1).connect(path, create));
+}
+
+pub export fn sg_catalogue_read(path: [*:0]const u8, newest: i64, out: *?*Catalogue) i32 {
+    return status((make(newest, out) orelse return -1).read(path));
+}
+
+// Only a verified copy with no user content can be discarded.
+pub export fn sg_catalogue_untouched(path: [*:0]const u8) bool {
     var db: ?*c.sqlite3 = null;
     defer _ = c.sqlite3_close(db);
-    return c.sqlite3_open_v2(source, &db, c.SQLITE_OPEN_READWRITE | c.SQLITE_OPEN_NOFOLLOW, null) == c.SQLITE_OK and
-        c.sqlite3_db_readonly(db, "main") == 0 and
-        scalarEquals(db, "PRAGMA application_id", "0") and
-        scalarEquals(db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='photos'", "1") and
-        scalarEquals(db, "PRAGMA journal_mode=DELETE", "delete") and
-        c.sqlite3_exec(db, "BEGIN EXCLUSIVE", null, null, null) == c.SQLITE_OK and
-        stillAtPath(db) and c.renamex_np(source, destination, c.RENAME_EXCL) == 0;
-}
-
-pub export fn sg_catalogue_open(path: [*:0]const u8, project: bool, create: bool, newest: i64, out: *?*Catalogue) i32 {
-    return status((make(newest, out) orelse return -1).connect(path, project, create));
-}
-
-pub export fn sg_catalogue_read(path: [*:0]const u8, project: bool, newest: i64, out: *?*Catalogue) i32 {
-    return status((make(newest, out) orelse return -1).read(path, project));
-}
-
-// One row of each table at most, however many photos there are.
-pub export fn sg_catalogue_untouched(path: [*:0]const u8) bool {
-    var self: Catalogue = .{ .newest = 0 };
-    defer _ = c.sqlite3_close(self.db);
-    defer c.sqlite3_free(self.owned);
-    self.look(path, false) catch return false;
-    return scalarEquals(self.db,
+    return c.sqlite3_open_v2(path, &db, c.SQLITE_OPEN_READONLY, null) == c.SQLITE_OK and scalarEquals(db,
         \\SELECT EXISTS(SELECT 1 FROM photos) + EXISTS(SELECT 1 FROM saved_filters)
         \\ + EXISTS(SELECT 1 FROM catalogue_metadata) + EXISTS(SELECT 1 FROM exports)
+        \\ + EXISTS(SELECT 1 FROM export_values) + EXISTS(SELECT 1 FROM sqlite_sequence)
+        \\ + EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name NOT IN
+        \\ ('photos','saved_filters','catalogue_metadata','exports','export_values','sqlite_sequence'))
     , "0");
 }
 
@@ -404,7 +387,10 @@ pub export fn sg_catalogue_backup(source: ?[*:0]const u8, project: bool, tempora
     if (std.c.stat(temp, &info) != 0 or !std.c.S.ISREG(info.mode) or info.size != 0) return -1;
     var src: ?*c.sqlite3 = null;
     defer _ = c.sqlite3_close(src);
-    if (c.sqlite3_open_v2(path, &src, c.SQLITE_OPEN_READONLY, null) != c.SQLITE_OK) return -1;
+    // An earlier database is a private copy with its journal. Let SQLite roll back
+    // an interrupted save there. Ordinary backups never write to their source.
+    const flags: c_int = if (project) c.SQLITE_OPEN_READONLY else c.SQLITE_OPEN_READWRITE;
+    if (c.sqlite3_open_v2(path, &src, flags, null) != c.SQLITE_OK) return -1;
     // Pin the same committed snapshot for schema validation and the copy.
     if (c.sqlite3_exec(src, "BEGIN; SELECT rowid FROM photos LIMIT 0", null, null, null) != c.SQLITE_OK or
         !scalarEquals(src, "PRAGMA application_id", if (project) std.fmt.comptimePrint("{d}", .{application_id}) else "0") or
@@ -969,7 +955,7 @@ pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usi
                 if (pending) |expected| {
                     const digest = c.sqlite3_column_text(prior, 1);
                     if (digest == null or c.sqlite3_column_int(prior, 2) == 0 or !std.mem.eql(u8, std.mem.span(digest), std.mem.span(expected)))
-                        return status(self.fail("Another project entry already uses this destination."));
+                        return status(self.fail("Another photo in this project already uses this destination."));
                 }
                 _ = arena.reset(.retain_capacity);
                 record = mergeRecord(arena.allocator(), std.mem.span(old), record, defaults[0..size]) catch return status(self.fail("Cannot update this photo record."));
@@ -1088,9 +1074,9 @@ pub export fn sg_catalogue_exports(self: *Catalogue, hex: ?[*:0]const u8, query:
 
 const testing = std.testing;
 
-fn testOpen(path: [*:0]const u8, project: bool, create: bool) !*Catalogue {
+fn testOpen(path: [*:0]const u8, create: bool) !*Catalogue {
     var handle: ?*Catalogue = null;
-    if (sg_catalogue_open(path, project, create, 2, &handle) != 0) {
+    if (sg_catalogue_open(path, create, 2, &handle) != 0) {
         sg_catalogue_close(handle);
         return error.OpenFailed;
     }
@@ -1121,7 +1107,7 @@ fn expectMessage(expected: []const u8, self: ?*Catalogue) !void {
 }
 
 test "Undo pairs each saved photo with its new path without scanning all targets per row" {
-    const self = try testOpen(":memory:", false, true);
+    const self = try testOpen(":memory:", true);
     defer sg_catalogue_close(self);
     const inputs = try self.prepare(
         \\WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<512)
@@ -1146,7 +1132,7 @@ test "Undo pairs each saved photo with its new path without scanning all targets
 }
 
 test "records round trip in insertion order and updates keep their place" {
-    const self = try testOpen(":memory:", false, true);
+    const self = try testOpen(":memory:", true);
     defer sg_catalogue_close(self);
     try expectRecords(sg_catalogue_query_filters(self), self, &.{});
     try testing.expectEqual(0, sg_catalogue_begin_photos(self));
@@ -1164,7 +1150,7 @@ test "records round trip in insertion order and updates keep their place" {
 }
 
 test "relink rejects stale keys and conflicts without losing versions or changing order" {
-    const self = try testOpen(":memory:", false, true);
+    const self = try testOpen(":memory:", true);
     defer sg_catalogue_close(self);
     try self.exec("INSERT INTO catalogue_metadata VALUES('future','keep')");
     try testing.expectEqual(0, sg_catalogue_begin_photos(self));
@@ -1192,7 +1178,7 @@ test "relink rejects stale keys and conflicts without losing versions or changin
 }
 
 test "tracked folders require a relink and can move without photos" {
-    const self = try testOpen(":memory:", false, true);
+    const self = try testOpen(":memory:", true);
     defer sg_catalogue_close(self);
     const folders = "[\"file:///new/\"]";
     try testing.expectEqual(-1, sg_catalogue_relink_folders(self, folders));
@@ -1209,7 +1195,7 @@ test "tracked folders require a relink and can move without photos" {
 }
 
 test "cancelled and failed folder writes roll back the photo moves too" {
-    const self = try testOpen(":memory:", false, true);
+    const self = try testOpen(":memory:", true);
     defer sg_catalogue_close(self);
     const before = "[\"file:///old/\"]";
     const after = "[\"file:///new/\"]";
@@ -1238,7 +1224,7 @@ test "cancelled and failed folder writes roll back the photo moves too" {
 }
 
 test "rollback discards the write, keeps the message and allows another write" {
-    const self = try testOpen(":memory:", false, true);
+    const self = try testOpen(":memory:", true);
     defer sg_catalogue_close(self);
     try testing.expectEqual(-1, sg_catalogue_put_photo(self, "/a", "\"one\""));
     try testing.expectEqual(0, sg_catalogue_begin_photos(self));
@@ -1262,7 +1248,7 @@ test "backup snapshots committed WAL rows, preserves unknown data and opens as a
     defer testing.allocator.free(source);
     const copy = try testPath(&tmp, "copy");
     defer testing.allocator.free(copy);
-    const live = try testOpen(source, true, true);
+    const live = try testOpen(source, true);
     defer sg_catalogue_close(live);
     try live.exec(
         \\PRAGMA journal_mode=WAL;
@@ -1280,7 +1266,7 @@ test "backup snapshots committed WAL rows, preserves unknown data and opens as a
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "copy", .data = "" });
     try testing.expectEqual(0, sg_catalogue_backup(source, true, copy));
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "copy-wal", .{}));
-    const restored = try testOpen(copy, true, false);
+    const restored = try testOpen(copy, false);
     defer sg_catalogue_close(restored);
     try expectRecords(sg_catalogue_query_photos(restored), restored, &.{"{\"extra\":true}"});
     try expectRecords(sg_catalogue_query_filters(restored), restored, &.{"[1]"});
@@ -1294,16 +1280,16 @@ test "backup snapshots committed WAL rows, preserves unknown data and opens as a
     try expectRecords(sg_catalogue_query_photos(restored), restored, &.{"{\"extra\":true}"});
 }
 
-test "backup upgrades only the copy of a default catalogue without settings tables" {
+test "backup upgrades only the copy of an earlier catalogue without settings tables" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const source = try testPath(&tmp, "source");
     defer testing.allocator.free(source);
     const copy = try testPath(&tmp, "copy");
     defer testing.allocator.free(copy);
-    const live = try testOpen(source, false, true);
+    const live = try testOpen(source, true);
     defer sg_catalogue_close(live);
-    try live.exec("DROP TABLE saved_filters; DROP TABLE catalogue_metadata; INSERT INTO photos(path,record) VALUES('/b','\"two\"'),('/a','\"one\"')");
+    try live.exec("PRAGMA application_id=0; DROP TABLE saved_filters; DROP TABLE catalogue_metadata; INSERT INTO photos(path,record) VALUES('/b','\"two\"'),('/a','\"one\"')");
     try testing.expectEqual(-1, sg_catalogue_backup(source, false, copy));
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "copy", .{}));
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "copy", .data = "x" });
@@ -1314,7 +1300,7 @@ test "backup upgrades only the copy of a default catalogue without settings tabl
     try testing.expectEqual(0, sg_catalogue_backup(source, false, copy));
     try testing.expect(scalarEquals(live.db, "PRAGMA application_id", "0"));
     try testing.expect(scalarEquals(live.db, "SELECT count(*) FROM sqlite_schema WHERE name IN ('saved_filters','catalogue_metadata')", "0"));
-    const restored = try testOpen(copy, true, false);
+    const restored = try testOpen(copy, false);
     defer sg_catalogue_close(restored);
     try expectRecords(sg_catalogue_query_photos(restored), restored, &.{ "\"two\"", "\"one\"" });
     try expectRecords(sg_catalogue_query_filters(restored), restored, &.{});
@@ -1331,7 +1317,7 @@ test "backup refuses missing, foreign, malformed and integrity-failing sources" 
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "copy", .data = "" });
     try testing.expectEqual(-1, sg_catalogue_backup(source, true, copy));
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "source", .{}));
-    const live = try testOpen(source, true, true);
+    const live = try testOpen(source, true);
     defer sg_catalogue_close(live);
     try live.exec("PRAGMA application_id=42");
     try testing.expectEqual(-1, sg_catalogue_backup(source, true, copy));
@@ -1352,9 +1338,9 @@ test "a commit from another connection blocks later writes" {
     defer tmp.cleanup();
     const path = try testPath(&tmp, "shared");
     defer testing.allocator.free(path);
-    const first = try testOpen(path, true, true);
+    const first = try testOpen(path, true);
     defer sg_catalogue_close(first);
-    const second = try testOpen(path, true, false);
+    const second = try testOpen(path, false);
     defer sg_catalogue_close(second);
     // A connection's own commits never block it.
     for ([_][*:0]const u8{ "\"one\"", "\"two\"" }) |value| {
@@ -1380,7 +1366,7 @@ test "opening a project never creates or modifies another file" {
     const missing = try testPath(&tmp, "missing");
     defer testing.allocator.free(missing);
     var handle: ?*Catalogue = null;
-    try testing.expectEqual(-1, sg_catalogue_open(missing, true, false, 2, &handle));
+    try testing.expectEqual(-1, sg_catalogue_open(missing, false, 2, &handle));
     try expectMessage(open_failure, handle);
     sg_catalogue_close(handle);
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "missing", .{}));
@@ -1391,7 +1377,7 @@ test "opening a project never creates or modifies another file" {
     defer _ = c.sqlite3_close(db);
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_open(foreign.ptr, &db));
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(db, photos_schema, null, null, null));
-    try testing.expectEqual(-1, sg_catalogue_open(foreign, true, false, 2, &handle));
+    try testing.expectEqual(-1, sg_catalogue_open(foreign, false, 2, &handle));
     try expectMessage("Choose a writable flowstate project.", handle);
     sg_catalogue_close(handle);
     try testing.expectEqual(c.SQLITE_ERROR, c.sqlite3_exec(db, "SELECT 1 FROM saved_filters", null, null, null));
@@ -1414,7 +1400,7 @@ test "an older build saves a photo without losing its rendering version or earli
     const rendering = "\"rendering\":{\"version\":2,\"earlier\":{\"version\":1,\"edits\":{\"exposure\":0.5,\"crop\":\"1:1\"}}}";
     const newer = "{\"rating\":1," ++ rendering ++ "}";
     {
-        const self = try testOpen(path, true, false);
+        const self = try testOpen(path, false);
         defer sg_catalogue_close(self);
         try testing.expect(scalarEquals(self.db, "SELECT record FROM photos WHERE rendering IS NULL", untouched));
         try expectRecords(sg_catalogue_query_photos(self), self, &.{untouched});
@@ -1424,7 +1410,7 @@ test "an older build saves a photo without losing its rendering version or earli
         try expectRecords(sg_catalogue_query_photos(self), self, &.{ untouched, newer });
     }
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(db, older_save, null, null, null));
-    const self = try testOpen(path, true, false);
+    const self = try testOpen(path, false);
     defer sg_catalogue_close(self);
     try expectRecords(sg_catalogue_query_photos(self), self, &.{ untouched, "{\"rating\":5," ++ rendering ++ "}" });
     // A newer build updates another photo while this one has the catalogue open.
@@ -1438,7 +1424,7 @@ test "an older build saves a photo without losing its rendering version or earli
 }
 
 test "saving a record without a version clears the saved copy" {
-    const self = try testOpen(":memory:", false, true);
+    const self = try testOpen(":memory:", true);
     defer sg_catalogue_close(self);
     try testing.expectEqual(0, sg_catalogue_begin_photos(self));
     try testing.expectEqual(0, sg_catalogue_put_photo(self, "/b", "{\"rendering\":{\"version\":2}}"));
@@ -1466,7 +1452,7 @@ test "two instances can open an older catalogue at once" {
     var result: i32 = -1;
     const opening = try std.Thread.spawn(.{}, struct {
         fn open(file: [*:0]const u8, handle: *?*Catalogue, out: *i32) void {
-            out.* = sg_catalogue_open(file, true, false, 2, handle);
+            out.* = sg_catalogue_open(file, false, 2, handle);
             if (out.* == 0 and sg_catalogue_pending(handle.*.?)) out.* = sg_catalogue_commit(handle.*.?);
         }
     }.open, .{ path.ptr, &second, &result });
@@ -1489,13 +1475,13 @@ test "a read-only catalogue without the version column says so" {
     _ = c.sqlite3_close(db);
     try testing.expectEqual(0, std.c.chmod(path.ptr, 0o400));
     var handle: ?*Catalogue = null;
-    try testing.expectEqual(-1, sg_catalogue_open(path, false, true, 2, &handle));
+    try testing.expectEqual(-1, sg_catalogue_open(path, true, 2, &handle));
     defer sg_catalogue_close(handle);
     try expectMessage("This project is read-only. Make it writable to open it.", handle);
 }
 
 test "a changed original cannot set its own DNG baseline or update only part of a family" {
-    const db = try testOpen(":memory:", false, true);
+    const db = try testOpen(":memory:", true);
     defer sg_catalogue_close(db);
     try db.exec(
         \\INSERT INTO photos(path,record) VALUES('original','{"digest":"old"}'),('copy','{"digest":"old"}');

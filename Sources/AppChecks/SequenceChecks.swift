@@ -71,11 +71,11 @@ private enum Action: CaseIterable {
     }
     photos.append(photos[0].copyVersion())
     do {
-        let db = try Catalogue(at: project)
+        let db = try Catalogue.fixture(at: project)
         try db.save(photos)
         try db.saveTrackedFolders([drive])
     }
-    var lib = try Library(catalogue: Catalogue(at: project))
+    var lib = try Library(catalogue: Catalogue.fixture(at: project))
     lib.previousExport = nil
     defer { lib.previousExport = nil }
     let undo = UndoManager()
@@ -108,7 +108,7 @@ private enum Action: CaseIterable {
         guard past.isEmpty else { throw Failure("Missing Undo") }
         for _ in 0..<count { try travel(true) }
         guard undo.canRedo == !future.isEmpty else { throw Failure("Missing Redo") }
-        let db = try Catalogue(at: project)
+        let db = try Catalogue.fixture(at: project)
         guard try encoder.encode(db.load()) == expected, try db.trackedFolders() == [drive],
               Set(lib.photos.map(\.id)).count == lib.photos.count,
               lib.photos.allSatisfy({ files[$0.url] == $0.digest }) else { throw Failure("Catalogue mismatch") }
@@ -121,7 +121,7 @@ private enum Action: CaseIterable {
         var connection: OpaquePointer?, rows: OpaquePointer?
         defer { sqlite3_finalize(rows); sqlite3_close(connection) }
         let query = "SELECT json_extract(p.value,'$.filename') || hex(x.fingerprint) FROM exports x JOIN export_values p ON x.photo=p.id"
-        guard sqlite3_open_v2(project.appending(path: "Project.sqlite").path, &connection, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
+        guard sqlite3_open_v2(project.appending(path: "Shoot.flowstate").path, &connection, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
               sqlite3_prepare_v2(connection, query, -1, &rows, nil) == SQLITE_OK else { throw Failure("Cannot read receipts") }
         var code = sqlite3_step(rows), countRows = 0
         while code == SQLITE_ROW {
@@ -326,7 +326,7 @@ private enum Action: CaseIterable {
                 undo.removeAllActions()
                 past.removeAll()
                 future.removeAll()
-                lib = try Library(catalogue: Catalogue(at: project))
+                lib = try Library(catalogue: Catalogue.fixture(at: project))
                 lib.undo = undo
                 guard try state() == before else { throw Failure("Reopen") }
             }

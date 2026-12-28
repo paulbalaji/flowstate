@@ -17,7 +17,7 @@ extension Checks {
 
         // An early rating can reach disk before the capture time. Never
         // identify a moved file by name and size alone.
-        let interrupted = try Catalogue(at: folder.appending(path: "Interrupted"))
+        let interrupted = try Catalogue.fixture(at: folder.appending(path: "Interrupted"))
         let batch = try await ImportBatch(engine: viewer, destination: nil, photographer: "", library: [])
         let original = folder.appending(path: "pending.jpg")
         try fixture(at: original, stripes: true)
@@ -52,7 +52,7 @@ extension Checks {
                 throw Failure("Accepted a different original")
             } catch let error as Failure where error.errorDescription == "The chosen file does not match the original." {}
         }
-        let same = try Catalogue(at: folder.appending(path: "Same"))
+        let same = try Catalogue.fixture(at: folder.appending(path: "Same"))
         try same.save(reopened)
         try bytes.write(to: original)
         let replacement = await batch.captureTime(for: early)
