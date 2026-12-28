@@ -234,6 +234,16 @@ package struct ProjectList {
         }
     }
 
+    /// For the first list, from the files that macOS remembers. Asks no other drive, so none can hold up the start.
+    package static func wasProject(_ file: URL, exists: (String) -> Bool = FileManager.default.fileExists) -> Bool {
+        guard file.pathExtension.lowercased() == "flowstate", !inBin(file) else { return false }
+        let path = file.path, plain = path.hasPrefix("/private/") ? String(path.dropFirst(8)) : path
+        guard !["/tmp/", "/var/tmp/", "/var/folders/"].contains(where: plain.hasPrefix) else { return false }
+        return drive(of: file) != nil || exists(path)
+    }
+
+    private static func inBin(_ file: URL) -> Bool { file.pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" } }
+
     static func isDefault(_ file: URL) -> Bool { file.lastPathComponent == "Catalogue.sqlite" }
 
     static func drive(of file: URL) -> String? {
@@ -261,7 +271,7 @@ package struct ProjectList {
                              at disk: (URL) -> ProjectIdentity? = { ProjectIdentity(at: $0) }) -> ProjectPlace {
         func there(_ url: URL) -> ProjectPlace? {
             // A bookmark follows its file into the Bin.
-            guard !url.pathComponents.contains(where: { $0 == ".Trash" || $0 == ".Trashes" }), let found = disk(url),
+            guard !inBin(url), let found = disk(url),
                   // Until the first look there's only the path that macOS remembered.
                   record.identity == nil || record.matches(found) else { return nil }
             return .ready(url, found)

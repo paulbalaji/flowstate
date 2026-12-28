@@ -30,10 +30,11 @@ final class Projects {
     var file: URL? { library?.catalogue.projectURL }
     var title: String { file?.deletingPathExtension().lastPathComponent ?? "Default catalogue" }
 
+    /// The projects macOS remembers. Test runs have a home of their own and neither read nor change them.
+    private static var recent: NSDocumentController? { ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] == nil ? .shared : nil }
+
     init(library: Library? = nil) {
-        // Test runs have a home of their own and must not list this Mac's projects.
-        let recents = library != nil || ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] != nil ? []
-            : NSDocumentController.shared.recentDocumentURLs.filter { $0.pathExtension.lowercased() == "flowstate" }
+        let recents = library != nil ? [] : (Self.recent?.recentDocumentURLs ?? []).filter { ProjectList.wasProject($0) }
         list = ProjectList(home: root, recents: recents)
         if let library { self.library = library }
         else if let unfinished = list.takeUnfinished() { message = "\(unfinished.name) didn’t finish opening last time." }
@@ -369,7 +370,7 @@ final class Projects {
                 list.begin(id)
                 list.update(id, summary)
                 leaveWall()
-                if let file = db.projectURL { NSDocumentController.shared.noteNewRecentDocumentURL(file) }
+                if let file = db.projectURL { Self.recent?.noteNewRecentDocumentURL(file) }
             } catch {
                 guard !Task.isCancelled else { return }
                 library?.reopen()

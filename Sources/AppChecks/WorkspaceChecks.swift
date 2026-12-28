@@ -1333,6 +1333,9 @@ let menuCheck = "--check-menu"
         try waitFor("New project") { !projects.opening }
         projects.shown()
     }
+    guard !NSDocumentController.shared.recentDocumentURLs.contains(where: { $0.lastPathComponent.hasPrefix("Start ") }) else {
+        throw Failure("A test run puts its projects on this Mac's list of recent ones")
+    }
     projects = try start("Last project")
     guard projects.title == "Start B", projects.list.records.map(\.name) == ["Start B", "Start A"] else {
         throw Failure("Started with \(projects.title) instead of the last project")

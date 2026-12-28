@@ -37,6 +37,12 @@ extension Checks {
         var projects = ProjectList(home: home, recents: [old, older])
         try expect(projects.records.map(\.name) == ["Default catalogue", "Old", "Older"], "the first list has the Default catalogue and recent projects")
 
+        // What macOS remembers from before the list. Only the disk of this Mac is asked.
+        let remembered = ["/Users/me/A.flowstate", "/Users/me/Gone.flowstate", "/Users/me/.Trash/B.flowstate", "/Users/me/Shoot.lrcat",
+                          "/private/var/folders/x/T/C.flowstate", "/tmp/D.flowstate", "/Volumes/Card/E.flowstate", "/Volumes/Card/.Trashes/501/F.flowstate"]
+        let listed = remembered.map { URL(filePath: $0) }.filter { ProjectList.wasProject($0) { path in !path.hasPrefix("/Volumes") && !path.contains("Gone") } }
+        try expect(listed.map(\.lastPathComponent) == ["A.flowstate", "E.flowstate"], "the first list leaves out files that are gone, in the Bin or in a temporary folder")
+
         let a = try add(project("One"), to: &projects), b = try add(project("Two"), to: &projects)
         projects = ProjectList(home: home, recents: [older])
         try expect(projects.records.map(\.name) == ["Two", "One", "Default catalogue", "Old", "Older"], "last opened comes first after a restart")
