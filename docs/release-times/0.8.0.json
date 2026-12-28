@@ -34,7 +34,7 @@
     "processor": {
       "unit": "s",
       "step": 100000,
-      "how": "Medians of five runs on an M5 Pro with 48 GB, for the whole job. This adds up every processor core, so it can be longer than the wait. It leaves out the graphics chip."
+      "how": "Medians of five runs on an M5 Pro with 48 GB, for the whole job. This adds up every processor core, so it can be longer than the wait."
     },
     "memory": {
       "unit": "MB",
