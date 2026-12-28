@@ -976,6 +976,9 @@ template <class Field, class T> struct FieldSum {
     }
 };
 
+constant bool textureWindow = features == 0 || features == 8;
+uint windowRow(uint y) { return features == 8 ? y & 511u : y; }
+
 template <class Field, class S>
 void horizontal(device packed_float3 *rgb, device Field *rows, thread const Window &p, uint2 pos) {
     uint x = pos.x * 8, row = pos.y * p.width;
@@ -987,7 +990,7 @@ void horizontal(device packed_float3 *rgb, device Field *rows, thread const Wind
         Field a(rgb[row + min(p.width - 1, x + p.radius)]);
         Field b(rgb[row + max(0, int(x) - r)]);
         sum.add(a);
-        rows[row + x] = sum.mean(a, b, p);
+        rows[windowRow(pos.y) * p.width + x] = sum.mean(a, b, p);
         sum.remove(b);
     }
 }
@@ -999,20 +1002,20 @@ void vertical(device RGB *dst, device packed_float3 *rgb, device Field *rows, th
     S sum;
     int r = int(p.radius);
     for (int i = -r; i < r; ++i)
-        sum.add(rows[clamp(int(y) + i, 0, int(p.height) - 1) * p.width + pos.x]);
+        sum.add(rows[windowRow(clamp(int(y) + i, 0, int(p.height) - 1)) * p.width + pos.x]);
     for (uint end = min(p.height, y + 8); y < end; ++y) {
-        Field a = rows[min(p.height - 1, y + p.radius) * p.width + pos.x];
-        Field b = rows[max(0, int(y) - r) * p.width + pos.x];
+        Field a = rows[windowRow(min(p.height - 1, y + p.radius)) * p.width + pos.x];
+        Field b = rows[windowRow(max(0, int(y) - r)) * p.width + pos.x];
         sum.add(a);
         uint i = y * p.width + pos.x;
         Window local = p;
         bool skip = false;
-        uint key = features == 0 ? TextureAmount : NoiseAmount;
-        if ((features == 0 || features == 4) && varies(masks, key)) {
+        uint key = textureWindow ? TextureAmount : NoiseAmount;
+        if ((textureWindow || features == 4) && varies(masks, key)) {
             float change = localChanges(masks, uint2(pos.x, y), 1u << key).value[key];
             float v = clamp(masks[0].values[key - 1] + change, -100.f, 100.f);
-            skip = features == 0 ? v == 0 : v <= 0;
-            if (features == 0) local.amount = v * (v > 0 ? .013f : .0105f) / (1 + .005f * abs(v));
+            skip = textureWindow ? v == 0 : v <= 0;
+            if (textureWindow) local.amount = v * (v > 0 ? .013f : .0105f) / (1 + .005f * abs(v));
             else {
                 float amount = max(0.f, v / 100);
                 float sigma = max(p.detail * (.65f + amount), (.022f + .006f * amount) * masks[0].values[14]);
@@ -1055,7 +1058,7 @@ kernel void across(device packed_float3 *rgb [[buffer(0)]], device void *rows [[
     Window p = fixed;
     if (features == 1) p = noise[0];
     else if (features == 4) p = noise[1];
-    if (features == 0)
+    if (textureWindow)
         horizontal<Texture, TextureSum>(rgb, (device Texture *)rows, p, pos);
     else if (features == 1)
         horizontal<Residual, ResidualSum>(rgb, (device Residual *)rows, p, pos);
@@ -1069,8 +1072,8 @@ kernel void down(device RGB *dst [[buffer(2)]], device packed_float3 *rgb [[buff
     Window p = fixed;
     if (features == 1) p = noise[0];
     else if (features == 4) p = noise[1];
-    if (features == 0)
-        vertical<Texture, TextureSum>(dst, rgb, (device Texture *)rows, p, pos, masks);
+    if (textureWindow)
+        vertical<Texture, TextureSum>(features == 8 ? rgb : dst, rgb, (device Texture *)rows, p, pos, masks);
     else if (features == 1)
         vertical<Residual, ResidualSum>(dst, rgb, (device Residual *)rows, p, pos, masks);
     else

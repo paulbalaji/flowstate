@@ -342,6 +342,28 @@ const Plan = struct {
             .detail = detail,
             .extra = extra,
         };
+        // Native Texture owns the working plane. Read each horizontal
+        // window once, including the next band's top overlap before
+        // changing any of its input. Vertical sums restart every 8 rows.
+        if (kind == 0 and src == 1) {
+            const rows: usize = 512;
+            const band = (rows - 2 * @import("texture.zig").radius) / 8 * 8;
+            self.sizes[6] = rows * w * 32;
+            var first: usize = 0;
+            var y: usize = 0;
+            while (y < h) : (y += band) {
+                const end = @min(y + band, h);
+                const stop = @min(end + data.radius, h);
+                if (stop > first) {
+                    self.add("across", 8, (w + 7) / 8, stop - first, .{ src, 6, 0, 0 }, data);
+                    self.passes[self.count - 1].origin[1] = @intCast(first);
+                }
+                self.add("down", 8, w, (end - y + 7) / 8, .{ src, 6, 0, 0 }, data);
+                self.passes[self.count - 1].origin[1] = @intCast(y / 8);
+                first = stop;
+            }
+            return;
+        }
         const stride: usize = switch (kind) {
             0, 1 => 32,
             3 => 12,
@@ -2127,4 +2149,31 @@ test "live brush matches a full redraw after every random stroke across tile sea
             }
         }
     }
+}
+
+test "native Texture preserves the overlap through a wrap and a short last band" {
+    if (!sg_metal_available()) return error.SkipZigTest;
+    const w = 73;
+    const h = 941;
+    const actual = try allocator.alloc(sdr.Linear, w * h);
+    defer allocator.free(actual);
+    for (actual, 0..) |*pixel, i| {
+        const v = @as(f32, @floatFromInt(i * 59 % 283)) / 283;
+        pixel.* = .{ v, 1 - v, v * v };
+    }
+    const expected = try allocator.dupe(f32, @as([*]const f32, @ptrCast(actual.ptr))[0 .. w * h * 3]);
+    defer allocator.free(expected);
+    var pic = d.Picture{ .width = w, .height = h, .full_long_edge = h, .pixels = expected };
+    const texture = @import("texture.zig");
+    try texture.apply(&pic, .{ .texture = 60 }, allocator);
+    var input: [*]f32 = undefined;
+    var pixels: [*]Pixel = undefined;
+    var tables: *Tables = undefined;
+    const metal = sg_metal_prepare(w * h * 12, @sizeOf(Tables), null, 0, actual.ptr, &input, &pixels, &tables) orelse return error.Metal;
+    defer sg_metal_release(metal);
+    var plan = Plan{};
+    plan.window(1, w, h, 0, texture.radius, texture.strength(60), 0, 0);
+    var seconds: f64 = 0;
+    if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) return error.Metal;
+    for (actual, pic.rows(0, h)) |a, b| for (a, b) |x, y| try std.testing.expectApproxEqAbs(y, x, 0.00001);
 }
