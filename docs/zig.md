@@ -94,7 +94,7 @@ Remove the temporary directory after the check. [`AppChecks`](../Sources/AppChec
 
 On an idle Mac, run `Scripts/check-response.sh` after `Scripts/package.sh app-checks`. It runs the workspace check and enforces the 50 ms response limit for Replace, Paste on 200 RAWs and Stop with a stalled drive. The ordinary workspace check verifies the same actions and their saved results under load without judging speed.
 
-On Linux, run `zig test Zig/portable.zig -Osafe -lc -lz` to exercise the portable modules alone. The desktop app requires macOS. Before pushing, run `Scripts/check-linux.sh` on the Mac to compile and link everything CI builds on Linux.
+On Linux, run `zig test Zig/portable.zig -Osafe -lc -lz` to exercise the portable modules alone. The desktop app requires macOS. Before pushing, run `Scripts/check-linux.sh` on the Mac to compile and link everything CI builds on Linux. It ends with `Scripts/check-swift.sh`, which type-checks every Swift target with the older compiler of CI’s Macs and shows the errors of all of them. The first run fetches that compiler from swift.org into `.build` of the main checkout, 1.5 GB for all worktrees. Nothing is installed.
 
 CI runs the jobs that a push can break. [`Scripts/ci_jobs.py`](../Scripts/ci_jobs.py) holds the table and compares the commit with earlier ones that passed. The run’s summary gives a reason for each job. A file without a rule runs everything, and `Scripts/test_ci_jobs.py` asks for the rule. A tag needs one run with every job in it, for the same app code. A release has one before its tag, since the new version in `Scripts/host.sh` runs everything.
 
