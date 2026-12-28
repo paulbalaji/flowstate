@@ -2164,13 +2164,20 @@ private struct LateField: View {
 /// Retiring the JPEGmini switch must leave a single handoff choice that Export Again and presets can use.
 @MainActor private func checkAfterExport() throws -> Bool {
     let defaults = UserDefaults.standard
-    let old = "openExportsInJPEGmini", keys = [old, "afterExport", "recentExportApps"]
+    let old = "openExportsInJPEGmini", keys = [old, "afterExport", "recentExportApps", "exportPresets", "previousExport", "convertedExportActions"]
     let saved = keys.map { defaults.object(forKey: $0) }
     defer { for (key, value) in zip(keys, saved) { defaults.set(value, forKey: key) } }
+    for key in keys { defaults.removeObject(forKey: key) }
+    var settings = try JSONSerialization.jsonObject(with: JSONEncoder().encode(ExportOptions())) as? [String: Any] ?? [:]
+    settings["jpegmini"] = true
+    defaults.set(try JSONSerialization.data(withJSONObject: [["name": "Delivery", "settings": settings]]), forKey: "exportPresets")
     defaults.set(true, forKey: old)
     AfterExport.migrate()
     guard defaults.object(forKey: old) == nil, case .application(let chosen) = AfterExport.saved,
-          chosen.identifier == ExportApp.jpegmini.identifier else { throw Failure("The post-processing choice was lost") }
+          chosen.identifier == ExportApp.jpegmini.identifier,
+          let converted = defaults.data(forKey: "exportPresets"),
+          try ExportPreset.load(converted).first?.settings.action == .application(chosen),
+          !converted.contains(Data("\"jpegmini\"".utf8)) else { throw Failure("The post-processing choice was lost") }
     var options = ExportOptions()
     options.afterExport = .application(chosen)
     let presets = try ExportPreset.change([], name: "Delivery", settings: options)

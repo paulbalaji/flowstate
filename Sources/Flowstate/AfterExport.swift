@@ -75,13 +75,35 @@ extension AfterExport {
     }
 
     static func migrate() {
-        let key = "openExportsInJPEGmini", defaults = UserDefaults.standard
-        guard defaults.object(forKey: key) != nil else { return }
-        if defaults.bool(forKey: key) {
-            let app = ExportApp.jpegmini
-            Self.application(app.installed.flatMap(ExportApp.init) ?? app).remember()
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: "convertedExportActions") else { return }
+        let app = ExportApp.jpegmini
+        let action = Self.application(app.installed.flatMap(ExportApp.init) ?? app)
+        if defaults.bool(forKey: "openExportsInJPEGmini"), defaults.data(forKey: "afterExport") == nil {
+            action.remember()
         }
-        defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: "openExportsInJPEGmini")
+
+        // Update the two stored documents once. Keep the folder identity and any other settings intact.
+        typealias Record = [String: Any]
+        func convert(_ record: Record, _ key: String) throws -> Record {
+            guard var options = record[key] as? Record, let enabled = options.removeValue(forKey: "jpegmini") as? Bool else { return record }
+            if options["afterExport"] == nil {
+                options["afterExport"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(enabled ? action : Self.nothing))
+            }
+            var result = record
+            result[key] = options
+            return result
+        }
+        do {
+            if let data = defaults.data(forKey: "exportPresets"), let presets = try? JSONSerialization.jsonObject(with: data) as? [Record] {
+                defaults.set(try JSONSerialization.data(withJSONObject: presets.map { try convert($0, "settings") }), forKey: "exportPresets")
+            }
+            if let data = defaults.data(forKey: "previousExport"), let previous = try? JSONSerialization.jsonObject(with: data) as? Record {
+                defaults.set(try JSONSerialization.data(withJSONObject: convert(previous, "options")), forKey: "previousExport")
+            }
+            defaults.set(true, forKey: "convertedExportActions")
+        } catch { return }
     }
 
     @concurrent func open(_ files: [RenderedFile]) async throws {
