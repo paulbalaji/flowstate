@@ -582,3 +582,58 @@ test "a skewed histogram leaves the all-ones code free within 16 bits" {
     }
     try std.testing.expectEqual(40, used);
 }
+
+test "odd sizes give whole files with honest segments and restarts in order" {
+    // As from ImageIO: one segment to keep, then the scan.
+    const sample = "\xff\xd8\xff\xe0\x00\x04ab\xff\xda\x00\x02";
+    // The first three fit in one restart interval. The last has ten and passes RST7.
+    for ([_][2]usize{ .{ 1, 1 }, .{ 7, 9 }, .{ 2049, 3 }, .{ 2049, 150 } }, [_]usize{ 1, 1, 1, 10 }) |size, count| {
+        const width, const height = size;
+        const pixels = try std.testing.allocator.alloc(u8, width * height * 4);
+        defer std.testing.allocator.free(pixels);
+        // Noise, so that the scan has FF bytes to stuff.
+        for (pixels, 0..) |*v, i| v.* = @truncate((i *% 0x9e3779b97f4a7c15) >> 40);
+        var length: usize = 0;
+        const file = (sg_jpeg_encode(pixels.ptr, width, height, width * 4, 0.92, sample, sample.len, &length) orelse return error.NoFile)[0..length];
+        defer alloc.free(file);
+
+        try std.testing.expectEqualStrings("\xff\xd8", file[0..2]);
+        var pos: usize = 2;
+        var interval: usize = 0;
+        for ("\xe0\xdb\xc0\xc4\xc4\xc4\xc4\xdd\xda") |marker| {
+            if (marker == 0xdd and count == 1) continue;
+            try std.testing.expectEqualSlices(u8, &.{ 0xff, marker }, file[pos..][0..2]);
+            const data = file[pos + 4 .. pos + 2 + std.mem.readInt(u16, file[pos + 2 ..][0..2], .big)];
+            switch (marker) {
+                0xdb => try std.testing.expectEqual(3 * 65, data.len),
+                0xc0 => {
+                    try std.testing.expectEqual(6 + 3 * 3, data.len);
+                    try std.testing.expectEqual(height, std.mem.readInt(u16, data[1..3], .big));
+                    try std.testing.expectEqual(width, std.mem.readInt(u16, data[3..5], .big));
+                },
+                0xc4 => {
+                    var symbols: usize = 0;
+                    for (data[1..17]) |n| symbols += n;
+                    try std.testing.expectEqual(17 + symbols, data.len);
+                },
+                0xdd => interval = std.mem.readInt(u16, data[0..2], .big),
+                else => {},
+            }
+            pos += 4 + data.len;
+        }
+        const blocks = ((width + 7) / 8) * ((height + 7) / 8);
+        if (count > 1) try std.testing.expectEqual(count, std.math.divCeil(usize, blocks, interval));
+        // In the scan FF comes only before a stuffed zero, the next restart or the end.
+        var restarts: usize = 0;
+        while (true) : (pos += 1) {
+            if (file[pos] != 0xff) continue;
+            pos += 1;
+            if (file[pos] == 0) continue;
+            if (file[pos] == 0xd9) break;
+            try std.testing.expectEqual(0xd0 + restarts % 8, file[pos]);
+            restarts += 1;
+        }
+        try std.testing.expectEqual(count - 1, restarts);
+        try std.testing.expectEqual(file.len, pos + 1);
+    }
+}
