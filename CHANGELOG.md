@@ -20,9 +20,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Opening Projects while Add loads thumbnails no longer freezes the window.
 - Grid, the filmstrip and filters remember Command and Shift clicks even when the Mac is busy. If a filter hides every selected photo, Export no longer picks a different one.
 - Transparent areas stay white in JPEG exports larger than 4,096 pixels. If the keywords don’t fit in IPTC, the JPEG keeps them in XMP.
+
+## [0.8.1] - 2026-12-28
+
+### Fixed
+
+- Scrolling or opening Projects while photos load no longer freezes flowstate.
+
+### Known issues
+
+- On Macs with 8 GB of memory, dragging **Colour Noise** just after you open a RAW can still be slower than in 0.7.0. A fix is planned for 0.9.0.
 
 ## [0.8.0] - 2026-12-28
 
@@ -52,6 +61,11 @@ The times below are medians on an M5 Pro with 48 GB of memory. Expect less from 
 - A project’s picture shows a preset as soon as you’ve seen it in Grid.
 - Grid can show a saved JPEG with its brush strokes while its drive is away.
 - Missing brush strokes in one project no longer hide them in another.
+
+### Known issues
+
+- **flowstate can freeze:** this can happen when you scroll or open Projects while photos are still loading, most likely while adding. 0.7.0 doesn’t have this problem. Fixed in 0.8.1.
+- **Colour Noise on Macs with 8 GB:** just after you open a RAW, dragging this slider can be slower than in 0.7.0. We ran an M5 Pro with the limits flowstate uses for 8 GB. Each step took 392 ms instead of 132 with a Leica Q3 RAW, and 269 instead of 86 with a Canon EOS R6 Mark III RAW. A fix is planned for 0.9.0.
 
 ## [0.7.0] - 2026-12-28
 
@@ -440,7 +454,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.8.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/paulbalaji/flowstate/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/paulbalaji/flowstate/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/paulbalaji/flowstate/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/paulbalaji/flowstate/compare/v0.5.2...v0.6.0

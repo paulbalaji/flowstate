@@ -199,6 +199,7 @@ main > section:first-child { padding-top: clamp(2.5rem, 6vw, 5.5rem) }
 .topic .when a { display: inline }
 .topic .line, .posts > li > p { color: var(--bright); font-size: 1.25rem; line-height: 1.4 }
 .topic .line { max-width: 38rem; margin-top: 1rem }
+.topic p + p:not([class]) { margin-top: 1rem }
 .now::before { content: ""; display: inline-block; vertical-align: .2em; width: 1.5rem; height: 4px; margin-right: .625rem; background: var(--red) }
 .topic + .photo { margin-top: clamp(1.75rem, 3.5vw, 3rem) }
 .panel p + p:not(.bar, .note) { margin-top: 1rem }
@@ -258,13 +259,85 @@ td:last-child { color: var(--bright) }
 .times p span { display: block; font-size: .875rem; color: var(--text) }
 .costs { display: grid; gap: 3.5rem var(--gutter); grid-template-columns: 1fr 1fr }
 .costs h2 + p { margin: 1rem 0 1.75rem }
-/* The steps of a job, and what does each of them. */
-.path { padding: 0 }
-.path ol { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .25rem; margin: .375rem 0 1.5rem }
-.path li { display: flex; flex-direction: column; justify-content: space-between; gap: 1rem; padding: .625rem; border: 1px solid #767676; color: var(--bright); line-height: 1.25 }
-.path span { font-size: .8125rem }
-.path .graphics { border-color: var(--bright); background: var(--bright); color: var(--ground) }
-@media (max-width: 47.99rem) { .path ol { grid-auto-flow: row } .path li { flex-direction: row; align-items: baseline; padding: .375rem .625rem } }
+/* The way of a RAW through the Mac. Each chip is a frame, and the memory they share lies in between.
+   It runs across the page, or down it where there is less room. Red marks what moved in 0.8.0. */
+.whole { grid-template-columns: minmax(0, 1fr); container-type: inline-size }
+.path { padding: 0; font-size: .875rem; line-height: 1.25 }
+.path > div + div { margin-top: 2.5rem }
+.path p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1.25rem; margin: 0 0 .625rem; color: var(--bright); font-size: 1rem; font-weight: 600 }
+.path p span { color: var(--text); font-size: .875rem; font-weight: 400 }
+.path p span::before { content: ""; display: inline-block; width: .75rem; height: .75rem; margin-right: .5rem; vertical-align: -.0625rem; background: var(--red) }
+.path [role] { display: grid }
+.path figcaption { margin-top: 1.25rem; line-height: 1.5 }
+.path b { padding: .5rem .625rem; border: 1px solid #4a4a4a; font-size: .8125rem; font-weight: 400 }
+.path b:nth-of-type(2) { border-color: #202020; background: #202020 }
+.path [role] span { position: relative; display: flex; align-items: center; padding: .375rem .5rem; background: #333; color: var(--bright) }
+/* Not bold, or a label can wrap differently and the two versions no longer line up. */
+.path [role] .moved { background: var(--red); color: #000 }
+.path [role] span:first-of-type, .path [role] span:last-of-type { background: none; outline: 1px solid #767676; outline-offset: -1px }
+.path span:nth-of-type(1) { --n: 1 }
+.path span:nth-of-type(2) { --n: 2 }
+.path span:nth-of-type(3) { --n: 3 }
+.path span:nth-of-type(4) { --n: 4 }
+.path span:nth-of-type(5) { --n: 5 }
+.path span:nth-of-type(6) { --n: 6 }
+.path span:nth-of-type(7) { --n: 7 }
+.path span:nth-of-type(8) { --n: 8 }
+.path span:nth-of-type(9) { --n: 9 }
+/* Every step draws the way that leads to it: a line, then its point. */
+.path [role] span + span::before { content: ""; position: absolute; box-sizing: border-box; border: 0 solid #a3a3a3 }
+.path [role] span + span::after { content: ""; position: absolute; width: 10px; height: 8px; background: #a3a3a3 }
+@container (min-width: 74rem) {
+  .path { --gap: 1.25rem; --edge: .625rem; --over: 5rem }
+  .path [role] { grid-template: 1.875rem minmax(4rem, 1fr) var(--over) minmax(4rem, 1fr) 1.875rem / 5.5rem repeat(7, minmax(0, 1fr)) 5.5rem; column-gap: var(--gap) }
+  .path b { grid-area: 1 / 2 / 3 / 9; margin: 0 calc(-1 * var(--edge)) calc(-1 * var(--edge)); padding: .375rem var(--edge) }
+  .path b:nth-of-type(2) { grid-row: 3; align-content: center; margin-block: var(--edge) }
+  .path b:nth-of-type(3) { grid-row: 4 / 6; align-content: end; margin-block: calc(-1 * var(--edge)) 0 }
+  .path [role] span { grid-area: 2 / var(--n) }
+  .path [role] .graphics { grid-row: 4 }
+  .path [role] span + span::before { right: 100%; bottom: calc(50% - 1px); width: var(--gap); border-bottom-width: 2px }
+  .path [role] span + span::after { right: 100%; bottom: calc(50% - 5px); width: 8px; height: 10px; clip-path: polygon(0 0, 100% 50%, 0 100%) }
+  .path [role] span + .across::before { right: calc(50% - 1px); bottom: auto; top: 100%; width: calc(50% + var(--gap) + 1px); height: calc(50% + var(--over) + 1px); border-right-width: 2px }
+  .path [role] span + .across::after { right: calc(50% - 5px); bottom: auto; top: 100%; width: 10px; height: 8px; clip-path: polygon(50% 0, 100% 100%, 0 100%) }
+  .path [role] span + .across.graphics::before { bottom: 100%; top: auto; border-width: 2px 2px 0 0 }
+  .path [role] span + .across.graphics::after { bottom: 100%; top: auto; clip-path: polygon(0 0, 100% 0, 50% 100%) }
+}
+/* The way keeps to the side next to the memory, clear of the names of the chips. */
+@container (max-width: 73.99rem) {
+  .path { --gap: 1rem; --edge: .5rem; --head: 2.5rem; --over: 4.5rem }
+  .path > div { max-width: 30rem }
+  .path [role] { grid-template: auto var(--head) repeat(7, minmax(2.75rem, 1fr)) auto / minmax(0, 1fr) calc(var(--over) - 2 * var(--edge)) minmax(0, 1fr); row-gap: var(--gap) }
+  .path b { grid-area: 2 / 1 / 10; margin-bottom: calc(-1 * var(--edge)) }
+  .path b:nth-of-type(2) { grid-column: 2; padding-inline: 0; text-align: center }
+  .path b:nth-of-type(3) { grid-column: 3 }
+  .path [role] span { --lane: 75%; grid-area: calc(var(--n) + 1) / 1; margin: 0 var(--edge) }
+  .path [role] span:first-of-type { grid-row: 1 }
+  .path [role] span:last-of-type { --gap: 1.5rem; margin-top: .5rem }
+  .path [role] .graphics { --lane: 25%; grid-column: 3 }
+  .path [role] span + span::before { left: calc(var(--lane) - 1px); bottom: 100%; height: var(--gap); border-left-width: 2px }
+  .path [role] span + span::after { left: calc(var(--lane) - 5px); bottom: 100%; clip-path: polygon(0 0, 100% 0, 50% 100%) }
+  .path [role] span:nth-of-type(2)::before { height: calc(2 * var(--gap) + var(--head)) }
+  .path [role] span + .across::before { left: 100%; bottom: calc(50% - 1px); width: calc(25% + var(--over) + 1px); height: calc(50% + var(--gap) + 1px); border-width: 0 2px 2px 0 }
+  .path [role] span + .across::after { left: 100%; bottom: calc(50% - 5px); width: 8px; height: 10px; clip-path: polygon(100% 0, 100% 100%, 0 50%) }
+  .path [role] span + .across.graphics::before { left: auto; right: 100%; border-width: 0 0 2px 2px }
+  .path [role] span + .across.graphics::after { left: auto; right: 100%; clip-path: polygon(0 0, 100% 50%, 0 100%) }
+}
+/* Labels keep to two lines on the smallest phones. */
+@container (max-width: 20.99rem) {
+  .path { --edge: .25rem; --over: 4rem; font-size: .8125rem }
+  .path [role] span { padding-inline: .3125rem }
+}
+@container (min-width: 44rem) and (max-width: 73.99rem) {
+  .path { display: grid; grid-template-columns: 1fr 1fr; column-gap: 2.25rem }
+  .path > div { max-width: none }
+  .path > div + div { margin: 0 }
+  .path figcaption { grid-column: 1 / -1 }
+}
+@media (forced-colors: active) {
+  .path [role] span { outline: 1px solid; outline-offset: -1px }
+  .path [role] span + span::after { background: CanvasText }
+  .path p span::before, .path [role] .moved { forced-color-adjust: none }
+}
 /* A few sentences next to a picture. */
 .beside { display: grid; grid-template-columns: 1fr 1.6fr; gap: 1.75rem var(--gutter); align-items: center }
 .beside h2 { margin-bottom: 1.25rem }
