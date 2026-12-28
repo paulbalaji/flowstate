@@ -514,8 +514,12 @@ package actor EngineQueue {
     nonisolated func failure(_ digest: String) -> String? { cache.withLock { $0.failures[digest] } }
     nonisolated func unsupported(_ digest: String) -> Bool { cache.withLock { $0.unsupported.contains(digest) } }
 
-    func prepare(_ photo: Photo) throws -> EngineState {
-        try reduce(photo, keep: true).state
+    func prepare(_ photo: Photo, memory: UInt64) throws -> EngineState {
+        // Fit only needs the reduced frame. On smaller Macs leave room for
+        // the export instead of holding a second full original for a zoom.
+        let keep = memory >= 16 << 30
+        if !keep { retainOnly(photo.digest) }
+        return try reduce(photo, keep: keep).state
     }
 
     // Finish a tile that has already waited for stillness while we have
@@ -638,7 +642,7 @@ extension Imaging {
         let release = await startPhoto(photo, .screen)
         defer { release() }
         try Task.checkCancellation()
-        return try await engine.prepare(photo)
+        return try await engine.prepare(photo, memory: memory)
     }
 
     package nonisolated func hasEngineFrame(_ photo: Photo) -> Bool { engine.frame(photo) != nil }

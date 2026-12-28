@@ -14,7 +14,7 @@ package struct PhotoBudget {
         return min(3, max(1, Int(Double(limit(memory) - headroom) / bytes)))
     }
 
-    static func limit(_ memory: UInt64) -> UInt64 {
+    package static func limit(_ memory: UInt64) -> UInt64 {
         switch memory >> 30 {
         case 36...: 12_000_000_000
         case 24...: 8_000_000_000

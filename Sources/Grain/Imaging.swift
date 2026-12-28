@@ -108,7 +108,7 @@ package actor Imaging {
         // Coalesce cold requests with preparation for the inspector. The
         // actor stays available for thumbnails while the original loads.
         if photo.isRaw, !hasEngineFrame(photo) {
-            if case .failed(let reason) = try await engine.prepare(photo), photo.rendering?.earlier == nil {
+            if case .failed(let reason) = try await engine.prepare(photo, memory: memory), photo.rendering?.earlier == nil {
                 throw Failure(reason)
             }
         }

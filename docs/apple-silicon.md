@@ -788,6 +788,7 @@ All 13 full-frame RGB16 Wyhash values matched after each change, including inter
 Develop starts immediately. Grid and Try take the next places, followed by Add and export, then background previews.
 The process budget is 2.5 GB below 16 GiB of RAM, 5 GB from 16 GiB, 8 GB from 24 GiB and 12 GB from 36 GiB.
 Memory pressure, serious heat or Low Power Mode reduce queued work to one photo at a time.
+Below 16 GiB, Fit keeps only the reduction until native detail is requested. Zoom can need a fresh decode. Export input and output pages return directly to macOS.
 Export allows up to three originals at 64 bytes per pixel before resizing. Replacements stay serial.
 
 ## Showing high ISO Fit before refinement (#75)
