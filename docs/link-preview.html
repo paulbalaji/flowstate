@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>flowstate link preview</title>
-<!-- Scripts/link_previews.py fills in the title, the line above it and the picture. A chat shows this 300 pixels wide. -->
+<!-- Scripts/link_previews.py fills in the title, the lines around it and the picture. A chat shows this 300 pixels wide. -->
 <style>
   * { margin: 0; box-sizing: border-box }
   body { width: 1200px; height: 630px; overflow: hidden; background: #0c0c0c; font-family: system-ui, "Helvetica Neue", sans-serif; display: flex; flex-direction: column; -webkit-font-smoothing: antialiased }
@@ -17,6 +17,10 @@
   p { color: #b8b8b8; font-size: 46px; line-height: 1.2; letter-spacing: -.015em; margin-bottom: 8px }
   h1 { color: #f4f4f2; font-size: 88px; font-weight: 600; line-height: 1.02; letter-spacing: -.036em; text-wrap: balance; margin-left: -.04em }
   .mark { width: 96px; flex: none; margin-bottom: 6px }
+  /* A release shows only its version, with what is in it below. */
+  .release h1 { font-size: 150px }
+  .line { margin: 14px 0 0; font-size: 42px; text-wrap: balance }
+  p:empty { display: none }
   /* Without a picture the title takes the whole card. */
   .type .name { flex: 1; position: relative }
   .type h1 { font-size: 168px; line-height: .98; letter-spacing: -.045em }
@@ -30,6 +34,7 @@
   <div>
     <p>{note}</p>
     <h1>{title}</h1>
+    <p class="line">{line}</p>
   </div>
   <img class="mark" src="{mark}" alt="">
 </div>

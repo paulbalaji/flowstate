@@ -31,8 +31,10 @@ def draw(page, chrome, folder):
     elif card.picture:
         x, y, zoom = (card.place.split() + ["1"])[:3]
         kind, picture = "", f'<div class="picture"><img src="{card.picture.as_uri()}" alt="" style="object-position: {x} {y}; transform-origin: {x} {y}; scale: {zoom}"></div>'
+    if card.line:
+        kind += " release"
     html = website.TEMPLATE.read_text()
-    for name, value in {"kind": kind, "picture": picture, "note": escape(card.note), "title": escape(card.title), "mark": website.MARK.as_uri()}.items():
+    for name, value in {"kind": kind, "picture": picture, "note": escape(card.note), "title": escape(card.title), "line": escape(card.line), "mark": website.MARK.as_uri()}.items():
         html = html.replace("{" + name + "}", value)
     (folder / "card.html").write_text(html)
     subprocess.run([chrome, "--headless=new", "--use-mock-keychain", "--password-store=basic", "--allow-file-access-from-files", f"--user-data-dir={folder}/profile",

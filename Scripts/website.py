@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Write the parts that all pages in website/ share, then check every page.
 
-A page has its own <title>, description and <main>, and a post has the time it was published. Run this after changing a
-page. It fills in the rest of the head, the header, the footer, the sitemap and the feed. Scripts/link_previews.py draws
-the preview.jpg beside each page. With --check this changes nothing and fails if a page or its preview is out of date."""
+A page has its own <title>, description and <main>, and a post has the time it was published. The headline and <title> of
+a release post come from the version in its address. Run this after changing a page. It fills in the rest of the head, the
+header, the footer, the sitemap and the feed. Scripts/link_previews.py draws the preview.jpg beside each page. With
+--check this changes nothing and fails if a page or its preview is out of date."""
 import hashlib
 import re
 import sys
@@ -21,6 +22,8 @@ README = (ROOT.parent / "README.md").read_text()
 MENU_ITEMS = tuple(name for file in (ROOT.parent / "Sources" / "Flowstate").glob("*.swift") for name in re.findall(r'"([^"\\]+…)"', file.read_text()))
 TEMPLATE, MARK = ROOT.parent / "docs" / "link-preview.html", ROOT / "mark.svg"
 HEAVIEST = 200_000
+# The line below the headline of a release takes at most two lines on its link preview.
+LONGEST = 90
 # Words that praise without saying anything.
 FILLER = re.compile(r"\b(leverag\w+|seamless\w*|robust\w*|holistic\w*|comprehensive\w*|effortless\w*|powerful\w*|best practices?|tl;dr)\b", re.I)
 # Give the reason itself, not who asked for it.
@@ -54,15 +57,17 @@ class Card(NamedTuple):
     picture: Optional[Path]
     place: str
     about: str
+    line: str = ""
 
     @property
     def digest(self):
-        parts = [self.title, self.note, self.place, TEMPLATE.read_bytes(), MARK.read_bytes(), self.picture.read_bytes() if self.picture else ""]
+        parts = [self.title, self.note, self.line, self.place, TEMPLATE.read_bytes(), MARK.read_bytes(), self.picture.read_bytes() if self.picture else ""]
         return hashlib.sha256(b"\0".join(part if isinstance(part, bytes) else part.encode() for part in parts)).hexdigest()
 
     @property
     def alt(self):
-        return escape(". ".join(part for part in (f"{self.title}, {self.note}", self.about) if part))
+        title = f"{self.title}, {self.note}" if self.note else f"flowstate {self.title}"
+        return escape(". ".join(part for part in (title, self.line.rstrip("."), self.about) if part))
 
 
 class Pictures(HTMLParser):
@@ -91,9 +96,14 @@ class Page:
         self.file, self.text = file, file.read_text()
         folder = file.parent.relative_to(ROOT).as_posix()
         self.path = "/" if folder == "." else f"/{folder}/"
-        self.title = self.find(r"<title>(.*?)</title>")
+        release = re.fullmatch(r"/blog/(\d+)-(\d+)-(\d+)/", self.path)
+        self.headline = f"{'.'.join(release.groups())} Release Notes" if release else ""
+        self.title = f"{self.headline} · flowstate" if release else self.find(r"<title>(.*?)</title>")
         self.description = self.find(r'<meta name="description" content="(.*?)">')
         self.main = self.find(r"(<main>.*</main>)")
+        if release:
+            self.main = re.sub(r"(<h1[^>]*>).*?(</h1>)", rf"\g<1>{self.headline}\g<2>", self.main, count=1, flags=re.S)
+        self.line = self.find(r'</h1>\s*<p class="line">([^<]+)</p>') if release else ""
         self.published = self.find(r'<meta property="article:published_time" content="(.*?)">')
         self.preview = file.with_name("preview.jpg")
 
@@ -103,23 +113,26 @@ class Page:
 
     @cached_property
     def card(self):
-        """The title of the page, the state of a plan or the version of a post, and a picture.
+        """The title of the page, the state of a plan and a picture. A release shows its version and the line below it.
 
-        That is the first one the page shows, or the one with data-card="X Y ZOOM", which also says which part. With
+        The picture is the first one the page shows, or the one with data-card="X Y ZOOM", which also says which part. With
         data-card="none", or without a picture, the title fills the card. A drawing named preview.svg beside the page
         comes before all of them."""
         title = unescape(re.sub("<[^>]+>", "", self.find(r"<h1[^>]*>(.*?)</h1>")))
         note = unescape(re.sub("<[^>]+>", "", self.find(r'<p class="when">(.*?)</p>'))).split(",")[0] or "flowstate"
+        line = unescape(self.line)
+        if self.headline:
+            title, note = self.headline.split()[0], ""
         drawing = self.file.with_name("preview.svg")
         if drawing.is_file():
-            return Card(title, note, drawing, "50% 50%", re.search(r"<title>(.*?)</title>", drawing.read_text())[1])
+            return Card(title, note, drawing, "50% 50%", re.search(r"<title>(.*?)</title>", drawing.read_text())[1], line)
         shown = Pictures(self.main).found
         chosen = next((values for values in shown if "data-card" in values), shown[0] if shown else {})
         place = chosen.get("data-card", "50% 50%")
         if not chosen or place == "none":
-            return Card(title, note, None, "", "")
+            return Card(title, note, None, "", "", line)
         picture = ROOT / chosen["src"].lstrip("/")
-        return Card(title, note, picture, place, chosen["alt"] if picture.suffix == ".svg" else f"Part of a picture: {chosen['alt']}")
+        return Card(title, note, picture, place, chosen["alt"] if picture.suffix == ".svg" else f"Part of a picture: {chosen['alt']}", line)
 
     def shared(self):
         menu = "\n".join(f'      <a href="{path}"{self.current(path)}>{name}</a>' for path, name in MENU)
@@ -141,6 +154,7 @@ class Page:
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="{self.card.alt}">
   <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="{self.description}">
   <meta name="theme-color" content="#0e0e0e">
   <title>{self.title}</title>
   <link rel="canonical" href="{SITE}{self.path}">
@@ -229,6 +243,7 @@ def feed(pages):
 def problems(pages):
     parsed = {page.path: Links(page.shared()) for page in pages}
     linked = {"/"}
+    blog = next(page for page in pages if page.path == "/blog/")
     for page in pages:
         found = parsed[page.path]
         for name in ("title", "description", "main"):
@@ -237,6 +252,18 @@ def problems(pages):
         for name in ("title", "description"):
             if any(getattr(page, name) == getattr(other, name) for other in pages if other is not page):
                 yield f"{page.path} has the same {name} as another page"
+        # Every release has the same headline, so the line below says what is in it.
+        if page.headline:
+            if f">{page.headline}</h1>" not in page.main:
+                yield f"{page.path} needs the headline “{page.headline}”"
+            if not page.line:
+                yield f"{page.path} needs a <p class=\"line\"> right below the headline with the two or three biggest things in the release"
+            elif len(unescape(page.line)) > LONGEST:
+                yield f"The line below the headline of {page.path} needs to fit on its link preview. Use at most {LONGEST} characters"
+            elif not page.description.startswith(page.line):
+                yield f"The description of {page.path} should start with the line below its headline"
+            elif not re.search(rf'<a href="{page.path}">{re.escape(page.headline)}</a>(?:(?!</li>).)*<p>{re.escape(page.line)}</p>', blog.main, re.S):
+                yield f"/blog/ should list {page.path} with its headline and the line below it"
         for name in {name for name in found.ids if found.ids.count(name) > 1}:
             yield f"{page.path} uses the id {name} twice"
         text = f"{page.title} {page.description} {page.main}"

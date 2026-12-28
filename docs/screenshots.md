@@ -147,7 +147,7 @@ A page for a feature or a plan goes in `website/features/NAME/` and keeps that a
 
 At a release:
 
-1. Write the post under `website/blog/` (for example `0-7-0/`), with `article:published_time` set to when the release went out, and add it to `website/blog/index.html`. Say what changed for someone editing photos and what to know before updating. Leave the full list to the changelog. Use the version followed by “Release Notes”, with one `<p class="line">` below it that names the two or three biggest things, and the blog list repeats both.
+1. Write the post under `website/blog/` (for example `0-7-0/`), with `article:published_time` set to when the release went out, and add it to `website/blog/index.html`. Say what changed for someone editing photos and what to know before updating. Link to the feature pages. Leave the full list to the changelog. Use the version followed by “Release Notes”, with one `<p class="line">` below it that names the two or three biggest things, and the blog list repeats both.
 2. Move the version from Roadmap to Releases. The newest comes first and has the `released` class. Update it on the home page and under Install, and keep `id="next"` on the first upcoming release.
 3. Change **Planned for** to **Since** on the pages of the features it adds.
 
