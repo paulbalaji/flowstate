@@ -109,6 +109,7 @@ extension Checks {
         try expect(drawn == ["Lens corrections off"], "only lens corrections are missing, found \(drawn)")
         try await pictureChecks(engine, folder: previews)
         try await transparencyChecks(engine, folder: previews)
+        try await jpegBackgroundChecks(engine, folder: previews)
         try await memoryChecks(chart, folder: previews)
     }
 
@@ -388,6 +389,37 @@ extension Checks {
                                   bitmapInfo: CGBitmapInfo(rawValue: layout), provider: provider, decode: nil, shouldInterpolate: false,
                                   intent: .defaultIntent) else { throw Failure("Chart") }
         return image
+    }
+
+    // ImageIO can change writers above 4096 px. A narrow strip exercises
+    // both sides of that boundary without rendering a large photo each time.
+    private static func jpegBackgroundChecks(_ engine: Imaging, folder: URL) async throws {
+        let width = 4608, height = 96
+        guard let strip = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw Failure("Strip") }
+        strip.setFillColor(gray: 0, alpha: 0.5)
+        strip.fill(CGRect(x: width / 2, y: 0, width: width / 2, height: height))
+        guard let image = strip.makeImage() else { throw Failure("Clear strip") }
+        var failures = [String]()
+        for type in [UTType.png, .tiff, .heic] {
+            let url = folder.appending(path: "strip." + (type.preferredFilenameExtension ?? ""))
+            guard let file = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil) else { throw Failure("Strip") }
+            CGImageDestinationAddImage(file, image, nil)
+            guard CGImageDestinationFinalize(file) else { throw Failure("Strip") }
+            let photo = try await engine.ingest(url)
+            for edge in [2048, 4096, 4097, 0] {
+                for percent in 10...100 {
+                    let jpeg = try await exportedJPEG(photo, engine: engine, folder: folder, edge: edge, quality: Double(percent) / 100)
+                    let clear = try patch(jpeg, at: CGPoint(x: 0.25, y: 0.5))
+                    let half = try patch(jpeg, at: CGPoint(x: 0.75, y: 0.5))
+                    if jpeg.width != (edge == 0 ? width : edge) || clear.contains(where: { $0 < 248 }) || half.contains(where: { abs($0 - 127) > 8 }) {
+                        failures.append("\(url.lastPathComponent) \(jpeg.width) px \(percent)%")
+                    }
+                }
+            }
+        }
+        try expect(failures.isEmpty, "JPEG puts clear and translucent pixels on white at every quality \(failures)")
     }
 
     // A clear background stays clear, at the edges of the subject too. Core Image

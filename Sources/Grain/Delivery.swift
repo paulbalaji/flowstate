@@ -810,7 +810,11 @@ extension Imaging {
         return try autoreleasepool {
             if output.kind == .jpeg {
                 let (image, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA8, includeCredit: options.includeCredit)
-                return (try exportJPEG(image, options: options, metadata: metadata), Picture(image)?.signature)
+                // Above 4096 px ImageIO composites transparency on black.
+                // Return the white composite to Core Image so ImageIO keeps the same EXIF fields.
+                let jpeg = try photo.mayHaveAlpha && options.quality == 1 && max(image.width, image.height) > 4096
+                    ? context.convert(Self.onWhite(image), format: .RGBA8, space: Self.rgb) : image
+                return (try exportJPEG(jpeg, options: options, metadata: metadata), Picture(jpeg)?.signature)
             }
             guard let space = options.space.space else { throw Failure("\(options.space.rawValue) is unavailable on this Mac.") }
             let (image, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16, outputSpace: space,

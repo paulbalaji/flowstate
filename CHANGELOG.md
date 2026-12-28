@@ -8,8 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- JPEG exports keep full colour resolution at every quality. Transparent areas appear on white. New exports start at 80%. Saved settings keep their quality. At 92% files can be larger than before. At 100% the Mac still encodes the photo.
+- JPEG exports keep full colour resolution at every quality. New exports start at 80%. Saved settings keep their quality. At 92% files can be larger than before. At 100% the Mac still encodes the photo.
 - JPEGs with more keywords than fit in the IPTC block keep them in XMP.
+
+### Fixed
+
+- JPEG exports of PNG, TIFF and HEIC photos put transparent areas on white. Above 4,096 px they could turn black.
 
 ## [0.7.0] - 2026-12-28
 
