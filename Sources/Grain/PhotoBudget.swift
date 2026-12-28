@@ -6,6 +6,13 @@ import os
 package struct PhotoBudget {
     package enum Work: Int { case screen, grid, batch, preview }
 
+    private static let headroom: UInt64 = 400_000_000
+
+    static func exportWorkers(_ largest: Double, memory: UInt64) -> Int {
+        let bytes = max(64e6, largest * Imaging.bytesPerPixel)
+        return min(3, max(1, Int(Double(limit(memory) - headroom) / bytes)))
+    }
+
     static func limit(_ memory: UInt64) -> UInt64 {
         switch memory >> 30 {
         case 36...: 12_000_000_000
@@ -16,15 +23,25 @@ package struct PhotoBudget {
     }
 
     private struct Request {
+        let id: UUID
         let work: Work
         let bytes, limit: UInt64
-        let turn: CheckedContinuation<Void, Never>
+        let turn: CheckedContinuation<Bool, Never>
     }
-    private static let shared = OSAllocatedUnfairLock(initialState: PhotoBudget())
+    private static let shared: OSAllocatedUnfairLock<PhotoBudget> = {
+        let lock = OSAllocatedUnfairLock(initialState: PhotoBudget())
+        for name in [ProcessInfo.thermalStateDidChangeNotification, .NSProcessInfoPowerStateDidChange] {
+            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in
+                lock.withLock { $0.admit() }
+            }
+        }
+        return lock
+    }()
     private var waiting = [Request]()
     private var running = 0
     private var reserved: UInt64 = 0
     private var pressure = false
+    private var screens = 0
 
     package static func memoryPressure(_ low: Bool) {
         shared.withLock {
@@ -34,7 +51,7 @@ package struct PhotoBudget {
     }
 
     private mutating func admit() {
-        guard !waiting.isEmpty else { return }
+        guard screens == 0, !waiting.isEmpty else { return }
         let mac = ProcessInfo.processInfo
         let serial = pressure || mac.isLowPowerModeEnabled || mac.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
         let slots = serial ? 1 : max(1, mac.activeProcessorCount / 2)
@@ -45,26 +62,44 @@ package struct PhotoBudget {
         while running < slots, let next = waiting.first {
             // Leave room for the canvas and caches. A large original can
             // always run alone, subject to the decoder's own size check.
-            if running > 0 && max(reserved + 400_000_000, usage.ri_phys_footprint) + next.bytes > next.limit { break }
+            if running > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + next.bytes > next.limit { break }
             running += 1
             reserved += next.bytes
-            waiting.removeFirst().turn.resume()
+            waiting.removeFirst().turn.resume(returning: true)
         }
     }
 
     // The caller defers release immediately, including on cancellation.
     static func start(_ work: Work, bytes: UInt64, memory: UInt64) async -> @Sendable () -> Void {
         let limit = limit(memory), cost = min(bytes, limit)
-        await withCheckedContinuation { turn in
-            shared.withLock { queue in
-                let index = queue.waiting.firstIndex { $0.work.rawValue > work.rawValue } ?? queue.waiting.endIndex
-                queue.waiting.insert(Request(work: work, bytes: cost, limit: limit, turn: turn), at: index)
-                queue.admit()
+        if work == .screen {
+            shared.withLock {
+                $0.screens += 1
+                $0.reserved += cost
             }
+        } else {
+            let id = UUID()
+            let admitted = await withTaskCancellationHandler {
+                await withCheckedContinuation { turn in
+                    shared.withLock { queue in
+                        guard !Task.isCancelled else { return turn.resume(returning: false) }
+                        let index = queue.waiting.firstIndex { $0.work.rawValue > work.rawValue } ?? queue.waiting.endIndex
+                        queue.waiting.insert(Request(id: id, work: work, bytes: cost, limit: limit, turn: turn), at: index)
+                        queue.admit()
+                    }
+                }
+            } onCancel: {
+                shared.withLock { queue in
+                    guard let i = queue.waiting.firstIndex(where: { $0.id == id }) else { return }
+                    queue.waiting.remove(at: i).turn.resume(returning: false)
+                    queue.admit()
+                }
+            }
+            if !admitted { return {} }
         }
         return {
             shared.withLock {
-                $0.running -= 1
+                if work == .screen { $0.screens -= 1 } else { $0.running -= 1 }
                 $0.reserved -= cost
                 $0.admit()
             }

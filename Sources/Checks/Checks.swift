@@ -77,6 +77,7 @@ import UniformTypeIdentifiers
         let files = try await engine.files(in: [root, input])
         try expect(files.count == 2, "recursive scan ignores unrelated files and overlapping paths")
         var photo = try await engine.ingest(input)
+        try await photoBudgetChecks(engine, photo: photo)
         try await stampChecks(photo, engine: engine, root: root)
         try timeChecks(photo)
         try await cardChecks()
