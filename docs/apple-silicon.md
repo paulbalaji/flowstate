@@ -742,3 +742,47 @@ Ten distinct Q3 RAWs at ISO 100 to 12,500, identical starting edits including +0
 The batch was 1.14× faster and its peak fell 1.1%. Individual exports took less time on every frame but the maximum footprint rose 1.0%. Their maximum resident set was 2,311 MB on both builds. On a separate ISO 100 trace, peak footprint through Texture was 1,573 MB in both builds. By the end of TIFF output it reached 1,889 and 1,912 MB respectively. The trace localises the difference to work after Develop, without establishing its cause.
 
 On one RAW from each required camera, SHA-256 matched on all 28 native sections and seven full decoded 16-bit TIFFs. We used +5 EV, Highlights −90, Shadows +100, Texture +95, Clarity +34, Dehaze +14, a curve, noise reduction, sharpening, grain, distortion, a 2° rotation and a quarter turn. Sections included adjacent 193 × 191 centre tiles and opposite corners. Thirteen more synthetic RGB float comparisons included one to seven columns, odd portrait and landscape dimensions over eight megapixels and fractional preview radii. The new Zig test compares a 2,897 px square across both band and column boundaries with the interior of a smaller window. No tuning or Lightroom timing.
+
+## Bayer reconstruction on RAW open
+
+For [#140, lead 19](https://github.com/paulbalaji/flowstate/issues/140), measure from sample validation through the last RGB16 write. Include both ZR interpolations and measured-site restoration where used. The table gives median shares of stage wall time across three warm runs per input in a quiet slot, on the same Mac and compiler as the lens test. Timers surround whole passes including worker joins. The two colour passes write alternate rows, red first. Shares are independent medians.
+
+| Input | Stage ms | Check % | Green % | Red rows % | Blue rows % | Restore % |
+|---|---:|---:|---:|---:|---:|---:|
+| Q3 | 167.99 | 8.6 | 48.4 | 21.3 | 21.8 | 0 |
+| ZR | 101.54 | 11.5 | 39.0 | 22.7 | 22.9 | 3.5 |
+| R6 Mark III | 84.94 | 9.5 | 42.5 | 22.8 | 22.3 | 3.0 |
+| α7 IV | 38.18 | 20.5 | 31.8 | 20.4 | 20.4 | 6.9 |
+| 5D Mark IV | 59.33 | 12.1 | 28.1 | 28.2 | 27.7 | 3.7 |
+| GR III | 56.13 | 10.0 | 60.8 | 13.0 | 12.8 | 3.8 |
+| Synthetic 16-bit | 17.04 | 16.7 | 35.9 | 23.8 | 23.4 | 0 |
+
+The four lens inputs above plus dkamera 5D IV 06 and c't GR III ISO 100 used the built-in profile. For the iPhone 18 Pro mosaic path, only a synthetic 4,032 × 3,024 array through the same full-range RGGB call was available. It tests interpolation alone. No personal files, Lightroom comparison or tuning.
+
+Likely limits from the M1-targeted instructions, without hardware counters:
+
+- Green rows spend arithmetic on two directional estimates per unclipped interior colour site in relative mode. Each axis has two square roots and several divisions. Additive mode uses a noise threshold and branches on the edge strength.
+- Red and blue rows both load neighbouring RGB triplets, branch on edge and clipping tests and divide for supported colour ratios. Keep the phase barrier to protect those reads. The timings do not isolate waiting.
+- Sample validation competes with either colour pass on the Sony. The serial loop loads a single 16-bit code and branches on its range. It can check several codes together without writing any pixels.
+
+### Two changes to the shared stage
+
+Pair the two horizontal estimates and the two vertical estimates for neighbouring sites of the same colour. Each site keeps its own direction and noise decisions. A final unpaired site repeats in both lanes. The diffused path still includes clipped sites in the vote. Keep [Zig's strict arithmetic](https://ziglang.org/documentation/0.17.1/#setFloatMode) and [nearest rounding with ties away from zero](https://ziglang.org/documentation/0.17.1/#round). The M1 build used paired multiplies and divisions with separate additions, then FRINTA. A [fused multiply-add](https://ziglang.org/documentation/0.17.1/#mulAdd) would round only once. See the [Arm instruction mappings](https://arm-software.github.io/acle/neon_intrinsics/advsimd.html).
+
+Check the sample range before writing RGB. The compiler left a scalar minimum and maximum loop, which made validation slower. Explicit 32-code blocks produced four UMIN and UMAX pairs per block. The last partial block retains the scalar check. Skip validation of code values only when every u16 is legal.
+
+Seven warm runs per build after one warm-up, alternating original, paired green and both changes in one quiet slot. The last two columns give maximum process RSS in decimal MB. Preparation includes reconstruction and lens correction where applicable. Display, file reads and export encoding are outside the timers.
+
+| Input | Bayer before ms | Bayer after ms | Speedup | Prepare before ms | Prepare after ms | Peak before MB | Peak after MB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Q3 | 171.27 | 126.72 | 1.35× | 464.29 | 421.11 | 819.31 | 819.33 |
+| ZR | 102.02 | 81.15 | 1.26× | 217.04 | 194.92 | 380.45 | 380.44 |
+| R6 Mark III | 83.27 | 64.04 | 1.30× | 289.05 | 266.47 | 502.50 | 502.51 |
+| α7 IV | 38.04 | 29.83 | 1.28× | 170.53 | 161.04 | 439.86 | 439.91 |
+| 5D Mark IV | 60.76 | 52.79 | 1.15× | 176.29 | 167.38 | 413.56 | 413.56 |
+| GR III | 55.94 | 39.77 | 1.41× | 121.92 | 104.12 | 232.65 | 232.65 |
+| Synthetic 16-bit | 17.42 | 14.41 | 1.21× | n/a | n/a | 102.73 | 102.74 |
+
+Across one of each real input, the sum of median reconstruction times fell from 511.29 to 446.15 ms with paired green, then to 394.29 ms with the vector check, a combined 1.30× speedup. The 5D IV missed 1.20×. Its additive green bypasses the paired calculation and both colour phases together still take about 63% of reconstruction. A GPU trial would need to preserve those phase dependencies and match the directional estimates.
+
+All 13 full-frame RGB16 Wyhash values matched after each change, including intermediate ZR outputs and restored sites. The synthetic regression covers all four scene offsets on the normalised RGGB grid, mirrored edges, clipped and black samples, two odd heights, a partial direction strip and one, three and five jobs.

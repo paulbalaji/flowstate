@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A new installation starts without a Default catalogue. Yours stays where it is and opens like any other project.
 - The new screen replaces the menu on the project’s name, **Open Recent** and **Return to Default Catalogue**. The other commands from that menu are in the File menu.
 - When you try a preset, the rows you can see in full load first, even after you scroll.
+- RAW photos open faster on the Leica Q3, Nikon ZR, Canon EOS R6 Mark III, Canon EOS 5D Mark IV, Sony α7 IV and Ricoh GR III.
 - Automatic lens corrections run faster on Leica Q3, Nikon ZR, Canon EOS R6 Mark III and Sony α7 IV RAW photos.
 - Flags, stars and other marks no longer crowd each other in the filmstrip, Grid, Compare and Try. The flag is at the top left of the photo, light or dark to suit what is under it. The stack count is at the bottom left and warnings are at the top right. Stars are below the photo, one for each. A rejected photo is dimmed but its X isn’t.
 - The status bar says which photo you are on, such as **42 of 800 photos**. The filmstrip no longer numbers its photos and Grid no longer marks cropped ones. The tooltip in the filmstrip still says both.
