@@ -6,9 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Before you update
+
+- Export any versions you want to keep. A project with photos that 0.7.0 has opened no longer opens in 0.6.0 or earlier. flowstate first saves a dated backup beside it, with **before v6** in its name. Click **Show backup in Finder** in the message after the update to see it. To go back, open a copy of that backup in [flowstate 0.6.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.6.0). It won’t include edits made since the update.
+- The backup of the Default catalogue is called **Catalogue before v6 …** and is in a hidden folder. To find it later, click the project’s name at the top left, right-click **Default catalogue** and choose **Show in Finder**. Or choose **Go → Go to Folder…** in Finder and enter `~/Library/Application Support/flowstate`.
+- The new screen starts with the Default catalogue and the projects you opened recently. If one is missing, such as one on a drive that wasn’t connected, open it once with **File → Open Project…**. After that it stays on the list.
+
 ### Added
 
-- See all your projects on one screen, each as a picture of its own photos. Click the project’s name at the top left or press ⇧⌘O. The photos are spread over the shoot. Picks come first, rejects stay out and a burst counts as one photo. Click a project to open it, or type the start of a word in its name and press Return.
+- See all your projects on one screen, each as a picture of its own photos. Click the project’s name at the top left or press ⇧⌘O. The photos are spread over the shoot. Photos that look nearly the same appear once. Picks come first and rejects stay out. Click a project to open it, or type the start of a word in its name and press Return.
 - Right-click a project to show it in Finder, back it up or take it off the list. The project file stays where it is.
 - Experimental: take edits to Lightroom Classic. In Export, choose **Original RAW** and tick **Include edits for Lightroom**. Copies get an XMP file with stars, credit, keywords, crop, gradients and the Develop settings both apps have. DNG copies carry them inside. A list shows what was left out. Colours look close, not identical, because the profiles differ. Transform, picks and rejects don’t come along.
 
@@ -28,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - After an update, photos whose drive isn’t connected keep their last saved picture, with your turns, crop and other edits. Some RAW photos used to lie on their side, and some photos said **Preview unavailable** although a picture was saved.
 - A double-click on the count of a stack opens and closes the stack. It used to open the photo in Loupe as well.
 - Undo and Redo also take back the message about the change. “Applied City to 8 photos” used to stay on screen after ⌘Z.
+- When you press B without a target collection, flowstate asks you to set one. The message now goes as soon as you have.
 - When you try a preset that changes Exposure in a mask, **Quick preview** tells you when the highlights are still updating from the original RAW. The photo updates automatically.
 - Raising or lowering Exposure in a mask on a RAW photo can change how bright skies and windows look. Previews are drawn again. Choose **After update** to review photos with saved masks that change Exposure.
 - Presets and Lightroom catalogues with a Temp above 10,000 keep it on RAW photos. It used to be skipped.

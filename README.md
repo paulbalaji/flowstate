@@ -28,7 +28,7 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 ## Before you rely on it
 
 - **Back up your originals separately.** This is an early preview. Use **File → Back Up Catalogue…** for your edits and collections.
-- **Export any versions you want to keep before updating.** 0.4.0 can’t open a catalogue after 0.5.0 has updated it. Photos with Distortion above 0 or with Rotate, offsets or Scale below 100 in Transform can crop differently. [What to check](CHANGELOG.md#050---2026-12-27)
+- **Export any versions you want to keep before updating.** 0.6.0 and earlier can’t open a project after 0.7.0 has updated it. flowstate [saves a backup first](#projects-and-backups). If you update from 0.4.0 or earlier, some photos can also crop differently. [What to check](CHANGELOG.md#050---2026-12-27)
 - **Check your camera and file type below.** Only the listed RAW files open.
 - **Check Glow at rest.** At 100%, brightness can change slightly when you let go of a slider.
 - **Use short Heal strokes on stars.** A long stroke can be visible in a dense starry sky.
@@ -92,7 +92,7 @@ A photo that can’t be exported is listed with the reason, and the rest of the 
 
 ## Take edits to Lightroom
 
-**Experimental, planned for 0.7.0.** In Lightroom Classic 16.1, crops, gradients, Monochrome with B&W Mix, stars, credits, keywords and corrected times arrived as sent. In **Export**, choose **Original RAW**, tick **Include edits for Lightroom** and pick a folder that doesn’t hold the originals. In Lightroom Classic, add the copies from that folder.
+**Experimental, from 0.7.0.** In Lightroom Classic 16.1, crops, gradients, Monochrome with B&W Mix, stars, credits, keywords and corrected times arrived as sent. In **Export**, choose **Original RAW**, tick **Include edits for Lightroom** and pick a folder that doesn’t hold the originals. In Lightroom Classic, add the copies from that folder.
 
 Each RAW copy gets an XMP file with the same name. Keep the two together. A DNG copy carries its edits inside. The copies keep any location data and take stars, credit, copyright, keywords, crop, rotation, linear and radial gradients, and the Develop settings both apps have. Your originals aren’t touched. If a photo or XMP file already has the name, flowstate skips yours or adds a number. XMP files are never replaced, with or without the tick, because one can hold the only copy of its edits.
 
@@ -236,7 +236,7 @@ Resized, recompressed or slightly cropped pictures can give several possible mat
 
 ## Projects and backups
 
-Before updating an older catalogue, flowstate saves a dated backup beside it. An interrupted update leaves the previous catalogue intact. To go back, open a copy of the backup in your previous version of flowstate. It won’t include later edits.
+Before updating an older catalogue, flowstate saves a dated backup beside it, with a name such as **Shoot before v6 …**. The backup of the Default catalogue is in a hidden folder. To find it later, click the project’s name, right-click **Default catalogue** and choose **Show in Finder**, or enter `~/Library/Application Support/flowstate` under **Go → Go to Folder…** in Finder. An interrupted update leaves the previous catalogue intact. To go back, open a copy of the backup in your previous version of flowstate. It won’t include later edits.
 
 **Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. Check RAW photos where a mask raises or lowers Exposure. If you update from 0.3.0 or 0.3.1, also check RAW photos with grain, changes to Highlights, Shadows, Whites or Blacks, or a crop together with Transform.
 
@@ -244,7 +244,7 @@ Before updating an older catalogue, flowstate saves a dated backup beside it. An
 
 From 0.7.0, flowstate starts with the project you had open last. Click its name at the top left or press ⇧⌘O to see every project as one picture of up to nine of its photos. They are spread over the days of the shoot, and photos that look nearly the same appear once. Picks come first, then photos with the most stars, and rejects stay out. Click a project to open it, use the arrow keys and Return, or type the start of any word in its name. Esc takes you back. While flowstate exports, imports or backs up, you can look at the list but not switch.
 
-**New Project…** (⌥⌘N) makes a new `.flowstate` project and **Open Other…** (⌘O) adds one that isn’t on the list. Right-click a project to show it in Finder, back it up or take it off the list. The file stays where it is, and ⌘Z brings the project back until you leave the screen. The list and its pictures stay on this Mac. If a project’s drive isn’t connected, you still see its picture and the name of the drive. Another drive with the same name isn’t taken for it. On FAT and exFAT drives flowstate can’t tell if another project was put in its place under the same name. If you copied a project to a new drive, add it with **Open Other…**. If you’ve used flowstate before, your earlier photos are in the project called Default catalogue.
+**New Project…** (⌥⌘N) makes a new `.flowstate` project and **Open Other…** (⌘O) adds one that isn’t on the list. Right-click a project to show it in Finder, back it up or take it off the list. The file stays where it is, and ⌘Z brings the project back until you leave the screen. The list and its pictures stay on this Mac. If a project’s drive isn’t connected, you still see its picture and the name of the drive. Another drive with the same name isn’t taken for it. On FAT and exFAT drives flowstate can’t tell if another project was put in its place under the same name. If you copied a project to a new drive, add it with **Open Other…**. If you’ve used flowstate before, your earlier photos are in the project called Default catalogue. The list starts with it and the projects you opened recently. Open any other once with **Open Other…**, such as one whose drive wasn’t connected.
 
 Edits save as you work, only in the catalogue. If something else changes an open project, saving stops until you reopen it. The app never changes your originals or writes files beside them.
 
