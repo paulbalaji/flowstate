@@ -111,6 +111,7 @@ struct LensPanel: View {
                 Label(read?.corrections.summary(for: photo.edits.profile) ?? " ", systemImage: "info.circle")
                     .fixedSize(horizontal: false, vertical: true).padding(.vertical, 9)
                     .opacity(read?.url == photo.url ? 1 : 0)
+                    .accessibilityHidden(read?.url != photo.url)
             }
         }
         .task(id: Source(url: photo.url, revision: originalRevision)) {
