@@ -1378,19 +1378,33 @@ Add mask stops to Basic in scene light. Keep the weights for rebuilding
 white tied to the sensor so a feather cannot move the saturation threshold.
 On reduced noisy photos scale the estimated spread with the light too.
 
-This change alone fails the brightness check. Compare Colour at 960 px
+Compare Colour at 960 px
 against Classic 16.1, process 15.4, using full coverage and a linear
 gradient from (0.2, 0.5) to (0.8, 0.5) at −2, −1, +0.5, +1, +2 and +4 EV.
 On seven held-back photos (one per camera), mean ΔE00 over 84 renders
-fell from 5.54 to 2.99. The two negative gradients added 3,028 pure white
-sRGB8 pixels across 14 renders. Raising exposure added none compared with
-the previous masks at the same settings.
+fell from 5.54 to 2.99. Raising exposure added no pure white sRGB8 pixels
+compared with the previous masks at the same settings.
+
+To check whether darkening turns a pixel white, compare each masked
+render with the same photo at reset. Count positions where all three
+channels reach the maximum and at least one was below it at reset.
+At `9466db97` the count was zero in both sRGB8 and linear sRGB16 across
+84 negative masks (21 previously inspected photos, both shapes at −1
+and −2 EV). The original 3,028 flags compared the 14 held-back negative
+gradients with the previous masks. Every flagged pixel was white at reset.
+The old mask dimmed the result after the curve. With Exposure before the
+curve, a small reduction can leave the scene above white. The largest
+connected patch was a lamp on the α7 IV at −1 EV (1,043 pixels within
+44 × 31 px). Keep the shared exposure stage.
 
 Reproduce the reversal on α7 IV dkamera 06 at pixel (432, 0), counting
 from zero at top left. From +2 to +4 EV the full mask loses 0.00729
 linear sRGB luminance. Basic differs by at most one 16-bit code per
-channel at both stops, so the reversal is present in Basic too. Check the
-noise integration at the white endpoint before changing highlight roll-off.
+channel at both stops, so the reversal is present in Basic too. With
+noise averaging disabled on this reduction the pixel stays white at
+both stops. The noise estimate changes the response at the white endpoint
+even when the input to the curve stays clipped. This separate brightness
+reversal remains open.
 
 ### Exposure through zero in Develop
 
