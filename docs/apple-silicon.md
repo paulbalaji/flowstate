@@ -1026,6 +1026,8 @@ A 2,048 px guide visibly lost small gaps in a Q3 stroke.
 
 Read edits with each record. Grid needs them for marks and previews, and deferring them saved little on ordinary projects.
 
+Measure idle power with the project open and again with its window hidden. For export, divide the change in `ri_energy_nj` by the number of files written. This process estimate cannot predict battery life.
+
 Keep preset discovery off the main thread. Scanning a large folder overlapped the first rating and Exposure drag.
 
 For Shift with a flag or rating, remember the next photo by ID. Marking can reorder the grid or hide a photo, so look up its new position in the visible index.
