@@ -671,7 +671,9 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     try await wait("The preset is not ready again") { lib.presetTrial?.summary.can_apply == true }
     try press(36, "\r", .command)
     guard lib.presetTrial == nil, lib.visible.allSatisfy({ $0.edits.exposure == 0.5 }) else { throw Failure("⌘Return does not apply") }
+    var stale = lib.status == "Applied Light to 3 photos." ? [String]() : ["Apply says " + lib.status]
     try press(6, "z", .command)
+    if lib.status != "Ready" { stale.append(lib.status) }
     let after = lib.visible.map { "\($0.edits.exposure) \($0.rating)" }
     guard after == ["0.0 3", "0.0 0", "0.0 0"], undo.canUndo, undo.canRedo, try edits(lib) == before else {
         throw Failure("⌘Z after Apply does not take back Apply alone: \(after), Undo \(undo.canUndo), Redo \(undo.canRedo), \(lib.error ?? lib.catalogueWait ?? "")")
@@ -682,4 +684,52 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
         menus.forEach { $0.delegate?.menuNeedsUpdate?($0) }
         return menus.flatMap(\.items).contains { $0.keyEquivalent == "z" && $0.action == Selector(("undo:")) }
     }
+
+    // The status line says nothing about a change that Undo or Redo has taken back.
+    @MainActor func step(_ says: String, _ keys: () throws -> Void) async throws {
+        try keys()
+        try await wait("The key does not say “\(says)” but “\(lib.status)”") { lib.status == says }
+        NSApp.postEvent(event, atStart: false)
+        try await wait("The step stays open") { undo.canUndo && undo.groupingLevel == 0 }
+    }
+    @MainActor func take(back name: String, _ flags: NSEvent.ModifierFlags = .command, leaves: String = "Ready") async throws {
+        let revision = lib.historyRevision
+        try press(6, flags.contains(.shift) ? "Z" : "z", flags)
+        // Behind other apps macOS finds no window for the menu's own Undo and Redo.
+        if lib.historyRevision == revision { if flags.contains(.shift) { undo.redo() } else { undo.undo() } }
+        guard lib.historyRevision != revision else { throw Failure("Nothing to take back: \(name)") }
+        if lib.status != leaves { stale.append("\(name): \(lib.status)") }
+        NSApp.postEvent(event, atStart: false)
+        try await wait("The step stays open") { undo.groupingLevel == 0 }
+    }
+    lib.targetCollection = "Keep"
+    try await step("Added 3 of 3 to Keep") { try press(11, "b") }
+    try await take(back: "B")
+    guard lib.visible.allSatisfy({ !$0.albums.contains("Keep") }) else { throw Failure("⌘Z does not take back B") }
+    let selected = lib.selected
+    try await step("3 shots in 1 stack") { try press(5, "g", .command) }
+    try await take(back: "⌘G")
+    guard lib.activeStack == nil else { throw Failure("⌘Z does not take back ⌘G") }
+    lib.select(selected)
+    try await step("3 shots in 1 stack") { try press(5, "g", .command) }
+    try await step("3 shots") { try press(1, "s") }
+    try await take(back: "S")
+    guard lib.activeStack == nil else { throw Failure("⌘Z does not take back ⌘G after S") }
+    try await take(back: "Redo", [.command, .shift])
+    try await take(back: "Undo after Redo")
+
+    // What an export says stays, also if the change came while it ran. This stands in for one that takes its time.
+    lib.select(selected)
+    var exporting = true
+    lib.run { lib.status = "Exporting 1 of 3"; while exporting { try await Task.sleep(for: .milliseconds(10)) } }
+    try await wait("Nothing is exported") { lib.status == "Exporting 1 of 3" }
+    lib.targetCollection = "Keep"
+    try await step("Added 3 of 3 to Keep") { try press(11, "b") }
+    try await take(back: "B during an export", leaves: "Exporting 1 of 3")
+    try await take(back: "an earlier change during an export", leaves: "Exporting 1 of 3")
+    exporting = false
+    try await wait("The export does not end") { lib.job == nil }
+    lib.status = "Last check · 1 unavailable"
+    try await take(back: "Redo after the check of originals", [.command, .shift], leaves: "Last check · 1 unavailable")
+    guard stale.isEmpty else { throw Failure("The status line is wrong after Undo: " + stale.joined(separator: ", ")) }
 }

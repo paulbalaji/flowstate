@@ -728,7 +728,24 @@ final class Library {
     /// The photos of the last import that would make a stack or join one. Gone with the next action, not when
     /// something in the background updates the grid.
     private(set) var burstOffer: (photos: [Photo.ID], earlier: [Photo.ID], label: String)?
-    var status = "Ready" { didSet { exportedFolder = nil } }
+    var status = "Ready" {
+        didSet {
+            exportedFolder = nil
+            statusIsAboutEdit = editing
+            if !editing { otherStatus = status }
+        }
+    }
+    /// Undo and Redo take back what such a message says, so it goes with them. Anything else on the line stays.
+    @ObservationIgnored private var statusIsAboutEdit = false
+    @ObservationIgnored private var otherStatus = "Ready"
+    @ObservationIgnored private var editing = false
+
+    /// Whatever the line says in the same moment is about this edit.
+    private func edited() {
+        guard !editing else { return }
+        editing = true
+        DispatchQueue.main.async { [weak self] in self?.editing = false }
+    }
     /// Find Exported Edit says this about one photo only.
     @ObservationIgnored var matchStatus: String?
     private(set) var upgrade: Catalogue.Upgrade?
@@ -1831,7 +1848,7 @@ final class Library {
     }
 
     private static let catalogueAction = "Catalogue Change"
-    private var historyRevision = 0
+    private(set) var historyRevision = 0
     @ObservationIgnored private var ownUndoStep = false
     var editingText = false
     private static let exportWait = "Finish exporting first"
@@ -1872,6 +1889,7 @@ final class Library {
 
     func registerUndo(catalogueChange: Bool = false, pending: PhotoModel.Inverse? = nil,
                       _ action: @escaping @MainActor (Library) throws -> Void) {
+        edited()
         let target: AnyObject = pending ?? self
         let alone = startUndoStep()
         defer { if alone { endUndoStep() } }
@@ -1879,13 +1897,19 @@ final class Library {
             MainActor.assumeIsolated {
                 guard let library = self else { return }
                 library.burstOffer = nil
+                let said = library.statusIsAboutEdit ? library.status : nil
+                library.edited()
                 // Native Undo can also arrive through the responder chain.
                 if library.holdingDrag { library.cancelHeldDrag() }
                 do {
                     if catalogueChange, let reason = library.catalogueWait { throw Failure(reason) }
                     try action(library)
                 } catch { library.error = error.localizedDescription }
-                guard library.error != nil, let undo = library.undo else { return }
+                guard library.error != nil, let undo = library.undo else {
+                    // Unless the step had something to say itself. An export that is still running shows how far it is again.
+                    if let said, library.status == said { library.status = library.job == nil ? "Ready" : library.otherStatus }
+                    return
+                }
                 // Dismissing the error moves the failed group back without writing.
                 undo.registerUndo(withTarget: target) { [weak library] _ in
                     MainActor.assumeIsolated {
@@ -2862,6 +2886,8 @@ extension Library {
         model.expand(at: slot, !info.expanded)
         select(top)
         refresh()
+        // Undo can take the stack away.
+        edited()
         status = info.expanded ? "\(info.shots) shots · 1 selected" : info.size
     }
 

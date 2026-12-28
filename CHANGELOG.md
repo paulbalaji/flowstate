@@ -41,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Undo and Redo also take back the message about the change. “Applied City to 8 photos” used to stay on screen after ⌘Z.
 - Raising Exposure in a mask on a RAW photo keeps more detail in bright skies and windows. Saved masks use the new result and previews are drawn again.
 - On macOS 15, shortcuts reach the photo again after you close Import. They used to end up in Search.
 - Dark skin in many RAW photos from ISO 1600 up keeps more of its natural colour instead of turning purple or grey, and freckles, blush and lips fade less.
