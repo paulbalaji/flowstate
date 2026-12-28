@@ -397,10 +397,20 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
         try untouched(what)
     }
 
+    // With a preset, and below without: the presets take the keyboard over from the photo.
+    try stage.photoHasKeys(after: "The start")
+    library.tryPreset(library.personal.presets.first { $0.name == "Dark" })
+    guard let chosenFirst = library.presetTrial else { throw Failure("Try does not open with a preset") }
+    try nextTurn("Try did not open with a preset")
+    try stage.key(down.0, down.1, arrow)
+    try waitFor("Down does not go on from the chosen preset: \(stage.state)") { chosenFirst.showing?.name == "Light" }
+    try stage.key(53, "\u{1b}")
+    try closed("Escape with a preset")
+
     // Down from Current, back up, and Escape.
     var session = try open()
     try stage.key(down.0, down.1, arrow)
-    try waitFor("Down does not show the first preset") { session.showing?.name == "Dark" && !session.plan.isEmpty }
+    try waitFor("Down does not show the first preset: \(stage.state)") { session.showing?.name == "Dark" && !session.plan.isEmpty }
     guard session.pinned == nil, !session.summary.can_apply else { throw Failure("An arrow key already keeps the preset") }
     try stage.key(down.0, down.1, arrow)
     try waitFor("Down does not show the next preset") { session.showing?.name == "Light" && !session.plan.isEmpty }

@@ -86,11 +86,13 @@ struct PresetPanel: View {
             }
         }
         .onAppear {
-            if let preset = session?.pinned {
-                opened.insert(preset.group)
-                focused = preset.id
-                scroll.scrollTo(preset.id)
-            } else if session != nil { focused = Self.current }
+            guard let session else { return }
+            let row = session.pinned?.id ?? Self.current
+            if let preset = session.pinned { opened.insert(preset.group) }
+            focused = row
+            if session.pinned != nil { scroll.scrollTo(row) }
+            // Before macOS 27 the photo gives up the keyboard in this same update, and then nobody has it.
+            DispatchQueue.main.async { if focused == nil { focused = row } }
         }
         .onChange(of: lib.current) { focused = nil }
         .onChange(of: lib.active?.digest) { focused = nil }
