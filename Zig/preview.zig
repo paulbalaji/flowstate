@@ -680,14 +680,14 @@ pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []cons
         flags |= if (cal.high) @as(u32, 6) else 2;
         clips = cal.table(&table);
     }
-    plan.add("cameraReduce", flags, cols, rows, .{ 0, 1, if (model != null) 8 else 0, if (filter != null) 3 else 0 }, area);
     if (model != null) {
-        const stride: u32 = 2048;
-        plan.sizes[8] = count * @sizeOf(CameraSpread);
-        plan.sizes[9] = stride * 256 * @sizeOf(CameraSpread);
-        plan.add("cameraBuckets", 0, stride, 1, .{ 1, 8, 9, 0 }, @as(u32, @intCast(count)));
-        plan.add("cameraCurve", 0, 256, 1, .{ 9, 0, 0, 0 }, stride);
+        // Six pairs of words and a count per shard, independent of Fit size.
+        const words = 256 * 256 * 13;
+        plan.sizes[8] = words * @sizeOf(u32);
+        plan.add("clearMeter", 0, words, 1, .{ 8, 0, 0, 0 }, @as(u32, 0));
     }
+    plan.add("cameraReduce", flags, cols, rows, .{ 0, 1, if (model != null) 8 else 0, if (filter != null) 3 else 0 }, area);
+    if (model != null) plan.add("cameraCurve", 0, 256, 1, .{ 8, 0, 0, 0 }, @as(u32, 0));
     const samples = std.mem.sliceAsBytes(pixels);
     var input: [*]f32 = undefined;
     var output: [*]Pixel = undefined;

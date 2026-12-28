@@ -2411,8 +2411,18 @@ struct CameraSpread {
     float count;
 };
 
+// Split each brightness bucket 256 ways to limit contention. Each shard
+// sees at most 2^24 sites with covariance at most 2^30 in magnitude.
+// Eight fractional bits fit in a signed sum. Count the low word's carries
+// so the result is independent of the order in which threads finish.
+inline void addSpread(device atomic_uint *words, float v) {
+    ulong n = as_type<ulong>(long(round(v * 256)));
+    uint previous = atomic_fetch_add_explicit(words, uint(n), memory_order_relaxed);
+    atomic_fetch_add_explicit(words + 1, uint(n >> 32) + uint(previous + uint(n) < previous), memory_order_relaxed);
+}
+
 kernel void cameraReduce(device const packed_ushort3 *src [[buffer(0)]],
-                         device RGB *out [[buffer(1)]], device CameraSpread *spread [[buffer(2)]],
+                         device RGB *out [[buffer(1)]], device atomic_uint *spread [[buffer(2)]],
                          device const RGB *cells [[buffer(3)]], constant CameraArea &a [[buffer(5)]], uint2 p [[thread_position_in_grid]],
                          uint2 size [[threads_per_grid]]) {
     uint2 sensor(a.width, a.height);
@@ -2448,34 +2458,31 @@ kernel void cameraReduce(device const packed_ushort3 *src [[buffer(0)]],
         float expected = cameraNoise::total(a.shot * mean + float3(a.read));
         float observed = cameraNoise::total(diagonal);
         float scale = observed > expected ? expected / observed : 1.f;
-        spread[index] = {diagonal * scale, cross * scale, 1};
+        uint bucket = min(255u, uint(sqrt(cameraNoise::total(mean) / 3)));
+        device atomic_uint *bin = spread + 13 * (bucket * 256 + (index % 256));
+        for (uint k = 0; k < 3; ++k) {
+            addSpread(bin + 2 * k, diagonal[k] * scale);
+            addSpread(bin + 6 + 2 * k, cross[k] * scale);
+        }
+        atomic_fetch_add_explicit(bin + 12, 1u, memory_order_relaxed);
     }
 }
 
-// Independent columns of a histogram, then one ordered sum per bucket.
-// No contended atomics and no dependence on the order threads finish.
-kernel void cameraBuckets(device const RGB *out [[buffer(0)]], device const CameraSpread *spread [[buffer(1)]],
-                          device CameraSpread *bins [[buffer(2)]], constant uint &count [[buffer(5)]],
-                          uint i [[thread_position_in_grid]], uint stride [[threads_per_grid]]) {
-    for (uint b = 0; b < 256; ++b) bins[b * stride + i] = {};
-    for (uint j = i; j < count; j += stride) {
-        uint b = min(255u, uint(sqrt(cameraNoise::total(out[j]) / 3)));
-        device CameraSpread &bin = bins[b * stride + i];
-        bin.diagonal += float3(spread[j].diagonal);
-        bin.pairs += float3(spread[j].pairs);
-        bin.count += 1;
-    }
+inline float readSpread(device const uint *words) {
+    return float(as_type<long>(uint2(words[0], words[1]))) / 256;
 }
 
-kernel void cameraCurve(device const CameraSpread *bins [[buffer(0)]], device CameraSpread *curve [[buffer(4)]],
-                        constant uint &stride [[buffer(5)]], uint i [[thread_position_in_grid]]) {
+kernel void cameraCurve(device const uint *bins [[buffer(0)]], device CameraSpread *curve [[buffer(4)]],
+                        uint i [[thread_position_in_grid]]) {
     float3 diagonal = 0, pairs = 0;
-    float count = 0;
-    for (uint j = 0; j < stride; ++j) {
-        CameraSpread b = bins[i*stride+j];
-        diagonal += float3(b.diagonal);
-        pairs += float3(b.pairs);
-        count += b.count;
+    uint count = 0;
+    for (uint j = 0; j < 256; ++j) {
+        device const uint *b = bins + 13 * (i * 256 + j);
+        for (uint k = 0; k < 3; ++k) {
+            diagonal[k] += readSpread(b + 2 * k);
+            pairs[k] += readSpread(b + 6 + 2 * k);
+        }
+        count += b[12];
     }
-    curve[i] = {diagonal, pairs, count};
+    curve[i] = {diagonal, pairs, float(count)};
 }
