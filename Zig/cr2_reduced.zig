@@ -83,18 +83,37 @@ fn unpack(comptime vertical: usize, comptime w: usize, comptime h: usize, compti
     var tables: [2][1 << 15]jpeg.Code = undefined;
     try jpeg.table(15, 15, payload[7..39], &tables[0]);
     try jpeg.table(15, 15, payload[40..72], &tables[1]);
-    var reader = jpeg.Scan{ .rest = payload[105 .. payload.len - 2] };
+    const entropy = payload[105 .. payload.len - 2];
+    // Each group has two or four Y differences and one of each chroma.
+    const count = pixels.len + pixels.len / vertical;
+    const allocator = std.heap.page_allocator;
+    const scratch = if (count >= 1024 * 1024) allocator.alloc(i16, count) catch null else null;
+    if (scratch) |differences| {
+        defer allocator.free(differences);
+        // The output is untouched by prediction until all ranges join.
+        const work: []i16 = @ptrCast(pixels);
+        if (jpeg.scanDeltas(true, 15, 2 * vertical, &tables, entropy, differences, work)) {
+            var rest: []const i16 = differences;
+            return readSlices(vertical, &rest, &tables, pixels, w, h, w / slices);
+        }
+    }
+    var reader = jpeg.Scan{ .rest = entropy };
     try readSlices(vertical, &reader, &tables, pixels, w, h, w / slices);
     try reader.finish();
 }
 
-fn sample(reader: *jpeg.Scan, lut: *const [1 << 15]jpeg.Code, prediction: u16) !u16 {
-    const value = prediction + try reader.difference(true, 15, 15, lut);
+inline fn sample(reader: anytype, lut: *const [1 << 15]jpeg.Code, prediction: u16) !u16 {
+    const delta: i32 = if (@TypeOf(reader) == *jpeg.Scan) try reader.difference(true, 15, 15, lut) else blk: {
+        const d = reader.*[0];
+        reader.* = reader.*[1..];
+        break :blk d;
+    };
+    const value = prediction + delta;
     if (value < 0 or value >= 1 << 15) return error.InvalidSample;
     return @intCast(value);
 }
 
-fn readSlices(comptime v: usize, reader: *jpeg.Scan, tables: *const [2][1 << 15]jpeg.Code, pixels: []Pixel, w: usize, h: usize, slice: usize) !void {
+fn readSlices(comptime v: usize, reader: anytype, tables: *const [2][1 << 15]jpeg.Code, pixels: []Pixel, w: usize, h: usize, slice: usize) !void {
     // All luma values in a group form a single predictor chain. Only the
     // first Y, Cb and Cr of each JPEG row predict the next row's start.
     var first: Pixel = @splat(16384);
@@ -131,33 +150,49 @@ fn average(out: *Pixel, a: Pixel, b: Pixel) void {
 // replacing any source chroma with camera RGB. Replicate the last sites.
 fn convert(pixels: []Pixel, width: usize, vertical: bool, gains: [3]u16) void {
     const height = pixels.len / width;
-    if (vertical) {
-        for (0..height / 2) |y| {
-            for (0..width / 2) |x| {
-                const i = 2 * (y * width + x);
-                average(&pixels[i + width], pixels[i], pixels[if (i + 2 * width < pixels.len) i + 2 * width else i]);
+    const Rows = struct {
+        pixels: []Pixel,
+        width: usize,
+        gains: [3]u16,
+
+        fn fill(job: *const @This(), first: usize, end: usize) void {
+            const w = job.width;
+            for (first..end) |y| {
+                for (0..w / 2) |x| {
+                    const i = 2 * (y * w + x);
+                    average(&job.pixels[i + w], job.pixels[i], job.pixels[if (i + 2 * w < job.pixels.len) i + 2 * w else i]);
+                }
             }
         }
+
+        fn colour(job: *const @This(), first: usize, end: usize) void {
+            for (first..end) |y| convertRow(job.pixels[y * job.width ..][0..job.width], job.gains);
+        }
+    };
+    const job = Rows{ .pixels = pixels, .width = width, .gains = gains };
+    const develop = @import("develop.zig");
+    if (vertical) develop.strips(&job, height / 2, develop.stripCount(width, height / 2), Rows.fill);
+    develop.strips(&job, height, develop.stripCount(width, height), Rows.colour);
+}
+
+fn convertRow(row: []Pixel, gains: [3]u16) void {
+    const width = row.len;
+    for (0..width / 2) |x| {
+        const i = 2 * x;
+        average(&row[i + 1], row[i], row[if (i + 2 < width) i + 2 else i]);
     }
-    for (0..height) |y| {
-        const row = pixels[y * width ..][0..width];
-        for (0..width / 2) |x| {
-            const i = 2 * x;
-            average(&row[i + 1], row[i], row[if (i + 2 < width) i + 2 else i]);
-        }
-        for (row) |*pixel| {
-            const luma: i32 = pixel[0];
-            const cb = @as(i32, pixel[1]) - 16384;
-            const cr = @as(i32, pixel[2]) - 16384;
-            // Canon reduced YCbCr, as documented by Laurent Clévy in
-            // Understanding What is Stored in a Canon RAW .CR2 File (sRAW).
-            // Cb = B - Y and Cr = R - Y. Green removes 0.19 Cb and
-            // 0.5 Cr in Q12. The stored channel gain has unity at 1024.
-            // Cross-checked against LibRaw canon_sraw_load_raw and decoded RGB.
-            const green = @divFloor(4096 * luma - 778 * cb - 2048 * cr, 4096);
-            for (pixel, [3]i32{ luma + cr, green, luma + cb }, gains) |*out, code, gain|
-                out.* = @intCast(std.math.clamp((code * gain) >> 10, 0, 65535));
-        }
+    for (row) |*pixel| {
+        const luma: i32 = pixel[0];
+        const cb = @as(i32, pixel[1]) - 16384;
+        const cr = @as(i32, pixel[2]) - 16384;
+        // Canon reduced YCbCr, as documented by Laurent Clévy in
+        // Understanding What is Stored in a Canon RAW .CR2 File (sRAW).
+        // Cb = B - Y and Cr = R - Y. Green removes 0.19 Cb and
+        // 0.5 Cr in Q12. The stored channel gain has unity at 1024.
+        // Cross-checked against LibRaw canon_sraw_load_raw and decoded RGB.
+        const green = @divFloor(4096 * luma - 778 * cb - 2048 * cr, 4096);
+        for (pixel, [3]i32{ luma + cr, green, luma + cb }, gains) |*out, code, gain|
+            out.* = @intCast(std.math.clamp((code * gain) >> 10, 0, 65535));
     }
 }
 
