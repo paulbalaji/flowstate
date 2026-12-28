@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Grid and the filmstrip remember whether you held Command or Shift when you clicked, even if the Mac was busy.
 - Removing a single photo keeps you on a neighbouring photo. If a filter hides the entire selection in Export, no other photo takes its place. Undo tells you when a removed photo is hidden.
 - With Keyboard navigation on, you can Tab to a photographer in Import and press Space to choose them.
 - A double-click on a photo opens Loupe even when the Mac is busy. In Import, pressing ↓ straight after Tab chooses the first photographer.

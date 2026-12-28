@@ -188,7 +188,7 @@ import os
             }
         }
         if hasSession {
-            check("a double-click opens a photo from the grid") {
+            check("Command and Shift clicks select photos and a double-click opens Loupe") {
                 try checkGridClicks(root)
                 return true
             }
@@ -3836,14 +3836,22 @@ func checkMixedDeliveries(_ root: URL) throws {
     let photo = lib.photos[1]
     try waitFor("No photo in the grid") { spoken.frame(photo.name).width > 0 }
     let tile = window.convertFromScreen(spoken.frame(photo.name)), place = CGPoint(x: tile.midX, y: tile.midY)
+    try window.click(place, modifiers: .command)
+    guard lib.selected.count == 2 else { throw Failure("Command-click in Grid did not add the second photo") }
+    window.passDoubleClickTime()
     try window.click(place)
-    guard lib.current == photo.id, !lib.loupe else { throw Failure("A click at \(place) does not select the photo at once") }
+    guard lib.current == photo.id, lib.selected == [photo.id], !lib.loupe else { throw Failure("A click at \(place) does not select just that photo at once") }
     RunLoop.main.run(until: Date(timeIntervalSinceNow: NSEvent.doubleClickInterval + 0.1))
     guard !lib.loupe else { throw Failure("One click opened Loupe") }
     for count in 1...2 { try window.click(place, count: count) }
     guard lib.current == photo.id, lib.loupe else {
         throw Failure("Double-click at \(place), tile \(window.convertFromScreen(spoken.frame(photo.name))), active \(lib.active?.name ?? "none"), Loupe \(lib.loupe)")
     }
+    let first = "Frame 1 · " + lib.photos[0].name
+    try waitFor("No first photo in the filmstrip") { spoken.frame(first).width > 0 }
+    let frame = window.convertFromScreen(spoken.frame(first))
+    try window.click(CGPoint(x: frame.midX, y: frame.midY), modifiers: .shift)
+    guard lib.selected.count == 2 else { throw Failure("Shift-click in the filmstrip did not select both photos") }
 }
 
 @MainActor private func checkGlowClicks(_ root: URL) throws {

@@ -1068,11 +1068,11 @@ struct Workspace: View {
     func interactiveTile(_ item: Photo, @ViewBuilder content: () -> some View, @ViewBuilder count: () -> some View) -> some View {
         let opens = lib.canStack && lib.stack(item.id)?.partial == false
         return content().overlay(alignment: .topLeading) { if !opens { count() } }.contentShape(Rectangle())
-        // macOS counts clicks when they happen. SwiftUI can time out between two queued clicks.
+        // By the time SwiftUI handles a queued click, Command or Shift may have changed.
         .onTapGesture {
-            let same = lib.current == item.id
-            lib.select(item, modifiers: NSEvent.modifierFlags)
-            if same, !lib.develop, lib.current == item.id, let event = NSApp.currentEvent,
+            let same = lib.current == item.id, event = NSApp.currentEvent
+            lib.select(item, modifiers: event?.modifierFlags ?? [])
+            if same, !lib.develop, lib.current == item.id, let event,
                event.type == .leftMouseUp, event.clickCount == 2 { lib.send(.loupe) }
         }
         .overlay(alignment: .topLeading) { if opens { count() } }
