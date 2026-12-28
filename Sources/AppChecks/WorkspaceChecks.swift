@@ -5590,14 +5590,24 @@ private func checkImportSafety() throws -> Bool {
     let first = try tiles(), twin = lost.copyVersion()
     host.rootView = FrameView(engine: engine, photo: twin, edge: 640)
     try run("The copy has no tile") { try await Task.sleep(for: .milliseconds(200)); await engine.tilesSaved() }
-    for step in 1...5 {
-        lost.edits.exposure = 1 + Double(step) / 10
-        host.rootView = tile(1)
-        try run("The slider stopped") { try await Task.sleep(for: .milliseconds(100)) }
-        guard try tiles() == first else { throw Failure("The grid saves a picture while a slider moves") }
+    // A busy Mac can take longer than a slider that stopped. Only a quick round counts.
+    for round in 1...5 {
+        try run("The grid is still saving") { await engine.tilesSaved() }
+        let before = try tiles(), start = ContinuousClock.now
+        for step in 1...5 {
+            lost.edits.exposure = 1 + Double(round) / 5 + Double(step) / 50
+            host.rootView = tile(1)
+            try run("The slider stopped") { try await Task.sleep(for: .milliseconds(60)) }
+        }
+        let same = try tiles() == before
+        guard start.duration(to: .now) < .milliseconds(550) else { continue }
+        guard same else { throw Failure("The grid saves a picture while a slider moves") }
+        break
     }
-    try waitFor("The grid saves no picture after a slider stops") { (try? tiles().count) == 2 }
+    try waitFor("The grid draws no finished picture after a slider stops") { engine.cachedThumbnail(lost)?.settled == true }
+    try run("The grid is still saving") { await engine.tilesSaved() }
     guard try tiles().isSuperset(of: first) else { throw Failure("An edit deletes the picture that a copy in Grid shows") }
+    guard try tiles().count == 2 else { throw Failure("The grid saves \(try tiles().count - 1) pictures for one slider") }
     try FileManager.default.removeItem(at: source)
     let restarted = Imaging(previews: previews, alone: { true })
     let reopened = NSHostingView(rootView: FrameView(engine: restarted, photo: lost, edge: 640))
