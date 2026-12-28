@@ -110,6 +110,12 @@ private let windowIdentifier = "com.paulbalaji.flowstate.windowcheck"
             throw Failure("Start \(starts.count) of \(starts): " + (try String(contentsOf: output, encoding: .utf8)))
         }
     }
+    // All runs on a Mac share what macOS keeps for this identifier, so they take turns, however long that takes.
+    // A run that ends in any way lets go.
+    let turn = open(FileManager.default.temporaryDirectory.appending(path: windowIdentifier).path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+    guard turn >= 0 else { throw Failure("No file for taking turns: errno \(errno)") }
+    defer { close(turn) }
+    while flock(turn, LOCK_EX) != 0 { guard errno == EINTR else { throw Failure("No turn for the window check: errno \(errno)") } }
     defer { UserDefaults.standard.removePersistentDomain(forName: windowIdentifier) }
     // Each start finds what the one before it left. The first closes whatever an earlier run left.
     for step in [closeStep, "expect a window, minimise", minimisedStep] { try start(step) }
