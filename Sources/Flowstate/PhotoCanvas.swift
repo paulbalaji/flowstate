@@ -19,7 +19,6 @@ struct PhotoCanvas: NSViewRepresentable {
     let canvas: CGSize
     let zoom: Int
     var live: CanvasFrame?
-    var panning: Bool { main && zoom == 1 && picture.isRaw && !scrubbing && !previewing && picture.edits.masks == nil }
     let prepared: (CanvasFrame, CGSize?) -> Void
     let changed: (Result<(CanvasFrame, CGRect?), Error>) -> Void
 
@@ -100,7 +99,6 @@ package final class PhotoSurface: NSView {
         warming?.cancel()
         rendering?.cancel()
         cancelRefinement()
-        if let view, view.panning { Task { await view.engine.engine.endPan() } }
         view = nil
         detail = nil
         pending = nil
@@ -137,7 +135,6 @@ package final class PhotoSurface: NSView {
             opening?.cancel()
             opening = nil
         }
-        if let view, view.panning, !request.panning { Task { await view.engine.engine.endPan() } }
         view = request
         clipping = request.clipping
         guard settle || edits != request.picture.edits else {
@@ -297,7 +294,7 @@ package final class PhotoSurface: NSView {
             do {
                 try await loading?.value
                 try Task.checkCancellation()
-                let frame = try await view.engine.detail(photo, rect: rect, pan: view.panning)
+                let frame = try await view.engine.detail(photo, rect: rect)
                 guard let self, !Task.isCancelled else { return }
                 requested = nil
                 guard let frame else {
