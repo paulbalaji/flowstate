@@ -33,7 +33,7 @@ The About window uses the same public domain Howe Ridge photograph, credited to 
 
 Run `Scripts/screenshots.sh` from the checkout on a Mac with the [build tools](../README.md#build). The first run downloads the twelve listed JPEGs into the ignored build directory and verifies SHA-256 before using them. Subsequent runs reuse those files.
 
-The [capture tool](../Sources/Screenshots/Screenshots.swift) imports the samples into a disposable project and renders the real workspace in a separate window. It skips preset discovery and card monitoring. The inspector uses a fictional folder and omits camera serials. No desktop screenshot is taken.
+The [capture tool](../Sources/Screenshots/Screenshots.swift) imports the samples into a disposable project and renders the real workspace in a separate window, with the top bar and the window’s buttons. It skips preset discovery and card monitoring. The inspector uses a fictional folder and omits camera serials. No desktop screenshot is taken.
 
 Inspect both files under `website/screenshots/` before committing. Check for missing thumbnails, controls, histogram, rendering errors and unexpected metadata. Use a Retina display for the 2640 × 1660 captures. Keep the filenames stable so [the README](../README.md) and [the site](https://flowstate.rocks/) show the same views.
 

@@ -94,9 +94,11 @@ enum Screenshots {
         for name in ["develop", "library"] {
             let view = try previewWorkspace(catalogue: catalogue, develop: name == "develop")
             let size = CGSize(width: 1320, height: 830)
-            let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height).environment(\.colorScheme, .dark))
-            let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless,
-                                  backing: .buffered, defer: false)
+            let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark).environment(\.controlActiveState, .key))
+            let window = ActiveWindow(contentRect: CGRect(origin: .zero, size: size),
+                                      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
             window.appearance = NSAppearance(named: .darkAqua)
             window.contentView = host
             NSLog("Laying out %@", name)
@@ -110,13 +112,20 @@ enum Screenshots {
                 host.layoutSubtreeIfNeeded()
             }
             NSLog("Waited %@ more for the photo", "\(ContinuousClock.now - started)")
-            guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw Failure("No bitmap.") }
+            // With the window's own buttons.
+            guard let frame = host.superview, let bitmap = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { throw Failure("No bitmap.") }
             NSLog("Capturing %@", name)
-            host.cacheDisplay(in: host.bounds, to: bitmap)
+            frame.cacheDisplay(in: frame.bounds, to: bitmap)
             try includePhotos(host, in: bitmap)
             guard let bytes = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.94]) else { throw Failure("Cannot encode screenshot.") }
             try bytes.write(to: directory.appending(path: name + ".jpg"), options: .atomic)
             print("Captured \(name) \(bitmap.pixelsWide) × \(bitmap.pixelsHigh)")
         }
     }
+}
+
+/// Never in front, but drawn like the window that is in use.
+private final class ActiveWindow: NSWindow {
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
 }
