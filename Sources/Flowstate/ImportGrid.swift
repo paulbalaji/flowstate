@@ -166,9 +166,13 @@ final class ImportSelection {
 
     private static func label(_ others: [URL]) -> String? {
         let videos = others.count { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .movie) == true }, rest = others.count - videos
-        let parts = [videos == 0 ? nil : videos == 1 ? "1 video" : "\(videos.formatted()) videos",
-                     rest == 0 ? nil : (rest == 1 ? "1 " : rest.formatted() + " ") + (videos > 0 ? "other " : "") + (rest == 1 ? "file" : "files")]
-        return others.isEmpty ? nil : parts.compactMap { $0 }.joined(separator: " and ")
+        var parts = [String]()
+        if videos > 0 { parts.append(videos == 1 ? "1 video" : "\(videos.formatted()) videos") }
+        if rest > 0 {
+            let kind: String = (videos > 0 ? "other " : "") + (rest == 1 ? "file" : "files")
+            parts.append("\(rest.formatted()) \(kind)")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " and ")
     }
 }
 
@@ -228,7 +232,7 @@ struct ImportGrid: View {
             }
             if !selection.known.isEmpty {
                 let count = selection.known.count, selected = selection.knownSelected
-                let text = "\(count) \(count == 1 ? "photo is" : "photos are") already in \(selection.places)"
+                let text: String = "\(count) \(count == 1 ? "photo is" : "photos are") already in \(selection.places)"
                     + (selection.secondCopy ? ". Import only adds the copies that are missing." : "")
                 HStack(spacing: 6) {
                     Text(text).font(.figures(Style.body)).foregroundStyle(Color.quietInk).lineLimit(1).help(text)

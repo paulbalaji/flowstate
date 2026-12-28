@@ -51,8 +51,9 @@ package enum CardImport {
         guard let camera = body(first), body(last) == camera else { return nil }
         var person: String?
         for photo in photos where photo.exif?.serial == camera[1] && photo.camera == camera[0] {
-            guard !photo.photographer.isEmpty, photo.photographer == person ?? photo.photographer else { return nil }
-            person = photo.photographer
+            let credit = photo.photographer.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !credit.isEmpty, credit == person ?? credit else { return nil }
+            person = credit
         }
         return person
     }

@@ -269,6 +269,7 @@ import os
         check("A photo without its XMP file or with a changed copy counts as new") { try checkKnownPhotos(root) }
         check("A card that comes back for another folder brings only its new photos") { try checkCardTwice(root) }
         check("One click or key says who took the photos, and nobody is chosen without one") { try checkPhotographers(root) }
+        check("Import never credits someone whose name isn't ticked") { try checkCredit(root) }
         check("The Lens panel never describes another photo") { try checkLensText(root) }
         check("a closed window opens at the next start and a minimised one stays minimised, with macOS set to keep windows") { try checkReopening(root) }
         check("Import waits for its button, Escape leaves nothing behind, and a review outlives its window") { try checkImportScreen(root) }
@@ -1913,6 +1914,89 @@ let menuCheck = "--check-menu"
     try waitFor("The narrow list does not follow the keys") { reaches("Person 19") }
     try many.click("Add")
     try waitFor("Add hides the chosen name") { reaches("Person 19") }
+    return true
+}
+
+/// The tick always shows the credit that the photos will get.
+@MainActor private func checkCredit(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Credit", directoryHint: .isDirectory)
+    let shoot = base.appending(path: "Shoot", directoryHint: .isDirectory), gone = base.appending(path: "Gone", directoryHint: .isDirectory)
+    func card(_ name: String, _ n: Int) throws -> URL {
+        let card = base.appending(path: name, directoryHint: .isDirectory), dcim = card.appending(path: "DCIM", directoryHint: .isDirectory)
+        try manager.createDirectory(at: dcim, withIntermediateDirectories: true)
+        _ = try cardPhoto(dcim.appending(path: "\(name).jpg"), n)
+        return card
+    }
+    for folder in [shoot, gone] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
+    let first = try cardPhoto(base.appending(path: "first.jpg"), 0), one = try card("One", 500)
+    // One name in two spellings, and one with a space at its end.
+    let people = try ["Ann Lee", "ann lee", "Cy Moss "].enumerated().map { i, person in
+        var photo = try workspacePhoto(base.appending(path: "\(i).jpg"), bytes: Data([9, UInt8(i)]))
+        photo.photographer = person
+        return photo
+    }
+    let stage = try Stage(base.appending(path: "Project"), photo: first, others: people), lib = stage.lib, spoken = stage.spoken
+    defer { stage.close() }
+    try lib.catalogue.remember(CardImport.Destination(gone, subfolder: true), for: "Ann Lee")
+    try lib.catalogue.remember(CardImport.Destination(shoot, subfolder: true), for: "Cy Moss")
+    try manager.removeItem(at: gone)
+    let names = ["From the photo", "Ann Lee", "ann lee", "Cy Moss"], count = lib.photos.count
+    var wrong = [String]()
+    func expect(_ name: String?, _ what: String) {
+        let ticked = names.filter { spoken.contains($0) && spoken.isSelected($0) }
+        if ticked != [name].compactMap({ $0 }) { wrong.append("\(what): \(ticked)") }
+    }
+    func type(_ keys: [(UInt16, String)]) throws { for (code, text) in keys { try stage.key(code, text) } }
+    func new() throws {
+        try stage.click("Someone new…")
+        try waitFor("Someone new does not let you type") { stage.window.firstResponder is NSTextView }
+    }
+    func goes(_ path: String) -> Bool { spoken.texts.contains { $0.hasPrefix(path) } }
+
+    try stage.open(one, "Import 1 photo")
+    try stage.click("Cy Moss")
+    expect("Cy Moss", "Add")
+    try stage.click("Copy")
+    expect("Cy Moss", "From Add to Copy")
+    try waitFor("Cy's folder is not back: \(spoken.texts)") { goes("Shoot / Cy Moss, 1 photo") }
+
+    // Ann's folder is gone. Cy's must not take its place.
+    try stage.click("Ann Lee")
+    expect("Ann Lee", "Two spellings")
+    let lost = "Saved folder unavailable. Choose a destination."
+    try waitFor("Import does not say that the folder is gone: \(spoken.texts)") { goes(lost) || spoken.contains(lost) }
+    try stage.click("Import 1 photo")
+    guard lib.sheet == .ingest, lib.job == nil, !goes("Shoot") else { throw Failure("Import goes on without Ann's folder") }
+    try stage.click("ann lee")
+    expect("ann lee", "The other spelling")
+
+    // Nothing typed yet means the name in the photo. A known name is that person.
+    try new()
+    expect("From the photo", "An empty name")
+    try type([(8, "C"), (16, "y")])
+    expect(nil, "Half a name")
+    try type([(49, " "), (46, "M"), (31, "o"), (1, "s"), (1, "s")])
+    expect("Cy Moss", "A known name, typed")
+    try waitFor("The typed name does not bring back the folder: \(spoken.texts)") { goes("Shoot / Cy Moss, 1 photo") }
+    try stage.click("Add")
+    expect("Cy Moss", "From Copy to Add")
+
+    // Another card starts without a name.
+    lib.importCards = [shoot]
+    try stage.click("Parent folder")
+    try waitFor("The next card was not listed") { lib.importCards.isEmpty && spoken.contains("Import 1 photo") }
+    expect("From the photo", "Another card")
+
+    // Escape closes Import, also while typing. Nothing stays behind.
+    try new()
+    try type([(8, "C"), (53, "\u{1b}")])
+    guard lib.sheet == nil, lib.job == nil, lib.photos.count == count else { throw Failure("Escape while typing does not close Import") }
+    try stage.photoHasKeys(after: "Escape while typing")
+    try stage.open(one, "Import 1 photo")
+    expect("From the photo", "Import after Escape")
+    try stage.click("Cancel")
+    guard wrong.isEmpty else { throw Failure(wrong.joined(separator: " | ")) }
     return true
 }
 

@@ -86,6 +86,8 @@ struct ImportWorkspace: View {
         }
     }
 
+    private func listPeople() { people = PhotographerList.people(lib.photos, known: lib.credits + destinations.keys) }
+
     /// Nobody's place in the list changes under the pointer or once someone has been chosen.
     private func findRegular() async {
         regular = nil
@@ -260,7 +262,7 @@ struct ImportWorkspace: View {
         .toggleStyle(StudioToggleStyle()).font(.system(size: 12))
         .onAppear {
             destinations = (try? lib.catalogue.importDestinations()) ?? [:]
-            people = PhotographerList.people(lib.photos, known: lib.credits + destinations.keys)
+            listPeople()
             if !lib.reviewAdditions.isEmpty {
                 select(lib.reviewAdditions, review: true)
                 return
@@ -324,7 +326,7 @@ struct ImportWorkspace: View {
     private func show(_ roots: [URL], cards: Set<URL>, folderCount: Int, review: Bool) {
         guard let first = roots.first else { return }
         let changed = cards != lib.importCards
-        if changed { name = ""; addingPerson = false; picked = nil; subfolderChoice = nil }
+        if changed { name = ""; addingPerson = false; picked = nil; subfolderChoice = nil; listPeople() }
         lib.offeredCard = nil
         lib.importCards = cards
         checking = false

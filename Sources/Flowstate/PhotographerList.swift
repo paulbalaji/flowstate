@@ -17,6 +17,13 @@ struct PhotographerList: View {
 
     private static let row: CGFloat = 24
     private var choices: [String] { [""] + people }
+    /// The photos get this one, whether clicked or typed.
+    private var credit: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// Half a row says that there are more.
+    private var height: CGFloat {
+        let shown: CGFloat = choices.count > rows ? CGFloat(rows) + 0.5 : CGFloat(choices.count)
+        return shown * Self.row
+    }
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -27,10 +34,9 @@ struct PhotographerList: View {
                     }
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                // Half a row says that there are more.
-                .frame(height: choices.count > rows ? (CGFloat(rows) + 0.5) * Self.row : CGFloat(choices.count) * Self.row)
+                .frame(height: height)
                 // Add and Copy each have a list, and the window can shrink.
-                .onChange(of: rows, initial: true) { scroll.scrollTo(name) }
+                .onChange(of: rows, initial: true) { scroll.scrollTo(credit) }
                 .focusable().focusEffectDisabled().focused($focused)
                 .onKeyPress(keys: [.upArrow, .downArrow, .return, .space]) { press in
                     switch press.key {
@@ -60,20 +66,22 @@ struct PhotographerList: View {
     }
 
     private func row(_ person: String) -> some View {
-        let chosen = !adding && person == name, title = person.isEmpty ? "From the photo" : person
+        let chosen: Bool = person == credit, title: String = person.isEmpty ? "From the photo" : person
+        let note: String? = !person.isEmpty && person == regular ? "used this camera before" : nil
+        let help: String = [title, note].compactMap { $0 }.joined(separator: "\n")
         return Button { choose(person) } label: {
             HStack(spacing: 7) {
                 Image(systemName: "checkmark").font(.system(size: 10, weight: .medium)).frame(width: 10).opacity(chosen ? 1 : 0)
                 Text(title).lineLimit(1).truncationMode(.middle).layoutPriority(1)
-                if !person.isEmpty, person == regular {
+                if let note {
                     Spacer(minLength: 4)
-                    Text("used this camera before").font(.system(size: Style.small)).foregroundStyle(Color.quietInk).lineLimit(1)
+                    Text(note).font(.system(size: Style.small)).foregroundStyle(Color.quietInk).lineLimit(1)
                 }
             }
         }
         .background(chosen ? Color.selected : .clear)
-        .help(title + (person.isEmpty || person != regular ? "" : "\nused this camera before"))
-        .accessibilityLabel(title).accessibilityValue(person == regular ? "used this camera before" : "")
+        .help(help)
+        .accessibilityLabel(title).accessibilityValue(note ?? "")
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
@@ -93,7 +101,7 @@ struct PhotographerList: View {
             if step < 0 { onNew = false }
             return
         }
-        guard let index = choices.firstIndex(of: adding ? "" : name) else { return choose("") }
+        guard let index = choices.firstIndex(of: credit) else { return choose("") }
         guard choices.indices.contains(index + step) else { onNew = step > 0; return }
         choose(choices[index + step])
         scroll.scrollTo(choices[index + step])
@@ -101,8 +109,10 @@ struct PhotographerList: View {
 
     /// Whoever imported last, then everyone else by name.
     static func people(_ photos: [Photo], known: some Sequence<String>) -> [String] {
-        let last = photos.last { !$0.photographer.isEmpty }?.photographer
-        let others = Set(known).subtracting(["", last ?? ""]).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        func credit(_ name: String) -> String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let last = photos.last { !credit($0.photographer).isEmpty }.map { credit($0.photographer) }
+        // Sorted twice, so that two spellings of a name keep their places.
+        let others = Set(known.map(credit)).subtracting(["", last ?? ""]).sorted().sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         return (last.map { [$0] } ?? []) + others
     }
 }
