@@ -1010,72 +1010,11 @@ One trace at `296d24c2` took 414 ms. Reading the prepared camera frame through i
 
 One experiment to try next on an unmasked frame is to run the existing CPU Contrast and endpoint tables on completed rows while Metal profiles the next band. `profileRect` already divides the 6,336 rows into 25 submissions. Overlapping half of the 29 ms would save about 14 ms. This is an estimate. It assumes the tables are built once and the CPU and GPU have enough shared memory bandwidth.
 
-### Reject a shortcut from the Q3 mosaic to Fit (#140)
+### Small pictures after import (#140)
 
-**Keep native reconstruction for the first open.** We compared two shortcuts with flowstate at `61efbc21`, using the same 2,048 px Colour render on two upright Q3 originals. One was ISO 100 and one above the native refinement threshold. Neither was tuned. Strong edits were +3 EV, Shadows +100, Highlights −100, Texture and Clarity +60, white balance 2,850 K and tint −60. The table shows p99.9 ΔE00 in 8-bit sRGB against the normal reduction, before refinement. The target is below 1 without visible artefacts.
-
-| Reconstruction | ISO 100, plain | ISO 100, strong | High ISO, plain | High ISO, strong |
-|---|---:|---:|---:|---:|
-| 2×2 cells | 8.59 | 10.42 | 27.97 | 79.53 |
-| Bilinear | 7.07 | 8.66 | 4.21 | 28.49 |
-
-The cell probe integrated each Bayer phase over the mapped footprint, using a separate radial correction per colour. It reused the control's calibration and meter, omitting native colour noise reduction. Colour speckles were visible in the dark. Bilinear interpolation kept measured sites and mirrored edges, then used the existing lens correction, noise filter and reduction. It still changed over 30% of the high ISO picture by more than eight codes in at least one channel after strong edits. Both experiments ended here.
-
-On the ISO 100 file, reading and preparing the frame took 456 ms and 4.45 CPU s at the median, compared with 66 ms and 0.42 CPU s for the cells alone. Five alternating pairs after warm-up on the 48 GiB M5 Pro, one process peaking at 863 MB RSS across both paths. The comparison excludes verification, profiling and display. The cell timing is an optimistic bound, since it omits the meter and noise filter.
-
-**Keep native high ISO refinement too.** With normal colour noise reduction, replacing the settled 2,048 px picture with the reduced preview gave p99.9 ΔE00 of 3.61 on the Q3 and 3.60 on an α7 IV at ISO 12,800. Under the same strong edits those rose to 12.20 and 12.22. The profile and tone adjustments still depend on the samples averaged away.
-
-### Which reduced pictures fit on disk? (#140)
-
-A 2,048 px editable camera frame has three linear channels. Four Grid RAWs gave the following sizes in decimal MB, before metadata. The two integer encodings take the square root before rounding, subtract green from red and blue, then predict from the left and separate the high bytes.
-
-| Representation | LZ4 minimum | LZ4 maximum | LZFSE minimum | LZFSE maximum |
-|---|---:|---:|---:|---:|
-| Float | 33.50 | 33.55 | 30.46 | 30.87 |
-| Half | 16.63 | 16.78 | 13.87 | 14.70 |
-| 16 bits | 13.80 | 15.19 | 11.54 | 13.00 |
-| 13 bits | 10.02 | 11.73 | 8.57 | 9.81 |
-
-The limit was 10 MB. At 12 bits, p99.9 ΔE00 after the strong edits above reached 1.63 on the ISO 12,800 Sony. We also tried a step of one, half and a quarter of the estimated noise in the small picture, keeping at least 10 bits. We estimated noise from the lower quartile of local median absolute diagonal differences in green, on the square-root scale. Fine detail contributes to this estimate. Even at a quarter, p99.9 was 2.12 on the low ISO Q3, 3.24 on the noisy Q3, 5.39 on the Sony and 1.04 on the EOS 5D Mark IV. Reject the larger steps. The 13-bit colour differences saved 0.26 to 0.54 MB over RGB on those four, with another 0.09 to 0.41 MB available from predicting with the row above as well.
-
-**Try still needs its own reduction.** Reducing the 2,048 px frame to 1,024 px moved the sample boundaries when the short edge was odd. At the displayed 640 px, strong edits gave p99.9 ΔE00 of 6.15 on the Q3, 6.83 on the ZR and 2.72 to 3.61 on the other four interchangeable-lens or fixed-lens cameras. Fine branches softened. Only the iPhone's 1,536 px edge halved exactly. Keeping a second exact 1,024 px reduction would add 8.41 MB per RAW on average across the 35.
-
-### Directional green before reducing the Q3 (#140)
-
-Reusing the existing green pass helped at low ISO. It still left visible colour speckles at high ISO. The probe integrated green and the red and blue differences to neutral-scaled green over the footprint of each output pixel, moving its centre with that channel's lens correction. This skips native red and blue interpolation and the native warp. As for the 2×2 trial, it borrowed the control's calibration and meter and omitted native colour noise reduction.
-
-At 2,048 px, p99.9 ΔE00 on selected 200 px squares against the full reduction was 4.61 for a roof edge, 5.18 for foliage, 2.32 for hair and 1.82 for fabric. With the same strong edits it was 3.12, 4.24, 2.12 and 1.64. There was no clear new moiré in those crops. Across the high ISO file, strong edits gave 78.28 at 2,048 px and 71.06 at 1,024 px. Stop on the Q3.
-
-Five alternating pairs after warm-up on the same ISO 100 Q3 gave 476 ms against 169 ms, 4.49 against 1.38 CPU s. The process peaked at 863 MB across both paths. As with the cells, this covers file read and preparation through reduction, excluding verification and display.
-
-### The smaller Canon tracks lose detail (#140)
-
-**Keep the main RAW for first open and Try.** We decoded the 2,008 × 1,336 CRX track in four EOS R6 Mark III originals, including C-RAW. We used RGGB, the full track's levels and white balance, the same Bayer reconstruction and the per-channel lens correction scaled to the small track. Each test frame was used to fit the offset and scale to green, including after rotation. The best crop spanned about 2,004 × 1,336, centred about 0.375 px right and down. Bilinear sampling to 2,048 px kept channel averages within 0.6% of the control. Only 41–54% of the mean absolute horizontal green difference survived. Stalks in a field blurred together.
-
-The portrait EOS 5D Mark IV conversion had twelve lossy 8-bit tiles in its 2,048 × 1,365 LinearRaw. Applying its three polynomial maps and aligning to the native picture recovered similar means, but left coloured patches in shadows. These are comparisons with the normal reduction, using the same meter and the strong settings above. Try includes a further reduction to 1,024 px before display at 640 px. Values are p99.9 ΔE00.
-
-| Original | Fit plain | Fit strong | Try plain | Try strong |
-|---|---:|---:|---:|---:|
-| R6 III 0528, C-RAW | 15.59 | 26.59 | 6.57 | 10.80 |
-| R6 III 0801 | 6.87 | 13.68 | 2.97 | 5.90 |
-| R6 III 1750 | 25.34 | 32.42 | 11.76 | 20.48 |
-| R6 III 3034 | 16.87 | 33.35 | 11.11 | 26.05 |
-| 5D IV rwr 070, DNG | 18.29 | 42.29 | 12.60 | 33.82 |
-
-The visible loss ruled both out before timing. The other ten indexed CR3s were not scored.
-
-### Keep full-size JPEG decoding for Grid (#140)
-
-In a stage probe on the 15 JPEGs of Grid 50, the +1 EV pictures took 5.46 s (6.54 CPU s). ImageIO decoding took 1.90 s, banded ProPhoto conversion and reduction 2.97 s, saving the neutral JPEG 0.32 s and editing the 640 px pictures 0.07 s. All three scales shared a process peaking at 1,601 MB RSS.
-
-ImageIO half size took 3.06 s (4.15 CPU s), quarter size 2.18 s (1.74 CPU s). At +1 EV, p99.9 ΔE00 was 4.64–7.09 and 7.49–8.33 respectively. Ten quarter-size Sony previews changed from 640 × 426 to 640 × 427 and were excluded from that score. With stronger edits the ranges across all fifteen were 8.98–19.77 and 11.98–25.19. Fine detail and colours changed visibly.
-
-Five alternating pairs after warm-up, a fresh process per 15 full-quality pictures, 48 GiB M5 Pro. The memory ceiling was a 5% increase. The three-worker trial used independent thumbnail actors.
-
-| Median for 15 JPEGs | One | Three |
-|---|---:|---:|
-| Elapsed (s) | 5.59 | 2.25 |
-| CPU (s) | 6.72 | 6.86 |
-| Peak RSS (MB) | 1,024 | 1,514 |
-
-The 2.48× speedup cost 48% more memory. A second pilot shared one Core Image context and reserved one of the three workers for the 60 MP files. Even the lowest of three parallel peaks (1,269 MB) exceeded the highest serial peak (1,045 MB). The parallel runs took 2.78–2.80 s (6.62–6.67 CPU s), over the 2.50 s goal. Neither approach shipped.
+- Keep full reconstruction on first open. A 2×2 Q3 reduction and directional green both left coloured speckles. Bilinear interpolation also changed shadows visibly.
+- Keep native high ISO refinement. Averaging before the edits loses detail that noise reduction cannot restore.
+- Keep Try's direct reduction. Halving an odd short edge softens fine lines.
+- Skip half floats and 16-bit square roots above 10 MB per photo. Coarser steps based on noise failed after strong edits.
+- Skip Canon's smaller CRX track and converted DNG preview. The first softened detail and the second left colour patches.
+- Keep full JPEG decoding. Subsampling shifted colours, and three concurrent decodes raised peak memory by 48%.
