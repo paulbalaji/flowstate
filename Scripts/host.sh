@@ -4,16 +4,28 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 action=$1
 build=(swift build -c release)
-# CI optimises file by file, on every core. A whole module takes more than twice as long, on one core for most of it.
-# What people download is one module, which release.sh checks.
-[[ -z ${CI:-} ]] || build+=(-Xswiftc -no-whole-module-optimization)
 unset FLOWSTATE_TIMING
 if [[ $action == timing ]]; then
     # The hooks need a compile flag. Keep these objects away from the app's.
     export FLOWSTATE_TIMING=1
     build+=(--scratch-path .build/timing)
 fi
-if [[ $action == library ]]; then exec "${build[@]}" "${@:2}" >&2; fi
+# Zig shows the output of a step only when it ends, so each says how long it took and how much processing that was.
+timed() { local TIMEFORMAT="Building $1 took %R s with %U s of processing"; time "${@:2}" >&2; }
+if [[ $action == library && -n ${CI:-} ]]; then
+    # CI compiles all that a job needs here, in one build beside the engine, and only links later. SwiftPM's own driver starts
+    # on a program before its library is optimised, but a second build with it and with groups compiles everything again.
+    # Files are optimised in six groups, on every core. A whole module takes more than twice as long, on one core for most of
+    # it, and a compiler for each file reads SwiftUI every time. What people download is one module, which release.sh checks.
+    targets="GrainZig Grain Checks KernelBench"
+    [[ $3 == Grain ]] || targets="GrainZig Grain Flowstate AppChecks RenderPairs Screenshots"
+    FLOWSTATE_TARGETS=$targets timed "$targets" "${build[@]}" --use-integrated-swift-driver -Xlinker -undefined -Xlinker dynamic_lookup \
+        -Xswiftc -no-whole-module-optimization -Xswiftc -enable-batch-mode -Xswiftc -driver-batch-count -Xswiftc 6 && exit
+    # SwiftPM stops at the first target that does not compile. One run of CI shows the errors of all of them.
+    Scripts/check-swift.sh >&2 || true
+    exit 1
+fi
+if [[ $action == library ]]; then timed "$3" "${build[@]}" "${@:2}"; exit; fi
 if [[ $action == icon ]]; then
     xcrun swift Scripts/icon.swift .build/flowstate.iconset
     exec iconutil --convert icns .build/flowstate.iconset --output .build/flowstate.icns
@@ -22,11 +34,20 @@ engine=$2
 preview=$3
 shift 3
 bin=$("${build[@]}" --show-bin-path)
+libraries=(-framework Metal -lsqlite3 -lxml2 -lz)
 compile() {
-    "${build[@]}" --product "$@" -Xlinker "$engine" -Xlinker "$preview" -Xlinker -framework -Xlinker Metal -Xlinker -lxml2 -Xlinker -lz >&2
+    if [[ -n ${CI:-} ]]; then
+        # SwiftPM gives the main function of each program a name of its own.
+        timed "$1" xcrun swiftc -target arm64-apple-macosx14.0 @"$bin/$1.product/Objects.LinkFileList" "$engine" "$preview" \
+            "${libraries[@]}" -Xlinker -alias -Xlinker "_$1_main" -Xlinker _main -o "$bin/$1"
+        return
+    fi
+    local flag link=("$engine" "$preview" -framework Metal -lxml2 -lz) flags=()
+    # SwiftPM says it was built for macOS 14, and macOS treats an app by the SDK it names. Say the same as the app.
+    [[ $1 != AppChecks && $1 != Screenshots ]] || link+=(-platform_version macos 14.0 "$(xcrun --sdk macosx --show-sdk-version)")
+    for flag in "${link[@]}"; do flags+=(-Xlinker "$flag"); done
+    timed "$1" "${build[@]}" --product "$1" "${flags[@]}"
 }
-# SwiftPM says it was built for macOS 14, and macOS treats an app by the SDK it names. For what has to look like the app.
-sdk=(-Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$(xcrun --sdk macosx --show-sdk-version)")
 tool() {
     local name=$1
     shift
@@ -36,12 +57,17 @@ tool() {
 
 case "$action" in
     test-host)
-        tool KernelBench --check-only
-        tool Checks "$@"
+        # CI runs the halves of Checks on two Macs. The first has the kernels, too.
+        [[ ${FLOWSTATE_PART:-0/2} != 0/2 ]] || tool KernelBench --check-only
+        # Says how busy the Mac was, too.
+        time tool Checks "$@"
         exit ;;
-    checks) compile KernelBench; compile Checks; exit ;;
+    checks)
+        compile Checks
+        [[ ${FLOWSTATE_PART:-0/2} != 0/2 ]] || compile KernelBench
+        exit ;;
     app-checks)
-        compile AppChecks "${sdk[@]}"
+        compile AppChecks
         cp "$bin/AppChecks" Resources/wordmark.svg Resources/howe-ridge.jpg .build/
         builtFor() { xcrun vtool -show-build "$1" | grep -E "platform|minos|sdk"; }
         [[ $(builtFor .build/AppChecks) == "$(builtFor .build/flowstate.app/Contents/MacOS/flowstate)" ]] ||
@@ -50,11 +76,11 @@ case "$action" in
         exit ;;
     tools)
         compile RenderPairs
-        compile Screenshots "${sdk[@]}"
+        compile Screenshots
         cp "$bin/RenderPairs" "$bin/Screenshots" .build/
         exit ;;
     screenshots)
-        compile Screenshots "${sdk[@]}"
+        compile Screenshots
         cp Resources/wordmark.svg "$bin/"
         "$bin/Screenshots" "$@"
         exit ;;
@@ -71,7 +97,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Resources/wordmark.svg Resources/howe-ridge.jpg "$app/Contents/Resources/"
 cp .build/flowstate.icns "$app/Contents/Resources/flowstate.icns"
 xcrun swiftc -target arm64-apple-macosx14.0 "$1" "$bin/libFlowstateMac.a" "$engine" "$preview" \
-    -Xlinker -dead_strip -Xlinker -S -lsqlite3 -lxml2 -lz -framework Metal -framework AppKit \
+    -Xlinker -dead_strip -Xlinker -S "${libraries[@]}" -framework AppKit \
     -o "$app/Contents/MacOS/flowstate"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

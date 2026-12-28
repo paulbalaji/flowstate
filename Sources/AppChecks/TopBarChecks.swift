@@ -98,9 +98,14 @@ private final class BarWindow: PointerWindow {
     lib.show(.export)
     lib.cancelPresentation()
     try shows(.develop, "Escape")
+    let library = try place("Library")
     lib.error = "A message"
-    try usable([], "A message")
-    lib.error = nil
+    try waitFor("The message has no button") { view.contains("OK") }
+    try window.click(CGPoint(x: library.midX, y: library.midY))
+    guard lib.page == .develop, lib.error != nil else { throw Failure("A click beside a message leaves Develop") }
+    try click("OK")
+    try waitFor("The message stays: \(view.labels)") { lib.error == nil && !view.contains("OK") }
+    try usable(Page.allCases, "After a message")
     try click("Library")
     try shows(.library, "Library")
     lib.job = Task { try? await Task.sleep(for: .seconds(60)) }

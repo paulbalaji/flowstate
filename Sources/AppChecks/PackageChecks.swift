@@ -81,6 +81,8 @@ import Grain
 /// Starts the app in a process of its own, which changes its window and quits.
 let windowCheck = "--check-window"
 private let closeStep = "close", minimisedStep = "expect it minimised"
+/// Where 0.7.0 left its window.
+private let earlierFrame = CGRect(x: 60, y: 90, width: 960, height: 620)
 private let windowIdentifier = "com.paulbalaji.flowstate.windowcheck"
 
 @MainActor func checkReopening(_ root: URL) throws -> Bool {
@@ -119,7 +121,15 @@ private let windowIdentifier = "com.paulbalaji.flowstate.windowcheck"
     while flock(turn, LOCK_EX) != 0 { guard errno == EINTR else { throw Failure("No turn for the window check: errno \(errno)") } }
     defer { UserDefaults.standard.removePersistentDomain(forName: windowIdentifier) }
     // Each start finds what the one before it left. The first closes whatever an earlier run left.
-    for step in [closeStep, "expect a window, minimise", minimisedStep] { try start(step) }
+    try start(closeStep)
+    // As 0.7.0 saved it, with a title bar of its own above the content.
+    let earlier = NSWindow(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: true)
+    earlier.isReleasedWhenClosed = false
+    earlier.setFrame(earlierFrame, display: false)
+    let app = windowIdentifier as CFString
+    CFPreferencesSetAppValue("NSWindow Frame main" as CFString, earlier.frameDescriptor as CFString, app)
+    CFPreferencesAppSynchronize(app)
+    for step in ["expect a window, minimise", minimisedStep] { try start(step) }
     return true
 }
 
@@ -193,8 +203,16 @@ private let windowIdentifier = "com.paulbalaji.flowstate.windowcheck"
         } else {
             try await wait("No window") { behind && window?.isVisible == true }
             guard !broughtBack else { throw Failure("macOS did not remember that the window was closed, so this checks nothing") }
-            window?.miniaturize(nil)
-            try await wait("The window cannot be minimised") { window?.isMiniaturized == true }
+            guard let window else { throw Failure("No window") }
+            guard window.frame == earlierFrame else { throw Failure("The window from 0.7.0 opens at \(window.frame)") }
+            let title = window.frame.height - window.contentLayoutRect.height, lights = window.standardWindowButton(.closeButton).map { $0.convert($0.bounds, to: nil) } ?? .zero
+            guard window.styleMask.contains(.fullSizeContentView), window.titlebarAppearsTransparent, window.titleVisibility == .hidden,
+                  title == TopBar.height, abs(lights.midY - (window.frame.height - title / 2)) <= 0.5,
+                  window.minSize == CGSize(width: WorkspaceLayout.minimum.width, height: WorkspaceLayout.minimum.height + title) else {
+                throw Failure("The bar is \(TopBar.height) high, macOS’s \(title) with buttons at \(lights). Smallest \(window.minSize)")
+            }
+            window.miniaturize(nil)
+            try await wait("The window cannot be minimised") { window.isMiniaturized }
         }
     }
 }
