@@ -85,12 +85,18 @@ package enum EarlierProject {
                         && !Catalogue.needsRecovery(file) && manager.contentsEqual(atPath: copy.path, andPath: file.path)
                 }
                 // The backup comes last. It still matches after the project is edited or renamed.
-                let backup = files.contains { $0.wholeMatch(of: /Photos( [0-9]+)? Backup( [0-9]+)?\.flowstate/) != nil && identical($0) }
-                if list.hasEarlier || !backup {
+                let backup = files.first { $0.wholeMatch(of: /Photos( [0-9]+)? Backup( [0-9]+)?\.flowstate/) != nil && identical($0) }
+                // A restored catalogue can have its backup but no project. Follow
+                // the bookmark first so a rename never creates a second copy.
+                let missing = list.records.first {
+                    $0.file.deletingLastPathComponent().path == folder.path &&
+                        backup?.hasPrefix($0.name + " Backup") == true && ProjectList.look(for: $0) == .missing
+                }
+                if list.hasEarlier || backup == nil || missing != nil {
                     let found = files.first { $0.wholeMatch(of: /Photos( [0-9]+)?\.flowstate/) != nil && identical($0) }
                     let project = try found.map { folder.appending(component: $0) } ?? publish(copy, as: "Photos", in: folder)
-                    try list.replaceEarlier(with: project)
-                    if !backup { _ = try publish(copy, as: project.deletingPathExtension().lastPathComponent + " Backup", in: folder) }
+                    try list.replaceEarlier(with: project, replacing: missing?.id)
+                    if backup == nil { _ = try publish(copy, as: project.deletingPathExtension().lastPathComponent + " Backup", in: folder) }
                 }
             } else { try list.replaceEarlier(with: nil) }
         } else { try list.replaceEarlier(with: nil) }

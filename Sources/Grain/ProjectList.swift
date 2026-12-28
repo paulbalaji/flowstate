@@ -223,8 +223,9 @@ package struct ProjectList: Sendable {
     }
 
     /// Keep the position, opening date and picture when a file changes location.
-    mutating func replaceEarlier(with file: URL?) throws {
+    mutating func replaceEarlier(with file: URL?, replacing missing: ProjectRecord.ID? = nil) throws {
         let index = saved.projects.firstIndex { $0.file.lastPathComponent == EarlierProject.name }
+            ?? saved.projects.firstIndex { $0.id == missing }
         guard index != nil || file != nil else { return }
         let previous = index.map { saved.projects.remove(at: $0) }
         if let file {
