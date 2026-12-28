@@ -547,6 +547,7 @@ import UniformTypeIdentifiers
         do {
             if CommandLine.arguments.dropFirst().first == "--brush-timing" { return try await brushTiming() }
             if CommandLine.arguments.dropFirst().first == "--brush-crash" { return try await brushCrash() }
+            if realFile { return try await realFileCheck() }
             try await subjectChecks()
             if CommandLine.arguments.dropFirst().first == "--subject-only" { return try await subjectFiles() }
             try await brushChecks()
