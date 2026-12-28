@@ -37,7 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- JPEG exports of PNG, TIFF and HEIC photos put transparent areas on white. Above 4,096 px they could turn black.
+- Transparent areas in PNG, TIFF and HEIC photos now stay white when you export a JPEG larger than 4,096 px.
 - A double-click on a photo opens Loupe even when the Mac is busy.
 - If the graphics chip can’t finish opening a RAW photo, flowstate asks you to try again.
 - After you stop an export, a drive that is slow to move a replaced file to the Trash no longer holds up the next export.
