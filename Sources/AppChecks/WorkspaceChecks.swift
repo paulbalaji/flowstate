@@ -80,10 +80,10 @@ import os
                 print("PASS " + name)
             } catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
         }
-        let half = try part()
-        guard half.count <= 2 else { throw Failure("The workspace checks have two halves, not \(half.count)") }
-        guard half.index == 0 else {
-            try checkSecondHalf(root, check)
+        let third = try part()
+        guard [1, 3].contains(third.count) else { throw Failure("The workspace checks have three parts, not \(third.count)") }
+        guard third.index == 0 else {
+            try (third.index == 1 ? checkSecondPart : checkThirdPart)(root, check)
             return failures == 0 ? 0 : 1
         }
         let library = try Library(catalogue: Catalogue(at: root))
@@ -312,7 +312,10 @@ import os
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
         check("A photo without its XMP file or with a changed copy counts as new") { try checkKnownPhotos(root) }
         check("A card that comes back for another folder brings only its new photos") { try checkCardTwice(root) }
-        if half.count == 1 { try checkSecondHalf(root, check) }
+        if third.count == 1 {
+            try checkSecondPart(root, check)
+            try checkThirdPart(root, check)
+        }
         return failures == 0 ? 0 : 1
     } catch {
         print("FAIL \(error.localizedDescription)")
@@ -321,7 +324,7 @@ import os
 }
 
 /// Takes as long on GitHub as what comes before it. No check needs what another one leaves behind.
-@MainActor private func checkSecondHalf(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
+@MainActor private func checkSecondPart(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
     check("One click or key says who took the photos, and nobody is chosen without one") { try checkPhotographers(root) }
     check("Import never credits someone whose name isn't ticked") { try checkCredit(root) }
     check("The Lens panel never describes another photo") { try checkLensText(root) }
@@ -344,6 +347,9 @@ import os
     }
     check("marks for photos an export did not write") { try checkExportMarks(root) }
     check("Export with edits for Lightroom keeps both files of a photo and its virtual copy, and Escape keeps nothing") { try checkLightroomExport(root) }
+}
+
+@MainActor private func checkThirdPart(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
     check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
     check("small targets reach into the empty space around them") { try checkTargets() }
     // The figures belong to the normal greys, whatever this Mac has switched on.

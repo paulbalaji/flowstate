@@ -36,7 +36,7 @@ import Grain
 }
 
 private typealias Piece = (arguments: [String], part: String)
-private func workspace(_ app: String) -> [Piece] { (0..<2).map { (["workspace", app], "\($0)/2") } }
+private func workspace(_ app: String) -> [Piece] { (0..<3).map { (["workspace", app], "\($0)/3") } }
 private let controls: [Piece] = (0..<4).map { (["controls"], "\($0)/4") }
 
 /// The part of its work that this process does, and all of it without FLOWSTATE_PART.
