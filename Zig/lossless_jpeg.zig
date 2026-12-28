@@ -1,5 +1,6 @@
 // Horizontal lossless JPEG predictor for 14- and 16-bit camera mosaics (T.81 Annex H).
 const std = @import("std");
+const pages = @import("pages.zig");
 
 pub const Code = struct {
     total: u5 = 0,
@@ -183,8 +184,8 @@ fn longScan(comptime layout: Layout, comptime bits: u4, comptime channels: usize
     if (pixels.len < 1024 * 1024 or bytes.len < 4 * parts * overlap) return false;
     const capacity = 2 * (pixels.len / parts);
     const allocator = std.heap.page_allocator;
-    const storage = allocator.alloc(i16, parts * capacity) catch return false;
-    defer allocator.free(storage);
+    const storage = pages.buffer(allocator, i16, parts * capacity) catch return false;
+    defer pages.discard(allocator, storage);
     const Chunk = struct {
         start: usize,
         prefix: []const u8,

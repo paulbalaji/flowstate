@@ -1029,3 +1029,7 @@ Passing selection flags into a separate Grid cell made no measurable difference 
 A single brush or Subject already has coverage for every pixel. Reading
 it directly avoids recalculating positions for each overlay sample.
 Gradients and combined masks still use the full calculation.
+
+The Q3 mosaic, camera planes and long lossless JPEG scans write their own
+samples. Skip the extra fills on allocation and release and let workers
+touch the pages as they go. No buffers are retained between photos.

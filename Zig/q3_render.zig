@@ -1,6 +1,7 @@
 // Experimental neutral Q3 renderer. The only colour inputs are the camera's
 // DNG matrices and as-shot neutral. Output is upright linear ProPhoto RGB.
 const std = @import("std");
+const pages = @import("pages.zig");
 const mosaic = @import("q3_mosaic.zig");
 const bayer = @import("bayer.zig");
 const dng = @import("dng_warp.zig");
@@ -114,11 +115,11 @@ fn repairDefects(allocator: std.mem.Allocator, raw: []u16, stride: usize) !void 
 }
 
 fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, neutral: [3]f64, comptime relative: bool, noise: bayer.Q3Noise, model: ?*?@import("raw_noise.zig").Model) ![]Camera {
-    const frame = try allocator.alloc(Camera, width * height);
-    errdefer allocator.free(frame);
+    const frame = try pages.buffer(allocator, Camera, width * height);
+    errdefer pages.discard(allocator, frame);
     {
         const raw = try mosaic.decode(allocator, data);
-        defer allocator.free(raw);
+        defer pages.discard(allocator, raw);
         if (std.mem.indexOfScalar(u16, raw, 0) != null) {
             // Require the Q3 FixBadPixelsConstant opcode (zero, RGGB).
             _ = try dng.q3Calibration(data);
@@ -133,9 +134,9 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
     if (!rotated) return frame;
 
     // Orientation 8. Rotate after interpolation to retain the Bayer phase.
-    const upright = try allocator.alloc(Camera, frame.len);
+    const upright = try pages.buffer(allocator, Camera, frame.len);
     @import("raw_blocks.zig").rotateLeft(frame, upright, width, width, height);
-    allocator.free(frame);
+    pages.discard(allocator, frame);
     return upright;
 }
 

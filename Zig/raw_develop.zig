@@ -615,7 +615,7 @@ pub export fn sg_raw_release(frame: ?*Prepared) void {
     allocator.free(f.raw);
     allocator.free(f.mosaic);
     allocator.free(f.colour.averages);
-    allocator.free(f.colour.storage);
+    pages.discard(allocator, f.colour.storage);
     allocator.destroy(f);
 }
 
