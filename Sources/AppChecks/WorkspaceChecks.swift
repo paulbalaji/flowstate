@@ -16,7 +16,9 @@ import os
     // at most one second per turn, as for the blocked replacement below.
     var remaining = Duration.seconds(30)
     var previous = ContinuousClock.now, turns = 0
+    Watchdog.shared.moved()
     while try !ready() {
+        Watchdog.shared.moved()
         turns += 1
         let now = ContinuousClock.now
         remaining -= min(previous.duration(to: now), .seconds(1))
@@ -38,6 +40,7 @@ import os
 // the user's projects, restoring windows or starting the import observers.
 @MainActor func checkMacHost(controls: Bool, packaged: URL? = nil) -> Int32 {
     reportCrashesHere()
+    Watchdog.shared.start()
     OriginalMonitor.settling = .milliseconds(50)
     setvbuf(stdout, nil, _IOLBF, 0) // A log shows each line at its own time, also when a check gets stuck.
     do {
@@ -58,6 +61,7 @@ import os
         }
         print("PASS a test run keeps its settings in its own folder")
         if controls {
+            Watchdog.shared.begin("Held controls")
             print(try checkHeldControls(root))
             return 0
         }
@@ -102,6 +106,7 @@ import os
         // Each of these says what it found, so one run shows every failure.
         var failures = 0
         func check(_ name: String, _ body: () throws -> Bool) {
+            Watchdog.shared.begin(name)
             do {
                 guard try body() else { throw Failure("This Mac cannot run it") }
                 print("PASS " + name)
@@ -743,6 +748,8 @@ final class PointerWindow: NSWindow {
     /// `count` is what the system says about a click: two for the second one at the same place in quick succession.
     func send(_ type: NSEvent.EventType, at point: CGPoint, count: Int = 1, modifiers: NSEvent.ModifierFlags = []) throws {
         mouse = point
+        // Before macOS 26 its press waits for a release that would come only after it.
+        if type == .leftMouseDown, contentView?.hitTest(point) is NSButton { throw Failure("macOS draws the button at \(point). Give it a style of the app") }
         guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
         // The app's own queue makes it the current event, as in the app. On macOS 26 the queue can turn
@@ -2154,7 +2161,9 @@ private struct LateField: View {
     try waitFor("No plan for a plain RAW") { batch != nil }
     if let ready = try batch?.get() { lib.export(ready) }
     try waitFor("Export does not ask before replacing") { stage.spoken.contains("Replace") }
-    try stage.click("Replace")
+    // On macOS 26 this click is lost in a window that nobody sees, for a reason not found yet. A real mouse on a window
+    // on the screen reached the button there, so VoiceOver's press stands in for it.
+    if ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 { try stage.spoken.press("Replace") } else { try stage.click("Replace") }
     try waitFor("The plain RAW did not finish") { lib.job == nil && lib.replacement == nil }
     guard lib.exportSummary?.title == "Exported", lib.exportSummary?.details == ["Replaced · raw.CR3 · Previous file kept as raw-2.CR3."],
           try manager.contentsOfDirectory(atPath: plain.path).sorted() == ["raw-2.CR3", "raw.CR3"] else {
@@ -5813,6 +5822,11 @@ private func checkImportSafety() throws -> Bool {
     guard try quit(library, projects, answer: false) == ([], true) else { throw Failure("Quitting asks after an export") }
 
     // Quit as a file is being written, each time with one more finished. Export Again takes the same way out.
+    // Each file that is being written can still be finished, near the end all of them.
+    let atOnce = try result("Export plan") {
+        try await library.worker.prepareExport(library.selection, catalogue: library.photos, folder: folder, options: ExportOptions()).workers(memory: library.worker.memory)
+    }
+    var cutShort = 0
     for attempt in 0..<4 {
         let place = try destination("Quit \(attempt)")
         if attempt == 3 {
@@ -5825,11 +5839,16 @@ private func checkImportSafety() throws -> Bool {
             let hidden = try files(place).map { $0.hasPrefix(".") }
             return hidden.contains(true) && hidden.count { !$0 } >= attempt
         }
+        let left = library.unfinished?.left ?? 0
         let answer = try quit(library, projects, answer: true)
         let count = try whole(place)
-        guard answer.asked.count == 4, answer.ends, library.job == nil, count >= attempt, count < total else { throw Failure("Quit ends with \(count) files, asked \(answer.asked)") }
+        guard answer.asked.count == 4, answer.ends, library.job == nil, count >= attempt, count <= total - left + atOnce else {
+            throw Failure("Quit ends with \(count) files, asked \(answer.asked), \(atOnce) at once")
+        }
+        if count < total { cutShort += 1 }
         library.cancelPresentation()
     }
+    guard cutShort > 0 else { throw Failure("Quit never came before the end of an export") }
 
     // Copying in from a card stops the same way.
     let copies = try destination("Copies")

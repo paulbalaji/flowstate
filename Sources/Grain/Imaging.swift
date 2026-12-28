@@ -160,7 +160,7 @@ package actor Imaging {
     let saved: SavedPreviews
     package nonisolated let engine: EngineQueue
     // Bytes of memory in this Mac. Tests make it small.
-    nonisolated let memory: UInt64
+    package nonisolated let memory: UInt64
     // Measured at the peak of a full-size export with every control set.
     package static let bytesPerPixel = 64.0
     // The JPEG, HEIC, PNG or TIFF in Develop, in its own colour space.
