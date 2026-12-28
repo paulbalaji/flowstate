@@ -71,6 +71,64 @@ The highest mean went from 0.254 to 0.275, the highest p95 from 0.506 to
 0.481 and the lowest linear Y SSIM from 0.999897 to 0.999890. These figures
 exclude the embedded Apple import and Adobe Monochrome.
 
+### ProRAW Exposure with Colour and Apple ProRaw
+
+The [three public ProRAW files](#compare-iphone-18-pro-linear-dngs) used
+different profiles in flowstate (`9466db97`) and Lightroom. Classic 16.1,
+process 15.4, reported
+Apple Embedded Color Profile and Apple ProRaw on all 57 exports. These
+were 960 px sRGB JPEGs with sharpening, noise reduction and optional lens
+correction set to zero. The [earlier import scores](raw-profiles.md#compare-an-untouched-iphone-18-pro-import)
+used native TIFFs with sharpening 50 and colour noise reduction 25.
+
+Compare the same reduced camera samples at 0 EV. Colour uses the DNG
+matrices and baseline exposure with the common curve in
+`raw_develop.profileJob`. The embedded comparison (`sg_raw_render` with
+no external profile) uses the phone's spatial gain table and tone curve
+together. All three photos were previously inspected. None passed all
+three parity thresholds with either treatment.
+
+| Rear camera | Colour mean ΔE00 | Embedded mean ΔE00 |
+| --- | ---: | ---: |
+| Main | 14.58 | 1.26 |
+| Ultra wide | 3.41 | 0.92 |
+| Telephoto | 4.10 | 1.53 |
+| Mean | 7.36 | 1.23 |
+
+Adding just the gain to Colour raised the mean to 24.18. Removing gain
+from the embedded treatment gave 16.85. Keep Colour unchanged and label
+the reference profile when reporting differences.
+
+In the +2 EV [gradient](#moving-local-exposure-before-white-recovery),
+measure 100 × 100 px at (400, 36) from the top left. Median Lab chroma
+in Colour and Classic was 19.5 and 28.5 on the main sky, 30.0 and 36.1
+on the ultra wide sky, and 13.4 and 17.1 on telephoto glass. No channel
+reached 1 before the Colour curve in either sky patch. The paler blue
+here occurs below the clipping threshold.
+
+`raw_iphone.Calibration.import` folds Basic Exposure into the baseline
+before `iphone_import.Tone.apply` looks up gain. A diagnostic used the
+same mask weights as Colour and compared two inputs to the table, once
+with the edit and once at baseline. Both multiplied the edited light by
+the resulting gain before the embedded curve. In the main sky patch
+the +2 EV gradient reduced median gain from 2.01 to 1.52 when the lookup
+included the edit. With the same SDR endpoint handling, the following
+means give each photo equal weight.
+
+| Exposure | Colour mean ΔE00 | Embedded, edited lookup mean ΔE00 | Embedded, baseline lookup mean ΔE00 |
+| --- | ---: | ---: | ---: |
+| Gradient +2 EV | 6.77 | 4.63 | 1.61 |
+| Basic −1 EV | 7.30 | 2.53 | 1.41 |
+| Basic +1 EV | 5.98 | 3.16 | 3.38 |
+| Basic +2 EV | 4.32 | 5.95 | 5.94 |
+
+For an Apple ProRaw comparison, sample gain at baseline and apply mask
+Exposure before the embedded curve. This is a candidate for matching
+local edits only. It still gave 81,088 white pixels on the telephoto
+gradient against 26,378 in Classic. Basic +2 EV and a +2 EV mask give
+different targets in Classic. Neither lookup establishes how Classic
+works internally.
+
 ## Verify the required RAW cameras
 
 Use the [seven-camera list](../README.md#required-raw-cameras) for new fixtures and sign-off. Pause other model-specific investigations. Historical captures remain useful controls. Keep all originals, generated scripts, catalogues and reports private.
