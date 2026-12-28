@@ -21,6 +21,7 @@ struct ImportBrowser: View {
 
     var recent = [URL]()
     var sources = Set<URL>()
+    var mounted: () async -> [URL] = { await BrowserPlace.mounted() }
 
     private var cards: [BrowserPlace] {
         var available = volumes.filter(\.card)
@@ -72,6 +73,10 @@ struct ImportBrowser: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if let problem { message(problem) }
+                    // A late mount must not move a folder out from under the pointer.
+                    let destination = importing && foundCard == nil
+                    let folders = destination && !selected ? BrowserPlace.places : children
+                    if importing, !folders.isEmpty { group("Folders", folders) }
                     if foundCard != nil {
                         ForEach(cards) { card in
                             HStack(spacing: 4) {
@@ -84,16 +89,11 @@ struct ImportBrowser: View {
                             }
                         }
                     }
-                    // The destination has room for only a few rows. A mounted drive
-                    // must never move the folder under the pointer as the list loads.
-                    let destination = importing && foundCard == nil
-                    let folders = destination && !selected ? BrowserPlace.places : children
-                    if destination, !folders.isEmpty { group("Folders", folders) }
                     let drives = volumes.filter { foundCard == nil || (!$0.card && !sources.contains($0.url)) }
                     if !drives.isEmpty { group(importing ? "Drives" : "Volumes", drives) }
                     if !destination { group("Places", BrowserPlace.places) }
                     if loading != nil { message("Reading folders…") }
-                    if !destination, !folders.isEmpty { group("Folders", folders) }
+                    if !importing, !folders.isEmpty { group("Folders", folders) }
                     if !recent.isEmpty {
                         group("Recent folders", recent.map { BrowserPlace(url: $0, name: $0.lastPathComponent) })
                     }
@@ -108,7 +108,7 @@ struct ImportBrowser: View {
         }
         .frame(idealWidth: 220, maxHeight: .infinity).background(Color.panel)
         .task(id: revision) {
-            let roots = await BrowserPlace.mounted()
+            let roots = await mounted()
             guard !Task.isCancelled else { return }
             volumes = roots.map { BrowserPlace(url: $0, name: $0.lastPathComponent, icon: "externaldrive") }
             await withTaskGroup(of: BrowserPlace?.self) { group in
@@ -214,7 +214,7 @@ struct ImportBrowser: View {
         problem = nil
         if navigation == .refresh {
             location = url.path
-            children = []
+            if url != displayed { children = [] }
         }
         editingPath = false
         loading = Task {
@@ -230,6 +230,7 @@ struct ImportBrowser: View {
                 if navigation != .refresh { enteringPath = false; folder = url }
             } catch {
                 guard !Task.isCancelled else { return }
+                if navigation == .refresh { children = [] }
                 problem = "Can’t open \(url.lastPathComponent). Check the path or choose another folder to grant access."
             }
         }

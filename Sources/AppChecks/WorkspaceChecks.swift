@@ -298,6 +298,8 @@ import os
         check("What opens takes the keyboard without a click, and not from someone who types") { try checkOpeningKeys(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
+        check("New drives leave the destination folder under the pointer") { try checkFolderUnderPointer(root, source: false) }
+        check("New drives leave the source folder under the pointer") { try checkFolderUnderPointer(root, source: true) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
         check("A photo without its XMP file or with a changed copy counts as new") { try checkKnownPhotos(root) }
         check("A card that comes back for another folder brings only its new photos") { try checkCardTwice(root) }
@@ -2291,6 +2293,49 @@ private struct LateField: View {
           try manager.contentsOfDirectory(atPath: plain.path).sorted() == ["raw-2.CR3", "raw.CR3"] else {
         throw Failure("A plain RAW reads \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
     }
+    return true
+}
+
+// A volume listing can finish between aiming at a folder and pressing the mouse.
+@MainActor private func checkFolderUnderPointer(_ root: URL, source: Bool) throws -> Bool {
+    guard hasSession else { return false }
+    let title = source ? "Source" : "Folders"
+    let start = root.appending(path: "Late drives " + title, directoryHint: .isDirectory)
+    let drives = (1...3).map { root.appending(path: "Drive \($0)", directoryHint: .isDirectory) }
+    for i in 1...(source ? 6 : 2) {
+        try FileManager.default.createDirectory(at: start.appending(path: "Folder \(i)"), withIntermediateDirectories: true)
+    }
+    let target = source ? "Folder 6" : "Folder 2"
+    var chosen: URL?
+    let mounts = AsyncStream<[URL]>.makeStream()
+    defer { mounts.continuation.finish() }
+    let browser = ImportBrowser(folder: Binding(get: { start }, set: { chosen = $0 }), title: title,
+                                importing: true, foundCard: source ? { _ in } : nil, mounted: {
+        for await list in mounts.stream { return list }
+        return []
+    })
+    let rect = CGRect(x: -20000, y: -20000, width: source ? 220 : 310, height: source ? 675 : 212)
+    let window = PointerWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+    let spoken = try SpokenView(browser, in: window)
+    defer { spoken.close() }
+    window.orderBack(nil)
+    try waitFor("Missing \(title) folders") { spoken.contains(target) }
+    let before = window.convertFromScreen(spoken.frame(target))
+    let point = CGPoint(x: before.midX, y: before.midY)
+    guard window.contentView?.bounds.contains(point) == true, !spoken.contains("Drive 1") else { throw Failure("No target before the drives") }
+    window.mouse = point
+    guard let move = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                       windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)
+    else { throw Failure("No pointer movement") }
+    window.sendEvent(move)
+    mounts.continuation.yield(drives)
+    try waitFor("Missing drives in \(title)") { spoken.contains("Drive 1") }
+    let after = window.convertFromScreen(spoken.frame(target))
+    try window.click(point)
+    if !after.contains(point) {
+        throw Failure("\(title) moved \(target) from \(before) to \(after) under the pointer")
+    }
+    try waitFor("\(title) chose \(chosen?.lastPathComponent ?? "nothing") instead of \(target)") { chosen?.lastPathComponent == target }
     return true
 }
 
