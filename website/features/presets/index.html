@@ -57,6 +57,20 @@
       </div>
     </section>
 
+    <section class="prose" id="try" aria-labelledby="try-title">
+      <h2 id="try-title">Try a preset in Grid</h2>
+      <div>
+        <p>From 0.6.0, select photos in Library and click Try. Grid shows only your selection. Hover over a preset to preview it on every photo.</p>
+        <p>Click a preset to keep the preview on screen. Click any photos you want to leave out. Press ⌘Return to apply the preset to the rest, or Esc to cancel without changing anything. One Undo reverses the whole change.</p>
+        <p>A RAW stays dimmed until its preview is ready. This can take a few seconds if the preset changes exposure or colour. If a drive is disconnected, flowstate skips its photos and shows why. Any masks in the preset are added to the photo’s existing masks.</p>
+      </div>
+    </section>
+
+    <figure>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/try-preset-tall.avif"><source type="image/avif" srcset="/photos/try-preset.avif"><img src="/photos/try-preset.jpg" loading="lazy" width="2160" height="1162" alt="The preset Evening Warmth on fifteen photos. Fifty Mountain is marked Left out, and the button says Apply to 14"></picture>
+      <figcaption>With Fifty Mountain left out, Evening Warmth will apply to 14 of the 15 photos.</figcaption>
+    </figure>
+
     <section class="beside" id="own" aria-labelledby="own-title">
       <div>
         <h2 id="own-title">Save your own</h2>
@@ -82,16 +96,9 @@
         <div><dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>N</kbd></dt><dd>Save a preset</dd></div>
         <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Preview the next one in the list</dd></div>
         <div><dt><kbd>Return</kbd></dt><dd>Apply it</dd></div>
+        <div><dt><kbd>⌘</kbd> <kbd>Return</kbd></dt><dd>Apply the preset in Try</dd></div>
         <div><dt><kbd>Esc</kbd></dt><dd>Go back</dd></div>
       </dl>
-    </section>
-
-    <section class="prose" id="next" aria-labelledby="next-title">
-      <h2 id="next-title">In testing for 0.6.0: preview a whole selection</h2>
-      <div>
-        <p>A preset that suits the first photo can ruin the tenth. At the moment you find out after applying it. We’re testing a change for 0.6.0 that previews the preset on every selected photo in Grid.</p>
-        <p>You’d click to leave individual photos out, then apply the preset to the rest in one step. This may change before release.</p>
-      </div>
     </section>
 
     <section class="facts" id="more" aria-labelledby="more-title">
