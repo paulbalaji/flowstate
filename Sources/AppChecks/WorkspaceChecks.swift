@@ -1365,6 +1365,8 @@ let menuCheck = "--check-menu"
 /// Work that ends after its project was closed. SQLite refuses every change on the closed project's connection,
 /// so only a second connection could get past it. Two places open one: `Projects.prepare` for the next project,
 /// and `Catalogue.backup` for its own copy.
+/// Not in the project and so outside it: saved previews, which every project shares by content, the position in
+/// UserDefaults, and the files of a copy or an export.
 /// `later` is what can come late, from a search for each await and each queued block before a save. A job from
 /// `run` holds the switch, but one that was abandoned goes on.
 @MainActor private func checkLateSaves(_ root: URL) throws {
@@ -1428,10 +1430,11 @@ let menuCheck = "--check-menu"
     let home = root.appending(path: "Meeting"), previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
     guard setenv("FLOWSTATE_HOME", home.path, 1) == 0 else { throw Failure("Cannot isolate project") }
     defer { if let previous { setenv("FLOWSTATE_HOME", previous, 1) } else { unsetenv("FLOWSTATE_HOME") } }
-    let files = ["One", "Two"].map { root.appending(path: "Meeting \($0).flowstate") }
+    let files = ["One", "Two", "Three"].map { root.appending(path: "Meeting \($0).flowstate") }
     for (i, file) in files.enumerated() {
         let photo = try workspacePhoto(root.appending(path: "Meeting \(i).jpg"), bytes: Data([UInt8(i)]))
-        try Catalogue.project(file, cache: home, create: true).save([photo])
+        // The last one is from an older version, and is updated when it opens.
+        try Catalogue.project(file, cache: home, create: true, rendering: Rendering.current - (i == 2 ? 1 : 0)).save([photo])
         try workspaceJPEG().write(to: home.appending(path: "Previews").appending(path: Imaging.key(photo, "embedded").file!))
     }
     // As after the update, from macOS's list of recent projects.
@@ -1443,8 +1446,12 @@ let menuCheck = "--check-menu"
     projects.shown()
     projects.showWall()
     projects.look()
-    func other() -> ProjectRecord { projects.list.records.first { $0.name == "Meeting Two" }! }
-    try waitFor("The other project has no picture") { other().picture != nil }
+    func other(_ name: String = "Meeting Two") -> ProjectRecord { projects.list.records.first { $0.name == name }! }
+    try waitFor("The other projects have no picture") { projects.list.records.dropFirst().allSatisfy { $0.picture != nil } }
+    let good = root.appending(path: "Meeting Good.flowstate")
+    projects.backUp(other(), to: good)
+    try waitFor("Back Up never ends") { projects.backingUp == nil }
+    guard FileManager.default.fileExists(atPath: good.path) else { throw Failure("Back Up says \(projects.message ?? "nothing")") }
     try FileManager.default.removeItem(at: files[1])
     try Catalogue.project(files[1], cache: home, create: true).save([])
     let copy = root.appending(path: "Meeting Backup.flowstate")
@@ -1455,6 +1462,9 @@ let menuCheck = "--check-menu"
     guard projects.title == "Meeting One", !FileManager.default.fileExists(atPath: copy.path) else {
         throw Failure("Another file is taken for a project that was only looked at")
     }
+    projects.open(other("Meeting Three"))
+    try waitFor("Opening the older project never ends") { !projects.opening }
+    guard projects.title == "Meeting Three" else { throw Failure("An older project doesn’t open: \(projects.message ?? "")") }
 }
 
 /// Nothing of a project runs once another opens, and nothing else opens during a backup.

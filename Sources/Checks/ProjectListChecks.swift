@@ -99,8 +99,8 @@ extension Checks {
         let guess = ProjectList.look(for: projects[unnamed]!, mounted: ["Old"]) { _ in .init(volume: nil, file: "7") }
         try expect(guess == .disconnected, "a drive that can't be told from another is not guessed at")
         let waiting = projects[onDrive]!, chosen = projects.opened(shoot, identity: .init(volume: "other", file: "9"), bookmark: nil, replacing: onDrive)
-        projects.update(waiting, seen: shoot, mine)
-        try expect(chosen == onDrive && projects[onDrive]?.matches(.init(volume: "other", file: "9")) == true, "a late answer about the last file doesn't undo choosing another")
+        projects.update(waiting, seen: URL(filePath: "/Volumes/Card/Moved.flowstate"), mine)
+        try expect(chosen == onDrive && projects[onDrive]?.file == shoot && projects[onDrive]?.matches(.init(volume: "other", file: "9")) == true, "a late answer about the last file doesn't undo choosing another")
         // A new Mac has another disk with everything in its place.
         let home2 = projects.opened(twin, identity: .init(volume: "old Mac", file: "7"), bookmark: nil)
         try expect(ProjectList.look(for: projects[home2]!) == ready(twin), "projects open after moving to a new Mac")
