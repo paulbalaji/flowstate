@@ -26,6 +26,7 @@ struct Colour {
     float profileSaturation;
     uint contrast;
     uint spacing;
+    int first, dx, dy;
 };
 
 float low(float3 v) {
@@ -464,15 +465,7 @@ struct NativeProfile {
     int first, dx, dy, start;
     uint gridWidth, gridHeight;
 };
-kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
-                          device const Tables &t [[buffer(4)]], constant NativeProfile &p [[buffer(5)]],
-                          device const Selection *masks [[buffer(6)]],
-                          uint2 pos [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
-    uint2 q = pos;
-    if (p.gridWidth) q = ((pos | 1u) * uint2(p.gridWidth, p.gridHeight)) / 64 + (pos & 1u);
-    float3 codes = float3(src[p.first + int(q.x) * p.dx + int(q.y) * p.dy]);
-    float gain = 1;
-    if (features & 1) gain = localGain(localChanges(masks, pos + uint2(0, uint(p.start) / size.x), 1u << Exposure));
+float3 nativeColour(float3 codes, device const Tables &t, float gain) {
     float3 v = camera(codes, t, gain);
     // Integer camera codes can miss the neutral axis by a rounding unit.
     float3 white = t.neutral;
@@ -483,7 +476,19 @@ kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device
             v = y + max(0.f, error - 1) * (v - y);
         }
     }
-    dst[p.start + pos.x + pos.y * size.x] = v;
+    return v;
+}
+
+kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
+                          device const Tables &t [[buffer(4)]], constant NativeProfile &p [[buffer(5)]],
+                          device const Selection *masks [[buffer(6)]],
+                          uint2 pos [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
+    uint2 q = pos;
+    if (p.gridWidth) q = ((pos | 1u) * uint2(p.gridWidth, p.gridHeight)) / 64 + (pos & 1u);
+    float3 codes = float3(src[p.first + int(q.x) * p.dx + int(q.y) * p.dy]);
+    float gain = 1;
+    if (features & 1) gain = localGain(localChanges(masks, pos + uint2(0, uint(p.start) / size.x), 1u << Exposure));
+    dst[p.start + pos.x + pos.y * size.x] = nativeColour(codes, t, gain);
 }
 
 float localLimit(float delta, float space) {
@@ -534,7 +539,7 @@ float localContrast(float x, float ev, float s) {
     return pow(saturate(.5f + (t - .5f) * gain), ev);
 }
 
-kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
+kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
                    texture2d<float, access::write> target [[texture(0), function_constant(canvas)]],
                    device const Tables &t [[buffer(4)]], constant Colour &p [[buffer(5)]],
                    device const Selection *masks [[buffer(6)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
@@ -542,11 +547,17 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
     // Only the pixels that sceneRows reads.
     if (features & (1u << 19)) pos = min(uint2(p.width, p.count / p.width) - 1, p.spacing / 2) + pos * p.spacing;
     uint i = pos.y * p.width + pos.x;
-    float3 v = src[(features & (1 << 26)) ? p.count - i - 1 : i];
+    float3 v;
+    if (features & (1u << 25)) {
+        int index = p.first + int(pos.x) * p.dx + int(pos.y) * p.dy;
+        v = float3(((device const packed_ushort3 *)src)[index]);
+    } else v = src[(features & (1 << 26)) ? p.count - i - 1 : i];
     Changes edits = {};
     const uint sliders = (features & (1u << 17) ? (1u << Highlights) - 1 : 0) | (features & (1u << 18) ? 1u << Hue | 1u << Saturation : 0);
     if (sliders) edits = localChanges(masks, pos, sliders);
-    if (features & 2)
+    if (features & (1u << 25))
+        v = nativeColour(v, t, localGain(edits));
+    else if (features & 2)
         v = camera(v, t, localGain(edits));
     else if (features & (1u << 29))
         v = transform(t.cameraMatrix, v);
@@ -633,6 +644,8 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
         target.write(float4(encode(v, t)) / 65535.f, pos);
     else if (features & 1)
         ((device ushort4 *)dst)[i] = encode(v, t);
+    else if (features & (1u << 24))
+        src[i] = v;
     else
         ((device RGB *)dst)[i] = v;
 }

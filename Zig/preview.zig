@@ -100,6 +100,9 @@ const Section = struct {
 
 const Plan = struct {
     section: ?Section = null,
+    // A native scene has one linear plane (slot 1). Slider previews
+    // keep the colour result separate for the next edit.
+    native: bool = false,
 
     masks: @import("mask_preview.zig").Commands = .{},
     // 0 is the shared input, 1 delivery and 2 the shared lookup tables.
@@ -153,6 +156,10 @@ const Plan = struct {
         self.dirty = r;
     }
 
+    fn light(self: *const Plan) u32 {
+        return if (self.native) 1 else 3;
+    }
+
     fn sceneStep(w: usize, h: usize) usize {
         return @max(@max(w, h) / 256, 1);
     }
@@ -168,7 +175,7 @@ const Plan = struct {
         const rows = sceneCount(h, step);
         const samples = [4]u32{ @intCast(w), @intCast(h), @intCast(step), @intCast(rows) };
         self.sizes[8] = (rows + 1) * 16;
-        self.add("sceneRows", 0, rows, 1, .{ 3, 8, 0, 0 }, samples);
+        self.add("sceneRows", 0, rows, 1, .{ self.light(), 8, 0, 0 }, samples);
         self.add("sceneKey", @intFromBool(camera), 1, 1, .{ 8, 0, 0, 0 }, samples);
     }
 
@@ -203,7 +210,7 @@ const Plan = struct {
             offset += c.width * c.height;
             count += 1;
             levels[count] = c;
-            if (self.dirty == null) self.add("reduceGuide", @intFromBool(count == 1), c.width, c.height, .{ 3, 7, 0, 0 }, [2]Level{ l, c });
+            if (self.dirty == null) self.add("reduceGuide", @intFromBool(count == 1), c.width, c.height, .{ self.light(), 7, 0, 0 }, [2]Level{ l, c });
             if (@max(c.width, c.height) <= 24) break;
         }
         self.sizes[7] = offset * 4;
@@ -213,7 +220,7 @@ const Plan = struct {
             // reads the local amounts and writes to the picture.
             if (self.dirty != null and count != 0) continue;
             const f = levels[count];
-            self.add("expandGuide", @intFromBool(count == 0), f.width, f.height, .{ 3, 7, 8, 0 }, Pair{
+            self.add("expandGuide", @intFromBool(count == 0), f.width, f.height, .{ self.light(), 7, 8, 0 }, Pair{
                 .fine = f,
                 .coarse = levels[count + 1],
                 .highlights = gain.highlights,
@@ -602,6 +609,7 @@ const Colour = extern struct {
     profile_saturation: f32 = 1,
     contrast: u32,
     spacing: u32 = 0,
+    sensor: [3]i32 = @splat(0),
 };
 
 const Source = extern struct {
@@ -745,6 +753,17 @@ pub const Preview = struct {
             flags |= 1 << 30;
         }
         var src: u32 = 0;
+        const in_place = 1 << 24;
+        const packed_sensor = 1 << 25;
+        if (plan.native) {
+            if (self.frame) |frame| {
+                data.sensor = sensorSteps(frame);
+                flags |= packed_sensor;
+            } else {
+                src = 1;
+                flags |= in_place;
+            }
+        }
         if (cached) {
             data.exposure = 1;
             data.contrast = 0;
@@ -752,17 +771,17 @@ pub const Preview = struct {
         const local = s.highlights != 0 or s.shadows != 0 or active.highlights != 0 or active.shadows != 0;
         if (local or s.glow.on()) {
             // Camera, RGB lighting and profiles, masks, Calibration, Contrast and endpoints.
-            const early = 2 | 4 | 8 | 16 | (1 << 26) | (1 << 17) | (3 << 29);
-            plan.sizes[3] = self.width * self.height * 12;
+            const early = 2 | 4 | 8 | 16 | in_place | packed_sensor | (1 << 26) | (1 << 17) | (3 << 29);
+            if (!plan.native) plan.sizes[3] = self.width * self.height * 12;
             // Highlights and Shadows measure the scene as it is without masks.
             const masked: u32 = flags & (1 << 17);
             if (local and masked != 0 and !cached and plan.dirty == null) {
                 const step = Plan.sceneStep(self.width, self.height);
                 data.spacing = @intCast(step);
-                plan.add("colour", (flags & early & ~masked) | (1 << 19), Plan.sceneCount(self.width, step), Plan.sceneCount(self.height, step), .{ 0, 3, 0, 0 }, data);
+                plan.add("colour", (flags & early & ~masked) | (1 << 19), Plan.sceneCount(self.width, step), Plan.sceneCount(self.height, step), .{ src, plan.light(), 0, 0 }, data);
                 plan.scene(self.width, self.height, self.frame != null);
             }
-            plan.add("colour", flags & early, self.width, self.height, .{ 0, 3, 0, 0 }, data);
+            plan.add("colour", flags & early, self.width, self.height, .{ src, plan.light(), 0, 0 }, data);
             plan.limit();
             if (local and masked == 0 and !cached and plan.dirty == null) plan.scene(self.width, self.height, self.frame != null);
             if (local) {
@@ -783,7 +802,11 @@ pub const Preview = struct {
             flags &= ~@as(u32, early);
             data.exposure = 1;
             data.contrast = 0;
-            src = 3;
+            src = plan.light();
+            if (plan.native) {
+                if (flags == 0) return;
+                flags |= in_place;
+            }
         }
         plan.add("colour", flags, self.width, self.height, .{ src, dst, 0, 0 }, data);
         plan.limit();
@@ -1117,6 +1140,13 @@ pub fn profileSection(frame: *const raw.Prepared, options: raw.Settings, picture
     }, grid);
 }
 
+fn sensorSteps(frame: *const raw.Prepared) [3]i32 {
+    const first: i32 = @intCast(frame.sensorIndex(0, 0));
+    const dx = if (frame.width > 1) @as(i32, @intCast(frame.sensorIndex(1, 0))) - first else 0;
+    const dy = if (frame.height > 1) @as(i32, @intCast(frame.sensorIndex(0, 1))) - first else 0;
+    return .{ first, dx, dy };
+}
+
 // A native section and the noise-floor grid must use the exact transform
 // of the exported pixels, including orientation and neutral-axis rounding.
 fn profileRect(frame: *const raw.Prepared, options: raw.Settings, output: []sdr.Linear, rect: region.Rect, grid: bool) !void {
@@ -1131,9 +1161,7 @@ fn profileRect(frame: *const raw.Prepared, options: raw.Settings, output: []sdr.
     const metal = sg_metal_prepare(output.len * @sizeOf(sdr.Linear), @sizeOf(Tables), samples.ptr, std.mem.sliceAsBytes(samples).len, output.ptr, &input, &pixels, &tables) orelse return error.Metal;
     defer sg_metal_release(metal);
     try Preview.camera(tables, frame, options);
-    const first: i32 = @intCast(frame.sensorIndex(0, 0));
-    const dx = if (frame.width > 1) @as(i32, @intCast(frame.sensorIndex(1, 0))) - first else 0;
-    const dy = if (frame.height > 1) @as(i32, @intCast(frame.sensorIndex(0, 1))) - first else 0;
+    _, const dx, const dy = sensorSteps(frame);
     var plan = Plan{};
     defer plan.masks.deinit();
     if (options.develop) |settings| try plan.masks.encode(settings.*, frame.width, frame.height, frame.meter);
