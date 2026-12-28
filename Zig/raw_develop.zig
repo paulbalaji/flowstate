@@ -2738,8 +2738,11 @@ test "Metal colour reduction preserves native area means and calibrated noise ac
             if (cpu.?.noise_curve) |curve| {
                 for (curve.buckets, metal.?.noise_curve.?.buckets) |a, b| {
                     try t.expectEqual(a.count, b.count);
+                    // Metal subtracts the centred moments in f32. Bound
+                    // rounding by the variance, even for cancelling pairs.
+                    const tolerance = @max(2 * a.count, 1e-5 * @max(a.cov[0], a.cov[1], a.cov[2]));
                     for (@as([6]f64, a.cov), @as([6]f64, b.cov)) |x, y|
-                        try t.expectApproxEqAbs(x, y, 2 * a.count);
+                        try t.expectApproxEqAbs(x, y, tolerance);
                 }
             }
         }
