@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - JPEG exports keep full colour resolution at every quality and release more memory when they finish. New exports start at 80%. Saved settings keep their quality. At 92% files can be larger than before. At 100% the Mac still encodes the photo.
 - JPEGs with more keywords than fit in the IPTC block keep them in XMP.
 - Large Bayer RAW photos open faster when there’s no saved preview.
-- Exporting large photos as Display P3 TIFFs uses less memory.
+- Display P3 and sRGB TIFFs keep more colour precision. Exporting large photos as Display P3 TIFFs uses less memory.
 - Downloaded releases use precompiled shaders so the first edit after an update can appear sooner.
 - Holding Shift to flag or rate a photo and move on is faster near the end of a large project.
 - Exporting a selection is faster, especially as full-size JPEGs. When memory allows, flowstate exports up to three photos at once and gives priority to the photo you open.

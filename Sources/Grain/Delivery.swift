@@ -19,14 +19,6 @@ package enum ExportFormat: String, CaseIterable, Codable, Sendable {
 
 package enum ExportSpace: String, CaseIterable, Codable, Sendable {
     case proPhoto = "ProPhoto RGB", displayP3 = "Display P3", sRGB = "sRGB"
-
-    var space: CGColorSpace? {
-        switch self {
-        case .proPhoto: Imaging.proPhotoSpace()
-        case .displayP3: CGColorSpace(name: CGColorSpace.displayP3)
-        case .sRGB: CGColorSpace(name: CGColorSpace.sRGB)
-        }
-    }
 }
 
 package struct Delivery: Sendable {
@@ -817,9 +809,7 @@ extension Imaging {
             let (image, metadata) = try autoreleasepool {
                 let (source, properties) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16,
                                                            outputSpace: working, includeCredit: options.includeCredit)
-                if output.kind == .jpeg { return (try Self.jpegRGB(source), properties) }
-                guard let space = options.space.space else { throw Failure("\(options.space.rawValue) is unavailable on this Mac.") }
-                return (try context.convertedForTIFF(source, space: space), properties)
+                return (try Self.exportRGB(source, tiff: output.kind == .tiff ? options.space : nil), properties)
             }
             try Task.checkCancellation()
             if output.kind == .jpeg {
@@ -884,44 +874,5 @@ extension Imaging {
             }
             return results
         }
-    }
-}
-
-private extension CIContext {
-    // Bound Core Image scratch space. The signature and TIFF share these pages.
-    func convertedForTIFF(_ picture: CGImage, space: CGColorSpace) throws -> CGImage {
-        if space == picture.colorSpace { return picture }
-        let w = picture.width, h = picture.height
-        let stride = w * 8
-        let pages = try Imaging.allocatePages(h * stride)
-        var pixels = Data(bytesNoCopy: pages, count: h * stride, deallocator: .unmap)
-        try pixels.withUnsafeMutableBytes { buffer in
-            guard let dst = buffer.baseAddress else { throw Failure("Could not create the image.") }
-            for y in Swift.stride(from: 0, to: h, by: 256) {
-                try Task.checkCancellation()
-                try autoreleasepool {
-                    let rows = min(h - y, 256)
-                    guard let strip = picture.cropping(to: CGRect(x: 0, y: y, width: w, height: rows)) else {
-                        throw Failure("Could not create the image.")
-                    }
-                    let image = CIImage(cgImage: strip)
-                    guard let band = createCGImage(image, from: image.extent, format: .RGBA16, colorSpace: space),
-                          let bytes = band.dataProvider?.data, let data = CFDataGetBytePtr(bytes),
-                          band.bytesPerRow >= stride, CFDataGetLength(bytes) >= rows * band.bytesPerRow else {
-                        throw Failure("Could not create the image.")
-                    }
-                    for i in 0..<rows {
-                        memcpy(dst + (y + i) * stride, data + i * band.bytesPerRow, stride)
-                    }
-                }
-            }
-        }
-        let layout = CGBitmapInfo.byteOrder16Little.rawValue | picture.alphaInfo.rawValue
-        guard let provider = CGDataProvider(data: pixels as CFData),
-              let result = CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64,
-                                   bytesPerRow: stride, space: space, bitmapInfo: CGBitmapInfo(rawValue: layout),
-                                   provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
-        else { throw Failure("Could not create the image.") }
-        return result
     }
 }

@@ -24,8 +24,8 @@ int64_t sg_delivery_bytes(int64_t kilobytes);
 // Remove a wrapped IPTC segment from ImageIO output in place. Returns the new length.
 size_t sg_jpeg_trim_iptc(uint8_t *bytes, size_t length);
 
-// Developed premultiplied RGBA16 to opaque sRGB on white. Release with sg_pages_release.
-uint8_t *sg_jpeg_rgb(const uint8_t *pixels, size_t count);
+// Developed premultiplied RGBA16 to RGBX8 on white (JPEG) or premultiplied RGBA16 (TIFF). Release with sg_pages_release.
+uint8_t *sg_export_rgb(const uint8_t *pixels, size_t count, bool tiff, bool display_p3);
 
 // Opaque RGBX8 with an ImageIO sample for the profile and approved metadata.
 // Quality from 0.10 up to (excluding) 1. Returns owned JPEG bytes (release with sg_bytes_free), or NULL on failure.

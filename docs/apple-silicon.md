@@ -463,9 +463,8 @@ Glow keeps its CPU stages. Retry a failed command once from the original input a
 
 ### Export memory
 
-For TIFF, convert 256 rows at a time to bound temporary storage, take the Find Original signature from those pages, then encode to a page-backed buffer.
-
-For JPEG, Metal converts the finished ProPhoto16 pixels to sRGB and puts transparency on white. The encoder and Find Original share those pages. Reading the bytes from a deferred Core Image result left a full-size allocation behind. Check the conversion against double precision before compression, including colours outside sRGB.
+Metal reads Develop’s ProPhoto16 pages directly. JPEG uses sRGB on white at every quality. TIFF keeps transparency and 16 bits in sRGB and Display P3. ProPhoto RGB goes straight to the writer. Find Original reads the same pixels as the encoder.
+Check both conversions against the D50 profile matrices and transfer curves in double precision before encoding. Include translucent pixels and colours outside the destination gamut.
 
 ### RAW reconstruction
 
