@@ -2578,7 +2578,8 @@ final class Library {
             title = "Nothing exported"
             status = skipped.count == 1 ? "1 photo skipped" : "\(skipped.count) files skipped"
         } else if !skipped.isEmpty { title = "Some files skipped" }
-        else { title = warnings.isEmpty ? "Exported for Lightroom" : "Exported with warnings" }
+        else if !warnings.isEmpty { title = "Exported with warnings" }
+        else { title = lightroom.isEmpty ? "Exported" : "Exported for Lightroom" }
         exportSummary = ExportSummary(title: title, folder: batch.folder, counts: status,
                                       groups: groups.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
                                       details: details, retry: batch.retry(results))
