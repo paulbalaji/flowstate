@@ -50,7 +50,9 @@ struct ExportPicture: View {
                     } catch { if !Task.isCancelled { problem = error.localizedDescription } }
                 }
                 HStack {
-                    Text(names[photo.id] ?? photo.name).lineLimit(1).truncationMode(.middle)
+                    if let name = names[photo.id], name != photo.name {
+                        Text(name).lineLimit(1).truncationMode(.middle)
+                    }
                     if original { Text("Original RAW · Copies keep the original pixels") }
                     else if let image {
                         Text("\(image.width) × \(image.height) px  ·  " + (options.format == .tiff ? options.space.rawValue : "sRGB"))
@@ -61,7 +63,7 @@ struct ExportPicture: View {
                 if photos.count > 1 {
                     ScrollViewReader { proxy in
                         ScrollView(.horizontal) {
-                            LazyHStack(spacing: 2) {
+                            LazyHStack(spacing: 0) {
                                 ForEach(photos) { item in
                                     ExportTile(photo: item, viewer: lib.viewer, selected: item.id == photo.id) { current = item.id }
                                 }
@@ -84,13 +86,14 @@ private struct ExportTile: View {
 
     var body: some View {
         Button(action: choose) {
-            Rectangle().fill(selected ? Color.mount : Color.panel).frame(width: 120, height: 82)
+            Rectangle().fill(selected ? Color.mount : Color.selected).frame(width: 114, height: 78)
                 .overlay {
                     if let image { Image(decorative: image, scale: 1).resizable().scaledToFit().padding(5) }
                 }
         }
         .buttonStyle(BareButtonStyle()).accessibilityLabel(photo.name)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .padding(4) // Leave room for the keyboard focus ring inside the scroll view.
         .task(id: photo.edits, priority: .utility) {
             if !selected { try? await Task.sleep(for: .milliseconds(100)) }
             guard !Task.isCancelled else { return }

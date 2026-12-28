@@ -71,10 +71,8 @@ struct ExportWorkspace: View {
         }
         do {
             guard let example = try sample?.get(), example.format == export.format else { return ("Preparing filenames…", nil) }
-            let names = try example.filenames(export)
-            guard let first = names.first else { return ("Nothing to export in this format", nil) }
-            let label = example.count == 1 ? first : "\(example.count) files  ·  " + names.joined(separator: ", ")
-            return (label, export)
+            guard try !example.filenames(export).isEmpty else { return ("Nothing to export in this format", nil) }
+            return (example.count == 1 ? "1 file" : "\(example.count) files", export)
         } catch {
             return (error.localizedDescription, nil)
         }
@@ -97,8 +95,11 @@ struct ExportWorkspace: View {
                     ExportPicture(lib: lib, photos: photos, current: $lib.current,
                                   options: preview.options ?? options, paired: paired, names: names, remove: { remove() },
                                   undo: lib.canUndoRemoval ? { lib.undoRemoval() } : nil)
-                        .focusable().focusEffectDisabled().focused($onPhoto)
-                        .takesKeys(lib.keyboard) { if lib.sheet == .export { onPhoto = true } }
+                        .background {
+                            // Focusing the whole view gives every button inside it a focus ring.
+                            Color.clear.focusable().focusEffectDisabled().focused($onPhoto)
+                                .takesKeys(lib.keyboard) { if lib.sheet == .export { onPhoto = true } }
+                        }
                     settings.frame(width: min(340, max(282, area.size.width * 0.24)))
                 }
                 footer
@@ -225,8 +226,8 @@ struct ExportWorkspace: View {
                 }
             }
             row("Example") {
-                Text(preview.options == nil ? "—" : exampleName).lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(Color.quietInk).help(preview.text)
+                let name = exampleName
+                Text(name).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.quietInk).help(name)
             }
         }
     }

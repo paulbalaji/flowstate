@@ -102,7 +102,10 @@ struct PhotoFlag: View {
                 .padding(.leading, marks.places.flag.x).padding(.top, marks.places.flag.y)
                 .frame(width: marks.frame.width, height: marks.frame.height, alignment: .topLeading)
                 .allowsHitTesting(false)
-                .onChange(of: Shown(photo: photo, look: look), initial: true) { last = $1 }
+                // The empty frame must not bias the first choice of ink when the preview arrives.
+                .onChange(of: tones == nil ? nil : Shown(photo: photo, look: look), initial: true) {
+                    if let shown = $1 { last = shown }
+                }
         }
     }
 }
