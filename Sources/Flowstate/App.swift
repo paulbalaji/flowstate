@@ -1151,10 +1151,11 @@ struct Workspace: View {
         if presetFocused == true, [125, 126, 36, 53].contains(event.keyCode),
            event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) { return false }
         // On the photo Tab hides panels, as in Lightroom Classic. From a control, or with Keyboard navigation on, it moves focus.
-        if !lib.onTransferPage, event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+        if !lib.onTransferPage || owner == .slider, event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
            owner != .photo || lib.keyboard.reachesAll(), let window = event.window {
             tabbing = true
-            if owner == .slider, !lib.keyboard.reachesAll(), let (rows, focused) = lib.keyboard.panelRows() {
+            // Develop cycles back to the photo. In Export the naming fields follow Quality.
+            if owner == .slider, !lib.presenting, !lib.keyboard.reachesAll(), let (rows, focused) = lib.keyboard.panelRows() {
                 let next = focused + (event.modifierFlags.contains(.shift) ? -1 : 1)
                 if rows.indices.contains(next) {
                     rows[next].scrollToVisible(rows[next].bounds.insetBy(dx: 0, dy: -Style.headerHeight))
