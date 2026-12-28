@@ -97,7 +97,6 @@ import UniformTypeIdentifiers
         try await renderingChecks(root: root)
         try await comparisonTIFFChecks(photo, engine: engine, root: root)
         try await exportFailureChecks(engine: engine, root: root)
-        try await editSettingsChecks(root: root)
         try await engineChecks(photo, root: root)
         try await canvasChecks(root)
         try await identityReplayChecks(root: root)
@@ -532,18 +531,29 @@ import UniformTypeIdentifiers
     }
 
     /// These take as long as all of `run` and share nothing with it, so both run at once.
-    static func pictureChecks() async throws {
-        try await subjectChecks()
-        try await brushChecks()
+    /// Some checks take long and share nothing, so they run beside others, each with a folder and an engine of its own.
+    private static func apart(_ checks: @Sendable (URL, Imaging) async throws -> Void) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let engine = Imaging(previews: try Catalogue(at: root.appending(path: ".library")).previews)
-        try await CropChecks.run(root, engine: engine)
-        try await EditToolChecks.run(root, engine: engine)
+        try await checks(root, Imaging(previews: try Catalogue(at: root.appending(path: ".library")).previews))
+    }
+
+    static func pictureChecks() async throws {
+        async let crops: Void = apart { try await CropChecks.run($0, engine: $1) }
+        async let tools: Void = apart { try await EditToolChecks.run($0, engine: $1) }
+        try await subjectChecks()
+        try await brushChecks()
         try await maskPlaceCheck()
         try await maskTurnCheck()
         try await maskGuardOnPicture()
+        _ = try await (crops, tools)
+    }
+
+    static func fileChecks() async throws {
+        async let settings: Void = apart { root, _ in try await editSettingsChecks(root: root) }
+        try await run()
+        try await settings
     }
 
     static func main() async {
@@ -564,10 +574,10 @@ import UniformTypeIdentifiers
             switch ProcessInfo.processInfo.environment["FLOWSTATE_PART"] {
             case nil:
                 async let pictures: Void = pictureChecks()
-                try await run()
+                try await fileChecks()
                 try await pictures
             case "0/2": try await pictureChecks()
-            case "1/2": try await run()
+            case "1/2": try await fileChecks()
             case let part?: throw Failure("FLOWSTATE_PART is \(part), not 0/2 or 1/2")
             }
         }
