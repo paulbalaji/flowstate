@@ -655,7 +655,7 @@ extension Imaging {
     }
 
     // Before and After asks for the unedited picture too, so that one replaces nothing.
-    nonisolated func show(_ file: URL, for photo: Photo, new: Bool = false) {
+    package nonisolated func show(_ file: URL, for photo: Photo, new: Bool = false) {
         var before = photo
         before.edits = photo.initialEdits
         guard let key = try? Self.engineKey(photo), let unedited = try? Self.engineKey(before), key != unedited else { return }

@@ -789,6 +789,8 @@ final class Library {
         guard issues != originalIssues else { return }
         // Finish while the tool still owns its source and can read the draft.
         if let active, issues[active.url] == .offline, !originalOffline, keepTool() { endTools() }
+        // Loupe can hold a picture that was only good enough while the drive was away.
+        for photo in photos where originalIssues[photo.url] == .offline && issues[photo.url] == nil { viewer.discardLoupe(photo) }
         originalIssues = issues
         // What was read from a file that is not the original doesn't count.
         for slot in photos.indices where photos[slot].orientationRead != nil {

@@ -473,7 +473,8 @@ private struct Thumbnail: View {
             #endif
             do {
                 let result: Imaging.Preview
-                if let ready { result = ready }
+                // A copy that finds its picture in memory needs the saved file too. The grid notes that.
+                if let ready { result = trial == nil && photo.isRaw ? (try? await engine.thumbnail(photo)) ?? ready : ready }
                 else if let trial { result = try await draw(trial) }
                 else { result = try await engine.thumbnail(photo) }
                 try Task.checkCancellation()
