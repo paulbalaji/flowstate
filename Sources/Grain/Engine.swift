@@ -288,7 +288,13 @@ package actor EngineQueue {
             edits = photo.edits
         }
 
-        deinit { sg_scene_release(&scene) }
+        var bytes: UInt64 { UInt64(scene.rect.width * scene.rect.height * 3 * MemoryLayout<Float>.stride) }
+
+        deinit {
+            let previous = bytes
+            sg_scene_release(&scene)
+            PhotoBudget.detail(from: previous, to: 0)
+        }
     }
     private var pan: Pan?
     private var underPressure = false
@@ -852,7 +858,11 @@ extension EngineQueue {
                         return sg_native_region(nil, nil, samples.pixels, &settings, w, h, box, target, scene, nil)
                     }
                 }
-                if panning, let pan { return draw(&pan.scene) }
+                if panning, let pan {
+                    let previous = pan.bytes
+                    defer { PhotoBudget.detail(from: previous, to: pan.bytes) }
+                    return draw(&pan.scene)
+                }
                 return draw(nil)
             }
         }

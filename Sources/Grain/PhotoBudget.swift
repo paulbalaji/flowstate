@@ -44,6 +44,15 @@ package struct PhotoBudget {
     private var pressure = false
     private var screens = 0
 
+    // A pan can keep part or all of its linear frame after the draw ends.
+    static func detail(from previous: UInt64, to current: UInt64) {
+        guard previous != current else { return }
+        shared.withLock {
+            $0.reserved = $0.reserved - previous + current
+            $0.admit()
+        }
+    }
+
     package static func memoryPressure(_ low: Bool) {
         shared.withLock {
             $0.pressure = low
