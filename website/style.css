@@ -241,6 +241,8 @@ td:last-child { color: var(--bright) }
 .measured td { white-space: nowrap }
 .measured td:last-child { width: 8.5rem }
 .measured .fine { font-size: .875rem }
+.times + table { margin-top: 2rem }
+table + .fine { margin-top: 1rem }
 .times { --version: 3.25rem; --label: 5rem; padding: 0; font-variant-numeric: tabular-nums }
 .times > div { position: relative; isolation: isolate; padding-bottom: 1.75rem }
 .times p { position: relative; margin: 0; padding-bottom: .375rem; color: var(--bright); background: var(--ground) }

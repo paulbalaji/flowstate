@@ -1,50 +1,90 @@
 {
-  "preliminary": true,
-  "versions": ["0.8.0", "0.9.0"],
+  "preliminary": false,
+  "versions": ["0.8.1", "0.9.0"],
   "settings": ["80%", "92%"],
   "sources": {
-    "export": "0.8.0 at 92% and e6931356 at 80%, five pairs in alternating order after one to warm up",
-    "tiff": "ab555358, with the same sources as 0.8.0, twice. c01b0846 once"
+    "export": "v0.8.1 against 038f10ee, both built the same way, five rounds in alternating order after one to warm up, one process per run, nothing else heavy running",
+    "noise": "v0.8.1 against 038f10ee, four rounds in alternating order, six changes each. The first change is counted on its own",
+    "noise-0.7.0": "An earlier run of 0.7.0 against 0.8.0 with the limits for 8 GB, 20 steps of Colour. Leica Q3 128 ms and 394 ms, R6 Mark III 82 ms and 283 ms. First step 124 ms and 384 ms, 80 ms and 270 ms"
   },
   "boasts": {
+    "noise-q3-8": "Each step of Colour Noise on a Leica Q3 RAW, with the limits for 8 GB",
     "tiff.left": "Memory still in use after 20 TIFFs",
-    "tiff8.memory": "Peak memory for 20 TIFFs with the limits for 8 GB",
+    "tiff8.memory": "Peak memory for 20 TIFFs, with the limits for 8 GB",
     "jpeg.size": "Size of 20 JPEGs at 80% instead of 92%"
   },
   "charts": {
+    "noise": {
+      "rows": ["noise-q3-8", "noise-r6-8", "noise-q3", "noise-r6"],
+      "unit": "ms",
+      "step": 100,
+      "how": "Medians of 20 steps with one RAW from each camera, at ISO 100000 on the Q3 and 12800 on the R6 Mark III, on an M5 Pro with 48 GB. From moving Colour under Noise Reduction until the photo is drawn at Fit. The first step of each drag is in the table below."
+    },
     "export": {
-      "rows": ["export"], "unit": "s", "step": 1000,
-      "how": "Medians of five runs on an M5 Pro with 48 GB, until the last file was written. 14 RAWs and 6 JPEGs with edits, at full size. 0.8.1 exports the same way as 0.8.0."
+      "rows": ["jpeg", "jpeg92", "tiff", "tiff8"],
+      "unit": "s",
+      "step": 5000,
+      "how": "Medians of five runs on an M5 Pro with 48 GB, until the last file was written. 14 RAWs and 6 JPEGs with edits, at full size."
     }
   },
   "work": {
     "processor": {
-      "unit": "s", "step": 5000,
-      "how": "Medians on an M5 Pro with 48 GB. This adds up every processor core, so it can be longer than the wait."
+      "unit": "s",
+      "step": 10000,
+      "how": "Medians of five runs on an M5 Pro with 48 GB, for the export alone. This adds up every processor core, so it can be longer than the wait."
     },
     "memory": {
-      "unit": "MB", "step": 4000,
-      "how": "The most memory macOS counted for flowstate at once, in the highest run of each job on an M5 Pro with 48 GB. 0.9.0 exported each set of TIFFs only once."
+      "unit": "MB",
+      "step": 3000,
+      "how": "The most memory macOS counted for flowstate at once, in the highest of five runs on an M5 Pro with 48 GB."
     },
-    "size": {
-      "unit": "MB", "step": 100,
-      "how": "All 20 files together."
-    },
+    "size": {"unit": "MB", "step": 200, "how": "All 20 files together, 14 RAWs and 6 JPEGs with edits, at full size."},
     "left": {
-      "unit": "MB", "step": 3000,
-      "how": "The memory macOS still counted for flowstate 10 seconds after the last TIFF. The bars show the average of two runs of 0.8.0 and one run of 0.9.0."
+      "unit": "MB",
+      "step": 2000,
+      "how": "The memory macOS still counted for flowstate 10 seconds after the last file. Medians of five runs on an M5 Pro with 48 GB."
     },
     "rows": [
-      {"id": "jpeg", "name": "Export 20 photos as JPEGs", "processor": [19870, 17740], "memory": [4218.2, 3754.1], "size": [356.58, 269.60], "includes": "JPEGs at each version’s default, 92% in 0.8.0 and 80% in 0.9.0."},
-      {"id": "tiff", "name": "Export 20 photos as TIFFs", "memory": [7835, 4969], "left": [6205.5, 1849], "includes": "TIFFs in Display P3."},
-      {"id": "tiff8", "name": "The same TIFFs with the limits for 8 GB", "memory": [5578, 2827], "left": [4262.5, 1015], "includes": "TIFFs in Display P3."}
+      {"id": "jpeg", "name": "20 JPEGs at the default quality", "processor": [20826.16, 17792.81], "memory": [4226.0, 3532.25], "size": [356.58, 269.6], "includes": "JPEGs at each version’s default, 92% in 0.8.1 and 80% in 0.9.0."},
+      {"id": "jpeg92", "name": "20 JPEGs, both at 92%", "processor": [20826.16, 19156.32], "memory": [4226.0, 3543.16], "size": [356.58, 432.08], "includes": ""},
+      {"id": "tiff", "name": "20 TIFFs", "processor": [37475.83, 24273.31], "memory": [8080.19, 4965.57], "left": [6240.71, 1587.27], "includes": "TIFFs in Display P3."},
+      {"id": "tiff8", "name": "20 TIFFs, limits for 8 GB", "processor": [34624.9, 22962.09], "memory": [7080.78, 2159.58], "left": [5135.03, 805.29], "includes": "TIFFs in Display P3."}
     ]
   },
   "table": [
     {
+      "name": "Colour Noise, each step",
+      "rows": [
+        {"id": "noise-q3-8", "name": "Leica Q3, limits for 8 GB", "ms": [391.257, 15.16], "includes": ""},
+        {"id": "noise-r6-8", "name": "Canon EOS R6 Mark III, limits for 8 GB", "ms": [278.13, 11.84], "includes": ""},
+        {"id": "noise-q3", "name": "Leica Q3", "ms": [92.185, 15.729], "includes": ""},
+        {"id": "noise-r6", "name": "Canon EOS R6 Mark III", "ms": [63.075, 11.942], "includes": ""},
+        {"id": "detail-q3-8", "name": "Detail, Leica Q3, limits for 8 GB", "ms": [398.261, 15.003], "includes": "", "hidden": "Close to Colour, the slider in the chart"},
+        {"id": "detail-r6-8", "name": "Detail, Canon EOS R6 Mark III, limits for 8 GB", "ms": [279.998, 11.687], "includes": "", "hidden": "Close to Colour, the slider in the chart"},
+        {"id": "detail-q3", "name": "Detail, Leica Q3", "ms": [97.022, 15.825], "includes": "", "hidden": "Close to Colour, the slider in the chart"},
+        {"id": "detail-r6", "name": "Detail, Canon EOS R6 Mark III", "ms": [63.371, 11.695], "includes": "", "hidden": "Close to Colour, the slider in the chart"},
+        {"id": "smoothness-q3-8", "name": "Smoothness, Leica Q3, limits for 8 GB", "ms": [401.622, 15.147], "includes": "", "hidden": "Close to Colour, the slider in the chart"},
+        {"id": "smoothness-r6-8", "name": "Smoothness, Canon EOS R6 Mark III, limits for 8 GB", "ms": [277.924, 11.938], "includes": "", "hidden": "Close to Colour, the slider in the chart"},
+        {"id": "smoothness-q3", "name": "Smoothness, Leica Q3", "ms": [99.086, 15.832], "includes": "", "hidden": "Close to Colour, the slider in the chart"},
+        {"id": "smoothness-r6", "name": "Smoothness, Canon EOS R6 Mark III", "ms": [64.788, 11.793], "includes": "", "hidden": "Close to Colour, the slider in the chart"}
+      ]
+    },
+    {
+      "name": "The first step of a drag",
+      "rows": [
+        {"id": "first-q3-8", "name": "Leica Q3, limits for 8 GB", "ms": [393.575, 321.405], "includes": ""},
+        {"id": "first-r6-8", "name": "Canon EOS R6 Mark III, limits for 8 GB", "ms": [275.902, 232.752], "includes": ""},
+        {"id": "first-q3", "name": "Leica Q3", "ms": [92.545, 21.407], "includes": ""},
+        {"id": "first-r6", "name": "Canon EOS R6 Mark III", "ms": [59.479, 17.521], "includes": ""}
+      ]
+    },
+    {
       "name": "Export",
       "rows": [
-        {"id": "export", "name": "Export 20 photos as JPEGs", "ms": [4681.42, 3962.32], "includes": "JPEGs at each version’s default, 92% in 0.8.0 and 80% in 0.9.0."}
+        {"id": "jpeg", "name": "20 JPEGs at the default quality", "ms": [4929.22, 3930.11], "includes": "JPEGs at each version’s default, 92% in 0.8.1 and 80% in 0.9.0."},
+        {"id": "jpeg92", "name": "20 JPEGs, both at 92%", "ms": [4929.22, 4067.83], "includes": ""},
+        {"id": "tiff", "name": "20 TIFFs", "ms": [9772.88, 7550.44], "includes": "TIFFs in Display P3."},
+        {"id": "tiff8", "name": "20 TIFFs, limits for 8 GB", "ms": [23637.31, 18819.7], "includes": "TIFFs in Display P3."}
       ]
     }
   ]
