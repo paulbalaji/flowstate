@@ -253,14 +253,14 @@ original trace.
 Four opens helped throughput here (1.22×). First-tile times overlapped
 and peak memory rose 58%. The twelve-original case still fails the gate.
 
-### Reuse a recent import for Try
+### Reject retaining recent imports for Try
 
-Keep up to twelve 1,024 px RAW reductions from the most recent import work
+We tried keeping up to twelve 1,024 px RAW reductions from the most recent import work
 in memory on Macs above 8 GiB. Add saves a camera thumbnail first, then
 makes Loupe in the background. Copy makes Loupe as it reads the new file.
-Neither previously retained a 1,024 px reduction. While Loupe has the
-colour-filtered native frame, average it directly to Try's size. Reducing
-the 2,048 px image again would change pixels. Apply repairs later as usual.
+Neither previously retained a 1,024 px reduction. We averaged Loupe's
+colour-filtered native frame directly to Try's size. Reducing
+the 2,048 px image again would change pixels. Repairs followed as usual.
 
 Reuse requires the same digest, colour noise settings and file stamp.
 A miss takes the usual verified path. Memory pressure clears the reductions.
@@ -289,6 +289,10 @@ compressed, uncompressed and lossless modes and eight ZR sizes or crops.
 The iPhone check covered only lossless JPEG ProRAW. JPEG XL and Bayer DNG
 were not checked. A changed colour noise setting missed the cache on all
 27 files. A synthetic replacement still failed the original check.
+
+Reverted `fb5d349e`. On a shoot of 500 RAWs, every photo pays the
+extra import cost and only the last twelve can benefit. The 5.9% longer
+wait through Loupe outweighs this narrow win.
 
 ### Keep a single Grid reader for fresh Add
 

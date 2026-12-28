@@ -10,7 +10,6 @@ import SwiftUI
     let hidden: Int
     let index: [Photo.ID: Int]
     private let viewer: Imaging
-    private let worker: Imaging
     private let issues: [URL: OriginalIssue]
     /// The originals as they were when Try opened, for every preset.
     private let stamps: Task<[FileStamp?], Never>
@@ -57,12 +56,11 @@ import SwiftUI
         var missing = [String]()
     }
 
-    init(_ items: [Photo], hidden: Int, viewer: Imaging, worker: Imaging, issues: [URL: OriginalIssue], preset: Preset?) {
+    init(_ items: [Photo], hidden: Int, viewer: Imaging, issues: [URL: OriginalIssue], preset: Preset?) {
         self.items = items
         self.hidden = hidden
         index = Dictionary(uniqueKeysWithValues: items.indices.map { (items[$0].id, $0) })
         self.viewer = viewer
-        self.worker = worker
         self.issues = issues
         stamps = Task.detached { items.map(\.localStamp) }
         choose(preset)
@@ -196,7 +194,7 @@ import SwiftUI
         if let found = ready() { return found }
         return try await opening {
             if let found = ready() { return found }
-            let next = try await self.worker.openTrial(photo)
+            let next = try await self.viewer.openTrial(photo)
             // Kept even if this preset is no longer wanted. The next one needs the same original.
             if self.originals.count == Self.kept { self.originals.removeFirst() }
             if !self.closed { self.originals.append(next) }

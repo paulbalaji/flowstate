@@ -385,7 +385,7 @@ final class Library {
         guard !items.isEmpty else { return }
         endPreview()
         appliedTrial = nil
-        presetTrial = PresetTrial(items, hidden: items.reduce(0) { $0 + hidden(behind: $1.id) }, viewer: viewer, worker: worker, issues: originalIssues, preset: preset)
+        presetTrial = PresetTrial(items, hidden: items.reduce(0) { $0 + hidden(behind: $1.id) }, viewer: viewer, issues: originalIssues, preset: preset)
     }
 
     func pinPreset(_ preset: Preset?) {

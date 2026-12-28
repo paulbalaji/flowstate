@@ -83,7 +83,6 @@ package actor Imaging {
         listing = nil
         savedPictures.removeAll()
         context.clearCaches()
-        imported.withLock { $0.removeAll() }
         await engine.trimCaches(keeping: photo)
     }
 
@@ -230,11 +229,6 @@ package actor Imaging {
         fileprivate let frame: EngineFrame
         fileprivate let digest: String
 
-        fileprivate init(_ filtered: EngineFrame, digest: String) throws {
-            frame = try filtered.reduced(edge: 1024)
-            self.digest = digest
-        }
-
         /// Colour noise reduction is the one setting that needs the original again.
         package func suits(_ photo: Photo) -> Bool { digest == photo.digest && frame.colour == photo.edits.rawColour }
     }
@@ -242,33 +236,12 @@ package actor Imaging {
     /// A brush follows the whole original.
     package static func canReduce(_ photo: Photo) -> Bool { photo.isRaw && photo.edits.masks?.needsOriginal != true }
 
-    // Import and Try need different sizes. Reduce both from the same native
-    // pixels before repairs. Halving Loupe would average rounded areas again.
-    private nonisolated let imported = OSAllocatedUnfairLock(initialState: [(stamp: FileStamp, original: TrialOriginal)]())
-
-    func cameraPreview(_ data: Data, edits: Edits, digest: String, stamp: FileStamp?) throws -> CGImage {
-        let frame = try EngineFrame(data).filtered(edits.rawColour)
-        if memory > 8 << 30, let stamp, !stamp.placeholder, !Task.isCancelled,
-           let small = try? TrialOriginal(frame, digest: digest) {
-            imported.withLock { recent in
-                if recent.count == 12 { recent.removeFirst() }
-                recent.append((stamp, small))
-            }
-        }
-        return try develop(frame.forLoupe(edits), edits: edits, edge: 2048)
-    }
-
-    nonisolated func importedTrial(_ photo: Photo) -> TrialOriginal? {
-        guard let hit = imported.withLock({ $0.last { $0.original.suits(photo) } }), photo.localStamp == hit.stamp else { return nil }
-        return hit.original
-    }
-
     @concurrent package nonisolated func openTrial(_ photo: Photo) async throws -> TrialOriginal {
         try Task.checkCancellation()
-        if let ready = importedTrial(photo) { return ready }
         return try autoreleasepool {
-            let frame = try EngineFrame(Self.verifiedOriginal(photo)).filtered(photo.edits.rawColour)
-            return try TrialOriginal(frame, digest: photo.digest)
+            var plain = photo.edits
+            plain.repairs = nil
+            return TrialOriginal(frame: try EngineFrame(Self.verifiedOriginal(photo)).preview(plain, edge: 1024), digest: photo.digest)
         }
     }
 
@@ -422,7 +395,7 @@ package actor Imaging {
         try autoreleasepool {
             let image: CGImage
             if photo.isRaw {
-                image = try cameraPreview(Self.verifiedOriginal(photo), edits: photo.edits, digest: photo.digest, stamp: stamp)
+                image = try cameraPreview(Self.verifiedOriginal(photo), edits: photo.edits)
             } else {
                 guard try stamp.verifiedDigest(photo.url) == photo.digest else { throw Failure.changedOriginal }
                 image = try savedPicture(photo.url)
