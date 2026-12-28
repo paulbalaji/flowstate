@@ -1683,6 +1683,7 @@ final class Library {
 
     private func memoryChanged() {
         conserveMemory = !pressure.data.contains(.normal)
+        PhotoBudget.memoryPressure(conserveMemory)
         Task { [viewer, conserveMemory] in await viewer.engine.memoryPressure(conserveMemory) }
         guard conserveMemory else { return }
         for job in preparing.values { job.cancel() }
