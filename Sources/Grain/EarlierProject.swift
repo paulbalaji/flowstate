@@ -75,7 +75,11 @@ package enum EarlierProject {
         } else { try list.replace(previous, with: nil) }
         guard try FileStamp(source) == original, try sidecarStamps() == stamps else { throw changed }
         if stamps.contains(where: { $0 != nil }) {
-            guard sg_catalogue_retire(source.path) else { throw Failure("Couldn’t finish saving changes to the earlier file.") }
+            // macOS SQLite uses its own descriptor locks. Hand over only
+            // after both checked copies are in place.
+            guard lseek(fd, 0, SEEK_SET) == 0, lockf(fd, F_ULOCK, 0) == 0,
+                  try FileStamp(source) == original, try sidecarStamps() == stamps,
+                  sg_catalogue_retire(source.path) else { throw Failure("Couldn’t finish saving changes to the earlier file.") }
         } else if unlink(source.path) != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         return list
     }
