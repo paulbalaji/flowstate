@@ -1017,6 +1017,7 @@ One experiment to try next on an unmasked frame is to run the existing CPU Contr
 - Keep Try's direct reduction. Halving an odd short edge softens fine lines.
 - Skip half floats and 16-bit square roots above 10 MB per photo. Coarser steps based on noise failed after strong edits.
 - Skip Canon's smaller CRX track and converted DNG preview. The first softened detail and the second left colour patches.
-- Keep full JPEG decoding. Subsampling shifted colours, and three concurrent decodes raised peak memory by 48%.
+- Keep full JPEG decoding. Subsampling shifted colours.
+- Grid can draw three JPEGs at once within the shared photo budget. The extra readers go away when the visible requests finish.
 
 An editable RAW preview keeps the unbalanced 2,048 px camera samples before repairs. The file binds a checked original, its timestamps, colour noise reduction and rendering version to the compressed data. Unknown or coarse file times, damage and memory pressure take the ordinary path. Each preview uses at most 10 MB, with the oldest removed above 5 GB. A hit defers full reconstruction until native refinement or zoom.
