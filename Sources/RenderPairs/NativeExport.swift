@@ -161,7 +161,9 @@ enum NativeExport {
         }
         let engine = Imaging(previews: destination.deletingLastPathComponent())
         if jpeg {
-            try await engine.writeRenderedJPEG(image, to: destination, options: ExportOptions())
+            var options = ExportOptions()
+            options.quality = 1
+            try await engine.writeRenderedJPEG(image, to: destination, options: options)
         } else {
             try await engine.writeRenderedTIFF(image, to: destination)
             if let companion {

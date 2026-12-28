@@ -89,7 +89,7 @@ bool sg_metal_warm(void) {
             {"clearMeter"}, {"readMeter"}, {"sumMeter"}, {"groupMeter"}, {"finishMeter"},
             {"cameraMeans"}, {"cameraRatios"}, {"cameraCoarse"}, {"cameraRestore"},
             {"cameraRatios", 1}, {"cameraResidual"}, {"cameraDetail"}, {"cameraRestore", 1},
-            {"nativeProfile"}, {"colour", canvas | 3}, {"colour", canvas | 1}, {"colour", 2}, {"colour"},
+            {"jpegRGB"}, {"nativeProfile"}, {"colour", canvas | 3}, {"colour", canvas | 1}, {"colour", 2}, {"colour"},
             {"sceneRows"}, {"sceneKey"}, {"sceneKey", 1}, {"reduceGuide"}, {"reduceGuide", 1},
             {"expandGuide"}, {"expandGuide", 1}, {"expandGuide", 2}, {"deliver", canvas},
             {"measureMap"}, {"measureMap", 1}, {"measureMap", 2}, {"clarityDetail"},

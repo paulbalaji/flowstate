@@ -574,26 +574,41 @@ const Plan = struct {
     }
 };
 
-// Keep the camera plane in sensor order. Both colour noise and nativeProfile
-// borrow these same pages, and a retry always reads the untouched input.
-fn cameraPasses(camera: *?*CameraBuffer, plan: *Plan, source: []const [3]u16, destination: ?[][3]u16, table: []const u8) ![3]f32 {
+// Borrow the original pages through the last pass. Only the camera plane
+// stays bound for the next render.
+fn bufferPasses(camera: ?*?*CameraBuffer, plan: *Plan, src: []const u8, destination: ?[]u8, table: []const u8) ![3]f32 {
     var input: [*]f32 = undefined;
     var output: [*]Pixel = undefined;
     var data: *Tables = undefined;
-    const src = std.mem.sliceAsBytes(source);
-    const bytes = if (destination) |dst| std.mem.sliceAsBytes(dst).len else 24;
-    const metal = sg_metal_prepare(bytes, @max(16, table.len), @constCast(src.ptr), src.len, if (destination) |dst| @ptrCast(@alignCast(dst.ptr)) else null, &input, &output, &data, camera.*) orelse return error.Metal;
+    const bytes = if (destination) |dst| dst.len else 24;
+    const metal = sg_metal_prepare(bytes, @max(16, table.len), @constCast(src.ptr), src.len, if (destination) |dst| @ptrCast(@alignCast(dst.ptr)) else null, &input, &output, &data, if (camera) |c| c.* else null) orelse return error.Metal;
     defer sg_metal_release(metal);
     if (table.len != 0) @memcpy(@as([*]u8, @ptrCast(data))[0..table.len], table);
     var seconds: f64 = 0;
     for (0..2) |_| {
         if (sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) {
-            camera.* = sg_metal_camera(metal, destination != null);
+            if (camera) |c| c.* = sg_metal_camera(metal, destination != null);
             if (destination != null) return @splat(0);
             return @as(*const [3]f32, @ptrCast(@alignCast(output))).*;
         }
     }
     return error.Metal;
+}
+
+pub export fn sg_jpeg_rgb(source: [*]const u8, count: usize) ?[*]u8 {
+    if (count == 0 or count > std.math.maxInt(u32)) return null;
+    // Data can store tiny crops inline instead of keeping the original pages.
+    const src = source[0 .. count * 8];
+    const copy = if (@intFromPtr(source) % std.heap.pageSize() != 0) allocator.dupe(u8, src) catch return null else null;
+    defer if (copy) |bytes| allocator.free(bytes);
+    const dst = @import("pages.zig").buffer(allocator, u8, count * 4) catch return null;
+    var plan = Plan{};
+    plan.add("jpegRGB", 0, count, 1, .{ 0, 1, 0, 0 }, @as(u32, 0));
+    _ = bufferPasses(null, &plan, copy orelse src, dst, &.{}) catch {
+        @import("pages.zig").discard(allocator, dst);
+        return null;
+    };
+    return dst.ptr;
 }
 
 pub fn meterCamera(camera: *?*CameraBuffer, source: []const [3]u16, width: usize) !tone.Meter {
@@ -612,7 +627,7 @@ pub fn meterCamera(camera: *?*CameraBuffer, source: []const [3]u16, width: usize
     plan.add("sumMeter", 0, blocks, 1, .{ 3, 4, 0, 0 }, @as(u32, 0));
     plan.add("groupMeter", 0, groups, 1, .{ 4, 5, 0, 0 }, @as(u32, 0));
     plan.add("finishMeter", 0, 1, 1, .{ 3, 4, 5, 1 }, @as(u32, 0));
-    const reading = try cameraPasses(camera, &plan, source, null, &.{});
+    const reading = try bufferPasses(camera, &plan, std.mem.sliceAsBytes(source), null, &.{});
     return .{ .pivot_ev = reading[0], .bright = reading[1], .dark = reading[2] };
 }
 
@@ -636,7 +651,7 @@ pub fn colourCamera(camera: *?*CameraBuffer, source: []const [3]u16, destination
         plan.add("cameraCoarse", 0, cols, rows, .{ 3, 4, 0, 0 }, settings);
     }
     plan.add("cameraRestore", @intFromBool(high), w, h, .{ 0, 3, 1, 0 }, settings);
-    _ = try cameraPasses(camera, &plan, source, destination, clips);
+    _ = try bufferPasses(camera, &plan, std.mem.sliceAsBytes(source), std.mem.sliceAsBytes(destination), clips);
 }
 
 // Quadratic spacing resolves the ProPhoto toe to less than half a code.

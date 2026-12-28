@@ -860,19 +860,14 @@ extension Imaging {
     }
 
     private func exportPicture(_ photo: Photo, options: ExportOptions, includeCredit: Bool?) throws -> (image: CGImage, metadata: [CFString: Any]) {
-        if options.format == .tiff {
-            guard let space = options.space.space, let working = Self.proPhotoSpace() else {
-                throw Failure("\(options.space.rawValue) is unavailable on this Mac.")
-            }
-            // Finish reconstruction before allocating the converted picture.
-            return try autoreleasepool {
-                let (source, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16,
-                                                         outputSpace: working, includeCredit: includeCredit)
-                let converted = try context.convertedForTIFF(source, space: space)
-                return (converted, metadata)
-            }
+        guard let working = Self.proPhotoSpace() else { throw Failure("Cannot read the image.") }
+        return try autoreleasepool {
+            let (source, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16,
+                                                     outputSpace: working, includeCredit: includeCredit)
+            if options.format != .tiff { return (try Self.jpegRGB(source), metadata) }
+            guard let space = options.space.space else { throw Failure("\(options.space.rawValue) is unavailable on this Mac.") }
+            return (try context.convertedForTIFF(source, space: space), metadata)
         }
-        return try exportFrame(photo, edge: options.longEdge, format: .RGBA8, includeCredit: includeCredit)
     }
 
     private func render(_ output: Delivery.Output, options: ExportOptions) throws -> (Data, Data?) {
@@ -880,11 +875,16 @@ extension Imaging {
         if output.kind == .original { return (try Data(contentsOf: photo.url), nil) }
         return try autoreleasepool {
             let (image, metadata) = try exportPicture(photo, options: options, includeCredit: options.includeCredit)
+            try Task.checkCancellation()
             if output.kind == .jpeg {
-                let data = try exportJPEG(image, options: options, metadata: metadata)
-                // Match the same 512 px thumbnail that Find Original compares.
-                let thumbnail = Self.previewSource(data).flatMap { Self.thumbnail($0, edge: 512) }
-                return (data, Picture(thumbnail ?? image)?.signature)
+                var tags = metadata
+                // ImageIO needs a resolution to keep Artist on large bitmap exports.
+                if options.includeCredit, !photo.photographer.isEmpty, max(image.width, image.height) > 4096 {
+                    tags[kCGImagePropertyTIFFDictionary] = [kCGImagePropertyTIFFArtist: photo.photographer, kCGImagePropertyTIFFResolutionUnit: 2,
+                                                            kCGImagePropertyTIFFXResolution: 72, kCGImagePropertyTIFFYResolution: 72]
+                }
+                let data = try exportJPEG(image, options: options, metadata: tags)
+                return (data, Picture(try Self.onWhite(image, maxEdge: 512))?.signature)
             }
             let signature = autoreleasepool { Picture(image)?.signature }
             try Task.checkCancellation()

@@ -36,7 +36,7 @@ package struct ExportOptions: Sendable, Codable, Equatable {
     package var longEdge = 0
     // TIFF only. JPEGs are always sRGB.
     package var space = ExportSpace.proPhoto
-    package var quality = 0.92
+    package var quality = 0.8
     package var maxJPEGBytes: Int?
     package var prefix = ""
     package var startNumber = 1
@@ -836,9 +836,12 @@ package actor Imaging {
     }
 
     // Composite after the edits, in the same sRGB space as JPEG delivery.
-    static func onWhite(_ image: CGImage) throws -> CGImage {
-        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-        guard let canvas = CGContext(data: nil, width: image.width, height: image.height,
+    static func onWhite(_ image: CGImage, maxEdge: Int? = nil) throws -> CGImage {
+        let edge = max(image.width, image.height)
+        let scale = min(edge, maxEdge ?? edge)
+        let width = max(1, image.width * scale / edge), height = max(1, image.height * scale / edge)
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        guard let canvas = CGContext(data: nil, width: width, height: height,
                                      bitsPerComponent: 8, bytesPerRow: 0, space: rgb,
                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { throw Failure("Cannot draw the preview.") }
         canvas.setFillColor(gray: 1, alpha: 1)
@@ -865,21 +868,58 @@ package actor Imaging {
         properties[kCGImageDestinationLossyCompressionQuality] = quality
         CGImageDestinationAddImage(destination, image, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { throw Failure("Cannot save the image.") }
+        if metadata[kCGImagePropertyIPTCDictionary] != nil {
+            data.length = sg_jpeg_trim_iptc(data.mutableBytes.assumingMemoryBound(to: UInt8.self), data.length)
+        }
         return data as Data
     }
 
+    // Develop supplies tightly packed ProPhoto16. Share its pages with Metal
+    // and use the same opaque sRGB pixels for compression and Find Original.
+    static func jpegRGB(_ source: CGImage) throws -> CGImage {
+        let w = source.width, h = source.height
+        guard let input = source.dataProvider?.data, CFDataGetLength(input) == w * h * 8,
+              let src = CFDataGetBytePtr(input), let pages = withExtendedLifetime(input, { sg_jpeg_rgb(src, w * h) })
+        else { throw Failure("Cannot prepare the JPEG.") }
+        let pixels = Data(bytesNoCopy: pages, count: w * h * 4, deallocator: .custom { sg_pages_release($0, $1) })
+        guard let provider = CGDataProvider(data: pixels as CFData),
+              let image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: rgb,
+                                  bitmapInfo: .init(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: provider,
+                                  decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { throw Failure("Cannot prepare the JPEG.") }
+        return image
+    }
+
     nonisolated func exportJPEG(_ image: CGImage, options: ExportOptions, metadata: [CFString: Any] = [:]) throws -> Data {
-        guard let limit = options.maxJPEGBytes else { return try jpeg(image, quality: options.quality, metadata: metadata) }
+        let width = image.width, height = image.height
+        guard width <= 65500, height <= 65500 else { throw Failure("JPEG dimensions cannot exceed 65,500 pixels.") }
         var search = sg_jpeg_search()
         var quality = sg_jpeg_begin(&search, options.quality)
+        let limit = options.maxJPEGBytes ?? Int.max
         guard limit > 0, quality > 0 else { throw Failure("Invalid JPEG size or quality.") }
+        // Keep the full-quality export unchanged, including with a generous limit.
+        if quality == 1 {
+            let full = try autoreleasepool { try jpeg(image, quality: 1, metadata: metadata) }
+            if full.count <= limit { return full }
+            quality = sg_jpeg_next(&search, false)
+        }
+        guard let header = image.cropping(to: CGRect(x: 0, y: 0, width: 1, height: 1)),
+              let bytes = image.dataProvider?.data, let pixels = CFDataGetBytePtr(bytes) else { throw Failure("Cannot read the image.") }
+        defer { withExtendedLifetime(bytes) {} }
+        let sample = try jpeg(header, quality: 1, metadata: metadata)
         var best: Data?
-        // Reuse the rendered pixels. Drain ImageIO temporaries between attempts on large frames.
         while quality > 0 {
             try Task.checkCancellation()
-            let candidate = try autoreleasepool { try jpeg(image, quality: quality, metadata: metadata) }
-            let fits = candidate.count <= limit
-            if fits { best = candidate }
+            var length = 0
+            let pointer = sample.withUnsafeBytes {
+                sg_jpeg_encode(pixels, width, height, image.bytesPerRow, quality,
+                               $0.bindMemory(to: UInt8.self).baseAddress, $0.count, &length)
+            }
+            guard let pointer else { throw Failure("Cannot save the JPEG.") }
+            let data = Data(bytesNoCopy: pointer, count: length, deallocator: .custom {
+                sg_bytes_free($0.assumingMemoryBound(to: UInt8.self), $1)
+            })
+            let fits = length <= limit
+            if fits { best = data }
             quality = sg_jpeg_next(&search, fits)
         }
         guard let best else {
@@ -1348,7 +1388,7 @@ package actor Imaging {
 
     package func writeRenderedJPEG(_ image: CGImage, to destination: URL, options: ExportOptions) throws {
         try Task.checkCancellation()
-        let data = try exportJPEG(image, options: options)
+        let data = try exportJPEG(Self.onWhite(image), options: options)
         try Self.publish(to: destination) { try data.write(to: $0, options: .withoutOverwriting) }
     }
 }

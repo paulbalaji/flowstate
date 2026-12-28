@@ -225,6 +225,7 @@ Under Metadata, click Credit to set the photographer, copyright and keywords for
 - Set the long edge. Smaller photos are not enlarged. With **Grain** on, a tight crop can grow to fit the requested size within the original frame. Full size keeps the crop’s own dimensions. Grain looks finer in smaller exports and stays the same size and strength when you crop at a fixed output size.
 - Set a size limit in KB. The app lowers quality to as little as 10% to fit. If that is not enough, the photo fails and its dimensions stay the same.
 - JPEGs are sRGB. JPEGs and TIFFs leave out location, camera details and Develop settings. They include the capture time shown in Library, including any correction. If the time is unknown, it stays blank. RAWs are exact copies, including any location or edits already inside them, unless you [include edits for Lightroom](#take-edits-to-lightroom).
+- JPEGs put transparent areas on white and keep full colour resolution even with a file size limit. New exports start at 80%. Try 70% for smaller files or 92% for fine detail. At 100%, flowstate still uses the Mac’s highest JPEG quality.
 - For JPEG export of a RAW and JPEG pair, the JPEG is developed unless only the RAW has edits.
 - In **After export**, show the new JPEGs or TIFFs in Finder or open them together in an app you choose. Check its save settings first. It may change those files.
 
@@ -366,5 +367,7 @@ There is no video support. The [Lightroom comparison](docs/lightroom-coverage.md
 ## Technical documentation
 
 [App structure, data and tests](docs/zig.md) · [Compare with Lightroom](docs/lightroom-rendering.md#compare-with-lightroom-locally) · [Reference tests](docs/reference-rendering.md) · [RAW processing](docs/raw-profiles.md) · [Apple silicon](docs/apple-silicon.md) · [Screenshots and website](docs/screenshots.md)
+
+JPEG export uses quantisation tables from [jpegli](https://github.com/google/jpegli) under the [BSD 3-Clause licence](docs/jpegli-LICENSE.txt).
 
 [Issues](https://github.com/paulbalaji/flowstate/issues) · [MIT licence](LICENSE)

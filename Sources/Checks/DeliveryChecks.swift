@@ -91,6 +91,11 @@ extension Checks {
                 let iptc = properties[kCGImagePropertyIPTCDictionary] as? [CFString: Any]
                 let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
                 let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+                if format == .jpeg {
+                    try expect(exif?[kCGImagePropertyExifPixelXDimension] as? Int == properties[kCGImagePropertyPixelWidth] as? Int
+                               && exif?[kCGImagePropertyExifPixelYDimension] as? Int == properties[kCGImagePropertyPixelHeight] as? Int,
+                               "JPEG EXIF dimensions match the exported pixels")
+                }
                 try expect(exif?[kCGImagePropertyExifDateTimeOriginal] as? String == "2024:03:01 01:59:59"
                            && exif?[kCGImagePropertyExifDateTimeDigitized] as? String == "2024:03:01 01:59:59"
                            && exif?[kCGImagePropertyExifOffsetTimeOriginal] as? String == "+05:45"
@@ -111,6 +116,50 @@ extension Checks {
                            "\(format) includes only requested catalogue fields (credit enabled \(include))")
             }
         }
+        // Check the metadata as written by this Mac, including fields which
+        // ImageIO adds only to larger images.
+        let wide = folder.appending(path: "wide.jpg")
+        try fixture(at: wide, stripes: true, width: 4200, height: 128)
+        var credited = try await engine.ingest(wide)
+        credited.photographer = photo.photographer
+        credited.copyright = photo.copyright
+        for edge in [4096, 4200] {
+            var options = ExportOptions()
+            options.includeCredit = true
+            options.longEdge = edge
+            var reference: NSDictionary?
+            for quality in [1, options.quality, 0.1] {
+                options.prefix = UUID().uuidString
+                options.quality = quality
+                let receipt = try await engine.deliver(options.plan([credited])[0], folder: folder, options: options)
+                guard let file = try receipt.renderedFile?.verifiedURL(),
+                      let image = CGImageSourceCreateWithData(try Data(contentsOf: file) as CFData, nil),
+                      let fields = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) else { throw Failure("Missing JPEG credit.") }
+                if edge > 4096 {
+                    let tiff = (fields as NSDictionary)[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+                    try expect(tiff?[kCGImagePropertyTIFFArtist] as? String == credited.photographer, "Large JPEG keeps Artist at \(quality)")
+                }
+                if let reference {
+                    try expect(reference.isEqual(fields), "JPEG metadata matches maximum quality at \(edge) px and \(quality)")
+                } else {
+                    reference = fields as NSDictionary
+                }
+            }
+        }
+        photo.editKeywords((0..<4000).map { "keyword-\($0)" }.joined(separator: ","), replacing: photo.keywords)
+        var large = ExportOptions()
+        large.includeCredit = true
+        large.prefix = "many-keywords"
+        let report = try await engine.deliver(large.plan([photo])[0], folder: folder, options: large)
+        guard let file = try report.renderedFile?.verifiedURL(),
+              let image = CGImageSourceCreateWithURL(file as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any],
+              let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any] else {
+            throw Failure("Missing JPEG with a large keyword list. \(report.failed)")
+        }
+        try expect(try Data(contentsOf: file).range(of: Data("keyword-3999".utf8)) != nil &&
+                   exif[kCGImagePropertyExifDateTimeOriginal] as? String == "2024:03:01 01:59:59",
+                   "keywords that exceed the IPTC limit survive in XMP alongside the capture time")
     }
 
     @MainActor static func retryOriginalChecks(_ source: Photo, engine: Imaging, folder: URL, sensitive: Bool = false) async throws {

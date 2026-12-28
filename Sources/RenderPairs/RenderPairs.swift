@@ -124,6 +124,7 @@ import Grain
                     written = true
                 } else {
                     var options = ExportOptions()
+                    options.quality = 1
                     options.prefix = "frame"
                     let plan = try options.plan([photo])
                     let report = try await engine.deliver(plan[0], folder: folder, options: options)

@@ -479,7 +479,23 @@ import UniformTypeIdentifiers
         }
     }
 
+    static func checkJPEGColour(engine: Imaging, folder: URL) async throws {
+        let canvas = CGContext(data: nil, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+                               space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        canvas.setFillColor(red: 197 / 255, green: 189 / 255, blue: 187 / 255, alpha: 1)
+        canvas.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        let url = folder.appending(path: "pale-pink.jpg")
+        var options = ExportOptions()
+        options.quality = 0.1
+        try await engine.writeRenderedJPEG(canvas.makeImage()!, to: url, options: options)
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Failure("Missing pink JPEG.") }
+        let rgb = try patch(image, at: CGPoint(x: 0.5, y: 0.5))
+        try expect(rgb[0] - rgb[1] >= 4, "pale pink stays pink at minimum JPEG quality")
+    }
+
     static func checkJPEGSize(engine: Imaging, jpeg: Photo, dng: Photo, folder: URL) async throws {
+        try await checkJPEGColour(engine: engine, folder: folder)
         let largest = Int.max / 1000
         try expect(ExportOptions.byteLimit(kilobytes: 1) == 1000 &&
                    ExportOptions.byteLimit(kilobytes: largest) == largest * 1000 &&
