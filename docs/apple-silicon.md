@@ -1047,3 +1047,19 @@ Reusing the existing green pass helped at low ISO. It still left visible colour 
 At 2,048 px, p99.9 ΔE00 on selected 200 px squares against the full reduction was 4.61 for a roof edge, 5.18 for foliage, 2.32 for hair and 1.82 for fabric. With the same strong edits it was 3.12, 4.24, 2.12 and 1.64. There was no clear new moiré in those crops. Across the high ISO file, strong edits gave 78.28 at 2,048 px and 71.06 at 1,024 px. Stop on the Q3.
 
 Five alternating pairs after warm-up on the same ISO 100 Q3 gave 476 ms against 169 ms, 4.49 against 1.38 CPU s. The process peaked at 863 MB across both paths. As with the cells, this covers file read and preparation through reduction, excluding verification and display.
+
+### The smaller Canon tracks lose detail (#140)
+
+**Keep the main RAW for first open and Try.** We decoded the 2,008 × 1,336 CRX track in four EOS R6 Mark III originals, including C-RAW. We used RGGB, the full track's levels and white balance, the same Bayer reconstruction and the per-channel lens correction scaled to the small track. Each test frame was used to fit the offset and scale to green, including after rotation. The best crop spanned about 2,004 × 1,336, centred about 0.375 px right and down. Bilinear sampling to 2,048 px kept channel averages within 0.6% of the control. Only 41–54% of the mean absolute horizontal green difference survived. Stalks in a field blurred together.
+
+The portrait EOS 5D Mark IV conversion had twelve lossy 8-bit tiles in its 2,048 × 1,365 LinearRaw. Applying its three polynomial maps and aligning to the native picture recovered similar means, but left coloured patches in shadows. These are comparisons with the normal reduction, using the same meter and the strong settings above. Try includes a further reduction to 1,024 px before display at 640 px. Values are p99.9 ΔE00.
+
+| Original | Fit plain | Fit strong | Try plain | Try strong |
+|---|---:|---:|---:|---:|
+| R6 III 0528, C-RAW | 15.59 | 26.59 | 6.57 | 10.80 |
+| R6 III 0801 | 6.87 | 13.68 | 2.97 | 5.90 |
+| R6 III 1750 | 25.34 | 32.42 | 11.76 | 20.48 |
+| R6 III 3034 | 16.87 | 33.35 | 11.11 | 26.05 |
+| 5D IV rwr 070, DNG | 18.29 | 42.29 | 12.60 | 33.82 |
+
+The visible loss ruled both out before timing. The other ten indexed CR3s were not scored.
