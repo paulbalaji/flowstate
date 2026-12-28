@@ -1023,3 +1023,5 @@ Brush checks the RAW on disk, then reuses the open full frame by digest.
 Follow Edges uses the unfiltered source and the preview keeps the repairs.
 With only a reduced frame available Brush still opens the original.
 A 2,048 px guide visibly lost small gaps in a Q3 stroke.
+
+Passing selection flags into a separate Grid cell made no measurable difference to held arrow keys.
