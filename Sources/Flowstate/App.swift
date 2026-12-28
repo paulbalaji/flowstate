@@ -1155,7 +1155,8 @@ struct Workspace: View {
         if presetFocused == true, [125, 126, 36, 53].contains(event.keyCode),
            event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) { return false }
         // On the photo Tab hides panels, as in Lightroom Classic. From a control, or with Keyboard navigation on, it moves focus.
-        if lib.page != .importing || owner == .slider, event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+        if event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+           lib.page != .importing || owner == .slider || lib.keyboard.reachesAll(),
            owner != .photo || lib.keyboard.reachesAll(), let window = event.window {
             tabbing = true
             // With Keyboard navigation off, Quality is the only slider between the photo and the fields.

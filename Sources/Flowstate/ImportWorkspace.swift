@@ -104,8 +104,8 @@ struct ImportWorkspace: View {
         VStack(alignment: .leading, spacing: 6) {
             SectionTitle("Photographer").accessibilityAddTraits(.isHeader)
             PhotographerList(name: $draft.name, adding: draft.addingPerson, people: people, regular: regular, rows: rows,
-                             focused: hasKeys && area != .photos, onNew: area == .newName, typing: $enteringCredit,
-                             choose: choose, add: add)
+                             focused: hasKeys && area != .photos, onNew: area == .newName, reachesAll: lib.keyboard.reachesAll(),
+                             typing: $enteringCredit, choose: choose, add: add)
                 .onHover { overPeople = $0 }
         }
     }
