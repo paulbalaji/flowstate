@@ -262,7 +262,8 @@ struct OtherPhotos: View {
                 GeometryReader { place in
                     Color.clear.onChange(of: place.frame(in: .global).origin) {
                         pointer.moved = .now
-                        if !shown.isEmpty { scrolled += 1 }
+                        // At once. A fade would cost the scrolling frames.
+                        if !shown.isEmpty { (shown, scrolled) = ([], scrolled + 1) }
                     }
                 }
             }
@@ -301,7 +302,7 @@ struct OtherPhotos: View {
             try? await Task.sleep(for: .seconds(1.8 * Self.pace))
             guard !Task.isCancelled else { return }
             // Covered by the last one since its fade ended.
-            shown.removeFirst(shown.count - 1)
+            shown = shown.suffix(1)
         }
         if Self.quiet(), !shown.isEmpty { withAnimation(Self.back) { shown = [] } }
     }
