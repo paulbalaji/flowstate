@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Brush and saved masks with Follow Edges respond faster when the full RAW photo is already open.
 - Compare opens faster in large projects.
 - Rating photos and saving individual edits are faster in large projects.
+- Holding Shift to flag or rate a photo and move on is faster near the end of a large project.
 - Nearby detail comes into focus faster as you move around an edited photo at 100% on Macs with 16 GB of memory or more.
 - RAW photos open faster on the Leica Q3, Nikon ZR, Canon EOS R6 Mark III, Canon EOS 5D Mark IV, Sony α7 IV and Ricoh GR III.
 - Grid updates faster after you apply a preset to many RAW photos.
