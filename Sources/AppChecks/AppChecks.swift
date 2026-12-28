@@ -4,7 +4,7 @@ import Grain
 
 /// The checks of the app, on the same compiled library. The app that people download has none of this in it.
 /// AppChecks workspace flowstate.app | AppChecks controls | AppChecks everything flowstate.app
-/// Each runs in pieces that take about as long as each other. FLOWSTATE_PART=0/3 runs every third piece, for the first of three Macs.
+/// Each runs in pieces. FLOWSTATE_PART=0/3 runs those of `everything` that belong to the first of three Macs.
 @main @MainActor enum AppChecks {
     static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())
@@ -25,9 +25,12 @@ import Grain
         case "piece" where arguments.count == 3 && arguments[1] == "workspace":
             endWithParent()
             exit(checkMacHost(controls: false, packaged: URL(fileURLWithPath: arguments[2])))
-        case "workspace" where arguments.count == 2: exit(sideBySide(workspace(arguments[1])))
-        case "controls" where arguments.count == 1: exit(sideBySide(controls))
-        case "everything" where arguments.count == 2: exit(sideBySide(workspace(arguments[1]) + controls))
+        case "workspace" where arguments.count == 2: exit(sideBySide([workspace(arguments[1])]))
+        case "controls" where arguments.count == 1: exit(sideBySide([controls]))
+        case "everything" where arguments.count == 2:
+            // In twos and threes that take as long as each other on GitHub. Two of the longest and a third slow each other down.
+            let parts = workspace(arguments[1])
+            exit(sideBySide([[parts[0], controls[3]], [controls[0], controls[2]], [parts[1], parts[2], controls[1]]]))
         default:
             print("Usage: AppChecks workspace flowstate.app | AppChecks controls | AppChecks everything flowstate.app")
             exit(2)
@@ -48,11 +51,12 @@ func part() throws -> (index: Int, count: Int) {
 }
 
 /// Three at once, since each keeps about one core busy. Every one has a home of its own.
-private func sideBySide(_ pieces: [Piece]) -> Int32 {
+private func sideBySide(_ macs: [[Piece]]) -> Int32 {
     setvbuf(stdout, nil, _IOLBF, 0)
     do {
         let mine = try part()
-        var waiting = pieces.enumerated().filter { $0.offset % mine.count == mine.index }.map(\.element)
+        guard [1, macs.count].contains(mine.count) else { throw Failure("These pieces are for \(macs.count) Macs, not \(mine.count)") }
+        var waiting = mine.count == 1 ? macs.flatMap(\.self) : macs[mine.index]
         var running = [(piece: Piece, process: Process)](), failed = false
         while !waiting.isEmpty || !running.isEmpty {
             while running.count < 3, !waiting.isEmpty {
