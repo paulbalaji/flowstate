@@ -29,6 +29,8 @@ FEEDBACK = re.compile(r"\b(?:told|asked|wrote to|suggested to) us\b", re.I)
 STATE = re.compile(r"\b(planned|testing|idea|later|on hold)\b", re.I)
 # How things work belongs on a page here, so nothing else on GitHub is linked.
 ON_GITHUB = re.compile(re.escape(HUB) + r"(/releases(/.*)?|/blob/main/(LICENSE|CHANGELOG\.md|docs/screenshots\.md)|/issues/new)?")
+# A longer page in docs/ has become a diary. The Apple silicon study is still to be cut.
+DIARY, UNCUT = 4_000, "apple-silicon.md"
 
 
 def jpeg(file):
@@ -331,6 +333,9 @@ def main():
             else:
                 file.write_text(text)
     wrong += problems(pages)
+    for file in sorted((ROOT.parent / "docs").glob("*.md")):
+        if file.name != UNCUT and (words := len(file.read_text().split())) > DIARY:
+            wrong.append(f"docs/{file.name} has {words} words. Keep what is true today and move trials and measurements to the issue or commit")
     print("\n".join(wrong) or f"{len(pages)} pages are fine")
     sys.exit(bool(wrong))
 
