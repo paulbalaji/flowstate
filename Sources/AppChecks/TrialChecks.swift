@@ -453,8 +453,10 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     }
     try nextTurn("The pictures are not on screen")
     let bright = try brightness(broken)
-    var held = true
-    for _ in 0..<2 { Task { @MainActor in try await session.opening { while held { try await Task.sleep(for: .milliseconds(10)) } } } }
+    var held = true, holding = 0
+    for _ in 0..<2 { Task { @MainActor in try await session.opening { holding += 1; while held { try await Task.sleep(for: .milliseconds(10)) } } } }
+    // While other photos are still being opened, these two have to wait, and the photo below would get in before them.
+    try waitFor("The check does not hold up the photos") { holding == 2 }
     try stage.click("Light")
     try waitFor("Nothing shows that the old look is not the preset yet") { (try? brightness(broken) < bright * 0.75) == true }
     held = false
