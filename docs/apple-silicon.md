@@ -1015,3 +1015,7 @@ One experiment to try next on an unmasked frame is to run the existing CPU Contr
 R6 Mark III C-RAW decodes ten independent bands together, reusing the same two buffers for each Bayer phase.
 Vertical wavelet lifting visits whole rows to keep neighbouring reads contiguous.
 This speeds up full-size C-RAW only. Lossless RAW already decodes the four phases together.
+
+5D Mark IV mRAW and sRAW decode JPEG ranges in parallel. Each join must match the bit position and the next luma or chroma component.
+The empty RGB buffer holds provisional differences to limit peak memory. Dense ranges and uncertain joins use the serial reader.
+Vertical chroma interpolation finishes before rows convert to RGB in parallel.
