@@ -33,7 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - In Import, you can start typing a photographer’s name as soon as you choose **Someone new…**.
-- Moving earlier photos into a project works with read-only files, links and missing mask data. An interrupted move reuses complete copies on the next start.
+- Moving earlier photos into a project works with read-only files, links and missing mask data. An interrupted move reuses complete copies on the next start. Renaming the project keeps your latest edits in view.
 - With Keyboard navigation on, you can Tab to a photographer in Import and press Space to choose them.
 - A double-click on a photo opens Loupe even when the Mac is busy. In Import, pressing ↓ straight after Tab chooses the first photographer.
 

@@ -16,11 +16,8 @@ package enum EarlierProject {
 
     @concurrent package static func move(_ list: ProjectList, to folder: URL) async throws -> ProjectList {
         let source = list.folder.deletingLastPathComponent().appending(path: name)
-        do {
-            return try convert(source, list, folder)
-        } catch {
-            throw Failure("Couldn’t move \(name) to \(folder.lastPathComponent). \(error.localizedDescription)")
-        }
+        do { return try convert(source, list, folder) }
+        catch { throw Failure("Couldn’t move \(name) to \(folder.lastPathComponent). \(error.localizedDescription)") }
     }
 
     private static func convert(_ source: URL, _ list: ProjectList, _ folder: URL) throws -> ProjectList {
@@ -39,9 +36,7 @@ package enum EarlierProject {
         // Covers SQLite's locking bytes. Closing another descriptor for the same
         // file would release this lock, so copy from the locked descriptor.
         guard writing < 0 || lockf(fd, F_TLOCK, 0) == 0 else { throw busy }
-        let removable = writing >= 0 && manager.isWritableFile(atPath: source.deletingLastPathComponent().path)
         let original = try FileStamp(descriptor: fd)
-        guard try FileStamp(source) == original else { throw changed }
         let sidecars = suffixes.map { URL(fileURLWithPath: real.path + $0) }
         func sidecarStamps() throws -> [FileStamp?] {
             try sidecars.map { file in
@@ -56,8 +51,7 @@ package enum EarlierProject {
         let files = try manager.contentsOfDirectory(atPath: folder.path)
         // Only our private staging directories, never an arbitrary hidden UUID or a link.
         for file in files where file.hasPrefix(staging) && UUID(uuidString: String(file.dropFirst(staging.count))) != nil {
-            let path = folder.appending(component: file)
-            clear(path)
+            clear(folder.appending(component: file))
         }
         if original.size != 0 || stamps.contains(where: { $0 != nil }) {
             // Let SQLite recover in private. Its backup copies every page and runs integrity_check.
@@ -84,26 +78,25 @@ package enum EarlierProject {
             try Task.checkCancellation()
             guard try FileStamp(source) == original, try sidecarStamps() == stamps else { throw changed }
             if !sg_catalogue_untouched(copy.path) {
-                // An earlier read-only file can outlive the move and edits to its new project.
-                // Its original backup still matches, and the list identifies the edited file.
-                if !removable, !list.hasEarlier {
-                    for record in list.records where record.file.deletingLastPathComponent().path == folder.path {
-                        guard record.name.wholeMatch(of: /Photos( [0-9]+)?/) != nil,
-                              record.matches(ProjectIdentity(at: record.file)) else { continue }
-                        if try identical(copy, as: record.name + " Backup", in: folder, files: files) != nil { return list }
-                    }
+                func identical(_ item: String) -> Bool {
+                    let file = folder.appending(component: item)
+                    var info = stat()
+                    return lstat(file.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG && !FileStamp(info).placeholder
+                        && !Catalogue.needsRecovery(file) && manager.contentsEqual(atPath: copy.path, andPath: file.path)
                 }
-                let project = try publish(copy, as: "Photos", in: folder, files: files)
-                try list.replaceEarlier(with: project)
-                _ = try publish(copy, as: project.deletingPathExtension().lastPathComponent + " Backup", in: folder, files: files)
+                // The backup comes last. It still matches after the project is edited or renamed.
+                let backup = files.contains { $0.wholeMatch(of: /Photos( [0-9]+)? Backup( [0-9]+)?\.flowstate/) != nil && identical($0) }
+                if list.hasEarlier || !backup {
+                    let found = files.first { $0.wholeMatch(of: /Photos( [0-9]+)?\.flowstate/) != nil && identical($0) }
+                    let project = try found.map { folder.appending(component: $0) } ?? publish(copy, as: "Photos", in: folder)
+                    try list.replaceEarlier(with: project)
+                    if !backup { _ = try publish(copy, as: project.deletingPathExtension().lastPathComponent + " Backup", in: folder) }
+                }
             } else { try list.replaceEarlier(with: nil) }
         } else { try list.replaceEarlier(with: nil) }
-        guard try FileStamp(source) == original, try sidecarStamps() == stamps else { throw changed }
         // A read-only source may stay. The checked project and backup already count.
-        if linked {
-            var current = stat()
-            if lstat(source.path, &current) == 0, FileStamp(current) == FileStamp(link) { unlink(source.path) }
-        } else if removable {
+        if linked { unlink(source.path) }
+        else if writing >= 0 {
             if stamps.contains(where: { $0 != nil }) {
                 guard lseek(fd, 0, SEEK_SET) == 0, lockf(fd, F_ULOCK, 0) == 0,
                       try FileStamp(source) == original, try sidecarStamps() == stamps else { throw changed }
@@ -123,23 +116,7 @@ package enum EarlierProject {
         rmdir(stage.path) // Only if empty.
     }
 
-    /// A quit can leave either file in place. Only a complete, standalone copy qualifies.
-    private static func identical(_ copy: URL, as name: String, in folder: URL, files: [String]) throws -> URL? {
-        for item in files where item.hasPrefix(name) && item.hasSuffix(".flowstate") {
-            let number = item.dropFirst(name.count).dropLast(".flowstate".count)
-            guard number.isEmpty || (number.first == " " && Int(number.dropFirst()) != nil) else { continue }
-            let file = folder.appending(component: item)
-            var info = stat()
-            guard lstat(file.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, !FileStamp(info).placeholder,
-                  !Catalogue.needsRecovery(file), FileManager.default.contentsEqual(atPath: copy.path, andPath: file.path),
-                  try FileStamp(file) == FileStamp(info), !Catalogue.needsRecovery(file) else { continue }
-            return file
-        }
-        return nil
-    }
-
-    private static func publish(_ copy: URL, as name: String, in folder: URL, files: [String]) throws -> URL {
-        if let existing = try identical(copy, as: name, in: folder, files: files) { return existing }
+    private static func publish(_ copy: URL, as name: String, in folder: URL) throws -> URL {
         var index = 1
         while true {
             let file = folder.appending(component: name + (index == 1 ? "" : " \(index)") + ".flowstate")
