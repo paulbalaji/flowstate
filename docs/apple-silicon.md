@@ -216,3 +216,20 @@ preset change cancels the previous requests, but a decode already running
 can finish while a second request for the same digest starts. The median
 gap from the last required open to the flush was only 22 ms. The old
 one-second difference is not a fixed cost of drawing a preset.
+
+### Keep two opens for a cold Try
+
+| Twelve distinct originals | Two | Up to four |
+|---|---:|---:|
+| First tile ready, ms | 942 | 438 |
+| All twelve ready, ms | 3981 | 3603 |
+| CPU from pin to flush, s | 41.86 | 47.77 |
+| Peak RSS, MB | 2227 | 3135 |
+| Completed opens | 13 | 15 |
+
+Tested up to four opens within a quarter of physical memory, allowing
+32 bytes per source pixel plus 256 MiB per file, with one open on 8 GiB.
+The last tile improved only 1.10×, below the 1.15× gate, with overlapping
+ranges and 41% more peak memory. All twelve tile hashes matched. Rejected
+before slider and scroll checks. The small-memory limit was not tested
+on hardware.
