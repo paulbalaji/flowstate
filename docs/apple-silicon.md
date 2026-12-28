@@ -1022,4 +1022,6 @@ One experiment to try next on an unmasked frame is to run the existing CPU Contr
 
 An editable RAW preview keeps the unbalanced 2,048 px camera samples before repairs. The file binds a checked original, its timestamps, colour noise reduction and rendering version to the compressed data. Unknown or coarse file times, damage and memory pressure take the ordinary path. Each preview uses at most 10 MB and shares the [space limit](zig.md) with finished Grid pictures.
 
+After 250 ms at Fit in Develop, an idle RAW photo can prepare for 100% at preview priority. Zooming joins that read. Moving on cancels it without blocking the next canvas, though a native decode already running finishes. Low Power Mode and serious thermal pressure skip this work.
+
 After Add, the same decode makes Loupe and the editable RAW preview, including on noisy photos. Readers take spare places in the shared photo budget at utility priority. Higher priority delayed Develop redraws.

@@ -413,6 +413,23 @@ package actor EngineQueue {
         _ = try native(photo)
     }
 
+    // A speculative decode must never hold this actor while the next photo
+    // waits. The canvas cancels on navigation, including during the read.
+    package func prepareZoom(_ photo: Photo) async {
+        guard !underPressure, original == nil, !Task.isCancelled,
+              let size = frame(photo.digest)?.originalSize, size.width * size.height <= 65_000_000,
+              let frame = try? await Self.openForZoom(photo),
+              !Task.isCancelled, !underPressure, original == nil else { return }
+        original = (photo.digest, frame)
+    }
+
+    @concurrent private static func openForZoom(_ photo: Photo) async throws -> EngineFrame {
+        try Task.checkCancellation()
+        let frame = try EngineFrame(Imaging.verifiedOriginal(photo))
+        try Task.checkCancellation()
+        return try frame.applying(photo.edits)
+    }
+
     private func native(_ photo: Photo, keep: Bool = true) throws -> EngineFrame {
         if keep { retainOnly(photo.digest) }
         let frame: EngineFrame

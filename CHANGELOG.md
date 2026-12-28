@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - RAW photos can reopen faster in Develop and update faster in Grid after an edit. Extra RAW and Grid previews share a limit of 5 GB or 10% of free space, whichever is smaller.
+- Develop prepares for 100% after you pause on a RAW photo at Fit.
 - Loupe previews finish sooner in the background after Add.
 - Grid can update several JPEGs at once when memory allows. Missing filmstrip previews wait for a pause in Develop edits.
 - Nearby detail comes into focus faster as you move around an edited photo at 100% on Macs with 16 GB of memory or more.
