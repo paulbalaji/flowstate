@@ -1,5 +1,6 @@
 #import <Metal/Metal.h>
 #include "preview.h"
+#include <string.h>
 
 // Zig plans the passes and owns the lifetime of the picture. All offsets,
 // dimensions and byte counts are for tightly packed buffers.
@@ -288,7 +289,9 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
         for (size_t i = 0; i < count; ++i) {
             const Pass *pass = &passes[i];
             id<MTLComputePipelineState> state = pipeline(pass);
-            if (!state) {
+            // noiseFloor sorts 1,024 samples together, eight per thread.
+            const bool noise = strcmp(pass->name, "noiseFloor") == 0;
+            if (!state || (noise && state.maxTotalThreadsPerThreadgroup < 128)) {
                 [encoder endEncoding];
                 return false;
             }
@@ -299,7 +302,7 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
             [encoder setBytes:pass->parameters length:sizeof(pass->parameters) atIndex:5];
             [encoder setBytes:pass->origin length:sizeof(pass->origin) atIndex:7];
             [encoder dispatchThreads:MTLSizeMake(pass->extent[0], pass->extent[1], 1)
-                threadsPerThreadgroup:groupSize(state, pass->extent[1])];
+                threadsPerThreadgroup:noise ? MTLSizeMake(32, 4, 1) : groupSize(state, pass->extent[1])];
         }
         [encoder endEncoding];
         if (!completed(command, count ? passes[0].name : "Develop")) return false;
