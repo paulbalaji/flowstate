@@ -1004,7 +1004,7 @@ One experiment to try next on an unmasked frame is to run the existing CPU Contr
 
 ### Adding photos in place
 
-On Macs with at least 16 GiB, Add prepares up to four new photos together on one internal volume. It rechecks each stamp and saves each family in order with its latest edits. Releasing anonymous read buffers promptly cut peak memory by 69% on 100 RAWs, which finished 3.38× faster.
+On Macs with at least 16 GiB, Add prepares up to four new photos together on one internal volume. It rechecks each stamp and saves each family in order with its latest edits. Anonymous read buffers return directly to macOS.
 Smaller Macs, external or mixed drives, batches with known files and originals over 128 MiB keep a single reader.
 
 - Keep ImageIO’s thumbnail choice. The smallest embedded JPEG can be a mask, reading only the first MiB missed 17 photos and requesting 1/8 resolution saved no time.

@@ -171,7 +171,7 @@ extension Imaging {
                   return stamp.identity.device == device && stamp.size <= 128 << 20
               }),
               let volume = try? first.url.resourceValues(forKeys: [.volumeIsInternalKey, .volumeIsLocalKey]),
-              volume.volumeIsInternal == true, volume.volumeIsLocal == true else { return [] }
+              volume.volumeIsInternal == true, volume.volumeIsLocal == true, CardImport.removable(containing: first.url) == nil else { return [] }
         return (0..<min(memory >= 16 << 30 ? 4 : 1, listed.count)).map { _ in Imaging(sharingContextWith: self) }
     }
 
@@ -179,7 +179,7 @@ extension Imaging {
     // replaces it, and reference checks the stamp again at admission.
     package func prepareReference(_ photo: Photo, using reader: Imaging, priority: PhotoBudget.Work = .batch) async {
         guard additions[photo.digest] == nil, !Task.isCancelled, let pending = photo.pending, let stamp = pending.stamp else { return }
-        let release = await PhotoBudget.start(priority, bytes: UInt64(clamping: stamp.size) + 64_000_000, memory: memory)
+        let release = await startPhoto(photo, priority)
         defer { release() }
         guard additions[photo.digest] == nil, !Task.isCancelled else { return }
         let result = await reader.readReference(photo.url, stamp: stamp, credit: pending.credit)
@@ -188,7 +188,7 @@ extension Imaging {
 
     package func admitReference(_ photo: Photo) async throws -> Photo {
         if additions[photo.digest] != nil { return try reference(photo) }
-        let release = await PhotoBudget.start(.batch, bytes: UInt64(clamping: photo.pendingStamp?.size ?? 0) + 64_000_000, memory: memory)
+        let release = await startPhoto(photo, .batch)
         defer { release() }
         return try reference(photo)
     }
@@ -230,7 +230,10 @@ extension Imaging {
         }
     }
 
-    package func finishAdding() { additions.removeAll() }
+    package func finishAdding(_ abandoned: [Photo]? = nil) {
+        guard let abandoned else { additions.removeAll(); return }
+        for photo in abandoned { additions[photo.digest] = nil }
+    }
 
     package func ingest(_ input: URL, copyTo folder: URL? = nil, photographer: String = "") throws -> Photo {
         let hash = try Self.digest(input)
@@ -278,19 +281,33 @@ extension Imaging {
         var cameraFile: Data?
         let image: CGImage
         if let bytes {
-            if CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString {
-                guard bytes.suffix(2).elementsEqual([0xff, 0xd9]) || Self.hasJPEGEnd(bytes) else {
-                    throw Failure("The JPEG is damaged or incomplete.")
-                }
-                _ = try Self.checkedJPEG(source, subsample: 8)
-            }
-            guard let embedded = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
+            let jpeg = CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString
+            let damaged = Failure("The JPEG is damaged or incomplete.")
+            if jpeg, !bytes.suffix(2).elementsEqual([0xff, 0xd9]), !Self.hasJPEGEnd(bytes) { throw damaged }
+            try Task.checkCancellation()
+            // A separate embedded JPEG says nothing about the main scan.
+            // Otherwise ImageIO already reads that scan to make the tile.
+            var options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageIfAbsent: !jpeg,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: 640,
                 kCGImageSourceShouldCacheImmediately: true
-            ] as CFDictionary) else { throw Failure("Cannot open the preview for \(input.lastPathComponent).") }
-            image = embedded
+            ]
+            if let embedded = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                try Task.checkCancellation()
+                if jpeg { _ = try Self.checkedJPEG(source, subsample: 8) }
+                image = embedded
+            } else if jpeg {
+                try Task.checkCancellation()
+                options[kCGImageSourceCreateThumbnailFromImageAlways] = true
+                guard let scan = CGImageSourceCreateWithData(bytes as CFData, nil),
+                      let tile = CGImageSourceCreateThumbnailAtIndex(scan, 0, options as CFDictionary),
+                      CGImageSourceGetStatusAtIndex(scan, 0) == .statusComplete else { throw damaged }
+                image = tile
+            } else {
+                throw Failure("Cannot open the preview for \(input.lastPathComponent).")
+            }
+            try Task.checkCancellation()
             dngDigest = Self.dngDigest(input, bytes)
             if Self.raw.contains(input.pathExtension.lowercased()) { corrections = LensCorrections.read(bytes) }
         } else {

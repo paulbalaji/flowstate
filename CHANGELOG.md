@@ -17,6 +17,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - In Develop, Fit shows high ISO RAW photos sooner and brings in finer detail gradually.
 - Texture and sharpening respond faster at 100% on RAW photos when the colour stays the same.
 
+### Fixed
+
+- Stopping Add while a large JPEG is opening no longer reports a drive failure.
+
 ## [0.7.0] - 2026-12-28
 
 ### Before you update

@@ -1187,8 +1187,13 @@ private enum Interruption { case cancel, abandon, move }
         _ = try VerifiedMove.verify([(live, moved)])
     } else {
         rate([pending.id], 0)
-        if interruption == .abandon { lib.abandonJob() }
-        else { lib.job?.cancel() }
+        if interruption == .abandon {
+            // Exercise the 500 ms deadline without depending on JPEG speed.
+            lib.abandonJob()
+            guard lib.unfinished == nil, !lib.status.contains("drive") else {
+                throw Failure("Stopping Add blamed a healthy drive or left stale progress")
+            }
+        } else { lib.job?.cancel() }
         try waitFor("Add did not stop") { lib.job == nil }
         guard !lib.photos.contains(where: { $0.id == pending.id }) else { throw Failure("Kept a discarded photo") }
         undo.undo()

@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import os
 
 // All projects, including their independent export and preview actors, share
@@ -108,10 +109,20 @@ package struct PhotoBudget {
 }
 
 extension Imaging {
-    package nonisolated func startPhoto(_ photo: Photo, _ work: PhotoBudget.Work,
+    @concurrent package nonisolated func startPhoto(_ photo: Photo, _ work: PhotoBudget.Work,
                                         bytesPerPixel: Int = 32) async -> @Sendable () -> Void {
-        let bytes = Double(photo.width) * Double(photo.height) * Double(bytesPerPixel)
-        let cost = UInt64(min(12e9, max(64e6, bytes)))
+        // Pending photos have no dimensions. RAW Add reads the embedded
+        // picture, but a small PNG or JPEG can expand to a full frame.
+        var pixels = Double(photo.width) * Double(photo.height)
+        if photo.needsDetails, !photo.isRaw, !Task.isCancelled,
+           let source = CGImageSourceCreateWithURL(photo.url as CFURL, nil),
+           let header = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           let width = header[kCGImagePropertyPixelWidth] as? Int,
+           let height = header[kCGImagePropertyPixelHeight] as? Int {
+            pixels = Double(width) * Double(height)
+        }
+        let bytes = max(64e6, pixels * Double(bytesPerPixel)) + Double(photo.pendingStamp?.size ?? 0)
+        let cost = UInt64(min(12e9, max(0, bytes)))
         return await PhotoBudget.start(work, bytes: cost, memory: memory)
     }
 }

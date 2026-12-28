@@ -618,8 +618,8 @@ package actor Imaging {
         ] as CFDictionary)
     }
 
-    // Thumbnail creation can succeed even if the scan ends early. Add
-    // validates at one eighth size. Develop keeps the validated pixels.
+    // A separate embedded thumbnail can survive a truncated main scan.
+    // Validate that scan at one eighth size. Develop keeps full pixels.
     static func checkedJPEG(_ source: CGImageSource, subsample: Int) throws -> CGImage {
         let options = [kCGImageSourceShouldCacheImmediately: true, kCGImageSourceSubsampleFactor: subsample] as CFDictionary
         guard let image = CGImageSourceCreateImageAtIndex(source, 0, options),

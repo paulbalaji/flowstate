@@ -2018,6 +2018,8 @@ final class Library {
         jobGeneration += 1
         self.job = nil
         jobWait = nil
+        unfinished = nil
+        let adding = incoming?.copied == false
         finishAdding()
         worker = Imaging(previews: catalogue.previews, memory: viewer.memory)
         exporting = [:]
@@ -2032,6 +2034,9 @@ final class Library {
         let names = journal?.pending.sorted().joined(separator: ", ") ?? workingFile ?? ""
         journal = nil
         workingFile = nil
+        // Add never writes the original. Its readers may still be decoding
+        // bytes in memory, so a slow cancellation says nothing about the drive.
+        if adding { status = "Cancelled"; return }
         status = "The drive isn’t responding. " + (names.isEmpty
             ? "Check the files before trying again."
             : "The state of \(names) is unknown. Check before trying again.")
@@ -2229,7 +2234,12 @@ final class Library {
                 catch { queue.finish(failed: 1); failures.append("\(file.path) · \(error.localizedDescription)") }
             }
         }
-        guard generation == jobGeneration else { return }
+        // An abandoned group can drain after another Add starts. Only
+        // release its own provisional records in that case.
+        guard generation == jobGeneration else {
+            await viewer.finishAdding(listed)
+            return
+        }
         unfinished = nil
         await viewer.finishAdding()
         failures += await captureFailures
