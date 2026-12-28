@@ -874,18 +874,24 @@ package actor Imaging {
         return data as Data
     }
 
-    // Develop supplies tightly packed ProPhoto16. Share its pages with Metal
-    // and use the same opaque sRGB pixels for compression and Find Original.
-    static func jpegRGB(_ source: CGImage) throws -> CGImage {
-        let w = source.width, h = source.height
-        guard let input = source.dataProvider?.data, CFDataGetLength(input) == w * h * 8,
-              let src = CFDataGetBytePtr(input), let pages = withExtendedLifetime(input, { sg_jpeg_rgb(src, w * h) })
-        else { throw Failure("Cannot prepare the JPEG.") }
-        let pixels = Data(bytesNoCopy: pages, count: w * h * 4, deallocator: .custom { sg_pages_release($0, $1) })
+    // Develop supplies tightly packed ProPhoto16. The encoder and Find
+    // Original share the converted pages, including at maximum JPEG quality.
+    static func exportRGB(_ source: CGImage, tiff: ExportSpace?) throws -> CGImage {
+        if tiff == .proPhoto { return source }
+        let w = source.width, h = source.height, depth = tiff == nil ? 8 : 16
+        let stride = w * (tiff == nil ? 4 : 8)
+        let layout = tiff == nil ? CGImageAlphaInfo.noneSkipLast.rawValue
+            : CGBitmapInfo.byteOrder16Little.rawValue | source.alphaInfo.rawValue
+        guard let space = tiff == .displayP3 ? CGColorSpace(name: CGColorSpace.displayP3) : rgb,
+              let input = source.dataProvider?.data, CFDataGetLength(input) == w * h * 8,
+              let src = CFDataGetBytePtr(input),
+              let pages = withExtendedLifetime(input, { sg_export_rgb(src, w * h, tiff != nil, tiff == .displayP3) })
+        else { throw Failure("Cannot prepare the image.") }
+        let pixels = Data(bytesNoCopy: pages, count: h * stride, deallocator: .custom { sg_pages_release($0, $1) })
         guard let provider = CGDataProvider(data: pixels as CFData),
-              let image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: rgb,
-                                  bitmapInfo: .init(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: provider,
-                                  decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { throw Failure("Cannot prepare the JPEG.") }
+              let image = CGImage(width: w, height: h, bitsPerComponent: depth, bitsPerPixel: depth * 4, bytesPerRow: stride,
+                                  space: space, bitmapInfo: .init(rawValue: layout), provider: provider,
+                                  decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { throw Failure("Cannot prepare the image.") }
         return image
     }
 

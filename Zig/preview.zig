@@ -595,15 +595,16 @@ fn bufferPasses(camera: ?*?*CameraBuffer, plan: *Plan, src: []const u8, destinat
     return error.Metal;
 }
 
-pub export fn sg_jpeg_rgb(source: [*]const u8, count: usize) ?[*]u8 {
+pub export fn sg_export_rgb(source: [*]const u8, count: usize, tiff: bool, display_p3: bool) ?[*]u8 {
     if (count == 0 or count > std.math.maxInt(u32)) return null;
     // Data can store tiny crops inline instead of keeping the original pages.
     const src = source[0 .. count * 8];
     const copy = if (@intFromPtr(source) % std.heap.pageSize() != 0) allocator.dupe(u8, src) catch return null else null;
     defer if (copy) |bytes| allocator.free(bytes);
-    const dst = @import("pages.zig").buffer(allocator, u8, count * 4) catch return null;
+    const stride: usize = if (tiff) 8 else 4;
+    const dst = @import("pages.zig").buffer(allocator, u8, count * stride) catch return null;
     var plan = Plan{};
-    plan.add("jpegRGB", 0, count, 1, .{ 0, 1, 0, 0 }, @as(u32, 0));
+    plan.add("exportRGB", 0, count, 1, .{ 0, 1, 0, 0 }, [2]u32{ @intFromBool(tiff), @intFromBool(display_p3) });
     _ = bufferPasses(null, &plan, copy orelse src, dst, &.{}) catch {
         @import("pages.zig").discard(allocator, dst);
         return null;

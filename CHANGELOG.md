@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - JPEG exports keep full colour resolution at every quality and release more memory when they finish. New exports start at 80%. Saved settings keep their quality. At 92% files can be larger than before. At 100% the Mac still encodes the photo.
+- Display P3 and sRGB TIFFs keep more colour precision.
 - JPEGs with more keywords than fit in the IPTC block keep them in XMP.
 - Start with **New Project…** or drop photos, a folder or a card on Projects. Choose a name and a folder, then press Return to continue to Import.
 - Earlier photos you added without naming a project are in **Photos.flowstate** in `~/Pictures/flowstate`, with **Photos Backup.flowstate** beside it. If the name is taken, look for **Photos 2**. To go back, open the backup in your previous version of flowstate.

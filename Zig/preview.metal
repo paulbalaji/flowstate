@@ -1501,17 +1501,23 @@ kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[b
     else dst[i] = encode(v, t);
 }
 
-// The working and sRGB profiles' D50 primaries, combined as inverse(sRGB) * working.
-// Unassociate before the transfer curves and put transparency on white in sRGB.
-kernel void jpegRGB(device const ushort4 *src [[buffer(0)]], device uchar4 *dst [[buffer(1)]],
-                    uint i [[thread_position_in_grid]]) {
+// D50 ICC primaries, inverse(destination) * working. Both destinations
+// use the sRGB transfer curve. Only JPEG puts transparency on white.
+kernel void exportRGB(device const ushort4 *src [[buffer(0)]], device uchar4 *dst [[buffer(1)]],
+                      constant uint2 &format [[buffer(5)]], uint i [[thread_position_in_grid]]) {
+    bool tiff = format.x, displayP3 = format.y;
     float4 pixel = float4(src[i]);
     float3 v = pow(pixel.rgb / max(1.f, pixel.a), 461.f / 256.f);
-    float3 rgb = saturate(float3(dot(v, float3(2.034108421f, -.727685457f, -.306646278f)),
-                                 dot(v, float3(-.228782271f, 1.231842840f, -.002904299f)),
-                                 dot(v, float3(-.008538517f, -.153279664f, 1.161544874f))));
+    float3 rgb = saturate(displayP3
+        ? float3(dot(v, float3(1.632446525f, -.379689747f, -.252756778f)),
+                 dot(v, float3(-.153690285f, 1.166705034f, -.013014749f)),
+                 dot(v, float3(.010402231f, -.062835534f, 1.052433303f)))
+        : float3(dot(v, float3(2.034108421f, -.727685457f, -.306646278f)),
+                 dot(v, float3(-.228782271f, 1.231842840f, -.002904299f)),
+                 dot(v, float3(-.008538517f, -.153279664f, 1.161544874f))));
     float3 code = select(12.92f * rgb, 1.055f * pow(rgb, 1.f / 2.4f) - .055f, rgb > .0031308f);
-    dst[i] = uchar4(uchar3(round(255 * mix(float3(1), code, pixel.a / 65535.f))), 255);
+    if (tiff) reinterpret_cast<device ushort4 *>(dst)[i] = ushort4(ushort3(round(code * pixel.a)), src[i].a);
+    else dst[i] = uchar4(uchar3(round(255 * mix(float3(1), code, pixel.a / 65535.f))), 255);
 }
 
 // The source texture holds sRGB codes in photo order, top row first.
