@@ -126,10 +126,8 @@ private let windowIdentifier = "com.paulbalaji.flowstate.windowcheck"
     let earlier = NSWindow(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: true)
     earlier.isReleasedWhenClosed = false
     earlier.setFrame(earlierFrame, display: false)
-    let key = "NSWindow Frame main" as CFString, app = windowIdentifier as CFString
-    CFPreferencesAppSynchronize(app)
-    guard CFPreferencesCopyAppValue(key, app) != nil else { throw Failure("macOS keeps the window’s place under another name") }
-    CFPreferencesSetAppValue(key, earlier.frameDescriptor as CFString, app)
+    let app = windowIdentifier as CFString
+    CFPreferencesSetAppValue("NSWindow Frame main" as CFString, earlier.frameDescriptor as CFString, app)
     CFPreferencesAppSynchronize(app)
     for step in ["expect a window, minimise", minimisedStep] { try start(step) }
     return true
@@ -195,8 +193,6 @@ private let windowIdentifier = "com.paulbalaji.flowstate.windowcheck"
         if step == closeStep {
             // Nothing to close if an earlier run left none and the app opens none.
             try? await wait("") { behind && window != nil }
-            // macOS only keeps the place of a window that moved.
-            window?.setFrame(earlierFrame.offsetBy(dx: 20, dy: 20), display: false)
             window?.close()
             try await wait("The window does not close") { window?.isVisible != true }
         } else if step == minimisedStep {
@@ -212,8 +208,8 @@ private let windowIdentifier = "com.paulbalaji.flowstate.windowcheck"
             let title = window.frame.height - window.contentLayoutRect.height, lights = window.standardWindowButton(.closeButton).map { $0.convert($0.bounds, to: nil) } ?? .zero
             guard window.styleMask.contains(.fullSizeContentView), window.titlebarAppearsTransparent, window.titleVisibility == .hidden,
                   title == TopBar.height, abs(lights.midY - (window.frame.height - title / 2)) <= 0.5,
-                  window.contentMinSize == WorkspaceLayout.minimum || window.minSize == WorkspaceLayout.minimum else {
-                throw Failure("The bar is \(TopBar.height) high, macOS’s \(title) with buttons at \(lights). Smallest \(window.minSize), content \(window.contentMinSize)")
+                  window.minSize == CGSize(width: WorkspaceLayout.minimum.width, height: WorkspaceLayout.minimum.height + title) else {
+                throw Failure("The bar is \(TopBar.height) high, macOS’s \(title) with buttons at \(lights). Smallest \(window.minSize)")
             }
             window.miniaturize(nil)
             try await wait("The window cannot be minimised") { window.isMiniaturized }
