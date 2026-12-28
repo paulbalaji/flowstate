@@ -236,6 +236,11 @@ package actor Imaging {
             } else { waitingThumbnails.removeFirst().resume() }
         }
         try Task.checkCancellation()
+        // A new canvas frame takes priority over missing filmstrip tiles.
+        // A saved picture has already returned without waiting above.
+        while let canvasDrawn, canvasDrawn + .milliseconds(200) > .now {
+            try await Task.sleep(until: canvasDrawn + .milliseconds(200))
+        }
         // Give the first visible tiles a quick picture. Count only time
         // spent waiting for a place, never time spent decoding the photo.
         let refine = settle.map { $0 <= .now } ?? false
@@ -245,11 +250,6 @@ package actor Imaging {
         let release = await startPhoto(photo, .grid)
         defer { release() }
         try Task.checkCancellation()
-        // During a Develop drag, keep filmstrip updates on the usual
-        // queue so concurrent JPEG conversions do not stall the canvas.
-        if let canvasDrawn, canvasDrawn.duration(to: .now) < .milliseconds(350) {
-            return try await thumbnails.loadThumbnail(photo, refine: refine)
-        }
         // Keep the RAW queue clear while up to three JPEG decoders draw.
         if jpegReaders.count < 3 { jpegReaders.append(previewReader()) }
         let reader = jpegReaders[nextReader]
