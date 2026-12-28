@@ -53,6 +53,23 @@ package final class EngineFrame: @unchecked Sendable {
     // A filtered or repaired plane borrows its source's calibration.
     private let source: EngineFrame?
 
+    init?(restoring bytes: inout Data, size: Int, colour: RawColour) {
+        var dimensions = [Int](repeating: 0, count: 4)
+        guard let frame = bytes.withUnsafeMutableBytes({
+            sg_raw_restore($0.bindMemory(to: UInt8.self).baseAddress, size, &dimensions)
+        }) else { return nil }
+        var settings = sg_raw_settings()
+        guard sg_raw_as_shot(frame, nil, 0, &settings) == 0 else {
+            sg_raw_release(frame)
+            return nil
+        }
+        source = nil
+        self.colour = colour
+        repairs = nil
+        originalSize = CGSize(width: dimensions[2], height: dimensions[3])
+        (handle, width, height, asShot) = (frame, dimensions[0], dimensions[1], settings)
+    }
+
     init(_ raw: Data) throws {
         try Task.checkCancellation()
         var frame: OpaquePointer?, w = 0, h = 0
@@ -267,6 +284,10 @@ private final class NativeGuides: @unchecked Sendable {
 // and one photo at a time. The engine cannot stop part way. A photo that is no
 // longer wanted leaves the queue before it reads the original.
 package actor EngineQueue {
+    nonisolated let reductions: RawPreviews
+
+    init(previews: URL) { reductions = RawPreviews(previews) }
+
     private struct Cache {
         // The reduced frame as decoded, and its latest repairs.
         var frames = [(digest: String, frame: EngineFrame, repaired: EngineFrame?)]()
@@ -303,6 +324,7 @@ package actor EngineQueue {
 
     package func memoryPressure(_ active: Bool) {
         underPressure = active
+        reductions.memoryPressure(active)
         if active { endPan() }
     }
 
@@ -497,11 +519,22 @@ package actor EngineQueue {
         if unsupported(photo.digest), let reason = failure(photo.digest) { return (.failed(reason), nil) }
         guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return (.offline, nil) }
         do {
-            let (original, frame) = try autoreleasepool {
+            let full: EngineFrame?
+            let frame: EngineFrame
+            if let stored = reductions.read(photo, stamp: stamp) {
+                full = nil
+                frame = stored
+                if keep { retainOnly(photo.digest) }
+            } else {
                 var plain = photo.edits
                 plain.repairs = nil
-                let original = try native(photo, keep: keep)
-                return try (original, original.preview(plain))
+                let fresh = original?.digest != photo.digest
+                let native = try native(photo, keep: keep)
+                full = native
+                frame = try native.preview(plain)
+                try Task.checkCancellation()
+                // Only a fresh decode verified the digest against this file.
+                if fresh { reductions.save(frame, for: photo, stamp: stamp) }
             }
             try Task.checkCancellation()
             cache.withLock { cache in
@@ -510,7 +543,7 @@ package actor EngineQueue {
                 if cache.frames.count == Self.limit { cache.frames.removeFirst() }
                 cache.frames.append((photo.digest, frame, nil))
             }
-            return (.ready, original)
+            return (.ready, full)
         } catch is CancellationError { throw CancellationError() }
         catch {
             try Task.checkCancellation()

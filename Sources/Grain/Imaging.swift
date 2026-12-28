@@ -344,7 +344,7 @@ package actor Imaging {
 
     private init(previews: URL, memory: UInt64, saved: SavedPreviews, sharing viewer: Imaging?) {
         self.saved = saved
-        engine = viewer?.engine ?? EngineQueue()
+        engine = viewer?.engine ?? EngineQueue(previews: previews)
         frames = viewer?.frames ?? OSAllocatedUnfairLock(initialState: [:])
         unreadable = viewer?.unreadable ?? OSAllocatedUnfairLock(initialState: [])
         self.previews = previews
@@ -357,7 +357,7 @@ package actor Imaging {
     }
 
     init(exportingWith worker: Imaging) {
-        engine = EngineQueue()
+        engine = EngineQueue(previews: worker.previews)
         frames = OSAllocatedUnfairLock(initialState: [:])
         unreadable = OSAllocatedUnfairLock(initialState: [])
         context = worker.context
@@ -454,7 +454,9 @@ package actor Imaging {
         try autoreleasepool {
             let image: CGImage
             if photo.isRaw {
-                image = try cameraPreview(Self.verifiedOriginal(photo), edits: photo.edits)
+                let frame = try EngineFrame(Self.verifiedOriginal(photo)).forLoupe(photo.edits)
+                image = try develop(frame, edits: photo.edits, edge: 2048)
+                engine.reductions.save(frame, for: photo, stamp: stamp)
             } else {
                 guard try stamp.verifiedDigest(photo.url) == photo.digest else { throw Failure.changedOriginal }
                 image = try savedPicture(photo.url)

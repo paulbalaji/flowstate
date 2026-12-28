@@ -260,8 +260,7 @@ private func replace(_ url: URL, confirmed: FileStamp, previousDigest: String,
         // FAT32 can report a successful swap while overwriting the old file.
         let folder = URL(filePath: url.deletingLastPathComponent().path, directoryHint: .isDirectory)
         let swaps = try folder.resourceValues(forKeys: [.volumeSupportsSwapRenamingKey]).volumeSupportsSwapRenaming == true
-        // A same-size rewrite can share both timestamps on a coarse clock.
-        try await checkConfirmed(requireDigest: confirmed.nanos % 1_000_000 == 0 && confirmed.changeNanos % 1_000_000 == 0)
+        try await checkConfirmed(requireDigest: confirmed.coarseTimes)
         try Task.checkCancellation()
         if !swaps || renameatx_np(directory, staged.lastPathComponent, directory, url.lastPathComponent, UInt32(RENAME_SWAP)) != 0 {
             guard !swaps || errno == ENOTSUP || errno == EOPNOTSUPP else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }

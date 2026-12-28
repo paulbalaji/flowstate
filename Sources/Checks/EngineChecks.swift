@@ -328,6 +328,9 @@ extension Checks {
         photo.edits = photo.initialEdits
         let previews = folder.appending(path: UUID().uuidString)
         try files.createDirectory(at: previews, withIntermediateDirectories: false)
+        // A reduction may finish while these edits replace each other.
+        // Keep its directory in every check for unrelated files.
+        try files.createDirectory(at: previews.appending(path: "Reductions"), withIntermediateDirectories: false)
         func names() throws -> [String] { try files.contentsOfDirectory(atPath: previews.path).sorted() }
         func grid(_ viewer: Imaging, _ exposure: Double, copy: String? = nil) async throws -> String {
             var photo = photo
@@ -346,10 +349,10 @@ extension Checks {
         let first = try await grid(viewer, 0.5)
         try expect(try await grid(viewer, 0.5, copy: "copy") == first, "a virtual copy shares a picture")
         let second = try await grid(viewer, 1)
-        try expect(try names() == ([earlier, first, second] + grids).sorted(), "an edit keeps pictures from other sessions and other copies")
+        try expect(try names() == (["Reductions", earlier, first, second] + grids).sorted(), "an edit keeps pictures from other sessions and other copies")
         _ = try await viewer.preview(photo, edge: 640, original: true)
         _ = try await grid(viewer, 1, copy: "copy")
-        try expect(try grids.count == 2 && names() == ([earlier, second] + grids).sorted(), "an edit removes the picture it replaces")
+        try expect(try grids.count == 2 && names() == (["Reductions", earlier, second] + grids).sorted(), "an edit removes the picture it replaces")
 
         // Try can ask for the look that a copy already has. The photo still needs its own picture.
         _ = try await grid(viewer, 2, copy: "copy")
@@ -365,7 +368,7 @@ extension Checks {
         for name in [old, String(embedded), stranger] { try Data("old".utf8).write(to: previews.appending(path: name)) }
         photo.edits.exposure = 1
         _ = try await Imaging(previews: previews, alone: { true }).preview(photo, edge: 2048)
-        try expect(try names() == ([earlier, exact, String(embedded), stranger] + grids).sorted(),
+        try expect(try names() == (["Reductions", earlier, exact, String(embedded), stranger] + grids).sorted(),
                    "an exact preview replaces the grid's and the one from 0.5.0, and no other file")
 
         // Undo can ask for a picture that is gone after the drive is lost too.
