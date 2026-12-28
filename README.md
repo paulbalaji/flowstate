@@ -2,7 +2,7 @@
 
 Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the catalogue. Your originals stay untouched.
 
-**[Download 0.5.2](https://github.com/paulbalaji/flowstate/releases/tag/v0.5.2)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
+**[Download 0.6.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.6.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
 New in 0.5.0: [masks, Heal, Glow, and Auto and guides in Transform](#heal-masks-glow-and-transform), [faster culling](#check-focus-and-compare-photos) and [importing a Lightroom Classic catalogue](#import-a-lightroom-classic-catalogue).
 
@@ -105,7 +105,7 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
-git clone --branch v0.5.2 https://github.com/paulbalaji/flowstate.git
+git clone --branch v0.6.0 https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
 .build/toolchain/bin/python -m pip install ziglang==0.17.1
