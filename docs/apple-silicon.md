@@ -315,3 +315,16 @@ but saved just 6 ms. The first screen including Add improved 1.00×,
 below the 1.30× gate. Reverted. Investigate reference reads and metadata
 before adding more thumbnail workers. This excludes catalogue publication,
 window presentation and the later background Loupe pass.
+
+### Grid after adding 60 RAWs
+
+Keep Grid as it is. At `2492c98b` we traced Add and selecting the last
+photo as soon as Add finished, in a 1,320 × 830 workspace with 242 pt
+thumbnails. Three full rows of three and the filmstrip accounted for all
+18 distinct photos requested at the start. At the end, Grid also showed
+a sliver of a fourth row. All 30 completed requests after the jump used
+camera thumbnails for the last 18 photos. Twelve appeared in both Grid
+and the filmstrip. We found no earlier rows holding up the destination
+screen. This was a check of request order, with no change to time against
+the 1.5× target. Sharing reads between Grid and the filmstrip would be a
+different experiment.
