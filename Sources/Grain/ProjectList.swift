@@ -85,7 +85,7 @@ package struct ProjectSummary: Codable, Equatable, Sendable {
 }
 
 package enum ProjectPlace: Equatable, Sendable {
-    case ready(URL, ProjectIdentity), disconnected, missing
+    case ready(URL, ProjectIdentity), disconnected, missing, newer
     /// The drive is there but doesn't answer.
     case stalled
 }

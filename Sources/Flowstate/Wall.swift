@@ -68,7 +68,7 @@ struct Wall: View {
     private var tools: some View {
         HStack(spacing: 8) {
             Group {
-                Button("New Project…") { projects.choose(create: true) }.help("New project (⌥⌘N)")
+                if !records.isEmpty { Button("New Project…") { projects.choose(create: true) }.help("New project (⌥⌘N)") }
                 Button("Open Other…") { projects.choose(create: false) }.help("Open a project that isn’t here (⌘O)")
             }.disabled(projects.locked != nil)
             Group {
@@ -157,7 +157,7 @@ private struct ProjectTile: View {
                     if let picture { Image(decorative: picture, scale: 2).resizable() }
                     else if record.summary?.photos == 0 { Text("No photos yet") }
                     // Without a picture of a project that was read, there's nothing to show, as with only rejects.
-                    else if record.summary == nil { Text("Preview unavailable") }
+                    else if record.summary == nil, record.picture == nil { Text("Preview unavailable") }
                 }.frame(width: layout.picture_width, height: layout.picture_height)
                 HStack(spacing: 6) {
                     Text(record.name).font(.system(size: Style.heading, weight: .semibold))
@@ -234,6 +234,7 @@ struct ProjectWords: Equatable {
         guard !current else { return }
         switch place {
         case .disconnected: first = "Connect \(record.drive ?? "the drive") to open"
+        case .newer: first = "Update flowstate to open"
         case .missing: first = "Project file not found"
         case .stalled: first = "\(record.drive ?? "The drive") isn’t responding"
         case .ready, nil: return

@@ -288,7 +288,9 @@ pub export fn sg_catalogue_open(path: [*:0]const u8, create: bool, newest: i64, 
 }
 
 pub export fn sg_catalogue_read(path: [*:0]const u8, newest: i64, out: *?*Catalogue) i32 {
-    return status((make(newest, out) orelse return -1).read(path));
+    const self = make(newest, out) orelse return -1;
+    self.read(path) catch return if (self.message == newer_failure.ptr) -2 else -1;
+    return 0;
 }
 
 // Only a verified copy with no user content can be discarded.

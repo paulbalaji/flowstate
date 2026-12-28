@@ -77,6 +77,7 @@ final class Projects {
 
     // MARK: The screen with every project
 
+    var dropping = false
     /// Asked for while a project is open. Without one it shows anyway.
     private var wall = false
     var showsWall: Bool { wall || library == nil }
@@ -135,7 +136,12 @@ final class Projects {
         mounted = ProjectList.mountedDrives()
         for record in list.records {
             Task {
-                let place = await ProjectList.find(record)
+                let isCurrent = current == record.id
+                let place = await ProjectList.find(record) { record in
+                    let place = ProjectList.look(for: record)
+                    if !isCurrent, case .ready(let file, _) = place, Catalogue.isNewer(file) { return .newer }
+                    return place
+                }
                 places[record.id] = place
                 if case .ready(let file, let found) = place { list.update(record, seen: file, found) }
             }

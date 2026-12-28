@@ -5,27 +5,27 @@ import SwiftUI
 struct FirstProject: View {
     let projects: Projects
     let layout: sg_wall
-    @ViewState private var dropping = false
     @ViewState private var mounted: URL?
+    @ViewState private var hovering = false
+    @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(spacing: layout.spacing) {
-            Button("New Project…") { projects.choose(create: true) }
-                .buttonStyle(StudioButtonStyle(primary: true))
-                .keyboardShortcut(.defaultAction)
-                .frame(width: layout.picture_width, height: layout.picture_height)
-                .background(Color(white: 30 / 255))
-                .padding(8)
-                .overlay { if dropping { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.active, lineWidth: 1.5) } }
-            Text("Create a project or drop photos, a folder or a card here.")
+        Button { projects.choose(create: true) } label: {
+            VStack(spacing: layout.spacing) {
+                FlatButtonBody(look: ControlLook(hovering: hovering, focused: focused), primary: true) {
+                    Text("New Project…").font(.system(size: Style.body, weight: .medium)).padding(.horizontal, 11)
+                }
+                Text("Create a project or drop photos, a folder or a card here.")
+                    .multilineTextAlignment(.center).padding(.horizontal, 8)
+            }
+            .frame(width: layout.picture_width, height: layout.picture_height)
+            .background(Color(white: 30 / 255))
+            .padding(8)
+            .overlay { if projects.dropping { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.active, lineWidth: 1.5) } }
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain).keyboardShortcut(.defaultAction).focused($focused).onHover { hovering = $0 }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .dropDestination(for: URL.self) { urls, _ in
-            guard !projects.busy, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
-            DispatchQueue.main.async { projects.choose(create: true, importing: urls) }
-            return true
-        } isTargeted: { dropping = $0 }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) {
             mounted = $0.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL
         }
@@ -37,6 +37,21 @@ struct FirstProject: View {
                   !Task.isCancelled, !projects.busy, NSApp.modalWindow == nil else { return }
             projects.choose(create: true, importing: [card.appending(component: "DCIM", directoryHint: .isDirectory)])
         }
+    }
+}
+
+/// The top and bottom bars accept the same drop as the tile.
+struct FirstDrop: ViewModifier {
+    let projects: Projects
+
+    func body(content: Content) -> some View {
+        if projects.library == nil && projects.list.records.isEmpty {
+            content.dropDestination(for: URL.self) { urls, _ in
+                guard !projects.busy, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
+                DispatchQueue.main.async { projects.choose(create: true, importing: urls) }
+                return true
+            } isTargeted: { projects.dropping = $0 }
+        } else { content }
     }
 }
 

@@ -68,7 +68,7 @@ struct MainView: View {
                 .onDisappear { if !projects.opening, library.keepTool() { library.savePosition() } }
                 .id(ObjectIdentifier(library))
             } else { Wall(projects: projects, onBar: onBar) }
-        }
+        }.modifier(FirstDrop(projects: projects))
     }
 }
 

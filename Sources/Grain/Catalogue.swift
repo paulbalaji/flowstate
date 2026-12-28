@@ -460,6 +460,13 @@ package final class Catalogue {
         return photos
     }
 
+    package static func isNewer(_ file: URL) -> Bool {
+        guard !needsRecovery(file) else { return false }
+        var handle: OpaquePointer?
+        defer { sg_catalogue_close(handle) }
+        return sg_catalogue_read(file.path, Int64(Rendering.current), &handle) == -2
+    }
+
     private static func needsRecovery(_ file: URL) -> Bool {
         ["-journal", "-wal", "-shm"].contains { suffix in
             var info = stat()
