@@ -84,12 +84,16 @@ struct ImportBrowser: View {
                             }
                         }
                     }
+                    // The destination has room for only a few rows. A mounted drive
+                    // must never move the folder under the pointer as the list loads.
+                    let destination = importing && foundCard == nil
+                    let folders = destination && !selected ? BrowserPlace.places : children
+                    if destination, !folders.isEmpty { group("Folders", folders) }
                     let drives = volumes.filter { foundCard == nil || (!$0.card && !sources.contains($0.url)) }
                     if !drives.isEmpty { group(importing ? "Drives" : "Volumes", drives) }
-                    if !importing || foundCard != nil { group("Places", BrowserPlace.places) }
+                    if !destination { group("Places", BrowserPlace.places) }
                     if loading != nil { message("Reading folders…") }
-                    let folders = importing && !selected && foundCard == nil ? BrowserPlace.places : children
-                    if !folders.isEmpty { group("Folders", folders) }
+                    if !destination, !folders.isEmpty { group("Folders", folders) }
                     if !recent.isEmpty {
                         group("Recent folders", recent.map { BrowserPlace(url: $0, name: $0.lastPathComponent) })
                     }
