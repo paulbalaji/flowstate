@@ -1010,31 +1010,4 @@ One trace at `296d24c2` took 414 ms. Reading the prepared camera frame through i
 
 One experiment to try next on an unmasked frame is to run the existing CPU Contrast and endpoint tables on completed rows while Metal profiles the next band. `profileRect` already divides the 6,336 rows into 25 submissions. Overlapping half of the 29 ms would save about 14 ms. This is an estimate. It assumes the tables are built once and the CPU and GPU have enough shared memory bandwidth.
 
-## Full-size RAW on Metal (#141)
-
-**Scaling the existing Fit passes by pixel count misses a 2× speedup for both first sharp detail and a single JPEG.** We stopped before joining the RAW kernels. This is an estimate of that design on one Mac.
-
-At `61efbc21` we timed one ISO 100 RAW per camera with the shoot's 100% edits throughout, including the first Fit. Same 1,920 × 1,280 offscreen viewport, no masks, warm storage. M5 Pro 48 GiB, macOS 27.3.1, Zig 0.17.1 safe and Swift 6.4.4 release. Medians of five after warm-up in a quiet slot. Fresh preparation per Fit and per export, zoom from prepared Fit, alternating view and export order. Each JPEG includes planning through publication at quality 0.92. Peak process footprints across the rounds were 2,502 MB and 1,558 MB.
-
-| Measured per photo | Q3 ms | α7 IV ms | Q3 CPU s | α7 IV CPU s |
-|---|---:|---:|---:|---:|
-| First Fit | 515 | 253 | 4.46 | 1.66 |
-| First sharp 100% | 410 | 238 | 3.38 | 1.82 |
-| JPEG export | 1,166 | 637 | 7.94 | 3.53 |
-
-The full-size camera profile and ProPhoto delivery already use Metal. The 30 dispatches from profile through delivery at Fit occupied 13.22 ms on the Q3 and 13.40 ms on the Sony, excluding CPU submission and waits. Multiplying by the native to Fit pixel ratios of 21.61 and 11.71 gives **286 and 157 ms**. The 2× budgets for zoom are 205 and 119 ms. Even subtracting scene statistics and the entire final delivery pass from a separate per-dispatch trace gives about 241 and 140 ms. Actual native costs could differ as the working set, filter radii and guide sizes change.
-
-For a single export, add the measured read through unpack (110 and 58 ms), ImageIO encoding (82 and 47 ms) and time after encoding (171 and 98 ms). Even with free reconstruction, lens correction, metering, colour noise and output conversion, the estimates reach **649 and 360 ms** against budgets of 583 and 318 ms. On the Q3 the interval from unpacked samples through ProPhoto delivery measured 776 ms. A 2.5× target leaves 310 ms for that work. The previous plain float Bayer and lens command alone took 116 ms on a different, high ISO Q3. With that allowance, profile through delivery would have to fit below 195 ms before any other work.
-
-Measure the signature and file publication separately before changing the encoder. The time from finishing the JPEG in memory to finishing the export exceeded encoding time on both photos. Two concurrent exports may overlap those costs.
-
-### Plain float reconstruction and strong edits
-
-We checked the earlier Q3 prototype at `fe49861a` separately. Two previously studied ISO 100 inputs, one a stress variant, each had 60,318,720 pixels. Use the same Colour processing after both reconstructions. Compare ProPhoto RGB16 before JPEG in D50 Lab. The stress edit was +3 EV, Shadows +100, Highlights −100, Texture and Clarity +60, 9,500 K and Tint +70.
-
-| Photo | Lens maximum / 65,535 | As Shot p99.9 ΔE00 | Stress p99.9 ΔE00 | Stress peak ΔE00 | Stress pixels ≥ 1 ΔE00 |
-|---|---:|---:|---:|---:|---:|
-| Stress variant | 1,587 | 0.023 | 0.016 | 9.65 | 1,133 |
-| Shoot Q3 | 951 | 0.013 | 0.007 | 5.84 | 511 |
-
-The largest channel error after lens correction did not locate the worst finished colour. On the stress variant they were at (7733, 2144) and (6197, 2114). No obvious new fringe, seam or area change in the worst 144 × 144 crops viewed at 200%. Sparse outliers remained. These two files clear the percentile threshold of 1. They cannot establish imperceptibility across scenes, high ISO or GPU families. The decision to stop was based on the timing estimate.
+For #141, reject projecting from an idle Fit by pixel count. Full-size profile through delivery took 113 ms on the Q3 and 65 ms on the α7 IV with reused buffers, against projections of 286 and 157 ms.
