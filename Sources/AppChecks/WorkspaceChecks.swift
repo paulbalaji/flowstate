@@ -2109,10 +2109,10 @@ let menuCheck = "--check-menu"
         guard lib.error == nil else { throw Failure("Copy: \(lib.error ?? "")") }
     }
     /// What Import leaves without a tick when the card comes back.
-    func unticked(secondCopy: Bool = false) throws -> [String] {
+    func unticked(_ files: [URL]? = nil, secondCopy: Bool = false) throws -> [String] {
         let grid = ImportSelection()
         grid.secondCopy = secondCopy
-        grid.scan(few, folderCount: 1, in: lib)
+        grid.scan(files ?? few, folderCount: 1, in: lib)
         try waitFor("The scan did not finish") { !grid.scanning }
         return grid.files.filter { !grid.isSelected($0) }.map(\.lastPathComponent)
     }
@@ -2136,6 +2136,33 @@ let menuCheck = "--check-menu"
     let local = out.appending(path: "b.jpg"), original = try Data(contentsOf: local)
     try Data(repeating: 7, count: original.count).write(to: local, options: .atomic)
     note { try expect(["a.jpg", "c.jpg"], "A copy was replaced") }
+
+    // An edit leaves the size, time and camera of an uncompressed TIFF as they are. Only its contents tell.
+    func scan(_ name: String, grey: CGFloat) throws -> URL {
+        let url = card.appending(path: name + ".tif"), context = CGContext(data: nil, width: 24, height: 16, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        context?.setFillColor(gray: grey, alpha: 1)
+        context?.fill(CGRect(x: 0, y: 0, width: 24, height: 16))
+        guard let image = context?.makeImage(), let target = CGImageDestinationCreateWithURL(url as CFURL, "public.tiff" as CFString, 1, nil) else { throw Failure("No TIFF") }
+        CGImageDestinationAddImage(target, image, [
+            kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFCompression: 1],
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2026:01:12 09:00:00"]
+        ] as CFDictionary)
+        guard CGImageDestinationFinalize(target) else { throw Failure("No TIFF") }
+        return url
+    }
+    let scans = [try scan("same", grey: 0.2), try scan("edited", grey: 0.4)], size = try Data(contentsOf: scans[1]).count
+    try copy(scans, to: "Tim")
+    guard try Data(contentsOf: scan("edited", grey: 0.8)).count == size else { throw Failure("The edited TIFF has another size") }
+    note {
+        let names = try unticked(scans)
+        guard names.isEmpty else { throw Failure("Import takes an edited TIFF for the one it has: \(names)") }
+    }
+    try copy(scans, to: "Tom")
+    note {
+        let names = try manager.contentsOfDirectory(atPath: shoot.appending(path: "Tom").path)
+        guard names == ["edited.tif"] else { throw Failure("Only the edited TIFF is new: \(names)") }
+    }
 
     // Stop while photos and XMP files are being copied.
     let many = try (1...60).map { try shot("\($0)", $0 + 100) }

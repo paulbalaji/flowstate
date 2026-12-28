@@ -3,6 +3,10 @@ import Foundation
 /// Which photos on a card the project already has. The marks, the ticks and the counts in Import all come from here.
 /// It says where a photo is, not that the card is no longer needed.
 package enum ImportedPhotos {
+    /// Camera files whose size changes with the picture. An edited TIFF or PNG can match another one in size, time and
+    /// camera, so Import only leaves it out once it has read both.
+    private static let telling = Set(Imaging.raw + ["jpg", "jpeg", "heic"])
+
     /// Where the project already has a photo.
     package struct Copy: Sendable, Equatable {
         package let url: URL
@@ -68,7 +72,7 @@ package enum ImportedPhotos {
         func original(of file: URL) -> Photo? {
             let candidates = named(file).filter { intact[$0.url] != nil && !leaves($0.url) }
             if let same = candidates.first(where: { $0.url.path == file.path }) { return same }
-            guard let stamp = try? FileStamp(file), !stamp.placeholder else { return nil }
+            guard telling.contains(file.pathExtension.lowercased()), let stamp = try? FileStamp(file), !stamp.placeholder else { return nil }
             let same = candidates.filter { !$0.capture.isEmpty && (try? FileStamp($0.url))?.size == stamp.size }
             guard !same.isEmpty, let properties = autoreleasepool(invoking: { Photo.properties(at: file) }) else { return nil }
             let shot = Imaging.details(file, properties: properties, digest: "", photographer: "", correctable: false, width: 0, height: 0)
