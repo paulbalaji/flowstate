@@ -395,6 +395,8 @@ Keep the tap order and separate rounding of products and sums. See the Apple Sil
 
 ## Panning at 100%
 
+**Keep a nearby quarter of one unmasked RAW through Dehaze on Macs with at least 16 GiB.** The [second trial](#a-pan-after-editing) cut the wait for nearby Q3 detail by 96.9% to 97.4% without changing the pixels. Moving before an edit settles still requires the full calculation.
+
 For [#140](https://github.com/paulbalaji/flowstate/issues/140) we measured the wait for a sharp section after a drag. At `2e620032` the decoded RAW was already in memory. Highlights, Shadows and Clarity still caused each move to profile the whole original and repeat all the active edits through Dehaze.
 
 ### Where the second pan went
@@ -418,9 +420,9 @@ Keeping all 724 MB of the developed Q3 cut the second pan from 663 to 20 ms at I
 
 Retaining a nearby quarter instead reduced the Q3 peak increase to 181 MB. At ISO 12,500 the second move fell from 633.92 to 17.24 ms, with 3.380 and 0.012 CPU seconds respectively. Peak footprint through that draw fell from 2,227 to 2,142 MB. But on the α7 IV at ISO 12,800, copying rows on one thread left the first move 3.65% slower across ten pairs, including a repeat because the ranges overlapped. The median rose from 342.03 to 354.52 ms, CPU from 1.796 to 1.802 seconds, with both peaks at 1,356 MB. This exceeded the 3% limit. Reverted `e7ea4bc0`.
 
-### Reject copying the quarter in parallel
+### First trial of a parallel copy
 
-`f31f12ec` used the existing strip workers to copy the rows. It cut the wait for a second nearby pan on the Q3 by 97%, well beyond the 40% target. The largest first-move increase was 2.50%. Peak footprint rose by at most 183 MB. **Reverted** because Sharpening p95 at ISO 12,500 on the Q3 rose by 11.99%, above the 5% limit. All three trials are out. The app still computes the full scene on each of these moves.
+`f31f12ec` used the existing strip workers to copy the rows. It cut the wait for a second nearby pan on the Q3 by 97%, well beyond the 40% target. The largest first-move increase was 2.50%. Peak footprint rose by at most 183 MB. **Reverted** because Sharpening p95 at ISO 12,500 on the Q3 rose by 11.99%, above the 5% limit. The [second trial](#a-pan-after-editing) addressed the cost of starting an edit.
 
 The trial saved up to a quarter of the unmasked RAW after Dehaze, centred on the requested area, plus the whole-photo noise estimate. A hit required coverage of every pixel needed by the filters and projection. Detail, geometry, vignette, grain and delivery still ran. A longer jump replaced the section. Local edits alone still developed just the requested area and its margin.
 
@@ -463,3 +465,79 @@ For 33 public RAWs, the SHA-256 hashes of 132 native sections and the decoded 16
 Coverage included Q3 60 MP, GR III up to ISO 51,200, α7 IV compressed 12/14-bit, lossless and uncompressed, EOS 5D Mark IV regular, Dual Pixel, mRAW and sRAW, EOS R6 Mark III RAW and C-RAW, converted Canon DNGs, ZR lossless FX/DX sizes and crops, and three iPhone 18 Pro rear cameras in lossless JPEG ProRAW. No ZR High Efficiency, iPhone JPEG XL or Bayer DNG comparison.
 
 A separate 41-step check compared fresh and reused sections through edit changes, Heal, Grain, Glow, masks, virtual copies, Before and After, zoom and photo changes. It simulated memory warnings and 8 and 16 GiB limits. An offline check caught stale exposure at the second move when edit invalidation was disabled. These checks exercised the underlying calls. Physical 8 and 16 GiB Macs and live window interaction remain unchecked.
+
+### A pan after editing
+
+The second parallel copy experiment compared `5048f5a3` (the code from `c86e614d`) with `d2243dae` on the same M5 Pro. It used the viewport, edits, toolchain and offscreen timing above. One warm-up pair per file, then five alternating pairs, reversing the order between pairs. Each build started in a fresh process. Times and CPU seconds are medians. CPU sums all threads for that operation. Peak is the largest physical footprint in decimal MB from launch through that step.
+
+The previous test released the stored section once, before Exposure. It did not refill it during Sharpening. In this run every slider starts with the original edits and a settled section. The first input invalidates the section. Unmapping waits until the next settled request or eviction. Sliders, brush strokes, gradients and crop gestures cannot request a new stored section while held. The last pass checks for cancellation before saving.
+
+The first draw is at the centre. The second is 640 px to the right. **Immediate** goes back to the centre at the new Sharpening value without waiting for a settled section. **Settle** renders the changed Exposure at the current position. **After settle** then moves back to the centre. These isolate a move that supersedes refinement and one that can use it. They exclude any wait for cancelled work already in flight.
+
+For sliders, each time is the median of the per-run p95. The full drag has 60 inputs scheduled at 120 Hz. The first 100 ms covers the first 12 scheduled inputs, so the nearest-rank p95 there is the slowest of 12. CPU is per 60 or 12 updates respectively. Sharpening, Clarity and luminance noise reduction include the offscreen draw. Texture and Exposure fall back to Fit and stop when it is ready to draw. Neither path measures window presentation.
+
+We checked load before and after every process in exclusive slots. We replaced the last ISO 100 and Sony pairs together after load rose from 12.25 to 18.01 and the Q3 baseline first move took 1,156 ms. The Sony baseline still took 603 ms on the rerun, so we replaced that pair once more. On the Q3 at ISO 100, Texture p95 in the first 100 ms rose 1.13 ms in five pairs. We repeated that file with the order reversed and kept all ten valid pairs. The increase was 0.27 ms across the ten.
+
+Both Q3 second moves beat the 90% reduction target. First moves took at most 2.66% longer against a 3% limit. The largest p95 increases were 0.82 ms over the full drag and 0.64 ms in its first 100 ms, inside the larger of 1 ms and 5%. The largest increase in peak footprint at any step was 182 MB, below 200 MB. No section is retained on 8 GiB.
+
+We repeated the 33-file comparison above with the same exclusions. All 132 sections and 33 decoded TIFFs matched. All 41 state checks passed. The host suite groups related edits on a synthetic GR III to avoid rendering a 24 MP picture for every slider. Disabling edit invalidation made the first offline Exposure change fail. We did not measure Lightroom, a physical 8 GiB Mac or window presentation.
+
+### Pan or refinement
+
+| Photo and ISO | Step | Before ms | After ms | CPU before s | CPU after s | Peak before MB | Peak after MB | Pairs |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Q3 100 | First | 653.38 | 663.95 | 3.381 | 3.386 | 1774 | 1775 | 10 |
+| Q3 100 | Second | 644.92 | 20.01 | 3.366 | 0.019 | 1862 | 1775 | 10 |
+| Q3 100 | Immediate | 666.12 | 679.86 | 3.449 | 3.460 | 2337 | 2343 | 10 |
+| Q3 100 | Settle | 652.78 | 643.66 | 3.454 | 3.419 | 2363 | 2368 | 10 |
+| Q3 100 | After settle | 656.24 | 18.92 | 3.411 | 0.018 | 2363 | 2368 | 10 |
+| Q3 12,500 | First | 661.76 | 679.39 | 3.507 | 3.540 | 2139 | 2127 | 5 |
+| Q3 12,500 | Second | 676.40 | 17.76 | 3.501 | 0.018 | 2225 | 2127 | 5 |
+| Q3 12,500 | Immediate | 685.12 | 698.88 | 3.564 | 3.619 | 2703 | 2709 | 5 |
+| Q3 12,500 | Settle | 655.40 | 668.86 | 3.493 | 3.525 | 2727 | 2734 | 5 |
+| Q3 12,500 | After settle | 666.42 | 17.74 | 3.500 | 0.018 | 2727 | 2734 | 5 |
+| α7 IV 12,800 | First | 365.03 | 368.90 | 1.870 | 1.870 | 1355 | 1356 | 5 |
+| α7 IV 12,800 | Second | 372.32 | 17.86 | 1.843 | 0.018 | 1475 | 1356 | 5 |
+| α7 IV 12,800 | Immediate | 394.58 | 387.67 | 1.924 | 1.929 | 1891 | 1890 | 5 |
+| α7 IV 12,800 | Settle | 368.20 | 353.32 | 1.858 | 1.862 | 1915 | 1915 | 5 |
+| α7 IV 12,800 | After settle | 389.25 | 16.73 | 1.857 | 0.019 | 1915 | 1915 | 5 |
+
+### Full drag
+
+| Photo and ISO | Step | Before ms | After ms | CPU before s | CPU after s | Peak before MB | Peak after MB | Pairs |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Q3 100 | Sharpening | 7.89 | 7.71 | 0.078 | 0.075 | 2155 | 2337 | 10 |
+| Q3 100 | Texture | 8.19 | 7.31 | 0.090 | 0.088 | 2345 | 2350 | 10 |
+| Q3 100 | Clarity | 8.45 | 7.67 | 0.091 | 0.075 | 2345 | 2350 | 10 |
+| Q3 100 | Luminance | 8.12 | 8.09 | 0.087 | 0.073 | 2363 | 2368 | 10 |
+| Q3 100 | Exposure | 8.20 | 8.28 | 0.096 | 0.096 | 2363 | 2368 | 10 |
+| Q3 12,500 | Sharpening | 7.85 | 7.11 | 0.075 | 0.068 | 2520 | 2701 | 5 |
+| Q3 12,500 | Texture | 7.86 | 7.72 | 0.083 | 0.089 | 2708 | 2716 | 5 |
+| Q3 12,500 | Clarity | 7.57 | 8.39 | 0.076 | 0.078 | 2708 | 2716 | 5 |
+| Q3 12,500 | Luminance | 7.82 | 8.13 | 0.074 | 0.076 | 2727 | 2734 | 5 |
+| Q3 12,500 | Exposure | 8.76 | 8.71 | 0.106 | 0.108 | 2727 | 2734 | 5 |
+| α7 IV 12,800 | Sharpening | 7.84 | 7.91 | 0.075 | 0.071 | 1709 | 1842 | 5 |
+| α7 IV 12,800 | Texture | 7.51 | 7.28 | 0.081 | 0.081 | 1897 | 1896 | 5 |
+| α7 IV 12,800 | Clarity | 8.04 | 8.14 | 0.069 | 0.070 | 1897 | 1896 | 5 |
+| α7 IV 12,800 | Luminance | 8.21 | 7.94 | 0.084 | 0.067 | 1914 | 1915 | 5 |
+| α7 IV 12,800 | Exposure | 8.61 | 8.45 | 0.105 | 0.102 | 1915 | 1915 | 5 |
+
+### First 100 ms
+
+| Photo and ISO | Step | Before ms | After ms | CPU before s | CPU after s | Peak before MB | Peak after MB | Pairs |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Q3 100 | Sharpening | 15.82 | 16.04 | 0.019 | 0.020 | 2155 | 2337 | 10 |
+| Q3 100 | Texture | 12.78 | 13.05 | 0.019 | 0.020 | 2345 | 2350 | 10 |
+| Q3 100 | Clarity | 13.73 | 13.40 | 0.018 | 0.018 | 2345 | 2350 | 10 |
+| Q3 100 | Luminance | 9.81 | 10.33 | 0.014 | 0.014 | 2363 | 2368 | 10 |
+| Q3 100 | Exposure | 17.73 | 16.41 | 0.022 | 0.022 | 2363 | 2368 | 10 |
+| Q3 12,500 | Sharpening | 14.89 | 14.68 | 0.018 | 0.018 | 2520 | 2701 | 5 |
+| Q3 12,500 | Texture | 12.79 | 12.81 | 0.020 | 0.019 | 2708 | 2716 | 5 |
+| Q3 12,500 | Clarity | 12.28 | 12.23 | 0.017 | 0.019 | 2708 | 2716 | 5 |
+| Q3 12,500 | Luminance | 10.61 | 9.72 | 0.016 | 0.016 | 2727 | 2734 | 5 |
+| Q3 12,500 | Exposure | 18.83 | 18.57 | 0.024 | 0.024 | 2727 | 2734 | 5 |
+| α7 IV 12,800 | Sharpening | 14.58 | 14.97 | 0.019 | 0.019 | 1709 | 1842 | 5 |
+| α7 IV 12,800 | Texture | 12.66 | 13.06 | 0.017 | 0.020 | 1897 | 1896 | 5 |
+| α7 IV 12,800 | Clarity | 11.39 | 12.03 | 0.016 | 0.017 | 1897 | 1896 | 5 |
+| α7 IV 12,800 | Luminance | 9.77 | 9.28 | 0.015 | 0.014 | 1914 | 1915 | 5 |
+| α7 IV 12,800 | Exposure | 17.74 | 17.93 | 0.023 | 0.022 | 1915 | 1915 | 5 |

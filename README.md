@@ -142,7 +142,7 @@ Switching back to a folder restores **Add** unless you chose Copy for folders. I
 
 Sort by import order, capture time or highest rating. Filter by rating, camera, lens, exposure or time. Press ⌘N in Library to make a collection from the selection, or save the search as a smart collection.
 
-In Loupe or Develop, choose **Fit**, **100%** or **200%**. At Fit, pause after dragging to see the detail in a tight crop. At 100%, one photo pixel fills one screen pixel, including on Retina. Click to zoom in on a detail, then drag to pan. Z or Space switches between the last two sizes. The same area stays in view when you step through photos or switch between Loupe and Develop. Reconnect offline originals to check focus.
+In Loupe or Develop, choose **Fit**, **100%** or **200%**. At Fit, pause after dragging to see the detail in a tight crop. At 100%, one photo pixel fills one screen pixel, including on Retina. Click to zoom in on a detail, then drag to pan. On Macs with at least 16 GB of memory, nearby detail appears faster once an edited RAW without masks has settled at 100%. Z or Space switches between the last two sizes. The same area stays in view when you step through photos or switch between Loupe and Develop. Reconnect offline originals to check focus.
 
 Add saves larger previews in the background. Loupe prepares the next two photos and one behind as you browse. On an unedited RAW, **Camera preview** means you’re seeing the camera’s colours. At 100%, Loupe uses that preview only if it covers the full photo. Wait for **Loading 100%** to clear before judging focus.
 
