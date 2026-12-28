@@ -3,23 +3,20 @@ import SwiftUI
 
 /// Who took the photos on a card. A wrong name is worse than a click, so nobody is chosen on their own.
 struct PhotographerList: View {
-    @Binding var name: String
-    /// Someone new is being typed in.
-    let adding: Bool
-    let people: [String]
+    @Bindable var draft: ImportDraft
     /// The only one in the project who has used this camera.
     let regular: String?
     /// How many full rows show at once. The rest scroll.
     let rows: Int
-    let focused, onNew, reachesAll: Bool
-    @FocusState.Binding var typing: Bool
-    let choose: (String) -> Void
-    let add: () -> Void
+    let reachesAll: Bool
+    @ViewState private var typing = false
+    private var onNew: Bool { draft.area == .newName }
+    private var focused: Bool { draft.area == .names || onNew }
 
     private static let row: CGFloat = 24
-    private var choices: [String] { [""] + people }
+    private var choices: [String] { [""] + draft.people }
     /// The photos get this one, whether clicked or typed.
-    private var credit: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var credit: String { draft.name.trimmingCharacters(in: .whitespacesAndNewlines) }
     /// Half a row says that there are more.
     private var height: CGFloat {
         let shown: CGFloat = choices.count > rows ? CGFloat(rows) + 0.5 : CGFloat(choices.count)
@@ -38,17 +35,18 @@ struct PhotographerList: View {
                 .frame(height: height)
                 // Add and Copy each have a list, and the window can shrink.
                 .onChange(of: rows, initial: true) { scroll.scrollTo(credit) }
-                .onChange(of: credit) { if !adding { scroll.scrollTo(credit) } }
+                .onChange(of: credit) { if !draft.addingPerson { scroll.scrollTo(credit) } }
                 Hairline()
-                if adding {
-                    TextField("Name", text: $name).textFieldStyle(.plain).focused($typing)
-                        .padding(.horizontal, 10).padding(.leading, 17).frame(height: Self.row)
+                if draft.addingPerson {
+                    OpeningField(text: $draft.name, editing: $typing,
+                                 placeholder: "Name", requested: draft.area == .field, ready: draft.startTyping)
                         .accessibilityLabel("Photographer")
+                        .padding(.horizontal, 10).padding(.leading, 17).frame(height: Self.row)
                 } else {
-                    Button(action: add) { Text("Someone new…").padding(.leading, 17) }
+                    Button(action: draft.add) { Text("Someone new…").padding(.leading, 17) }
                         .focusable(reachesAll)
-                        .onKeyPress(.space) { add(); return .handled }
-                        .overlay { if focused && onNew { Rectangle().strokeBorder(Color.active, lineWidth: 1.5).padding(1) } }
+                        .onKeyPress(.space) { draft.add(); return .handled }
+                        .overlay { if onNew { Rectangle().strokeBorder(Color.active, lineWidth: 1.5).padding(1) } }
                 }
             }
             // Keyboard navigation also visits the buttons individually.
@@ -63,7 +61,7 @@ struct PhotographerList: View {
         let chosen: Bool = person == credit, title: String = person.isEmpty ? "From the photo" : person
         let note: String? = !person.isEmpty && person == regular ? "used this camera before" : nil
         let help: String = [title, note].compactMap { $0 }.joined(separator: "\n")
-        return Button { choose(person) } label: {
+        return Button { draft.choose(person) } label: {
             HStack(spacing: 7) {
                 Image(systemName: "checkmark").font(.system(size: 10, weight: .medium)).frame(width: 10).opacity(chosen ? 1 : 0)
                 Text(title).lineLimit(1).truncationMode(.middle).layoutPriority(1)
@@ -74,7 +72,7 @@ struct PhotographerList: View {
             }
         }
         .focusable(reachesAll)
-        .onKeyPress(.space) { choose(person); return .handled }
+        .onKeyPress(.space) { draft.choose(person); return .handled }
         .background(chosen ? Color.selected : .clear)
         .help(help)
         .accessibilityLabel(title).accessibilityValue(note ?? "")

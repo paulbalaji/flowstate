@@ -9,7 +9,6 @@ struct SettingsPicker: View {
     @ViewState var presetName = ""
     @ViewState var folder = ""
     @ViewState private var conflict: Preset?
-    @FocusState private var enteringPreset: Bool
     private var renaming: Bool { lib.sheet == .renamePreset }
     private var saving: Bool { lib.sheet == .savePreset || renaming }
     private var action: String {
@@ -20,7 +19,6 @@ struct SettingsPicker: View {
 
     @ViewState private var subsets = SettingsSubsets()
     @ViewState private var name = ""
-    @FocusState private var editingName: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -102,8 +100,7 @@ struct SettingsPicker: View {
         let folders = Set(lib.personal.presets.map(\.group)).union(["My Presets"]).sorted()
         return HStack(spacing: 8) {
             Text("Name")
-            StudioField("Preset name", text: $presetName)
-                .focused($enteringPreset).takesKeys(lib.keyboard) { enteringPreset = true }
+            StudioField("Preset name", text: $presetName, startsTyping: true)
             Text("Folder").padding(.leading, 8)
             StudioField("New folder", text: $folder).accessibilityLabel("Preset folder")
             Menu {
@@ -239,9 +236,7 @@ struct SettingsPicker: View {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let duplicate = subsets.duplicate(trimmed, excluding: original)
         Text("Subset name")
-        StudioField("Subset name", text: $name)
-            .focused($editingName)
-            .onAppear { editingName = true }
+        StudioField("Subset name", text: $name, startsTyping: true)
         if duplicate { Text("Name already in use").foregroundStyle(Color.warning) }
         Button("Cancel") { lib.cancelPresentation() }.keyboardShortcut(.cancelAction)
         Button(original == nil ? "Save" : "Rename") {

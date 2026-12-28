@@ -45,7 +45,18 @@ struct ImportMode: Equatable {
     var mounts = 0
 
     enum Area { case photos, names, newName, field }
-    var area = Area.photos
+    var area = Area.photos {
+        didSet { if area != .field { waiting.removeAll() } }
+    }
+    @ObservationIgnored private var waiting = [NSEvent]()
+
+    func startTyping(_ editor: NSTextView) {
+        guard area == .field else { return }
+        let keys = waiting
+        area = .photos
+        for event in keys { editor.keyDown(with: event) }
+    }
+
     var people = [String]()
     var destinations = [String: CardImport.Destination]()
 
@@ -66,6 +77,10 @@ struct ImportMode: Equatable {
 
     func handle(_ event: NSEvent, in lib: Library) -> Bool {
         let flags = event.modifierFlags
+        if area == .field, flags.isDisjoint(with: [.command, .control]), event.keyCode != 48 {
+            waiting.append(event)
+            return true
+        }
         guard !roots.isEmpty || message != nil || lib.offeredCard != nil || !lib.reviewAdditions.isEmpty || !lib.droppedFiles.isEmpty,
               flags.isDisjoint(with: [.command, .control, .option]) else { return false }
         switch event.keyCode {
@@ -115,7 +130,7 @@ struct ImportWorkspace: View {
     @Bindable var draft: ImportDraft
     private struct Check: Equatable { let saved: CardImport.Destination?, mount: Int }
     @ViewState private var checked: (saved: CardImport.Destination, available: Bool)?
-    @FocusState private var enteringCredit: Bool
+    @ViewState private var enteringCredit = false
     @ViewState private var regular: String?
     @ViewState private var overPeople = false
     @ViewState private var free: Int64?
@@ -140,8 +155,9 @@ struct ImportWorkspace: View {
     private var photographer: some View {
         HStack(spacing: 4) {
             SectionTitle("Photographer")
-            TextField("From the photo", text: $draft.name)
-                .textFieldStyle(.plain).focused($enteringCredit).accessibilityLabel("Photographer")
+            OpeningField(text: $draft.name, editing: $enteringCredit,
+                         placeholder: "From the photo", requested: draft.area == .field, ready: draft.startTyping)
+                .accessibilityLabel("Photographer")
         }
         .padding(.horizontal, 7).frame(height: 24).chip(.well)
         .focusRing(enteringCredit)
@@ -150,9 +166,7 @@ struct ImportWorkspace: View {
     private func photographers(rows: Int) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             SectionTitle("Photographer").accessibilityAddTraits(.isHeader)
-            PhotographerList(name: $draft.name, adding: draft.addingPerson, people: draft.people, regular: regular, rows: rows,
-                             focused: draft.area == .names || draft.area == .newName, onNew: draft.area == .newName,
-                             reachesAll: lib.keyboard.reachesAll(), typing: $enteringCredit, choose: draft.choose, add: draft.add)
+            PhotographerList(draft: draft, regular: regular, rows: rows, reachesAll: lib.keyboard.reachesAll())
                 .onHover { overPeople = $0 }
         }
     }
@@ -221,12 +235,6 @@ struct ImportWorkspace: View {
                 if draft.people.isEmpty { photographer } else { photographers(rows: height < 640 ? 2 : 6) }
             }
             .id(copy)
-            .onChange(of: draft.area, initial: true) {
-                if draft.area == .field {
-                    draft.area = .photos
-                    enteringCredit = true
-                }
-            }
         }
         .padding(Style.edge)
     }

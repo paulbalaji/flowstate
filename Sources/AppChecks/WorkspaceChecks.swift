@@ -2006,8 +2006,10 @@ let menuCheck = "--check-menu"
     for turn in ["first", "second"] {
         try empty.open(card, "Import 2 photos")
         guard empty.typed == nil else { throw Failure("Import starts typing a photographer") }
-        try empty.key(48, "\t")
-        try empty.write("Pax")
+        try empty.sendKey(48, "\t")
+        try empty.sendKey(35, "P", .shift)
+        try waitFor("Tab does not let you type") { empty.typed != nil }
+        try empty.write("ax")
         guard empty.typed == "Pax" else { throw Failure("Import does not take a name, \(turn) time: \(empty.state)") }
         // Another panel shows the field then. It must not take the keyboard by itself.
         try empty.click("Add")
@@ -2047,13 +2049,12 @@ private struct LateField: View {
     let keyboard: WorkspaceKeys.Focus
     let meanwhile: () -> Void
     @ViewState private var late = false
-    @FocusState private var typing: Bool
+    @ViewState private var typing = false
 
     var body: some View {
         VStack {
             if late {
-                TextField("", text: .constant("")).accessibilityLabel("Late").focused($typing)
-                    .takesKeys(keyboard) { typing = true }.onAppear(perform: meanwhile)
+                OpeningField(text: .constant(""), editing: $typing).accessibilityLabel("Late").onAppear(perform: meanwhile)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2794,9 +2795,13 @@ private struct LateField: View {
     }
     try three.click("From the photo")
     try down(three, 4)
-    try three.key(36, "\r")
-    try waitFor("Someone new does not let you type") { three.window.firstResponder is NSTextView }
-    for (code, text) in [(UInt16(35), "P"), (0, "a"), (7, "x")] { try three.key(code, text) }
+    // Return and the first letters can arrive before the field is in the window.
+    try three.sendKey(36, "\r")
+    try three.sendKey(35, "P", .shift)
+    try three.sendKey(0, "a")
+    try waitFor("Someone new does not let you type: \(three.state)") { three.window.firstResponder is NSTextView }
+    try three.key(7, "x")
+    guard three.typed == "Pax" else { throw Failure("Someone new kept “\(three.typed ?? "")” of “Pax”") }
     guard spoken.contains("Photographer"), !spoken.contains("Someone new…"), !spoken.isSelected("From the photo") else { throw Failure("The field did not take the row's place") }
     try three.click("Import 2 photos")
     try waitFor("Add did not finish") { lib.job == nil }

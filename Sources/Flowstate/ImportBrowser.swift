@@ -61,7 +61,7 @@ struct ImportBrowser: View {
             }.padding(.leading, Style.edge).padding(.trailing, Style.edge - 7).frame(height: 36)
             if !importing { currentFolder }
             else if enteringPath {
-                pathEntry.onAppear { DispatchQueue.main.async { editingPath = true } }
+                pathEntry
             } else if selected, foundCard != nil {
                 Button { enteringPath = true } label: {
                     Text(folder.folderLabel).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle)
@@ -152,11 +152,16 @@ struct ImportBrowser: View {
 
     private var pathEntry: some View {
         HStack(spacing: 2) {
-            StudioField("Go to folder", text: $location, path: true)
-                .focused($editingPath)
-                .accessibilityLabel("Go to \(title.lowercased()) folder")
-                .onSubmit { go() }
-                .submitScope()
+            if importing {
+                StudioField("Go to folder", text: $location, path: true, startsTyping: true, submit: go)
+                    .accessibilityLabel("Go to \(title.lowercased()) folder")
+            } else {
+                StudioField("Go to folder", text: $location, path: true)
+                    .focused($editingPath)
+                    .accessibilityLabel("Go to \(title.lowercased()) folder")
+                    .onSubmit { go() }
+                    .submitScope()
+            }
             tool("Open folder", "arrow.right") { go() }
         }.padding(.leading, Style.edge).padding(.trailing, Style.edge - 7).padding(.vertical, 6)
     }

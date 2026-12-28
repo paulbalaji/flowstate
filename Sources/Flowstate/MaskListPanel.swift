@@ -334,7 +334,7 @@ private struct MaskNameField: View {
     let done: (String?) -> Void
     @ViewState private var text: String
     @ViewState private var finished = false
-    @FocusState private var editing: Bool
+    @ViewState private var editing = false
 
     init(name: String, done: @escaping (String?) -> Void) {
         self.done = done
@@ -348,10 +348,9 @@ private struct MaskNameField: View {
     }
 
     var body: some View {
-        TextField("Mask name", text: $text).textFieldStyle(.plain).focused($editing)
-            .onAppear { editing = true }
-            .onSubmit { finish(text) }
-            .onExitCommand { finish(nil) }
+        OpeningField(text: $text, editing: $editing, placeholder: "Mask name",
+                     submit: { finish(text) }, cancel: { finish(nil) })
+            .accessibilityLabel("Mask name")
             .onChange(of: editing) { _, now in if !now { finish(text) } }
     }
 }

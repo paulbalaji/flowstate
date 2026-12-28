@@ -120,21 +120,33 @@ struct StudioField: View {
     private let path: Bool
     @Environment(\.isEnabled) private var enabled
     @FocusState private var focused: Bool
+    @ViewState private var editing = false
+    private let startsTyping: Bool
+    private let submit: (() -> Void)?
 
-    init(_ placeholder: String, text: Binding<String>, path: Bool = false) {
+    init(_ placeholder: String, text: Binding<String>, path: Bool = false, startsTyping: Bool = false, submit: (() -> Void)? = nil) {
+        self.startsTyping = startsTyping
+        self.submit = submit
         self.placeholder = placeholder
         _text = text
         self.path = path
     }
 
     var body: some View {
-        let resting = path && !focused && !text.isEmpty
-        TextField("", text: $text).textFieldStyle(.plain).focused($focused)
-            .font(path ? .fileName(Style.body) : .system(size: Style.body))
-            .foregroundStyle(resting ? Color.clear : enabled ? .ink : .disabledInk)
+        let active = startsTyping ? editing : focused
+        let resting = path && !active && !text.isEmpty
+        Group {
+            if startsTyping {
+                OpeningField(text: $text, editing: $editing, path: path, submit: submit)
+            } else {
+                TextField("", text: $text).textFieldStyle(.plain).focused($focused)
+                    .font(path ? .fileName(Style.body) : .system(size: Style.body))
+                    .foregroundStyle(resting ? Color.clear : enabled ? .ink : .disabledInk)
+            }
+        }
             .padding(.horizontal, 7).frame(height: 24).chip(.well)
             .overlay(RoundedRectangle(cornerRadius: Style.radius).strokeBorder(Color.controlEdge).allowsHitTesting(false))
-            .focusRing(focused)
+            .focusRing(active)
             .overlay(alignment: .leading) {
                 if resting {
                     Text(text).font(.fileName(Style.body)).foregroundStyle(enabled ? Color.ink : .disabledInk)
