@@ -338,7 +338,7 @@ import SQLite3
         let button = "Import \(range.count) photos"
         try stage.open(card, button)
         try stage.click("Copy")
-        try waitFor("Copy does not start in the last folder") { spoken.texts.contains { $0.hasPrefix(copies.folderLabel + "\n") } }
+        try waitFor("Copy does not start in the last folder") { spoken.texts.contains { $0.hasPrefix("To " + copies.folderLabel + "\n") } }
         try stage.click(button)
         try offered(label, "Copy")
         try stage.click(label)
@@ -374,7 +374,7 @@ import SQLite3
         try stage.open(card, "Import 2 photos")
         guard spoken.texts.contains("3 photos are already in One \(minute)") else { throw Failure("Import does not say where the first half is") }
         try stage.click("Copy")
-        try waitFor("Copy does not start in the last folder") { spoken.texts.contains { $0.hasPrefix(two.folderLabel + "\n") } }
+        try waitFor("Copy does not start in the last folder") { spoken.texts.contains { $0.hasPrefix("To " + two.folderLabel + "\n") } }
         // As from a card. The check has no removable drive.
         lib.importCards = [card]
         try CardImport.$testDrives.withValue([card, copies]) { try stage.click("Import 2 photos") }
