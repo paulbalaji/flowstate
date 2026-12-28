@@ -404,7 +404,7 @@ const Estimate = struct {
         // estimated noise floor. Keep a third of the shift in shadows.
         const signal = green - both(192);
         const floor = @as(f64, @floatFromInt(noise.iso)) / 4;
-        const w = if (noise.iso != 0) signal * signal / (signal * signal + both(floor * floor)) else both(0);
+        const w = if (isoStrength(noise.iso) > 0) signal * signal / (signal * signal + both(floor * floor)) else both(0);
         // A smaller curvature correction limits chroma errors where
         // the same green estimate feeds the missing red or blue.
         const exponent = (both(n) + both(isoStrength(noise.iso)) * ((both(1) + both(2) * w) / both(3)) * both(1 - n)) / both(2);
@@ -525,12 +525,22 @@ const Chroma = struct {
     strength: f64,
 };
 
-fn relativePair(levels: Levels, chroma: Chroma, rgb: []const [3]u16, n: [3]f64, g: u16, comptime c: usize, i: usize, j: usize) u16 {
+inline fn relativePair(levels: Levels, chroma: Chroma, rgb: []const [3]u16, n: [3]f64, g: u16, comptime c: usize, i: usize, j: usize) u16 {
     const a = rgb[i];
     const b = rgb[j];
     const s: f64 = @floatFromInt(@as(u32, a[1]) + b[1]);
     const m: f64 = @floatFromInt(@as(u32, a[c]) + b[c]);
     const d = @as(f64, @floatFromInt(g)) - s / 2;
+    const floor = @min(a[1], b[1], a[c], b[c], g);
+    const ceiling = @as(u16, 65535) - @max(a[1], b[1], a[c], b[c], g);
+    const margin: f64 = @floatFromInt(@min(floor, ceiling));
+    const ratio = m / 2 + d * ((m + 2048 * n[c]) / (s + 2048));
+    // With full support only the ratio contributes. The bracketed slope
+    // correction is at most one code span, so the blend intermediates
+    // stay below 2^19 in magnitude. Allow 2^-30 for both f64 roundings
+    // and keep the original sum near a half code.
+    if (margin >= 1024 and 16 * @abs(d) <= 3 * s and @abs(ratio - @round(ratio)) < 0.5 - 0x1p-30)
+        return quantize(ratio);
     const base = average(levels, rgb, n, g, c, .{ i, j });
     // Measured sites have already been clipped to unsigned RGB. Keep
     // the negative contribution of a below-black neighbour in the
@@ -541,12 +551,17 @@ fn relativePair(levels: Levels, chroma: Chroma, rgb: []const [3]u16, n: [3]f64, 
         return quantize(base - chroma.strength * @as(f64, @floatFromInt(deficit)) * scale_pair);
     }
     // Fade back to the additive estimate across clipped or poorly supported edges.
-    const floor: f64 = @floatFromInt(@min(a[1], b[1], a[c], b[c], g));
     if (floor == 0 or @abs(d) * 4 >= s) return quantize(base);
-    const ceiling: f64 = @floatFromInt(65535 - @max(a[1], b[1], a[c], b[c], g));
-    const support = @min(1, @min(floor, ceiling) / 1024) * @min(1, 4 - 16 * @abs(d) / s);
-    const ratio = m / 2 + d * ((m + 2048 * n[c]) / (s + 2048));
+    const support = @min(1, margin / 1024) * @min(1, 4 - 16 * @abs(d) / s);
     return quantize(base + support * (ratio - base));
+}
+
+test "full colour support keeps the additive rounding at a half code" {
+    const pixels = [_][3]u16{ .{ 3650, 61177, 0 }, .{ 3156, 61176, 0 } };
+    const neutral = [3]f64{ 0.4289077669520376, 1, 0.6 };
+    // The ratio alone is 2637.5. The blend lands one f64 step below.
+    const value = relativePair(q3_levels, .{ .raw = &.{}, .strength = 0 }, &pixels, neutral, 48784, 0, 0, 1);
+    try testing.expectEqual(2637, value);
 }
 
 fn relativeDiagonal(levels: Levels, chroma: Chroma, rgb: []const [3]u16, n: [3]f64, g: u16, comptime c: usize, indices: [4]usize) u16 {
@@ -590,11 +605,11 @@ fn redCurvature(levels: Levels, c: i32, n: f64, green_sum: f64, red: u16, green:
     return (1 / n - 2) * agreement * @as(f64, @floatFromInt(distance)) / 1024;
 }
 
-fn greenEstimate(levels: Levels, c: i32, n: f64, h: Axis, v: Axis, interior: bool) u16 {
+inline fn greenEstimate(levels: Levels, c: i32, n: f64, h: Axis, v: Axis, interior: bool) u16 {
     return greenEstimateAdjusted(levels, c, n, h, v, interior, 0);
 }
 
-fn greenEstimateAdjusted(levels: Levels, c: i32, n: f64, h: Axis, v: Axis, interior: bool, gain: f64) u16 {
+inline fn greenEstimateAdjusted(levels: Levels, c: i32, n: f64, h: Axis, v: Axis, interior: bool, gain: f64) u16 {
     const curvature = 4 * c - h.far - v.far;
     const extra: i32 = @intFromFloat(@round(gain * @as(f64, @floatFromInt(curvature))));
     const base = 4 * (h.greens + v.greens) + 2 * curvature + extra;
@@ -661,7 +676,7 @@ fn diagonal(levels: Levels, rgb: []const [3]u16, neutral: [3]f64, centre: [3]u16
 inline fn excessEnergy(levels: Levels, a: u16, b: u16) i64 {
     const delta: i64 = @as(i32, b) - a;
     const sum: i64 = @as(i32, a) + b;
-    return delta * delta * (levels.white - levels.black) - 9 * (16 * (levels.white - levels.black) + 65535 * sum);
+    return (delta * delta - 9 * 16) * (levels.white - levels.black) - (9 * 65535) * sum;
 }
 
 // The usual colour-difference estimate fixes the colour versus green slope
@@ -670,8 +685,8 @@ inline fn excessEnergy(levels: Levels, a: u16, b: u16) i64 {
 // The target lies between the two measured colours.
 inline fn slopeCorrection(levels: Levels, a: [3]u16, b: [3]u16, green: i32, c: usize, n: f64) f64 {
     if (@min(excessEnergy(levels, a[1], b[1]), excessEnergy(levels, a[c], b[c])) <= 0) return 0;
-    if ((a[1] < b[1]) != (a[c] < b[c]) or @min(a[c], b[c], a[1], b[1]) == 0 or @max(a[c], b[c], a[1], b[1]) == 65535 or
-        green < @min(a[1], b[1]) or green > @max(a[1], b[1])) return 0;
+    const lo, const hi = if (a[1] < b[1]) .{ a, b } else .{ b, a };
+    if (lo[c] >= hi[c] or green < lo[1] or green > hi[1] or @min(lo[1], lo[c]) == 0 or @max(hi[1], hi[c]) == 65535) return 0;
     const scale16 = 65535.0 / @as(f64, @floatFromInt(levels.white - levels.black));
     const dg: f64 = @floatFromInt(@as(i32, b[1]) - a[1]);
     const dc: f64 = @floatFromInt(@as(i32, b[c]) - a[c]);
