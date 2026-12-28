@@ -1009,3 +1009,32 @@ With the 8 GiB policy on this Mac, neither build saved any section in five pairs
 One trace at `296d24c2` took 414 ms. Reading the prepared camera frame through its profile took 102 ms, Contrast and endpoints 29 ms, Highlights and Shadows 47 ms, Vibrance 36 ms, Texture 102 ms and Clarity 43 ms. The global passes still need the full image.
 
 One experiment to try next on an unmasked frame is to run the existing CPU Contrast and endpoint tables on completed rows while Metal profiles the next band. `profileRect` already divides the 6,336 rows into 25 submissions. Overlapping half of the 29 ms would save about 14 ms. This is an estimate. It assumes the tables are built once and the CPU and GPU have enough shared memory bandwidth.
+
+## Canon RAW unpacking on cold opens (#140)
+
+### R6 Mark III C-RAW
+
+Keep the four Bayer phases in order to reuse one pair of work buffers.
+Within each phase all ten bands have independent Rice states. Their
+lengths and padding are checked before dispatch. Decode the bands into
+disjoint rectangles, join, then undo the three wavelet levels. In the
+vertical pass, lift a whole row at a time. Adjacent values now share
+cache lines instead of jumping 14,288 bytes between reads. The lossless
+mode already decodes its four independent planes together.
+
+M5 Pro, 48 GiB, Zig 0.17.1 ReleaseSafe targeting M1. Against `61efbc21`,
+one warm-up pair then five alternating pairs in a quiet slot, fresh
+processes with the input already in memory. Wall and process CPU medians
+cover parsing and unpacking, including allocation. Peak process RSS
+includes the input. These are stage times, excluding file verification,
+colour, edits and display.
+
+| Public CR3 | Before ms | After ms | Speedup | Before CPU s | After CPU s | Before peak MB | After peak MB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| C-RAW 95A0528 | 533.80 | 171.82 | 3.11× | 0.5242 | 0.4394 | 165.1 | 165.3 |
+| C-RAW 95A3076 | 508.49 | 155.12 | 3.28× | 0.4998 | 0.3981 | 158.6 | 158.9 |
+| Lossless 95A1750 | 82.35 | 83.93 | 0.98× | 0.3117 | 0.3182 | 126.6 | 126.6 |
+
+The unpacked 34,005,440 samples per file gave matching XXH64 hashes in
+every pair. The lossless control stayed within noise. No new image
+approximation or Lightroom comparison.
