@@ -195,3 +195,19 @@ On the 48 GiB M5 Pro, the three-worker prototype missed the peak memory requirem
 | Highest peak (MB) | 3,995 | 4,124 |
 
 Stop here. Slider latency during export, thermal throttling and a full shoot were not measured.
+
+## Showing high ISO Fit before refinement (#75)
+
+Reveal the first rendered Fit on presentation, then use the existing detail fade. Keep the opening cover for crops, which can change dimensions, and when clipping marks or Reduce Motion prevent a smooth blend.
+
+On the Sony α7 IV ISO 12800 sample, first draw finished 212 ms sooner. The last frame arrived 129 ms later because the fade now runs. Five alternating pairs after warm-up on M5 Pro, medians. This offscreen measurement runs the canvas with a 960 × 640 shared texture in place of a drawable. It includes the delay before refinement and excludes the display compositor. The probe retained every rendered texture for comparison, so its peak is not the app's memory cost.
+
+| Per open | Hold cover | Reveal Fit |
+|---|---:|---:|
+| First draw (ms) | 566 | 354 |
+| Last draw (ms) | 566 | 695 |
+| CPU time (s) | 2.760 | 2.764 |
+| Peak with captures (MB) | 1,060 | 1,153 |
+| Frames retained | 1 | 15 |
+
+The Sony and a 5D Mark IV at ISO 6400 showed no channel reversals during refinement. Every intermediate channel stayed within one 8-bit code of the linear blend of the two endpoints. The final frames matched across 17 inputs from seven cameras.
