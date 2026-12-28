@@ -432,7 +432,7 @@ After 250 ms at Fit, Develop can prepare a RAW for zoom at preview priority. Zoo
 Reuse unchanged colour during Texture and sharpening drags. A distant pan can reuse finished tone and noise guides for the same RAW and edits.
 When wider filters allow, run Texture on just the section with a 21 px margin.
 
-Keep up to one quarter of an unmasked developed picture at 16 GiB, or a whole frame from 24 GiB when a filter already needed it.
+Keep up to one quarter of a developed picture, including gradients, at 16 GiB, or a whole frame from 24 GiB when a filter already needed it.
 Limit this to 65 MP, charge the saved region to the shared budget and release it under memory pressure.
 
 ### Large projects

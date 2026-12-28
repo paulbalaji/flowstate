@@ -281,11 +281,16 @@ pub const Original = union(enum) {
         // A local adjustment is anchored to the entire upright image. Process
         // the spatial passes before extracting the requested rectangle.
         if (s.masks != null) {
+            const r = Rect{ .x = src.origin[0], .y = src.origin[1], .width = src.width, .height = src.height };
+            if (scene) |slot| if (slot.restore(self, src, r)) return;
             var whole = try (Rect{ .width = size[0], .height = size[1] }).picture(size);
             defer allocator.free(whole.pixels);
             const first = try self.startScene(&whole, s);
             try d.applyRange(&whole, s, allocator, null, first, .calibration, .distortion);
             extract(whole, src);
+            // Masked detail is already complete up to geometry, including
+            // noise and sharpening. A pan must not apply those stages twice.
+            if (scene) |slot| slot.save(&whole, Scene.nearby(size, r, false), null);
             return;
         }
         const denoise = s.chroma != 0 or s.luminance != 0;

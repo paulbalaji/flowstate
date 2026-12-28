@@ -930,7 +930,7 @@ extension EngineQueue {
         let w = Int(size.width), h = Int(size.height)
         // Up to 195 MB at 16 GiB. With more headroom keep an already
         // developed original (up to 780 MB) instead of copying a quarter.
-        if panning, !underPressure, imaging.memory >= 16 << 30, photo.edits.masks == nil,
+        if panning, !underPressure, imaging.memory >= 16 << 30,
            w * h <= 65_000_000, pan == nil {
             pan = Pan(photo)
             pan?.scene.whole = imaging.memory >= 24 << 30

@@ -223,7 +223,7 @@ extension Checks {
             var item = photo
             item.edits = try editFixture(group.union([.shadows]))
             item.edits.finishing = item.edits.finishing ?? photo.edits.finishing
-            try await compare(item, label, kept: !group.contains(.masks))
+            try await compare(item, label)
         }
         var copy = photo.copyVersion()
         copy.edits.profile = .mono
