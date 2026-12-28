@@ -895,18 +895,18 @@ extension Checks {
     }
 
     private static func deliver(_ photo: Photo, engine: Imaging, folder: URL, edge: Int = 0,
-                                format: ExportFormat = .jpeg, space: ExportSpace = .proPhoto) async throws -> DeliveryReport {
+                                format: ExportFormat = .jpeg, space: ExportSpace = .proPhoto, quality: Double = 1) async throws -> DeliveryReport {
         var options = ExportOptions()
         options.format = format
         options.space = space
         options.prefix = UUID().uuidString
         options.longEdge = edge
-        options.quality = 1
+        options.quality = quality
         return try await engine.deliver(options.plan([photo])[0], folder: folder, options: options)
     }
 
-    static func exportedJPEG(_ photo: Photo, engine: Imaging, folder: URL, edge: Int) async throws -> CGImage {
-        let report = try await deliver(photo, engine: engine, folder: folder, edge: edge)
+    static func exportedJPEG(_ photo: Photo, engine: Imaging, folder: URL, edge: Int, quality: Double = 1) async throws -> CGImage {
+        let report = try await deliver(photo, engine: engine, folder: folder, edge: edge, quality: quality)
         guard let jpeg = try report.renderedJPEG?.verifiedURL(), let source = CGImageSourceCreateWithURL(jpeg as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             throw Failure("FAIL \(photo.name) export \(report.failed)")

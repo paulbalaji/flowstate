@@ -742,14 +742,14 @@ package actor Imaging {
             throw Failure("Cannot read the image.")
         }
         let sample = try jpeg(pixel, quality: 1, metadata: metadata)
-        func compress(_ pixels: UnsafePointer<UInt8>, stride: Int) throws -> Data {
+        func compress(_ pixels: UnsafePointer<UInt8>, stride: Int, premultiplied: Bool) throws -> Data {
             var best: Data?
             while quality > 0 {
                 try Task.checkCancellation()
                 var length = 0
                 let pointer = sample.withUnsafeBytes {
-                    sg_jpeg_encode(pixels, width, height, stride, quality, $0.bindMemory(to: UInt8.self).baseAddress,
-                                   $0.count, &length)
+                    sg_jpeg_encode(pixels, width, height, stride, premultiplied, quality,
+                                   $0.bindMemory(to: UInt8.self).baseAddress, $0.count, &length)
                 }
                 guard let pointer else { throw Failure("Cannot save the JPEG.") }
                 let data = Data(bytesNoCopy: pointer, count: length, deallocator: .custom {
@@ -770,16 +770,19 @@ package actor Imaging {
            let data = image.dataProvider?.data, CFDataGetLength(data) >= image.bytesPerRow * height,
            let pixels = CFDataGetBytePtr(data) {
             return try withExtendedLifetime(data) {
-                try compress(pixels, stride: image.bytesPerRow)
+                try compress(pixels, stride: image.bytesPerRow, premultiplied: image.alphaInfo == .premultipliedLast)
             }
         }
         guard let space = image.colorSpace,
               let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 4 * width,
                                       space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
               let pixels = context.data else { throw Failure("Cannot read the image.") }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(bounds)
+        context.draw(image, in: bounds)
         return try withExtendedLifetime(context) {
-            try compress(pixels.assumingMemoryBound(to: UInt8.self), stride: context.bytesPerRow)
+            try compress(pixels.assumingMemoryBound(to: UInt8.self), stride: context.bytesPerRow, premultiplied: false)
         }
     }
 

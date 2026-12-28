@@ -449,9 +449,12 @@ extension Checks {
                 let white = try await engine.flattened(before(preview))
                 try expect(try gap(preview, white).mean < 1,
                            "\(url.lastPathComponent) shows the JPEG background in Develop with \(label)")
-                let exported = try await exportedJPEG(photo, engine: engine, folder: folder, edge: 2048)
-                let flat = try await engine.flattened(before(exported))
-                try expect(try gap(exported, flat).mean < 1, "\(url.lastPathComponent) exports the same background with \(label)")
+                for quality in [ExportOptions().quality, 1] {
+                    let exported = try await exportedJPEG(photo, engine: engine, folder: folder, edge: 2048, quality: quality)
+                    let flat = try await engine.flattened(before(exported))
+                    try expect(try gap(exported, flat).mean < 1,
+                               "\(url.lastPathComponent) exports the same background with \(label) at \(quality)")
+                }
             }
             photo.edits = Edits()
             photo.edits.exposure = -2
