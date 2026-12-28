@@ -36,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On macOS 15, shortcuts reach the photo again after you close Import. They used to end up in Search.
 - Dark skin in many RAW photos from ISO 1600 up keeps more of its natural colour instead of turning purple or grey, and freckles, blush and lips fade less.
 - In Masking, ↑ and ↓ now move a slider after you click its name. They used to choose another mask.
+- Some Leica Q3 photos no longer fail to open with “Could not read this photo’s white balance.” It could happen in daylight or under coloured lamps, at any ISO. Very blue light could stop photos from the other cameras in the same way.
 - Lens no longer shows the previous photo’s text while it reads the next one.
 - Lens no longer asks you to connect the original of a RAW over 256 MB. flowstate can’t open files that large.
 - Heal picks its source from the original RAW again. In 0.5.2 it could use a saved preview and sometimes chose a worse match.
