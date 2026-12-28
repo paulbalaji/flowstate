@@ -392,3 +392,28 @@ The final comparison alternated the original and second trial with identical ins
 Full corrected RGB16 Wyhash values matched on L1000161, Nikon_ZR_FX_L, ddddavid_95A1895 and ILCE-7M4_ISO_100_14bits_Compressed_RAW. Excluded pblog_nikon_zr_02 (High Efficiency★, status 12 before correction). The regression test hashes the float output for the four lens fits on synthetic odd crops, both phase grids, four orientations and one, three and five strip jobs. No tuning or Lightroom comparison.
 
 Keep the tap order and separate rounding of products and sums. See the Apple Silicon CPU Optimization Guide 5.0 §§3.5.4 and 3.5.7, the [Arm Neon reference](https://arm-software.github.io/acle/neon_intrinsics/advsimd.html) for FMLA and FRINTM, and [Zig 0.17.1](https://ziglang.org/documentation/0.17.1/#mulAdd) for fused rounding. The M1-targeted build emitted paired multiplies and adds separately.
+
+## Panning at 100%
+
+For [#140](https://github.com/paulbalaji/flowstate/issues/140) we measured the wait for a sharp section after a drag. At `2e620032` the decoded RAW was already in memory. Highlights, Shadows and Clarity still caused each move to profile the whole original and repeat all the active edits through Dehaze.
+
+### Where the second pan went
+
+Medians of five runs after warm-up, with stage timers added to the baseline. Times are in milliseconds unless indicated. CPU sums all threads. Peak is the highest process footprint in decimal MB from launch through the second draw. Each column is measured separately, so the medians need not add up to the total.
+
+| Camera and ISO | Profile | Edits through Dehaze | Copy section | Release and detail | Finish and encode | Other tile work | Draw | Total | CPU s | Peak MB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Q3 100 | 100.1 | 494.8 | 1.8 | 19.7 | 10.3 | 5.2 | 0.6 | 632.3 | 3.34 | 1862 |
+| Q3 12,500 | 103.9 | 509.4 | 1.7 | 19.2 | 9.2 | 5.3 | 1.0 | 655.7 | 3.43 | 2229 |
+| α7 IV 100 | 64.4 | 263.5 | 1.7 | 10.5 | 8.8 | 4.6 | 0.6 | 349.8 | 1.79 | 1278 |
+| α7 IV 12,800 | 68.2 | 265.5 | 1.7 | 10.5 | 8.8 | 4.7 | 0.9 | 361.4 | 1.8 | 1476 |
+
+The timer starts when the final viewport is known and ends once Metal finishes drawing the sharp section offscreen. It excludes pointer handling, work still in flight from earlier drag events, the window server and screen refresh. The profile interval includes allocating the scene. Other tile work includes queueing, wrapping the result and preparing the display texture.
+
+### Reject the full photo
+
+Keeping all 724 MB of the developed Q3 cut the second pan from 663 to 20 ms at ISO 100. CPU fell from 3.43 to 0.013 seconds and peak footprint through that draw fell from 1,860 to 1,775 MB. But preparing the guides for live sliders made another full-size image. Peak footprint through the drag rose from 2,154 to 2,878 MB at ISO 100 and from 2,521 to 3,246 MB at ISO 12,500. Both exceeded the 700 MB increase allowed. At ISO 12,500 the Exposure p95 also rose from 7.88 to 8.34 ms, with 0.090 and 0.105 CPU seconds per 60 updates. Reverted `c2e9c00a`.
+
+### Reject copying a quarter on one thread
+
+Retaining a nearby quarter instead reduced the Q3 peak increase to 181 MB. At ISO 12,500 the second move fell from 633.92 to 17.24 ms, with 3.380 and 0.012 CPU seconds respectively. Peak footprint through that draw fell from 2,227 to 2,142 MB. But on the α7 IV at ISO 12,800, copying rows on one thread left the first move 3.65% slower across ten pairs, including a repeat because the ranges overlapped. The median rose from 342.03 to 354.52 ms, CPU from 1.796 to 1.802 seconds, with both peaks at 1,356 MB. This exceeded the 3% limit. Reverted `e7ea4bc0`.
