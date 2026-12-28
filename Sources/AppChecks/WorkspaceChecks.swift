@@ -1119,7 +1119,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         lib.paste()
         lib.sheet = .export
         guard lib.error == nil, lib.comparison === pair, lib.active?.id == frames[1].id,
-              lib.selection.map(\.id) == [frames[1].id], try db.load().map(\.edits.exposure) == [1, 1, 0] else {
+              lib.sheet == .export, lib.selection.map(\.id) == [frames[1].id], try db.load().map(\.edits.exposure) == [1, 1, 0] else {
             throw Failure("Compare pasted or exported a different photo after import")
         }
         lib.sheet = nil

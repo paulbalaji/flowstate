@@ -5,7 +5,7 @@ import SwiftUI
 
 /// How a drag can end while the button is still down.
 private enum Ending: String, CaseIterable {
-    case release, sync, escape, undo, focus, photo, drive, quit, copy, dialogue
+    case release, sync, escape, undo, focus, photo, drive, quit, copy, export
     /// The button comes up without a word to the window: after Quit and Keep Exporting, or for any other reason.
     case stay, lost
     /// The rule for every control. The others call the drag off.
@@ -404,8 +404,8 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
             lib.beginSettings(.copySettings)
             lib.confirmSettings(Set(EditGroup.allCases))
         // A held slider takes every key. On the photo, switch pages with the actual shortcut.
-        case .dialogue where !control.panel: try key(14, "e", [.command, .shift])
-        case .dialogue: lib.sheet = .export
+        case .export where !control.panel: try key(14, "e", [.command, .shift])
+        case .export: lib.sheet = .export
         case .stay:
             var export: CheckedContinuation<Void, Never>?
             lib.run { await withCheckedContinuation { export = $0 } }
@@ -446,11 +446,11 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
             guard lib.originalOffline, lib.photos.map(\.edits) == now else { throw Failure("a new edit starts without the original") }
         }
 
-        let dialogue = lib.sheetSelection.first?.edits
-        // A drag on the photo goes on while another app is in front, or ends as the dialogue opens.
+        let exported = lib.sheet == .export ? lib.selection.first : nil
+        // A drag on the photo goes on while another app is in front, or ends as Export opens.
         let canvas = !control.panel
         let kept: Bool
-        if ending != .dialogue { kept = ending.keeps || canvas && ending == .focus }
+        if ending != .export { kept = ending.keeps || canvas && ending == .focus }
         else if canvas || lib.cropTool { kept = lib.photos[0].edits != before[0] }
         else { kept = held != before[0] && shown() == held }
         if lib.presenting { lib.cancelPresentation() }
@@ -474,7 +474,9 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
             throw Failure(kept ? "the drag is lost: \(try changes(held, after[0])) from \(try changes(after[0], held))" : "the drag is saved: \(try changes(before[0], after[0]))")
         }
         if ending == .copy, lib.copied?.source.edits != after[0] { throw Failure("Copy took something else") }
-        if ending == .dialogue, dialogue != after[0] { throw Failure("the dialogue has something else") }
+        if ending == .export, exported?.id != first.id || exported?.edits != after[0] {
+            throw Failure("Export missed the photo or its final edit")
+        }
         let sent = ending == .sync ? try changes(before[0], after[0]).filter { !$0.key.hasPrefix("repairs") } : [:]
         let there = try leaves(after[1]), others = try changes(before[1], after[1])
         guard sent.allSatisfy({ there[$0.key] == $0.value || $0.key.hasPrefix("framing") }), others.keys.allSatisfy({ sent[$0] != nil || $0.hasPrefix("framing") && sent["framing.angle"] != nil }) else {
