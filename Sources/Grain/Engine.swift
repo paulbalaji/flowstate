@@ -824,11 +824,12 @@ extension EngineQueue {
             }
         }
         let w = Int(size.width), h = Int(size.height)
-        // At most a quarter of a 65 MP original in RGB floats (195 MB).
-        // Leave smaller Macs that headroom.
+        // Up to 195 MB at 16 GiB. With more headroom keep an already
+        // developed original (up to 780 MB) instead of copying a quarter.
         if panning, !underPressure, imaging.memory >= 16 << 30, photo.edits.masks == nil,
            w * h <= 65_000_000, pan == nil {
             pan = Pan(photo)
+            pan?.scene.whole = imaging.memory >= 24 << 30
         }
         let box = sg_region(x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
         var pixels = Data(count: box.width * box.height * 8)
@@ -840,12 +841,15 @@ extension EngineQueue {
                     if let camera {
                         var raw = camera.settings(photo.edits)
                         raw.develop = develop
-                        return sg_native_region(camera.handle, &raw, nil, nil, w, h, box, target, scene)
+                        let maps = guides.flatMap { $0.camera === camera && $0.edits == photo.edits ? $0 : nil }
+                        return withExtendedLifetime(maps) {
+                            sg_native_region(camera.handle, &raw, nil, nil, w, h, box, target, scene, maps?.handle)
+                        }
                     }
                     guard let samples else { return 1 }
                     return photo.edits.withPictureSettings(develop) { settings in
                         settings.cancelled = Imaging.cancelled(w, h)
-                        return sg_native_region(nil, nil, samples.pixels, &settings, w, h, box, target, scene)
+                        return sg_native_region(nil, nil, samples.pixels, &settings, w, h, box, target, scene, nil)
                     }
                 }
                 if panning, let pan { return draw(&pan.scene) }
