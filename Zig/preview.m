@@ -116,6 +116,7 @@ int main(void) {
 // The caller lends complete page allocations until the last command retires.
 static id<MTLBuffer> borrowed(void *data, size_t size) {
     if ((uintptr_t)data % NSPageSize()) return nil;
+    if (NSRoundUpToMultipleOfPageSize(size) > library.device.maxBufferLength) return nil;
     return [library.device newBufferWithBytesNoCopy:data
                                             length:NSRoundUpToMultipleOfPageSize(size)
                                            options:MTLResourceStorageModeShared
@@ -221,6 +222,7 @@ void *sg_metal_prepare(size_t bytes, size_t tables, void *samples, size_t shared
         if (linear) {
             picture->buffers[1] = borrowed(linear, bytes);
             if (!picture->buffers[1]) return NULL;
+            if (!samples) picture->buffers[0] = picture->buffers[1];
         }
         for (unsigned i = 0; i < 3; ++i) {
             if (picture->buffers[i]) continue;
@@ -269,7 +271,7 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
         for (size_t i = 0; i < count; ++i) {
             const Pass *pass = &passes[i];
             id<MTLComputePipelineState> state = pipeline(pass);
-            if (!state) {
+            if (!state || state.maxTotalThreadsPerThreadgroup < 128) {
                 [encoder endEncoding];
                 return false;
             }

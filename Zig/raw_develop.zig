@@ -816,9 +816,7 @@ pub export fn sg_raw_profile_linear(frame: *const Prepared, selection: c_int, pi
 fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, target: Destination, edits: Settings) c_int {
     if (!edits.valid()) return 8;
     const choice = std.enums.fromInt(Selection, selection) orelse return 8;
-    if (target.native) {
-        @import("preview.zig").profileNative(frame, edits, output) catch |err| return Destination.failure(err);
-    } else {
+    if (!target.native) {
         var response: ProfileTables = undefined;
         var job = profileJob(frame, edits, &response, output, null) catch |err| return if (err == error.InvalidAmount) 8 else 4;
         if (output.len == 0) {
@@ -1240,7 +1238,11 @@ const Destination = struct {
             .full_long_edge = @max(frame.full_long_edge, w, h),
             .cancelled = self.cancelled,
         };
-        if (cache) |c| {
+        if (self.native) {
+            const original = @import("region.zig").Original{ .camera = sensor.source.? };
+            const first = original.startScene(&picture, remaining) catch |err| return failure(err);
+            stages.applyFrom(&picture, remaining, allocator, null, first, .calibration) catch |err| return failure(err);
+        } else if (cache) |c| {
             if (c.stage != null) c.restore(&picture);
             stages.applyFrom(&picture, remaining, allocator, c, c.stage orelse .contrast, save) catch |err| {
                 c.stage = null;

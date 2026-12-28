@@ -998,7 +998,11 @@ With the 8 GiB policy on this Mac, neither build saved any section in five pairs
 
 One trace at `296d24c2` took 414 ms. Reading the prepared camera frame through its profile took 102 ms, Contrast and endpoints 29 ms, Highlights and Shadows 47 ms, Vibrance 36 ms, Texture 102 ms and Clarity 43 ms. The global passes still need the full image.
 
-One experiment to try next on an unmasked frame is to run the existing CPU Contrast and endpoint tables on completed rows while Metal profiles the next band. `profileRect` already divides the 6,336 rows into 25 submissions. Overlapping half of the 29 ms would save about 14 ms. This is an estimate. It assumes the tables are built once and the CPU and GPU have enough shared memory bandwidth.
+### Full-size edits on Metal
+
+First zoom and full export share the same Metal passes through Dehaze for large photos with Highlights, Shadows, Clarity or Dehaze. Keep the full tone pyramid and measure Clarity after Texture so strong edits survive the move to 100%.
+The pyramid, a 256-row Texture buffer and the Clarity grid reuse one allocation. Check the overlap at a band boundary with the native Texture test.
+Glow keeps its existing CPU stages. After a failed command, retry once from the original input and report a second failure.
 
 ### Adding photos in place
 
@@ -1057,7 +1061,7 @@ Measuring Clarity before Texture shifted brightness on the GR III even with the 
 Repeating the last draw between slider updates spent GPU time without a consistent improvement in response.
 Sharing a command buffer between Develop and display colour conversion raised CPU time on Exposure without consistently reducing latency.
 
-With Texture active and less than a quarter of the original requested, crop after Glow and run Vibrance through Texture on the padded section. This saves work on the first zoom without changing the inputs to the filters. Masks, Clarity, Dehaze and noise reduction after colour processing still need the whole photo.
+On the CPU, with Texture active and less than a quarter of the original requested, crop after Glow and run Vibrance through Texture on the padded section. This saves work on the first zoom without changing the inputs to the filters. Masks, Clarity, Dehaze and noise reduction after colour processing still need the whole photo.
 
 ### Small pictures after import (#140)
 

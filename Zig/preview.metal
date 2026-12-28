@@ -26,6 +26,7 @@ struct Colour {
     float profileSaturation;
     uint contrast;
     uint spacing;
+    int first, dx, dy;
 };
 
 float low(float3 v) {
@@ -464,15 +465,7 @@ struct NativeProfile {
     int first, dx, dy, start;
     uint gridWidth, gridHeight;
 };
-kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
-                          device const Tables &t [[buffer(4)]], constant NativeProfile &p [[buffer(5)]],
-                          device const Selection *masks [[buffer(6)]],
-                          uint2 pos [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
-    uint2 q = pos;
-    if (p.gridWidth) q = ((pos | 1u) * uint2(p.gridWidth, p.gridHeight)) / 64 + (pos & 1u);
-    float3 codes = float3(src[p.first + int(q.x) * p.dx + int(q.y) * p.dy]);
-    float gain = 1;
-    if (features & 1) gain = localGain(localChanges(masks, pos + uint2(0, uint(p.start) / size.x), 1u << Exposure));
+float3 nativeColour(float3 codes, device const Tables &t, float gain) {
     float3 v = camera(codes, t, gain);
     // Integer camera codes can miss the neutral axis by a rounding unit.
     float3 white = t.neutral;
@@ -483,7 +476,19 @@ kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device
             v = y + max(0.f, error - 1) * (v - y);
         }
     }
-    dst[p.start + pos.x + pos.y * size.x] = v;
+    return v;
+}
+
+kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
+                          device const Tables &t [[buffer(4)]], constant NativeProfile &p [[buffer(5)]],
+                          device const Selection *masks [[buffer(6)]],
+                          uint2 pos [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
+    uint2 q = pos;
+    if (p.gridWidth) q = ((pos | 1u) * uint2(p.gridWidth, p.gridHeight)) / 64 + (pos & 1u);
+    float3 codes = float3(src[p.first + int(q.x) * p.dx + int(q.y) * p.dy]);
+    float gain = 1;
+    if (features & 1) gain = localGain(localChanges(masks, pos + uint2(0, uint(p.start) / size.x), 1u << Exposure));
+    dst[p.start + pos.x + pos.y * size.x] = nativeColour(codes, t, gain);
 }
 
 float localLimit(float delta, float space) {
@@ -534,19 +539,26 @@ float localContrast(float x, float ev, float s) {
     return pow(saturate(.5f + (t - .5f) * gain), ev);
 }
 
-kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
+kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
                    texture2d<float, access::write> target [[texture(0), function_constant(canvas)]],
                    device const Tables &t [[buffer(4)]], constant Colour &p [[buffer(5)]],
                    device const Selection *masks [[buffer(6)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
     pos += origin;
+    uint2 samplePosition = pos;
     // Only the pixels that sceneRows reads.
     if (features & (1u << 19)) pos = min(uint2(p.width, p.count / p.width) - 1, p.spacing / 2) + pos * p.spacing;
     uint i = pos.y * p.width + pos.x;
-    float3 v = src[(features & (1 << 26)) ? p.count - i - 1 : i];
+    float3 v;
+    if (features & (1u << 25)) {
+        int index = p.first + int(pos.x) * p.dx + int(pos.y) * p.dy;
+        v = float3(((device const packed_ushort3 *)src)[index]);
+    } else v = src[(features & (1 << 26)) ? p.count - i - 1 : i];
     Changes edits = {};
     const uint sliders = (features & (1u << 17) ? (1u << Highlights) - 1 : 0) | (features & (1u << 18) ? 1u << Hue | 1u << Saturation : 0);
     if (sliders) edits = localChanges(masks, pos, sliders);
-    if (features & 2)
+    if (features & (1u << 25))
+        v = nativeColour(v, t, localGain(edits));
+    else if (features & 2)
         v = camera(v, t, localGain(edits));
     else if (features & (1u << 29))
         v = transform(t.cameraMatrix, v);
@@ -633,6 +645,12 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
         target.write(float4(encode(v, t)) / 65535.f, pos);
     else if (features & 1)
         ((device ushort4 *)dst)[i] = encode(v, t);
+    else if ((features & (1u << 24)) && (features & (1u << 19))) {
+        uint first = min(p.width - 1, p.spacing / 2);
+        uint cols = (p.width - 1 - first) / p.spacing + 1;
+        ((device RGB *)dst)[samplePosition.y * cols + samplePosition.x] = v;
+    } else if (features & (1u << 24))
+        src[i] = v;
     else
         ((device RGB *)dst)[i] = v;
 }
@@ -976,6 +994,9 @@ template <class Field, class T> struct FieldSum {
     }
 };
 
+constant bool textureWindow = features == 0 || features == 8;
+uint windowRow(uint y) { return features == 8 ? y & 255u : y; }
+
 template <class Field, class S>
 void horizontal(device packed_float3 *rgb, device Field *rows, thread const Window &p, uint2 pos) {
     uint x = pos.x * 8, row = pos.y * p.width;
@@ -987,7 +1008,7 @@ void horizontal(device packed_float3 *rgb, device Field *rows, thread const Wind
         Field a(rgb[row + min(p.width - 1, x + p.radius)]);
         Field b(rgb[row + max(0, int(x) - r)]);
         sum.add(a);
-        rows[row + x] = sum.mean(a, b, p);
+        rows[windowRow(pos.y) * p.width + x] = sum.mean(a, b, p);
         sum.remove(b);
     }
 }
@@ -999,20 +1020,20 @@ void vertical(device RGB *dst, device packed_float3 *rgb, device Field *rows, th
     S sum;
     int r = int(p.radius);
     for (int i = -r; i < r; ++i)
-        sum.add(rows[clamp(int(y) + i, 0, int(p.height) - 1) * p.width + pos.x]);
+        sum.add(rows[windowRow(clamp(int(y) + i, 0, int(p.height) - 1)) * p.width + pos.x]);
     for (uint end = min(p.height, y + 8); y < end; ++y) {
-        Field a = rows[min(p.height - 1, y + p.radius) * p.width + pos.x];
-        Field b = rows[max(0, int(y) - r) * p.width + pos.x];
+        Field a = rows[windowRow(min(p.height - 1, y + p.radius)) * p.width + pos.x];
+        Field b = rows[windowRow(max(0, int(y) - r)) * p.width + pos.x];
         sum.add(a);
         uint i = y * p.width + pos.x;
         Window local = p;
         bool skip = false;
-        uint key = features == 0 ? TextureAmount : NoiseAmount;
-        if ((features == 0 || features == 4) && varies(masks, key)) {
+        uint key = textureWindow ? TextureAmount : NoiseAmount;
+        if ((textureWindow || features == 4) && varies(masks, key)) {
             float change = localChanges(masks, uint2(pos.x, y), 1u << key).value[key];
             float v = clamp(masks[0].values[key - 1] + change, -100.f, 100.f);
-            skip = features == 0 ? v == 0 : v <= 0;
-            if (features == 0) local.amount = v * (v > 0 ? .013f : .0105f) / (1 + .005f * abs(v));
+            skip = textureWindow ? v == 0 : v <= 0;
+            if (textureWindow) local.amount = v * (v > 0 ? .013f : .0105f) / (1 + .005f * abs(v));
             else {
                 float amount = max(0.f, v / 100);
                 float sigma = max(p.detail * (.65f + amount), (.022f + .006f * amount) * masks[0].values[14]);
@@ -1055,7 +1076,7 @@ kernel void across(device packed_float3 *rgb [[buffer(0)]], device void *rows [[
     Window p = fixed;
     if (features == 1) p = noise[0];
     else if (features == 4) p = noise[1];
-    if (features == 0)
+    if (textureWindow)
         horizontal<Texture, TextureSum>(rgb, (device Texture *)rows, p, pos);
     else if (features == 1)
         horizontal<Residual, ResidualSum>(rgb, (device Residual *)rows, p, pos);
@@ -1069,8 +1090,8 @@ kernel void down(device RGB *dst [[buffer(2)]], device packed_float3 *rgb [[buff
     Window p = fixed;
     if (features == 1) p = noise[0];
     else if (features == 4) p = noise[1];
-    if (features == 0)
-        vertical<Texture, TextureSum>(dst, rgb, (device Texture *)rows, p, pos, masks);
+    if (textureWindow)
+        vertical<Texture, TextureSum>(features == 8 ? rgb : dst, rgb, (device Texture *)rows, p, pos, masks);
     else if (features == 1)
         vertical<Residual, ResidualSum>(dst, rgb, (device Residual *)rows, p, pos, masks);
     else
@@ -1258,7 +1279,7 @@ float3 mapPoint(device const float3 *base, uint i) {
     if (features == 6) return float3(((device const float2 *)base)[i], 0);
     return base[i];
 }
-kernel void adjustMap(device const RGB *src [[buffer(0)]], device const float3 *base [[buffer(1)]],
+kernel void adjustMap(device RGB *src [[buffer(0)]], device const float3 *base [[buffer(1)]],
                       device RGB *dst [[buffer(2)]], constant Map &p [[buffer(5)]],
                       device const Selection *masks [[buffer(6)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
     pos += origin;
@@ -1270,13 +1291,20 @@ kernel void adjustMap(device const RGB *src [[buffer(0)]], device const float3 *
     bottom += (mapPoint(base, b.y * p.cols + b.x) - bottom) * f.x;
     uint i = pos.y * p.width + pos.x;
     float amount = p.amount;
-    uint key = features == 1 ? Dehaze : Clarity;
+    const uint effect = features & 3;
+    const bool inPlace = features & 8;
+    uint key = effect == 1 ? Dehaze : Clarity;
     if (varies(masks, key)) {
         float v = clamp(masks[0].values[key - 1] + localChanges(masks, pos, 1u << key).value[key], -100.f, 100.f) / 100;
-        if (features == 1 ? v == 0 : features == 2 ? v <= 0 : v >= 0) { dst[i] = src[i]; return; }
-        amount = features ? v : -1.68f * v / (1 - .68f * v);
+        if (effect == 1 ? v == 0 : effect == 2 ? v <= 0 : v >= 0) {
+            if (!inPlace) dst[i] = src[i];
+            return;
+        }
+        amount = effect ? v : -1.68f * v / (1 - .68f * v);
     }
-    dst[i] = surround(src[i], top + (bottom - top) * f.y, amount);
+    float3 adjusted = surround(src[i], top + (bottom - top) * f.y, amount);
+    if (inPlace) src[i] = adjusted;
+    else dst[i] = adjusted;
 }
 
 struct AxisMask {
