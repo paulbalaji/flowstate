@@ -467,13 +467,17 @@ extension Checks {
             try expect(try difference(tile, whole, scaled: true).size < 2,
                        "\(url.lastPathComponent) keeps the white background in the grid after an exposure edit")
 
+            // Grid saves its finished picture a moment later. Wait for it, or the result depends on how fast this Mac is.
+            await engine.tilesSaved()
             let away = url.appendingPathExtension("away")
             try FileManager.default.moveItem(at: url, to: away)
             defer { try? FileManager.default.moveItem(at: away, to: url) }
             let reopened = Imaging(previews: folder)
-            for preview in [try await reopened.load(photo, edge: 2048), try await reopened.thumbnail(photo)] {
-                try expect(preview.outdated && bytes(preview.image)[0] >= 250,
-                           "\(url.lastPathComponent) marks the offline approximation and keeps its clear corner white")
+            let large = try await reopened.load(photo, edge: 2048), grid = try await reopened.thumbnail(photo)
+            try expect(large.outdated, "\(url.lastPathComponent) marks the offline approximation")
+            try expect(!grid.outdated, "\(url.lastPathComponent) shows its finished Grid picture offline without a mark")
+            for (name, preview) in [("large picture", large), ("Grid picture", grid)] {
+                try expect(bytes(preview.image)[0] >= 250, "\(url.lastPathComponent) keeps its clear corner white in the offline \(name)")
             }
         }
     }
