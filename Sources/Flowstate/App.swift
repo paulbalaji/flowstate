@@ -738,15 +738,30 @@ struct Workspace: View {
         FilmstripCell(engine: lib.viewer, photo: photo, issue: lib.issue(for: photo), number: number,
                       current: lib.current == photo.id, selected: lib.selected.contains(photo.id),
                       side: side, originalRevision: lib.revision(for: photo), export: lib.exporting[photo.id])
-            .overlay(alignment: .topLeading) {
-                // Outside the cell, which VoiceOver reads as one thing.
-                if photo.stack != nil, lib.exporting[photo.id] == nil {
-                    let marks = FilmstripCell.marks(photo, side: side), inset = FilmstripCell.inset(side)
-                    stackBadge(photo, marks.places.smallCount ? .small : .compact)
-                        .padding(.bottom, marks.places.lift).frame(height: marks.frame.height, alignment: .bottom)
-                        .padding(.leading, inset).padding(.top, inset)
-                }
-            }
+    }
+
+    /// Outside the cell, which VoiceOver reads as one thing.
+    @ViewBuilder func stripCount(_ photo: Photo, side: CGFloat) -> some View {
+        if photo.stack != nil, lib.exporting[photo.id] == nil {
+            let marks = FilmstripCell.marks(photo, side: side), inset = FilmstripCell.inset(side)
+            stackBadge(photo, marks.places.smallCount ? .small : .compact)
+                .padding(.bottom, marks.places.lift).frame(height: marks.frame.height, alignment: .bottom)
+                .padding(.leading, inset).padding(.top, inset)
+        }
+    }
+
+    /// The tile reads out and offers the same itself.
+    @ViewBuilder func gridCount(_ photo: Photo, grid: WorkspaceLayout.Grid) -> some View {
+        if photo.stack != nil {
+            let marks = gridMarks(photo, grid: grid)
+            stackBadge(photo, marks.places.smallCount ? .small : .full)
+                .padding(.bottom, marks.places.lift).frame(height: marks.frame.height, alignment: .bottom)
+                .padding(.leading, 6).padding(.top, 5).accessibilityHidden(true)
+        }
+    }
+
+    private func gridMarks(_ photo: Photo, grid: WorkspaceLayout.Grid, surface: Color = .well) -> PhotoMarks {
+        PhotoMarks.grid(photo, frame: CGSize(width: max(1, grid.cell - 12), height: max(1, grid.height - 5)), surface: surface)
     }
 
     func filmstrip(_ layout: WorkspaceLayout) -> some View {
@@ -756,9 +771,8 @@ struct Workspace: View {
                 LazyHStack(spacing: layout.stripGap) {
                     ForEach(items.indices, id: \.self) { index in
                         let photo = items[index]
-                        interactiveTile(photo) {
-                            stripCell(photo, number: index + 1, side: layout.stripCell.width)
-                        }
+                        let side = layout.stripCell.width
+                        interactiveTile(photo) { stripCell(photo, number: index + 1, side: side) } count: { stripCount(photo, side: side) }
                     }
                 }.padding(.horizontal, Style.edge - FilmstripCell.inset(layout.stripCell.width))
             }
@@ -861,7 +875,7 @@ struct Workspace: View {
                                         trialTile(session, index: index, grid: grid)
                                             .frame(width: grid.cell)
                                     } else {
-                                        interactiveTile(item) { tile(item, grid: grid) }
+                                        interactiveTile(item) { tile(item, grid: grid) } count: { gridCount(item, grid: grid) }
                                             .frame(width: grid.cell)
                                     }
                                 }
@@ -964,7 +978,7 @@ struct Workspace: View {
         // Photos lie on the table without a card each. Selecting one puts a mount behind it.
         let text = current || selected ? Color.active : .restInk
         let surface: Color = current ? .mount : selected ? .selected : backdrop
-        let marks = PhotoMarks.grid(item, frame: CGSize(width: max(1, grid.cell - 12), height: max(1, grid.height - 5)), surface: surface)
+        let marks = gridMarks(item, grid: grid, surface: surface)
         let details = item.frameDescription(issue: lib.issue(for: item), export: lib.exporting[item.id], trying: trial != nil)
         return VStack(spacing: 0) {
             FrameView(engine: lib.viewer, photo: item, edge: 640, originalRevision: lib.revision(for: item), trial: trial, tried: lib.appliedTrial,
@@ -973,7 +987,8 @@ struct Workspace: View {
                 .frame(width: marks.frame.width, height: marks.frame.height)
                 .overlay(alignment: .bottom) {
                     HStack(alignment: .bottom, spacing: 4) {
-                        stackBadge(item, marks.places.smallCount ? .small : .full)
+                        // In Try the count only shows, and makes room for the words beside it.
+                        if trial != nil { stackBadge(item, marks.places.smallCount ? .small : .full) }
                         if item.virtualCopy != nil {
                             Text(item.copyName ?? "Virtual copy").font(.system(size: Style.small, weight: .medium)).lineLimit(1)
                                 .foregroundStyle(Color.active).photoPlate(3)
@@ -1016,13 +1031,17 @@ struct Workspace: View {
         }
     }
 
-    private func interactiveTile(_ item: Photo, @ViewBuilder content: () -> some View) -> some View {
-        content().contentShape(Rectangle())
+    /// `count` lies on the tile and not in it, or a double-click on it would open the photo as well. While it can't open
+    /// the stack it belongs to the photo, as a click on it does.
+    func interactiveTile(_ item: Photo, @ViewBuilder content: () -> some View, @ViewBuilder count: () -> some View) -> some View {
+        let opens = lib.canStack && lib.stack(item.id)?.partial == false
+        return content().overlay(alignment: .topLeading) { if !opens { count() } }.contentShape(Rectangle())
         // Select immediately, without waiting for the double-click interval.
         .onTapGesture { lib.select(item, modifiers: NSEvent.modifierFlags) }
         .simultaneousGesture(TapGesture(count: 2).onEnded {
             if !lib.develop && lib.current == item.id { lib.send(.loupe) }
         })
+        .overlay(alignment: .topLeading) { if opens { count() } }
         .draggable(CollectionItem(id: item.id, url: item.url))
         .contextMenu {
             Button("Create Virtual Copy") { lib.select(item); lib.createCopy() }.disabled(!lib.canVersion)

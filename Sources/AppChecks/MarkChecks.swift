@@ -106,8 +106,9 @@ import SwiftUI
     let strips: [CGFloat] = [50, 60, 76, 110], grids: [CGFloat] = [130, 330]
     let places = strips.map { ("filmstrip \(Int($0))", $0, true) } + grids.map { ("grid \(Int($0))", $0, false) }
     func draw(_ photo: Photo, _ side: CGFloat, strip: Bool) throws -> Drawing {
-        strip ? try Drawing(workspace.stripCell(photo, number: 42, side: side))
-            : try Drawing(workspace.tile(photo, grid: WorkspaceLayout.Grid(width: side + 10, preferred: side)).frame(width: side))
+        let grid = WorkspaceLayout.Grid(width: side + 10, preferred: side)
+        return strip ? try Drawing(workspace.interactiveTile(photo) { workspace.stripCell(photo, number: 42, side: side) } count: { workspace.stripCount(photo, side: side) })
+            : try Drawing(workspace.interactiveTile(photo) { workspace.tile(photo, grid: grid).frame(width: side) } count: { workspace.gridCount(photo, grid: grid) })
     }
     func exporting(_ photo: Photo, _ side: CGFloat, _ mark: ExportMark?) throws -> Drawing {
         try Drawing(FilmstripCell(engine: lib.viewer, photo: photo, issue: nil, number: 42, current: false, selected: false, side: side, originalRevision: 0, export: mark))
@@ -248,6 +249,7 @@ import SwiftUI
             var photo = try workspacePhoto(url, bytes: data, width: width, height: height)
             photo.stack = try photoStack(id, shot)
             photo.flag = .pick
+            photo.rating = shot == 1 ? 1 : 0
             others.append(photo)
         }
     }
@@ -257,7 +259,7 @@ import SwiftUI
     func single() throws {
         let end = Date.now + NSEvent.doubleClickInterval + 0.05
         try waitFor("The time for a double-click does not end") { Date.now > end }
-        guard !lib.loupe else { throw Failure("A click on the count opens the photo") }
+        guard !lib.loupe else { throw Failure("A click on the count opens the photo in Loupe") }
     }
     for size in [WorkspaceLayout.defaultSize, WorkspaceLayout.minimum] {
         window.setContentSize(size)
@@ -272,22 +274,46 @@ import SwiftUI
                 }
                 return window.convertFromScreen(found)
             }
-            for opens in [true, false] {
-                // In the filmstrip VoiceOver finds the count, so the click goes where it says.
+            /// In the filmstrip VoiceOver finds the count, so the click goes where it says.
+            func inFilmstrip() throws -> CGPoint {
                 let cell = try element { $0.hasPrefix("Frame ") && $0.contains(name) }
-                guard let count = stage.spoken.all().filter({ stage.spoken.label($0) == (opens ? "Expand stack, shot 1 of 3" : "Collapse stack, shot 1 of 3") })
+                guard let count = stage.spoken.all().filter({ stage.spoken.label($0).hasSuffix(", shot 1 of 3") })
                     .compactMap({ (stage.spoken.read($0, "accessibilityFrame") as? NSValue)?.rectValue }).map({ window.convertFromScreen($0) })
                     .first(where: { cell.contains(CGPoint(x: $0.midX, y: $0.midY)) }) else { throw Failure("No count on \(name) in the filmstrip at \(size)") }
                 guard count.midX < cell.midX, count.midY < cell.midY else { throw Failure("The count of \(name) is at \(count) in \(cell), not at the bottom left") }
-                try single()
-                try window.click(CGPoint(x: count.midX, y: count.midY))
-                try waitFor("A click on the count in the filmstrip does not \(opens ? "open" : "close") \(name) at \(size)") { lib.stack(photo.id)?.expanded == opens }
+                return CGPoint(x: count.midX, y: count.midY)
             }
-            for opens in [true, false] {
-                let tile = try element { $0.hasPrefix(name + " · Picked") }, grid = PhotoMarks.grid(photo, frame: CGSize(width: tile.width - 12, height: tile.height - 28), surface: .well)
+            func inGrid() throws -> CGPoint {
+                let tile = try element { $0.hasPrefix(name + " · ") }, grid = PhotoMarks.grid(photo, frame: CGSize(width: tile.width - 12, height: tile.height - 28), surface: .well)
+                return CGPoint(x: tile.minX + 6 + 9, y: tile.minY + 23 + grid.places.lift + (grid.places.smallCount ? 5 : 12))
+            }
+            for (place, count) in [("the filmstrip", inFilmstrip), ("Grid", inGrid)] {
+                for opens in [true, false] {
+                    let point = try count()
+                    try single()
+                    try window.click(point)
+                    try waitFor("A click on the count in \(place) does not \(opens ? "open" : "close") \(name) at \(size), \(stage.state)") { lib.stack(photo.id)?.expanded == opens }
+                }
+                // Twice in quick succession opens and closes it, and nothing else happens.
+                let point = try count()
                 try single()
-                try window.click(CGPoint(x: tile.minX + 6 + 9, y: tile.minY + 23 + grid.places.lift + (grid.places.smallCount ? 5 : 12)))
-                try waitFor("A click on the count in Grid does not \(opens ? "open" : "close") \(name) at \(size), \(stage.state)") { lib.stack(photo.id)?.expanded == opens }
+                let before = (lib.current, lib.selected), shown = lib.visible.map(\.id)
+                try window.click(point)
+                guard lib.stack(photo.id)?.expanded == true else { throw Failure("The first click of a double-click in \(place) does not open \(name)") }
+                try window.click(point, count: 2)
+                guard !lib.loupe else { throw Failure("A double-click on the count in \(place) opens \(name) in Loupe") }
+                try waitFor("The second click of a double-click in \(place) does not close \(name) at \(size)") { lib.stack(photo.id)?.expanded == false }
+                try single()
+                guard before == (lib.current, lib.selected), shown == lib.visible.map(\.id) else { throw Failure("A double-click on the count in \(place) selects something else") }
+                // With shots filtered out the stack can't open. A click on the count then selects the photo.
+                lib.filter = SavedFilter(name: "", stars: 1)
+                try waitFor("The filter does not hide the other shots") { lib.visible.count == 2 && lib.stack(photo.id)?.partial == true }
+                lib.select(lib.visible.first { $0.id != photo.id } ?? photo)
+                try single()
+                try window.click(count())
+                try waitFor("A click on the count in \(place) does not select \(name) while shots are filtered out") { lib.selected == [photo.id] }
+                lib.filter = SavedFilter(name: "")
+                try waitFor("The filter stays") { lib.visible.count == 3 }
             }
             // The flag beside it belongs to the photo.
             let cell = try element { $0.hasPrefix("Frame ") && $0.contains(name) }, marks = FilmstripCell.marks(photo, side: cell.width)
@@ -296,6 +322,13 @@ import SwiftUI
             try window.click(CGPoint(x: cell.minX + FilmstripCell.inset(cell.width) + marks.places.flag.x + 4, y: cell.maxY - FilmstripCell.inset(cell.width) - marks.places.flag.y - 4))
             try waitFor("A click on the flag does not select the photo") { lib.current == photo.id }
             guard lib.stack(photo.id)?.expanded == false else { throw Failure("A click on the flag opens the stack") }
+            // A double-click on the photo itself still opens it.
+            let tile = try element { $0.hasPrefix(name + " · ") }, middle = CGPoint(x: tile.midX, y: tile.midY + 11)
+            try single()
+            try window.click(middle)
+            try window.click(middle, count: 2)
+            try waitFor("A double-click on \(name) in Grid does not open it") { lib.loupe && lib.current == photo.id }
+            lib.send(.grid)
         }
     }
     // The number is gone from the filmstrip. VoiceOver and the status bar have it.

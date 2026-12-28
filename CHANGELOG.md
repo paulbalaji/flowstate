@@ -36,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A double-click on the count of a stack opens and closes the stack. It used to open the photo in Loupe as well.
 - On macOS 15, shortcuts reach the photo again after you close Import. They used to end up in Search.
 - Dark skin in many RAW photos from ISO 1600 up keeps more of its natural colour instead of turning purple or grey, and freckles, blush and lips fade less.
 - In Masking, ↑ and ↓ now move a slider after you click its name. They used to choose another mask.
