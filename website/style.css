@@ -238,8 +238,8 @@ td:last-child { color: var(--bright) }
 .times p { position: relative; margin: 0; padding-bottom: .375rem; color: var(--bright); background: var(--ground) }
 .times div + p { padding-top: 1.5rem }
 .times div > div { position: relative; display: flex; align-items: center; height: 1.5rem; padding: 0 var(--label) 0 var(--version); white-space: nowrap }
-.times span:first-child { position: absolute; left: 0; font-size: .875rem }
-.times span:last-child { padding-left: .5rem; color: var(--bright); background: var(--ground) }
+.times div > span:first-child { position: absolute; left: 0; font-size: .875rem }
+.times div > span:last-child { padding-left: .5rem; color: var(--bright); background: var(--ground) }
 .times svg { flex: none; height: 1rem }
 .times .old { fill: #767676 }
 .times .new { fill: var(--red) }
@@ -253,6 +253,16 @@ td:last-child { color: var(--bright) }
 @media (max-width: 47.99rem) { .frames svg:not(.axis) text { display: none } }
 @media (prefers-contrast: more) { .times .axis { stroke: #6b6b6b } .times .axis text { fill: var(--bright) } .times span { color: var(--bright) } }
 @media (forced-colors: active) { .times .axis { stroke: CanvasText } .times .axis text { fill: CanvasText } .frames svg:not(.axis) { stroke: Canvas } .frames svg:not(.axis) text { fill: #000 } }
+.times p span { display: block; font-size: .875rem; color: var(--text) }
+.costs { display: grid; gap: 3.5rem var(--gutter); grid-template-columns: 1fr 1fr }
+.costs h2 + p { margin: 1rem 0 1.75rem }
+/* The steps of a job, and what does each of them. */
+.path { padding: 0 }
+.path ol { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .25rem; margin: .375rem 0 1.5rem }
+.path li { display: flex; flex-direction: column; justify-content: space-between; gap: 1rem; padding: .625rem; border: 1px solid #767676; color: var(--bright); line-height: 1.25 }
+.path span { font-size: .8125rem }
+.path .graphics { border-color: var(--bright); background: var(--bright); color: var(--ground) }
+@media (max-width: 47.99rem) { .path ol { grid-auto-flow: row } .path li { flex-direction: row; align-items: baseline; padding: .375rem .625rem } }
 /* A few sentences next to a picture. */
 .beside { display: grid; grid-template-columns: 1fr 1.6fr; gap: 1.75rem var(--gutter); align-items: center }
 .beside h2 { margin-bottom: 1.25rem }
@@ -293,7 +303,7 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 
 /* Below this width the photograph moves under the version number. */
 @media (max-width: 60rem) {
-  .intro, .topic, .facts, .prose, .measured, .steps, .beside, #install { grid-template-columns: minmax(0, 1fr) }
+  .intro, .topic, .facts, .prose, .measured, .costs, .steps, .beside, #install { grid-template-columns: minmax(0, 1fr) }
   .boasts ul { grid-template-columns: 1fr 1fr }
   .hero img { height: calc(100svh - 24.5rem); max-height: 110vw; object-position: 34% 50% }
   .photo { grid-template-columns: minmax(0, 1fr); padding: 0 }

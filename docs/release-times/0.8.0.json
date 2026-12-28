@@ -14,12 +14,6 @@
       "step": 200,
       "how": "Medians of five runs with one RAW from each camera on an M5 Pro with 48 GB, from the first time you open the photo until it is drawn."
     },
-    "hundred": {
-      "rows": ["zoom", "move", "straight"],
-      "unit": "ms",
-      "step": 500,
-      "how": "Medians of five runs with an edited Leica Q3 RAW on an M5 Pro with 48 GB, until the photo was sharp. Each move was 640 pixels."
-    },
     "shoot": {
       "rows": ["grid", "export", "step", "add", "try"],
       "unit": "s",
@@ -35,6 +29,27 @@
       "3.3 3.3 3.3 3.2 3.3 3.3 3.2 3.2 3.2 3.3 3.2 3.2 3.2 3.2 3.3 3.3 3.2 3.2 3.2 3.3 3.3 3.2 3.3 3.3 3.3 3.4 3.4 3.6 3.7 3.9 4.1 4.7 5.0 6.1 8.0 10.4 10.6 8.7 5.2 5.3 5.3 5.5 5.9 5.9 6.0 6.1 6.1 6.8 7.0 6.8 7.8 7.8 8.6 7.7 7.7 7.8 8.2 8.2 8.3 8.6"
     ],
     "how": "One of five rounds with a Leica Q3 RAW on an M5 Pro with 48 GB, the one in the middle for 0.7.0. flowstate was adding 100 RAWs and exporting 20 photos. We asked for 120 steps a second, so half a second is as fast as it can be."
+  },
+  "work": {
+    "processor": {
+      "unit": "s",
+      "step": 100000,
+      "how": "Medians of five runs on an M5 Pro with 48 GB, for the whole job. This adds up every processor core, so it can be longer than the wait. It leaves out the graphics chip."
+    },
+    "memory": {
+      "unit": "MB",
+      "step": 3000,
+      "how": "The most memory macOS counted for flowstate at once, in the highest of five runs on an M5 Pro with 48 GB. We didn’t measure Macs with less."
+    },
+    "rows": [
+      {"name": "Finish Grid after a preset, 50 photos", "processor": [310820, 51940], "memory": [2867.47, 3088.77], "why": "With 24 GB or more it opens up to three RAWs at once"},
+      {"name": "Add 100 RAWs and export 20 photos while you edit", "processor": [132770, 42380], "memory": [7060.96, 5276.25]},
+      {"name": "Export 20 photos", "processor": [112050, 20010], "memory": [4577.13, 4119.78]},
+      {"name": "Try a preset on 12 RAWs", "processor": [68740, 9750], "memory": [2185.38, 1463.93]},
+      {"name": "Open two RAWs, edit, zoom and move around", "processor": [21310, 3230], "memory": [1781.58, 2025.47], "why": "With 24 GB or more it keeps the whole photo ready at 100%"},
+      {"name": "Open one RAW from each camera", "processor": [14840, 5650], "memory": [1032.23, 1060.59]},
+      {"name": "Add 100 RAWs", "processor": [5250, 5450], "memory": [1764.15, 549.90]}
+    ]
   },
   "table": [
     {

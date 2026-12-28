@@ -1,8 +1,8 @@
 """Draw the measured times of a release into its post, for Scripts/website.py.
 
-docs/release-times/VERSION.json holds every time in milliseconds, 0.8.0 beside the version before it. The post has a pair
-of comments for each part: boasts, each chart by its name, frames and table. For new numbers, change the file and run
-Scripts/website.py. To replace the frames, paste the times of one run. When every number is final, set "preliminary" to
+docs/release-times/VERSION.json holds every time in milliseconds and memory in MB, 0.8.0 beside the version before it.
+The post has a pair of comments for each part: boasts, each chart by its name, frames, processor, memory and table. For
+new numbers, change the file and run Scripts/website.py. In "work", say why a job needs more than before. To replace the frames, paste the times of one run. When every number is final, set "preliminary" to
 false. Until then the check fails as soon as Scripts/host.sh has the version of the post."""
 import json
 import re
@@ -20,9 +20,11 @@ LATE, FROZEN = 20, 500
 # Times in our own words would stay behind when the numbers change.
 LOOSE = re.compile(r"\d[\d.,]*\s*(?:ms|s|seconds?|times|%|x)(?![\w%])(?:\s+(?:faster|sooner|quicker|slower|longer|less))?")
 ALLOWED = {"100%", "0.1 seconds"}
+IN_TABLE = " All times are in the table below."
 
 
 def show(ms, unit):
+    """Milliseconds as ms or s, or megabytes as they are."""
     value = Decimal(str(ms)) / (1000 if unit == "s" else 1)
     places = "0.1" if unit == "s" or ms < 10 else "1"
     return f"{value.quantize(Decimal(places), ROUND_HALF_UP):,}\N{NO-BREAK SPACE}{unit}"
@@ -32,12 +34,14 @@ def unit(row):
     return "s" if max(row["ms"]) >= 2000 else "ms"
 
 
-def change(before, after):
-    """A gain is rounded down and a loss up."""
+def change(before, after, amount=False):
+    """A gain is rounded down and a loss up. Processor time and memory are amounts, not waits."""
     if abs(after - before) < LEVEL * before:
         return "level"
     if after > before:
-        return f"{ceil(100 * (after / before - 1))}% longer"
+        return f"{ceil(100 * (after / before - 1))}% {'more' if amount else 'longer'}"
+    if amount:
+        return f"{floor(100 * (1 - after / before))}% less"
     times = floor(10 * before / after) / 10
     if times < 1.1:
         return f"{floor(100 * (1 - after / before))}% less time"
@@ -48,7 +52,7 @@ def axis(longest, step, unit):
     """Lines at round numbers from zero. Every bar in the chart shares them."""
     lines = []
     for tick in range(0, floor(longest) + 1, step):
-        text = "0" if not tick else f"{tick // 1000} s" if unit == "s" else f"{tick:,} ms"
+        text = "0" if not tick else f"{tick // 1000} s" if unit == "s" else f"{tick:,} {unit}"
         place = f"{100 * tick / longest:.3f}%"
         lines.append(f'<line x1="{place}" x2="{place}" y2="100%"/><text x="{place}" y="100%" dy="1.4em">{text}</text>')
     return f'            <svg class="axis" aria-hidden="true">{"".join(lines)}</svg>'
@@ -59,18 +63,26 @@ def bar(version, name, ms, longest, unit, inside=""):
     return f'            <div><span>{version}</span><svg class="{name}" width="{100 * ms / longest:.3f}%"><rect width="100%" height="100%"/>{inside}</svg><span>{show(ms, unit)}</span></div>'
 
 
-def bars(data, chart, rows):
-    rows = [rows[name] for name in chart["rows"]]
+def bars(data, chart, rows, amount=False):
     unit = chart["unit"]
     longest = max(max(row["ms"]) for row in rows)
     drawn, said = [], []
     for row in rows:
-        drawn.append(f'            <p>{escape(row["name"])} <strong>{change(*row["ms"])}</strong></p>')
+        why = f'<span>{escape(row["why"])}</span>' if "why" in row else ""
+        drawn.append(f'            <p>{escape(row["name"])} <strong>{change(*row["ms"], amount)}</strong>{why}</p>')
         drawn += [bar(version, name, ms, longest, unit) for version, ms, name in zip(data["versions"], row["ms"], ("old", "new"))]
-        said.append(f'{row["name"]}, {show(row["ms"][0], unit)} before and {show(row["ms"][1], unit)} now.')
-    tiny = [show(ms, unit) for row in rows for ms in row["ms"] if ms < longest / 50]
-    note = f' The bar for {" and ".join(tiny)} is drawn to scale too.' if tiny else ""
-    return figure("bars", " ".join(said), drawn + [axis(longest, chart["step"], unit)], f'Shorter is better. {chart["how"]}{note}')
+        said.append(f'{row["name"]}, {show(row["ms"][0], unit)} before and {show(row["ms"][1], unit)} now.' + (f' {row["why"]}.' if why else ""))
+    return figure("bars", " ".join(said) + ("" if amount else IN_TABLE), drawn + [axis(longest, chart["step"], unit)], f'Shorter is better. {chart["how"]}')
+
+
+def charts(data):
+    """Each bar chart by its name, with its rows and whether it shows amounts. The two of "work" share their jobs."""
+    rows = {row["id"]: row for group in data["table"] for row in group["rows"]}
+    for name, chart in data["charts"].items():
+        yield name, chart, [rows[row] for row in chart["rows"]], False
+    work = data["work"]
+    for name in ("processor", "memory"):
+        yield name, work[name], [{"name": row["name"], "ms": row[name]} | ({"why": row["why"]} if name == "memory" and "why" in row else {}) for row in work["rows"]], True
 
 
 def finished(run):
@@ -96,7 +108,7 @@ def frames(data, chart, _):
         labels = "".join(f'<text x="{place:.3f}%" y="50%" dy=".35em">{word}</text>' for place, word in words)
         drawn.append(bar(version, name, done[-1], longest, "s", cuts + labels))
     title = f'<p>{escape(chart["name"])} <strong>Longest wait in this run {waits[0]} down to {waits[1]}</strong></p>'
-    said = f'{chart["name"]}, {show(runs[0][-1], "s")} before and {show(runs[1][-1], "s")} now. {waits[0]} was the longest wait for a new picture before and {waits[1]} now.'
+    said = f'{chart["name"]}, {show(runs[0][-1], "s")} before and {show(runs[1][-1], "s")} now. {waits[0]} was the longest wait for a new picture before and {waits[1]} now.{IN_TABLE}'
     return figure("frames", said, ["            " + title, *drawn, axis(longest, chart["step"], "s")],
                   f'Shorter is better. Each piece of a bar is the wait for a new picture. Waits under {LATE} ms aren’t cut apart. {chart["how"]}')
 
@@ -104,7 +116,7 @@ def frames(data, chart, _):
 def figure(name, said, drawn, how):
     body = "\n".join(drawn)
     return f"""        <figure class="times {name}">
-          <div role="img" aria-label="{escape(said)} All times are in the table below.">
+          <div role="img" aria-label="{escape(said)}">
 {body}
           </div>
           <figcaption>{escape(how)}</figcaption>
@@ -137,7 +149,7 @@ def load(version):
 def parts(data):
     rows = {row["id"]: row for group in data["table"] for row in group["rows"]}
     found = {"boasts": boasts(data, data["boasts"], rows), "frames": frames(data, data["frames"], rows), "table": table(data, data["table"], rows)}
-    return found | {name: bars(data, chart, rows) for name, chart in data["charts"].items()}
+    return found | {name: bars(data, chart, rows, amount) for name, chart, rows, amount in charts(data)}
 
 
 def fill(version, main):
@@ -163,23 +175,21 @@ def problems(version, main):
     if data["preliminary"] and tuple(map(int, released.split("."))) >= tuple(map(int, version.split("."))):
         yield f"{name} still has preliminary numbers. Replace them before the release, then set preliminary to false"
     # Measure the drawn bars again, apart from the code that drew them.
-    for chart in data["charts"].values():
-        rows = [row for group in data["table"] for row in group["rows"] if row["id"] in chart["rows"]]
-        wanted = sorted(ms for row in rows for ms in row["ms"])
-        block = next((part[0] for part in PART.finditer(main) if escape(chart["how"]) in part[0]), "")
-        widths = sorted(float(width) for width in re.findall(r'<svg class="(?:old|new)" width="([\d.]+)%">', block))
+    drawn = [(chart["how"], sorted(ms for row in rows for ms in row["ms"])) for _, chart, rows, _ in charts(data)]
+    drawn.append((data["frames"]["how"], sorted(finished(run)[-1] for run in data["frames"]["ms"])))
+    for how, wanted in drawn:
+        block = next((part[0] for part in PART.finditer(main) if escape(how) in part[0]), "")
+        labels = re.findall(r'<svg class="(?:old|new)" width="([\d.]+)%">.*?</svg><span>([\d.,]+)\s(ms|s|MB)</span>', block)
+        widths = sorted(float(width) for width, _, _ in labels)
         if len(widths) != len(wanted) or any(abs(width - 100 * ms / wanted[-1]) > .01 for width, ms in zip(widths, wanted)):
             yield f"A bar in the post for {version} has the wrong length"
-    charts = [(max(max(row["ms"]) for group in data["table"] for row in group["rows"] if row["id"] in chart["rows"]), chart["how"]) for chart in data["charts"].values()]
-    for longest, how in [*charts, (max(finished(run)[-1] for run in data["frames"]["ms"]), data["frames"]["how"])]:
-        block = next((part[0] for part in PART.finditer(main) if escape(how) in part[0]), "")
-        labels = re.findall(r'<svg class="(?:old|new)" width="([\d.]+)%">.*?</svg><span>([\d.,]+)\s(m?s)</span>', block)
-        if not labels:
-            yield f"A chart in the post for {version} has no labels"
         for width, value, unit in labels:
             ms, half = float(value.replace(",", "")) * (1000 if unit == "s" else 1), 50 if unit == "s" else .5
-            if abs(float(width) / 100 * longest - ms) > half + .0001 * longest:
+            if abs(float(width) / 100 * wanted[-1] - ms) > half + .0001 * wanted[-1]:
                 yield f"The bar for {value} {unit} in the post for {version} doesn’t match its label"
+    for row in data["work"]["rows"]:
+        if row["memory"][1] > row["memory"][0] and change(*row["memory"]) != "level" and not row.get("why"):
+            yield f"{name} doesn’t say why “{row['name']}” needs more memory"
     for loose in LOOSE.findall(re.sub("<[^>]+>", " ", PART.sub("", main))):
         if loose not in ALLOWED:
             yield f"The post for {version} says “{loose}” outside the numbers from {name}, so it would stay behind when they change"

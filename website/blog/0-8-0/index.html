@@ -82,7 +82,6 @@
     <section class="measured" aria-labelledby="open-title">
       <div>
         <h2 id="open-title">Open a photo</h2>
-        <p>Most RAWs now open on the graphics chip. That’s what you’ll notice most, because you do it all day.</p>
         <p>The iPhone 18 Pro and the EOS 5D Mark IV were already quick, so they gain the least.</p>
       </div>
         <!-- times: open -->
@@ -116,36 +115,11 @@
         <!-- /times -->
     </section>
 
-    <section class="measured" aria-labelledby="hundred-title">
-      <div>
-        <h2 id="hundred-title">Check it at 100%</h2>
-        <p>flowstate gets 100% ready while you look at the whole photo. When you move, it keeps what it needs for the area around you.</p>
-        <p>Moving around this fast needs 16 GB of memory, and a gradient is fine. With 24 GB it can work across the whole photo, and with Brush and Subject masks too.</p>
-      </div>
-        <!-- times: hundred -->
-        <figure class="times bars">
-          <div role="img" aria-label="Zoom to 100%, 604 ms before and 193 ms now. Move around at 100%, 587 ms before and 11 ms now. Open a photo and go straight to 100%, 1,151 ms before and 407 ms now. All times are in the table below.">
-            <p>Zoom to 100% <strong>3.1x faster</strong></p>
-            <div><span>0.7.0</span><svg class="old" width="52.505%"><rect width="100%" height="100%"/></svg><span>604 ms</span></div>
-            <div><span>0.8.0</span><svg class="new" width="16.773%"><rect width="100%" height="100%"/></svg><span>193 ms</span></div>
-            <p>Move around at 100% <strong>54x faster</strong></p>
-            <div><span>0.7.0</span><svg class="old" width="51.028%"><rect width="100%" height="100%"/></svg><span>587 ms</span></div>
-            <div><span>0.8.0</span><svg class="new" width="0.933%"><rect width="100%" height="100%"/></svg><span>11 ms</span></div>
-            <p>Open a photo and go straight to 100% <strong>2.8x faster</strong></p>
-            <div><span>0.7.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>1,151 ms</span></div>
-            <div><span>0.8.0</span><svg class="new" width="35.323%"><rect width="100%" height="100%"/></svg><span>407 ms</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="43.432%" x2="43.432%" y2="100%"/><text x="43.432%" y="100%" dy="1.4em">500 ms</text><line x1="86.864%" x2="86.864%" y2="100%"/><text x="86.864%" y="100%" dy="1.4em">1,000 ms</text></svg>
-          </div>
-          <figcaption>Shorter is better. Medians of five runs with an edited Leica Q3 RAW on an M5 Pro with 48 GB, until the photo was sharp. Each move was 640 pixels. The bar for 11 ms is drawn to scale too.</figcaption>
-        </figure>
-        <!-- /times -->
-    </section>
-
     <section class="measured" aria-labelledby="shoot-title">
       <div>
         <h2 id="shoot-title">Get through a shoot</h2>
-        <p>Export works on up to three photos at once if there’s enough memory. With 16 GB, flowstate also reads several photos at once when you add them from the internal drive. With 24 GB, Grid can open several RAWs at once.</p>
-        <p>Grid saves its finished pictures. The next time you start flowstate, photos you’ve edited appear finished instead of being drawn again.</p>
+        <p>With enough memory, flowstate exports up to three photos at once. With 16 GB, it also adds several at once from the internal drive and keeps the area around you ready at 100%. With 24 GB, Grid opens several RAWs at once.</p>
+        <p>Grid saves its finished pictures, so your edited photos are there the next time you start.</p>
       </div>
         <!-- times: shoot -->
         <figure class="times bars">
@@ -175,7 +149,7 @@
     <section class="measured" aria-labelledby="busy-title">
       <div>
         <h2 id="busy-title">Edit while it works</h2>
-        <p>In 0.7.0, the photo you were editing could freeze while flowstate added and exported others. Now the photo in front of you goes first, and the rest uses what’s left.</p>
+        <p>In 0.7.0, the photo you were editing could freeze while flowstate added and exported others. Now it goes first.</p>
       </div>
         <!-- times: frames -->
         <figure class="times frames">
@@ -190,11 +164,110 @@
         <!-- /times -->
     </section>
 
+    <section class="costs" aria-label="What it costs your Mac">
+      <div>
+        <h2>Processor time</h2>
+        <p>Much of the work moved to the graphics chip. It didn’t all vanish.</p>
+        <!-- times: processor -->
+        <figure class="times bars">
+          <div role="img" aria-label="Finish Grid after a preset, 50 photos, 310.8 s before and 51.9 s now. Add 100 RAWs and export 20 photos while you edit, 132.8 s before and 42.4 s now. Export 20 photos, 112.1 s before and 20.0 s now. Try a preset on 12 RAWs, 68.7 s before and 9.8 s now. Open two RAWs, edit, zoom and move around, 21.3 s before and 3.2 s now. Open one RAW from each camera, 14.8 s before and 5.7 s now. Add 100 RAWs, 5.3 s before and 5.5 s now.">
+            <p>Finish Grid after a preset, 50 photos <strong>83% less</strong></p>
+            <div><span>0.7.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>310.8 s</span></div>
+            <div><span>0.8.0</span><svg class="new" width="16.711%"><rect width="100%" height="100%"/></svg><span>51.9 s</span></div>
+            <p>Add 100 RAWs and export 20 photos while you edit <strong>68% less</strong></p>
+            <div><span>0.7.0</span><svg class="old" width="42.716%"><rect width="100%" height="100%"/></svg><span>132.8 s</span></div>
+            <div><span>0.8.0</span><svg class="new" width="13.635%"><rect width="100%" height="100%"/></svg><span>42.4 s</span></div>
+            <p>Export 20 photos <strong>82% less</strong></p>
+            <div><span>0.7.0</span><svg class="old" width="36.050%"><rect width="100%" height="100%"/></svg><span>112.1 s</span></div>
+            <div><span>0.8.0</span><svg class="new" width="6.438%"><rect width="100%" height="100%"/></svg><span>20.0 s</span></div>
+            <p>Try a preset on 12 RAWs <strong>85% less</strong></p>
+            <div><span>0.7.0</span><svg class="old" width="22.116%"><rect width="100%" height="100%"/></svg><span>68.7 s</span></div>
+            <div><span>0.8.0</span><svg class="new" width="3.137%"><rect width="100%" height="100%"/></svg><span>9.8 s</span></div>
+            <p>Open two RAWs, edit, zoom and move around <strong>84% less</strong></p>
+            <div><span>0.7.0</span><svg class="old" width="6.856%"><rect width="100%" height="100%"/></svg><span>21.3 s</span></div>
+            <div><span>0.8.0</span><svg class="new" width="1.039%"><rect width="100%" height="100%"/></svg><span>3.2 s</span></div>
+            <p>Open one RAW from each camera <strong>61% less</strong></p>
+            <div><span>0.7.0</span><svg class="old" width="4.774%"><rect width="100%" height="100%"/></svg><span>14.8 s</span></div>
+            <div><span>0.8.0</span><svg class="new" width="1.818%"><rect width="100%" height="100%"/></svg><span>5.7 s</span></div>
+            <p>Add 100 RAWs <strong>level</strong></p>
+            <div><span>0.7.0</span><svg class="old" width="1.689%"><rect width="100%" height="100%"/></svg><span>5.3 s</span></div>
+            <div><span>0.8.0</span><svg class="new" width="1.753%"><rect width="100%" height="100%"/></svg><span>5.5 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="32.173%" x2="32.173%" y2="100%"/><text x="32.173%" y="100%" dy="1.4em">100 s</text><line x1="64.346%" x2="64.346%" y2="100%"/><text x="64.346%" y="100%" dy="1.4em">200 s</text><line x1="96.519%" x2="96.519%" y2="100%"/><text x="96.519%" y="100%" dy="1.4em">300 s</text></svg>
+          </div>
+          <figcaption>Shorter is better. Medians of five runs on an M5 Pro with 48 GB, for the whole job. This adds up every processor core, so it can be longer than the wait. It leaves out the graphics chip.</figcaption>
+        </figure>
+        <!-- /times -->
+      </div>
+      <div>
+        <h2>Peak memory</h2>
+        <p>Most jobs need less. Two need more now, so that you wait less.</p>
+        <!-- times: memory -->
+        <figure class="times bars">
+          <div role="img" aria-label="Finish Grid after a preset, 50 photos, 2,867 MB before and 3,089 MB now. With 24 GB or more it opens up to three RAWs at once. Add 100 RAWs and export 20 photos while you edit, 7,061 MB before and 5,276 MB now. Export 20 photos, 4,577 MB before and 4,120 MB now. Try a preset on 12 RAWs, 2,185 MB before and 1,464 MB now. Open two RAWs, edit, zoom and move around, 1,782 MB before and 2,025 MB now. With 24 GB or more it keeps the whole photo ready at 100%. Open one RAW from each camera, 1,032 MB before and 1,061 MB now. Add 100 RAWs, 1,764 MB before and 550 MB now.">
+            <p>Finish Grid after a preset, 50 photos <strong>8% more</strong><span>With 24 GB or more it opens up to three RAWs at once</span></p>
+            <div><span>0.7.0</span><svg class="old" width="40.610%"><rect width="100%" height="100%"/></svg><span>2,867 MB</span></div>
+            <div><span>0.8.0</span><svg class="new" width="43.744%"><rect width="100%" height="100%"/></svg><span>3,089 MB</span></div>
+            <p>Add 100 RAWs and export 20 photos while you edit <strong>25% less</strong></p>
+            <div><span>0.7.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>7,061 MB</span></div>
+            <div><span>0.8.0</span><svg class="new" width="74.724%"><rect width="100%" height="100%"/></svg><span>5,276 MB</span></div>
+            <p>Export 20 photos <strong>9% less</strong></p>
+            <div><span>0.7.0</span><svg class="old" width="64.823%"><rect width="100%" height="100%"/></svg><span>4,577 MB</span></div>
+            <div><span>0.8.0</span><svg class="new" width="58.346%"><rect width="100%" height="100%"/></svg><span>4,120 MB</span></div>
+            <p>Try a preset on 12 RAWs <strong>33% less</strong></p>
+            <div><span>0.7.0</span><svg class="old" width="30.950%"><rect width="100%" height="100%"/></svg><span>2,185 MB</span></div>
+            <div><span>0.8.0</span><svg class="new" width="20.733%"><rect width="100%" height="100%"/></svg><span>1,464 MB</span></div>
+            <p>Open two RAWs, edit, zoom and move around <strong>14% more</strong><span>With 24 GB or more it keeps the whole photo ready at 100%</span></p>
+            <div><span>0.7.0</span><svg class="old" width="25.231%"><rect width="100%" height="100%"/></svg><span>1,782 MB</span></div>
+            <div><span>0.8.0</span><svg class="new" width="28.685%"><rect width="100%" height="100%"/></svg><span>2,025 MB</span></div>
+            <p>Open one RAW from each camera <strong>level</strong></p>
+            <div><span>0.7.0</span><svg class="old" width="14.619%"><rect width="100%" height="100%"/></svg><span>1,032 MB</span></div>
+            <div><span>0.8.0</span><svg class="new" width="15.020%"><rect width="100%" height="100%"/></svg><span>1,061 MB</span></div>
+            <p>Add 100 RAWs <strong>68% less</strong></p>
+            <div><span>0.7.0</span><svg class="old" width="24.985%"><rect width="100%" height="100%"/></svg><span>1,764 MB</span></div>
+            <div><span>0.8.0</span><svg class="new" width="7.788%"><rect width="100%" height="100%"/></svg><span>550 MB</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="42.487%" x2="42.487%" y2="100%"/><text x="42.487%" y="100%" dy="1.4em">3,000 MB</text><line x1="84.974%" x2="84.974%" y2="100%"/><text x="84.974%" y="100%" dy="1.4em">6,000 MB</text></svg>
+          </div>
+          <figcaption>Shorter is better. The most memory macOS counted for flowstate at once, in the highest of five runs on an M5 Pro with 48 GB. We didn’t measure Macs with less.</figcaption>
+        </figure>
+        <!-- /times -->
+      </div>
+    </section>
+
+    <section class="measured" aria-labelledby="path-title">
+      <div>
+        <h2 id="path-title">How a RAW gets to your screen</h2>
+        <p>Three more steps now run on the graphics chip, which works on many pixels at once.</p>
+      </div>
+      <figure class="path">
+        <p>0.7.0</p>
+        <ol>
+          <li>Unpack the RAW <span>Processor</span></li>
+          <li>Work out the colours <span>Processor</span></li>
+          <li>Lens, metering, colour noise <span>Processor</span></li>
+          <li class="graphics">Profile <span>Graphics chip</span></li>
+          <li>Your edits <span>Processor</span></li>
+          <li>Sharpening <span>Processor</span></li>
+          <li class="graphics">To the screen <span>Graphics chip</span></li>
+        </ol>
+        <p>0.8.0</p>
+        <ol>
+          <li>Unpack the RAW <span>Processor</span></li>
+          <li class="graphics">Work out the colours <span>Graphics chip</span></li>
+          <li class="graphics">Lens, metering, colour noise <span>Graphics chip</span></li>
+          <li class="graphics">Profile <span>Graphics chip</span></li>
+          <li class="graphics">Your edits <span>Graphics chip</span></li>
+          <li>Sharpening <span>Processor</span></li>
+          <li class="graphics">To the screen <span>Graphics chip</span></li>
+        </ol>
+        <figcaption>A Leica Q3 RAW at 100%, with Highlights, Shadows, Texture and Clarity changed. Without Highlights, Shadows, Clarity or Dehaze, your edits stay on the processor. Neither version copies the RAW for the graphics chip, because the two share their memory. The boxes don’t show time.</figcaption>
+      </figure>
+    </section>
+
     <section class="measured" id="numbers" aria-labelledby="numbers-title">
       <div>
         <h2 id="numbers-title">What we measured</h2>
         <p>These are times on one M5 Pro with 48 GB. Expect less from a smaller or older Mac.</p>
-        <p class="fine">Medians of five runs, with edited photos and no masks. The longest wait here is the worst of all five runs, not the one run in the chart above. Gains are rounded down. We timed flowstate without a window, so it takes slightly longer until you see it.</p>
+        <p class="fine">Medians of five runs, with edited photos and no masks. The longest wait is the worst of all five. Gains are rounded down. We timed flowstate without a window, so it takes slightly longer until you see it.</p>
       </div>
       <div>
         <!-- times: table -->
