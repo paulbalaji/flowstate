@@ -1009,3 +1009,21 @@ With the 8 GiB policy on this Mac, neither build saved any section in five pairs
 One trace at `296d24c2` took 414 ms. Reading the prepared camera frame through its profile took 102 ms, Contrast and endpoints 29 ms, Highlights and Shadows 47 ms, Vibrance 36 ms, Texture 102 ms and Clarity 43 ms. The global passes still need the full image.
 
 One experiment to try next on an unmasked frame is to run the existing CPU Contrast and endpoint tables on completed rows while Metal profiles the next band. `profileRect` already divides the 6,336 rows into 25 submissions. Overlapping half of the 29 ms would save about 14 ms. This is an estimate. It assumes the tables are built once and the CPU and GPU have enough shared memory bandwidth.
+
+## Full-size RAW on Metal (#141)
+
+**Scaling the existing Fit passes by pixel count misses a 2× speedup for both first sharp detail and a single JPEG.** We stopped before joining the RAW kernels. This is an estimate of that design on one Mac.
+
+At `61efbc21` we timed one ISO 100 RAW per camera with the shoot's 100% edits throughout, including the first Fit. Same 1,920 × 1,280 offscreen viewport, no masks, warm storage. M5 Pro 48 GiB, macOS 27.3.1, Zig 0.17.1 safe and Swift 6.4.4 release. Medians of five after warm-up in a quiet slot. Fresh preparation per Fit and per export, zoom from prepared Fit, alternating view and export order. Each JPEG includes planning through publication at quality 0.92. Peak process footprints across the rounds were 2,502 MB and 1,557 MB.
+
+| Measured per photo | Q3 ms | α7 IV ms | Q3 CPU s | α7 IV CPU s |
+|---|---:|---:|---:|---:|
+| First Fit | 515 | 253 | 4.46 | 1.66 |
+| First sharp 100% | 410 | 238 | 3.38 | 1.82 |
+| JPEG export | 1,166 | 637 | 7.94 | 3.53 |
+
+The full-size camera profile and ProPhoto delivery already use Metal. The 30 dispatches from profile through delivery at Fit occupied 13.22 ms on the Q3 and 13.40 ms on the Sony, excluding CPU submission and waits. Multiplying by the native to Fit pixel ratios of 21.61 and 11.71 gives **286 and 157 ms**. The 2× budgets for zoom are 205 and 119 ms. Even subtracting scene statistics and the entire final delivery pass from a separate per-dispatch trace gives about 241 and 140 ms. Actual native costs could differ as the working set, filter radii and guide sizes change.
+
+For a single export, add the measured read through unpack (110 and 58 ms), ImageIO encoding (82 and 47 ms) and time after encoding (171 and 98 ms). Even with free reconstruction, lens correction, metering, colour noise and output conversion, the estimates reach **649 and 360 ms** against budgets of 583 and 318 ms. On the Q3 the interval from unpacked samples through ProPhoto delivery measured 776 ms. A 2.5× target leaves 310 ms for that work. The previous plain float Bayer and lens command alone took 116 ms on a different, high ISO Q3. With that allowance, profile through delivery would have to fit below 195 ms before any other work.
+
+Measure the signature and file publication separately before changing the encoder. The time from finishing the JPEG in memory to finishing the export exceeded encoding time on both photos. Two concurrent exports may overlap those costs.
