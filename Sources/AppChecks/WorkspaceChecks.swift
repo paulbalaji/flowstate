@@ -340,6 +340,7 @@ import os
     check("No key reaches a photo that a closed stack hides, however it was selected") { try checkHiddenPhotos(root) }
     check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
     check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
+    check("Shift-click in Filters shows the whole ISO range") { try checkFilterRange(root) }
     check("a changed folder cannot redirect an export or retry") { try checkExportDestination(root, replace: false) }
     check("Undo during removal keeps restored copies with their original") { try checkRemovalAfterUndo(root) }
     check("Find Exported Edit shows the current edit after Undo") { try checkCurrentMatch(root) }
@@ -5629,6 +5630,31 @@ private func checkImportSafety() throws -> Bool {
     }
     lib.showSubfolders(true)
     guard lib.includeSubfolders, lib.sheetSelection.isEmpty else { throw Failure("Show Photos in Subfolders after the dialogue") }
+    return true
+}
+
+@MainActor private func checkFilterRange(_ root: URL) throws -> Bool {
+    let catalogue = try Catalogue(at: root.appending(path: "ISO filter"))
+    let photos = try [100, 200, 400, 800].enumerated().map { index, iso in
+        try workspacePhoto(root.appending(path: "\(iso).jpg"), bytes: Data([UInt8(index)]), iso: Double(iso))
+    }
+    try catalogue.save(photos)
+    let lib = try Library(catalogue: catalogue)
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 390, height: 300), styleMask: .borderless, backing: .buffered, defer: false)
+    let choices = MetadataChoices(lib: lib, field: .iso, space: window.frame.size)
+    let panel = try SpokenView(choices.frame(width: window.frame.width, height: window.frame.height), in: window)
+    defer { panel.close() }
+    window.orderBack(nil)
+    func click(_ value: String, modifiers: NSEvent.ModifierFlags = []) throws {
+        guard let label = panel.labels.first(where: { $0.contains(value) }) else { throw Failure("No ISO \(value) in \(panel.labels)") }
+        let frame = window.convertFromScreen(panel.frame(label))
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        try window.click(point, modifiers: modifiers)
+    }
+    try click("100")
+    guard lib.visible.map(\.id) == [photos[0].id] else { throw Failure("A click did not filter to ISO 100") }
+    try click("400", modifiers: .shift)
+    guard lib.visible.map(\.id) == photos.prefix(3).map(\.id) else { throw Failure("Shift-click did not show ISO 100 through 400") }
     return true
 }
 
