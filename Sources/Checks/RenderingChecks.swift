@@ -164,6 +164,14 @@ extension Checks {
 
     // Stands in for the next two updates. Every picture is saved by the app itself, and then the drive is lost.
     private static func laterVersionChecks(_ root: URL) async throws {
+        // These took 103 of the 111 s of all rendering checks, on one core. Each photo has a folder and engines of its own, so two
+        // halves run at once.
+        async let second = laterVersionProblems(root, half: 1)
+        let problems = try await laterVersionProblems(root, half: 0) + second
+        try expect(problems.isEmpty, "after an update, every photo whose drive is away keeps its picture\(problems.map { "\n  " + $0 }.joined())")
+    }
+
+    private static func laterVersionProblems(_ root: URL, half: Int) async throws -> [String] {
         enum Saved { case added, grid, loupe }
         let files = FileManager.default
         func drawn(_ image: CGImage) throws -> [UInt8] {
@@ -191,10 +199,13 @@ extension Checks {
             ("a photo edited while away", .loupe, [toned, turned], true),
             ("a brushed photo", .loupe, [toned], false)
         ]
-        var problems = [String]()
+        var problems = [String](), count = 0
         for name in ["later.dng", "later.jpg"] {
             // The only brushed photos with a saved picture are the ones that aren't RAW.
             for kind in kinds where name.hasSuffix("jpg") || kind.name != "a brushed photo" {
+                // In pairs, since every other one is saved in Loupe, which takes longer.
+                count += 1
+                guard count / 2 % 2 == half else { continue }
                 let folder = root.appending(path: UUID().uuidString), drive = folder.appending(path: "Drive")
                 try files.createDirectory(at: drive, withIntermediateDirectories: true)
                 defer { try? files.removeItem(at: folder) }
@@ -264,7 +275,7 @@ extension Checks {
                 }
             }
         }
-        try expect(problems.isEmpty, "after an update, every photo whose drive is away keeps its picture\(problems.map { "\n  " + $0 }.joined())")
+        return problems
     }
 
     private static func thirdVersionChecks(_ folder: URL) async throws {

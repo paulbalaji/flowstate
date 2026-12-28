@@ -236,12 +236,12 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         }, { [] }))
     }
     // Seconds on GitHub, only to share the work out evenly. Anything else counts as 5.
-    let seconds = ["Basic": 45, "Colour Mixer": 30, "Crop": 28, "Tone Curve": 27, "A repair": 20, "Histogram, ": 16, "Heal": 14, "Detail": 13]
+    let seconds = ["Basic": 33, "Colour Mixer": 34, "Crop": 27, "Tone Curve": 32, "A repair": 22, "Histogram, ": 16, "Heal": 11, "Detail": 11]
     /// Each scene goes to the part with the least so far, in the order of the list, which still grows. The last part has the
     /// masks: a brush and a gradient go with Masking, which tries their endings.
     func mine(_ scene: Scene) -> Bool {
         var load = [Int](repeating: 0, count: part.count)
-        load[part.count - 1] += 70
+        load[part.count - 1] += 95
         let masks = ["Masking", "Brush", "A gradient"]
         if masks.contains(scene.name) { return part.index == part.count - 1 }
         for name in scenes.map(\.name) where !masks.contains(name) {

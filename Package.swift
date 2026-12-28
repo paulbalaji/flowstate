@@ -25,3 +25,9 @@ let package = Package(
         .executableTarget(name: "Checks", dependencies: ["Grain", "GrainZig"])
     ] + (timing ? [.executableTarget(name: "WindowBench", dependencies: ["Flowstate", "Grain"])] : [])
 )
+
+// CI builds what one job needs and nothing else, in a single build. Scripts/host.sh names the targets.
+if let names = Context.environment["FLOWSTATE_TARGETS"]?.split(separator: " ").map(String.init) {
+    package.targets.removeAll { !names.contains($0.name) }
+    if !names.contains("Flowstate") { package.products = [] }
+}

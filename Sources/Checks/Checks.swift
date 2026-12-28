@@ -97,7 +97,6 @@ import UniformTypeIdentifiers
         try layoutChecks()
         try await shortcutChecks()
         try await previewIdentityChecks(root: root)
-        try await renderingChecks(root: root)
         try await comparisonTIFFChecks(photo, engine: engine, root: root)
         try await exportFailureChecks(engine: engine, root: root)
         try await engineChecks(photo, root: root)
@@ -536,7 +535,6 @@ import UniformTypeIdentifiers
                    "paired RAW copy remains byte-identical when JPEG cannot fit")
     }
 
-    /// These take as long as all of `run` and share nothing with it, so both run at once.
     /// Some checks take long and share nothing, so they run beside others, each with a folder and an engine of its own.
     private static func apart(_ checks: @Sendable (URL, Imaging) async throws -> Void) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -547,12 +545,14 @@ import UniformTypeIdentifiers
 
     static func pictureChecks() async throws {
         async let crops: Void = apart { try await CropChecks.run($0, engine: $1) }
+        // Not pictures alone, but the pictures take 15 s in CI and the files take minutes.
+        async let versions: Void = apart { root, _ in try await renderingChecks(root: root) }
         try await subjectChecks()
         try await brushChecks()
         try await maskPlaceCheck()
         try await maskTurnCheck()
         try await maskGuardOnPicture()
-        try await crops
+        _ = try await (crops, versions)
     }
 
     static func fileChecks() async throws {
@@ -578,7 +578,7 @@ import UniformTypeIdentifiers
                 try await subjectChecks()
                 return try await brushChecks()
             }
-            // Neither half reads what the other made. FLOWSTATE_PART=0/2 runs the pictures alone, 1/2 the files.
+            // Neither half reads what the other made. FLOWSTATE_PART=0/2 runs the pictures and the rendering versions, 1/2 the files.
             switch ProcessInfo.processInfo.environment["FLOWSTATE_PART"] {
             case nil:
                 async let pictures: Void = pictureChecks()

@@ -1,214 +1,143 @@
-# Lightroom workflow coverage
+# flowstate next to Lightroom Classic
 
-[Develop and export](https://github.com/paulbalaji/flowstate/issues/74) use the same built-in Colour and Monochrome profiles across the seven cameras. Neither needs Lightroom.
+What flowstate can do instead of Lightroom, what is missing and how settings carry over. A gap isn't automatically work to do. The [north star](north-star.md) decides that, and [#42](https://github.com/paulbalaji/flowstate/issues/42) holds the priorities. The [long version of this page](https://github.com/paulbalaji/flowstate/blob/8a7493f32a8a9f81c59e7716b7824fdcfc8728b8/docs/lightroom-coverage.md) also compares Lightroom desktop and links Adobe's guides.
 
-flowstate can take a mounted card through a local project, manual selection, global adjustments and delivery of JPEGs, 16-bit TIFFs or original RAWs. Keep Lightroom available for full catalogue migration, moving folders on disk, imported catalogue masks, removing larger objects and print proofing.
+Keep Lightroom for a full catalogue migration, imported masks, removing larger objects and print proofing.
 
-This comparison covers the macOS source tree and Adobe’s [Lightroom Classic guide](https://helpx.adobe.com/lightroom-classic/desktop.html) and [Lightroom desktop guide](https://helpx.adobe.com/lightroom/desktop.html). Desktop includes both Cloud and Local workflows. Features can depend on the storage mode, camera or app version. **Available** means the named task has a code path. **Partial** identifies a narrower workflow. **Missing** means no corresponding workflow was found. Live verification and rendering accuracy need separate tests.
+## Import and storage
 
-This list helps choose what to build. A gap is not automatically work to do, see the [north star](north-star.md).
+| Task | flowstate | Missing |
+|---|---|---|
+| Separate jobs | Independent projects. The same originals can be in several | |
+| Move a library [#53](https://github.com/paulbalaji/flowstate/issues/53) | [Catalogue import](#catalogue-import) | Masks, history, smart collections |
+| Copy a card [#18](https://github.com/paulbalaji/flowstate/issues/18) | Verified copy, optional second copy, a subfolder per photographer | Rename templates |
+| Avoid duplicates | Compares whole files on copy | Files that differ only in metadata |
+| Follow moved files [#11](https://github.com/paulbalaji/flowstate/issues/11) | Locate one original, a selection or a whole tracked folder | Network drives [#4](https://github.com/paulbalaji/flowstate/issues/4) |
+| Work offline [#4](https://github.com/paulbalaji/flowstate/issues/4) | Saved previews up to 2048 px. Export needs the original | A chosen offline set |
+| Back up | A verified copy of a project, a JSON export and [edits for Lightroom](#edits-for-lightroom) | Scheduled backups, reading edits from sidecars |
 
-[Audit and priorities](https://github.com/paulbalaji/flowstate/issues/42) · [Mac shortcuts](#mac-shortcuts) · [Apple Silicon measurements](zig.md)
+Not planned: tethered shooting.
 
-**First priorities** are safe library migration, recovery, reliable multi-photographer culling and reversible batch edits. The linked issues include completed work as well as gaps. Depth blur [#36](https://github.com/paulbalaji/flowstate/issues/36) remains a stretch goal. [Glow](https://github.com/paulbalaji/flowstate/issues/37) has five styles and up to five glows per photo.
+## Cull and organise
 
-## Bring a shoot into a project
+| Task | flowstate | Missing |
+|---|---|---|
+| Compare | Up to six photos at Fit or 100%, panned together | |
+| Mark [#47](https://github.com/paulbalaji/flowstate/issues/47) | Stars and flags. Shift moves on | Colour labels, permanent auto-advance |
+| Bursts | Stacks by capture time or by hand | Automatic ranking |
+| Collections | Flat collections, one target collection, saved searches | Nested sets, combined rules |
+| Metadata | Credit, copyright and keywords per batch, camera clock corrections | IPTC templates |
+| Search | Filters by camera, lens and exposure, and statistics | |
 
-| Task | Classic | Lightroom desktop | flowstate |
-| --- | --- | --- | --- |
-| Separate client jobs [#10](https://github.com/paulbalaji/flowstate/issues/10) | [Catalogues](https://helpx.adobe.com/lightroom-classic/desktop/manage-catalogs-and-files/lightroom-catalog-basics.html) reference originals | Cloud library or [Local folders](https://helpx.adobe.com/lightroom/desktop/add-import-and-capture-photos/access-photos.html) | **Available**. Independent SQLite projects can reference the same files with different edits and selections. From 0.7.0, one screen shows every project as a picture of its photos ([#139](https://github.com/paulbalaji/flowstate/issues/139)). Classic lists recent catalogues by name. |
-| Move an existing library [#53](https://github.com/paulbalaji/flowstate/issues/53) | Open a Classic catalogue | [Migrate a Classic catalogue](https://helpx.adobe.com/lightroom/desktop/migrate-photos/migrate-to-lightroom-cc.html) | **Partial**. [Import a catalogue](../README.md#import-a-lightroom-classic-catalogue) in the app to bring folders, ordinary collections, ratings, flags, virtual copies and mapped edits into a project. It imports saved numeric B&W Mix values. No automatic mixing, edit history, smart collection rules or local masks. |
-| Ingest a card [#18](https://github.com/paulbalaji/flowstate/issues/18) | [Copy, rename, apply metadata and make a second copy](https://helpx.adobe.com/lightroom-classic/desktop/import-photos/photo-video-import-options.html) | [Choose camera, card or files](https://helpx.adobe.com/lightroom/desktop/add-import-and-capture-photos/add-photos.html) | **Partial**. Mounted DCIM prompt, folder browsing, thumbnail selection, reference or verified copy, optional photographer subfolder. Copy verifies the whole selection before decoding. An unreadable image stays in the destination with the failure listed. The import summary counts all failures and lists each file. Retrying can recover a verified same-name copy missing from the catalogue. Both destinations are checked against the card and each other, with a warning when the physical drives cannot be identified. Add resumes unfinished edited photos on reopening. Repeated names across cards and existing files get a counter shared by the RAW, JPEG and XMP sidecar. No rename templates. From 0.6.0, each project remembers the destination and subfolder choice per photographer. |
-| Avoid duplicates [#19](https://github.com/paulbalaji/flowstate/issues/19) [#62](https://github.com/paulbalaji/flowstate/issues/62) | Suspected duplicates at import and [image-data comparison](https://helpx.adobe.com/lightroom-classic/desktop/organize-photos-in-lightroom-classic/find-and-manage-duplicate-photos.html) in the catalogue | Previously added photos marked during import | **Partial**. Copy checks whole-file hashes against independent copies in the chosen destination. Reference mode keeps distinct paths. Metadata-only differences defeat byte matching. |
-| Shoot tethered [#57](https://github.com/paulbalaji/flowstate/issues/57) | [Supported cameras](https://helpx.adobe.com/lightroom-classic/desktop/import-photos/import-photos-tethered-camera.html) | [Tethered capture](https://helpx.adobe.com/lightroom/desktop/add-import-and-capture-photos/capture-photos-in-lightroom-with-tethered-capture.html) | **Not planned**. A mounted card is required for card import. No camera control or live capture. |
-| Open camera files [#3](https://github.com/paulbalaji/flowstate/issues/3) | Camera Raw support varies by model | Camera Raw support varies by model | **Partial**. Check [the seven cameras, file types and tested ISO ranges](../README.md#required-raw-cameras). Unsupported RAW files cannot be developed or exported as JPEGs or TIFFs. Saved previews can still be browsed offline. |
-| Move folders or reconnect storage [#11](https://github.com/paulbalaji/flowstate/issues/11) | Folder synchronisation and [missing-file relinking](https://helpx.adobe.com/lightroom-classic/desktop/manage-catalogs-and-files/locate-missing-photos.html) | Local browser manages files and folders | **Partial**. [Locate Original](../README.md#locate-a-moved-original) verifies one file. Find Originals reviews a folder tree for selected frames and reconnects checked matches together, preserving virtual copies, Undo and Redo. The Unavailable filter tracks missing, changed and unreadable originals. flowstate keeps [verified DNGs](../README.md#locate-a-moved-original) available after external metadata changes [#131](https://github.com/paulbalaji/flowstate/issues/131). [Tracked folders](../README.md#track-a-shoot-folder) surface additions and possible moves during a session and on reopen. [Folders](../README.md#track-a-shoot-folder) scopes the grid and filmstrip to catalogue paths, including offline folders, with optional subfolders. **Check Again** refreshes possible moves and preserves choices for unchanged matches. **Locate Folder** verifies checked originals and updates their paths and one tracked root together. NAS reconnection remains pending. From 0.6.0, Add offers tracking and one Undo takes back a reviewed batch. |
-| Work away from originals [#4](https://github.com/paulbalaji/flowstate/issues/4) | [Smart Previews](https://helpx.adobe.com/lightroom-classic/desktop/viewing-photos/lightroom-smart-previews.html) | Synced library or local files | **Partial**. Offline browsing uses cached JPEGs up to 2048 px and can fall back to older previews with compatible lens corrections, marked as out of date. No managed offline set or cache budget. Delivery requires originals. |
-| Back up and exchange edits [#59](https://github.com/paulbalaji/flowstate/issues/59) [#38](https://github.com/paulbalaji/flowstate/issues/38) | Catalogue backups and [sidecars](https://helpx.adobe.com/lightroom-classic/desktop/organize-photos-in-lightroom-classic/create-xmp-acr-files.html) | Cloud sync or Local metadata stored in files or sidecars | **Partial**. Back up an open catalogue, verify the snapshot and restore to a fresh project. Back up originals separately. JSON metadata export is separate. From 0.7.0, RAW copies can [take their edits to Lightroom](#edits-for-lightroom). No JSON restore, reading of edits from sidecars on import or scheduled backup. |
+Not planned: a map, face groups, search by description.
 
-Source checks cover [projects](../Sources/Checks/ProjectChecks.swift), [card handling](../Sources/Checks/CardChecks.swift) and [import integrity](../Sources/Checks/ImportChecks.swift). See [catalogue storage](../Sources/Grain/Catalogue.swift), [copy verification](../Sources/Grain/Import.swift) and [preview generation](../Sources/Grain/Imaging.swift).
+## Develop and batch-edit
+
+| Task | flowstate | Missing |
+|---|---|---|
+| Profiles | [Colour and Monochrome](camera-profiles.md) | Adobe and camera profiles |
+| Judge exposure | RGB histogram, clipping, before and after | Soft proofing, HDR |
+| Colour [#32](https://github.com/paulbalaji/flowstate/issues/32) | Colour Mixer, B&W Mix, grading, calibration, curves | Point Color |
+| Crop and Transform [#34](https://github.com/paulbalaji/flowstate/issues/34) | Free and fixed aspects, angle up to 45°, Auto and guides | Typed aspects, other grid overlays |
+| Lenses [#34](https://github.com/paulbalaji/flowstate/issues/34) | The corrections in the file, manual distortion and vignetting | Adobe lens profiles, defringe |
+| Detail [#33](https://github.com/paulbalaji/flowstate/issues/33) | Sharpening, two kinds of noise reduction, four grains, vignette | AI noise reduction, super resolution |
+| Masks [#52](https://github.com/paulbalaji/flowstate/issues/52) | Linear, radial, Brush, Subject | Sky, people, colour and brightness ranges |
+| Repairs [#22](https://github.com/paulbalaji/flowstate/issues/22) | Heal and Clone, each repair up to 1% of the photo | Removing objects [#134](https://github.com/paulbalaji/flowstate/issues/134) |
+| Glow [#37](https://github.com/paulbalaji/flowstate/issues/37) | Up to five per photo, one of each style | |
+| Batches | Copy, Sync, Auto Sync, Previous, Match Total Exposures | Matching brightness across a shoot [#135](https://github.com/paulbalaji/flowstate/issues/135) |
+| Versions | Virtual copies, snapshots, history for the session | History after closing |
+| Other apps [#58](https://github.com/paulbalaji/flowstate/issues/58) | Finished JPEGs open in JPEGmini Pro | A TIFF there and back |
+
+Not planned: merging HDR or panoramas.
+
+### Preset mapping
+
+[preset.zig](../Zig/preset.zig) has one table with the name and range of each slider, for reading and writing. It reads XMP presets and literal legacy `.lrtemplate` tables, and never runs Lua. The arrow beside a preset lists what it changes, adapts and skips. The less obvious rules:
+
+- **A setting that is left out keeps its value.** Zero resets it. In a catalogue the settings describe the whole photo, so a missing colour noise reduction amount there means zero.
+- **Profiles:** black and white becomes Monochrome, everything else Colour. A request for monochrome in the profile's parameters wins. At full strength Modern 01 also adds 16 to Saturation, and B&W 03 adds 40 to Contrast and takes 50 from Aqua and 15 from Blue in B&W Mix. These two were measured on exported public photos. The profile amount scales them.
+- **B&W Mix:** the `GrayMixer` numbers transfer, `AutoGrayscaleMix=True` doesn't.
+- **White balance:** As Shot uses each photo's own neutral, even if the preset has numbers beside it. Auto is skipped with its numbers. Finished pictures shift relative to 6500 K. White balance never goes from a RAW to a finished picture or back.
+- **Colour Grading** wins over a conflicting Split Toning value.
+- **Upright:** we use the saved matrix of the selected mode. A matrix for a mode that isn't selected is only a candidate. Applying one moved the picture by 33 px at 1620 px wide.
+- **Masks:** linear and radial gradients join the masks that are there. Others are listed and left out.
+
+flowstate's own presets are files in `~/Library/Application Support/flowstate/Presets`. A checked group replaces its values. Settings from a newer version are listed as skipped and kept when the preset is updated.
 
 ### Catalogue import
 
-File → Import Lightroom Catalogue… reads a private copy of the selected catalogue with its write-ahead log. Only the layout observed in Classic 16.1 has been checked. A changed source or unrecognised layout stops the import. The app references originals by their recorded Mac paths. Missing originals keep their folder, ratings, flags and ordinary collection membership. Repeated names in different folders are distinct. Virtual copies need a direct link to an original with the same file identifier. Each keeps its own name, rating, flag, collections and edits. A copy without a matching original stays in Lightroom, along with ambiguous collection memberships, other metadata, snapshots and history. Copy import has been checked on synthetic catalogues only.
+**File → Import Lightroom Catalogue…** reads a private copy of the catalogue with its write-ahead log. Only the layout of Classic 16.1 has been checked. An unknown layout, a catalogue that changes meanwhile or a damaged log frame that hides a commit stops the import.
 
-The reader checks the log header and running frame checksums. A broken frame that would hide a commit stops the import. Online originals are matched by file identity, with the last catalogue entry taking precedence. Review and reconnect compare dimensions in either orientation and allow a second of rounding and differences in time zone. A file with conflicting metadata stays out.
+- Only settings of process version 15.4 are read. Photos with another version keep their edits in Lightroom.
+- Online originals match by file identity. The last entry in the catalogue wins. A file whose size or capture time contradicts the catalogue stays out. One second and whole time zones are allowed.
+- A virtual copy needs a direct link to its original.
+- An unedited RAW starts with Colour noise reduction at 25 and no sharpening, as with Add.
+- The project remembers Lightroom's image IDs. A second import never replaces edits and never brings back a photo that was removed.
+- The whole import is one transaction, and Undo Import takes back all of it.
 
-The sheet counts orphaned edits and broken links to originals separately. Unedited RAWs start with Colour noise reduction at 25 and no added sharpening, just as with Add. Lightroom’s own defaults do not count as edits.
+`Scripts/mirror.py` is the older command-line version for a new project. The [README](../README.md#import-from-the-command-line) shows how to run it. Straight crops are rounded to sensor pixels before the photo is turned.
 
-For photos marked as edited, flowstate reads the current settings only. Process version 15.4 uses the [preset mapping](#preset-mapping) below. Other versions stay in Lightroom. Crop and straighten use the recorded sensor dimensions and rotations AB, BC, CD and DA. The current settings describe the whole photo. For example, an absent colour noise reduction amount means zero, while an omitted preset slider leaves the target unchanged. In the reference catalogue all 27 steps setting colour noise reduction to zero omitted the amount. All 84 nonzero steps stored it explicitly.
-
-The Edits row counts photos using flowstate profiles, photos with some settings left out and photos whose edits stayed in Lightroom. In Develop, the Lightroom import note under Presets lists changes, substitutions and omissions. These include masks, healing, Lens Blur, Upright modes without a saved correction, lens profiles and a vignette style without an amount. The original profile data does not transfer. Catalogue and preset imports preserve the original knots of composite and individual channel curves. Outside the supplied range the curve holds the nearest endpoint value.
-
-The import records Lightroom image identifiers in the project so a repeat cannot replace edits or resurrect photos you removed. A repeat can bring edits to a previously imported photo without them. A local edit protects it even after Reset. Cancel rolls back the whole transaction. Undo Import removes new photos and restores previous edits, notes and eligibility together.
-
-**Separate command-line experiment.**
-
-The experimental importer builds a new flowstate project from a temporary copy of a Lightroom Classic catalogue. Start with a backed-up project and an originals folder where every source filename is unique. Close Classic for a stable snapshot. The tool reads the current settings table, skips smart collections and stops on missing or ambiguous files. It never runs catalogue code.
-
-Open the new project in flowstate and check the companion `Shoot.report.json` for failures and unsupported fields. Existing projects are never replaced. Keep both files private. They can include local paths, album names, metadata and edit values. The project references your originals and uses the normal local preview cache.
-
-Ordinary collections, ratings, flags, independent virtual versions and supported global edits transfer. A folded corner marks a virtual copy. Imported crop and straightening open in the crop tool (R), where they can be changed or reset. Crop replay supports [EXIF orientations 1, 3, 6 and 8](reference-rendering.md#check-imported-crop-geometry). For unstraightened crops it rounds the crop origin and size in sensor pixels before rotating the image. Existing projects keep their saved framing. The converter recognises a Monochrome hint in a profile or its parameters. A monochrome request takes priority. The converter reads numeric B&W Mix values saved in the current Develop settings. It approximates clipped curve endpoints and monochrome treatment. It skips automatic mixing, proprietary profiles, local masks and edit history. Catalogue schema compatibility is limited. Keep the original catalogue.
-
-### Find a moved original from the command line
-
-For a command-line search, close the project first. The first command lists byte-identical candidates with the same file extension. The second updates the project in place for the file you choose. Use the absolute old path stored in the project.
+To find a moved original without the app, close the project first. The first command lists files with the same bytes, the second updates the photo and its virtual copies. Neither moves a file.
 
 ```sh
 Scripts/zig.sh render -- --find-original Shoot.flowstate /old/IMG_01.dng /new
 Scripts/zig.sh render -- --relink Shoot.flowstate /old/IMG_01.dng /new/Selects/IMG_01.dng
 ```
 
-flowstate rechecks the SHA-256 digest before changing the original and its virtual copies together. It refuses an occupied destination or an original that is still available. The files on disk stay in place.
+## Export
 
-## Cull, organise and reconcile multiple photographers
+| Task | flowstate | Missing |
+|---|---|---|
+| Files | sRGB JPEG, [16-bit TIFF](../README.md#export-tiffs), unchanged RAW, or JPEG with RAW | DNG conversion, PSD |
+| Names and size | Long edge, size limit in KB, numbers, saved presets, retry of unfinished files | Width and height limits, name templates |
+| Metadata | Credit, copyright and keywords if you want. No EXIF from the source | |
+| Print [#55](https://github.com/paulbalaji/flowstate/issues/55) | TIFFs in ProPhoto RGB, Display P3 or sRGB | Output sharpening, watermarks |
 
-| Task | Classic | Lightroom desktop | flowstate |
-| --- | --- | --- | --- |
-| Review a shoot [#29](https://github.com/paulbalaji/flowstate/issues/29) [#61](https://github.com/paulbalaji/flowstate/issues/61) | Grid, Loupe, filmstrip, second display | Grid and Detail views | **Partial**. Adjustable grid, Loupe, numbered filmstrip, full view, zoom and a separate preview that follows selection. The grid and filmstrip crop saved previews before resizing, including offline. Loupe and Develop share six [canvas background shades](../README.md#first-shoot), including in Before/After. Check focus at 100% or 200% with an online original. Loupe prepares two photos ahead and one behind. Camera previews are labelled and must be full size for 100%. No independent second grid. |
-| Compare competing frames [#46](https://github.com/paulbalaji/flowstate/issues/46) | [Compare and Survey](https://helpx.adobe.com/lightroom-classic/desktop/viewing-photos/browse-compare-photos.html) | [Side-by-side comparison](https://helpx.adobe.com/lightroom/desktop/organize-photos/compare-photos.html) | **Partial**. C opens up to six photos in Library. Click, Z or Space switches between Fit and 100%. K locks or unlocks panning by drag or Shift with an arrow key. Left and Right step through photos. Return swaps the outlined photo with the first. Up and Down move the highlight. G returns to Grid. Y still compares edits on one photo. |
-| Mark selects [#47](https://github.com/paulbalaji/flowstate/issues/47) | Stars, flags, colour labels | Stars, flags, colour labels | **Partial**. Grid supports bulk stars, picks, rejects and clearing flags. Shift advances after a rating or flag. Colour labels and persistent auto-advance are missing. |
-| Rank similar exposures [#2](https://github.com/paulbalaji/flowstate/issues/2) [#5](https://github.com/paulbalaji/flowstate/issues/5) | [Assisted Culling](https://helpx.adobe.com/lightroom-classic/desktop/organize-photos-in-lightroom-classic/assisted-culling.html), stacks | [Assisted Culling](https://helpx.adobe.com/lightroom/desktop/organize-photos/assisted-culling.html), stacks | **Partial**. The unreleased build groups bursts by capture time and lets you choose the winner in Compare. No automatic ranking or focus analysis. |
-| Group selects [#48](https://github.com/paulbalaji/flowstate/issues/48) | [Collections, sets and smart collections](https://helpx.adobe.com/lightroom-classic/desktop/organize-photos-in-lightroom-classic/photo-collections.html) | [Albums, folders and smart albums](https://helpx.adobe.com/lightroom/desktop/organize-photos/organize-photos.html) | **Partial**. Drag selections into flat collections or save a project-wide search. In the unreleased build, mark one ordinary collection as the target and press B to add the selection. No nested sets or compound rule builder. |
-| Attribute a shoot [#17](https://github.com/paulbalaji/flowstate/issues/17) [#54](https://github.com/paulbalaji/flowstate/issues/54) | [IPTC and metadata presets](https://helpx.adobe.com/lightroom-classic/desktop/organize-photos-in-lightroom-classic/metadata-basics-actions.html) | Metadata and keywords | **Partial**. Set credit per batch, fall back to embedded Artist, edit and filter later. Edit copyright and flat keywords across a selection. No IPTC templates or changes to originals. |
-| Correct camera clocks [#16](https://github.com/paulbalaji/flowstate/issues/16) | Capture-time edits | Shift the selected date range | **Available**. Apply signed minutes or align to an active frame, preserving intervals. Reset to camera time. Missing timestamps are skipped. Corrections stay in the catalogue. |
-| Filter and measure [#15](https://github.com/paulbalaji/flowstate/issues/15) [#39](https://github.com/paulbalaji/flowstate/issues/39) | Library metadata filters | Faceted search and filters | **Available**. Combine flags, stars and photographer with camera, body serial, lens, focal length, aperture, shutter, ISO and capture-time filters. **Library → Shooting Statistics…** reports picks divided by all visible photos per group. |
-| Find subjects and people [#5](https://github.com/paulbalaji/flowstate/issues/5) | Keywords and face recognition | Natural-language search, keywords and [People](https://helpx.adobe.com/lightroom/desktop/organize-photos/people-view.html) | **Partial**. Search matches the keywords you enter, filenames, collections and metadata. There are no automatic subject labels. Search by description and face grouping are not planned. |
-| Review locations [#60](https://github.com/paulbalaji/flowstate/issues/60) | Map module | Location search | **Not planned**. No map, track matching or GPS editor. |
-
-See [selection and sorting](../Sources/Flowstate/Library.swift), [workspace](../Sources/Flowstate/App.swift), [saved searches](../Sources/Grain/SavedFilter.swift), [metadata filters](../Sources/Grain/MetadataFilter.swift), [time correction](../Sources/Grain/CaptureTime.swift) and [statistics](../Sources/Grain/ShootingStats.swift).
-
-## Develop and batch-edit
-
-[Classic Develop](https://helpx.adobe.com/lightroom-classic/desktop/process-and-develop-photos/develop-module-tools.html) and [desktop Edit](https://helpx.adobe.com/lightroom/desktop/edit-photos/edit-photos.html) share many controls. Develop and export use the same profiles and edits. Grid and filmstrip thumbnails use the RAW exposure before the camera curve. When a new picture needs an offline original, an older preview can stand in. RAW previews use reduced frames. Lens corrections are automatic. Only manual adjustments transfer with Copy or Sync. White Balance transfers only within RAW photos or within finished pictures.
-
-For earlier measurements with Adobe profiles, see [the RAW comparison notes](raw-profiles.md#profile-tiffs-across-the-supported-iso-ranges).
-
-| Task | Classic | Lightroom desktop | flowstate |
-| --- | --- | --- | --- |
-| Evaluate exposure [#30](https://github.com/paulbalaji/flowstate/issues/30) [#55](https://github.com/paulbalaji/flowstate/issues/55) | Histogram, clipping, soft proofing | Histogram, clipping and HDR controls | **Partial**. RGB histogram, clipping overlay and before/after. No soft proof, vectorscope or HDR output preview. |
-| Choose a profile [#26](https://github.com/paulbalaji/flowstate/issues/26) [#63](https://github.com/paulbalaji/flowstate/issues/63) | Adobe and camera profiles, Auto, white balance | Profiles, Auto and white balance | **Partial**. Choose [Colour or Monochrome](../README.md#choose-a-profile-in-develop). Auto changes Exposure only. RAW white balance uses As Shot or a temperature in Kelvin and a tint. Auto white balance and the eyedropper can set both. |
-| Adjust global tone [#30](https://github.com/paulbalaji/flowstate/issues/30) [#31](https://github.com/paulbalaji/flowstate/issues/31) | Basic and Tone Curve | Light, Curve and Effects | **Available**. Exposure, contrast, highlights, shadows, whites, blacks, texture, clarity, dehaze, parametric and RGB point curves. Vibrance and saturation apply only to colour profiles. Monochrome keeps both values for the return to colour. |
-| Grade colour [#32](https://github.com/paulbalaji/flowstate/issues/32) | [Mixer and Point Color](https://helpx.adobe.com/lightroom-classic/desktop/process-and-develop-photos/color-mixer.html), grading and calibration | Mixer, Point Color and grading | **Partial**. Colour Mixer has eight HSL bands. In Monochrome, B&W Mix adjusts the brightness of those colours independently. flowstate keeps both mixes and offers three tonal wheels, global grading, blending, balance and primary calibration. No sampled colour-range editing. |
-| Crop and straighten [#51](https://github.com/paulbalaji/flowstate/issues/51) | Crop, straighten and [Guided Upright](https://helpx.adobe.com/lightroom-classic/desktop/process-and-develop-photos/guided-upright-perspective-correction.html) | [Crop and Geometry](https://helpx.adobe.com/lightroom/desktop/edit-photos/crop-rotate-geometry.html) | **Partial**. Free crop with corner and edge handles, an aspect lock, five fixed aspects, an angle slider up to 45° either way, a straightening line, quarter turns and manual perspective. Transform adds Auto and two to four guides and trims empty corners. Saved rotation, scale, aspect and offsets still apply without separate sliders. Projects can replay imported crops and straightening for [EXIF orientations 1, 3, 6 and 8](reference-rendering.md#check-imported-crop-geometry). Zero-angle imports snap to source pixels before rotation. No typed custom aspect or grid overlay choice. |
-| Correct optics [#34](https://github.com/paulbalaji/flowstate/issues/34) | Lens profiles and manual corrections | Optics and geometry | **Partial**. [Embedded distortion and lateral colour correction](reference-rendering.md#embedded-lens-correction-in-the-app) on tested Q3 DNGs and [six upright lossless ZR NEFs](reference-rendering.md#nikon-zr-lens-alignment) from one zoom lens. Check other lenses and orientations next. Lens Corrections says which corrections each file carries and which are applied. Manual distortion and vignetting. Offline [lens shading tests](raw-profiles.md#check-lens-shading) cover one α7 IV lens and one ZR lossless NEF. No Adobe profile picker, independent chromatic aberration switch or defringe controls. |
-| Finish detail and texture [#33](https://github.com/paulbalaji/flowstate/issues/33) [#35](https://github.com/paulbalaji/flowstate/issues/35) | Sharpening, noise reduction, Enhance, grain and vignette | Detail, [Enhance](https://helpx.adobe.com/lightroom/desktop/edit-photos/enhance-details.html) and effects | **Partial**. Manual sharpening, luminance and colour noise reduction, four types of [grain scaled for cropped previews](reference-rendering.md#check-grain-in-cropped-previews) and post-crop vignette. [Grain](../README.md#choose-grain) offers Standard, Speckled, Coarse and Night Colour. Night Colour stays neutral in Monochrome. Earlier edits and grain from Lightroom presets use Standard. Copy and Sync include Type with Amount, Size and Roughness. Develop and Before use the original RAW even at zero exposure and refresh on reconnect. [3:2 previews](reference-rendering.md#check-the-preview-border) fill the partial edge row. Offline tests compare [demosaicing](raw-profiles.md#compare-two-demosaicing-methods) and [untouched import detail](raw-profiles.md#compare-untouched-import-detail) separately. No AI denoise, super resolution or depth blur. |
-| Edit selected regions [#52](https://github.com/paulbalaji/flowstate/issues/52) [#22](https://github.com/paulbalaji/flowstate/issues/22) | [Masks](https://helpx.adobe.com/lightroom-classic/desktop/process-and-develop-photos/masking.html) and removal tools | [Masks](https://helpx.adobe.com/lightroom/desktop/edit-photos/masking.html), clone and removal tools | **Partial**. Linear and radial gradients, Brush and Subject. Heal and Clone support small spots and strokes, with automatic or manual sources. Each repair must fit inside 1% of the photo, where Classic has no such limit. No sky mask or distraction removal yet. |
-| Combine captures [#56](https://github.com/paulbalaji/flowstate/issues/56) | HDR and panorama merge | [HDR and panorama merge](https://helpx.adobe.com/lightroom/desktop/edit-photos/hdr-panorama.html) | **Not planned**. No alignment, deghosting or stitching. |
-| Reuse settings [#25](https://github.com/paulbalaji/flowstate/issues/25) | Develop presets | Presets and synced settings | **Partial**. Read supported XMP and literal legacy Develop templates, report unmapped fields and apply to a selection. Expanded, compact and standalone XMP profiles can select Monochrome. Valid Colour Grading values take precedence over conflicting Split Toning values. Manual `GrayMixer` values apply in flowstate’s Monochrome. `AutoGrayscaleMix=True`, Adobe Monochrome, adaptive masks and writing Lightroom presets remain unsupported. Save and manage flowstate presets across catalogues. **In development for 0.6.0** · [Try a preset](../README.md#try-a-preset-on-the-selection) on the whole selection before applying it. |
-| Batch-edit a selection [#49](https://github.com/paulbalaji/flowstate/issues/49) | [Selective copy, Sync and Auto Sync](https://helpx.adobe.com/lightroom-classic/desktop/process-and-develop-photos/develop-module-options.html) | Copy and paste settings | **Available**. [Copy and Sync](../README.md#share-develop-settings) start with changed settings except Heal, masks, crop and quarter turns. Select Profile, Colour Mixer and B&W Mix separately. Previous transfers all settings. Auto Sync propagates changed fields, including individual B&W bands, until you leave Develop. Crop includes quarter turns. Rotate in Transform can be copied separately. [Named subsets](https://github.com/paulbalaji/flowstate/issues/105) save the field selection across projects. [Match Total Exposures](https://github.com/paulbalaji/flowstate/issues/106) uses aperture, shutter speed and ISO. Cross-camera rendering and exact Lightroom rounding remain unverified. |
-| Keep alternate treatments [#50](https://github.com/paulbalaji/flowstate/issues/50) | History, snapshots and virtual copies | Named versions | **Partial**. Create and remove virtual copies and save named snapshots per version. Undo, Redo and up to 20 recent edit states per frame last for the current session. Only snapshots persist as earlier edits. |
-| Round-trip retouching [#58](https://github.com/paulbalaji/flowstate/issues/58) | [Photoshop and external editors](https://helpx.adobe.com/lightroom-classic/desktop/work-with-external-editors/open-lightroom-photos-external-applications.html) | [Edit in other apps](https://helpx.adobe.com/lightroom/desktop/edit-photos/edit-in-other-apps.html) | **Missing**. No managed derivative, automatic reimport or stacking. |
-
-See [Basic](../Sources/Grain/Basic.swift), [curves](../Sources/Grain/Curves.swift), [colour](../Sources/Grain/Colour.swift), [finishing](../Sources/Grain/Finishing.swift), [presets](../Sources/Grain/Presets.swift) and [Auto Sync](../Sources/Grain/Sync.swift).
-
-### Preset mapping
-
-Hover over a preset, profile or grain type to preview it in Develop and Navigator. With focus in the preset list, ↑ and ↓ preview, Return applies and Escape cancels. Only the active photo previews the change, even with Auto Sync. Moving away or changing photos discards the preview. History, Copy and export use applied settings.
-
-**Save Preset** uses the Copy settings picker. Each preset stores the exact checked settings in one file under `~/Library/Application Support/flowstate/Presets`. The name and folder travel with it. A checked group replaces its values, including explicit resets. RAW white balance is absolute or As Shot. Finished photos use relative shifts. White Balance is skipped between these kinds of photo. Unknown settings from a newer version are listed as skipped and kept on update.
-
-Control-click your own preset to rename, move, update or delete it. Deletion uses the Trash and supports Undo. Lightroom files stay read-only. There is no preset strength control or export to Lightroom.
-
-Develop scans `~/Library/Application Support/Adobe/CameraRaw/Settings` for XMP presets and `~/Library/Application Support/Adobe/Lightroom/Develop Presets` for legacy `.lrtemplate` files. Use + under Presets for files or catalogue-specific folders. The legacy reader accepts literal Develop tables and never runs Lua. Older process controls can remain unmapped. **Settings → Read Presets Again** rescans all locations. The arrow beside a preset shows what it changes, adapts and skips on the current photo. A click applies it to that photo, or to the selection with Auto Sync on. The context menu applies it to the selection either way. ⌘Z undoes the change.
-
-Transform uses the saved Upright matrix for the selected mode. A mode without a usable matrix is reported as skipped. An unselected Upright matrix is a candidate, even if the file also includes four guides. The reference catalogue contained 228 such records, of which 221 had been reported as missing edits. On one public Q3 photo, all nine regions aligned with the camera preview in each of four Lightroom 16.1 exports. Applying the unselected matrix displaced the median region by 33 to 34 pixels at 1620 pixels wide. No active Guided Upright export was available for comparison.
-
-The importer maps supported Basic controls, parametric and RGB point curves, HSL, grading, calibration, sharpening, manual noise reduction, lens and transform adjustments, vignette and grain. The preset panel reports adapted profiles and skipped settings before applying the edits. If Colour Grading and Split Toning disagree on a slider, flowstate uses the valid Colour Grading value and reports the conflicting legacy field. An imported As Shot white balance uses each frame’s camera neutral, even when the recipe includes temperature and tint readouts. Auto white balance is skipped along with its Temp and Tint readings. Press ⇧⌘U to set it for the current photo. RAW temperature is absolute. Finished pictures use a 6500 K reference. Black and white profiles become Monochrome, others become Colour. XMP presets add supported linear and radial gradients to existing masks. Other local masks and exact Lightroom crop geometry remain unsupported in presets. See [preset compatibility](https://github.com/paulbalaji/flowstate/issues/25) and the [Develop roadmap](https://github.com/paulbalaji/flowstate/issues/28).
-
-The two measured creative profiles add to ordinary controls when the preset is read. At full strength Modern 01 adds 16 to Saturation. B&W 03 adds 40 to Contrast and subtracts 50 from Aqua and 15 from Blue in B&W Mix. The preset’s profile amount scales the change. The sliders stop at their normal limits. The adjustment replaces no other colour choices and adds no tint. The values come from comparisons of exported public photographs. Other profiles map to Colour or Monochrome without these adjustments.
-
-Presets can set individual B&W Mix bands with `GrayMixer` fields such as `GrayMixerBlue`. Zero resets a band. Omitted bands keep their values. `ConvertToGrayscale=True` selects flowstate’s Monochrome. flowstate also reads this hint from a profile’s parameters in either expanded or compact XMP. A monochrome request takes priority. Preset import reports `AutoGrayscaleMix=True` as unsupported.
-
-Omitting a setting preserves its previous value. An explicit zero resets the corresponding sharpening or noise reduction amount.
-
-## Deliver and publish
-
-Adobe documents [Classic disk export](https://helpx.adobe.com/lightroom-classic/desktop/export-photos/export-files-disk-or-cd.html) and [desktop export and sharing](https://helpx.adobe.com/lightroom/desktop/save-share-and-export/save-share-photos.html) separately. In flowstate, filter to Picks and select the intended frames before export. A filter alone does not select every match.
-
-| Task | Classic | Lightroom desktop | flowstate |
-| --- | --- | --- | --- |
-| Deliver JPEGs and negatives [#14](https://github.com/paulbalaji/flowstate/issues/14) | Rendered formats, DNG or original | Rendered formats, DNG or original | **Available** for sRGB JPEG, [16-bit TIFF](../README.md#export-tiffs), unchanged RAW or JPEG and RAW. TIFFs keep the edits and crop. Both built-in profiles work without Adobe software. JPEG export uses the profile chosen in Develop with all edits. [5D Mark IV Monochrome](raw-profiles.md#check-5d-mark-iv-monochrome-contrast) approximates +8 Clarity on upright full-size ISO 100 CR2s. [iPhone Monochrome](raw-profiles.md#check-iphone-monochrome-contrast) approximates +8 Clarity on supported linear DNGs from all three rear cameras. The [R6 Mark III](../README.md#required-raw-cameras) [Monochrome export](raw-profiles.md#check-r6-mark-iii-monochrome-contrast) approximates +8 Clarity at 0 EV. [RenderPairs](raw-profiles.md#compare-an-original-r6-mark-iii-cr3) also compares either format at +1 EV on upright ISO 100 files. Both siblings must be selected to pair them. Matching folder, stem and compatible camera/time metadata are required. The JPEG takes priority unless only the RAW has effective edits, including explicit decoder resets. |
-| Size and name a batch [#55](https://github.com/paulbalaji/flowstate/issues/55) | Templates, resizing, format and export presets | Custom sizing, naming and previous settings | **Partial**. Quality, an optional per-JPEG KB limit, preset or custom long edge, existing stems or a numbered prefix with a chosen start and optional four-digit padding. Duplicate stems get suffixes. Skip, number or confirm replacements once per batch. Export Again reuses the previous folder and settings. Success offers Show in Finder. The summary lists skipped and failed files. Stopping a batch lists completed and unfinished files. Failed and unfinished files are grouped by reason. Retry only those files with their original numbers or select the photos in Library. Save and edit named presets. No separate width and height limits. |
-| After Export [#99](https://github.com/paulbalaji/flowstate/issues/99) | Open in another application | Save to disk | **Partial**. [Open newly rendered JPEGs in JPEGmini Pro](../README.md#name-size-and-post-process-exports) when installed. No general application picker or built-in perceptual optimiser. |
-| Control metadata [#54](https://github.com/paulbalaji/flowstate/issues/54) | Copyright/contact, Camera Raw exclusions and location removal | All metadata or copyright only | **Partial**. JPEGs and TIFFs omit source EXIF and Develop XMP. Credit, copyright and keywords start enabled if any selected photo has credit or copyright. A saved preset remembers the choice. RAW copies retain all embedded metadata, including location. From 0.7.0, [edits for Lightroom](#edits-for-lightroom) are optional. |
-| Prepare a print master [#55](https://github.com/paulbalaji/flowstate/issues/55) | TIFF/PSD, output profiles, sharpening and watermark | TIFF, colour space, sharpening and watermark | **Partial**. [16-bit TIFF](../README.md#export-tiffs) in ProPhoto RGB, Display P3 or sRGB, with edits and crop, in batches. PSD, output sharpening and watermarks remain planned. |
-| Publish and collect feedback [#7](https://github.com/paulbalaji/flowstate/issues/7) | Publish services and shared collections | Shared albums, invitations and comments | **Not planned**. No publishing destination, proof gallery, review sync or pbio.xyz integration. |
-| Lay out physical products [#60](https://github.com/paulbalaji/flowstate/issues/60) | Print, Book, Slideshow and Web modules | File export and album sharing | **Not planned**. No contact sheets, print layouts, books, slideshows or web gallery builder. |
+A RAW copy keeps all its metadata, including the location. Not planned: publishing services, proof galleries, books and print layouts.
 
 ### Edits for Lightroom
 
-**Experimental, compared twice.** From 0.7.0, **Original RAW** can write process 15.4 settings for a copy ([#137](https://github.com/paulbalaji/flowstate/issues/137)). Following [Adobe’s metadata guidance](https://helpx.adobe.com/lightroom-classic/desktop/organize-photos-in-lightroom-classic/metadata-basics-actions.html), a proprietary RAW gets an XMP file with the same name. A DNG carries the XMP in its first TIFF directory, and its picture data stays at the same offsets. A quarter turn goes into its orientation tag, so the copy has to match the digest of the original with only that tag changed, and any other difference stops the export. The export refuses the original’s own folder and never replaces a file. Lightroom pairs an XMP file with a RAW by name alone, so a RAW exported without edits can’t take the name of an XMP file either, unless that file is flowstate’s own for the same photo.
-
-Lightroom Classic 16.1 (process 15.4) read copies from all seven cameras. Crops with a turn and an angle landed within 0.3 px at 3000 px, both kinds of gradient sat where they should, and stars, credits, keywords, glow, curves and base profiles arrived. Colours look close, not identical, because the profiles differ. Four things failed and were changed:
-
-- Monochrome opened in colour while `ConvertToGrayscale` was set outside the look only. With it inside too, a CR2 and a DNG opened in black and white, and all eight B&W Mix values worked.
-- It keeps the mode of a Guided Upright and drops the matrix. Vertical +20 and Horizontal −15 arrived as numbers, but moved the corners up to about 300 px from ours at 3000 px. The other Transform values have not been compared. All of Transform is left out and listed.
-- A look named Adobe Color changed none of 8,001,000 pixels, because it brings no colour table. We no longer write one for colour photos.
-- It read `xmpDM:pick` as no flag, although [Adobe documents flags in XMP since 13.2](https://helpx.adobe.com/lightroom-classic/desktop/organize-photos-in-lightroom-classic/flag-label-rate-photos.html). We no longer write flags.
-
-A corrected capture time goes into `exif:DateTimeOriginal` and `photoshop:DateCreated`. Without a correction no time is written. [XMP treats a time without a zone as unknown](https://developer.adobe.com/xmp/docs/xmp-namespaces/xmp-data-types/), so the zone is only there when the camera recorded one. Classic showed this time for a CR3 and a DNG, with the Mac in one time zone. If you add such a copy to flowstate, it returns as a correction and the camera’s time stays. The XMP names its original by SHA-256, or a DNG by a digest of its picture. A time from another app or for another photo is ignored. Edits don’t return through Add. Exporting the copy again says that they are left out or replaced.
-
-An empty Credit, Copyright or Keywords field that was cleared also removes what another app wrote in a DNG’s XMP. Details that flowstate never showed stay. Credit in the RAW’s own data can’t be removed, and the summary says so.
-
-[One table](../Zig/preset.zig) holds each slider’s name and range for both directions. [Gradients](../Zig/mask_xmp.zig) share theirs too. The [checks](../Sources/Checks/LightroomChecks.swift) write every setting at both ends and between, read it back as a Classic catalogue is read and compare the edits. Crops cover each camera orientation, quarter turns and angles up to 45°. Masks are compared as pictures. Every field we write also has to be spelt as in [files that Lightroom saved](../Sources/Checks/LightroomSaved.swift). Real public DNGs from `.build/samples` go through export and Add at every quarter turn with a corrected time. A made-up layout had hidden that a turned DNG could not be exported. Without the samples that check is skipped, and a GR III layout with noise covers the same turns.
+**Experimental** ([#137](https://github.com/paulbalaji/flowstate/issues/137)). Original RAW can include settings for process 15.4. A proprietary RAW gets an XMP file with the same name, a DNG carries the XMP inside. The picture data in a DNG stays where it was, and the export stops if anything but the orientation tag changed. It refuses the folder of the original and replaces nothing. Lightroom pairs an XMP file with a RAW by name alone, so a RAW without edits can't take the name of somebody else's XMP either.
 
 | What | In Lightroom |
-| --- | --- |
+|---|---|
 | Sliders | Whole numbers, except Exposure to 0.01 and Radius to 0.1 |
-| Point curves | Rounded to Lightroom’s 256 steps |
-| Colour, Monochrome | The base profile, in colour or black and white. That is Adobe Standard, or Adobe Standard v2 on the Leica Q3 |
-| Linear and radial gradients | Combined with Add and Subtract. An intersection subtracts the inverse. Inverting a linear gradient that way changes its edge a little, and the summary says so |
+| Point curves | Rounded to 256 steps |
+| Colour, Monochrome | Adobe Standard, in colour or black and white. Adobe Standard v2 on the Leica Q3 |
+| Linear and radial gradients | Add and Subtract. An intersection subtracts the inverse, which changes the edge of an inverted linear gradient a little |
 | Masks with Brush, Subject, Hue or a group | Left out whole |
-| Several glows | The first in the menu’s order |
+| Several glows | The first in the menu's order |
 | Grain type | Standard |
-| Transform | Left out. A crop made with it stays, and the summary asks to check it |
+| Transform | Left out. A crop made with it stays, and the summary says to check it |
 | Heal, flags, collections, snapshots, history | Left out |
 
-See [export controls](../Sources/Flowstate/Dialog.swift), [paired delivery and conflict handling](../Sources/Grain/Delivery.swift) and [JPEG encoding](../Sources/Grain/Imaging.swift).
+Classic 16.1 opened copies from all seven cameras. Crops landed within 0.3 px at 3000 px. What we learnt:
+
+- `ConvertToGrayscale` has to be inside the look as well as outside it. Otherwise Monochrome opens in colour.
+- Classic drops the matrix of Guided Upright, and its Vertical and Horizontal moved corners up to 300 px from ours ([#148](https://github.com/paulbalaji/flowstate/issues/148)). That is why Transform is left out.
+- A look named Adobe Color without its table changes no pixel, so we write none.
+- Classic read `xmpDM:pick` as no flag, so we write none.
+
+A corrected capture time goes into `exif:DateTimeOriginal` and `photoshop:DateCreated`, with a zone only if the camera recorded one. The XMP names its original by a digest, so a time meant for another photo is ignored when the copy comes back. Edits don't come back through Add. Clearing Credit, Copyright or Keywords also removes what another app wrote in a DNG's XMP. Credit in the RAW's own data can't be removed.
+
+[LightroomChecks.swift](../Sources/Checks/LightroomChecks.swift) writes every setting at its ends and between, reads it back as a catalogue would be read and compares. Field names must match [files that Lightroom saved](../Sources/Checks/LightroomSaved.swift). Public DNGs in `.build/samples` go through at every turn. Without them that check is skipped.
 
 ## Mac shortcuts
 
-Classic takes precedence where the two apps disagree. For example, E opens Loupe in Classic and Edit in Lightroom desktop. D opens Develop in Classic and Detail in desktop. C opens Compare in Library. The audit uses Adobe’s [Classic shortcuts](https://helpx.adobe.com/lightroom-classic/help/keyboard-shortcuts.html), [desktop shortcuts](https://helpx.adobe.com/lightroom-cc/using/keyboard-shortcuts.html) and [flag and rating rules](https://helpx.adobe.com/lightroom-classic/desktop/organize-photos-in-lightroom-classic/flag-label-rate-photos.html).
+The [shortcuts page](../website/shortcuts/index.html) lists every key. [shortcut.zig](../Zig/shortcut.zig) decides what a key does, [WorkspaceKeys.swift](../Sources/Flowstate/WorkspaceKeys.swift) receives it and [ShortcutChecks.swift](../Sources/Checks/ShortcutChecks.swift) checks it. Remaining work is in [#45](https://github.com/paulbalaji/flowstate/issues/45). Where Lightroom's two apps disagree we follow Classic, so E is Loupe and D is Develop.
 
-[Routing checks](../Sources/Checks/ShortcutChecks.swift) exercise [key interpretation](../Sources/Grain/WorkspaceShortcut.swift) and modifier conflicts. Actual commands live in [Workspace](../Sources/Flowstate/App.swift), [the window monitor](../Sources/Flowstate/WorkspaceKeys.swift) and [Develop sliders](../Sources/Flowstate/DevelopSlider.swift). The table groups bindings by workflow. **Mapped** means a code path exists. Only the interactions in the verification note below were exercised in a running window.
+Different from Classic on purpose:
 
-| Area | Mapped in flowstate | Gaps and differences |
-| --- | --- | --- |
-| Views | G Grid, E Loupe, C Compare, D Develop, ⌥⌘1 Loupe, ⌥⌘2 Develop, F preview, L and ⇧L backdrop, I photo info, J grid detail | F hides workspace controls within the window. Full view and Lights Out temporarily override the saved Background Colour. No prior-module cycle or configurable overlays. |
-| Panels | Tab sides and ⇧Tab all panels from the photo or grid, F5–F8 header, filmstrip, left and right, T toolbar. From a slider, Tab and ⇧Tab move to the next or previous one in the panel. With Keyboard navigation on (⌃F7) they always move between controls. ⌥Tab and ⌥⇧Tab always toggle panels outside text fields. | No individual section keys, Solo mode or second-window bindings. macOS may need Fn for function keys. |
-| Navigation | ← and → step, Shift extends selection, ⌘A selects visible frames, Space enters Loupe or zooms, Z zooms, Esc leaves tools or unzoomed Loupe | No ⌘D deselection, Home/End, page navigation, or reverse selection. Command with plus or minus steps through Fit, 100% and 200%. |
-| Selection | 0–5 stars, left and right brackets decrease and increase, P pick, X reject, U clear. Shift with digits or flag letters advances. ⌘ with brackets rotates. | Grid marks the selection. Loupe, Compare and Develop mark the active photo. No 6–9 colours, persistent auto-advance, flag cycling or Survey N. In Crop, X swaps orientation and ⇧X is ignored. |
-| Size and Develop | In Grid, plus or minus resizes thumbnails. In Develop, click the setting name to bind plus or minus. Equal also increases. Shift takes larger steps, Option finer steps. All four arrows operate a focused slider. During a drag on a slider, its number, the tone curve or a colour wheel, Esc or ⌘Z cancels the adjustment and other photo shortcuts wait until release. Option-click Tone or Presence to reset that group. | No target until the first label click. A profile that hides the target pauses the shortcut. No comma or period cycling, resets for other groups or targeted adjustment tool. A Shift required to type a plus also requests the larger step. Use unshifted equal for a small increase. |
-| Sliders | Click bare rail to jump, then drag at 75% of direct thumb sensitivity. Shift during drag divides sensitivity by ten. Drag a number to scrub or click it to type. Double-click the name to reset. | Sensitivity is a flowstate tuning choice. Matching the feel of Classic on different mice and trackpads still needs hands-on comparison. |
-| Global edits | R crop, X swap crop orientation, Return apply, Escape cancel, W white balance sampler, J clipping, V monochrome, Y comparison, backslash original, ⌘U auto tone, ⇧⌘U auto white balance | No alternate before/after layouts, proof preview or merge keys. Library backslash filter bar is missing. |
-| Local edits | ⇧W Masking, M linear gradient, ⇧M radial gradient, O mask overlay. Q Heal, [ and ] brush size, H hide markers, Delete selected repair, Escape stops a drag, then closes Heal. Return or Q closes it | No brightness, colour, sky or people masks, so no keys for them. |
-| Batch editing | ⇧⌘C selects settings, ⇧⌘V pastes, ⇧⌘R resets and ⌥⇧⌘M matches total exposures. In Develop, ⇧⌘N saves a preset, ⇧⌘S opens Sync, ⌥⌘S syncs immediately, ⌥⌘V applies Previous and ⌥⇧⌘A enables Auto Sync. ⌘Z and ⇧⌘Z use the window undo manager. | Paste applies to Grid selection or active Loupe/Develop frame, with Auto Sync available for batch editing. Previous requires one selected frame. Sync requires multiple. |
-| Files | ⇧⌘I import, ⇧⌘E export, ⌥⇧⌘E Export Again, ⌘R Finder, ⌘O open project, ⇧⌘O projects, ⌥⌘N new project | ⌘I and ⌘E remain import and export aliases. Classic uses these for info and external editing. No automated external editing. |
-| Organisation | ⌘N creates a collection from the selection in Library or a snapshot in Develop. ⌘' creates a virtual copy. Search, metadata filters, collections and credits through the side panel | The unreleased build has ⌘G, ⇧⌘G, S and ⇧S for stacks and ⌘Return to pick one shot in Compare. B adds to the chosen target collection. Missing keyword sets, metadata clipboard, rename originals and filter shortcuts. Saving edits to originals via ⌘S is intentionally excluded. |
-| Specialised modules | No module bindings beyond Library and Develop | Map, Print, Slideshow, Web, Book and their tool-specific keys need a product decision. Desktop cloud sharing and collaboration shortcuts have no local equivalents. |
+- ⌘E and ⌘I also open Export and Import. In Classic they open Photoshop and the photo info.
+- F hides the controls but stays in the window.
+- ⌘S does nothing. Edits are saved in the catalogue, never beside the original.
+- Plus and minus do nothing in Develop until you click the name of a slider. A profile that hides the slider pauses the keys.
+- Typing a plus with Shift counts as the larger step. Equal is the small one.
+- During a drag, Escape and ⌘Z cancel it and other keys wait until release.
+- Clicking the rail jumps, and the drag then moves at 75% of the pointer, or a tenth of that with Shift.
 
-### Check a panel against a reference
+Missing: comma and full stop to pick a slider, 6 to 9 for colour labels, `\` for the filter bar, ⌘D, Home and End, keys for single panels, and keys for a second window.
 
-Use a disposable catalogue and the same adjustments on both sides. Compare panel geometry in points at the same panel width. Keep private captures local. Check the smallest supported window and the default window separately. Record visual differences, actual input events and rendered output as separate results in [#42](https://github.com/paulbalaji/flowstate/issues/42). An implemented control alone says nothing about the accuracy of its output.
+## Check a panel against a reference
 
-For [Basic](https://github.com/paulbalaji/flowstate/issues/102), use a 276 pt panel. Measure the centre spacing of Exposure and Contrast (19 pt), Tone and Presence (150 pt) and the width of the Exposure rail (130 pt). On a narrower panel the value gutter should shrink first. Check the readout at 7,500 K and −0.10 EV, then type a signed decimal directly.
-
-1. Click Exposure, then click Tone without a modifier. Neither value should move.
-2. Option-click Tone. Exposure and Contrast return to their defaults. White balance, profile and Presence remain unchanged. Press + to confirm Exposure still receives the next adjustment.
-3. With two selected photos, give only the second one a Shadows adjustment. Enable Auto Sync and Option-click Tone. Check both photos, undo once and redo once. Repeat with Presence, keeping Tone intact. A second reset of a neutral group must leave Undo alone.
-4. Leave the histogram open. Point at Contrast and switch from a photo with capture settings to one without. The metadata row should stay blank at the same height. Click without moving the pointer and press minus. Contrast should change by 5 and Highlights should stay put.
-5. Run `Scripts/zig.sh test` and the [checks of the app](zig.md#verify). Check both demo scenes with [the capture guide](screenshots.md). Use [paired exports](lightroom-rendering.md) for colour and tone evaluation.
-
-### Verification and repeatable checks
-
-The [exposure comparison](reference-rendering.md#compare-the-change-from-0-to-1-ev) checks the lightness change from 0 to +1 EV for Adobe Color or Adobe Monochrome against repeated Lightroom exports. It measures controlled profile TIFFs separately from Develop edits.
-
-With two synthetic frames in a disposable catalogue, the running app opened Develop with D. An unbound increase left Exposure unchanged. Clicking the Exposure label bound the keys. Dragging Contrast and entering a signed Contrast value preserved that target. Decreasing still changed Exposure, including after navigating to the other photo. Clicking the Contrast label then switched the target. Minus changed Contrast from 0 to −5 and Undo restored it, leaving Exposure at −0.10. Equal pointer travel on the thumb changed Contrast by 32 units, compared with 24 after the initial jump on the rail. Separate offscreen checks covered active-only marking, persistence and pasting. The source checks include synthetic AppKit function and navigation events where a macOS desktop session is available.
-
-For the next pass, run these cases on each supported keyboard layout and log remaining differences in [the shortcut issue](https://github.com/paulbalaji/flowstate/issues/45).
-
-1. Click Exposure, drag Contrast, enter −15 in Contrast, then decrease again. Only Exposure should step. Switch the target by clicking the Contrast label. Check separate Amount settings under Detail and Effects.
-2. Type negative numbers and shortcuts into text fields. Confirm no changes outside the editor. Try a popover, a dialog and a second window. Esc and a click on the backdrop should cancel a dialog without changing the active photo. Check Esc with the path editor focused. Repeat with a keypad, Shift, Option and key repeat.
-3. Select two frames, mark in Grid, then mark one in Loupe. Repeat with a filter that removes the current photo. Undo, change selection, enable Auto Sync and verify the recipients of a single edit.
-4. Resize from 820×500 to a wide display with panels hidden and visible. Check the inspector, filmstrip, grid, comparison orientation and sheet action rows. Move between displays with different scale factors.
+Use a disposable catalogue and the same edits in both apps, and compare in points at the same panel width. Check the smallest window as well as the default one. A control in the right place says nothing about its output, so compare that with [paired exports](lightroom-rendering.md#compare-with-lightroom-locally). Keep private captures local.
