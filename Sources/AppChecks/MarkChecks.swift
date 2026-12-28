@@ -287,16 +287,26 @@ import SwiftUI
                 let tile = try element { $0.hasPrefix(name + " · ") }, grid = PhotoMarks.grid(photo, frame: CGSize(width: tile.width - 12, height: tile.height - 28), surface: .well)
                 return CGPoint(x: tile.minX + 6 + 9, y: tile.minY + 23 + grid.places.lift + (grid.places.smallCount ? 5 : 12))
             }
+            /// After a filter, a stack or a selection the photos still move for a moment. macOS 15 takes the longest.
+            func settled(_ place: () throws -> CGPoint) throws -> CGPoint {
+                var last = try place()
+                try waitFor("\(name) keeps moving") {
+                    try nextTurn("The window did not go on")
+                    let now = try place()
+                    defer { last = now }
+                    return now == last
+                }
+                return last
+            }
             for (place, count) in [("the filmstrip", inFilmstrip), ("Grid", inGrid)] {
                 for opens in [true, false] {
-                    let point = try count()
                     try single()
-                    try window.click(point)
+                    try window.click(settled(count))
                     try waitFor("A click on the count in \(place) does not \(opens ? "open" : "close") \(name) at \(size), \(stage.state)") { lib.stack(photo.id)?.expanded == opens }
                 }
                 // Twice in quick succession opens and closes it, and nothing else happens.
-                let point = try count()
                 try single()
+                let point = try settled(count)
                 let before = (lib.current, lib.selected), shown = lib.visible.map(\.id)
                 try window.click(point)
                 guard lib.stack(photo.id)?.expanded == true else { throw Failure("The first click of a double-click in \(place) does not open \(name)") }
@@ -310,21 +320,26 @@ import SwiftUI
                 try waitFor("The filter does not hide the other shots") { lib.visible.count == 2 && lib.stack(photo.id)?.partial == true }
                 lib.select(lib.visible.first { $0.id != photo.id } ?? photo)
                 try single()
-                try window.click(count())
+                try window.click(settled(count))
                 try waitFor("A click on the count in \(place) does not select \(name) while shots are filtered out") { lib.selected == [photo.id] }
                 lib.filter = SavedFilter(name: "")
                 try waitFor("The filter stays") { lib.visible.count == 3 }
             }
             // The flag beside it belongs to the photo.
-            let cell = try element { $0.hasPrefix("Frame ") && $0.contains(name) }, marks = FilmstripCell.marks(photo, side: cell.width)
             lib.select(lib.visible[0])
             try single()
-            try window.click(CGPoint(x: cell.minX + FilmstripCell.inset(cell.width) + marks.places.flag.x + 4, y: cell.maxY - FilmstripCell.inset(cell.width) - marks.places.flag.y - 4))
+            try window.click(settled {
+                let cell = try element { $0.hasPrefix("Frame ") && $0.contains(name) }, marks = FilmstripCell.marks(photo, side: cell.width)
+                return CGPoint(x: cell.minX + FilmstripCell.inset(cell.width) + marks.places.flag.x + 4, y: cell.maxY - FilmstripCell.inset(cell.width) - marks.places.flag.y - 4)
+            })
             try waitFor("A click on the flag does not select the photo") { lib.current == photo.id }
             guard lib.stack(photo.id)?.expanded == false else { throw Failure("A click on the flag opens the stack") }
             // A double-click on the photo itself still opens it.
-            let tile = try element { $0.hasPrefix(name + " · ") }, middle = CGPoint(x: tile.midX, y: tile.midY + 11)
             try single()
+            let middle = try settled {
+                let tile = try element { $0.hasPrefix(name + " · ") }
+                return CGPoint(x: tile.midX, y: tile.midY + 11)
+            }
             try window.click(middle)
             try window.click(middle, count: 2)
             try waitFor("A double-click on \(name) in Grid does not open it") { lib.loupe && lib.current == photo.id }
