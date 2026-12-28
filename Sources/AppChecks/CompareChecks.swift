@@ -511,7 +511,7 @@ import SQLite3
         lib.export(batch)
         lib.clearFilters()
         try waitFor("Export did not stop") { lib.job == nil && lib.exportSummary != nil }
-        try stage.click(Page.export.rawValue)
+        try stage.click("Export cancelled")
         try waitFor("Stopped exports have no Show in Library") { stage.spoken.contains("Show in Library") }
         try stage.click("Show in Library")
         attempt { try reaches(hidden, "Show in Library after a stopped export") }

@@ -5,6 +5,7 @@ import SwiftUI
 struct WorkspaceKeys: NSViewRepresentable {
     let focus: Focus
     let presenting: Bool
+    var onTransferPage = false
     let suspendHover: @MainActor () -> Void
     let handle: @MainActor (NSEvent) -> Bool
 
@@ -77,6 +78,7 @@ struct WorkspaceKeys: NSViewRepresentable {
         }
 
         var presenting = false
+        var onTransferPage = false
         var monitor: Any?
         var handle: (@MainActor (NSEvent) -> Bool)?
     }
@@ -94,6 +96,15 @@ struct WorkspaceKeys: NSViewRepresentable {
             }
             guard let view, let window = view.window, view.acceptsKeys, event.window === window else { return event }
             if let editor = window.firstResponder as? NSTextView {
+                // The menu can still belong to the photo or a removed export while the field takes focus.
+                if view.onTransferPage, !editor.hasMarkedText(), event.modifierFlags.contains(.command),
+                   event.modifierFlags.isDisjoint(with: [.control, .option]), event.characters(byApplyingModifiers: .command) == "z" {
+                    if let undo = editor.undoManager, undo !== window.undoManager {
+                        if event.modifierFlags.contains(.shift) { undo.redo() } else { undo.undo() }
+                        editor.didChangeText()
+                    }
+                    return nil
+                }
                 guard view.presenting, event.keyCode == 53, !editor.hasMarkedText() else { return event }
             }
             return view.handle?(event) == true ? nil : event
@@ -103,6 +114,7 @@ struct WorkspaceKeys: NSViewRepresentable {
 
     func updateNSView(_ view: KeyView, context: Context) {
         view.presenting = presenting
+        view.onTransferPage = onTransferPage
         view.handle = handle
     }
 

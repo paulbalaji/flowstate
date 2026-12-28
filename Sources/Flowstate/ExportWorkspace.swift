@@ -48,7 +48,7 @@ struct ExportWorkspace: View {
     @ViewState private var warning: String?
     @ViewState private var names = [Photo.ID: String]()
     @ViewState private var paired = [Photo.ID: Photo]()
-    @FocusState private var button: Bool
+    @FocusState private var onPhoto: Bool
 
     private var photos: [Photo] {
         let excluded = Set(draft.removed)
@@ -120,6 +120,8 @@ struct ExportWorkspace: View {
                     ExportPicture(lib: lib, photos: photos, current: $draft.current,
                                   options: preview.options ?? options, paired: paired, names: names, remove: { remove() },
                                   undo: draft.removed.isEmpty ? nil : { draft.undoRemoval() })
+                        .focusable().focusEffectDisabled().focused($onPhoto)
+                        .takesKeys(lib.keyboard) { if lib.sheet == .export { onPhoto = true } }
                     settings.frame(width: min(340, max(282, area.size.width * 0.24)))
                 }
                 footer
@@ -216,7 +218,7 @@ struct ExportWorkspace: View {
         }
         .scrollBounceBehavior(.basedOnSize).background(Color.panel)
         .disabled(checking != nil)
-        .onSubmit { lib.keyboard.view?.window?.makeFirstResponder(nil); button = true }
+        .onSubmit { lib.keyboard.view?.window?.makeFirstResponder(nil); onPhoto = true }
     }
 
     @ViewBuilder private func previousActions(_ folder: URL) -> some View {
@@ -300,7 +302,7 @@ struct ExportWorkspace: View {
                     Text(tip).accessibilityHidden(true)
                     Button("Use 100%") {
                         draft.options.quality = 1
-                        button = true
+                        onPhoto = true
                     }.fixedSize().accessibilityValue(tip)
                 }
             }
@@ -326,7 +328,6 @@ struct ExportWorkspace: View {
             }
             Button(checking == nil ? photoCountLabel(photos.count, verb: "Export") : "Checking…", action: submit)
                 .buttonStyle(StudioButtonStyle(primary: true)).fixedSize()
-                .focused($button).takesKeys(lib.keyboard) { button = true }
                 .disabled(checking != nil || photos.isEmpty || lib.job != nil || managingPresets
                           || (!restoring && sample != nil && reason != nil))
         }.padding(Style.edge).background(Color.panel)

@@ -207,13 +207,13 @@ If Amount is zero, choosing any type except Standard sets it to 25. One Undo tak
 
 ### Name, size and post-process exports
 
-Click **Export** to use the Library selection. If you return from editing one photo in the set, the set stays together. Press ⇧⌘E to take the current selection again, even on the Export page. ⌘Z brings back the last photo you removed from the export.
+Click **Export** to use the Library selection. If you return from Develop after editing one photo in the set, the set stays together. Use ← and → to check the photos and Tab to reach the settings. Press ⇧⌘E to take the current selection again, even on the Export page. ⌘Z brings back the last photo you removed from the export.
 
-Export reuses your last settings and folder if available. Save export settings as a preset. If a name is taken, skip the file, add a number or confirm replacement. Replace moves the previous file to the Trash or keeps a numbered copy beside the new file. A completed export offers **Show in Finder** on the status line. Open Export to check progress, stop the job or retry failed files. If anything went wrong, the report stays available in full view too. Choose **Done** to dismiss it.
+Export reuses your last settings and folder if available. Save export settings as a preset. If a name is taken, skip the file, add a number or confirm replacement. Replace moves the previous file to the Trash or keeps a numbered copy beside the new file. A completed export offers **Show in Finder** on the status line. Open Export to check progress or stop the job. Click a failure on the status line to see the report and retry failed files. The report is available in full view too. Leaving the report dismisses it.
 
 Under Metadata, click Credit to set the photographer, copyright and keywords for a selection. JPEGs and TIFFs include them by default if a selected photo has a credit or copyright.
 
-- **File → Export Again** (⌥⇧⌘E) exports the current selection with the previous folder and settings. Replace still asks before overwriting. If there’s no previous folder or it’s unavailable, Export opens so you can choose one.
+- **File → Export Again** (⌥⇧⌘E) exports the current selection with the previous folder and settings. It keeps your unfinished choices in Export. Replace still asks before overwriting. If there’s no previous folder or it’s unavailable, Export opens so you can choose one.
 - Develop, previews and exports use the same profiles. Exports render from the original, so highlights and colour can differ from the preview.
 - Set a prefix and starting number, or keep the original names. By default, existing files are skipped.
 - Set the long edge. Smaller photos are not enlarged. With **Grain** on, a tight crop can grow to fit the requested size within the original frame. Full size keeps the crop’s own dimensions. Grain looks finer in smaller exports and stays the same size and strength when you crop at a fixed output size.

@@ -310,6 +310,9 @@ import os
         check("What opens takes the keyboard without a click, and not from someone who types") { try checkOpeningKeys(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
+        for way in ExportExit.allCases {
+            check("Export after \(way.rawValue) with ⇧⌘E, ⌥⇧⌘E, Return and arrows") { try checkAppMenu(root, export: way) }
+        }
         check("New drives leave the destination folder under the pointer") { try checkFolderUnderPointer(root, source: false) }
         check("New drives leave the source folder under the pointer") { try checkFolderUnderPointer(root, source: true) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
@@ -1321,8 +1324,9 @@ private enum Interruption { case cancel, abandon, move }
 /// Starts the app in a process of its own to check its menu bar, which does not exist outside the running app.
 let menuCheck = "--check-menu"
 
-@MainActor private func checkAppMenu(_ root: URL) throws -> Bool {
+@MainActor private func checkAppMenu(_ root: URL, export: ExportExit? = nil) throws -> Bool {
     guard hasSession else { return false }
+    let root = root.appending(path: export?.rawValue ?? "Menus")
     let app = Process(), output = Pipe(), home = root.appending(path: "Menu"), shoot = root.appending(path: "Menu photos")
     guard let sample = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg") else { throw Failure("No sample photo") }
     for folder in [home, shoot] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
@@ -1333,12 +1337,13 @@ let menuCheck = "--check-menu"
     }
     try Catalogue(at: home).save(photos)
     let other = root.appending(path: "Menu Other.flowstate")
-    _ = try Catalogue.project(other, cache: home, create: true)
+    let second = try Catalogue.project(other, cache: home, create: true)
+    if export != nil { try second.save(photos) }
     var listed = ProjectList(home: home)
     _ = listed.opened(other, identity: ProjectIdentity(at: other), bookmark: nil)
     _ = listed.opened(listed.defaultFile, identity: ProjectIdentity(at: listed.defaultFile), bookmark: nil)
     app.executableURL = Bundle.main.executableURL
-    app.arguments = [menuCheck]
+    app.arguments = [menuCheck] + (export.map { [$0.rawValue] } ?? [])
     app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
     app.standardOutput = output
     try app.run()
@@ -1347,6 +1352,7 @@ let menuCheck = "--check-menu"
     guard app.terminationStatus == 0 else {
         throw Failure(String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
     }
+    if export != nil { return true }
     // It ended like a force quit, long after the project had opened.
     var list = ProjectList(home: home)
     guard list.records.map(\.name) == ["Default catalogue", "Menu Other"], list.takeUnfinished() == nil else {
@@ -1765,6 +1771,18 @@ let menuCheck = "--check-menu"
         do {
             try await wait("No project") { projects.library != nil && !projects.busy }
             guard let lib = projects.library else { throw Failure("No project") }
+            if let way = ExportExit(rawValue: CommandLine.arguments.last ?? "") {
+                try await wait("No window") { lib.keyboard.view?.window != nil }
+                lib.keyboard.view?.window?.close()
+                // Run Stage on the run loop so its clicks can drain the main queue.
+                RunLoop.main.perform {
+                    MainActor.assumeIsolated {
+                        do { try checkExportVisits(projects, way); exit(0) }
+                        catch { print(error.localizedDescription); exit(1) }
+                    }
+                }
+                return
+            }
             // As the keyboard makes it, since a made-up ⇧⌘O also counts as ⌘O.
             @MainActor func press(_ key: CGKeyCode, _ flags: CGEventFlags) -> Bool {
                 NSApp.mainMenu?.items.compactMap(\.submenu).forEach { $0.delegate?.menuNeedsUpdate?($0) }
@@ -1832,7 +1850,7 @@ let menuCheck = "--check-menu"
 
 /// The real workspace, with the mouse and the keyboard.
 @MainActor final class Stage {
-    let lib: Library
+    var lib: Library
     let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
     let spoken: SpokenView
 
@@ -1850,6 +1868,14 @@ let menuCheck = "--check-menu"
         }, in: window)
         window.orderBack(nil)
         try waitFor("No workspace key monitor") { lib.keyboard.view?.handle != nil && lib.monitor != nil }
+    }
+
+    init(projects: Projects) throws {
+        guard let library = projects.library else { throw Failure("No open project") }
+        lib = library
+        spoken = try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade)), in: window)
+        window.orderBack(nil)
+        try waitFor("No workspace for this project") { lib.keyboard.view?.window === window }
     }
 
     func close() { lib.stopMonitoring(); spoken.close() }
@@ -2229,7 +2255,7 @@ private struct LateField: View {
     try stage.click("Remove from export")
     try stage.key(6, "z", .command)
     guard stage.spoken.contains("Export 2 photos") else { throw Failure("Undo lost a photo from Export") }
-    try stage.click("Library")
+    try stage.click("Develop")
     try stage.key(123, "\u{f702}")
     try stage.click("Export")
     guard stage.spoken.contains("Export 2 photos") else { throw Failure("A visit to one member lost the set") }

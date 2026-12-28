@@ -351,11 +351,11 @@ struct Workspace: View {
         .background(Color.well)
         .overlay(alignment: .bottom) {
             if (state.full || lib.comparison != nil), !lib.presenting, let summary = lib.exportSummary {
-                Button(summary.title) { lib.show(.export) }.buttonStyle(StudioButtonStyle()).padding(Style.edge)
+                Button(summary.title, action: lib.showExportReport).disabled(lib.exportProgress != nil).buttonStyle(StudioButtonStyle()).padding(Style.edge)
             }
         }
         .environment(\.focusPhoto, focusPhoto)
-        .background(WorkspaceKeys(focus: lib.keyboard, presenting: lib.presenting, suspendHover: lib.suspendHover, handle: handle))
+        .background(WorkspaceKeys(focus: lib.keyboard, presenting: lib.presenting, onTransferPage: lib.onTransferPage, suspendHover: lib.suspendHover, handle: handle))
         .dropDestination(for: URL.self) { urls, _ in
             guard !projects.busy, let url = urls.first, urls.allSatisfy(\.isFileURL) else { return false }
             // A single exported photo still finds the edit it came from.
@@ -380,6 +380,9 @@ struct Workspace: View {
             }
         }
         .task(id: lib.engineRequest) { await lib.prepareEngine() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
+            if lib.sheet == .export, note.object as? NSWindow === lib.keyboard.view?.window { lib.sheet = nil }
+        }
         .onDisappear { secondary.panel?.close() }
         .onChange(of: undo) { lib.undo = undo }
         .studioOverlay(presented: lib.upgrade != nil, cancel: lib.cancelPresentation) {
@@ -697,7 +700,7 @@ struct Workspace: View {
             }
             Spacer(minLength: 2)
             if let summary = lib.exportSummary {
-                Button(summary.title) { lib.show(.export) }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
+                Button(summary.title, action: lib.showExportReport).disabled(lib.exportProgress != nil).buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
             if lib.job != nil {
                 if lib.exportProgress != nil {
@@ -1151,9 +1154,16 @@ struct Workspace: View {
         if presetFocused == true, [125, 126, 36, 53].contains(event.keyCode),
            event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) { return false }
         // On the photo Tab hides panels, as in Lightroom Classic. From a control, or with Keyboard navigation on, it moves focus.
-        if !lib.onTransferPage || owner == .slider, event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+        if lib.page != .importing || owner == .slider, event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
            owner != .photo || lib.keyboard.reachesAll(), let window = event.window {
             tabbing = true
+            // With Keyboard navigation off, Quality is the only slider between the photo and the fields.
+            if lib.page == .export, !lib.asking, owner != .slider, !lib.keyboard.reachesAll(), !event.modifierFlags.contains(.shift),
+               let quality = lib.keyboard.rows.allObjects.first(where: { $0.window === window && $0.enabled && !$0.isHiddenOrHasHiddenAncestor }) {
+                window.selectKeyView(following: quality)
+                quality.focus()
+                return true
+            }
             // Develop cycles back to the photo. In Export the naming fields follow Quality.
             if owner == .slider, !lib.presenting, !lib.keyboard.reachesAll(), let (rows, focused) = lib.keyboard.panelRows() {
                 let next = focused + (event.modifierFlags.contains(.shift) ? -1 : 1)
