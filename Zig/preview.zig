@@ -354,19 +354,20 @@ const Plan = struct {
         // window once, including the next band's top overlap before
         // changing any of its input. Vertical sums restart every 8 rows.
         if (kind == 0 and src == 1) {
-            const rows: usize = 512;
+            const rows: usize = 256;
             const band = (rows - 2 * @import("texture.zig").radius) / 8 * 8;
-            self.sizes[6] = rows * w * 32;
+            // The tone pyramid is finished. Clarity can reuse this plane next.
+            self.sizes[7] = @max(self.sizes[7], rows * w * 32);
             var first: usize = 0;
             var y: usize = 0;
             while (y < h) : (y += band) {
                 const end = @min(y + band, h);
                 const stop = @min(end + data.radius, h);
                 if (stop > first) {
-                    self.add("across", 8, (w + 7) / 8, stop - first, .{ src, 6, 0, 0 }, data);
+                    self.add("across", 8, (w + 7) / 8, stop - first, .{ src, 7, 0, 0 }, data);
                     self.passes[self.count - 1].origin[1] = @intCast(first);
                 }
-                self.add("down", 8, w, (end - y + 7) / 8, .{ src, 6, 0, 0 }, data);
+                self.add("down", 8, w, (end - y + 7) / 8, .{ src, 7, 0, 0 }, data);
                 self.passes[self.count - 1].origin[1] = @intCast(y / 8);
                 first = stop;
             }
@@ -2211,7 +2212,7 @@ test "live brush matches a full redraw after every random stroke across tile sea
 test "native Texture preserves the overlap through a wrap and a short last band" {
     if (!sg_metal_available()) return error.SkipZigTest;
     const w = 73;
-    const h = 941;
+    const h = 845;
     const actual = try allocator.alloc(sdr.Linear, w * h);
     defer allocator.free(actual);
     for (actual, 0..) |*pixel, i| {

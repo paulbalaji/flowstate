@@ -990,7 +990,7 @@ template <class Field, class T> struct FieldSum {
 };
 
 constant bool textureWindow = features == 0 || features == 8;
-uint windowRow(uint y) { return features == 8 ? y & 511u : y; }
+uint windowRow(uint y) { return features == 8 ? y & 255u : y; }
 
 template <class Field, class S>
 void horizontal(device packed_float3 *rgb, device Field *rows, thread const Window &p, uint2 pos) {
