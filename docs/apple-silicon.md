@@ -233,3 +233,22 @@ The last tile improved only 1.10×, below the 1.15× gate, with overlapping
 ranges and 41% more peak memory. All twelve tile hashes matched. Rejected
 before slider and scroll checks. The small-memory limit was not tested
 on hardware.
+
+With the **same first twelve** and four more distinct originals in the
+next row, the two-open run finished a median sixteen opens before the
+twelfth tile. It took 4,622 ms, versus 3,734 ms for just the twelve
+standalone opens at the same noise setting. The 888 ms gap includes
+scheduling, overlapping renders and the fourth row. The flush followed
+the last required open by a median 16 ms. These runs explain the scale
+of the earlier gap. They cannot reconstruct the precise order in the
+original trace.
+
+| Sixteen distinct originals | Two | Up to four |
+|---|---:|---:|
+| First tile ready, ms | 932 | 974 |
+| First twelve ready, ms | 4622 | 3799 |
+| CPU from pin to flush, s | 50.61 | 51.96 |
+| Peak RSS, MB | 1990 | 3138 |
+
+Four opens helped throughput here (1.22×). First-tile times overlapped
+and peak memory rose 58%. The twelve-original case still fails the gate.
