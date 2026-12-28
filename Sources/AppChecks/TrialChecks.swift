@@ -389,7 +389,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
         try stage.click("Try")
         guard let session = library.presetTrial else { throw Failure("A click on Try does nothing") }
         try waitFor("The presets are not on screen") { spoken.contains("Current") }
-        try nextTurn("Try did not open")
+        try stage.someoneHasKeys(after: "Try")
         return session
     }
     func closed(_ what: String) throws {
@@ -401,7 +401,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     try stage.photoHasKeys(after: "The start")
     library.tryPreset(library.personal.presets.first { $0.name == "Dark" })
     guard let chosenFirst = library.presetTrial else { throw Failure("Try does not open with a preset") }
-    try nextTurn("Try did not open with a preset")
+    try stage.someoneHasKeys(after: "Try with a preset")
     try stage.key(down.0, down.1, arrow)
     try waitFor("Down does not go on from the chosen preset: \(stage.state)") { chosenFirst.showing?.name == "Light" }
     try stage.key(53, "\u{1b}")

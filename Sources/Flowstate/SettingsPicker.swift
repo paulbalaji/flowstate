@@ -103,7 +103,7 @@ struct SettingsPicker: View {
         return HStack(spacing: 8) {
             Text("Name")
             StudioField("Preset name", text: $presetName)
-                .focused($enteringPreset).onAppear { enteringPreset = true }
+                .focused($enteringPreset).takesKeys(lib.keyboard) { enteringPreset = true }
             Text("Folder").padding(.leading, 8)
             StudioField("New folder", text: $folder).accessibilityLabel("Preset folder")
             Menu {

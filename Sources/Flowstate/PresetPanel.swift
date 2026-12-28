@@ -86,14 +86,11 @@ struct PresetPanel: View {
             }
         }
         .onAppear {
-            guard let session else { return }
-            let row = session.pinned?.id ?? Self.current
-            if let preset = session.pinned { opened.insert(preset.group) }
-            focused = row
-            if session.pinned != nil { scroll.scrollTo(row) }
-            // Before macOS 27 the photo gives up the keyboard in this same update, and then nobody has it.
-            DispatchQueue.main.async { if focused == nil { focused = row } }
+            guard let preset = session?.pinned else { return }
+            opened.insert(preset.group)
+            scroll.scrollTo(preset.id)
         }
+        .takesKeys(lib.keyboard) { if let session { focused = session.pinned?.id ?? Self.current } }
         .onChange(of: lib.current) { focused = nil }
         .onChange(of: lib.active?.digest) { focused = nil }
         // The arrow keys go on from the preset that was clicked.
