@@ -153,25 +153,25 @@ fn write(out: *Writer, raw: *const Raw, camera: Str, width: usize, height: usize
     }
     try out.number("Exposure2012", raw.exposure_ev, digits("Exposure2012"));
     _ = try preset.visitSliders(&s, Sliders{ .out = out, .settings = &s, .crop = crop });
-    const upright = !std.mem.eql(f64, &s.upright, &@import("perspective.zig").identity);
-    try out.print(" crs:PerspectiveUpright=\"{d}\"", .{@as(u32, if (upright) 5 else 0)});
-    if (upright) {
-        try out.print(" crs:UprightTransformCount=\"6\" crs:UprightTransform_5=\"", .{});
-        for (s.upright, 0..) |v, i| try out.print("{s}{d:.9}", .{ if (i == 0) "" else ",", v });
-        try out.print("\"", .{});
-        try out.changed("Check Transform, as Lightroom may straighten differently", .{});
+    // Classic 16.1 keeps the mode of a finished correction but drops its matrix.
+    try out.print(" crs:PerspectiveUpright=\"0\"", .{});
+    if (!std.mem.eql(f64, &s.upright, &@import("perspective.zig").identity)) {
+        try out.left("Auto and Guides in Transform (its sliders are included)", .{});
+        if (crop) try out.changed("Check the crop, which was made on the straightened photo", .{});
     }
     try out.switched("ConvertToGrayscale", s.black_and_white);
-    try out.switched("AutoGrayscaleMix", false);
     try out.text("ToneCurveName2012", if (s.curves[0].points == null) "Linear" else "Custom");
     // The base that Lightroom Classic 16.1 lists for each required camera.
     try out.text("CameraProfile", if (std.ascii.eqlIgnoreCase(camera, "LEICA Q3")) "Adobe Standard v2" else "Adobe Standard");
     try out.switched("HasSettings", true);
     try out.switched("HasCrop", crop);
     try out.switched("AlreadyApplied", false);
-    try out.print(">\n<crs:Look><rdf:Description crs:Name=\"{s}\" crs:Amount=\"1\"/></crs:Look>", .{
+    // The look decides the treatment. Without its own flag Classic 16.1 opens Monochrome in colour.
+    try out.print(">\n<crs:Look><rdf:Description crs:Name=\"{s}\" crs:Amount=\"1\"><crs:Parameters", .{
         if (s.black_and_white) @as(Str, "Adobe Monochrome") else "Adobe Color",
     });
+    try out.switched("ConvertToGrayscale", s.black_and_white);
+    try out.print("/></rdf:Description></crs:Look>", .{});
     for (preset.channels, s.curves) |key, line| try curve(out, key, line);
     if (s.masks) |set| try @import("mask_xmp.zig").write(out, set, file.size(width, height), @intCast(orientation));
     try out.print("</rdf:Description></rdf:RDF></x:xmpmeta>", .{});

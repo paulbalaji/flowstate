@@ -138,25 +138,31 @@ Adobe documents [Classic disk export](https://helpx.adobe.com/lightroom-classic/
 
 ### Edits for Lightroom
 
-**Written, not seen in Lightroom.** [#137](https://github.com/paulbalaji/flowstate/issues/137) targets 0.7.0. **Original RAW** can write process 15.4 settings for a copy. Following [Adobe’s metadata guidance](https://helpx.adobe.com/lightroom-classic/desktop/organize-photos-in-lightroom-classic/metadata-basics-actions.html), a proprietary RAW gets an XMP file with the same name. A DNG carries the XMP in its first TIFF directory, and its picture data stays at the same offsets. The export refuses the original’s own folder and never replaces a file. Lightroom pairs an XMP file with a RAW by name alone, so a RAW exported without edits can’t take the name of an XMP file either, unless that file is flowstate’s own for the same photo. [Adobe documents saving flags since Classic 13.2](https://helpx.adobe.com/lightroom-classic/desktop/organize-photos-in-lightroom-classic/flag-label-rate-photos.html). We write them, unconfirmed.
+**Compared once, not finished.** [#137](https://github.com/paulbalaji/flowstate/issues/137) targets 0.7.0. **Original RAW** can write process 15.4 settings for a copy. Following [Adobe’s metadata guidance](https://helpx.adobe.com/lightroom-classic/desktop/organize-photos-in-lightroom-classic/metadata-basics-actions.html), a proprietary RAW gets an XMP file with the same name. A DNG carries the XMP in its first TIFF directory, and its picture data stays at the same offsets. The export refuses the original’s own folder and never replaces a file. Lightroom pairs an XMP file with a RAW by name alone, so a RAW exported without edits can’t take the name of an XMP file either, unless that file is flowstate’s own for the same photo.
 
-A corrected capture time goes into `exif:DateTimeOriginal` and `photoshop:DateCreated`. Without a correction no time is written. [XMP treats a time without a zone as unknown](https://developer.adobe.com/xmp/docs/xmp-namespaces/xmp-data-types/), so the zone is only there when the camera recorded one. Whether Lightroom prefers this time to the one in the RAW is untested. If you add such a copy to flowstate, it returns as a correction and the camera’s time stays. The XMP names its original by SHA-256, or a DNG by a digest of its picture. A time from another app or for another photo is ignored. Edits don’t return through Add. Exporting the copy again says that they are left out or replaced.
+Lightroom Classic 16.1 (process 15.4) read copies from all seven cameras. Crops with a turn and an angle landed within 0.3 px at 3000 px, both kinds of gradient sat where they should, and stars, credits, keywords, glow, curves and base profiles arrived. Colours look close, not identical, because the profiles differ. Three things failed and were changed:
+
+- Monochrome opened in colour. Lightroom takes the treatment from the `ConvertToGrayscale` inside the look, which we now write as it saves it. Not yet seen in Lightroom.
+- It keeps the mode of a Guided Upright and drops the matrix. Auto and Guides are left out and listed. The Transform sliders have fields of their own and are written, not yet compared at other values than zero.
+- It read `xmpDM:pick` as no flag, although [Adobe documents flags in XMP since 13.2](https://helpx.adobe.com/lightroom-classic/desktop/organize-photos-in-lightroom-classic/flag-label-rate-photos.html). We no longer write flags.
+
+A corrected capture time goes into `exif:DateTimeOriginal` and `photoshop:DateCreated`. Without a correction no time is written. [XMP treats a time without a zone as unknown](https://developer.adobe.com/xmp/docs/xmp-namespaces/xmp-data-types/), so the zone is only there when the camera recorded one. Classic showed this time for a CR3 and a DNG, with the Mac in one time zone. If you add such a copy to flowstate, it returns as a correction and the camera’s time stays. The XMP names its original by SHA-256, or a DNG by a digest of its picture. A time from another app or for another photo is ignored. Edits don’t return through Add. Exporting the copy again says that they are left out or replaced.
 
 An empty Credit, Copyright or Keywords field that was cleared also removes what another app wrote in a DNG’s XMP. Details that flowstate never showed stay. Credit in the RAW’s own data can’t be removed, and the summary says so.
 
-[One table](../Zig/preset.zig) holds each slider’s name and range for both directions. [Gradients](../Zig/mask_xmp.zig) share theirs too. The [checks](../Sources/Checks/LightroomChecks.swift) write every setting at both ends and between, read it back as a Classic catalogue is read and compare the edits. Crops cover each camera orientation, quarter turns and angles up to 45°. Masks are compared as pictures.
+[One table](../Zig/preset.zig) holds each slider’s name and range for both directions. [Gradients](../Zig/mask_xmp.zig) share theirs too. The [checks](../Sources/Checks/LightroomChecks.swift) write every setting at both ends and between, read it back as a Classic catalogue is read and compare the edits. Crops cover each camera orientation, quarter turns and angles up to 45°. Masks are compared as pictures. Every field we write also has to be spelt as in [files that Lightroom saved](../Sources/Checks/LightroomSaved.swift).
 
 | What | In Lightroom |
 | --- | --- |
 | Sliders | Whole numbers, except Exposure and offsets to 0.01 and Radius and Rotate to 0.1 |
 | Point curves | Rounded to Lightroom’s 256 steps |
-| Colour, Monochrome | Adobe Color, Adobe Monochrome. Base profile Adobe Standard, or Adobe Standard v2 on the Leica Q3 |
+| Colour, Monochrome | A look named Adobe Color or Adobe Monochrome. Lightroom gives the name its own identifier and no colour table, so it probably shows the base profile alone. Base profile Adobe Standard, or Adobe Standard v2 on the Leica Q3 |
 | Linear and radial gradients | Combined with Add and Subtract. An intersection subtracts the inverse. Inverting a linear gradient that way changes its edge a little, and the summary says so |
 | Masks with Brush, Subject, Hue or a group | Left out whole |
 | Several glows | The first in the menu’s order |
 | Grain type | Standard |
-| Auto and Guides in Transform | Their finished correction as a Guided Upright matrix, unconfirmed |
-| Heal, collections, snapshots, history | Left out |
+| Auto and Guides in Transform | Left out. A crop made on the straightened photo stays and the summary asks to check it |
+| Heal, flags, collections, snapshots, history | Left out |
 
 See [export controls](../Sources/Flowstate/Dialog.swift), [paired delivery and conflict handling](../Sources/Grain/Delivery.swift) and [JPEG encoding](../Sources/Grain/Imaging.swift).
 

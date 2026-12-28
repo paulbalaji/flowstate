@@ -136,7 +136,7 @@ package struct LightroomCopy {
         metadata.setAttributesWith(["rdf:about": ""])
         let spaces = [
             "xmp": "http://ns.adobe.com/xap/1.0/", "dc": "http://purl.org/dc/elements/1.1/",
-            "xmpDM": "http://ns.adobe.com/xmp/1.0/DynamicMedia/", "photoshop": "http://ns.adobe.com/photoshop/1.0/",
+            "photoshop": "http://ns.adobe.com/photoshop/1.0/",
             "exif": "http://ns.adobe.com/exif/1.0/", writer: space
         ]
         for (name, uri) in spaces {
@@ -168,7 +168,6 @@ package struct LightroomCopy {
             }
         }
         try add("xmp:Rating", [String(photo.rating)])
-        try add("xmpDM:pick", [photo.flag == .none ? "0" : photo.flag == .pick ? "1" : "-1"])
         try add("\(writer):Original", [photo.format == "DNG" ? photo.dngDigest : photo.digest].compactMap(\.self))
         func text(_ value: String?) -> [String] { value.map { $0.isEmpty ? [] : [$0] } ?? [] }
         try add("photoshop:Credit", text(photo.photographer), cleared: named)

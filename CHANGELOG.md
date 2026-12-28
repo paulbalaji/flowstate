@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Stack bursts after import or with ⌘G. Frames you import later can join the stack. For photos you added before this version, select the burst and press ⌘G. Open a stack with S or compare its shots with C. Pick one and reject the rest with ⌘Return, keeping earlier picks and star ratings.
 - Tick **Track this folder** when adding a folder to review new photos as they arrive, including in subfolders. One Undo returns a reviewed batch to the list without deleting any files. Photos you have already copied or removed from the catalogue aren’t offered again.
 - Import remembers each photographer’s destination and subfolder choice in the project. Type a credit or choose one in the same field.
-- Experimental: take edits to Lightroom Classic. In Export, choose **Original RAW** and tick **Include edits for Lightroom**. Copies get an XMP file with stars, credit, keywords, crop, gradients and the Develop settings both apps have. DNG copies carry them inside. A list shows what was left out. We haven’t checked the results in Lightroom yet.
+- Experimental: take edits to Lightroom Classic. In Export, choose **Original RAW** and tick **Include edits for Lightroom**. Copies get an XMP file with stars, credit, keywords, crop, gradients and the Develop settings both apps have. DNG copies carry them inside. A list shows what was left out. Colours look close, not identical, because the profiles differ. Picks and rejects don’t come along. We still have to check Monochrome and the Transform sliders in Lightroom.
 
 ### Changed
 

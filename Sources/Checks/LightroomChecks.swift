@@ -26,6 +26,9 @@ extension Checks {
         var again = Edits()
         preset.apply(to: &again, raw: true)
         let xmp = try XMLDocument(data: file)
+        // Lightroom goes by the look's own flag. Our reader would settle for the look's name.
+        let look = try fields(xmp)["Look/Parameters/ConvertToGrayscale"]
+        guard look == [again.basic?.profile == .mono ? "True" : "False"] else { throw Failure("The look is not \(again.basic?.profile.rawValue ?? "Colour")") }
         // Our edits keep the user's quarter turns apart from the camera's.
         let quarters = [1: 0, 6: 1, 3: 2, 8: 3]
         guard let shown = try xmp.nodes(forXPath: "//@*[local-name()='Orientation']").first?.stringValue.flatMap(Int.init),
@@ -33,6 +36,49 @@ extension Checks {
         again.turns = (turned - camera + 4) % 4
         if let masks = again.masks { again.masks = MaskSet.stored(masks, orientation: orientation) }
         return (again, xmp)
+    }
+
+    /// What our two descriptions hold, by place. An attribute and an element are the same to XMP.
+    private static func fields(_ xmp: XMLDocument) throws -> [String: Set<String>] {
+        var found = [String: Set<String>]()
+        func walk(_ element: XMLElement, _ path: [String]) {
+            let children = (element.children ?? []).compactMap { $0 as? XMLElement }, rdf = element.prefix == "rdf"
+            let here = rdf ? path : path + [element.localName ?? ""]
+            for item in element.attributes ?? [] where !["rdf", "xml"].contains(item.prefix) {
+                found[(here + [item.localName ?? ""]).joined(separator: "/"), default: []].insert(item.stringValue ?? "")
+            }
+            if children.isEmpty, !here.isEmpty, element.attributes?.isEmpty != false || rdf, let text = element.stringValue, !text.isEmpty {
+                found[here.joined(separator: "/"), default: []].insert(text)
+            }
+            for child in children { walk(child, here) }
+        }
+        for node in try xmp.nodes(forXPath: "/*/*/*[position()<3]") { walk(node as! XMLElement, []) }
+        return found
+    }
+
+    /// A name or a kind of value that Lightroom never saved fails here, not in Lightroom.
+    private static func lightroomSpelling(_ written: [String: Set<String>]) throws {
+        let saved = try LightroomSaved.files.reduce(into: [String: Set<String>]()) { all, file in
+            all.merge(try fields(XMLDocument(xmlString: file))) { $0.union($1) }
+        }
+        let words = ["WhiteBalance", "ToneCurveName2012", "CameraProfile", "Look/Name", "What"]
+        func kind(_ name: String, _ value: String) -> String {
+            if words.contains(where: name.hasSuffix) { return value }
+            if ["true", "false"].contains(value.lowercased()) { return "yes or no" }
+            let parts = value.split(separator: ",").map { Double($0.trimmingCharacters(in: .whitespaces)) }
+            return parts.contains(nil) ? "text" : "\(parts.count) numbers"
+        }
+        // Classic leaves these out at zero, or keeps the treatment in the look only. ExifTool's public list of XMP tags has them all.
+        let unseen: Set = ["ConvertToGrayscale", "VignetteMidpoint", "GrayMixerOrange", "GrayMixerYellow", "GrayMixerGreen", "GrayMixerAqua",
+                           "GrayMixerPurple", "GrayMixerMagenta"]
+        let names = Set(written.keys).subtracting(saved.keys)
+        let values = written.filter { name, values in
+            guard let known = saved[name] else { return false }
+            return !Set(values.map { kind(name, $0) }).isSubset(of: known.map { kind(name, $0) })
+        }.keys.sorted()
+        try expect(names == unseen && values.isEmpty,
+                   "\(written.count - names.count) fields for Lightroom are spelt as Lightroom saves them, \(unseen.count) from public documentation"
+                       + (names == unseen ? "" : ": not \(names.symmetricDifference(unseen).sorted())") + (values.isEmpty ? "" : ": other values in \(values)"))
     }
 
     /// Every number in the edits by name. What isn't saved counts as its default.
@@ -59,8 +105,7 @@ extension Checks {
             else { found[path + "=\(value)"] = 1 }
         }
         walk(try JSONSerialization.jsonObject(with: JSONEncoder().encode(full)), "")
-        // Where a perspective came from means nothing to Lightroom.
-        return found.filter { !$0.key.contains("perspective.source") && !$0.key.contains("perspective.guides") }
+        return found
     }
 
     private typealias Field = (name: String, range: ClosedRange<Double>, step: Double, set: (inout Edits, Double) -> Void)
@@ -92,12 +137,6 @@ extension Checks {
                     curves[keyPath: path].place(CurvePoint((100 + Double(i)) / 255, value / 255))
                 }
                 edits.curves = curves
-            }),
-            ("Upright", -1...1, 0.001, { edits, value in
-                edits.finishing = edits.finishing ?? FinishingEdits()
-                edits.finishing?.perspective = Perspective.guided([
-                    .init(x: 0.2, y: 0.1, endX: 0.2 + value / 20, endY: 0.9), .init(x: 0.8, y: 0.1, endX: 0.8 - value / 30, endY: 0.9)
-                ], aspect: 1.5)
             }),
         ]
         func add<Part>(_ part: WritableKeyPath<Edits, Part?>, _ blank: Part, _ range: ClosedRange<Double>, step: Double = 1,
@@ -148,7 +187,7 @@ extension Checks {
     }
 
     private static func lightroomSettings(_ url: URL) throws {
-        let fields = lightroomFields(), finish = FinishingEdits()
+        let settings = lightroomFields(), finish = FinishingEdits()
         let blank = try numbers(Edits())
         var never = Set(blank.keys)
         func check(_ name: String, _ edits: Edits) throws {
@@ -157,14 +196,14 @@ extension Checks {
             for key in Set(sent.keys).union(received.keys) where !(abs((sent[key] ?? .infinity) - (received[key] ?? .infinity)) < 1e-6) {
                 throw Failure("\(name) came back from XMP with \(key) \(String(describing: received[key])), not \(String(describing: sent[key]))")
             }
-            guard back.notes.left.isEmpty, back.notes.changed.isEmpty || edits.finishing?.perspective != nil else {
+            guard back.notes.left.isEmpty, back.notes.changed.isEmpty else {
                 throw Failure("\(name) was reported as different: \(back.notes)")
             }
             never.subtract(sent.filter { blank[$0.key] != $0.value }.keys)
         }
         for place in [0, 0.37, 1] {
             var all = Edits()
-            for field in fields {
+            for field in settings {
                 let raw = field.range.lowerBound + place * (field.range.upperBound - field.range.lowerBound)
                 let value = (raw / field.step).rounded() * field.step
                 var one = Edits()
@@ -191,8 +230,14 @@ extension Checks {
         list.entries.0 = sg_glow(style: 1, amount: 30, range: 50, spread: 50, warmth: 0, direction: 0, softness: 50, enabled: true)
         list.entries.1 = sg_glow(style: 2, amount: 20, range: 50, spread: 50, warmth: 0, direction: 0, softness: 50, enabled: true)
         edits.glow = GlowList(list)
-        let notes = try returned(edits, url).notes
-        try expect(notes.left == ["Halation glow"] && notes.changed == ["Lens corrections aren’t switched off", "Grain uses the Standard type"],
+        edits.crop = .square
+        edits.finishing?.vertical = 20
+        edits.finishing?.perspective = Perspective.guided([.init(x: 0.2, y: 0.1, endX: 0.23, endY: 0.9), .init(x: 0.8, y: 0.1, endX: 0.78, endY: 0.9)], aspect: 1.5)
+        let back = try returned(edits, url), notes = back.notes, sent = try fields(back.xmp)
+        try expect(notes.left == ["Halation glow", "Auto and Guides in Transform (its sliders are included)"] &&
+                   notes.changed == ["Lens corrections aren’t switched off", "Grain uses the Standard type", "Check the crop, which was made on the straightened photo"] &&
+                   sent["PerspectiveUpright"] == ["0"] && sent["PerspectiveVertical"] == ["20"] && !sent.keys.contains { $0.hasPrefix("Upright") } &&
+                   back.edits.finishing?.perspective == nil,
                    "names what Lightroom has no place for")
     }
 
@@ -353,7 +398,7 @@ extension Checks {
                 return z ^ (z >> 31)
             }
         }
-        let fields = lightroomFields(), folder = url.deletingLastPathComponent()
+        let settings = lightroomFields(), folder = url.deletingLastPathComponent()
         let blank = folder.appending(path: "blank.dng")
         try syntheticDNG(model: "RICOH GR III", at: blank)
         defer { try? FileManager.default.removeItem(at: blank) }
@@ -364,6 +409,7 @@ extension Checks {
             """, in: Data(contentsOf: blank))
         // Any bytes do for the other kind, which is copied as it is.
         let otherBytes = try Data(contentsOf: template.url)
+        var written = [String: Set<String>]()
         for seed in 1...200 {
             var dice = Dice(state: UInt64(seed))
             func some(_ range: ClosedRange<Double>) -> Double { .random(in: range, using: &dice) }
@@ -371,7 +417,7 @@ extension Checks {
             do {
                 let dng = seed % 2 == 0, raw = dng ? dngBytes : otherBytes
                 var photo = try photo(template, at: folder.appending(path: dng ? "random.dng" : "random.CR3"), raw, size: sensor)
-                for field in fields where Bool.random(using: &dice) {
+                for field in settings where Bool.random(using: &dice) {
                     field.set(&photo.edits, (some(field.range) / field.step).rounded() * field.step)
                 }
                 photo.edits.turns = one([0, 1, 2, 3])
@@ -404,6 +450,7 @@ extension Checks {
                 if photo.photographer.isEmpty, photo.copyright != nil, words != nil, copy.raw.range(of: Data("Theirs".utf8)) != nil { throw Failure("cleared text is still in the file") }
                 let file = try copy.sidecar ?? packet(copy.raw)
                 var (again, xml) = try read(file, url, orientation: 1)
+                written.merge(try fields(xml)) { $0.union($1) }
                 var sent = photo.edits
                 let shown = sent.turns % 2 == 1 ? CGSize(width: sensor.height, height: sensor.width) : CGSize(width: sensor.width, height: sensor.height)
                 guard again.turns == sent.turns else { throw Failure("turn") }
@@ -436,7 +483,7 @@ extension Checks {
                 // Add shows the artist, so an empty credit was cleared. It never shows copyright or keywords.
                 let theirs = dng ? ["Theirs"] : [], credit = photo.photographer.isEmpty ? [] : [photo.photographer]
                 let expected: [(String, [String])] = [
-                    ("Rating", ["\(photo.rating)"]), ("pick", [photo.flag == .none ? "0" : photo.flag == .pick ? "1" : "-1"]),
+                    ("Rating", ["\(photo.rating)"]), ("pick", []),
                     ("Credit", credit), ("creator", credit), ("Artist", []),
                     ("rights", photo.copyright.map { $0.isEmpty ? [] : [$0] } ?? theirs),
                     ("subject", words == nil ? theirs : photo.keywords.isEmpty ? [] : [photo.keywords.joined()]),
@@ -445,6 +492,19 @@ extension Checks {
                 ]
                 for (name, values) in expected { guard try all(name) == values else { throw Failure("\(name) is \(try all(name)), not \(values)") } }
             } catch { throw Failure("Edits for Lightroom at random, seed \(seed): \(error.localizedDescription)") }
+        }
+        try lightroomSpelling(written)
+        for (name, bytes) in [("mono.CR3", otherBytes), ("mono.dng", dngBytes)] {
+            for mix in [0.0, -60] {
+                var photo = try photo(template, at: folder.appending(path: name), bytes, size: sensor)
+                photo.edits.basic = BasicEdits()
+                photo.edits.basic?.profile = .mono
+                photo.edits.colour = ColourEdits()
+                photo.edits.colour?.setGrayMixer("Blue", value: mix)
+                let copy = try LightroomCopy(photo, data: bytes), sent = try fields(read(copy.sidecar ?? packet(copy.raw), url, orientation: 1).1)
+                try expect(sent["Look/Parameters/ConvertToGrayscale"] == ["True"] && sent["ConvertToGrayscale"] == ["True"] && sent["GrayMixerBlue"] == ["\(Int(mix))"],
+                           "Monochrome reaches \(name.hasSuffix("dng") ? "a DNG" : "a RAW") with B&W Mix at \(Int(mix))")
+            }
         }
         print("PASS 200 random edits return from both kinds of Lightroom copy with their crop, masks and metadata, and what was cleared is gone")
     }
@@ -600,10 +660,10 @@ extension Checks {
         try expect(try result.written.map(\.lastPathComponent) == ["sample-2.CR3"] &&
                    LightroomNotes.summary(result.lightroom) == ["Changed · Grain uses the Standard type · sample-2.CR3"] &&
                    Data(contentsOf: result.written[0]) == Data(contentsOf: input.url) && Data(contentsOf: sidecar) == existing &&
-                   value("Orientation") == "6" && value("CropLeft") == "0" && value("HasCrop") == "True" && value("Rating") == "4" && value("pick") == "-1" &&
+                   value("Orientation") == "6" && value("CropLeft") == "0" && value("HasCrop") == "True" && value("Rating") == "4" && value("pick") == nil &&
                    value("Credit") == photo.photographer && value("rights") == photo.copyright &&
                    value("DateTimeOriginal") == "2026-04-20T05:13:39" && value("subject") == photo.keywords.joined(),
-                   "numbered Lightroom copy preserves bytes, rotation, crop, rating, flag, credit, keywords and corrected capture")
+                   "numbered Lightroom copy preserves bytes, rotation, crop, rating, credit, keywords and corrected capture")
         let bytes = try Data(contentsOf: result.written[0]), theirs = out.appending(path: "theirs.xmp")
         try Data(String(contentsOf: numbered, encoding: .utf8).replacingOccurrences(of: "xmptk=\"flowstate\"", with: "xmptk=\"Other\"").utf8).write(to: theirs)
         try expect(try LightroomCopy.correctedTime(Self.photo(input, at: result.written[0], bytes), bytes) == photo.displayCapture && photo.displayCapture != photo.capture &&

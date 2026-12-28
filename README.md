@@ -92,11 +92,11 @@ A photo that can’t be exported is listed with the reason, and the rest of the 
 
 ## Take edits to Lightroom
 
-**Experimental, planned for 0.7.0. We haven’t seen the results in Lightroom Classic yet.** In **Export**, choose **Original RAW**, tick **Include edits for Lightroom** and pick a folder that doesn’t hold the originals. In Lightroom Classic, add the copies from that folder.
+**Experimental, planned for 0.7.0.** In Lightroom Classic 16.1, crops, gradients, stars, credits, keywords and corrected times arrived as sent. We still have to check Monochrome and the Transform sliders there. In **Export**, choose **Original RAW**, tick **Include edits for Lightroom** and pick a folder that doesn’t hold the originals. In Lightroom Classic, add the copies from that folder.
 
 Each RAW copy gets an XMP file with the same name. Keep the two together. A DNG copy carries its edits inside. The copies keep any location data and take stars, credit, copyright, keywords, crop, rotation, linear and radial gradients, and the Develop settings both apps have. Your originals aren’t touched. If a photo or XMP file already has the name, flowstate skips yours or adds a number. XMP files are never replaced, with or without the tick, because one can hold the only copy of its edits.
 
-Colour becomes Adobe Color and Monochrome becomes Adobe Monochrome, so expect photos to look different. After the export, a list shows what was left out or changed, such as Heal, Brush and Subject masks, a second glow or the type of grain. Picks and rejects are written, but Lightroom may ignore them. Collections, snapshots and history stay in your project.
+Colours look close, not identical, because the profiles differ. After the export, a list shows what was left out or changed, such as Heal, Brush and Subject masks, **Auto** and **Guides** in Transform, a second glow or the type of grain. Picks, rejects, collections, snapshots and history stay in your project.
 
 ## Install
 

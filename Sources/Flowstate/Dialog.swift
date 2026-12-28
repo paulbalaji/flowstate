@@ -480,7 +480,7 @@ private struct ExportPanel: View {
                 }
                 row(options.format == .raw ? "" : "Original RAW") {
                     Text(options.writesLightroomEdits
-                         ? "Choose a separate folder. Copies keep location data and include stars, credit and keywords. Edits go inside DNG copies or beside other RAWs. Colours may differ. Lightroom may miss flags."
+                         ? "Choose a separate folder. Copies keep location data and include stars, credit and keywords. Edits go inside DNG copies or beside other RAWs. Colours look close, not identical. Picks and rejects aren’t included."
                          : "Exact copies retain location data and embedded edits.")
                         .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
                         .fixedSize(horizontal: false, vertical: true)
