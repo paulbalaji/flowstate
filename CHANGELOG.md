@@ -9,40 +9,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - In Develop, dragging the Colour slider under Noise Reduction updates the RAW preview faster at Fit.
-- Large Bayer RAW photos open faster when there’s no saved preview.
-- Exporting large photos as Display P3 TIFFs uses less memory.
-- Downloaded releases use precompiled shaders so the first edit after an update can appear sooner.
-- Holding Shift to flag or rate a photo and move on is faster near the end of a large project.
-- Exporting a selection is faster, especially as full-size JPEGs. When memory allows, flowstate exports up to three photos at once and gives priority to the photo you open.
-- Adding a shoot from the internal drive is faster on Macs with at least 16 GB of memory. You can keep browsing and editing as photos arrive.
-- The mask overlay redraws faster as you paint on large photos.
-- Brush and saved masks with Follow Edges respond faster when the full RAW photo is already open. Switching between brushes on the same RAW is faster too.
-- Compare opens faster in large projects.
-- Rating photos and saving individual edits are faster in large projects.
-- Zooming to 100% and exporting are faster on large photos edited with Highlights, Shadows, Clarity or Dehaze.
-- In Develop, jumping to a distant part of an edited RAW at 100% is faster after you pause to inspect the photo.
-- On Macs with at least 16 GB of memory, nearby detail appears faster as you pan at 100% after an edit, including a gradient. With 24 GB or more, this can extend across the photo and work with Brush and Subject masks too.
-- Stepping through RAW photos in Develop is faster once flowstate has prepared their previews. Grid also updates faster after an edit, especially on Macs with 24 GB or more. Extra RAW and Grid previews share a limit of 5 GB or 10% of free space, whichever is smaller.
-- Develop prepares for 100% after you pause on a RAW photo at Fit.
-- Loupe previews finish sooner in the background after Add.
-- On Macs with at least 24 GB of memory, Try can show the first photo sooner when you select RAWs.
-- Grid can update several JPEGs at once when memory allows. Missing filmstrip previews wait for a pause in Develop edits.
-- RAW photos open faster on the Leica Q3, Nikon ZR, Canon EOS R6 Mark III, Canon EOS 5D Mark IV, Sony α7 IV and Ricoh GR III.
-- Grid updates faster after you apply a preset to many RAW photos.
-- Grid can show saved edits at once after a restart. It used to draw every edited photo again.
-- Large photos with Highlights, Shadows or Texture applied finish faster in Develop and on export.
-- In Develop, Fit shows high ISO RAW photos sooner and brings in finer detail gradually.
-- Texture and sharpening respond faster at 100% on RAW photos when the colour stays the same.
+
+## [0.8.0] - 2026-12-28
+
+Photos and exports look the same as in 0.7.0. We compared RAWs from all seven cameras. The project format hasn’t changed, so you can go back to 0.7.0 without a backup.
+
+The times below are medians on an M5 Pro with 48 GB of memory. Expect less from a smaller or older Mac. [All measurements](https://flowstate.rocks/blog/0-8-0/#numbers)
+
+### Changed
+
+- **Open:** RAWs appear sooner the first time you open them. A Leica Q3 RAW takes 215 ms instead of 545, an iPhone 18 Pro RAW 150 instead of 176. In Develop, finer detail in high ISO RAWs fades in after the photo.
+- **Step through:** 20 RAWs in Develop take 1.9 s instead of 9.6 once flowstate has prepared them. Both times include about 1 s of pauses. The extra previews use at most 5 GB or 10% of free space, whichever is smaller.
+- **Zoom:** 100% is sharp after 193 ms instead of 604. Develop gets it ready while you pause at Fit.
+- **Move around at 100%:** nearby detail takes 11 ms instead of 587 on Macs with at least 16 GB of memory, also with a gradient. With 24 GB, this can work across the photo and with Brush and Subject masks.
+- **Edit:** the photo you’re editing goes first while flowstate adds and exports others. The longest wait after moving Exposure was 11 ms instead of 1.1 s.
+- **Grid:** 50 photos finish 6.7 s after a preset instead of 29.8 s. After a restart, edited photos appear finished. Trying a preset on 12 RAWs takes 1.7 s instead of 5.3.
+- **Export:** 20 photos take 4.4 s instead of 12.9. flowstate exports up to three at once when memory allows. Large Display P3 TIFFs use less memory.
+- **Add:** 100 RAWs from the internal drive take 1.6 s instead of 5.6. Reading several at once needs at least 16 GB of memory.
+- **Masks:** the overlay redraws faster as you paint on large photos. Follow Edges and switching between brushes respond faster when the full RAW is open.
+- **Large projects:** ratings, single edits, Compare and flagging with Shift respond faster.
 
 ### Fixed
 
 - A double-click on a photo opens Loupe even when the Mac is busy.
-- If the graphics chip can’t finish opening a RAW photo, flowstate asks you to try again.
-- After you stop an export, a drive that is slow to move a replaced file to the Trash no longer holds up the next export.
-- Stopping Add while a large JPEG is opening no longer reports a drive failure.
-- A project’s picture shows your edits once you’ve seen them in Grid. After a preset on many photos, it used to show them without it until you opened them in Loupe or Develop.
+- If the graphics chip can’t finish a RAW, flowstate asks you to try again.
+- A drive that’s slow to move a replaced file to the Trash no longer holds up the next export after you stop one.
+- Stopping Add while a large JPEG opens no longer reports a drive failure.
+- A project’s picture shows a preset as soon as you’ve seen it in Grid.
 - Grid can show a saved JPEG with its brush strokes while its drive is away.
-- Missing brush strokes in one project no longer hide them in another. Grid redraws incomplete previews when the original is available.
+- Missing brush strokes in one project no longer hide them in another.
 
 ## [0.7.0] - 2026-12-28
 
@@ -431,7 +426,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.7.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/paulbalaji/flowstate/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/paulbalaji/flowstate/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/paulbalaji/flowstate/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/paulbalaji/flowstate/compare/v0.5.1...v0.5.2

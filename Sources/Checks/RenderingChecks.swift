@@ -250,6 +250,8 @@ extension Checks {
                     }
                 }
                 try library.save(photos)
+                // Compare the same finished Grid files on both sides of the update.
+                await app.tilesSaved()
                 try files.moveItem(at: drive, to: folder.appending(path: "Unplugged"))
                 func shown() async -> [Imaging.Preview?] {
                     let viewer = Imaging(previews: previews, alone: { true })

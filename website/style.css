@@ -213,6 +213,58 @@ figcaption { max-width: 44rem; margin-top: .875rem; font-size: .875rem }
 .steps li { counter-increment: step; position: relative; padding-left: 2.25rem }
 .steps li + li { margin-top: 1rem }
 .steps li::before { content: counter(step); position: absolute; left: 0; color: var(--bright); font-weight: 600 }
+/* Measured times. */
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums }
+th { padding: .5rem 0; text-align: left; font-weight: 400 }
+td, thead th { padding: .5rem 0 .5rem 1rem; text-align: right }
+tbody [scope=rowgroup] { padding-top: 1.25rem; color: var(--bright); font-weight: 600 }
+tbody tr:not(:first-child) > * { border-top: 1px solid var(--line) }
+td:last-child { color: var(--bright) }
+.prose .fine { margin-top: 1.25rem; font-size: .875rem }
+/* What got faster, in words, bars and a table. Scripts/release_times.py draws them. 0.7.0 is grey, 0.8.0 is red. */
+.boasts { padding-top: clamp(2rem, 4vw, 3.5rem) }
+.boasts ul { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.75rem var(--gutter) }
+.boasts strong { display: block; margin-bottom: .5rem; font-size: clamp(1.75rem, 3.6vw, 4rem); line-height: 1.05; letter-spacing: -.04em }
+.boasts li { color: var(--bright) }
+.boasts span { display: block; color: var(--text) }
+.boasts p { margin-top: 1.25rem; font-size: .875rem }
+.boasts + .photo { margin-top: clamp(1.75rem, 3.5vw, 3rem) }
+.measured { display: grid; gap: 1.75rem var(--gutter); grid-template-columns: 1fr 2.6fr; align-items: start }
+.measured p + p, .measured h2 + p { margin-top: 1rem }
+.measured th span { display: block; font-size: .875rem }
+.measured td { white-space: nowrap }
+.measured td:last-child { width: 8.5rem }
+.measured .fine { font-size: .875rem }
+.times { --version: 3.25rem; --label: 5rem; padding: 0; font-variant-numeric: tabular-nums }
+.times > div { position: relative; isolation: isolate; padding-bottom: 1.75rem }
+.times p { position: relative; margin: 0; padding-bottom: .375rem; color: var(--bright); background: var(--ground) }
+.times div + p { padding-top: 1.5rem }
+.times div > div { position: relative; display: flex; align-items: center; height: 1.5rem; padding: 0 var(--label) 0 var(--version); white-space: nowrap }
+.times div > span:first-child { position: absolute; left: 0; font-size: .875rem }
+.times div > span:last-child { padding-left: .5rem; color: var(--bright); background: var(--ground) }
+.times svg { flex: none; height: 1rem }
+.times .old { fill: #767676 }
+.times .new { fill: var(--red) }
+.times .axis { position: absolute; z-index: -1; left: var(--version); top: 0; width: calc(100% - var(--version) - var(--label)); height: calc(100% - 1.75rem); overflow: visible; stroke: var(--line) }
+.times text { stroke: none; fill: var(--text); font-size: .875rem; text-anchor: middle }
+.times figcaption { max-width: 44rem }
+.frames div > div { height: 3rem }
+.frames svg:not(.axis) { height: 2.25rem; stroke: var(--ground) }
+.frames rect { stroke: none }
+.frames svg:not(.axis) text { fill: var(--ground); font-weight: 600 }
+@media (max-width: 47.99rem) { .frames svg:not(.axis) text { display: none } }
+@media (prefers-contrast: more) { .times .axis { stroke: #6b6b6b } .times .axis text { fill: var(--bright) } .times span { color: var(--bright) } }
+@media (forced-colors: active) { .times .axis { stroke: CanvasText } .times .axis text { fill: CanvasText } .frames svg:not(.axis) { stroke: Canvas } .frames svg:not(.axis) text { fill: #000 } }
+.times p span { display: block; font-size: .875rem; color: var(--text) }
+.costs { display: grid; gap: 3.5rem var(--gutter); grid-template-columns: 1fr 1fr }
+.costs h2 + p { margin: 1rem 0 1.75rem }
+/* The steps of a job, and what does each of them. */
+.path { padding: 0 }
+.path ol { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .25rem; margin: .375rem 0 1.5rem }
+.path li { display: flex; flex-direction: column; justify-content: space-between; gap: 1rem; padding: .625rem; border: 1px solid #767676; color: var(--bright); line-height: 1.25 }
+.path span { font-size: .8125rem }
+.path .graphics { border-color: var(--bright); background: var(--bright); color: var(--ground) }
+@media (max-width: 47.99rem) { .path ol { grid-auto-flow: row } .path li { flex-direction: row; align-items: baseline; padding: .375rem .625rem } }
 /* A few sentences next to a picture. */
 .beside { display: grid; grid-template-columns: 1fr 1.6fr; gap: 1.75rem var(--gutter); align-items: center }
 .beside h2 { margin-bottom: 1.25rem }
@@ -253,7 +305,8 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 
 /* Below this width the photograph moves under the version number. */
 @media (max-width: 60rem) {
-  .intro, .topic, .facts, .prose, .steps, .beside, #install { grid-template-columns: minmax(0, 1fr) }
+  .intro, .topic, .facts, .prose, .measured, .costs, .steps, .beside, #install { grid-template-columns: minmax(0, 1fr) }
+  .boasts ul { grid-template-columns: 1fr 1fr }
   .hero img { height: calc(100svh - 24.5rem); max-height: 110vw; object-position: 34% 50% }
   .photo { grid-template-columns: minmax(0, 1fr); padding: 0 }
   .panel { padding: 1.75rem var(--side) 0 }
@@ -290,6 +343,8 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .when { margin: 0; font-size: .9375rem }
   .releases picture { display: block; margin: 1rem calc(var(--side) * -1) 0 }
   .releases ul, .posts > li > p { margin-top: 1rem }
+  .measured td { padding-left: .625rem }
+  .measured td:last-child { width: auto }
   .posts h2 { display: block }
   .posts .when { margin-top: .25rem }
 }

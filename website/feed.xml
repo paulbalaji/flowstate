@@ -4,8 +4,15 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2026-12-28T07:08:00Z</updated>
+  <updated>2026-12-28T12:00:00Z</updated>
   <author><name>flowstate</name></author>
+  <entry>
+    <title>0.8.0 Release Notes</title>
+    <link href="https://flowstate.rocks/blog/0-8-0/"/>
+    <id>https://flowstate.rocks/blog/0-8-0/</id>
+    <updated>2026-12-28T12:00:00Z</updated>
+    <summary>Open, zoom, edit and export with far less waiting. Your photos look the same. You can go back to 0.7.0 whenever you like.</summary>
+  </entry>
   <entry>
     <title>0.7.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-7-0/"/>

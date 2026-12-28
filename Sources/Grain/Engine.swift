@@ -574,6 +574,7 @@ package actor EngineQueue {
     // Finish a tile that has already waited for stillness while we have
     // the original. Never hold it across the delay or evict Develop's.
     func prepareThumbnail(_ photo: Photo, refiningWith imaging: Imaging?) async throws -> CGImage? {
+        try await yieldToScreen()
         guard let original = try await reduce(photo, keep: false, refiningWith: imaging).original, let imaging,
               photo.edits != photo.initialEdits, !photo.pendingBalance, photo.edits.masks?.book == nil,
               let fit = try rawFit(photo, original, imaging) else { return nil }
@@ -581,6 +582,13 @@ package actor EngineQueue {
     }
 
     private var unpacking = 0
+
+    // A tile can already own a slot when the canvas asks for the engine.
+    // Yield the actor, including between an overlapping read and its reduction.
+    private func yieldToScreen() async throws {
+        while PhotoBudget.drawingScreen { try await Task.sleep(for: .milliseconds(16)) }
+        try Task.checkCancellation()
+    }
 
     private func reduce(_ photo: Photo, keep: Bool, refiningWith imaging: Imaging? = nil) async throws -> (state: EngineState, original: EngineFrame?) {
         try Task.checkCancellation()
@@ -605,7 +613,7 @@ package actor EngineQueue {
                     unpacking += 1
                     defer { unpacking -= 1 }
                     source = try await Self.openForZoom(photo)
-                    try Task.checkCancellation()
+                    try await yieldToScreen()
                     // The canvas may have prepared the same RAW during the read.
                     if self.frame(photo.digest, colour: plain.rawColour) != nil { return (.ready, source) }
                 } else if imaging == nil, let original, !fresh {

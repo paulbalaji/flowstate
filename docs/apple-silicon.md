@@ -427,7 +427,7 @@ Coarse timestamps, damage or memory pressure prevent reuse. Each RAW preview use
 Keep Try's direct reduction. Halving the preview softens fine lines when its short side is odd.
 
 Grid reuses the original for a settled tile instead of opening it twice. Up to three JPEGs can draw together.
-From 24 GiB, once a tile has waited for stillness, Grid can open two more RAWs while it processes another. Each read needs its own place in the photo budget. The first tiles and filmstrip keep their existing order.
+From 24 GiB, once a tile has waited for stillness, Grid can open two more RAWs while it processes another. Each read needs its own place in the photo budget. Even an admitted tile yields to the canvas before opening a RAW and after an overlapping read. A decode already in progress finishes before checking cancellation.
 A missing filmstrip preview waits for a pause in Develop redraws to leave the slider responsive.
 
 ### Editing and moving at 100%
