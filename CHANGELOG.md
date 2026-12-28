@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Opening Projects while Add loads thumbnails no longer freezes the window.
 - Transparent areas in PNG, TIFF and HEIC photos now stay white when you export a JPEG larger than 4,096 px.
 - Grid, the filmstrip and filters remember whether you held Command or Shift when you clicked, even if the Mac was busy.
 - Removing a single photo keeps you on a neighbouring photo. If a filter hides the entire selection in Export, no other photo takes its place. Undo tells you when a removed photo is hidden.
