@@ -252,3 +252,40 @@ original trace.
 
 Four opens helped throughput here (1.22×). First-tile times overlapped
 and peak memory rose 58%. The twelve-original case still fails the gate.
+
+### Reuse a recent import for Try
+
+Keep up to twelve 1,024 px RAW reductions from the most recent import work
+in memory on Macs above 8 GiB. Add saves a camera thumbnail first, then
+makes Loupe in the background. Copy makes Loupe as it reads the new file.
+Neither previously retained a 1,024 px reduction. While Loupe has the
+colour-filtered native frame, average it directly to Try's size. Reducing
+the 2,048 px image again would change pixels. Apply repairs later as usual.
+
+Reuse requires the same digest, colour noise settings and file stamp.
+A miss takes the usual verified path. Memory pressure clears the reductions.
+There are zero additional bytes on disk. The 1,024 × 683 RGB float plane
+takes 8.39 MB per photo, about 101 MB for twelve, plus metadata.
+
+| Twelve RAWs | Before ms | After ms | Before CPU s | After CPU s | Before RSS MB | After RSS MB |
+|---|---:|---:|---:|---:|---:|---:|
+| Add through camera thumbnails | 851 | 880 | 0.75 | 0.76 | 407 | 407 |
+| Add through all Loupe files | 7456 | 7899 | 41.71 | 44.26 | 2191 | 2259 |
+| Open and render Exposure | 3846 | 105 | 38.89 | 1.21 | 2347 | 2259 |
+| Add through Exposure | 11303 | 8010 | 80.39 | 45.49 | 2347 | 2259 |
+
+These are stage timings. The test listed references, added them, made
+Loupe files in order, then opened and drew two tiles at a time. It excludes
+catalogue writes and window presentation. RSS includes earlier stages.
+All twelve hit in every run. The extra work through Loupe cost 5.9%, but
+the combined time improved 1.41× and CPU fell 43%. The twelve tiles and
+36 saved JPEGs matched byte for byte. A batch that shared a scratch folder
+with a suspended check was discarded and repeated in separate folders.
+
+A separate check matched Grid and edited Try pixel hashes on 27 originals
+across the seven cameras. It included high ISO, 5D IV Dual Pixel, mRAW
+and sRAW, R6 III RAW and C-RAW, both Canons' converted DNGs, Sony's
+compressed, uncompressed and lossless modes and eight ZR sizes or crops.
+The iPhone check covered only lossless JPEG ProRAW. JPEG XL and Bayer DNG
+were not checked. A changed colour noise setting missed the cache on all
+27 files. A synthetic replacement still failed the original check.

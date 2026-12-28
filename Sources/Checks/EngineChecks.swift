@@ -190,7 +190,18 @@ extension Checks {
             let previews = folder.appending(path: UUID().uuidString)
             try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: false)
             let viewer = Imaging(previews: previews)
-            if add { try await viewer.saveLoupe(photo) } else {
+            if add {
+                try await viewer.saveLoupe(photo)
+                try data.dropLast().write(to: original, options: .atomic)
+                do {
+                    _ = try await viewer.openTrial(photo)
+                    throw Failure("Try reused the import preview of a replaced RAW")
+                } catch {
+                    try expect(error.localizedDescription == "Original changed since import. Locate the original file in Library.",
+                               "Try rejects a replaced RAW even with its import preview in memory")
+                }
+                try data.write(to: original)
+            } else {
                 try expect(try await viewer.prepareEngine(photo) == .ready && viewer.needsFit(photo), "a made-up GR III photo opens at ISO 25600")
                 _ = try await viewer.preview(photo, edge: 640)
                 var edited = photo

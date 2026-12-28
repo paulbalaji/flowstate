@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Trying a preset that changes Exposure is faster on recently imported RAW photos once their previews are ready.
 - Import selects a connected card and shows the destination, selection size and free space together. It doesn’t start a copy that won’t fit. Click a folder to use it.
 - Eject a card from the list of sources in Import.
 - Stop during a copy says how many finished copies aren’t in the catalogue yet. The next import adds them without copying again.

@@ -202,10 +202,6 @@ extension Imaging {
         return [kCGImageSourceTypeIdentifierHint: type.identifier] as CFDictionary
     }
 
-    func cameraPreview(_ data: Data, edits: Edits) throws -> CGImage {
-        try develop(EngineFrame(data).forLoupe(edits), edits: edits, edge: 2048)
-    }
-
     // A reduced decode can succeed after only the first progressive scans.
     // Require an end marker after the last scan, allowing appended metadata.
     static func hasJPEGEnd(_ data: Data) -> Bool {
@@ -242,13 +238,14 @@ extension Imaging {
             if Self.raw.contains(input.pathExtension.lowercased()) { corrections = LensCorrections.read(bytes) }
         } else {
             if Self.raw.contains(input.pathExtension.lowercased()) {
+                let stamp = try? FileStamp(input)
                 let data = try Self.readCameraFile(input, limit: Self.originalLimit)
                 guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest else {
                     throw Failure("Original changed during import.")
                 }
                 dngDigest = Self.dngDigest(input, data)
                 corrections = LensCorrections.read(data)
-                image = try cameraPreview(data, edits: .rawDefaults)
+                image = try cameraPreview(data, edits: .rawDefaults, digest: digest, stamp: stamp)
             } else {
                 image = try savedPicture(input)
             }
