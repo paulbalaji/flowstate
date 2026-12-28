@@ -9,6 +9,7 @@ comptime {
     _ = @import("edits.zig");
     _ = @import("sdr_profile.zig");
     _ = @import("raw_develop.zig");
+    _ = @import("raw_preview_file.zig");
     _ = @import("rgb_develop.zig");
     _ = @import("pages.zig");
     _ = @import("spots.zig");

@@ -161,8 +161,38 @@ extension Imaging {
         return stamp
     }
 
-    // Grid requests and background Add share this actor. A visible photo can
-    // jump the queue without another read or a second catalogue entry.
+    // Only read ahead on one internal volume. Keep removable media, mixed
+    // batches and large originals on the single reader.
+    package func referenceReaders(_ listed: [Photo]) -> [Imaging] {
+        guard listed.count > 1, let first = listed.first,
+              let device = first.pendingStamp?.identity.device,
+              listed.allSatisfy({ photo in
+                  guard let stamp = photo.pendingStamp else { return false }
+                  return stamp.identity.device == device && stamp.size <= 128 << 20
+              }),
+              let volume = try? first.url.resourceValues(forKeys: [.volumeIsInternalKey, .volumeIsLocalKey]),
+              volume.volumeIsInternal == true, volume.volumeIsLocal == true, CardImport.removable(containing: first.url) == nil else { return [] }
+        return (0..<min(memory >= 16 << 30 ? 4 : 1, listed.count)).map { _ in Imaging(sharingContextWith: self) }
+    }
+
+    // Grid can finish a visible reference first. A speculative result never
+    // replaces it, and reference checks the stamp again at admission.
+    package func prepareReference(_ photo: Photo, using reader: Imaging, priority: PhotoBudget.Work = .batch) async {
+        guard additions[photo.digest] == nil, !Task.isCancelled, let pending = photo.pending, let stamp = pending.stamp else { return }
+        let release = await startPhoto(photo, priority)
+        defer { release() }
+        guard additions[photo.digest] == nil, !Task.isCancelled else { return }
+        let result = await reader.readReference(photo.url, stamp: stamp, credit: pending.credit)
+        if !Task.isCancelled, additions[photo.digest] == nil { additions[photo.digest] = result }
+    }
+
+    package func admitReference(_ photo: Photo) async throws -> Photo {
+        if additions[photo.digest] != nil { return try reference(photo) }
+        let release = await startPhoto(photo, .batch)
+        defer { release() }
+        return try reference(photo)
+    }
+
     package func reference(_ photo: Photo) throws -> Photo {
         guard let pending = photo.pending else { return photo }
         guard let stamp = try FileStamp(photo.url), !stamp.placeholder,
@@ -173,26 +203,37 @@ extension Imaging {
             return try result.get()
         }
         try Task.checkCancellation()
-        let result = Result<Photo, Error> {
-            try autoreleasepool {
-                guard stamp.size <= memory / 4 else { throw Failure("The original is too large to open on this Mac.") }
-                let handle = try FolderDiscovery.openLocal(photo.url)
-                defer { try? handle.close() }
-                let bytes = try handle.readToEnd() ?? Data()
-                guard bytes.count == stamp.size, try FileStamp(photo.url) == stamp else {
-                    throw Failure("The original changed during import.")
-                }
-                let hash = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
-                let details = try readSource(photo.url, digest: hash, photographer: pending.credit, bytes: bytes)
-                guard try FileStamp(photo.url) == stamp else { throw Failure("The original changed during import.") }
-                return details
-            }
-        }
+        let result = readReference(photo.url, stamp: stamp, credit: pending.credit)
         if !Task.isCancelled, pending.stamp != nil { additions[photo.digest] = result }
         return try result.get()
     }
 
-    package func finishAdding() { additions.removeAll() }
+    private func readReference(_ url: URL, stamp: FileStamp, credit: String) -> Result<Photo, Error> {
+        Result {
+            try autoreleasepool {
+                guard stamp.size <= memory / 4 else { throw Failure("The original is too large to open on this Mac.") }
+                try Task.checkCancellation()
+                let handle = try FolderDiscovery.openLocal(url)
+                defer { try? handle.close() }
+                guard try FileStamp(descriptor: handle.fileDescriptor) == stamp else {
+                    throw Failure("The original changed during import.")
+                }
+                let bytes = try Self.readFile(handle, limit: Int(stamp.size))
+                guard bytes.count == stamp.size, try FileStamp(url) == stamp else {
+                    throw Failure("The original changed during import.")
+                }
+                let hash = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+                let details = try readSource(url, digest: hash, photographer: credit, bytes: bytes)
+                guard try FileStamp(url) == stamp else { throw Failure("The original changed during import.") }
+                return details
+            }
+        }
+    }
+
+    package func finishAdding(_ abandoned: [Photo]? = nil) {
+        guard let abandoned else { additions.removeAll(); return }
+        for photo in abandoned { additions[photo.digest] = nil }
+    }
 
     package func ingest(_ input: URL, copyTo folder: URL? = nil, photographer: String = "") throws -> Photo {
         let hash = try Self.digest(input)
@@ -240,19 +281,33 @@ extension Imaging {
         var cameraFile: Data?
         let image: CGImage
         if let bytes {
-            if CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString {
-                guard bytes.suffix(2).elementsEqual([0xff, 0xd9]) || Self.hasJPEGEnd(bytes) else {
-                    throw Failure("The JPEG is damaged or incomplete.")
-                }
-                _ = try Self.checkedJPEG(source, subsample: 8)
-            }
-            guard let embedded = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
+            let jpeg = CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString
+            let damaged = Failure("The JPEG is damaged or incomplete.")
+            if jpeg, !bytes.suffix(2).elementsEqual([0xff, 0xd9]), !Self.hasJPEGEnd(bytes) { throw damaged }
+            try Task.checkCancellation()
+            // A separate embedded JPEG says nothing about the main scan.
+            // Otherwise ImageIO already reads that scan to make the tile.
+            var options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageIfAbsent: !jpeg,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: 640,
                 kCGImageSourceShouldCacheImmediately: true
-            ] as CFDictionary) else { throw Failure("Cannot open the preview for \(input.lastPathComponent).") }
-            image = embedded
+            ]
+            if let embedded = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                try Task.checkCancellation()
+                if jpeg { _ = try Self.checkedJPEG(source, subsample: 8) }
+                image = embedded
+            } else if jpeg {
+                try Task.checkCancellation()
+                options[kCGImageSourceCreateThumbnailFromImageAlways] = true
+                guard let scan = CGImageSourceCreateWithData(bytes as CFData, nil),
+                      let tile = CGImageSourceCreateThumbnailAtIndex(scan, 0, options as CFDictionary),
+                      CGImageSourceGetStatusAtIndex(scan, 0) == .statusComplete else { throw damaged }
+                image = tile
+            } else {
+                throw Failure("Cannot open the preview for \(input.lastPathComponent).")
+            }
+            try Task.checkCancellation()
             dngDigest = Self.dngDigest(input, bytes)
             if Self.raw.contains(input.pathExtension.lowercased()) { corrections = LensCorrections.read(bytes) }
         } else {

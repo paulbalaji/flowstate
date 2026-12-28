@@ -9,53 +9,70 @@ const pyramid = @import("local_tone_pyramid.zig");
 const Tone = struct {
     key: Scene,
     meter: ?Meter,
+    gain: Strengths,
     masks: @import("masks.zig").Frame,
     highlights: f32,
     shadows: f32,
 
     // Pass small differences to the next scale. Retain large steps in the
     // guide so a contrasting field cannot pull detail across a strong edge.
-    pub fn remap(_: Tone, value: f32, parent: f32, _: usize) f32 {
+    pub fn remap(value: f32, parent: f32) f32 {
         const delta = parent - value;
         const t = delta / 0.28;
         return value + delta / (1 + t * t);
     }
 
-    fn highlight(self: Tone, y: f32, guide: f32) f32 {
-        return self.highlights * (0.012 + 0.077 * y + 1.14 * @max(0, guide - self.key.mean - 0.06));
-    }
+    const Vec = @Vector(4, f32);
 
-    fn shadow(self: Tone, guide: f32) f32 {
-        return self.shadows * (self.key.floor + 1.08 * @max(0, self.key.shadow - guide));
+    fn splat(value: f32) Vec {
+        return @splat(value);
     }
 
     // A bounded change in the odds of square-root lightness fixes both
     // endpoints without clipping the values between them.
-    fn move(x: f32, amount: f32) f32 {
-        if (x <= 0 or x >= 1) return x;
-        const gain = (1 + amount) / (1 + amount * (2 * @sqrt(x) - 1));
-        return x * gain * gain;
+    fn move(x: Vec, amount: Vec) Vec {
+        const gain = (splat(1) + amount) / (splat(1) + amount * (splat(2) * @sqrt(@max(splat(0), x)) - splat(1)));
+        return @select(f32, (x > splat(0)) & (x < splat(1)), x * gain * gain, x);
     }
 
-    pub fn adjust(global: Tone, rgb: local.RGB, y: f32, base: f32, i: usize) local.RGB {
-        var self = global;
-        const highlights = self.masks.amount("highlights", i, self.highlights);
-        const shadows = self.masks.amount("shadows", i, self.shadows);
-        if (highlights == 0 and shadows == 0) return rgb;
-        const gain = scaled(highlights, shadows, self.meter);
-        self.highlights = gain.highlights;
-        self.shadows = gain.shadows;
+    // Four independent pixels share the same calculation. Keep inactive
+    // mask samples unchanged, even where rescaling would round a channel.
+    pub fn adjust(self: Tone, pixels: *[4][3]f32, y: Vec, base: Vec, i: usize, count: usize) void {
+        var highlights: Vec = @splat(self.gain.highlights);
+        var shadows: Vec = @splat(self.gain.shadows);
+        var inactive: @Vector(4, bool) = @splat(self.highlights == 0 and self.shadows == 0);
+        if (self.masks.layers.len != 0) {
+            inline for (0..4) |j| {
+                const k = i + @min(j, count - 1);
+                const high = self.masks.amount("highlights", k, self.highlights);
+                const low = self.masks.amount("shadows", k, self.shadows);
+                inactive[j] = high == 0 and low == 0;
+                const gain = scaled(high, low, self.meter);
+                highlights[j] = gain.highlights;
+                shadows[j] = gain.shadows;
+            }
+        }
         // Fade the local part at either end. High-contrast steps should
         // retain their plateaux even at the limits of the sliders.
-        const weight = @min(0.85, 2 * y, @max(0, 3 - 4 * y));
+        const weight = @min(splat(0.85), splat(2) * y, @max(splat(0), splat(3) - splat(4) * y));
         const guide = y + weight * (base - y);
-        const amount = std.math.clamp(self.highlight(y, guide) + self.shadow(guide), -0.7, 0.7);
-        const lo = @reduce(.Min, rgb);
-        const hi = @reduce(.Max, rgb);
+        const excess = @max(splat(0), guide - splat(self.key.mean) - splat(0.06));
+        const high = highlights * (splat(0.012) + splat(0.077) * y + splat(1.14) * excess);
+        const low = shadows * (splat(self.key.floor) + splat(1.08) * @max(splat(0), splat(self.key.shadow) - guide));
+        const amount = @min(splat(0.7), @max(splat(-0.7), high + low));
+        var rgb: [3]Vec = undefined;
+        inline for (0..3) |c| {
+            inline for (0..4) |j| rgb[c][j] = pixels[j][c];
+        }
+        const lo = @min(rgb[0], rgb[1], rgb[2]);
+        const hi = @max(rgb[0], rgb[1], rgb[2]);
         const dark = move(lo, amount);
         const bright = move(hi, amount);
-        const scale = if (hi > lo) (bright - dark) / (hi - lo) else 0;
-        return @as(local.RGB, @splat(dark)) + (rgb - @as(local.RGB, @splat(lo))) * @as(local.RGB, @splat(scale));
+        const scale = (bright - dark) / @select(f32, hi > lo, hi - lo, splat(1));
+        inline for (rgb, 0..) |channel, c| {
+            const result = @select(f32, inactive, channel, dark + (channel - lo) * scale);
+            inline for (0..4) |j| pixels[j][c] = result[j];
+        }
     }
 };
 
@@ -175,9 +192,10 @@ pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Alloca
         break :blk g.scene;
     } else pic.scene orelse sceneKey(pic);
     const meter = if (pic.camera) |c| c.meter else null;
-    _ = try strengths(s, meter);
+    const gain = try strengths(s, meter);
     try pyramid.filter(pic, scratch, Tone{
         .key = key,
+        .gain = gain,
         .meter = meter,
         .masks = pic.local,
         .highlights = s.highlights,

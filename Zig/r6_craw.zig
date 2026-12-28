@@ -65,22 +65,47 @@ pub const Tile = struct {
         defer allocator.free(work);
         const scratch = try allocator.alloc(i32, width * height);
         defer allocator.free(scratch);
+        // Each detail stream has its own Rice state. The three bands at
+        // each level follow the whole coarser rectangle in work, so all
+        // ten streams can be decoded before the first lifting step.
+        const Jobs = struct {
+            bands: Bands,
+            grid: []const i32,
+            work: []i32,
+
+            fn unpack(job: *const @This(), _: []void, first: usize, end: usize) !void {
+                for (first..end) |i| {
+                    if (i == 0) {
+                        try crx.plane(2 * cols, 2 * ((rows + 3) / 4), job.bands[0], job.work[0 .. cols * ((rows + 3) / 4)], 0);
+                        continue;
+                    }
+                    const step = ([_]usize{ 4, 2, 1 })[(i - 1) / 3];
+                    const w = width / step;
+                    const h = height / step;
+                    const left = (w + 1) / 2;
+                    const top = (h + 1) / 2;
+                    const dir = (i - 1) % 3;
+                    const start = switch (dir) {
+                        0 => left * top,
+                        1 => w * top,
+                        else => w * top + left * (h / 2),
+                    };
+                    const bw = if (dir == 1) left else w / 2;
+                    const bh = if (dir == 0) top else h / 2;
+                    const band = job.work[start..][0 .. bw * bh];
+                    try detail(job.bands[i], band, bw);
+                    if (step != 4) try dequantise(band, bw, job.grid, step, dir == 2);
+                }
+            }
+        };
         for (self.components, 0..) |bands, phase| {
-            try crx.plane(2 * cols, 2 * ((rows + 3) / 4), bands[0], work, 0);
-            for ([_]usize{ 4, 2, 1 }, 0..) |step, level| {
+            const jobs = Jobs{ .bands = bands, .grid = grid, .work = work };
+            try @import("raw_blocks.zig").run(void, allocator, 0, bands.len, &jobs, Jobs.unpack);
+            for ([_]usize{ 4, 2, 1 }) |step| {
                 const w = width / step;
                 const h = height / step;
                 const left = (w + 1) / 2;
                 const top = (h + 1) / 2;
-                var offset = left * top;
-                for (0..3) |dir| {
-                    const bw = if (dir == 1) left else w / 2;
-                    const bh = if (dir == 0) top else h / 2;
-                    const band = work[offset..][0 .. bw * bh];
-                    try detail(bands[1 + 3 * level + dir], band, bw);
-                    if (step != 4) try dequantise(band, bw, grid, step, dir == 2);
-                    offset += band.len;
-                }
                 // Bands occupy consecutive rectangles LL, HL, LH, HH.
                 // Undo the horizontal lifting first, then the vertical.
                 for (0..h) |y| {
@@ -89,7 +114,7 @@ pub const Tile = struct {
                     const row = if (y < top) y else y - top;
                     lift(work[first + row * left ..], work[first + n * left + row * (w / 2) ..], scratch[y * w ..], w, 1);
                 }
-                for (0..w) |x| lift(scratch[x..], scratch[top * w + x ..], work[x..], h, w);
+                lift(scratch, scratch[top * w ..], work, h, w);
             }
             for (0..height) |y| {
                 const start = (2 * y + phase / 2) * (width * 2) + phase % 2;
@@ -175,17 +200,20 @@ fn dequantise(band: []i32, w: usize, grid: []const i32, step: usize, diagonal: b
     }
 }
 
-// Symmetric edge extension for both odd and even lengths.
-fn lift(low: []const i32, high: []const i32, out: []i32, n: usize, stride: usize) void {
+// Horizontal lifting advances one site at a time. For vertical lifting
+// process a whole row together, keeping both neighbours contiguous.
+inline fn lift(low: []const i32, high: []const i32, out: []i32, n: usize, span: usize) void {
     for (0..(n + 1) / 2) |i| {
-        const a = high[(i -| 1) * stride];
-        const b = high[@min(i, n / 2 - 1) * stride];
-        out[2 * i * stride] = low[i * stride] - ((a + b + 2) >> 2);
+        const a = high[(i -| 1) * span ..][0..span];
+        const b = high[@min(i, n / 2 - 1) * span ..][0..span];
+        const dst = out[2 * i * span ..][0..span];
+        for (dst, low[i * span ..][0..span], a, b) |*v, base, x, y| v.* = base - ((x + y + 2) >> 2);
     }
     for (0..n / 2) |i| {
-        const a = out[2 * i * stride];
-        const b = if (2 * i + 2 < n) out[(2 * i + 2) * stride] else a;
-        out[(2 * i + 1) * stride] = high[i * stride] + ((a + b) >> 1);
+        const a = out[2 * i * span ..][0..span];
+        const b = if (2 * i + 2 < n) out[(2 * i + 2) * span ..][0..span] else a;
+        const dst = out[(2 * i + 1) * span ..][0..span];
+        for (dst, high[i * span ..][0..span], a, b) |*v, base, x, y| v.* = base + ((x + y) >> 1);
     }
 }
 
@@ -229,5 +257,28 @@ test "C-RAW tile reconstructs the four independent Bayer phases across three lev
     for (raw, 0..) |code, i| {
         const expected = [_][2]u16{ .{ 8193, 8191 }, .{ 8192, 8194 } };
         try std.testing.expectEqual(expected[i / 16 % 2][i % 2], code);
+    }
+    for (tile.components, 0..) |bands, phase| {
+        for (bands, 0..) |stream, i| {
+            var damaged = tile;
+            var extended: [3]u8 = @splat(0);
+            @memcpy(extended[0..stream.len], stream);
+            damaged.components[phase][i] = extended[0 .. stream.len + 1];
+            try std.testing.expectError(error.BadPadding, damaged.decodeGrid(std.testing.allocator, &raw, 8, 8));
+        }
+    }
+}
+
+test "C-RAW vertical lifting keeps adjacent columns independent through odd and even edges" {
+    const low = [_]i32{ 12, -12, 6, -6, -5, 5 };
+    const high = [_]i32{ 3, -3, -2, 2 };
+    for ([_]usize{ 4, 5 }) |n| {
+        var out: [10]i32 = undefined;
+        lift(&low, &high, &out, n, 2);
+        for (0..2) |x| {
+            var column: [5]i32 = undefined;
+            lift(&.{ low[x], low[2 + x], low[4 + x] }, &.{ high[x], high[2 + x] }, &column, n, 1);
+            for (0..n) |y| try std.testing.expectEqual(column[y], out[2 * y + x]);
+        }
     }
 }

@@ -10,6 +10,7 @@ import SwiftUI
     let hidden: Int
     let index: [Photo.ID: Int]
     private let viewer: Imaging
+    private let staggerRAWs: Bool
     private let issues: [URL: OriginalIssue]
     /// The originals as they were when Try opened, for every preset.
     private let stamps: Task<[FileStamp?], Never>
@@ -64,6 +65,7 @@ import SwiftUI
         self.hidden = hidden
         index = Dictionary(uniqueKeysWithValues: items.indices.map { (items[$0].id, $0) })
         self.viewer = viewer
+        staggerRAWs = viewer.memory >= 24 << 30 && items.allSatisfy(Imaging.canReduce)
         self.issues = issues
         stamps = Task.detached { items.map(\.localStamp) }
         choose(preset)
@@ -205,13 +207,19 @@ import SwiftUI
         }
     }
 
-    // Reconsider the visible rows whenever either opening finishes. A change of
+    // Give the first RAW the whole queue, then overlap the remaining reads.
+    private var openingLimit: Int {
+        guard staggerRAWs else { return 2 }
+        return originals.isEmpty ? 1 : 3
+    }
+
+    // Reconsider the visible rows whenever an opening finishes. A change of
     // preset can queue the same photo again while its original is still opening.
     private func admit() {
         func priority(_ id: Photo.ID) -> (Int, Int, Int) {
             (visibility[id] ?? 2, id == hovered ? 0 : id == current ? 1 : 2, index[id] ?? 0)
         }
-        while active.count < 2, let next = waiting.indices.filter({ !active.contains(waiting[$0].id) })
+        while active.count < openingLimit, let next = waiting.indices.filter({ !active.contains(waiting[$0].id) })
             .min(by: { priority(waiting[$0].id) < priority(waiting[$1].id) }) {
             let request = waiting.remove(at: next)
             active.insert(request.id)
@@ -223,7 +231,7 @@ import SwiftUI
         try Task.checkCancellation()
         await withCheckedContinuation { turn in
             waiting.append((id, turn))
-            if active.count < 2 { Task { admit() } }
+            if active.count < openingLimit { Task { admit() } }
         }
         defer {
             active.remove(id)

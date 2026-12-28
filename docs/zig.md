@@ -52,7 +52,11 @@ Two differences aren't listed: JPEGs decode up to 2 levels differently since 0.4
 
 `PreviewKey` names a preview by the hash of the original, the rendering version, the kind of source and the edits. Edits at their defaults don't count, so **add a new group of settings to `PreviewKey.defaults`**. The grid saves a quicker picture of a noisy RAW as `quick_`, because the exact one takes up to ten times as long.
 
-All projects share the folder, and one of them may be on a drive that is offline. [SavedPreviews](../Sources/Grain/SavedPreviews.swift) therefore deletes a file only if the same picture exists under a newer name, or if this session drew it, an edit replaced it and no virtual copy shows it. Nothing goes while another flowstate runs.
+All projects share the folder, and one of them may be on a drive that is offline. [SavedPreviews](../Sources/Grain/SavedPreviews.swift) therefore deletes a file only if the same picture exists under a newer name, or if this session drew it, an edit replaced it and no virtual copy shows it. It skips this cleanup while another flowstate runs.
+
+Grid saves a finished 640 px JPEG at quality 0.94 when edits settle. Quick pictures and offline stand-ins never replace it.
+Incomplete masks have no saved key, so missing brush strokes in one project cannot affect a healthy copy. A saved JPEG needs an end marker.
+With the original connected, changed RAW edits can reuse an editable 2,048 px frame. Both kinds of extra preview share the smaller of 5 GB and 10% of free space in Application Support. Each write removes the oldest extras first if necessary.
 
 ## Masks
 
@@ -121,3 +125,5 @@ Run AppChecks with `FLOWSTATE_BACKGROUND=1` and `FLOWSTATE_HOME` set to a tempor
 `AppChecks` and `Checks` run in pieces of similar length, split by `FLOWSTATE_PART`. No check may need what another one leaves behind. In CI the first half of `Checks` must end about when `package` does, since the jobs after it need its Mac. If a piece gets much longer than the others, move the start of `checkSecondPart` or `checkThirdPart`, or correct the seconds in [HeldControlChecks.swift](../Sources/AppChecks/HeldControlChecks.swift).
 
 To save time, CI compiles Swift once for each job, in groups of files and beside the engine, and then only links. [host.sh](../Scripts/host.sh) lists what each job needs. `Scripts/release.sh` builds the app as one module, runs the workspace and controls checks on it and refuses a tag that CI hasn't passed.
+
+Each tag rebuilds and tests the app. The release uses that run’s Metal library and stops if the commit, shader source or library differs. Local builds without the Metal compiler use source.

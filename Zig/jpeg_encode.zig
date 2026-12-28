@@ -311,8 +311,8 @@ fn encode(rgba: [*]const u8, width: usize, height: usize, stride: usize, premult
     const segments = try alloc.alloc(Segment, count);
     defer alloc.free(segments);
     // Each token consumes at least one coefficient, including EOB and ZRL.
-    const tokens = try pages.reserve(Token, cols * rows * 192);
-    defer pages.release(Token, tokens);
+    const tokens = try pages.buffer(std.heap.page_allocator, Token, cols * rows * 192);
+    defer pages.discard(std.heap.page_allocator, tokens);
     for (segments, 0..) |*s, i| {
         const start = i * interval * cols * 192;
         s.* = .{ .tokens = tokens[start..@min(tokens.len, start + interval * cols * 192)] };
@@ -339,8 +339,8 @@ fn encode(rgba: [*]const u8, width: usize, height: usize, stride: usize, premult
     }
     // At most 16 code bits plus 11 magnitude bits, even if every
     // byte needs stuffing. Allow a final partial byte per segment.
-    const buffer = try pages.reserve(u8, total * 7 + count * 2);
-    defer pages.release(u8, buffer);
+    const buffer = try pages.buffer(std.heap.page_allocator, u8, total * 7 + count * 2);
+    defer pages.discard(std.heap.page_allocator, buffer);
     var offset: usize = 0;
     for (segments) |*s| {
         s.bytes = buffer[offset..][0 .. s.used * 7 + 2];

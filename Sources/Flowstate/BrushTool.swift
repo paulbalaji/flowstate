@@ -6,8 +6,8 @@ import SwiftUI
 private actor Painter {
     let brush: BrushSession
 
-    init(_ engine: Imaging, _ photo: Photo, _ target: BrushTarget) async throws {
-        brush = try await engine.brush(photo, target: target)
+    init(_ engine: Imaging, _ photo: Photo, _ target: BrushTarget, guide: BrushGuide?) async throws {
+        brush = try await engine.brush(photo, target: target, guide: guide)
     }
 
     func draw(_ points: [CGPoint], size: CGSize, start: BrushTip?, erase: Bool,
@@ -68,7 +68,7 @@ final class BrushTool {
         self.target = target
         if let target, let photo = session.photo, let engine = session.host?.viewer {
             source = photo
-            painter = Task { try await Painter(engine, photo, target) }
+            painter = Task { [guide = session.guide] in try await Painter(engine, photo, target, guide: guide) }
         }
     }
 

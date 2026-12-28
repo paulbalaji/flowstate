@@ -165,8 +165,8 @@ pub fn apply(store: anytype, w: usize, h: usize, full_edge: usize, set: *const r
     if (set.locked) return error.UnknownVersion;
     if (!matchesOriginal(set, w, h, full_edge)) return error.InvalidPicture;
     // Address space for the whole photo. Only the pages a repair visits use memory.
-    const pixels = try buffers.reserve([3]f32, w * h);
-    defer buffers.release([3]f32, pixels);
+    const pixels = try buffers.buffer(pages, [3]f32, w * h);
+    defer buffers.discard(pages, pixels);
     const image = Image{ .pixels = pixels, .width = w, .height = h };
     const window = Window(@TypeOf(store)){ .store = store, .pixels = pixels, .width = w };
     const reach = try pages.alloc([2]patch.Box, set.record.spots.len);

@@ -8,6 +8,7 @@ package struct MaskRecord: Codable, Hashable, Sendable {
     package let json: String
     var book: BrushBook?
     var brushFailure: String?
+    var incomplete: Bool { brushFailure != nil || book.map { sg_brush_incomplete($0.handle) } == true }
     package var hasSubject: Bool { book.map { sg_has_subject($0.handle) } ?? false }
     var changesExposure: Bool {
         guard let set = try? MaskSet(self) else { return false }

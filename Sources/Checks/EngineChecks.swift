@@ -180,6 +180,72 @@ extension Checks {
         }
     }
 
+    // Keep the noisy original in memory, then take the drive away. Group
+    // the edits by stage to avoid a whole 24 MP render for every slider.
+    private static func panChecks(_ original: Photo, previews: URL) async throws {
+        let viewer = Imaging(previews: previews, memory: 16 << 30)
+        var photo = original
+        photo.edits.basic = try editFixture([.shadows]).basic
+        let first = CGRect(x: 1100, y: 1100, width: 180, height: 120)
+        let next = first.offsetBy(dx: 320, dy: 0)
+        func pixels(_ item: Photo, _ rect: CGRect, pan: Bool) async throws -> Data {
+            guard let data = try await viewer.nativeImage(item, rect: rect, pan: pan)?.dataProvider?.data else {
+                throw Failure("Missing full-size section")
+            }
+            return data as Data
+        }
+        func compare(_ item: Photo, _ label: String, kept: Bool = true) async throws {
+            _ = try await pixels(item, first, pan: true)
+            let shown = try await pixels(item, next, pan: true)
+            let saved = await viewer.engine.hasPanDetail
+            let fresh = try await pixels(item, next, pan: false)
+            try expect(shown == fresh && saved == kept, "offline pan matches fresh detail after \(label)")
+        }
+
+        let small = Imaging(previews: previews, memory: 8 << 30)
+        _ = try await small.nativeImage(photo, rect: first, pan: true)
+        try expect(await !small.engine.hasPanDetail, "an 8 GB Mac keeps no extra section")
+
+        try await compare(photo, "opening")
+        let away = original.url.appendingPathExtension("away")
+        try FileManager.default.moveItem(at: original.url, to: away)
+        defer { try? FileManager.default.moveItem(at: away, to: original.url) }
+        let groups: [(String, Set<EditGroup>)] = [
+            ("Exposure", [.exposure]),
+            ("tone and curves", [.contrast, .highlights, .whites, .blacks, .parametricCurve, .pointCurve]),
+            ("colour", [.whiteBalance, .mixer, .grading, .calibration, .saturation, .vibrance]),
+            ("detail", [.texture, .clarity, .dehaze, .luminanceNoise, .colorNoise, .sharpening]),
+            ("crop and lens corrections", [.crop, .rotation, .distortion, .lensVignette, .vignette]),
+            ("Heal, Grain and Glow", [.heal, .grain, .glow]),
+            ("a gradient", [.masks])
+        ]
+        for (label, group) in groups {
+            var item = photo
+            item.edits = try editFixture(group.union([.shadows]))
+            item.edits.finishing = item.edits.finishing ?? photo.edits.finishing
+            try await compare(item, label)
+        }
+        var copy = photo.copyVersion()
+        copy.edits.profile = .mono
+        copy.edits.white = WhiteBalance(3200, 12)
+        try await compare(copy, "a monochrome virtual copy")
+        try await compare(original, "Before", kept: false)
+        try await compare(photo, "After")
+        await viewer.engine.invalidatePan()
+        try expect(await !viewer.engine.hasPanDetail, "starting an edit invalidates the previous section")
+        try await compare(photo, "releasing the slider")
+        await viewer.engine.endPan()
+        try expect(await !viewer.engine.hasPanDetail, "leaving 100% drops the section")
+        try await compare(photo, "returning to 100%")
+        await viewer.engine.memoryPressure(true)
+        try expect(await !viewer.engine.hasPanDetail, "a memory warning releases the section")
+        try await compare(photo, "a memory warning", kept: false)
+        await viewer.engine.memoryPressure(false)
+        try await compare(photo, "memory pressure clears")
+        await viewer.engine.retainOnly(nil)
+        try expect(await !viewer.engine.hasPanDetail, "leaving the photo drops the section")
+    }
+
     // At high ISO the grid draws a quicker, slightly noisier picture. Loupe once
     // kept it if the grid came first.
     private static func noisyPreviewChecks(_ record: [String: Any], folder: URL) async throws {
@@ -204,17 +270,31 @@ extension Checks {
                 var edited = photo
                 edited.edits.contrast = 1.2
                 _ = try await viewer.preview(edited, edge: 640)
-                let names = try FileManager.default.contentsOfDirectory(atPath: previews.path)
+                let names = try FileManager.default.contentsOfDirectory(atPath: previews.path).filter { $0.hasSuffix(".jpg") }
                 try expect(names.count == 2 && names.contains { $0.hasSuffix(".grid.jpg") } && names.contains { $0.contains(".quick_") },
                            "the grid leaves no Loupe preview of a noisy RAW")
                 edited.edits.exposure = 0.5
-                _ = try await viewer.preview(edited, edge: 640)
+                // A cold tile can refine immediately. Don't race the first viewer saving its reduction.
+                let cold = folder.appending(path: UUID().uuidString)
+                try FileManager.default.createDirectory(at: cold, withIntermediateDirectories: false)
+                let queued = try await Imaging(previews: cold).thumbnail(edited, settle: .now)
+                guard let settled = try await viewer.settledThumbnail(edited, after: queued) else { throw Failure("Missing refined thumbnail") }
+                try expect(try queued.settled && bytes(queued.image) == bytes(settled.image),
+                           "a queued edit shows the same noisy RAW as the later refinement")
                 let away = folder.appending(path: "away.dng")
                 try FileManager.default.moveItem(at: original, to: away)
-                let offline = try await Imaging(previews: previews).load(edited, edge: 2048)
+                let offline = try await Imaging(previews: cold).load(edited, edge: 2048)
                 try FileManager.default.moveItem(at: away, to: original)
                 try expect(offline.outdated && offline.image.width == 2048, "Loupe borrows the grid's picture while a noisy RAW is offline")
                 try await viewer.saveLoupe(photo)
+                try await panChecks(photo, previews: previews)
+
+                try (data + [0]).write(to: original)
+                do {
+                    _ = try await viewer.brush(photo, target: .new)
+                    throw Failure("FAIL Brush accepted a replaced RAW from the open frame")
+                } catch let error as Failure where error.localizedDescription == "Original changed since import. Locate the original file in Library." {}
+                try data.write(to: original)
             }
             guard let file = viewer.engineProxy(photo) else { throw Failure("Missing preview name") }
             try files.append(Data(contentsOf: file))
@@ -258,6 +338,9 @@ extension Checks {
         photo.edits = photo.initialEdits
         let previews = folder.appending(path: UUID().uuidString)
         try files.createDirectory(at: previews, withIntermediateDirectories: false)
+        // A reduction may finish while these edits replace each other.
+        // Keep its directory in every check for unrelated files.
+        try files.createDirectory(at: previews.appending(path: "Reductions"), withIntermediateDirectories: false)
         func names() throws -> [String] { try files.contentsOfDirectory(atPath: previews.path).sorted() }
         func grid(_ viewer: Imaging, _ exposure: Double, copy: String? = nil) async throws -> String {
             var photo = photo
@@ -276,10 +359,10 @@ extension Checks {
         let first = try await grid(viewer, 0.5)
         try expect(try await grid(viewer, 0.5, copy: "copy") == first, "a virtual copy shares a picture")
         let second = try await grid(viewer, 1)
-        try expect(try names() == ([earlier, first, second] + grids).sorted(), "an edit keeps pictures from other sessions and other copies")
+        try expect(try names() == (["Reductions", earlier, first, second] + grids).sorted(), "an edit keeps pictures from other sessions and other copies")
         _ = try await viewer.preview(photo, edge: 640, original: true)
         _ = try await grid(viewer, 1, copy: "copy")
-        try expect(try grids.count == 2 && names() == ([earlier, second] + grids).sorted(), "an edit removes the picture it replaces")
+        try expect(try grids.count == 2 && names() == (["Reductions", earlier, second] + grids).sorted(), "an edit removes the picture it replaces")
 
         // Try can ask for the look that a copy already has. The photo still needs its own picture.
         _ = try await grid(viewer, 2, copy: "copy")
@@ -295,7 +378,7 @@ extension Checks {
         for name in [old, String(embedded), stranger] { try Data("old".utf8).write(to: previews.appending(path: name)) }
         photo.edits.exposure = 1
         _ = try await Imaging(previews: previews, alone: { true }).preview(photo, edge: 2048)
-        try expect(try names() == ([earlier, exact, String(embedded), stranger] + grids).sorted(),
+        try expect(try names() == (["Reductions", earlier, exact, String(embedded), stranger] + grids).sorted(),
                    "an exact preview replaces the grid's and the one from 0.5.0, and no other file")
 
         // Undo can ask for a picture that is gone after the drive is lost too.

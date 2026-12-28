@@ -18,7 +18,7 @@ struct WorkspaceKeys: NSViewRepresentable {
 
     // A drag owns the keyboard from mouse down. A photo change revokes
     // its token synchronously, before another event can reach a new binding.
-    @MainActor final class Focus {
+    @MainActor @Observable final class Focus {
         weak var view: KeyView?
         var drag: Library.SliderDrag?
         var buttonDown = { NSEvent.pressedMouseButtons & 1 != 0 }

@@ -82,7 +82,7 @@ In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos 
 - New RAW photos start with **Noise Reduction → Colour** at 25 and no sharpening. Reset restores these defaults. Existing photos keep their settings.
 - Lens corrections are automatic. You can still adjust distortion and vignetting manually.
 - Copy, Sync and Paste carry the profile.
-- When the original is offline, Loupe, Compare and Develop can show the preview saved by Add. Grid and the filmstrip mark camera previews until your RAW colours are ready.
+- When the original is offline, Loupe, Compare and Develop can show the preview saved by Add. Grid can show saved pictures of edited photos. Grid and the filmstrip mark camera previews until your RAW colours are ready.
 
 ## Export TIFFs
 
@@ -142,9 +142,11 @@ Switching back to a folder restores **Add** unless you chose Copy for folders. I
 
 Sort by import order, capture time or highest rating. Filter by rating, camera, lens, exposure or time. Press ⌘N in Library to make a collection from the selection, or save the search as a smart collection.
 
-In Loupe or Develop, choose **Fit**, **100%** or **200%**. At Fit, pause after dragging to see the detail in a tight crop. At 100%, one photo pixel fills one screen pixel, including on Retina. Click to zoom in on a detail, then drag to pan. Z or Space switches between the last two sizes. The same area stays in view when you step through photos or switch between Loupe and Develop. Reconnect offline originals to check focus.
+In Loupe or Develop, choose **Fit**, **100%** or **200%**. At Fit, pause after dragging to see the detail in a tight crop. In Develop, uncropped high ISO RAWs can appear sooner while finer detail fades in (unreleased). With clipping warnings or Reduce Motion on, the opening preview stays until the finer detail is ready. At 100%, one photo pixel fills one screen pixel, including on Retina. Texture and sharpening can respond faster here on RAWs when the colour stays the same (unreleased). Click to zoom in on a detail, then drag to pan. On large photos with Texture and Shadows or Highlights, the first detail can appear sooner when Clarity, Dehaze and Luminance noise reduction are off (unreleased). On Macs with at least 16 GB of memory, nearby detail appears faster as you pan at 100% after an edit, including a gradient. With 24 GB or more, this can extend across the photo and work with Brush and Subject masks too. In Develop, pausing at 100% can also speed up distant moves on an edited RAW on smaller Macs (unreleased). Z or Space switches between the last two sizes. The same area stays in view when you step through photos or switch between Loupe and Develop. Reconnect offline originals to check focus.
 
-Add saves larger previews in the background. Loupe prepares the next two photos and one behind as you browse. On an unedited RAW, **Camera preview** means you’re seeing the camera’s colours. At 100%, Loupe uses that preview only if it covers the full photo. Wait for **Loading 100%** to clear before judging focus.
+On Macs with at least 16 GB of memory, Add can read several photos at once from the internal drive (unreleased). Photos keep their import order. Add saves larger previews in the background. Grid reuses a finished picture when the edits match. On Macs with at least 24 GB of memory, Grid can open several RAWs at once after you pause scrolling (unreleased). With the original connected, Develop and Grid can also reuse a smaller RAW preview after you change the edits (unreleased). Together these extra previews use up to 5 GB or 10% of free space on your Mac, whichever is smaller. The oldest go first. Zooming to 100% and exporting still use the original.
+
+Loupe prepares the next two photos and one behind as you browse. On an unedited RAW, **Camera preview** means you’re seeing the camera’s colours. At 100%, Loupe uses that preview only if it covers the full photo. Wait for **Loading 100%** to clear before judging focus.
 
 **Bursts.** Click **Stack** after import or choose **Photo → Stack Bursts** for the selection, or the current view with one photo selected. flowstate suggests three or more shots from one camera in the same folder, at most 0.35 seconds apart. It needs fractions of a second in the capture times. If you import more frames of a burst later, even from the same card to another folder, it offers to add them to the stack you have, behind the photo on top. After Stop, it waits for the next import and then offers the whole burst. For photos you added before 0.6.0, slow bursts or missing times, select the originals and press ⌘G. Nothing folds away until you ask.
 
@@ -206,6 +208,8 @@ Open **Grain** in Develop and choose **Type**. Try Standard, Speckled or Coarse 
 If Amount is zero, choosing any type except Standard sets it to 25. One Undo takes both changes back. Double-click **Type** to return to Standard and keep Amount, Size and Roughness. Lightroom presets that include grain use Standard.
 
 ### Name, size and post-process exports
+
+Export can work on up to three photos at once, depending on the size of the originals and available memory. Replacements run one at a time.
 
 Export reuses your last settings and folder if available. Save export settings as a preset. If a name is taken, skip the file, add a number or confirm replacement. Replace moves the previous file to the Trash or keeps a numbered copy beside the new file. A completed export offers **Show in Finder** on the status line. Skipped or failed files stay in the summary.
 
@@ -283,7 +287,7 @@ Even with Auto Sync on, only the active photo previews the change. Copy, export 
 
 ### Try a preset on the selection
 
-From 0.6.0, select photos in Library and click **Try**. In Develop, select more than one photo and click **Try** beside a preset. The Grid shows just those photos. Rest the pointer on a preset or use ↑ and ↓ to see it on all of them, then click it or press Return to keep it in view. **Current** shows your saved edits. A RAW can take a few seconds the first time a preset changes its exposure or colour. From 0.7.0, Try opens the rows you can see in full first. Within those rows it favours the photo under the pointer and the current photo. Until then the photo stays dimmed, with a progress mark. From 0.7.0, if a mask changes Exposure, you may see **Quick preview** while the highlights update from the original RAW. If you are in Compare, press G first.
+From 0.6.0, select photos in Library and click **Try**. In Develop, select more than one photo and click **Try** beside a preset. The Grid shows just those photos. Rest the pointer on a preset or use ↑ and ↓ to see it on all of them, then click it or press Return to keep it in view. **Current** shows your saved edits. A RAW can take a few seconds the first time a preset changes its exposure or colour. From 0.7.0, Try opens the rows you can see in full first. Within those rows it favours the photo under the pointer and the current photo. Until then the photo stays dimmed, with a progress mark. On Macs with at least 24 GB of memory, Try can show the first RAW sooner in a selection of RAWs (unreleased). From 0.7.0, if a mask changes Exposure, you may see **Quick preview** while the highlights update from the original RAW. If you are in Compare, press G first.
 
 Click a photo to leave it out and click again to include it. **Apply** or ⌘Return saves the rest together, and one ⌘Z takes it all back. Esc leaves without saving anything. Offline photos are skipped, as are photos that change while you look. So is a photo that can’t be shown with a preset, until you open Try again. Each one says why. Only the top photo of a closed stack gets the preset, so open the stack first to include the others. Masks in a preset are added to the ones a photo already has.
 

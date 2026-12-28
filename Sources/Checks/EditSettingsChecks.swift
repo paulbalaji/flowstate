@@ -502,13 +502,17 @@ extension Checks {
             try expect(try difference(tile, whole, scaled: true).size < 2,
                        "\(url.lastPathComponent) keeps the white background in the grid after an exposure edit")
 
+            // Grid saves its finished picture a moment later. Wait for it, or the result depends on how fast this Mac is.
+            await engine.tilesSaved()
             let away = url.appendingPathExtension("away")
             try FileManager.default.moveItem(at: url, to: away)
             defer { try? FileManager.default.moveItem(at: away, to: url) }
             let reopened = Imaging(previews: folder)
-            for preview in [try await reopened.load(photo, edge: 2048), try await reopened.thumbnail(photo)] {
-                try expect(preview.outdated && bytes(preview.image)[0] >= 250,
-                           "\(url.lastPathComponent) marks the offline approximation and keeps its clear corner white")
+            let large = try await reopened.load(photo, edge: 2048), grid = try await reopened.thumbnail(photo)
+            try expect(large.outdated, "\(url.lastPathComponent) marks the offline approximation")
+            try expect(!grid.outdated, "\(url.lastPathComponent) shows its finished Grid picture offline without a mark")
+            for (name, preview) in [("large picture", large), ("Grid picture", grid)] {
+                try expect(bytes(preview.image)[0] >= 250, "\(url.lastPathComponent) keeps its clear corner white in the offline \(name)")
             }
         }
     }
@@ -529,6 +533,7 @@ extension Checks {
     // JPEG, HEIC, PNG and TIFF keep their own colours without edits, and Develop
     // shows what the JPEG export will contain.
     private static func pictureChecks(_ engine: Imaging, folder: URL) async throws {
+        let viewer = Imaging(previews: folder, memory: 16 << 30)
         for (type, space, depth) in [(UTType.jpeg, CGColorSpace.sRGB, 8), (.heic, CGColorSpace.displayP3, 8),
                                      (.png, CGColorSpace.adobeRGB1998, 16), (.tiff, CGColorSpace.rommrgb, 16)] {
             let name = type.preferredFilenameExtension ?? "", url = folder.appending(path: "chart." + name)
@@ -557,6 +562,20 @@ extension Checks {
             }
             photo.edits = Edits()
             try await maskChecks(photo, engine: engine, folder: folder, label: name)
+
+            // Move within the same saved area after a turn and crop. Compare
+            // every 16-bit channel with an independent draw at the new position.
+            photo.edits = try editFixture([.crop, .shadows, .grain, .sharpening])
+            let centre = CGRect(x: 540, y: 510, width: 180, height: 120)
+            let next = centre.offsetBy(dx: 96, dy: 0)
+            _ = try await viewer.nativeImage(photo, rect: centre, pan: true)
+            await viewer.engine.retainOnly(photo.digest)
+            let saved = await viewer.engine.hasPanDetail
+            guard let moved = try await viewer.nativeImage(photo, rect: next, pan: true)?.dataProvider?.data,
+                  let fresh = try await viewer.nativeImage(photo, rect: next)?.dataProvider?.data else {
+                throw Failure("Missing full-size section")
+            }
+            try expect(saved && moved as Data == fresh as Data, "\(name) keeps the same detail after a pan on a turned crop")
         }
     }
 

@@ -217,7 +217,12 @@ can finish while a second request for the same digest starts. The median
 gap from the last required open to the flush was only 22 ms. The old
 one-second difference is not a fixed cost of drawing a preset.
 
-### Keep two opens for a cold Try
+### Opening RAWs in Try
+
+On Macs with at least 24 GiB, when the selection needs only reduced RAWs, open the first alone to get it on screen sooner, then allow up to three under the shared photo budget.
+Other selections still allow two. The measurements below predate GPU reconstruction.
+
+### Earlier trial with four opens
 
 | Twelve distinct originals | Two | Up to four |
 |---|---:|---:|
@@ -392,3 +397,83 @@ The final comparison alternated the original and second trial with identical ins
 Full corrected RGB16 Wyhash values matched on L1000161, Nikon_ZR_FX_L, ddddavid_95A1895 and ILCE-7M4_ISO_100_14bits_Compressed_RAW. Excluded pblog_nikon_zr_02 (High Efficiency★, status 12 before correction). The regression test hashes the float output for the four lens fits on synthetic odd crops, both phase grids, four orientations and one, three and five strip jobs. No tuning or Lightroom comparison.
 
 Keep the tap order and separate rounding of products and sums. See the Apple Silicon CPU Optimization Guide 5.0 §§3.5.4 and 3.5.7, the [Arm Neon reference](https://arm-software.github.io/acle/neon_intrinsics/advsimd.html) for FMLA and FRINTM, and [Zig 0.17.1](https://ziglang.org/documentation/0.17.1/#mulAdd) for fused rounding. The M1-targeted build emitted paired multiplies and adds separately.
+
+## Sharing memory across photos (#140)
+
+Develop starts immediately. Grid and Try take the next places, then Add and export, then background previews.
+The process budget is 2.5 GB below 16 GiB of RAM, 5 GB from 16 GiB, 8 GB from 24 GiB and 12 GB from 36 GiB.
+Memory pressure, serious heat or Low Power Mode restrict queued work to one photo at a time.
+Export allows up to three originals at 64 bytes per pixel before resizing. Replacements stay serial. The worker gives back its memory allowance once it has flushed and verified the temporary file, before moving the previous file to the Trash.
+Release RGB scratch before converting the finished picture. TIFF and Find Original share the conversion.
+Below 16 GiB, a rendered export releases cached native samples. The canvas and visible tile stay on screen. A later pan can read the original again.
+
+Only Develop needs the unfiltered camera pixels to change colour noise reduction again. Export releases them and the file bytes before rendering.
+Releasing the RAW only at sRGB conversion still peaked at 2,662 MB with the 8 GB budget. Lowering Core Image’s memory target reached 2,518 MB. Converting in strips changed 14 of 20 JPEGs.
+
+### Opening RAWs
+
+Bayer reconstruction pairs neighbouring estimates of green but keeps each site's direction and noise decisions. Check the sample range in blocks before writing RGB.
+Skip redundant fills for Q3 mosaics, camera planes and long lossless JPEG scans.
+The R6 Mark III reads independent full-size C-RAW bands in parallel. The 5D Mark IV decodes reduced JPEG ranges into spare RGB storage. Uncertain joins use serial decoding.
+
+### Adding photos and drawing Grid
+
+From 16 GiB, Add prepares up to four new photos on one internal volume. It rechecks stamps and saves each family in order with its latest edits.
+External, mixed or removable drives, batches with known files and originals over 128 MiB keep one reader.
+Keep ImageIO's thumbnail choice because a smaller embedded JPEG can be a mask.
+
+Loupe and the editable RAW preview share one decode after Add. The preview stores the reduced camera frame before repairs, checked against the original and its timestamps.
+Coarse timestamps, damage or memory pressure prevent reuse. Each RAW preview uses at most 10 MB and shares the [space limit](zig.md#saved-previews) with finished Grid pictures.
+Keep Try's direct reduction. Halving the preview softens fine lines when its short side is odd.
+
+Grid reuses the original for a settled tile instead of opening it twice. Up to three JPEGs can draw together.
+From 24 GiB, once a tile has waited for stillness, Grid can open two more RAWs while it processes another. Each read needs its own place in the photo budget. Even an admitted tile yields to the canvas before opening a RAW and after an overlapping read. A decode already in progress finishes before checking cancellation.
+A missing filmstrip preview waits for a pause in Develop redraws to leave the slider responsive.
+
+### Editing and moving at 100%
+
+Fit can show the reduced RAW while native detail finishes. Keep the opening cover for crops, clipping warnings and Reduce Motion.
+Below 16 GiB, Fit leaves the full decode for native detail to make room for export.
+After 250 ms at Fit, Develop can prepare a RAW for zoom at preview priority. Zoom joins that read. Moving on cancels it without blocking the next canvas. Low Power Mode and serious thermal pressure skip it.
+Reuse unchanged colour during Texture and sharpening drags. A distant pan can reuse finished tone and noise guides for the same RAW and edits.
+When wider filters allow, run Texture on just the section with a 21 px margin.
+
+Keep up to one quarter of a developed picture, including gradients, at 16 GiB, or a whole frame from 24 GiB when a filter already needed it.
+Brush and Subject need the whole finished image. From 24 GiB, reuse that image after verifying the original again.
+Limit this to 65 MP, charge the saved region to the shared budget and release it under memory pressure.
+
+### Large projects
+
+Photo records share storage until edited. Compare uses Grid's index for one or two photos and keeps its own order during Add or in stacks.
+Use existing coverage for a single brush or Subject overlay, and reuse the open camera frame for guided brushes.
+When switching brushes, verify the RAW again and reuse the open mask’s edge guide if its digest matches. Follow Edges samples the original before edits or repairs.
+
+Shift with a flag or rating remembers the next photo by ID and uses the visible index after the mark changes the order or filter.
+Keep edits with each record. Deferring reads saved little, and Grid uses them for marks and previews.
+Both isolated SwiftUI cells and an AppKit scroll view missed 8.3 ms per arrow step.
+Preset discovery stays off the main thread. Scanning overlapped the first rating and Exposure drag.
+
+For #141, measure the native profile through delivery directly. Scaling an idle Fit by pixel count overstates the work.
+
+### Full-size edits on Metal
+
+First zoom and full export share Metal passes through Dehaze on large photos with Highlights, Shadows, Clarity or Dehaze.
+Measure Clarity after Texture to preserve strong edits at 100%. The tone pyramid, a 256-row Texture buffer and the Clarity grid reuse one allocation.
+Glow keeps its CPU stages. Retry a failed command once from the original input and report a second failure.
+
+### Export memory
+
+For TIFF, convert 256 rows at a time to bound temporary storage, take the Find Original signature from those pages, then encode to a page-backed buffer.
+
+Keep JPEG on the deferred Core Image input. Materialising the input changed the encoder. Converting a second time for the signature saved one-photo memory but live malloc allocations grew from 20 to 45 MB between the sixth and 144th export against 16 to 18 MB without it. All 20 JPEGs matched when we removed that extra conversion.
+
+### RAW reconstruction
+
+The Mac reconstructs aligned RGGB samples in Metal. Green and direction estimates expire before the lens pass. The rectilinear crop takes the decoder’s stride, active bounds and calibration, with the interpolation phases shared with Zig. Start the first pipelines at launch. A failed command gets one retry with the immutable input, then the photo reports an error. Linux and reference tests keep the Zig implementation. Threadgroups follow the pipeline’s width and limit. A one-row grid, including the meter reductions, gets a single row per group.
+Compare Metal against Zig with clipped, tiny, wide and odd mosaics starting partway into a page, as in CR2. Check lens sampling in both orientations on a strided crop, including a warp outside the sensor.
+
+Meter the unfiltered camera samples once with an exact histogram of 8 × 8 green sums. Zig reads three numbers for the tone tables. The colour noise passes then write an immutable camera buffer lent directly to native Develop. Repaired or reduced frames have their own storage. No second full-size camera copy is needed for the handoff. Decoding, sensor calibration and the special camera corrections still use the processor.
+
+Share one Metal queue across reconstruction and passes that borrow photo buffers. A new queue for each pass let three export workers compete with the canvas, taking Exposure p95 from 14.87 to 19.45 ms. With the shared queue, p95 was 14.36 ms against 15.64 ms for the original renderer in six pairs of 120 frames during nine exports.
+
+On M5 Pro, sharing Bayer neighbours across 2 × 2 or 4 × 1 outputs per thread cut the colour pass from 698 ms to 294 or 329 ms across 35 RAWs. Keep one output per thread. Grid 50 fell only from 6.74 to 6.40 seconds, short of the 10% goal.

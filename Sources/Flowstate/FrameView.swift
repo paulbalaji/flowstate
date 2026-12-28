@@ -361,7 +361,10 @@ private struct DevelopPhoto: View {
                     developing: developing, scrubbing: scrubbing, previewing: previewing, covered: opening != nil,
                     hidden: crop != nil && whole != nil, viewport: pixels, canvas: dimensions,
                     zoom: native == nil && opening == nil ? 0 : zoom,
-                    live: masks?.brush.frame, prepared: { frame, full in
+                    live: masks?.brush.frame,
+                    canPan: main && openingIn != nil && zoom == 1 && !previewing,
+                    editing: openingIn?.holdingDrag == true || masks?.sliding == true,
+                    prepared: { frame, full in
             let preview = CGSize(width: frame.width, height: frame.height)
             if size != preview { size = preview }
             if native != full { native = full }
@@ -403,6 +406,7 @@ private struct Thumbnail: View {
     let trial: PresetTrial?
     let tried: PresetTrial?
     private let edge = 640
+    private static let settleDelay = Duration.milliseconds(600)
     @ViewState private var rendered: (request: Request, preview: Imaging.Preview, revision: Int)?
     @ViewState private var draft: (request: Request, preview: Imaging.Preview)?
     /// With the revision it failed at if the original was away, so that it tries again.
@@ -495,9 +499,9 @@ private struct Thumbnail: View {
             do {
                 let result: Imaging.Preview
                 // A copy that finds its picture in memory needs the saved file too. The grid notes that.
-                if let ready { result = trial == nil && photo.isRaw ? (try? await engine.thumbnail(photo)) ?? ready : ready }
+                if let ready { result = trial == nil && (photo.isRaw || photo.edits != photo.initialEdits) ? (try? await engine.thumbnail(photo)) ?? ready : ready }
                 else if let trial { result = try await draw(trial, request: request) }
-                else { result = try await engine.thumbnail(photo) }
+                else { result = try await engine.thumbnail(photo, settle: .now + Self.settleDelay) }
                 try Task.checkCancellation()
                 #if TIMING
                 if ready == nil { WindowTiming.rendered(result.image, input: input, requested: requested) }
@@ -507,9 +511,9 @@ private struct Thumbnail: View {
                 try? await trial?.prepare(photo)
                 // Leave embedded thumbnails alone while browsing. Once edited
                 // or opened in Develop, share the settled picture when idle.
-                if trial == nil, result.source == .rendered, photo.edits != photo.initialEdits || engine.hasEngineFrame(photo), engine.needsFit(photo) {
-                    try await Task.sleep(for: .milliseconds(600))
-                    if let settled = try await engine.settledThumbnail(photo) {
+                if trial == nil, !result.settled, result.source == .rendered, photo.edits != photo.initialEdits || engine.hasEngineFrame(photo), engine.needsFit(photo) {
+                    try await Task.sleep(for: Self.settleDelay)
+                    if let settled = try await engine.settledThumbnail(photo, after: result) {
                         try Task.checkCancellation()
                         rendered = (request, settled, originalRevision)
                     }

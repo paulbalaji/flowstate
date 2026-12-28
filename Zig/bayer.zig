@@ -183,7 +183,21 @@ fn interpolate(levels: Levels, raw: []const u16, width: usize, height: usize, ou
     else
         src - dst < std.mem.sliceAsBytes(output).len;
     if (overlaps) return error.OverlappingBuffers;
-    for (raw) |sample| if ((!levels.allow_zero and sample == 0) or sample > levels.white) return error.InvalidSample;
+    // Check the whole range before writing any pixels. Keep independent
+    // minima and maxima across a block so the scan can use vector loads.
+    if (!levels.allow_zero or levels.white < 65535) {
+        const Block = @Vector(32, u16);
+        var low: Block = @splat(65535);
+        var high: Block = @splat(0);
+        var rest = raw;
+        while (rest.len >= 32) : (rest = rest[32..]) {
+            const samples: Block = rest[0..32].*;
+            low = @min(low, samples);
+            high = @max(high, samples);
+        }
+        if ((!levels.allow_zero and @reduce(.Min, low) == 0) or @reduce(.Max, high) > levels.white) return error.InvalidSample;
+        for (rest) |sample| if ((!levels.allow_zero and sample == 0) or sample > levels.white) return error.InvalidSample;
+    }
 
     const frame = Frame{
         .levels = levels,
@@ -195,9 +209,47 @@ fn interpolate(levels: Levels, raw: []const u16, width: usize, height: usize, ou
         .noise = settings.noise,
         .directions = settings.directions,
     };
+    if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test)
+        return reconstructMetal(&frame);
     const parallel = raw.len >= 256 * 1024;
     runPass(.green, &frame, parallel);
     runPass(.colour, &frame, parallel);
+}
+
+const Sensor = extern struct {
+    width: u32,
+    height: u32,
+    black: i32,
+    white: i32,
+    red: f32,
+    blue: f32,
+    iso: f32,
+    strength: f32,
+    chroma: f32,
+    shared: u32,
+    low: u32,
+};
+
+extern fn sg_metal_bayer(raw: [*]const u16, rgb: [*][3]u16, sensor: *const Sensor, mode: u32) bool;
+
+fn reconstructMetal(frame: *const Frame) !void {
+    if (frame.raw.len > std.math.maxInt(i32) / 3) return error.InvalidDimensions;
+    const levels = frame.levels;
+    const sensor = Sensor{
+        .width = @intCast(frame.width),
+        .height = @intCast(frame.height),
+        .black = levels.black,
+        .white = levels.white,
+        .red = @floatCast(frame.neutral[0]),
+        .blue = @floatCast(frame.neutral[2]),
+        .iso = @floatFromInt(frame.noise.iso),
+        .strength = @floatCast(isoStrength(frame.noise.iso)),
+        .chroma = @floatCast(frame.noise.colourStrength()),
+        .shared = @intFromBool(frame.directions == .shared and levels.relative),
+        .low = @intFromBool(frame.noise.low_iso_colour),
+    };
+    const mode: u32 = if (levels.relative) 1 else if (levels.profile_green) 3 else if (levels.edge_green) 2 else 0;
+    if (!sg_metal_bayer(frame.raw.ptr, frame.output.ptr, &sensor, mode)) return error.Metal;
 }
 
 const Frame = struct {
@@ -263,6 +315,8 @@ fn greenStrip(levels: Levels, frame: *const Frame, begin: usize, end: usize, sta
             while (next <= y + 2) : (next += 1)
                 cache.fill(levels, frame, start, stop, next);
         }
+        var pending_x: usize = 0;
+        var pending: u16 = undefined;
         for (start..stop) |x| {
             const left2, const left, _, const right, const right2 = neighbors(x, width);
             const c: i32 = rows[2][x];
@@ -276,8 +330,17 @@ fn greenStrip(levels: Levels, frame: *const Frame, begin: usize, end: usize, sta
                 const green = if ((levels.relative or levels.edge_green) and interior and c != levels.white) green: {
                     const code = if (pooled and x >= 4 and x + 4 < width)
                         cache.twice(levels, noise, x - start, y)
-                    else
-                        direction(levels, c, frame.directionRatio(y), noise, rows, x).direct(levels, noise);
+                    else if (x == pending_x)
+                        pending
+                    else direct: {
+                        // A clipped or pooled second site ignores its cached estimate.
+                        const step: usize = if (x + 4 < width) 2 else 0;
+                        const d = direction(levels, frame.directionRatio(y), noise, rows, x, step);
+                        const values = d.direct(levels, noise);
+                        pending_x = x + step;
+                        pending = values[1];
+                        break :direct values[0];
+                    };
                     // Both fades can apply on a saturated coloured edge.
                     const shadow = if (code < 1024) blend(greenEstimate(levels, c, n, h, v, true), code, code) else code;
                     const headroom = 65535 - measured;
@@ -353,65 +416,88 @@ fn colourRows(comptime phase: usize, frame: *const Frame, begin: usize, end: usi
     }
 }
 
-// Work in positive camera codes, retaining a pedestal to limit shadow gain.
-fn lifted(levels: Levels, code: i32) f64 {
-    return @as(f64, @floatFromInt(@max(0, code - levels.black))) + 192;
+// Two sites of the same colour, two columns apart. Repeat the last
+// site for an unpaired tail so both lanes always have a valid halo.
+const Pair = @Vector(2, f64);
+
+inline fn both(value: f64) Pair {
+    return @splat(value);
+}
+
+inline fn lifted(levels: Levels, row: []const u16, x: usize, step: usize) Pair {
+    const codes: @Vector(2, i32) = .{ row[x], row[x + step] };
+    const black: @Vector(2, i32) = @splat(levels.black);
+    return @as(Pair, @floatFromInt(@max(codes, black) - black)) + both(192);
 }
 
 const Estimate = struct {
-    value: f64,
-    cost: f64,
+    value: Pair,
+    cost: Pair,
 
-    fn along(levels: Levels, centre: f64, n: f64, noise: Q3Noise, offset: f64, a: u16, b: u16, l: u16, r: u16) Estimate {
-        const gl = lifted(levels, a);
-        const gr = lifted(levels, b);
-        const cl = lifted(levels, l) + offset;
-        const cr = lifted(levels, r) + offset;
+    inline fn along(centre: Pair, n: f64, noise: Q3Noise, gl: Pair, gr: Pair, cl: Pair, cr: Pair) Estimate {
         const green = @sqrt(gl * gr);
         const colour = @sqrt(cl * cr);
         const delta = centre - colour;
         // Trust the colour ratio more where green rises above the
         // estimated noise floor. Keep a third of the shift in shadows.
-        const signal = green - 192;
+        const signal = green - both(192);
         const floor = @as(f64, @floatFromInt(noise.iso)) / 4;
-        const w = if (noise.iso != 0) signal * signal / (signal * signal + floor * floor) else 0;
+        const w = if (noise.iso != 0) signal * signal / (signal * signal + both(floor * floor)) else both(0);
         // A smaller curvature correction limits chroma errors where
         // the same green estimate feeds the missing red or blue.
-        const exponent = (n + isoStrength(noise.iso) * ((1 + 2 * w) / 3) * (1 - n)) / 2;
-        const q = exponent * (1 - noise.colourStrength() / 8);
+        const exponent = (both(n) + both(isoStrength(noise.iso)) * ((both(1) + both(2) * w) / both(3)) * both(1 - n)) / both(2);
+        const q = exponent * both(1 - noise.colourStrength() / 8);
         // First-order rational approximation of (centre/colour)^q
         // about unity, matching its linear and quadratic terms.
-        const gain = 1 + q * delta / (colour + 0.5 * (1 - q) * delta);
-        const slope = 2 * (gl - gr) / (gl + gr);
-        const mismatch = slope - 2 * (cl - cr) / (cl + cr);
-        const bend = 4 * delta / (centre + colour);
+        const gain = both(1) + q * delta / (colour + both(0.5) * (both(1) - q) * delta);
+        const slope = both(2) * (gl - gr) / (gl + gr);
+        const mismatch = slope - both(2) * (cl - cr) / (cl + cr);
+        const bend = both(4) * delta / (centre + colour);
         const change = @abs(slope) + @max(@abs(mismatch), @abs(bend));
         return .{ .value = green * gain, .cost = change };
     }
 };
 
 const Direction = struct {
-    h: f64,
-    v: f64,
-    wh: f64,
-    wv: f64,
+    h: Pair,
+    v: Pair,
+    wh: Pair,
+    wv: Pair,
 
-    fn direct(d: Direction, levels: Levels, noise: Q3Noise) u16 {
-        return relativeGreen(levels, noise, d.h, d.v, (d.h * d.wh + d.v * d.wv) / (d.wh + d.wv));
+    inline fn direct(d: Direction, levels: Levels, noise: Q3Noise) [2]u16 {
+        const mean = (d.h * d.wh + d.v * d.wv) / (d.wh + d.wv);
+        var values: [2]u16 = undefined;
+        inline for (0..2) |i| values[i] = relativeGreen(levels, noise, d.h[i], d.v[i], mean[i]);
+        return values;
     }
 };
 
-fn direction(levels: Levels, c: i32, n: f64, noise: Q3Noise, rows: [5][]const u16, x: usize) Direction {
+inline fn direction(levels: Levels, n: f64, noise: Q3Noise, rows: [5][]const u16, x: usize, step: usize) Direction {
     // In noisy Q3 frames, match the colour pedestal to the
     // as-shot neutral and move the curvature exponent towards 1/2.
-    const strength = isoStrength(noise.iso);
-    const offset = 192 * (n - 1) * strength;
-    const centre = lifted(levels, c) + offset;
-    const h = Estimate.along(levels, centre, n, noise, offset, rows[2][x - 1], rows[2][x + 1], rows[2][x - 2], rows[2][x + 2]);
-    const v = Estimate.along(levels, centre, n, noise, offset, rows[1][x], rows[3][x], rows[0][x], rows[4][x]);
+    const offset = both(192 * (n - 1) * isoStrength(noise.iso));
+    const centre = lifted(levels, rows[2], x, step) + offset;
+    const h = Estimate.along(
+        centre,
+        n,
+        noise,
+        lifted(levels, rows[2], x - 1, step),
+        lifted(levels, rows[2], x + 1, step),
+        lifted(levels, rows[2], x - 2, step) + offset,
+        lifted(levels, rows[2], x + 2, step) + offset,
+    );
+    const v = Estimate.along(
+        centre,
+        n,
+        noise,
+        lifted(levels, rows[1], x, step),
+        lifted(levels, rows[3], x, step),
+        lifted(levels, rows[0], x, step) + offset,
+        lifted(levels, rows[4], x, step) + offset,
+    );
     // Use a common floor when neither axis is resolved. On a sharp
     // stripe a flat axis should win without contamination from across it.
-    const floor = @max(0, 0.375 - @max(h.cost, v.cost));
+    const floor = @max(both(0), both(0.375) - @max(h.cost, v.cost));
     const wh = @max(floor, v.cost) * @max(floor, v.cost);
     const wv = @max(floor, h.cost) * @max(floor, h.cost);
     return .{ .h = h.value, .v = v.value, .wh = wh, .wv = wv };
@@ -431,9 +517,14 @@ const Directions = struct {
         const ratio = frame.directionRatio(y);
         // Clipped sites still vote, even though their own output uses the fallback.
         var x = @max(start -| 2, 2) + (y & 1);
-        while (x < @min(stop + 2, w - 2)) : (x += 2) {
-            const d = direction(levels, rows[2][x], ratio, frame.noise, rows, x);
-            self.ring[y % 5][(x + 2 - start) / 2] = .{ .h = d.h, .v = d.v, .share = d.wh / (d.wh + d.wv) };
+        const end = @min(stop + 2, w - 2);
+        while (x < end) : (x += 4) {
+            const step: usize = if (x + 2 < end) 2 else 0;
+            const d = direction(levels, ratio, frame.noise, rows, x, step);
+            const share = d.wh / (d.wh + d.wv);
+            const i = (x + 2 - start) / 2;
+            self.ring[y % 5][i] = .{ .h = d.h[0], .v = d.v[0], .share = share[0] };
+            if (step != 0) self.ring[y % 5][i + 1] = .{ .h = d.h[1], .v = d.v[1], .share = share[1] };
         }
     }
 
@@ -718,6 +809,20 @@ test "invalid dimensions, overlapping storage and invalid samples leave output i
     for ([_]u16{ 0, 16384 }) |bad| {
         raw[3] = bad;
         try testing.expectError(error.InvalidSample, demosaic(&raw, 2, 2, &rgb, test_neutral));
+    }
+    try testing.expectEqual(original, rgb);
+}
+
+test "out-of-range samples anywhere in an odd mosaic fail before interpolation" {
+    var raw: [9 * 9]u16 = @splat(512);
+    var rgb: [raw.len][3]u16 = @splat(@splat(123));
+    const original = rgb;
+    for (&raw) |*sample| {
+        sample.* = 0;
+        try testing.expectError(error.InvalidSample, demosaic(&raw, 9, 9, &rgb, test_neutral));
+        sample.* = 16384;
+        try testing.expectError(error.InvalidSample, rggb(&raw, 9, 9, &rgb, test_neutral, 512, 16383));
+        sample.* = 512;
     }
     try testing.expectEqual(original, rgb);
 }
@@ -1083,4 +1188,126 @@ test "full-scale Bayer neighbours preserve a white patch including the mirrored 
     var out: [64][3]u16 = undefined;
     try rggb(&white, 8, 8, &out, @splat(1), 0, 65535);
     for (out) |rgb| try std.testing.expectEqual([3]u16{ 65535, 65535, 65535 }, rgb);
+}
+
+test "Bayer reconstruction preserves RGB16 across camera modes, phases and strip boundaries" {
+    const Case = struct {
+        levels: Levels,
+        directions: DirectionMode = .local,
+        noise: Q3Noise = .{},
+        hash: u64,
+    };
+    const cases = [_]Case{
+        // Q3, ZR (both passes), R6 III, α7 IV, 5D IV, GR III and iPhone mosaic.
+        .{ .hash = 0x15ec416a114a3dc1, .levels = .{ .black = 512, .relative = true }, .directions = .shared, .noise = .{ .iso = 1600, .colour = true, .low_iso_colour = true } },
+        .{ .hash = 0xd7d783af3e044117, .levels = zr_levels },
+        .{ .hash = 0x5d0c987c1b47ca79, .levels = .{ .black = 1008, .relative = true }, .directions = .shared },
+        .{ .hash = 0x6af14ee107fa2251, .levels = .{ .black = 512, .white = 13995, .relative = true, .allow_zero = true } },
+        .{ .hash = 0xbe9c35a120519aff, .levels = .{ .black = 512, .white = 16380, .allow_zero = true } },
+        .{ .hash = 0xf31b6f0c01642022, .levels = .{ .black = 2048, .relative = true } },
+        .{ .hash = 0xd035530e5b370fb, .levels = .{ .black = 64, .white = 16314, .allow_zero = true, .edge_green = true, .profile_green = true } },
+        .{ .hash = 0x667949692a52ec63, .levels = .{ .black = 0, .white = 65535, .allow_zero = true } },
+    };
+    const w = 523;
+    const h = 257;
+    const raw = try testing.allocator.alloc(u16, w * (h + 1) + 1);
+    defer testing.allocator.free(raw);
+    const rgb = try testing.allocator.alloc([3]u16, raw.len);
+    defer testing.allocator.free(rgb);
+    for (cases) |case| {
+        const levels = case.levels;
+        const white: u16 = @intCast(levels.white);
+        const black: u16 = @intCast(levels.black);
+        for (raw, 0..) |*sample, i| sample.* = switch (i % 23) {
+            0 => if (levels.allow_zero) 0 else 1,
+            1 => black,
+            2 => white,
+            3 => white - 1,
+            else => @intCast(1 + (i * 3571) % white),
+        };
+        for ([_]bool{ false, true }) |parallel| {
+            var digest = std.hash.Wyhash.init(0);
+            // The two heights request three and five jobs, or one in serial.
+            for ([_]usize{ 129, h }) |height| {
+                for (0..4) |phase| {
+                    // Move the scene by one row and/or column under the fixed RGGB grid.
+                    const start = (phase / 2) * w + phase % 2;
+                    const size = w * height;
+                    const frame = Frame{
+                        .levels = levels,
+                        .raw = raw[start..][0..size],
+                        .width = w,
+                        .height = height,
+                        .output = rgb[0..size],
+                        .neutral = .{ 0.431, 1, 0.617 },
+                        .noise = case.noise,
+                        .directions = case.directions,
+                    };
+                    runPass(.green, &frame, parallel);
+                    runPass(.colour, &frame, parallel);
+                    digest.update(std.mem.sliceAsBytes(frame.output));
+                }
+            }
+            try testing.expectEqual(case.hash, digest.final());
+        }
+    }
+}
+
+test "Metal reconstruction matches Zig across sensor levels and interpolation modes" {
+    if (comptime @import("builtin").os.tag != .macos) return error.SkipZigTest;
+    try std.testing.expect(@import("preview.zig").sg_metal_available());
+    try compareMetal(67, 265);
+    try compareMetal(2, 2);
+    try compareMetal(8193, 5);
+}
+
+fn compareMetal(width: usize, height: usize) !void {
+    const allocator = std.heap.page_allocator;
+    // A decoder may skip optical black rows before the active mosaic.
+    const storage = try allocator.alloc(u16, width * height + 2);
+    defer allocator.free(storage);
+    const raw = storage[2..];
+    const reference = try allocator.alloc([3]u16, raw.len);
+    defer allocator.free(reference);
+    const output = try allocator.alloc([3]u16, raw.len);
+    defer allocator.free(output);
+
+    const layouts = [_]Levels{
+        q3_levels,                                                                   zr_levels,
+        .{ .black = 512, .relative = true },                                         .{ .black = 1008, .relative = true },
+        .{ .black = 2048, .white = 14351, .relative = true },                        .{ .black = 64, .white = 16314, .edge_green = true },
+        .{ .black = 64, .white = 16314, .edge_green = true, .profile_green = true }, .{ .black = 0, .white = 65535 },
+    };
+    for (layouts) |levels| {
+        const white: usize = @intCast(levels.white);
+        for (raw, 0..) |*sample, i| {
+            sample.* = @intCast(switch (i % 53) {
+                0 => white,
+                1 => 0,
+                else => (i * 1543 + i / width * 75) % white,
+            });
+        }
+        for ([_]DirectionMode{ .local, .shared }) |mode| {
+            const frame = Frame{
+                .levels = levels,
+                .raw = raw,
+                .width = width,
+                .height = height,
+                .output = reference,
+                .neutral = .{ 0.42, 1, 0.63 },
+                .noise = if (mode == .shared) .{ .low_iso_colour = levels.black == 512 } else .{ .iso = 3200, .colour = true },
+                .directions = mode,
+            };
+            runPass(.green, &frame, false);
+            runPass(.colour, &frame, false);
+            var gpu = frame;
+            gpu.output = output;
+            try reconstructMetal(&gpu);
+            for (reference, output, 0..) |expected, actual, i| {
+                const measured = (i % width & 1) + (i / width & 1);
+                try std.testing.expectEqual(expected[measured], actual[measured]);
+                for (expected, actual) |a, b| try std.testing.expect(@abs(@as(i32, a) - b) <= 8);
+            }
+        }
+    }
 }

@@ -1,3 +1,4 @@
+import CoreImage
 import CryptoKit
 import Foundation
 import GrainZig
@@ -260,8 +261,7 @@ private func replace(_ url: URL, confirmed: FileStamp, previousDigest: String,
         // FAT32 can report a successful swap while overwriting the old file.
         let folder = URL(filePath: url.deletingLastPathComponent().path, directoryHint: .isDirectory)
         let swaps = try folder.resourceValues(forKeys: [.volumeSupportsSwapRenamingKey]).volumeSupportsSwapRenaming == true
-        // A same-size rewrite can share both timestamps on a coarse clock.
-        try await checkConfirmed(requireDigest: confirmed.nanos % 1_000_000 == 0 && confirmed.changeNanos % 1_000_000 == 0)
+        try await checkConfirmed(requireDigest: confirmed.coarseTimes)
         try Task.checkCancellation()
         if !swaps || renameatx_np(directory, staged.lastPathComponent, directory, url.lastPathComponent, UInt32(RENAME_SWAP)) != 0 {
             guard !swaps || errno == ENOTSUP || errno == EOPNOTSUPP else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
@@ -315,11 +315,10 @@ package struct DeliveryReport: Sendable {
         missing.compactMap { item in item.reason.map { "\(item.filename) · \($0)" } }
     }
 
-    fileprivate mutating func finish(_ rendered: Data, picture: Data?, at url: URL, output: Delivery.Output, options: ExportOptions,
-                                        parent: DestinationDirectory,
+    fileprivate mutating func finish(_ data: inout Data, picture: Data?, at url: URL, output: Delivery.Output, options: ExportOptions,
+                                        parent: DestinationDirectory, release: inout (@Sendable () -> Void)?,
                                         didPublish: (@Sendable (Int32) throws -> Void)?, journal: Catalogue.Journal?) async throws {
-        guard !rendered.isEmpty else { throw Failure("The exported file is empty.") }
-        var data = rendered
+        guard !data.isEmpty else { throw Failure("The exported file is empty.") }
         var digest = Data(SHA256.hash(data: data))
         var expected = digest.map { String(format: "%02x", $0) }.joined()
         var lightroom: LightroomCopy?
@@ -360,6 +359,12 @@ package struct DeliveryReport: Sendable {
               stamp.identity == .init(device: info.st_dev, inode: info.st_ino) else {
             throw Failure("File changed during export.")
         }
+        // Only the verified file is needed for replacement. Trash can block
+        // after Stop, so give back both the encoded bytes and the render slot.
+        let bytes = data.count
+        data = Data()
+        release?()
+        release = nil
         func publish() async throws -> (FileStamp, Delivery.PreviousFile?) {
             try Task.checkCancellation()
             if output.replacing == nil, try await journal?.isOriginal(url) == true { throw Failure("Original photo protected.") }
@@ -391,7 +396,7 @@ package struct DeliveryReport: Sendable {
         if let journal {
             do {
                 try await journal.record(output.source, options: options, digest: digest,
-                                         filename: url.lastPathComponent, bytes: data.count, picture: picture)
+                                         filename: url.lastPathComponent, bytes: bytes, picture: picture)
             } catch {
                 recordFailures.append("\(url.lastPathComponent) · File exported, but its record could not be saved. \(error.localizedDescription)")
             }
@@ -624,11 +629,9 @@ package struct DeliveryBatch: Sendable {
     package func workers(memory: UInt64) -> Int {
         // Stop after a confirmed replacement before touching the next file.
         guard replacements.isEmpty else { return 1 }
-        let pixels = plans.flatMap(\.outputs).map {
-            let size = $0.source.width.multipliedReportingOverflow(by: $0.source.height)
-            return size.overflow ? Int.max : size.partialValue
-        }.max() ?? 0
-        return sg_delivery_workers(memory, pixels, Int(Imaging.bytesPerPixel))
+        // Resizing happens after Develop. Account for full originals.
+        let largest = plans.flatMap(\.outputs).map { Double($0.source.width) * Double($0.source.height) }.max() ?? 0
+        return min(count, PhotoBudget.exportWorkers(largest, memory: memory))
     }
 }
 
@@ -769,6 +772,8 @@ extension Imaging {
                 report.skipped.append("\(output.name) · \(skip)")
                 continue
             }
+            var release: (@Sendable () -> Void)? = await startPhoto(output.source, .batch, bytesPerPixel: Int(Self.bytesPerPixel))
+            defer { release?() }
             await journal?.started(output.name)
             do {
                 try Task.checkCancellation()
@@ -788,10 +793,10 @@ extension Imaging {
                         continue
                     }
                 }
-                let (data, picture) = try render(output, options: options)
+                var (data, picture) = try render(output, options: options)
                 guard !location.disconnected else { throw POSIXError(.ENODEV) }
-                try await report.finish(data, picture: picture, at: destination, output: output, options: options,
-                                        parent: parent, didPublish: item.didPublish, journal: journal)
+                try await report.finish(&data, picture: picture, at: destination, output: output, options: options,
+                                        parent: parent, release: &release, didPublish: item.didPublish, journal: journal)
             } catch is CancellationError {
                 report.missing.append(.init(output: output, reason: nil))
             } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
@@ -814,13 +819,23 @@ extension Imaging {
                 // Return the white composite to Core Image so ImageIO keeps the same EXIF fields.
                 let jpeg = try photo.mayHaveAlpha && options.quality == 1 && max(image.width, image.height) > 4096
                     ? context.convert(Self.onWhite(image), format: .RGBA8, space: Self.rgb) : image
-                return (try exportJPEG(jpeg, options: options, metadata: metadata), Picture(jpeg)?.signature)
+                let data = try exportJPEG(jpeg, options: options, metadata: metadata)
+                // Find Original compares a 512 px picture. Reduce before converting to grey.
+                let thumbnail = try Self.onWhite(jpeg, maxEdge: 512)
+                return (data, Picture(thumbnail)?.signature)
             }
-            guard let space = options.space.space else { throw Failure("\(options.space.rawValue) is unavailable on this Mac.") }
-            let (image, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16, outputSpace: space,
-                                                    includeCredit: options.includeCredit)
+            guard let space = options.space.space, let working = Self.proPhotoSpace() else {
+                throw Failure("\(options.space.rawValue) is unavailable on this Mac.")
+            }
+            // Finish reconstruction before allocating the converted picture.
+            let (image, metadata, signature) = try autoreleasepool {
+                let (source, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16,
+                                                         outputSpace: working, includeCredit: options.includeCredit)
+                let converted = try context.convertedForTIFF(source, space: space)
+                return (converted, metadata, Picture(converted)?.signature)
+            }
             try Task.checkCancellation()
-            return (try exportTIFF(image, metadata: metadata), Picture(image)?.signature)
+            return (try exportTIFF(image, metadata: metadata), signature)
         }
     }
 }
@@ -832,6 +847,9 @@ extension Imaging {
                                     progress: @MainActor @Sendable (Int, [Photo.ID], Set<Photo.ID>) -> Void = { _, _, _ in }) async throws -> [DeliveryReport] {
         await journal?.beginExport(batch.originals)
         let options = batch.options
+        if memory < 16 << 30, options.format != .raw {
+            await releaseNativeSamples()
+        }
         let workers = batch.workers(memory: memory)
         let parent = batch.parent.reconnected(at: batch.location)
         let hold = parent.hold()
@@ -848,7 +866,7 @@ extension Imaging {
                 }
             }
             // Leave the viewer's actor free for navigation and Develop.
-            for _ in 0..<min(workers, batch.count) { submit(Imaging(exportingWith: self)) }
+            for _ in 0..<min(workers, batch.count) { submit(Imaging(sharingContextWith: self)) }
             while let (index, worker, report) = try await group.next() {
                 results[index] = report
                 queue.finish(written: report.written.count, skipped: report.skipped.count, failed: report.missing.count)
@@ -867,5 +885,44 @@ extension Imaging {
             }
             return results
         }
+    }
+}
+
+private extension CIContext {
+    // Bound Core Image scratch space. The signature and TIFF share these pages.
+    func convertedForTIFF(_ picture: CGImage, space: CGColorSpace) throws -> CGImage {
+        if space == picture.colorSpace { return picture }
+        let w = picture.width, h = picture.height
+        let stride = w * 8
+        let pages = try Imaging.allocatePages(h * stride)
+        var pixels = Data(bytesNoCopy: pages, count: h * stride, deallocator: .unmap)
+        try pixels.withUnsafeMutableBytes { buffer in
+            guard let dst = buffer.baseAddress else { throw Failure("Could not create the image.") }
+            for y in Swift.stride(from: 0, to: h, by: 256) {
+                try Task.checkCancellation()
+                try autoreleasepool {
+                    let rows = min(h - y, 256)
+                    guard let strip = picture.cropping(to: CGRect(x: 0, y: y, width: w, height: rows)) else {
+                        throw Failure("Could not create the image.")
+                    }
+                    let image = CIImage(cgImage: strip)
+                    guard let band = createCGImage(image, from: image.extent, format: .RGBA16, colorSpace: space),
+                          let bytes = band.dataProvider?.data, let data = CFDataGetBytePtr(bytes),
+                          band.bytesPerRow >= stride, CFDataGetLength(bytes) >= rows * band.bytesPerRow else {
+                        throw Failure("Could not create the image.")
+                    }
+                    for i in 0..<rows {
+                        memcpy(dst + (y + i) * stride, data + i * band.bytesPerRow, stride)
+                    }
+                }
+            }
+        }
+        let layout = CGBitmapInfo.byteOrder16Little.rawValue | picture.alphaInfo.rawValue
+        guard let provider = CGDataProvider(data: pixels as CFData),
+              let result = CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64,
+                                   bytesPerRow: stride, space: space, bitmapInfo: CGBitmapInfo(rawValue: layout),
+                                   provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        else { throw Failure("Could not create the image.") }
+        return result
     }
 }

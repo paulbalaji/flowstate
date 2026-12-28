@@ -39,6 +39,8 @@ const Plane = struct {
     // Native decoder codes or area averages, in the same units. The
     // reduced handle owns just one plane, including fractional samples.
     storage: []Camera = &.{},
+    // Owned with storage. Derived frames sharing the pages borrow both.
+    buffer: ?*@import("preview.zig").CameraBuffer = null,
     averages: []Linear = &.{},
     floor: f64 = 0,
     pooled: f64 = 0,
@@ -195,6 +197,11 @@ fn cameraTransform(frame: *const Prepared, edits: Settings) !Transform {
     return profileTransform(frame.camera_profile orelse return error.MissingProfile, frame.neutral, edits);
 }
 
+// A failed GPU command says nothing about the file or its compression.
+fn cameraFailure(err: anyerror, status: c_int) c_int {
+    return if (err == error.Metal) 14 else status;
+}
+
 fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
     if (cr2.parse(data)) |input| {
         if (input.multiple) return 11;
@@ -204,7 +211,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         const pair = !options.built_in and input.uprightIso100();
         var shadows = canon.Shadows{};
         const source = canon.cameraFrame(allocator, input, options.imported, options.detail, if (pair) &shadows else null) catch |err| {
-            return if (err == error.ExpectedHighPedestal) 9 else 5;
+            return if (err == error.ExpectedHighPedestal) 9 else cameraFailure(err, 5);
         };
         const curve = pair and !@import("canon_mono.zig").needsShoulder(source.pixels, w, input.neutral);
         frame.* = .{
@@ -231,7 +238,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         // The converted white and exposure are already in the DNG.
         // The second masked decode for native CR2 is unavailable here.
         var file = five;
-        const pixels = file.cameraFrame(allocator) catch return 5;
+        const pixels = file.cameraFrame(allocator) catch |err| return cameraFailure(err, 5);
         frame.* = .{
             .model = .{ .canon5d4 = .{ .orientation = file.rotation.tag(), .high_pedestal = false, .shadows = .{} } },
             .width = w,
@@ -252,7 +259,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         frame.* = .{ .model = .{ .r6 = .{ .cal = cal, .geometry = file.geometry } }, .iso = cal.levels.iso, .noise = cal.noise, .rotation = cal.rotation, .width = w, .height = h, .neutral = cal.neutral, .baseline = cal.baseline };
         frame.colour.storage = allocator.alloc(Camera, w * h) catch return 5;
         frame.colour.floor = r6.prepare(data, &file, options.lens, frame.colour.storage) catch |err| {
-            return if (err == error.UnsupportedLens) 1 else 5;
+            return if (err == error.UnsupportedLens) 1 else cameraFailure(err, 5);
         };
         frame.noise = file.cal.noise;
         return 0;
@@ -273,7 +280,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         };
         if (options.detail and (!options.imported or !@import("gr3_detail.zig").supported(frame.iso, frame.black, frame.white))) return 9;
         const directional = options.imported and (sdr.gr3Shoulder(input.neutral, @exp2(input.baseline), .imported, frame.iso, false) catch return 4) == null;
-        frame.colour.storage = ricoh.cameraFrame(allocator, input, if (directional) .directional else .profile, frame.unmeasured()) catch return 5;
+        frame.colour.storage = ricoh.cameraFrame(allocator, input, if (directional) .directional else .profile, frame.unmeasured()) catch |err| return cameraFailure(err, 5);
         if (options.imported) return 0;
     } else |_| if (@import("iphone_dng.zig").parse(data)) |input| {
         if (options.imported or options.detail) return 8;
@@ -308,7 +315,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .neutral = input.neutral,
             .baseline = input.baseline,
         };
-        frame.colour.storage = input.cameraFrame(allocator) catch return 5;
+        frame.colour.storage = input.cameraFrame(allocator) catch |err| return cameraFailure(err, 5);
         return 0;
     } else |phone_err| if (phone_err == error.UnsupportedOpcode) {
         return 13;
@@ -341,7 +348,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             const w, const h = input.rawSize();
             frame.mosaic = allocator.alloc(u16, w * h) catch return 5;
         }
-        frame.colour.storage = sony.corrected(allocator, &input, mode, if (lens) |*values| values else null, if (frame.mosaic.len != 0) frame.mosaic else null, frame.unmeasured()) catch return 5;
+        frame.colour.storage = sony.corrected(allocator, &input, mode, if (lens) |*values| values else null, if (frame.mosaic.len != 0) frame.mosaic else null, frame.unmeasured()) catch |err| return cameraFailure(err, 5);
         return 0;
     } else |_| if (zr.parse(data)) |input| {
         if (options.detail) return 8;
@@ -358,13 +365,13 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .iso = iso,
         };
         const directions = sdr.zrLosslessDirections(iso, true);
-        frame.colour.storage = zr.cameraFrame(allocator, input, directions, &frame.noise, iso) catch return 5;
+        frame.colour.storage = zr.cameraFrame(allocator, input, directions, &frame.noise, iso) catch |err| return cameraFailure(err, 5);
         if (options.imported) {
             frame.colour.floor = 0.5 * (sdr.estimateBlack(allocator, frame.pixels(frame.colour), frame.sensorWidth(), input.neutral) catch return 6);
             return 0;
         }
-    } else |err| {
-        if (err == error.HighEfficiency) return 12;
+    } else |zr_err| {
+        if (zr_err == error.HighEfficiency) return 12;
         const grid = dng.q3SensorGeometry(data) catch return 1;
         const rotation = @import("raw_rotation.zig").Rotation.fromTag(grid.orientation) catch return 1;
         const w, const h = rotation.size(grid.crop[2], grid.crop[3]);
@@ -383,7 +390,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .iso = iso,
         };
         const colour = sdr.q3Noise(if (options.srgb) .srgb else if (options.imported) .imported else .prophoto, !options.srgb, if (options.srgb) 0 else iso, true);
-        frame.colour.storage = sdr.corrected(allocator, data, grid.grid, cal.neutral, grid.crop[2], grid.crop[3], !options.srgb, colour, frame.unmeasured()) catch return 5;
+        frame.colour.storage = sdr.corrected(allocator, data, grid.grid, cal.neutral, grid.crop[2], grid.crop[3], !options.srgb, colour, frame.unmeasured()) catch |err| return cameraFailure(err, 5);
         if (options.imported or options.srgb) return 0;
         if (!colour.low_iso_colour and bayer.isoStrength(iso) == 0) return 0;
     }
@@ -467,9 +474,14 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
 }
 
 fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize) c_int {
-    frame.meter = tone.estimate(allocator, frame.pixels(frame.colour), frame.sensorWidth()) catch {
+    const pixels = frame.pixels(frame.colour);
+    const reading = if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test)
+        @import("preview.zig").meterCamera(&frame.colour.buffer, pixels, frame.sensorWidth())
+    else
+        tone.estimate(allocator, pixels, frame.sensorWidth());
+    frame.meter = reading catch |err| {
         sg_raw_release(frame);
-        return 6;
+        return cameraFailure(err, 6);
     };
     w.* = frame.width;
     h.* = frame.height;
@@ -500,14 +512,31 @@ pub export fn sg_raw_colour(src: *const Prepared, amount: f32, detail: f32, smoo
             var weights: [3]f32 = undefined;
             for (&weights, 0..) |*v, i| v.* = @floatCast(t.forward[3 + i] / t.neutral[i]);
             const settings = stages.Settings{ .chroma = amount, .chroma_detail = detail, .smoothness = smoothness };
-            const plane = @import("raw_chroma.zig").filter(allocator, pixels, w, model, weights, t.neutral, src.iso, &settings) catch {
+            const plane = @import("raw_chroma.zig").filter(allocator, pixels, w, model, weights, t.neutral, src.iso, &settings, &dst.colour.buffer) catch |err| {
                 allocator.destroy(dst);
-                return 5;
+                return cameraFailure(err, 5);
             };
             if (plane) |data| dst.colour.storage = data;
         }
     }
     out.* = dst;
+    return 0;
+}
+
+// A fresh export frame has no reader that can ask for a different amount.
+// Transfer the filtered pixels before allocating the full-size render.
+pub export fn sg_raw_export_colour(frame: *Prepared, amount: f32, detail: f32, smoothness: f32) c_int {
+    var filtered: ?*Prepared = null;
+    const status = sg_raw_colour(frame, amount, detail, smoothness, &filtered);
+    if (status != 0) return status;
+    const result = filtered.?;
+    if (frame.colour.storage.ptr != result.colour.storage.ptr) {
+        if (frame.colour.buffer) |buffer| buffer.release();
+        frame.colour.buffer = result.colour.buffer;
+        pages.discard(allocator, frame.colour.storage);
+        frame.colour.storage = result.colour.storage;
+    }
+    allocator.destroy(result);
     return 0;
 }
 
@@ -571,6 +600,7 @@ pub export fn sg_raw_repair(src: *const Prepared, set: *const @import("spot_reco
     const dst = allocator.create(Prepared) catch return 4;
     dst.* = src.*;
     dst.source = src;
+    dst.colour.buffer = null;
     dst.cube = null;
     dst.spread = null;
     dst.noise_curve = null;
@@ -593,6 +623,9 @@ pub export fn sg_raw_repair(src: *const Prepared, set: *const @import("spot_reco
 
 pub export fn sg_raw_release(frame: ?*Prepared) void {
     const f = frame orelse return;
+    if (f.colour.buffer) |buffer| {
+        if (f.source == null or f.source.?.colour.buffer != buffer) buffer.release();
+    }
     if (f.source) |src| {
         if (f.colour.storage.ptr != src.colour.storage.ptr) pages.release(Camera, f.colour.storage);
         if (f.colour.averages.ptr != src.colour.averages.ptr) allocator.free(f.colour.averages);
@@ -615,7 +648,7 @@ pub export fn sg_raw_release(frame: ?*Prepared) void {
     allocator.free(f.raw);
     allocator.free(f.mosaic);
     allocator.free(f.colour.averages);
-    allocator.free(f.colour.storage);
+    pages.discard(allocator, f.colour.storage);
     allocator.destroy(f);
 }
 
@@ -720,6 +753,7 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
     dst.mosaic = &.{};
     if (dst.model == .canon5d4) dst.model.canon5d4.shadows.storage = null;
     dst.colour.storage = &.{};
+    dst.colour.buffer = null;
     dst.colour.averages = allocator.alloc(Linear, w * h) catch {
         allocator.destroy(dst);
         return 5;
@@ -816,9 +850,7 @@ pub export fn sg_raw_profile_linear(frame: *const Prepared, selection: c_int, pi
 fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, target: Destination, edits: Settings) c_int {
     if (!edits.valid()) return 8;
     const choice = std.enums.fromInt(Selection, selection) orelse return 8;
-    if (target.native) {
-        @import("preview.zig").profileNative(frame, edits, output) catch |err| return Destination.failure(err);
-    } else {
+    if (!target.native) {
         var response: ProfileTables = undefined;
         var job = profileJob(frame, edits, &response, output, null) catch |err| return if (err == error.InvalidAmount) 8 else 4;
         if (output.len == 0) {
@@ -1240,7 +1272,11 @@ const Destination = struct {
             .full_long_edge = @max(frame.full_long_edge, w, h),
             .cancelled = self.cancelled,
         };
-        if (cache) |c| {
+        if (self.native) {
+            const original = @import("region.zig").Original{ .camera = sensor.source.? };
+            const first = original.startScene(&picture, remaining) catch |err| return failure(err);
+            stages.applyFrom(&picture, remaining, allocator, null, first, .calibration) catch |err| return failure(err);
+        } else if (cache) |c| {
             if (c.stage != null) c.restore(&picture);
             stages.applyFrom(&picture, remaining, allocator, c, c.stage orelse .contrast, save) catch |err| {
                 c.stage = null;
@@ -2651,6 +2687,23 @@ test "changing RAW colour noise never accumulates and a reduced frame owns its r
         try std.testing.expectEqual(expected, small.?.colour.averages[0][0]);
         try std.testing.expectEqualSlices(Camera, &original, &pixels);
     }
+
+    // A one-shot export can drop the old pixels. It must give the same
+    // result as a Develop frame that keeps them for a later adjustment.
+    var owned = src;
+    owned.colour.storage = try allocator.dupe(Camera, &original);
+    defer pages.discard(allocator, owned.colour.storage);
+    const gpu = @import("preview.zig");
+    if (comptime @import("builtin").os.tag == .macos) {
+        if (gpu.sg_metal_available()) {
+            owned.meter = try gpu.meterCamera(&owned.colour.buffer, owned.colour.storage, w);
+        }
+    }
+    defer if (owned.colour.buffer) |buffer| buffer.release();
+    const before = owned.colour.buffer;
+    try std.testing.expectEqual(0, sg_raw_export_colour(&owned, 25, 50, 50));
+    if (before != null) try std.testing.expect(owned.colour.buffer != null and owned.colour.buffer != before);
+    try std.testing.expectEqualSlices(Camera, &first, owned.colour.storage);
 }
 
 test "a repair fixes the same upright spot on every camera rotation, in the original and in its reduction" {
