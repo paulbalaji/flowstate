@@ -100,6 +100,8 @@ CI runs the jobs that a push can break. [`Scripts/ci_jobs.py`](../Scripts/ci_job
 
 CI compiles Swift file by file to save time. `Scripts/release.sh` builds the released app as one module, then runs the workspace and controls checks. It refuses a tag that CI has not passed.
 
+CI has no camera files, so before tagging a release run `Scripts/real_files.py` on the Mac that holds them. It takes about five minutes. It opens, edits and exports one photo from each of the seven cameras, three at a time, and compares the results with [the numbers of the last release](../Scripts/real_files.json). It prints one line per camera. `WORSE` means that an export is further from what Develop shows. `CHANGED` means a different colour, brightness or white balance reading. If a change is intended, run it again with `--save` and the new version, and commit the numbers with the reason. The script’s first lines explain the list of photos, which stays out of git.
+
 `FLOWSTATE_PART=0/3` limits `AppChecks controls` to the first of three parts. CI runs the parts side by side.
 
 The test suite creates temporary fixtures, checks the catalogue, image processing, copy and export paths, and exits nonzero on failure. Pass local image paths after `Scripts/zig.sh test --` for additional decode and classification smoke tests. Keep camera files and personal catalogues out of git.

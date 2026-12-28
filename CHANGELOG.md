@@ -10,12 +10,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - See all your projects on one screen, each as a picture of its own photos. Click the project’s name at the top left or press ⇧⌘O. The photos are spread over the shoot. Picks come first, rejects stay out and a burst counts as one photo. Click a project to open it, or type the start of a word in its name and press Return.
 - Right-click a project to show it in Finder, back it up or take it off the list. The project file stays where it is.
-- Try a preset on every selected photo in Grid before you apply it. Click **Try**, choose a preset and click any photo to leave it out. ⌘Return applies it to the rest, Esc leaves everything as it was and one Undo takes the whole change back.
-- Set a target collection and press B to add selected photos from any folder.
-- Stack bursts after import or with ⌘G. Frames you import later can join the stack. For photos you added before this version, select the burst and press ⌘G. Open a stack with S or compare its shots with C. Pick one and reject the rest with ⌘Return, keeping earlier picks and star ratings.
-- Tick **Track this folder** when adding a folder to review new photos as they arrive, including in subfolders. If you stop or quit while photos are being added, the rest wait for your review. One Undo returns a reviewed batch to the list without deleting any files. Photos you have already copied or removed from the catalogue aren’t offered again.
-- Import remembers each photographer’s destination and subfolder choice in the project.
-- Pick the photographer from a list of everyone in the project, with one click or ↑ and ↓. Whoever imported last comes first. If only one person in the project has used the camera, their name moves up and says so. Nobody is chosen for you.
 - Experimental: take edits to Lightroom Classic. In Export, choose **Original RAW** and tick **Include edits for Lightroom**. Copies get an XMP file with stars, credit, keywords, crop, gradients and the Develop settings both apps have. DNG copies carry them inside. A list shows what was left out. Colours look close, not identical, because the profiles differ. Transform, picks and rejects don’t come along.
 
 ### Changed
@@ -25,6 +19,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The new screen replaces the menu on the project’s name, **Open Recent** and **Return to Default Catalogue**. The other commands from that menu are in the File menu.
 - When you try a preset, the rows you can see in full load first, even after you scroll.
 - Automatic lens corrections run faster on Leica Q3, Nikon ZR, Canon EOS R6 Mark III and Sony α7 IV RAW photos.
+- Flags, stars and other marks no longer crowd each other in the filmstrip, Grid, Compare and Try. The flag is at the top left of the photo, light or dark to suit what is under it. The stack count is at the bottom left and warnings are at the top right. Stars are below the photo, one for each. A rejected photo is dimmed but its X isn’t.
+- The status bar says which photo you are on, such as **42 of 800 photos**. The filmstrip no longer numbers its photos and Grid no longer marks cropped ones. The tooltip in the filmstrip still says both.
+- After an export, photos that got no file have a yellow mark, so they don’t look like photos that are still waiting.
+
+### Fixed
+
+- A double-click on the count of a stack opens and closes the stack. It used to open the photo in Loupe as well.
+- Undo and Redo also take back the message about the change. “Applied City to 8 photos” used to stay on screen after ⌘Z.
+- When you try a preset that changes Exposure in a mask, **Quick preview** tells you when the highlights are still updating from the original RAW. The photo updates automatically.
+- Raising or lowering Exposure in a mask on a RAW photo can change how bright skies and windows look. Previews are drawn again. Choose **After update** to review photos with saved masks that change Exposure.
+- Presets and Lightroom catalogues with a Temp above 10,000 keep it on RAW photos. It used to be skipped.
+- An exported RAW can no longer end up beside another photo’s XMP file, which Lightroom would have applied to it. flowstate skips it and says why, or adds a number.
+
+## [0.6.0] - 2026-12-28
+
+### Added
+
+- Try a preset on every selected photo in Grid before you apply it. Click **Try**, choose a preset and click any photo to leave it out. ⌘Return applies it to the rest, Esc leaves everything as it was and one Undo takes the whole change back.
+- Set a target collection and press B to add selected photos from any folder.
+- Stack bursts after import or with ⌘G. Frames you import later can join the stack. For photos you added before this version, select the burst and press ⌘G. Open a stack with S or compare its shots with C. Pick one and reject the rest with ⌘Return, keeping earlier picks and star ratings.
+- Tick **Track this folder** when adding a folder to review new photos as they arrive, including in subfolders. If you stop or quit while photos are being added, the rest wait for your review. One Undo returns a reviewed batch to the list without deleting any files. Photos you have already copied or removed from the catalogue aren’t offered again.
+- Import remembers each photographer’s destination and subfolder choice in the project.
+- Pick the photographer from a list of everyone in the project, with one click or ↑ and ↓. Whoever imported last comes first. If only one person in the project has used the camera, their name moves up and says so. Nobody is chosen for you.
+
+### Changed
+
 - Import selects a connected card and shows the destination, selection size and free space together. It doesn’t start a copy that won’t fit. Click a folder to use it.
 - When a card comes back for another folder, Import leaves out the photos that the project already has. They say where they are, such as **Already in DROP 1**, and start without a tick. **Select them** ticks them all. A photo stays ticked if its drive is away, or if its original or XMP file there has changed. TIFF and PNG files always start with a tick, and Import leaves out identical ones while it copies.
 - With a second copy, photos that the project already has are only copied to the drive that lacks them.
@@ -41,15 +61,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Raising Exposure in a mask on a RAW photo keeps more detail in bright skies and windows. Saved masks use the new result and previews are drawn again.
+- On macOS 15 and 26, you can type the name as soon as Save Preset opens. You had to click the field first.
 - On macOS 15, shortcuts reach the photo again after you close Import. They used to end up in Search.
 - Dark skin in many RAW photos from ISO 1600 up keeps more of its natural colour instead of turning purple or grey, and freckles, blush and lips fade less.
 - In Masking, ↑ and ↓ now move a slider after you click its name. They used to choose another mask.
+- Some Leica Q3 photos no longer fail to open with “Could not read this photo’s white balance.” It could happen in daylight or under coloured lamps, at any ISO. Very blue light could stop photos from the other cameras in the same way.
 - Lens no longer shows the previous photo’s text while it reads the next one.
 - Lens no longer asks you to connect the original of a RAW over 256 MB. flowstate can’t open files that large.
 - Heal picks its source from the original RAW again. In 0.5.2 it could use a saved preview and sometimes chose a worse match.
-- Presets and Lightroom catalogues with a Temp above 10,000 keep it on RAW photos. It used to be skipped.
-- An exported RAW can no longer end up beside another photo’s XMP file, which Lightroom would have applied to it. flowstate skips it and says why, or adds a number.
 - flowstate opens its window at every start. If you closed the window before quitting and macOS is set to keep windows, it used to start without one.
 - Strong blue and violet light, as from stage lamps and LED signs, no longer turns black in RAW photos, at any ISO. It can still look darker than in the camera’s JPEG. Previews of all RAW photos are drawn again once, as you scroll to or open them.
 - At high ISO, Loupe could keep a slightly noisier preview than the photo shows in Develop, if the grid drew it first.
@@ -361,7 +380,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.5.2...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/paulbalaji/flowstate/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/paulbalaji/flowstate/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/paulbalaji/flowstate/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/paulbalaji/flowstate/compare/v0.4.0...v0.5.0

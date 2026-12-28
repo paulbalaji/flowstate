@@ -728,7 +728,24 @@ final class Library {
     /// The photos of the last import that would make a stack or join one. Gone with the next action, not when
     /// something in the background updates the grid.
     private(set) var burstOffer: (photos: [Photo.ID], earlier: [Photo.ID], label: String)?
-    var status = "Ready" { didSet { exportedFolder = nil } }
+    var status = "Ready" {
+        didSet {
+            exportedFolder = nil
+            statusIsAboutEdit = editing
+            if !editing { otherStatus = status }
+        }
+    }
+    /// Undo and Redo take back what such a message says, so it goes with them. Anything else on the line stays.
+    @ObservationIgnored private var statusIsAboutEdit = false
+    @ObservationIgnored private var otherStatus = "Ready"
+    @ObservationIgnored private var editing = false
+
+    /// Whatever the line says in the same moment is about this edit.
+    private func edited() {
+        guard !editing else { return }
+        editing = true
+        DispatchQueue.main.async { [weak self] in self?.editing = false }
+    }
     /// Find Exported Edit says this about one photo only.
     @ObservationIgnored var matchStatus: String?
     private(set) var upgrade: Catalogue.Upgrade?
@@ -807,6 +824,8 @@ final class Library {
         guard issues != originalIssues else { return }
         // Finish while the tool still owns its source and can read the draft.
         if let active, issues[active.url] == .offline, !originalOffline, keepTool() { endTools() }
+        // Loupe can hold a picture that was only good enough while the drive was away.
+        for photo in photos where originalIssues[photo.url] == .offline && issues[photo.url] == nil { viewer.discardLoupe(photo) }
         originalIssues = issues
         // What was read from a file that is not the original doesn't count.
         for slot in photos.indices where photos[slot].orientationRead != nil {
@@ -1831,7 +1850,7 @@ final class Library {
     }
 
     private static let catalogueAction = "Catalogue Change"
-    private var historyRevision = 0
+    private(set) var historyRevision = 0
     @ObservationIgnored private var ownUndoStep = false
     var editingText = false
     private static let exportWait = "Finish exporting first"
@@ -1872,6 +1891,7 @@ final class Library {
 
     func registerUndo(catalogueChange: Bool = false, pending: PhotoModel.Inverse? = nil,
                       _ action: @escaping @MainActor (Library) throws -> Void) {
+        edited()
         let target: AnyObject = pending ?? self
         let alone = startUndoStep()
         defer { if alone { endUndoStep() } }
@@ -1879,13 +1899,19 @@ final class Library {
             MainActor.assumeIsolated {
                 guard let library = self else { return }
                 library.burstOffer = nil
+                let said = library.statusIsAboutEdit ? library.status : nil
+                library.edited()
                 // Native Undo can also arrive through the responder chain.
                 if library.holdingDrag { library.cancelHeldDrag() }
                 do {
                     if catalogueChange, let reason = library.catalogueWait { throw Failure(reason) }
                     try action(library)
                 } catch { library.error = error.localizedDescription }
-                guard library.error != nil, let undo = library.undo else { return }
+                guard library.error != nil, let undo = library.undo else {
+                    // Unless the step had something to say itself. An export that is still running shows how far it is again.
+                    if let said, library.status == said { library.status = library.job == nil ? "Ready" : library.otherStatus }
+                    return
+                }
                 // Dismissing the error moves the failed group back without writing.
                 undo.registerUndo(withTarget: target) { [weak library] _ in
                     MainActor.assumeIsolated {
@@ -2578,7 +2604,8 @@ final class Library {
             title = "Nothing exported"
             status = skipped.count == 1 ? "1 photo skipped" : "\(skipped.count) files skipped"
         } else if !skipped.isEmpty { title = "Some files skipped" }
-        else { title = warnings.isEmpty ? "Exported for Lightroom" : "Exported with warnings" }
+        else if !warnings.isEmpty { title = "Exported with warnings" }
+        else { title = lightroom.isEmpty ? "Exported" : "Exported for Lightroom" }
         exportSummary = ExportSummary(title: title, folder: batch.folder, counts: status,
                                       groups: groups.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
                                       details: details, retry: batch.retry(results))
@@ -2841,10 +2868,12 @@ extension Library {
     }
 
     var selectionSummary: String {
+        // The filmstrip has no numbers, so this says where you are.
+        let place = visible.count > 1 ? visibleIndex(current).map { "\($0 + 1) of " } ?? "" : ""
         if !searchPending, model.matched > visible.count {
-            return "\(visible.count) shown · \(model.matched - visible.count) hidden in stacks · \(selected.count) selected"
+            return place + "\(visible.count) shown · \(model.matched - visible.count) hidden in stacks · \(selected.count) selected"
         }
-        return photoCountLabel(visible.count) + (visible.count > 1 ? ", \(selected.count) selected" : "")
+        return place + photoCountLabel(visible.count) + (visible.count > 1 ? ", \(selected.count) selected" : "")
     }
 
     /// How many photos a closed stack hides behind this one.
@@ -2862,6 +2891,8 @@ extension Library {
         model.expand(at: slot, !info.expanded)
         select(top)
         refresh()
+        // Undo can take the stack away.
+        edited()
         status = info.expanded ? "\(info.shots) shots · 1 selected" : info.size
     }
 

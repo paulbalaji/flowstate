@@ -597,10 +597,10 @@ extension Imaging {
                                nativeSize: base.nativeSize)
     }
 
-    package func settledThumbnail(_ photo: Photo) async throws -> CGImage? {
+    package func settledThumbnail(_ photo: Photo) async throws -> Preview? {
         guard let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo)) else { return nil }
         try Task.checkCancellation()
-        return try gridImage(image)
+        return Preview(try gridImage(image))
     }
 
     func gridImage(_ image: CGImage) throws -> CGImage {
@@ -655,7 +655,7 @@ extension Imaging {
     }
 
     // Before and After asks for the unedited picture too, so that one replaces nothing.
-    nonisolated func show(_ file: URL, for photo: Photo, new: Bool = false) {
+    package nonisolated func show(_ file: URL, for photo: Photo, new: Bool = false) {
         var before = photo
         before.edits = photo.initialEdits
         guard let key = try? Self.engineKey(photo), let unedited = try? Self.engineKey(before), key != unedited else { return }

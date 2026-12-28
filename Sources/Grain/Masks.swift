@@ -9,6 +9,10 @@ package struct MaskRecord: Codable, Hashable, Sendable {
     var book: BrushBook?
     var brushFailure: String?
     package var hasSubject: Bool { book.map { sg_has_subject($0.handle) } ?? false }
+    var changesExposure: Bool {
+        guard let set = try? MaskSet(self) else { return false }
+        return withExtendedLifetime(set) { sg_masks_change_exposure(set.handle) }
+    }
     package var maskWarning: String? {
         guard let book, sg_brush_incomplete(book.handle), let set = try? MaskSet(self) else { return nil }
         defer { withExtendedLifetime((set, book)) {} }

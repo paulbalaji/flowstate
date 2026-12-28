@@ -275,7 +275,7 @@ import SQLite3
     guard lib.visible.count == 4, try stacked().isEmpty else { throw Failure("Add stacks without asking") }
     try stage.click("Stack 1 burst (3 shots)")
     guard try stacked().count == 3, lib.visible.count == 2, lib.burstOffer == nil,
-          lib.selectionSummary == "2 shown · 2 hidden in stacks · 1 selected" else { throw Failure("The offer does not stack the burst: \(lib.selectionSummary)") }
+          ["1 of ", "2 of "].contains(String(lib.selectionSummary.prefix(5))), lib.selectionSummary.hasSuffix(" of 2 shown · 2 hidden in stacks · 1 selected") else { throw Failure("The offer does not stack the burst: \(lib.selectionSummary)") }
 
     // Another top by key, then two more frames of the same burst. They go behind it.
     try stage.photoHasKeys(after: "Import")

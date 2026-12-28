@@ -72,7 +72,6 @@ package struct LightroomCopy {
             throw Failure("Could not read which way up the original is.")
         }
         var photo = source
-        photo.dngDigest = Imaging.dngDigest(photo.url, data)
         // Add shows this name. An empty credit means that it was cleared.
         let named = Self.namesArtist(image), kept = "The credit in the RAW itself stays"
         if photo.pendingBalance { photo.resolveBalance(try EngineFrame(data).asShotWhite) }
@@ -87,6 +86,8 @@ package struct LightroomCopy {
               let shown = settings.attribute(forName: "tiff:Orientation")?.stringValue.flatMap(UInt16.init) else {
             throw Failure("Could not write these edits for Lightroom.")
         }
+        // What the copy has to match: the original as it lies now, turned the way the user turned it.
+        photo.dngDigest = Imaging.dngDigest(photo.url, data, orientation: shown)
         // Names the writer, as the format asks. Our own reader looks for it.
         root.setAttributesWith(["x:xmptk": Self.writer])
         let written = try Self.addMetadata(photo, data, named: named, to: rdf)
@@ -219,18 +220,27 @@ package struct LightroomCopy {
         url.pathExtension.lowercased() == "dng" && (try? Data(contentsOf: url)).flatMap(settings(inside:)) != nil
     }
 
+    /// Only a file that is there takes a name. A name the drive can't have is an error, or the search for a free one never ends.
+    private static func exists(_ name: String, in directory: Int32) throws -> Bool {
+        var info = stat()
+        if fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0 { return true }
+        guard errno == ENOENT else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        return false
+    }
+
     private static func settings(beside raw: URL) -> Own? {
         let folder = open(raw.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard folder >= 0 else { return nil }
         defer { close(folder) }
-        return settings(for: raw.lastPathComponent, in: folder).flatMap(\.own)
+        return (try? settings(for: raw.lastPathComponent, in: folder))?.own
     }
 
     /// The XMP file that Lightroom would pair with a RAW of this name. Nil if there is none.
-    private static func settings(for raw: String, in directory: Int32) -> Beside? {
+    private static func settings(for raw: String, in directory: Int32) throws -> Beside? {
         for ext in ["xmp", "XMP"] {
-            let fd = openat(directory, (raw as NSString).deletingPathExtension + "." + ext, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-            if fd < 0, errno == ENOENT { continue }
+            let name = (raw as NSString).deletingPathExtension + "." + ext
+            guard try exists(name, in: directory) else { continue }
+            let fd = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
             guard fd >= 0 else { return Beside(own: nil) }
             let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
             return Beside(own: (try? file.read(upToCount: 8 << 20)).flatMap(own))
@@ -249,12 +259,12 @@ package struct LightroomCopy {
     }
 
     /// The previous file can stay under a numbered name, so that must not have settings either.
-    static func hasSettings(_ name: String, in directory: Int32) -> Bool { settings(for: name, in: directory) != nil }
+    static func hasSettings(_ name: String, in directory: Int32) throws -> Bool { try settings(for: name, in: directory) != nil }
 
     /// Why a RAW without edits can't have this name. Lightroom would give it the settings in the XMP file that is there,
     /// so only the photo's own may be. An XMP file is never replaced or removed, as it can hold the only copy of its edits.
-    static func obstacle(_ name: String, for photo: Photo, in directory: Int32) -> String? {
-        guard (name as NSString).pathExtension.lowercased() != "dng", let found = settings(for: name, in: directory) else { return nil }
+    static func obstacle(_ name: String, for photo: Photo, in directory: Int32) throws -> String? {
+        guard (name as NSString).pathExtension.lowercased() != "dng", let found = try settings(for: name, in: directory) else { return nil }
         guard let own = found.own else { return "An XMP file from another app already has this name." }
         return own.original == photo.digest ? nil : "An XMP file with another photo’s edits already has this name."
     }
@@ -304,12 +314,9 @@ package struct LightroomCopy {
         return OriginalFiles.fold(parent.path) == OriginalFiles.fold(folder.resolvingSymlinksInPath().path)
     }
 
-    static func occupied(_ name: String, in directory: Int32) -> Bool {
+    static func occupied(_ name: String, in directory: Int32) throws -> Bool {
         let stem = (name as NSString).deletingPathExtension
-        return extensions.contains { ext in
-            var info = stat()
-            return fstatat(directory, stem + "." + ext, &info, AT_SYMLINK_NOFOLLOW) == 0 || errno != ENOENT
-        }
+        return try extensions.contains { try exists(stem + "." + $0, in: directory) }
     }
 
     package struct Settings {
@@ -328,7 +335,7 @@ package struct LightroomCopy {
 
     /// Never replaces a file. Nil for a DNG, which carries its settings inside.
     package func publishSettings(for raw: String, in directory: Int32) throws -> Settings? {
-        guard !Self.occupied(raw, in: directory) else { throw Failure(Self.taken) }
+        guard try !Self.occupied(raw, in: directory) else { throw Failure(Self.taken) }
         guard let sidecar else { return nil }
         let settings = Settings(name: (raw as NSString).deletingPathExtension + ".xmp", data: sidecar, directory: directory)
         let temporary = ".flowstate-\(UUID().uuidString).partial"

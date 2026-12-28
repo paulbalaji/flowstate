@@ -48,6 +48,9 @@ struct WorkspaceKeys: NSViewRepresentable {
             return panel.firstIndex { $0 === focused }.map { (panel, $0) }
         }
 
+        /// Nobody is typing. Anything but a text field got the keyboard from macOS, which picks a control when the last one goes.
+        var free: Bool { view?.window.map { !($0.firstResponder is NSTextView) } ?? false }
+
         enum Owner { case drag, slider, photo, control, external }
 
         func owner(slider: Bool, browsing: Bool) -> Owner {

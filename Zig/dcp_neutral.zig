@@ -61,6 +61,9 @@ const lines = [_][4]f64{
     .{ 600, 0.33724, 0.36051, -116.45 },
 };
 
+// The last line of the table, kept inside it after rounding.
+const warmest = 1e6 / lines[lines.len - 1][0] + 1e-6;
+
 fn correlated(xy: XY) !f64 {
     const denominator = 3 - 2 * xy.x + 12 * xy.y;
     const u = 4 * xy.x / denominator;
@@ -70,13 +73,13 @@ fn correlated(xy: XY) !f64 {
         const mired, const x, const y, const slope = line;
         const distance = ((v - y) - slope * (u - x)) / @sqrt(1 + slope * slope);
         if (distance <= 0) {
-            if (i == 0) return error.InvalidTemperature;
+            if (i == 0) return 1e9; // Bluer than the table. Zero mired is its end.
             const start = lines[i - 1][0];
             return 1e6 / (start + (mired - start) * previous / (previous - distance));
         }
         previous = distance;
     }
-    return error.InvalidTemperature;
+    return warmest;
 }
 
 // Match the DNG SDK's ColorMatrix normalisation before interpolating.
@@ -109,10 +112,31 @@ pub fn solveLinear(m: Matrix, rhs: Vector) !Vector {
     return .{ determinant(rhs, y, z) / det, determinant(x, rhs, z) / det, determinant(x, y, rhs) / det };
 }
 
+// A deeply coloured lamp can leave the range of real colours. Stop at its edge.
+fn lightXYZ(m: Matrix, neutral: Vector) !Vector {
+    var xyz = try solveLinear(m, neutral);
+    for (&xyz) |*v| {
+        if (!std.math.isFinite(v.*)) return error.InvalidNeutral;
+        v.* = @max(0, v.*);
+    }
+    if (@max(xyz[0], xyz[1], xyz[2]) <= 0) return error.InvalidNeutral;
+    return xyz;
+}
+
+// The cone response to that light. A cone it doesn't reach takes the smallest
+// share a slider white may have, so its gain stays finite.
+fn lightCones(xyz: Vector) Vector {
+    var cones = multiply(bradford_matrix, xyz);
+    const peak = @max(cones[0], cones[1], cones[2]);
+    for (&cones) |*v| if (v.* <= 0) {
+        v.* = peak * smallest_share;
+    };
+    return cones;
+}
+
 // Solve ColorMatrix * XYZ = camera neutral, then normalise XYZ to xy.
 fn solve(m: Matrix, neutral: Vector) !XY {
-    const xyz = try solveLinear(m, neutral);
-    for (xyz) |v| if (!std.math.isFinite(v) or v <= 0) return error.InvalidNeutral;
+    const xyz = try lightXYZ(m, neutral);
     const sum = xyz[0] + xyz[1] + xyz[2];
     return .{ .x = xyz[0] / sum, .y = xyz[1] / sum };
 }
@@ -132,13 +156,28 @@ pub fn infer(p: dcp.Profile, neutral: Vector) !f64 {
 
 fn dualTemperature(p: dcp.Profile, neutral: Vector, first: Matrix, second: Matrix) !f64 {
     var white = XY{ .x = 0.3457, .y = 0.3585 }; // D50
-    for (0..30) |_| {
-        const share = try weight(p, try correlated(white));
+    var before: f64 = undefined;
+    var share: f64 = 0;
+    for (0..1000) |_| {
+        before = share;
+        share = try weight(p, try correlated(white));
         const next = try solve(interpolate(first, second, share), neutral);
         if (@abs(next.x - white.x) + @abs(next.y - white.y) < 1e-7) return correlated(next);
         white = next;
     }
-    return error.UnstableWhitePoint;
+    // The steps swing around the answer, or creep towards it. Halve the gap that holds
+    // it until the matrix gives its own temperature back. Only rounding is left then,
+    // so this is as good as a white that settled, not one end of the swing.
+    const up = try weight(p, try correlated(white)) > share;
+    var low = if (up) share else if (before < share) before else 0;
+    var high = if (!up) share else if (before > share) before else 1;
+    var kelvin: f64 = undefined;
+    for (0..60) |_| {
+        share = (low + high) / 2;
+        kelvin = try correlated(try solve(interpolate(first, second, share), neutral));
+        if (try weight(p, kelvin) > share) low = share else high = share;
+    }
+    return kelvin;
 }
 
 pub const bradford_matrix = Matrix{
@@ -216,7 +255,7 @@ fn signedTint(kelvin: f64, xyz: Vector) !f64 {
 pub fn asShot(p: dcp.Profile, neutral: Vector) ![2]f64 {
     const kelvin = try infer(p, neutral);
     const target = try calibrationAt(p, kelvin);
-    return .{ kelvin, try signedTint(kelvin, try solveLinear(target, neutral)) };
+    return .{ kelvin, try signedTint(kelvin, try lightXYZ(target, neutral)) };
 }
 
 fn calibrationAt(p: dcp.Profile, kelvin: f64) !Matrix {
@@ -245,6 +284,8 @@ fn sliderXYZ(kelvin: f64, tint: f64) !Vector {
     return xyz;
 }
 
+const smallest_share = 1.25 / 16.0;
+
 // Set each channel's gain limit relative to its own As Shot response.
 // The knee ends at or below that response, even for very warm captures.
 fn boundedResponse(response: Vector, capture: Vector) !Vector {
@@ -255,7 +296,7 @@ fn boundedResponse(response: Vector, capture: Vector) !Vector {
     for (&result, capture) |*v, channel| {
         if (!std.math.isFinite(v.*) or !std.math.isFinite(channel) or channel <= 0) return error.InvalidNeutral;
         // Compare before rounding the knee down to its floor and back up.
-        const end = @min(1.25 / 16.0, channel / capture_peak);
+        const end = @min(smallest_share, channel / capture_peak);
         if (v.* / peak >= end) continue;
         const floor = peak * (end / 1.25);
         const width = floor / 2;
@@ -404,10 +445,7 @@ pub fn adaptedForward(p: dcp.Profile, neutral: Vector) !struct { forward: Matrix
     const white = try matrix.cameraWhite(neutral);
     const kelvin = try dualTemperature(p, white, first, second);
     const m = interpolate(first, second, try weight(p, kelvin));
-    const xyz = try solveLinear(m, white);
-    for (xyz) |v| if (!std.math.isFinite(v) or v <= 0) return error.InvalidNeutral;
-    const source = multiply(bradford_matrix, xyz);
-    for (source) |v| if (!std.math.isFinite(v) or v <= 0) return error.InvalidNeutral;
+    const source = lightCones(try lightXYZ(m, white));
     return .{ .forward = try adaptWhite(m, white, source), .kelvin = kelvin };
 }
 
@@ -429,7 +467,7 @@ pub fn customForward(p: dcp.Profile, capture: Vector, selected: [2]f64) !struct 
     // Keep the original solve order, before limiting either response.
     const cone = multiply(bradford_matrix, try solveLinear(m, camera));
     const shot = try calibrationAt(p, try infer(p, capture));
-    const original = multiply(bradford_matrix, try solveLinear(shot, capture));
+    const original = lightCones(try lightXYZ(shot, capture));
     const source = try boundedResponse(cone, original);
     const white = try boundedResponse(camera, capture);
     return .{ .forward = try adaptWhite(m, white, source), .white = white };
@@ -618,19 +656,22 @@ test "singular calibration and unusable white points fail closed" {
     const p = dcp.Profile{ .matrix1 = .{ 1, 0, 0, 0, 1, 0, 0, 0, 1 } };
     try std.testing.expectError(error.InvalidNeutral, infer(p, .{ 1, 0, 1 }));
     try std.testing.expectError(error.InvalidNeutral, infer(p, .{ 1, 1, std.math.nan(f64) }));
-    try std.testing.expectError(error.InvalidTemperature, infer(p, .{ 1, 1, 100 }));
+    try std.testing.expectEqual(1e9, try infer(p, .{ 1, 1, 100 }));
     const singular = dcp.Profile{ .matrix1 = .{ 1, 0, 0, 0, 1, 0, 0, 1, 0 } };
     try std.testing.expectError(error.InvalidMatrix, infer(singular, .{ 1, 1, 1 }));
 }
 
-test "oscillating calibration is rejected instead of returning an arbitrary endpoint" {
+test "a calibration that swings back and forth finds the temperature that gives itself back" {
     const p = dcp.Profile{
         .matrix1 = .{ 0.8, 0.1, 0, 0, 1, 0, 0, -0.1, 0.9 },
         .matrix2 = .{ 0.45, 0.15, 0.15, -0.1, 1.05, 0.06, 0.1, 0.1, 0.85 },
         .illuminant1 = 17,
         .illuminant2 = 21,
     };
-    try std.testing.expectError(error.UnstableWhitePoint, infer(p, .{ 0.80747549, 1, 0.62093788 }));
+    const neutral = Vector{ 0.80747549, 1, 0.62093788 };
+    const kelvin = try infer(p, neutral);
+    const again = try correlated(try solve(try calibrationAt(p, kelvin), neutral));
+    try std.testing.expectApproxEqAbs(kelvin, again, 1e-6);
 }
 
 test "inverse ColorMatrix adapts both endpoints and interpolated white to ProPhoto" {
@@ -689,7 +730,7 @@ test "inverse ColorMatrix rejects invalid endpoints and camera white" {
     p.matrix1 = .{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
     p.matrix2 = p.matrix1;
     // Positive XYZ with a negative Bradford blue response.
-    try std.testing.expectError(error.InvalidNeutral, cameraToProPhoto(p, .{ 1, 1, 0.01 }));
+    for (try cameraToProPhoto(p, .{ 1, 1, 0.01 })) |v| try std.testing.expect(std.math.isFinite(v));
     p.forward1 = p.matrix1;
     try std.testing.expectError(error.UnsupportedProfile, cameraToProPhoto(p, neutral));
     for ([_]f64{ 0, -1, std.math.inf(f64), std.math.nan(f64) }) |bad| {
@@ -771,6 +812,63 @@ test "adjacent RAW white balance steps keep grey continuous across the Bradford 
                 last = distance;
             }
             previous = patch;
+        }
+    }
+}
+
+// Our measured cameras and every mix of their matrices, which is harsher than a
+// real pair. Q3, GR III and iPhone files bring their own matrices.
+test "every light the sliders can name gives a finite As Shot and colour matrix" {
+    const cameras = @import("camera_profiles.zig").cameras;
+    const measured = [_]dcp.Profile{ cameras.get(.canon5d4).matrices.?, cameras.get(.r6).matrices.?, cameras.get(.a7iv).matrices.?, cameras.get(.zr).matrices.? };
+    var refused: usize = 0;
+    var wrong: usize = 0;
+    var real: usize = 0;
+    for (measured) |a| for (measured) |b| {
+        const p = dcp.Profile{ .matrix1 = a.matrix1, .matrix2 = b.matrix2, .illuminant1 = 17, .illuminant2 = 21 };
+        sweep(p, &refused, &wrong, &real);
+    };
+    try std.testing.expectEqual(@as([2]usize, .{ 0, 0 }), .{ refused, wrong });
+    try std.testing.expect(real > 20000);
+}
+
+fn sweep(p: dcp.Profile, refused: *usize, wrong: *usize, real: *usize) void {
+    var mired: f64 = 20;
+    while (mired <= 500) : (mired += 8) {
+        const kelvin = 1e6 / mired;
+        var tint: f64 = -150;
+        while (tint <= 150) : (tint += 10) {
+            // A file holds no channel below a thousandth of the brightest.
+            var neutral = multiply(calibrationAt(p, kelvin) catch unreachable, sliderXYZ(kelvin, tint) catch unreachable);
+            const peak = @max(neutral[0], neutral[1], neutral[2]);
+            for (&neutral) |*v| v.* = @max(0.001, v.* / peak);
+            const shown = asShot(p, neutral) catch {
+                refused.* += 1;
+                continue;
+            };
+            const forward = cameraToProPhoto(p, neutral) catch {
+                refused.* += 1;
+                continue;
+            };
+            const edited = customToProPhoto(p, neutral, sliderPosition(shown[0], shown[1])) catch {
+                refused.* += 1;
+                continue;
+            };
+            // The matrix for this temperature has to give the same temperature back.
+            const again = weight(p, correlated(solve(calibrationAt(p, shown[0]) catch unreachable, neutral) catch unreachable) catch unreachable) catch unreachable;
+            if (@abs(again - (weight(p, shown[0]) catch unreachable)) > 1e-4) wrong.* += 1;
+            for (forward ++ edited ++ shown) |v| if (!std.math.isFinite(v)) {
+                wrong.* += 1;
+                break;
+            };
+            // A real light has to come out grey. Beyond real colours there is no exact grey.
+            const light = solveLinear(calibrationAt(p, shown[0]) catch unreachable, neutral) catch unreachable;
+            const cones = multiply(bradford_matrix, light);
+            if (@min(light[0], light[1], light[2], cones[0], cones[1], cones[2]) <= 0) continue;
+            real.* += 1;
+            const grey = multiply(forward, neutral);
+            const level = @max(grey[0], grey[1], grey[2]);
+            if (!(level > 0) or level - @min(grey[0], grey[1], grey[2]) > 1e-6 * level) wrong.* += 1;
         }
     }
 }

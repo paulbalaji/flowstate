@@ -224,6 +224,7 @@ import UniformTypeIdentifiers
         let cr3 = try standIn(plain, at: other.appending(path: "sample.CR3"))
         try await lightroomDelivery(cr3, engine: engine, folder: folder)
         try await lightroomThroughAdd(cr3, engine: engine, folder: folder)
+        try await lightroomOriginals(engine, folder: folder)
         var large = try standIn(plain, at: plain.url.deletingPathExtension().appendingPathExtension("DNG"), size: (9520, 6336))
         var small = plain
         small.edits = Edits()
@@ -552,6 +553,7 @@ import UniformTypeIdentifiers
         do {
             if CommandLine.arguments.dropFirst().first == "--brush-timing" { return try await brushTiming() }
             if CommandLine.arguments.dropFirst().first == "--brush-crash" { return try await brushCrash() }
+            if realFile { return try await realFileCheck() }
             try await subjectChecks()
             if CommandLine.arguments.dropFirst().first == "--subject-only" { return try await subjectFiles() }
             try await brushChecks()

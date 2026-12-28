@@ -389,7 +389,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
         try stage.click("Try")
         guard let session = library.presetTrial else { throw Failure("A click on Try does nothing") }
         try waitFor("The presets are not on screen") { spoken.contains("Current") }
-        try nextTurn("Try did not open")
+        try stage.someoneHasKeys(after: "Try")
         return session
     }
     func closed(_ what: String) throws {
@@ -397,10 +397,20 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
         try untouched(what)
     }
 
+    // With a preset, and below without: the presets take the keyboard over from the photo.
+    try stage.photoHasKeys(after: "The start")
+    library.tryPreset(library.personal.presets.first { $0.name == "Dark" })
+    guard let chosenFirst = library.presetTrial else { throw Failure("Try does not open with a preset") }
+    try stage.someoneHasKeys(after: "Try with a preset")
+    try stage.key(down.0, down.1, arrow)
+    try waitFor("Down does not go on from the chosen preset: \(stage.state)") { chosenFirst.showing?.name == "Light" }
+    try stage.key(53, "\u{1b}")
+    try closed("Escape with a preset")
+
     // Down from Current, back up, and Escape.
     var session = try open()
     try stage.key(down.0, down.1, arrow)
-    try waitFor("Down does not show the first preset") { session.showing?.name == "Dark" && !session.plan.isEmpty }
+    try waitFor("Down does not show the first preset: \(stage.state)") { session.showing?.name == "Dark" && !session.plan.isEmpty }
     guard session.pinned == nil, !session.summary.can_apply else { throw Failure("An arrow key already keeps the preset") }
     try stage.key(down.0, down.1, arrow)
     try waitFor("Down does not show the next preset") { session.showing?.name == "Light" && !session.plan.isEmpty }
@@ -435,7 +445,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     /// The tile's mount beside the photo, and how much the place of the Developed symbol in the caption stands out from it.
     func marks(_ photo: Photo) throws -> (mount: Double, symbol: Double) {
         guard let mount = try light(photo, at: { [CGPoint(x: $0.minX + 2, y: $0.midY)] }).first else { throw Failure("No mount") }
-        let symbol = try light(photo) { place in (0..<484).map { CGPoint(x: place.maxX - 33 + Double($0 % 22) / 2, y: place.minY + 6 + Double($0 / 22) / 2) } }
+        let symbol = try light(photo) { place in (0..<484).map { CGPoint(x: place.maxX - 17 + Double($0 % 22) / 2, y: place.minY + 6 + Double($0 / 22) / 2) } }
         return (mount, symbol.map { abs($0 - mount) }.max() ?? 0)
     }
     try waitFor("Try does not show the photos as they are") {
@@ -453,6 +463,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
         }
     }
     defer { holds.forEach { $0.cancel() } }
+    // While other photos are still being opened, these two have to wait, and the photo below would get in before them.
     try waitFor("Try did not start both opens") { held == 2 }
     try stage.click("Light")
     try waitFor("Nothing shows that the old look is not the preset yet") { (try? brightness(broken) < bright * 0.75) == true }
@@ -589,7 +600,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
         try same(name)
     }
     guard let frame = (spoken.read(try tile(closed.name), "accessibilityFrame") as? NSValue)?.rectValue else { throw Failure("The closed stack has no place") }
-    let place = stage.window.convertFromScreen(frame), badge = CGPoint(x: place.minX + 20, y: place.maxY - 18)
+    let place = stage.window.convertFromScreen(frame), badge = CGPoint(x: place.minX + 20, y: place.minY + 23 + 14)
     for left in [Set([closed.id]), []] {
         try stage.window.click(badge)
         try waitFor("A click on the badge does not belong to the photo") { session.excluded == left }
@@ -671,7 +682,9 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     try await wait("The preset is not ready again") { lib.presetTrial?.summary.can_apply == true }
     try press(36, "\r", .command)
     guard lib.presetTrial == nil, lib.visible.allSatisfy({ $0.edits.exposure == 0.5 }) else { throw Failure("⌘Return does not apply") }
+    var stale = lib.status == "Applied Light to 3 photos." ? [String]() : ["Apply says " + lib.status]
     try press(6, "z", .command)
+    if lib.status != "Ready" { stale.append(lib.status) }
     let after = lib.visible.map { "\($0.edits.exposure) \($0.rating)" }
     guard after == ["0.0 3", "0.0 0", "0.0 0"], undo.canUndo, undo.canRedo, try edits(lib) == before else {
         throw Failure("⌘Z after Apply does not take back Apply alone: \(after), Undo \(undo.canUndo), Redo \(undo.canRedo), \(lib.error ?? lib.catalogueWait ?? "")")
@@ -682,4 +695,52 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
         menus.forEach { $0.delegate?.menuNeedsUpdate?($0) }
         return menus.flatMap(\.items).contains { $0.keyEquivalent == "z" && $0.action == Selector(("undo:")) }
     }
+
+    // The status line says nothing about a change that Undo or Redo has taken back.
+    @MainActor func step(_ says: String, _ keys: () throws -> Void) async throws {
+        try keys()
+        try await wait("The key does not say “\(says)” but “\(lib.status)”") { lib.status == says }
+        NSApp.postEvent(event, atStart: false)
+        try await wait("The step stays open") { undo.canUndo && undo.groupingLevel == 0 }
+    }
+    @MainActor func take(back name: String, _ flags: NSEvent.ModifierFlags = .command, leaves: String = "Ready") async throws {
+        let revision = lib.historyRevision
+        try press(6, flags.contains(.shift) ? "Z" : "z", flags)
+        // Behind other apps macOS finds no window for the menu's own Undo and Redo.
+        if lib.historyRevision == revision { if flags.contains(.shift) { undo.redo() } else { undo.undo() } }
+        guard lib.historyRevision != revision else { throw Failure("Nothing to take back: \(name)") }
+        if lib.status != leaves { stale.append("\(name): \(lib.status)") }
+        NSApp.postEvent(event, atStart: false)
+        try await wait("The step stays open") { undo.groupingLevel == 0 }
+    }
+    lib.targetCollection = "Keep"
+    try await step("Added 3 of 3 to Keep") { try press(11, "b") }
+    try await take(back: "B")
+    guard lib.visible.allSatisfy({ !$0.albums.contains("Keep") }) else { throw Failure("⌘Z does not take back B") }
+    let selected = lib.selected
+    try await step("3 shots in 1 stack") { try press(5, "g", .command) }
+    try await take(back: "⌘G")
+    guard lib.activeStack == nil else { throw Failure("⌘Z does not take back ⌘G") }
+    lib.select(selected)
+    try await step("3 shots in 1 stack") { try press(5, "g", .command) }
+    try await step("3 shots") { try press(1, "s") }
+    try await take(back: "S")
+    guard lib.activeStack == nil else { throw Failure("⌘Z does not take back ⌘G after S") }
+    try await take(back: "Redo", [.command, .shift])
+    try await take(back: "Undo after Redo")
+
+    // What an export says stays, also if the change came while it ran. This stands in for one that takes its time.
+    lib.select(selected)
+    var exporting = true
+    lib.run { lib.status = "Exporting 1 of 3"; while exporting { try await Task.sleep(for: .milliseconds(10)) } }
+    try await wait("Nothing is exported") { lib.status == "Exporting 1 of 3" }
+    lib.targetCollection = "Keep"
+    try await step("Added 3 of 3 to Keep") { try press(11, "b") }
+    try await take(back: "B during an export", leaves: "Exporting 1 of 3")
+    try await take(back: "an earlier change during an export", leaves: "Exporting 1 of 3")
+    exporting = false
+    try await wait("The export does not end") { lib.job == nil }
+    lib.status = "Last check · 1 unavailable"
+    try await take(back: "Redo after the check of originals", [.command, .shift], leaves: "Last check · 1 unavailable")
+    guard stale.isEmpty else { throw Failure("The status line is wrong after Undo: " + stale.joined(separator: ", ")) }
 }

@@ -71,6 +71,22 @@ package struct WorkspaceLayout {
         }
     }
 
+    /// Where the marks on a photo go, in points of its frame.
+    package struct Marks {
+        private let places: sg_mark_places
+        package var flag: CGPoint { CGPoint(x: places.flag_x, y: places.top) }
+        package var warningRight: CGFloat { places.warning_right }
+        package var warningRoom: CGFloat { places.warning_room }
+        package var lift: CGFloat { places.lift }
+        package var centreTop: CGFloat { places.centre_y }
+        package var smallCount: Bool { places.small != 0 }
+
+        package init(frame: CGSize, photo: CGSize, flag: CGSize, warning: CGFloat, below: CGFloat, small: CGFloat, centre: CGSize) {
+            func extent(_ size: CGSize) -> sg_extent { sg_extent(width: size.width, height: size.height) }
+            places = sg_place_marks(extent(frame), extent(photo), extent(flag), warning, below, small, extent(centre))
+        }
+    }
+
     package struct Comparison {
         private let metrics: sg_comparison_metrics
         package var stacked: Bool { metrics.stacked != 0 }

@@ -234,7 +234,8 @@ private func replace(_ url: URL, confirmed: FileStamp, previousDigest: String,
             number += 1
             if reserved.contains(OriginalFiles.fold(name)) { continue }
             let destination = url.deletingLastPathComponent().appending(path: name)
-            if try await journal?.isOriginal(destination) == true || LightroomCopy.hasSettings(name, in: directory) { continue }
+            if try await journal?.isOriginal(destination) == true { continue }
+            if try LightroomCopy.hasSettings(name, in: directory) { continue }
             if source == url { try await checkConfirmed() }
             else {
                 try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
@@ -365,7 +366,7 @@ package struct DeliveryReport: Sendable {
             guard let ready = try stamp.refreshed(temporary, digest: expected, file: file) else { throw Failure("File changed during export.") }
             try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
             try Task.checkCancellation()
-            if output.kind == .original, lightroom == nil, let reason = LightroomCopy.obstacle(output.name, for: output.source, in: directory) {
+            if output.kind == .original, lightroom == nil, let reason = try LightroomCopy.obstacle(output.name, for: output.source, in: directory) {
                 throw Failure(reason)
             }
             let replacement = try await output.replacing?(temporary, ready, file, expected, parent, journal)
@@ -697,12 +698,14 @@ extension Imaging {
                         resolved.append(output)
                         continue
                     }
-                    if !lightroom, output.kind == .original, !original, !(exists && options.conflict == .skip),
-                       let reason = LightroomCopy.obstacle(name, for: output.source, in: parent.fileDescriptor) {
-                        if options.conflict == .number { suffix += 1; continue retry }
-                        output.skip = reason
-                        resolved.append(output)
-                        continue
+                    if !lightroom, output.kind == .original, !original, !(exists && options.conflict == .skip) {
+                        do { output.skip = try LightroomCopy.obstacle(name, for: output.source, in: parent.fileDescriptor) }
+                        catch { output.problem = location.exportFailure(error) }
+                        if output.skip != nil, options.conflict == .number { suffix += 1; continue retry }
+                        if output.skip != nil || output.problem != nil {
+                            resolved.append(output)
+                            continue
+                        }
                     }
                     let linked = info.st_nlink != 1 || info.st_mode & S_IFMT != S_IFREG
                     let occupied = exists || (suffix > 1 && reserved.contains(OriginalFiles.fold(name)))
@@ -778,7 +781,7 @@ extension Imaging {
                 }
                 if output.kind == .original, options.writesLightroomEdits {
                     let reason = LightroomCopy.sameFolder(output.source.url, location.folder) ? LightroomCopy.ownFolder
-                        : LightroomCopy.occupied(output.name, in: parent.fileDescriptor) ? LightroomCopy.taken : nil
+                        : try LightroomCopy.occupied(output.name, in: parent.fileDescriptor) ? LightroomCopy.taken : nil
                     if let reason {
                         report.skipped.append("\(output.name) · \(reason)")
                         await journal?.finished(output.name)

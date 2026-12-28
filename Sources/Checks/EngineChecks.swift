@@ -169,6 +169,7 @@ extension Checks {
 
         try await noisyPreviewChecks(fields, folder: folder)
         try await replacedPreviewChecks(fields, folder: folder)
+        try await reconnectedPreviewChecks(fields, folder: folder)
         try await stoppedAddChecks(folder: folder)
         let env = ProcessInfo.processInfo.environment
         try await maskRAWChecks(env["MASK_RAWS"], folder: folder)
@@ -194,7 +195,10 @@ extension Checks {
             let previews = folder.appending(path: UUID().uuidString)
             try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: false)
             let viewer = Imaging(previews: previews)
-            if add { try await viewer.saveLoupe(photo) } else {
+            if add {
+                try await viewer.saveLoupe(photo)
+                try await maskTrialCheck(photo, previews: previews)
+            } else {
                 try expect(try await viewer.prepareEngine(photo) == .ready && viewer.needsFit(photo), "a made-up GR III photo opens at ISO 25600")
                 _ = try await viewer.preview(photo, edge: 640)
                 var edited = photo
@@ -217,6 +221,28 @@ extension Checks {
         }
         try expect(files[0] == files[1], "Loupe shows the same preview of a noisy RAW after Add and after the grid")
         try FileManager.default.removeItem(at: original)
+    }
+
+    @MainActor private static func maskTrialCheck(_ photo: Photo, previews: URL) async throws {
+        var edits = Edits()
+        edits.masks = MaskRecord(json: #"""
+        {"version":1,"masks":[{"id":"sky","edits":{"exposure":-1},
+        "components":[{"id":"a","shape":{"linear":{"start":[0.5,0.2],"end":[0.5,0.6]}}}]}]}
+        """#)
+        let preset = try PresetStore(root: previews.appending(path: "Presets"))
+            .save(name: "Sky", folder: "Test", edits: edits, raw: true, groups: [.masks])
+        let viewer = Imaging(previews: previews)
+        var tried = photo, applied = photo
+        preset.apply(to: &tried)
+        var quick: Imaging.Preview?
+        let saved = try await viewer.trialPreview(tried) { quick = $0 }
+        // A flag on it takes light or dark from what is on screen.
+        guard let quick, quick.tones != nil, saved == nil else { throw Failure("Expected a temporary preview from the saved RAW picture") }
+        let shown = try await viewer.trialRender(tried, from: viewer.openTrial(tried)).image
+        preset.apply(to: &applied)
+        let grid = try await viewer.thumbnail(applied).image
+        try expect(bytes(shown) == bytes(grid) && bytes(shown) != bytes(quick.image),
+                   "Try and Apply draw the same mask Exposure from RAW, replacing the quick preview")
     }
 
     // An edit replaces the picture it drew before, and a new name replaces the old one.
@@ -294,6 +320,58 @@ extension Checks {
             try saved.write(Data("new".utf8), to: saved.folder.appending(path: exact))
             try expect(try names().contains(old) && files.fileExists(atPath: target.path), "a new preview never removes \(reason)")
             try files.removeItem(at: place)
+        }
+    }
+
+    // Pictures from 0.5.2 can show blue lamps black. They stand in while the
+    // original is away, and must not pass for new ones once it is back.
+    private static func reconnectedPreviewChecks(_ record: [String: Any], folder: URL) async throws {
+        let files = FileManager.default, original = folder.appending(path: "returned.dng"), away = folder.appending(path: "returned-away.dng"), data = try noisyDNG
+        try data.write(to: away)
+        defer { try? files.removeItem(at: original); try? files.removeItem(at: away) }
+        var record = record
+        record["url"] = original.absoluteString
+        record["digest"] = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        var photo = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+        photo.edits = photo.initialEdits
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let canvas = CGContext(data: nil, width: 2048, height: 1365, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                     bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { throw Failure("No canvas") }
+        canvas.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+        canvas.fill(CGRect(x: 0, y: 0, width: 2048, height: 1365))
+        guard let red = canvas.makeImage() else { throw Failure("No picture") }
+        func old(_ image: CGImage) throws -> Bool {
+            guard let dot = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue), let pixel = dot.data?.assumingMemoryBound(to: UInt8.self) else {
+                throw Failure("No canvas")
+            }
+            dot.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return pixel[0] > 200 && pixel[1] < 60 && pixel[2] < 60
+        }
+        for (name, exposure, edge) in [("unedited", 0.0, 640), ("edited", 0.5, 640), ("unedited", 0, 2048), ("edited", 0.5, 2048)] {
+            let previews = folder.appending(path: UUID().uuidString)
+            try files.createDirectory(at: previews, withIntermediateDirectories: false)
+            let viewer = Imaging(previews: previews, alone: { true })
+            photo.edits = photo.initialEdits
+            photo.edits.exposure = exposure
+            guard let exact = viewer.engineProxy(photo)?.lastPathComponent.replacingOccurrences(of: ".raw2.", with: ".raw."),
+                  let end = exact.range(of: ".raw.none.")?.upperBound else { throw Failure("Missing preview name") }
+            for file in [exact] + (exposure == 0 ? [exact[..<end] + "grid.jpg"] : []) {
+                try await viewer.writeRenderedJPEG(red, to: previews.appending(path: file), options: ExportOptions())
+            }
+            let first = try await edge == 640 ? viewer.thumbnail(photo) : viewer.load(photo, edge: edge)
+            try expect(try old(first.image), "an offline \(name) RAW shows its picture from 0.5.2 at \(edge)")
+            try files.moveItem(at: away, to: original)
+            defer { try? files.moveItem(at: original, to: away) }
+            try expect(viewer.cachedPreview(photo, edge: edge) == nil, "the grid and Loupe find no old picture of an \(name) RAW in memory after it is back, at \(edge)")
+            let next = try await edge == 640 ? viewer.thumbnail(photo) : viewer.load(photo, edge: edge)
+            try expect(try !old(next.image), "an \(name) RAW is drawn again once its original is back, at \(edge)")
+            for file in try files.contentsOfDirectory(at: previews, includingPropertiesForKeys: nil) where file.lastPathComponent.contains(".raw2.") {
+                guard let source = CGImageSourceCreateWithURL(file as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                    throw Failure("Unreadable preview")
+                }
+                try expect(try !old(image), "no picture from 0.5.2 is saved as a new one")
+            }
         }
     }
 
@@ -383,6 +461,16 @@ extension Checks {
         try expect(loaded.first { $0.id == photo.id }?.edits == photo.edits &&
                    loaded.first { $0.id == copy.id }?.edits == copy.edits, "profiles survive the catalogue and virtual copies")
 
+    }
+
+    /// Scripts/real_files.py compares the numbers of one photo with the last release instead of a limit.
+    static let realFile = CommandLine.arguments.dropFirst().first == "--real-file"
+
+    static func realFileCheck() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await checkEngine(URL(fileURLWithPath: CommandLine.arguments[2]), folder: folder)
     }
 
     private static func checkEngine(_ url: URL, folder: URL) async throws {
@@ -538,6 +626,7 @@ extension Checks {
         for x in [0.2, 0.5, 0.8] {
             for y in [0.2, 0.5, 0.8] {
                 let point = CGPoint(x: x, y: y)
+                print("As Shot \(name) at \(x), \(y): RGB \(try patch(colour, at: point))")
                 do {
                     started = clock.now
                     let reading = try await engine.meter(photo, point: point), took = started.duration(to: clock.now)
@@ -603,7 +692,7 @@ extension Checks {
             default: photo.digest == holedRoof && exposure == 1 ? .holes :
                 photo.digest == noisyRaw && white?.temperature == 2000 ? .noisyBlue : .ordinary
             }
-            try expect(matches(mean, limit), "\(label) export matches its Develop preview")
+            if !realFile { try expect(matches(mean, limit), "\(label) export matches its Develop preview") }
         }
         for (space, title) in [(ExportSpace.proPhoto, nil), (.displayP3, "Display P3"), (.sRGB, "sRGB IEC61966-2.1")] {
             photo.edits.exposure = 0.5
