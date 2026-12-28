@@ -5,7 +5,7 @@
 ## Who does what
 
 - **Zig** owns the decisions, the data and every pixel: the [catalogue in SQLite](../Zig/catalogue.zig), the [photo model with sorting, filters and Undo](../Zig/model.zig), [Paste, Sync and Auto Sync](../Zig/edits.zig), [import and export plans](../Zig/jobs.zig), layout, shortcuts, slider gestures, the RAW decoders and all rendering.
-- **SwiftUI and AppKit** own the event loop, views, text, accessibility and dialogs. Swift tasks do the file operations that Zig planned and report back. A cancelled batch keeps what it finished.
+- **SwiftUI and AppKit** own the event loop, views, text, accessibility and dialogues. Swift tasks do the file operations that Zig planned and report back. A cancelled batch keeps what it finished.
 - **Apple frameworks** read and write image containers, manage colour for screens and files, and run the GPU.
 
 [build.zig](../build.zig) compiles one engine object for macOS 14 on M1, with runtime safety checks. The app, the tools and the checks all link it. SwiftPM builds the Swift side as a static library. One build serves every Mac, because targets for newer chips [gave no consistent gain](apple-silicon.md#compiler-target). [portable.zig](../Zig/portable.zig) lists the modules without macOS in them. Their tests also run on Linux.
@@ -102,7 +102,7 @@ Install [Zig 0.17.1](https://ziglang.org/download/) as in the [build instruction
 | `.build/AppChecks workspace .build/flowstate.app` | Starts the packaged app in the background and checks it with a temporary catalogue |
 | `.build/AppChecks controls` | Drags every slider and tool and ends each drag in every way |
 | `Scripts/check-linux.sh` | Builds what CI builds on Linux and type-checks Swift with CI's older compiler |
-| `Scripts/run_tests.py` | The Python tests |
+| `.build/metrics-env/bin/python Scripts/run_tests.py` | Python tests in the [comparison environment](lightroom-rendering.md#compare-with-lightroom-locally) |
 | `Scripts/check-response.sh` | On an idle Mac: 50 ms limit for Replace, Paste on 200 RAWs and Stop |
 | `Scripts/zig.sh timing -- raw RAW1 RAW2` | On an idle Mac: input to displayed frame in the front window. `browse`, `edit` and `panels` take at least four photos |
 | `Scripts/zig.sh bench` | Kernel speed |

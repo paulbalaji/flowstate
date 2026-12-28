@@ -7,7 +7,7 @@ There are two renderers, and a score belongs to one of them:
 - **The app** develops with Colour or Monochrome. It isn't meant to be a copy of an Adobe profile.
 - **The offline comparison** (`RenderPairs`, in [ProfileTIFF.swift](../Sources/RenderPairs/ProfileTIFF.swift) and [NativeExport.swift](../Sources/RenderPairs/NativeExport.swift)) runs the same decoder with an Adobe camera profile from your own Lightroom. It shows whether the decoder, lens corrections and exposure are right. The app never contains those profiles.
 
-One original from each of the seven cameras has met all targets offline, in Adobe Color and Adobe Monochrome, at 0 and +1 EV. That is one scene per camera. It doesn't sign off a model.
+One original from each of the seven cameras has met all targets offline, in Adobe Color and Adobe Monochrome, at 0 and +1 EV. Check the change between exposures too. On the GR III, Monochrome changed too little even though both endpoints passed.
 
 ## References for every rendering loop
 
@@ -51,12 +51,12 @@ py=.build/metrics-env/bin/python
 | Folder | What Lightroom exports | What has to hold |
 |---|---|---|
 | `imported`, `imported_repeat` | A fresh import | Identical pixels |
-| `neutral`, `repeat` | The camera profile, no Look, As Shot, every slider at zero | Identical pixels at the start and the end |
+| `neutral`, `repeat` | Camera profile alone, As Shot, [listed controls](../Scripts/reference_capture.lua) reset | Identical pixels at the start and the end |
 | `perturbed` | The same at +1 EV | Brighter midtones |
-| `look`, `look_repeat` | Adobe Color, with `--look-pair` | Identical, and different from neutral |
+| `look`, `look_repeat` | Imported profile named by `--look-pair`, or explicit Adobe Color with `--color` | Identical, and different from neutral |
 | `mono`, `mono_repeat` | Adobe Monochrome, with `--monochrome` | Identical, with equal channels |
 
-The Lua script refuses a wrong catalogue, a wrong Lightroom version, a photo that is already in the catalogue and any setting that doesn't read back as set.
+The Lua script checks the catalogue, Lightroom version, input path and listed settings. Don't assume other controls reset.
 
 ### Reuse the Silvergrain catalogue
 
@@ -71,16 +71,18 @@ Replace only the earlier test script in Lightroom's folder, then run it again. T
 
 ### Check Adobe Color and Adobe Monochrome together
 
-Give the installed XMP files of both Looks. On the Q3 the camera profile is `Adobe Standard v2`. The script sends all their parameters, because a name and UUID alone left the pixels unchanged.
+Supply both installed XMP files. A name and UUID alone left the pixels unchanged. Use `Adobe Standard v2` on the Q3.
 
 ```sh
 "$py" Scripts/reference_capture.py "$pair" --reuse-catalogue "$lab" \
-    --lightroom 16.1 --process 15.4 --frame "$raw" 'Adobe Standard' \
+    --lightroom 16.1 --process 15.4 --frame "$raw" 'Adobe Standard v2' \
     --look-pair 'Adobe Color' --color "$color_xmp" --monochrome "$mono_xmp" --paired-look
 Scripts/zig.sh render -- --q3-sdr "$raw" "$dcp" "$output" "$mono_xmp" --perturbed
 ```
 
-`--paired-look` captures both Looks at 0 and +1 EV. Without it, `--look-plus-one` captures them at +1 EV instead of 0. `--isolate-clarity` separates the Clarity inside Adobe Monochrome, `--isolate-color-noise` and `--detail-grid` the noise reduction and sharpening of Adobe Color. [raw-profiles.md](raw-profiles.md) lists the `RenderPairs` option for each camera. `--perturbed` goes last and adds 1 EV.
+`--paired-look` puts both profiles in `ev0` and `ev1`. Run `reference_run.py` separately on each, adding `--look-plus-one` for `ev1`. For +1 EV alone replace `--paired-look` with `--look-plus-one` at capture.
+
+`--isolate-clarity` separates the Clarity inside Adobe Monochrome, `--isolate-color-noise` and `--detail-grid` the noise reduction and sharpening of Adobe Color. [raw-profiles.md](raw-profiles.md) lists the `RenderPairs` option for each camera. `--perturbed` goes last and adds 1 EV.
 
 ### Test lens corrections
 
@@ -93,7 +95,7 @@ Scripts/zig.sh render -- --q3-sdr "$raw" "$dcp" "$output" "$mono_xmp" --perturbe
 - **Reset white balance with numbers.** As Shot by name once left the last export warm.
 - **The R6 Mark III doesn't repeat.** None of 45 untouched pairs matched. The cause is automatic lateral colour correction: 48 of 48 pairs matched without it, none with it. Leave untouched imports out for this camera, and don't use another setting in their place.
 - **Adobe Monochrome contains Clarity +8.** Develop Clarity −8 cancels it. The app's Monochrome has none.
-- **Noise changes the comparison on the Q3.** From ISO 800, Adobe Color and Monochrome use an interpolation that knows about noise, while controlled neutral doesn't. A change from neutral then mixes two causes.
+- **Noise changes the comparison on the Q3.** Above ISO 800 the offline comparison adjusts interpolation for noise in Adobe Color and Monochrome but leaves controlled neutral alone. A change from neutral then mixes two causes.
 
 ## Score what the app exports
 
@@ -135,8 +137,8 @@ Rejected:
 ## Known limits
 
 - Classic's Highlights and Shadows depend on parts of the picture far away. Ours do so only partly.
-- Classic measures its Contrast pivot in a way that depends on 8 px blocks and changes at 2048 and 4096 px. Ours comes close without copying it.
+- Classic measures its Contrast pivot in a way that depends on 8 px blocks and changes at 2048 and 4096 px. On [right-edge charts](../Scripts/contrast_boundary.py), halving at step n matched a width of round(original width / 2ⁿ), ties up. Drop or duplicate the last column as needed before averaging pairs. Reflection predicted the wrong direction.
 - At +2 EV more of our pixels are white than Classic's: 3.1% against 0.3% on seven photos.
-- Colour ignores the local gain table in ProRAW files, so it differs from Apple's own look.
+- Adding the Apple ProRaw gain map alone made Colour worse. For a mask, sampling gain before Exposure and applying the edit before the embedded curve came closer. Basic +2 EV gave a different target.
 - On the α7 IV a white pixel can get slightly darker between +2 and +4 EV.
 - The evidence for the iPhone 18 Pro is three linear DNGs from one shoot. For ZR lenses it is one zoom.

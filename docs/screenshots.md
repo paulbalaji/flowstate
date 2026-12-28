@@ -137,16 +137,7 @@ Show one change per version at 12∶5, from a working build, at 1320 × 550. Lea
 
 [flowstate.rocks](https://flowstate.rocks/) serves only the static files in `website/`: the home page, Features, Blog, Releases, Roadmap, Install and a page for each feature or plan. They need no build step.
 
-Each page has its own title, description and `<main>`. [`Scripts/website.py`](../Scripts/website.py) writes everything around that, plus the sitemap and the blog feed. Change the header, menu or footer there, then run `python3 Scripts/website.py`. To add a page, create `website/NAME/index.html` with these parts and run it again. A preview picture is optional and has to be a JPEG.
-
-```html
-<title>Heal and clone small spots · flowstate</title>
-<meta name="description" content="One or two sentences for search results and shared links.">
-<meta property="og:image" content="/photos/heal-after.jpg">
-<meta property="og:image:alt" content="What the picture shows">
-<main>
-</main>
-```
+Give each new `website/NAME/index.html` a `<title>`, `<meta name="description" content="…">` and `<main>` with a heading in `<h1>`. [website.py](../Scripts/website.py) supplies the rest, including the link metadata, sitemap and feed. Change the menu, header or footer there. Run `python3 Scripts/link_previews.py` to draw new or changed cards, then `python3 Scripts/website.py`.
 
 CI runs `python3 Scripts/website.py --check`, which names what is wrong with a page. It can't check facts. Lead with what the photographer can do, explain why and give the limits. Check every claim against the app, the changelog or a test, and leave out what you can’t back. Say about Lightroom only what [the coverage list](lightroom-coverage.md) or our own measurements show.
 
@@ -156,7 +147,7 @@ A page for a feature or a plan goes in `website/features/NAME/` and keeps that a
 
 At a release:
 
-1. Write the post in `website/blog/0-7-0/`, with `article:published_time` set to when the release went out, and add it to `website/blog/index.html`. Say what changed for someone editing photos and what to know before updating. Leave the full list to the changelog. The headline is always “0.7.0 Release Notes”, with one `<p class="line">` below it that names the two or three biggest things, and the blog list repeats both.
+1. Write the post under `website/blog/` (for example `0-7-0/`), with `article:published_time` set to when the release went out, and add it to `website/blog/index.html`. Say what changed for someone editing photos and what to know before updating. Leave the full list to the changelog. Use the version followed by “Release Notes”, with one `<p class="line">` below it that names the two or three biggest things, and the blog list repeats both.
 2. Move the version from Roadmap to Releases. The newest comes first and has the `released` class. Update it on the home page and under Install, and keep `id="next"` on the first upcoming release.
 3. Change **Planned for** to **Since** on the pages of the features it adds.
 

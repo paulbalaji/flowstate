@@ -1,6 +1,6 @@
 # Check Develop controls together
 
-[develop_sweep.py](../Scripts/develop_sweep.py) tries every control at its ends, around zero and in pairs. It compares the preview, the Metal preview and the export, and looks for jumps, seams and reversals. Set up the [comparison environment](lightroom-rendering.md#compare-with-lightroom-locally) first. The quick run needs no Adobe files.
+[develop_sweep.py](../Scripts/develop_sweep.py) checks [global controls](../Zig/develop_sweep.zig) singly and in pairs. It skips masks and tries one Glow and one middle knot per curve. Set up the [comparison environment](lightroom-rendering.md#compare-with-lightroom-locally) first. The quick run needs no Adobe files.
 
 ```sh
 py=.build/metrics-env/bin/python
@@ -11,7 +11,9 @@ py=.build/metrics-env/bin/python
     --edge 96 --full > .build/raw-pairs.jsonl
 ```
 
-Inputs are JPEGs, ProPhoto RGB16 TIFFs, linear ProPhoto NumPy arrays of height × width × 3, or an original RAW with its Adobe Standard profile and a folder with Adobe Color and Adobe Monochrome. Without an input it uses a grey ramp and a hue chart. `--full` tries every pair at all four corners. The default tries about one pair per control. Both add 200 random dense edits from a fixed seed.
+Inputs are JPEGs, ProPhoto RGB16 TIFFs, linear ProPhoto NumPy arrays of height × width × 3, or an original RAW with its Adobe Standard profile and a folder with Adobe Color and Adobe Monochrome. Without an input it uses a grey ramp and a hue chart. `--full` tries four combinations per pair, adjusting invalid curve splits. The default samples as many pairs as controls. Both add 200 random edits from a fixed seed.
+
+For RAW, compare preview with export using Adobe profiles. The Metal check uses the app's profiles on both sides.
 
 ## Read the result
 
@@ -21,7 +23,7 @@ Each JSON line is one picture with one set of edits. The summary goes to stderr.
 |---|---|
 | Preview against the export, reduced by area | Mean ΔE00 below 1, p95 below 3 |
 | `metal` | Largest difference from the Zig preview, 0.00015 in linear ProPhoto |
-| Jump | A step above 0.002 that is also three times both neighbours |
+| Jump | A mean step in square-root RGB above 0.002 and greater than three times each adjacent step |
 
 Clipping, black borders and a crop that rounds to the next pixel can all look like a jump. Check at full size before you call it a defect. `--edge` shrinks the input, so a small run says nothing about full size. Negative channels and values above white are fine before encoding.
 
@@ -29,7 +31,7 @@ Split a long run with `--start` and `--count`, but keep neighbouring settings in
 
 ## Compare chosen edits with Lightroom
 
-`--recipes path.json` runs named edits. The two TIFF paths are optional and must hold the same pixels.
+`--recipes path.json` runs named edits. Supply both reference TIFFs or neither. Scoring them requires the original RAW, `--dcp` and `--profiles`, without `--edge` or `--bench`.
 
 ```json
 {
@@ -41,7 +43,7 @@ Split a long run with `--start` and `--count`, but keep neighbouring settings in
 }
 ```
 
-Capture them with the [reference catalogue](reference-rendering.md#reuse-the-silvergrain-catalogue) and check the settings that Lightroom reports. A pass also needs nine matching tiles at zero offset and an SSIM above 0.99.
+Apply the edits in the [reference catalogue](reference-rendering.md#reuse-the-silvergrain-catalogue) and export twice. The TIFFs must match exactly. The candidate must meet the [full-frame targets](reference-rendering.md#targets).
 
 ## Time the engine
 

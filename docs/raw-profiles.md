@@ -1,64 +1,55 @@
 # RAW decoding and the offline comparison
 
-How each camera's file becomes camera samples, and how `RenderPairs` turns them into an Adobe profile to compare with Lightroom. The app's own colour is in [camera-profiles.md](camera-profiles.md), capture and scoring in [reference-rendering.md](reference-rendering.md). What each camera can open is in the [README](../README.md#required-raw-cameras). Every trial and score behind this page is in the [long version](https://github.com/paulbalaji/flowstate/blob/8a7493f32a8a9f81c59e7716b7824fdcfc8728b8/docs/raw-profiles.md).
-
-| Stage | In the app |
-|---|---|
-| Decoding, black, demosaicing | One Zig decoder per file type. An unsupported file gives an error, never another decoder |
-| Lens corrections | What the file records, applied automatically |
-| Colour | Colour or Monochrome. Exposure acts before the tone curve |
-| White balance | As Shot is the camera's neutral. Temp and Tint act on the RAW |
-
-**The app shares only the decoder with the comparison**: black levels, demosaicing and lens corrections. It runs none of the Look, detail and tone tables under [fitted tables](#how-the-fitted-tables-were-made) and no table from Adobe.
+The app and `RenderPairs` share the [decoders](../Zig/raw_develop.zig). The app uses [its own colour](camera-profiles.md). Only the comparison uses Adobe profiles. See [supported files](../README.md#required-raw-cameras), [capture and scoring](reference-rendering.md) and [earlier trials](https://github.com/paulbalaji/flowstate/blob/8a7493f32a8a9f81c59e7716b7824fdcfc8728b8/docs/raw-profiles.md).
 
 ## Decoding by camera
 
-Check decoder samples before you look at a profile. A profile can hide a decoder fault.
+Check samples first. A profile can hide a decoder fault.
 
 **All mosaics** go through [bayer.zig](../Zig/bayer.zig), which starts from Malvar, He and Cutler's linear interpolation (ICASSP 2004). On the Q3, ZR and R6 Mark III, lens corrections run on the sensor grid with its full margins. Crop and rotation come after them.
 
 - **Leica Q3.** From ISO 100 to 500 neighbours share interpolation directions. An interpolation that knows about noise fades in from ISO 800 to 3200. A code of zero is a dead pixel only if the file lists the opcode for it. The repair looks further in the last eight columns, because some files have dense strips of zeros there.
 - **Ricoh GR III.** Green in smooth areas uses differences, green at edges uses ratios, because ratios amplify noise. The masked strip is read before the digital gain, so its black stops at 1024 even when the file says more.
 - **Canon EOS R6 Mark III.** The fringing correction comes from the CR3's own data, for any lens. Without a valid table there is none. Its scale constants in [r6_cr3.zig](../Zig/r6_cr3.zig) come from pairs of CR3 and DNG files.
-- **Canon EOS 5D Mark IV.** Black is measured per colour plane in the masked columns, then all planes move to the lowest. Dual Pixel files use the main image. At upright ISO 100, a second interpolation takes over where dark green pairs are resolved.
+- **Canon EOS 5D Mark IV.** On full-size mosaics black is measured per colour plane in the masked columns, then all planes move to the lowest. Dual Pixel files use the main image. Only the offline comparison tries a second interpolation for resolved dark green pairs at upright ISO 100.
 - **Nikon ZR.** Missing colours average a directional and a relative estimate. [zr_lens.zig](../Zig/zr_lens.zig) turns Nikon's own polynomials into a map per colour, on the grid sizes that Lightroom's DNG converter uses. An unknown lens record is skipped.
 - **Sony α7 IV.** Directional interpolation, because the relative one lost badly at ISO 12800. The app corrects lateral colour, but neither distortion nor shading. The optical centre is half the size of the converted DNG, not of the visible area. The knots follow [RawTherapee's convention](https://github.com/RawTherapee/RawTherapee/blob/19241791/rtengine/lensmetadata.cc#L235-L264).
-- **iPhone 18 Pro.** ProRAW is already balanced, so its neutral is (1, 1, 1) and the light has to come from `AnalogBalance`. Colour ignores Apple's gain map and tone curve. Those are the main difference from Lightroom's Apple ProRaw default.
+- **iPhone 18 Pro.** ProRAW is already balanced, so its neutral is (1, 1, 1) and the light has to come from `AnalogBalance`. Colour skips the ProRAW profile gain map and curve. A Bayer DNG's `OpcodeList3` gain map is separate and runs after demosaicing, before rotation.
 
 ## Render the offline comparison
 
-You need a matching Adobe camera profile (`.dcp`) from your own Lightroom. A Look is the XMP of Adobe Color or Adobe Monochrome. The output has to be a new file, a 16-bit ProPhoto TIFF.
+You need a matching Adobe camera profile (`.dcp`) from your own Lightroom. Supply Adobe Color or Adobe Monochrome as XMP. Use a new destination for the 16-bit ProPhoto TIFF.
 
 ```sh
-Scripts/zig.sh render -- --q3-sdr "$raw" "$dcp" new.tif "$look" --perturbed
+Scripts/zig.sh render -- --q3-sdr "$raw" "$dcp" new.tif "$xmp" --perturbed
 ```
 
-| Camera | Controlled profile | Untouched import, needs Adobe Color |
+| Camera | Controlled profile | Untouched import with Adobe Color (calibrated ranges) |
 |---|---|---|
 | Leica Q3 | `--q3-sdr` | `--q3-import` at ISO 100 to 500. `--q3-import-detail` at the same ISOs and from 3200 to 12500 |
 | Ricoh GR III | `--gr3-sdr` | `--gr3-import`. `--gr3-import-detail` at ISO 500 only |
-| R6 Mark III | `--r6-sdr`. `--r6-lens` adds distortion and shading for three prime lenses at upright ISO 100 | None |
-| 5D Mark IV | `--5d4-sdr`. `--5d4-color-detail` for Adobe Color at ISO 2500 to 8000 | `--5d4-import` at upright ISO 100 |
+| R6 Mark III | `--r6-sdr`. `--r6-lens` adds distortion and shading for three RF primes at upright ISO 100, 0 EV only | None |
+| 5D Mark IV | `--5d4-sdr`. `--5d4-color-detail` for Adobe Color at ISO 2500 to 8000 with all four black levels at least 2047 | `--5d4-import` at upright ISO 100 |
 | Nikon ZR | `--zr-sdr` | `--zr-import` at ISO 100 |
-| α7 IV | `--a7iv-sdr` | `--a7iv-import`, with the lens profile (`.lcp`) as the last argument. FE 50mm F2.5 G and FE 24-105mm F4 G only |
+| α7 IV | `--a7iv-sdr` | `--a7iv-import`, with the lens profile (`.lcp`) as the last argument. FE 50mm F2.5 G for compressed or uncompressed, FE 24-105mm F4 G OSS for lossless |
 | α7 IV, lossless ISO 12800 | `--a7iv-sdr-noise`, `--a7iv-mono-noise` | `--a7iv-import-noise`, also with the `.lcp` |
 
-The Look is optional on most controlled renders. `--perturbed` adds 1 EV and goes last. Compare it with an export at +1 EV, never with a repeat at 0.
+For neutral, use `-sdr` without XMP. For +1 EV append `--perturbed` to a controlled render except `--r6-lens`.
 
-The stages run in this order: recovery of clipped green, camera matrix, highlight shoulder, HueSatMap, exposure, LookTable, automatic black, tone curve, the Look's own curve. On an untouched import, colour noise is filtered before the Look. The Look isn't linear and would turn a change of colour into one of lightness.
+Where [green recovery](../Zig/profile_headroom.zig) runs, it precedes the camera matrix. The shoulder compresses exposed peaks, then undoes the exposure for HueSatMap. Exposure returns before the camera profile's colour table. Filter import colour noise before the XMP correction or a change in colour can change lightness.
 
 ### Render an iPhone 18 Pro SDR comparison
 
 ```sh
-Scripts/zig.sh render -- --iphone-sdr "$dng" "$dcp" new.tif "$look" --perturbed
+Scripts/zig.sh render -- --iphone-sdr "$dng" "$dcp" new.tif "$xmp" --perturbed
 Scripts/zig.sh render -- --iphone-import "$dng" new.tif
 ```
 
-The import applies the baseline exposure, Apple's gain map in sensor coordinates and then the embedded curve. Values may exceed 1 until the curve. Lightroom gave different pixels for the same settings in different sessions, so compare only with an exact repeat.
+Import applies baseline exposure, Apple's gain map in sensor coordinates, then the embedded curve. Keep values above 1 through the gain lookup. Compare only with an exact repeat from the same session.
 
-### Look inside the decoder
+### Check decoder samples
 
-LibRaw is a tool for checking and isn't in the app. `zr-probe.sh` accepts only this revision:
+LibRaw is for checks only. Pin this revision. [The ZR probe](../Scripts/zr-probe.mm) checks only that the headers and library both report `0.23.0-Snapshot202611`.
 
 ```sh
 git clone https://github.com/LibRaw/LibRaw.git .build/LibRaw
@@ -69,12 +60,14 @@ Scripts/profile-probe.sh FILE.RAW PROFILE.dcp auto --output NEW_FOLDER
 Scripts/zr-probe.sh --mosaic FILE.NEF_OR_CR2 NEW.bin
 ```
 
-[profile_render.py](../Scripts/profile_render.py) takes the folder from the probe and stops after any stage with `--stage`. [zr_he.py](../Scripts/zr_he.py) is the only way to render High Efficiency★ files. The app refuses them ([#108](https://github.com/paulbalaji/flowstate/issues/108)). [colour_edges.py](../Scripts/colour_edges.py) counts colour edges that are missing, false or reversed. A lower mean ΔE00 often hides those.
+[profile_render.py](../Scripts/profile_render.py) takes the probe folder. Choose `--stage` from `matrix`, `map`, `look`, `tone` and `colour-tone`. [zr_he.py](../Scripts/zr_he.py) is the only way to render High Efficiency★ files. The app refuses them ([#108](https://github.com/paulbalaji/flowstate/issues/108)). [colour_edges.py](../Scripts/colour_edges.py) counts colour edges that are missing, false or reversed. A lower mean ΔE00 often hides those.
 
 The tests with real photos are in [test_reference_render.py](../Scripts/test_reference_render.py). They skip unless `RENDER_PAIRS` and the variables for the photo and profile are set, such as `ZR_NEF` and `ZR_DCP`.
 
 ## What to know when you compare
 
+- Compare Canon's inclusive R6 Mark III crop. LibRaw 0.22.1's visible rectangle omitted the last row and column.
+- For linear JPEG XL tiles read ImageIO's data provider directly. Drawing converts colours before you can recover the ten-bit indices and linearise once.
 - Lightroom's colour noise reduction leaves a pattern of two pixels in rows and columns. Sample all four phases equally. An even step can reverse a result. The pattern follows the sensor, so it turns with a portrait photo.
 - Its shadows depend on distant parts of the picture. Brightening only the outer area darkened protected shadows by 1.5 L*.
 - Its ProPhoto exports use few codes near black: 0, 32, 64, 95, 126. That isn't a different black level.
@@ -82,7 +75,7 @@ The tests with real photos are in [test_reference_render.py](../Scripts/test_ref
 
 ## How the fitted tables were made
 
-These numbers can't be derived from the code. The fitting scripts for most of them are gone. The target is always Lightroom Classic 16.1, process 15.4, minus our render before that step. A ridge is a number added to the diagonal of the least squares problem.
+Most fitting scripts are gone. Detail fits predict Lightroom Classic 16.1 (process 15.4) minus the preceding render. Ridge penalties add to the diagonal of the least squares problem.
 
 **Highlight shoulder**, `PatchShoulder` in [profile_headroom.zig](../Zig/profile_headroom.zig). Synthetic neutral patches from [profile_patches.py](../Scripts/profile_patches.py), no photos, at zero baseline and with the gain varied through `AsShotNeutral`. Each row is gain, knee and width. Knee and width minimise the mean error on 22 input levels up to 1. Gains outside 1.5 to 4 weren't measured and are refused. The green recovery beside it was chosen on two sweeps of green patches.
 
@@ -108,13 +101,13 @@ These numbers can't be derived from the code. The fitting scripts for most of th
 | Noise per camera from ISO 1600, in [raw_noise.zig](../Zig/raw_noise.zig), **also in the app** | Public RAWs. The ZR and iPhone have no built-in values and use the file's or a measurement |
 | Q3 import detail | 14 to 17 photos at ISO 100 to 500, six from one shoot at 3200 to 12500 |
 | GR III Monochrome | Two or three photos per ISO |
-| ZR imports, Looks and texture | Six photos from one shoot with one zoom, ISO 100 |
+| ZR imports, profiles and texture | Six photos from one shoot with one zoom, ISO 100 |
 | ZR High Efficiency★ | 13 photos from the same shoot |
-| iPhone import and Looks | Three ProRAW files, one per rear camera |
+| iPhone import and profiles | Three ProRAW files, one per rear camera |
 | α7 IV Monochrome contrast | One compressed and five lossless photos |
 | Clarity +8 in Adobe Monochrome on the R6 Mark III | 14 photos, ISO 100 |
 | `chartGray` | A synthetic sweep of 72 hues |
-| Exposure baselines | Converted DNGs. +0.35 EV on the 5D Mark IV was fitted on one photo |
+| Exposure baselines | Converted DNGs. The 5D Mark IV fit used one full-size photo for +0.35 EV and two reduced RAWs for +0.20 EV |
 
 Most fits were scored on the photos that made them, so their scores say little about other photos.
 
@@ -133,8 +126,9 @@ For the comparison:
 
 - **Corrections learned per photo**: needed several renders each and failed on the next shoot.
 - **White in Monochrome wherever the camera clips**: 132,384 false edges on one photo.
-- **Clamping separated channels, or a shoulder after the camera matrix**: good on synthetic patches, worse on photos.
-- **The full Look correction at +1 EV** when it was fitted at 0: more false edges on the ZR and iPhone.
+- **Extra shoulder and green recovery on the 5D Mark IV** lowered mean ΔE00 but missed every white in an ISO 6400 Monochrome trial.
+- **A second automatic black correction** made dark greys worse on all seven charts.
+- **The full XMP correction at +1 EV** when it was fitted at 0: more false edges on the ZR and iPhone.
 - **Block-based black from the scene**: predicted 0.13 L* where Lightroom moved 0.87.
 - **Larger colour guides or a second smoothing pass**: lost saturated edges.
 - **Rounding to Lightroom's codes near black**: more false colour steps.
@@ -142,11 +136,12 @@ For the comparison:
 
 ## Known limits
 
-Of 198 exports from 99 public photos (both Canons, α7 IV and ZR), 177 met the targets offline. Up to ISO 1600 it was 170 of 176. Above that, Adobe Monochrome passed 7 of 11 and Adobe Color 0 of 11.
+Of 198 controlled 0 EV exports from 99 public photos (both Canons, α7 IV and ZR), 177 passed offline. Six had ambiguous alignment. Fourteen originals informed the corrections and none was unseen. Up to ISO 1600 it was 170 of 176. Above that, Adobe Monochrome passed 7 of 11 and Adobe Color 0 of 11.
 
-- High-ISO imports miss the colour target on the Q3 and α7 IV. All tuning for the α7 IV at ISO 12800 rests on one photo.
+- High-ISO imports miss the colour target on the Q3 and α7 IV. Stronger smoothing hid real edges on all six Q3 files. Check black subtraction and clipping on neutral first.
+- All α7 IV tuning at ISO 12800 used one lossless photo. A discarded fit passed at 0 and +1 EV in Monochrome only.
 - Cropped CR3 files, multiple exposures and APS-C ARWs don't open.
-- [raw_rescue.py](../Scripts/raw_rescue.py) unpacks a High Efficiency★ NEF or a multiple exposure to a DNG. It was written for an earlier decoder. Nobody has tried its files with the current one, and [dng_warp.zig](../Zig/dng_warp.zig) looks as if it refuses the ZR file.
+- [raw_rescue.py](../Scripts/raw_rescue.py) writes diagnostic mosaics only. [ZR](../Zig/dng_warp.zig) rejects the DNG version tag. [5D Mark IV](../Zig/r6_mosaic.zig) needs a tiled subimage. The script writes strips in the main image.
 - Bayer files from the iPhone, JPEG XL files and the front camera have no colour comparison.
 
 ## Public samples

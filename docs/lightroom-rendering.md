@@ -17,7 +17,7 @@ python3 -m venv .build/metrics-env
 ```
 
 - `--preset` uses one XMP for every photo, `--sidecars` a folder of XMP files that mirrors the JPEGs. With neither, the settings come from the metadata in the JPEGs. `--neutral` measures photos without edits and `--project` the edits saved in a project.
-- Errors per channel use every pixel. ΔE00 and SSIM use a copy with a long edge of 512 px. A quarter of the photos per camera, the latest ones, is reported apart. `--validation holdout.txt` reserves a list of RAW names instead. Choose a different session and light, before you look at any result.
+- Errors per channel use every pixel. ΔE00 and SSIM use a copy at most 512 px across or down. The latest quarter of uncropped originals per camera, rounded up, is reserved for validation. `--validation holdout.txt` reserves a list of RAW names instead. Choose a different session and light, before you look at any result.
 - The report contains camera models and names of settings. Keep it local.
 
 To find the stage that causes an error, export the same photo six times and add one group of settings each time:
@@ -31,7 +31,7 @@ To find the stage that causes an error, export the same photo six times and add 
 | `colour` | Mixer, grading, calibration, saturation |
 | `mapped` | Every other control we map |
 
-Only photos that pass all six stages are scored. A smaller error after a stage shows progress, not which operation caused what is left.
+All six means use the same originals. A missing or failed stage excludes that photo throughout.
 
 ## How to test a slider
 
@@ -41,9 +41,16 @@ Only photos that pass all six stages are scored. A smaller error after a stage s
 4. To tell a local slider from a curve, move the same patches into other surroundings with the same histogram. Classic's Shadows +50 lifts a 5% patch from 0.072 to 0.375 on black and only to 0.226 on white, so no curve can match it.
 5. Choose the photos for validation by scene, camera and light before you fit. Reject a change that helps only the fitted scene or hurts one camera a lot.
 
-**Strength of an effect.** Apply one slider to the same untouched ProPhoto pixels in both apps and compare the RMS change of the square root of luminance. For an option, set its main slider to 50 and leave the rest at the defaults. Render at full size and sample afterwards. Sampling first changes the dark channel that Dehaze reads. Our target is 80% of settings within 25% of Classic and none beyond 50%.
+### Effect strength
 
-On twelve reserved photos at 25, 50 and 100, Texture reached 72 of 72, Luminance 35 of 36, Colour noise reduction 32 of 36, Dehaze 58 of 72 and Clarity 56 of 72. Clarity +100 on a night photo from the ZR had only 0.44 times Classic's effect. Nobody has measured combinations this way. The open work is in [#26](https://github.com/paulbalaji/flowstate/issues/26).
+Start both apps from identical ProPhoto RGB16 pixels with output sharpening off. Try 25, 50 and 100 in each available direction. Aim for a smooth increase within about 15% of Classic. For an option, set the main slider to 50 (−50 for vignettes) and leave the others at their defaults.
+
+- Measure broad effects by RMS change in √Y. Sample after rendering at full size or Dehaze reads a different dark channel.
+- For detail, take the central 96 × 96 pixels of each 160 × 160 tile on an 8 × 6 grid. For colour noise, measure √R − √G and √B − √G.
+- Grain Size is the distance where correlation halves. For Roughness use the RMS difference between horizontal neighbours. Seeds differ.
+- Measure Feather on flat grey by the area between 10% and 90% of peak change. Use the 99.95th percentile as peak.
+
+The [twelve-photo comparison](https://github.com/paulbalaji/flowstate/blob/8a7493f32a8a9f81c59e7716b7824fdcfc8728b8/docs/lightroom-rendering.md#effect-strength-on-twelve-reserved-photos) required 80% of settings within 25% and none beyond 50%. Clarity +100 reached only 44% of Classic on a ZR night scene. It tested sliders separately ([#26](https://github.com/paulbalaji/flowstate/issues/26)).
 
 ## Why some sliders work as they do
 

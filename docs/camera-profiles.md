@@ -13,9 +13,11 @@ flowstate has two profiles, Colour and Monochrome, on seven cameras. Both start 
 | Canon EOS R6 Mark III | **Donor**: measured EOS R6 Mark II, with separate forward matrices | The stops between the sensor's normal white and the white in the file |
 | Nikon ZR | **Donor**: measured Z f | +1/6 EV |
 
-The table lives in [camera_profiles.zig](../Zig/camera_profiles.zig). The two donors are provisional. Nobody has shown that the sensors are the same, and we found no published measurement of the R6 Mark III or ZR. Exact sensitivity data or a maker matrix would replace them.
+The [donors](../Zig/camera_profiles.zig) are provisional. Sensor identity is unverified. Replace them with measured sensitivities or a maker matrix when available.
 
-A DNG also supplies its baseline exposure. The engine interpolates between the two matrices in reciprocal temperature, inverts the result and adapts the scene white to D50 with Bradford. iPhone samples are already balanced, so the engine reads the light from the reciprocal of `AnalogBalance` and undoes that gain once. Colour leaves out Apple's gain map and tone curve.
+For the three cameras with embedded matrices, use the DNG baseline. Interpolate in reciprocal temperature. Forward matrices take balanced samples straight to D50. Otherwise invert the interpolated colour matrix and adapt the white to D50 with Bradford. Linear ProRAW samples are already balanced. Infer the light from reciprocal `AnalogBalance` and undo the gain once.
+
+The Sony SR2 matrix (0x7800) lacks a verified illuminant and target space.
 
 The exposure offset is `g·x / (1 + (g − 1)·x)`, with `g` as 2 to the power of the offset. It lifts by `g` near black and keeps white at white. A plain multiplier clipped more sky on the α7 IV.
 
@@ -28,12 +30,14 @@ The exposure offset is `g·x / (1 + (g − 1)·x)`, with `g` as 2 to the power o
 
 Keep these notices with any distribution. No Lightroom image enters the calculation. We also fitted matrices to charts from photographers and from the DPReview studio. The rights to distribute those numbers are unclear, so none of them is in the app or this repository.
 
-The script samples 380 to 780 nm every 5 nm and fits camera RGB to XYZ by least squares, with white exact, under Planck radiators at 2856 K and 6504 K. The second pair for the α7 IV and R6 Mark III maps balanced samples straight to D50 under standard A and D65. In low light the first method missed our limit for neutral colour on those two.
+The script samples 380 to 780 nm every 5 nm and fits camera RGB to XYZ by least squares, with white exact, under Planck radiators at 2856 K and 6504 K. The α7 IV and R6 Mark III missed the low-light neutral limit, so their forward matrices use standard A and D65.
 
 ```sh
-python3 -m pip install "colour-science==0.4.4"
-python3 Scripts/camera_matrices.py /path/to/rawtoaces-data/data
-python3 -m unittest Scripts.test_camera_matrices
+python3 -m venv .build/matrices
+py=.build/matrices/bin/python
+"$py" -m pip install "colour-science==0.4.4"
+"$py" Scripts/camera_matrices.py /path/to/rawtoaces-data/data
+"$py" -m unittest Scripts.test_camera_matrices
 ```
 
 ## From camera samples to Colour
@@ -43,7 +47,7 @@ python3 -m unittest Scripts.test_camera_matrices
 1. **White balance, matrix and exposure.** Integer codes from the decoder limit how smooth a dark gradient can be at +5 EV. Later floating point can't bring that precision back.
 2. **Lamps.** A camera matrix can give a deep blue or violet lamp no luminance, or less than none. It never counts for less than 6% of its strongest channel. sRGB blue has 7.0%, the least of any screen colour, so nothing from 6.99% up changes. Colour noise reduction divides by the same light and needs the same floor.
 3. **Negative channels.** A channel below 4% of the luminance approaches zero smoothly at constant luminance. Clipping it there left the luminance flat while the hue still turned.
-4. **Curve.** `(1 + 0.074)·y / (0.074 + y)` with `y = x^1.75`. It moves the lightest and darkest channel and keeps the relative position of the middle one.
+4. **Curve.** `(1 + 0.074)·y / (0.074 + y)` with `y = x^1.75`. It moves the lightest and darkest channels and keeps the relative position of the middle one. The [fit](https://github.com/paulbalaji/flowstate/commit/591f6c36db1a0b7a08677560332d98a285d84e74) weighted three shoots equally. Extra curve terms barely changed the lightness error.
 5. **Shadow colour.** Where the curve would raise saturation, Colour goes halfway back to a plain gain at the same luminance.
 6. **Sky.** A narrow correction moves blue with nearly equal red and green slightly towards cyan at constant luminance. The iPhone skies leaned violet. It moves a chart's sky patch by less than 0.1°.
 7. **Highlights.** Files with a positive baseline lose weak casts near white. Saturated colours stay.
@@ -75,9 +79,9 @@ Edits run on linear ProPhoto. Delivery happens once, after the last edit, and on
 
 ## RAW colour noise reduction
 
-[raw_chroma.zig](../Zig/raw_chroma.zig) estimates colour once on the camera's own samples, in 8 × 8 pixel cells, before the picture is reduced. Each site keeps its own luminance. Below ISO 1600 the strength follows the noise in the file.
+[raw_chroma.zig](../Zig/raw_chroma.zig) estimates colour once on the camera's own samples, in 8 × 8 pixel cells, before the picture is reduced. Each site keeps its own luminance. Below ISO 1600 the default strength follows estimated shot noise.
 
-From ISO 1600 it also measures the noise per channel and does two more things. It takes back what the cut at black added to a weak channel. And it returns colour that stands out from the noise by more than two standard errors, so freckles, lips and blush survive. With one standard error, single noisy cells stayed behind as coloured spots in dark skin. With two there can still be faint olive or purple patches in the darkest skin.
+From ISO 1600 it uses per-channel noise to correct the bias from clipping at black. It restores colour above a threshold set by Smoothness and Amount, two standard errors at their defaults. With one standard error, single noisy cells stayed behind as coloured spots in dark skin. With two there can still be faint olive or purple patches in the darkest skin.
 
 A dead pixel below black must not switch off the black correction, and a channel without measurable shot noise must not pull the others along under violet light.
 
