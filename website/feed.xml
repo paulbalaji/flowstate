@@ -7,73 +7,73 @@
   <updated>2026-12-28T07:08:00Z</updated>
   <author><name>flowstate</name></author>
   <entry>
-    <title>Find a shoot by its photos · flowstate 0.7.0</title>
+    <title>What’s new in flowstate 0.7.0</title>
     <link href="https://flowstate.rocks/blog/0-7-0/"/>
     <id>https://flowstate.rocks/blog/0-7-0/</id>
     <updated>2026-12-28T07:08:00Z</updated>
-    <summary>Find a shoot by its photos in flowstate 0.7.0. Try the experimental export to Lightroom Classic and check which RAWs can look different after the update.</summary>
+    <summary>A wall for your projects, clearer flags and stars, and edits you can take to Lightroom. Check which RAWs can look different after the update.</summary>
   </entry>
   <entry>
-    <title>Show a burst as one thumbnail · flowstate 0.6.0</title>
+    <title>What’s new in flowstate 0.6.0</title>
     <link href="https://flowstate.rocks/blog/0-6-0/"/>
     <id>https://flowstate.rocks/blog/0-6-0/</id>
     <updated>2026-12-28T02:09:00Z</updated>
-    <summary>In flowstate 0.6.0 you can compare the shots in a burst and pick your favourite. Preview a preset on every selected photo before you apply it.</summary>
+    <summary>Stacks for bursts, presets you can try in Grid, and a folder for each photographer. See which RAWs will look different after the update.</summary>
   </entry>
   <entry>
-    <title>See your edits while the drive is away · flowstate 0.5.2</title>
+    <title>What’s new in flowstate 0.5.2</title>
     <link href="https://flowstate.rocks/blog/0-5-2/"/>
     <id>https://flowstate.rocks/blog/0-5-2/</id>
     <updated>2026-12-27T21:32:57Z</updated>
-    <summary>flowstate 0.5.2 shows edited RAWs again when their drive isn’t connected and only the unedited picture was saved. It also fixes a rare crash.</summary>
+    <summary>Edits you can see while the drive is away, and fixes for two crashes. 0.5.2 uses the same catalogue as 0.5.0, so you can go back.</summary>
   </entry>
   <entry>
-    <title>Cancel a drag without letting go · flowstate 0.5.1</title>
+    <title>What’s new in flowstate 0.5.1</title>
     <link href="https://flowstate.rocks/blog/0-5-1/"/>
     <id>https://flowstate.rocks/blog/0-5-1/</id>
     <updated>2026-12-27T19:32:35Z</updated>
-    <summary>On macOS 27, Esc and ⌘Z now work while you hold a slider. flowstate 0.5.1 also fixes a hang with scroll bars that always show.</summary>
+    <summary>Keys that work while you drag on macOS 27, and a fix for a hang in tall windows. Press Esc to cancel a drag without letting go.</summary>
   </entry>
   <entry>
-    <title>Edit part of a photo · flowstate 0.5.0</title>
+    <title>What’s new in flowstate 0.5.0</title>
     <link href="https://flowstate.rocks/blog/0-5-0/"/>
     <id>https://flowstate.rocks/blog/0-5-0/</id>
     <updated>2026-12-27T16:55:34Z</updated>
-    <summary>Use masks to adjust the sky and foreground separately. Try Heal and Glow, straighten buildings in Transform or import a Lightroom Classic catalogue.</summary>
+    <summary>Masks, Heal and Glow, and import for Lightroom Classic catalogues. Straighten buildings with Auto or your own guides, and check your crops before you update.</summary>
   </entry>
   <entry>
-    <title>Compare, crop and find an old edit · flowstate 0.4.0</title>
+    <title>What’s new in flowstate 0.4.0</title>
     <link href="https://flowstate.rocks/blog/0-4-0/"/>
     <id>https://flowstate.rocks/blog/0-4-0/</id>
     <updated>2026-12-27T12:06:37Z</updated>
-    <summary>Compare up to six photos at 100% and crop freely. Drop an exported JPEG or TIFF on flowstate to recover the edit in the catalogue you used.</summary>
+    <summary>Compare up to six photos at 100%, crop freely, and find the edit behind an export. Check which edits can look different before you update.</summary>
   </entry>
   <entry>
-    <title>When a star rating stops a RAW opening · flowstate 0.3.1</title>
+    <title>What’s new in flowstate 0.3.1</title>
     <link href="https://flowstate.rocks/blog/0-3-1/"/>
     <id>https://flowstate.rocks/blog/0-3-1/</id>
     <updated>2026-12-27T08:11:06Z</updated>
-    <summary>flowstate 0.3.1 fixes a problem opening RAWs after another app saved metadata. It also opens Nikon ZR portraits the right way up.</summary>
+    <summary>RAWs that open after other apps change them, and Nikon ZR portraits the right way up. See which files the fixes cover.</summary>
   </entry>
   <entry>
-    <title>Editing without Lightroom · flowstate 0.3.0</title>
+    <title>What’s new in flowstate 0.3.0</title>
     <link href="https://flowstate.rocks/blog/0-3-0/"/>
     <id>https://flowstate.rocks/blog/0-3-0/</id>
     <updated>2026-12-27T06:13:42Z</updated>
-    <summary>Colour and Monochrome replace the Adobe profiles in 0.3.0. You can export edited 16-bit TIFFs, but RAW files from outside the seven supported cameras no longer open.</summary>
+    <summary>Colour and Monochrome without Lightroom, TIFFs with your edits, and a grey workspace. Check your camera first. Only RAWs from seven models open.</summary>
   </entry>
   <entry>
-    <title>Silvergrain is now flowstate · 0.2.0</title>
+    <title>What’s new in flowstate 0.2.0</title>
     <link href="https://flowstate.rocks/blog/0-2-0/"/>
     <id>https://flowstate.rocks/blog/0-2-0/</id>
     <updated>2026-12-27T02:48:00Z</updated>
-    <summary>flowstate 0.2.0 starts a new catalogue. For supported RAW files you can choose an Adobe profile in Develop and see its colours before exporting.</summary>
+    <summary>A new name, profiles you can see while you edit, and white balance in Kelvin. flowstate starts with a new catalogue. The old one still opens in Silvergrain.</summary>
   </entry>
   <entry>
-    <title>The first release · flowstate 0.1.0</title>
+    <title>What’s new in flowstate 0.1.0</title>
     <link href="https://flowstate.rocks/blog/0-1-0/"/>
     <id>https://flowstate.rocks/blog/0-1-0/</id>
     <updated>2026-12-26T22:25:45Z</updated>
-    <summary>The first release was called Silvergrain. It could take a shoot from a memory card to JPEGs, but you had to export to see what Match Lightroom did.</summary>
+    <summary>Import from a card, pick and edit your photos, and export JPEGs. The first release was called Silvergrain and couldn’t show you what Match Lightroom did until you exported.</summary>
   </entry>
 </feed>
