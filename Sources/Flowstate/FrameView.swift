@@ -392,6 +392,7 @@ private struct Thumbnail: View {
     let tried: PresetTrial?
     private let edge = 640
     @ViewState private var rendered: (request: Request, preview: Imaging.Preview, revision: Int)?
+    @ViewState private var draft: (request: Request, image: CGImage)?
     @ViewState private var failure: (request: Request, reason: String)?
     @ViewState private var loading: Request?
 
@@ -427,9 +428,10 @@ private struct Thumbnail: View {
         // decoder has already refused the original. Keep the refusal visible.
         let broken = photo.rendering?.earlier == nil ? engine.engineFailure(photo) : nil
         let error = broken ?? failed?.reason
-        let image = error != nil && photo.isRaw ? nil : current?.image
+        let quick = trial != nil && ready == nil && draft?.request == request ? draft?.image : nil
+        let image = error != nil && photo.isRaw ? nil : quick ?? current?.image
         // Its old look is not what the preset does.
-        let waiting = trial != nil && ready == nil && error == nil && loading == request
+        let waiting = trial != nil && ready == nil && quick == nil && error == nil && loading == request
         let task = Work(request: request, retry: outdated ? originalRevision : nil)
 
         #if TIMING
@@ -442,15 +444,19 @@ private struct Thumbnail: View {
                 Image(decorative: image, scale: 1).resizable().scaledToFit().opacity(waiting ? 0.4 * photoOpacity : photoOpacity)
             }
             // One timer for both, so that a picture from before the preset doesn’t start it again.
-            if image == nil ? error == nil || photo.isRaw : trial != nil && ready == nil && error == nil {
+            if quick != nil, error == nil {
+                Text("Quick preview").font(.system(size: Style.small)).photoPlate()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .help("Updating from the original RAW photo.")
+            } else if image == nil ? error == nil || photo.isRaw : trial != nil && ready == nil && error == nil {
                 progress(request, shown: error == nil)
             }
-            if error == nil, current?.source == .camera {
+            if quick == nil, error == nil, current?.source == .camera {
                 FrameView.profileBadge
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .help("Camera preview. Open in Develop to see \(photo.edits.profile.title).")
             }
-            if error == nil, current?.outdated == true {
+            if quick == nil, error == nil, current?.outdated == true {
                 let reason = engine.engineFailure(photo)
                 Label(reason.map { "Preview out of date. " + $0 } ?? "Preview out of date", systemImage: "clock.arrow.circlepath")
                     .font(.system(size: Style.small)).foregroundStyle(Color.warning).photoPlate()
@@ -474,7 +480,7 @@ private struct Thumbnail: View {
             do {
                 let result: Imaging.Preview
                 if let ready { result = ready }
-                else if let trial { result = try await draw(trial) }
+                else if let trial { result = try await draw(trial, request: request) }
                 else { result = try await engine.thumbnail(photo) }
                 try Task.checkCancellation()
                 #if TIMING
@@ -512,13 +518,16 @@ private struct Thumbnail: View {
             }
     }
 
-    private func draw(_ trial: PresetTrial) async throws -> Imaging.Preview {
-        var result = try await engine.trialPreview(photo)
+    private func draw(_ trial: PresetTrial, request: Request) async throws -> Imaging.Preview {
+        defer { if draft?.request == request { draft = nil } }
+        var result = try await engine.trialPreview(photo) { image in
+            if !Task.isCancelled { draft = (request, image) }
+        }
         // Without its original a photo keeps its own edits, and looks as it does in Grid.
         if result == nil, await trial.keepsEdits(photo) { result = try await engine.thumbnail(photo) }
         if result == nil {
             // Opening the original takes longer. Show the photo as it is until then.
-            if rendered == nil, let i = trial.index[photo.id], let saved = try await engine.savedThumbnail(trial.items[i]) {
+            if draft == nil, rendered == nil, let i = trial.index[photo.id], let saved = try await engine.savedThumbnail(trial.items[i]) {
                 try Task.checkCancellation()
                 let own = trial.items[i]
                 rendered = (Request(path: own.id, digest: own.digest, originalRevision: 0, edits: own.edits), saved, originalRevision)

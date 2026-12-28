@@ -60,6 +60,11 @@ pub export fn sg_masks_active(set: ?*const m.Set) bool {
     return false;
 }
 
+pub export fn sg_masks_change_exposure(set: ?*const m.Set) bool {
+    if (set) |s| for (s.masks) |mask| if (mask.active() and mask.edits.exposure != 0) return true;
+    return false;
+}
+
 pub export fn sg_masks_item(set: ?*const m.Set, index: usize, out: *Item) bool {
     const mask = maskAt(set, index) orelse return false;
     out.* = .{ .id = .of(mask.id), .name = .of(mask.name), .kind = if (mask.unsupported) |u| .of(u.kind) else .{}, .locked = mask.unsupported != null, .enabled = mask.enabled, .invert = mask.invert, .amount = mask.amount, .parts = mask.components.len };

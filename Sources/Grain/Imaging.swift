@@ -209,7 +209,7 @@ package actor Imaging {
     }
 
     // Try reads saved pictures but never writes one. Nil if this needs the original.
-    @concurrent package nonisolated func trialPreview(_ photo: Photo) async throws -> Preview? {
+    @concurrent package nonisolated func trialPreview(_ photo: Photo, draft: @MainActor @Sendable (CGImage) -> Void = { _ in }) async throws -> Preview? {
         if let exact = try await savedThumbnail(photo) { return exact }
         if let url = try loupeFile(photo), let image = Self.read(url, edge: 640) { return Preview(image) }
         // Grid draws a brush or a Subject from the original too. A saved RAW lacks the highlights a mask can bring back.
@@ -217,7 +217,16 @@ package actor Imaging {
         // The RAW settings already in a saved picture have to match.
         let saved = photo.isRaw ? engineProxy(photo) : file(neutralKey(photo, lens: photo.edits.lens))
         guard let saved, let proxy = Self.read(saved, edge: photo.edits.needsDetail ? 2048 : 640) else { return nil }
-        if photo.isRaw { return Preview(try developProxy(proxy, photo: photo, edge: 640, geometryOnly: false)) }
+        if photo.isRaw {
+            let image = try developProxy(proxy, photo: photo, edge: 640, geometryOnly: false)
+            // A finished JPEG has already lost the highlights. Never remember it as the preset's result.
+            if photo.edits.masks?.changesExposure == true {
+                try Task.checkCancellation()
+                await draft(image)
+                return nil
+            }
+            return Preview(image)
+        }
         return Preview(try develop(CIImage(cgImage: proxy), edits: photo.edits, edge: 640, nativeEdge: max(photo.width, photo.height)))
     }
 
@@ -243,12 +252,16 @@ package actor Imaging {
     /// A brush follows the whole original.
     package static func canReduce(_ photo: Photo) -> Bool { photo.isRaw && photo.edits.masks?.needsOriginal != true }
 
+    private nonisolated func tileOriginal(_ photo: Photo) throws -> EngineFrame {
+        var plain = photo.edits
+        plain.repairs = nil
+        return try EngineFrame(Self.verifiedOriginal(photo)).preview(plain, edge: 1024)
+    }
+
     @concurrent package nonisolated func openTrial(_ photo: Photo) async throws -> TrialOriginal {
         try Task.checkCancellation()
         return try autoreleasepool {
-            var plain = photo.edits
-            plain.repairs = nil
-            return TrialOriginal(frame: try EngineFrame(Self.verifiedOriginal(photo)).preview(plain, edge: 1024), digest: photo.digest)
+            TrialOriginal(frame: try tileOriginal(photo), digest: photo.digest)
         }
     }
 
@@ -910,6 +923,15 @@ package actor Imaging {
                 return try exportFrame(photo, edge: edge, format: .RGBA8).image
             }
             if photo.isRaw {
+                // Grid after Apply needs the same RAW adjustments as Try, even with a saved default.
+                if edge == 640, !geometryOnly, edits.masks?.changesExposure == true {
+                    if let frame = engine.frame(photo) { return try develop(frame, edits: edits, edge: edge) }
+                    if let stamp = try? FileStamp(photo.url), !stamp.placeholder {
+                        return try develop(tileOriginal(photo).repaired(edits.repairs), edits: edits, edge: edge)
+                    }
+                    cacheable = false
+                    outdated = true
+                }
                 if photo.needsRawPreview(edge: edge), let frame = engine.frame(photo) {
                     return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
                 }
