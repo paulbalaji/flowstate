@@ -185,12 +185,28 @@ struct FrontWall: View {
     // The steps of the wheel have to follow each other faster than a rest.
     OtherPhotos.pace = 0.5
     try starts("before scrolling")
+    guard try pixels() != usual else { throw Failure("Nothing fades in before scrolling") }
+    try wheel(-6)
+    try waitFor("Another photo stays while the projects scroll") { try pixels() == usual }
+    try top()
+    try starts("again before scrolling")
     let scrolled = OtherPhotos.turns
     for i in 0..<40 { try wheel(i % 2 == 0 ? -6 : 6); try pause(0.01) }
     guard OtherPhotos.turns <= scrolled + 1 else { throw Failure("\(OtherPhotos.turns - scrolled) turns while scrolling") }
     try waitFor("Nothing takes turns after scrolling") { OtherPhotos.turns > scrolled + 3 }
     OtherPhotos.pace = 0.05
+    // Lake scrolls away under a pointer that stays where it is and sends nothing.
     try top()
+    try starts("before it scrolls away")
+    // Only so far that some of it can still be seen, or the wall takes it away.
+    try wheel(-Int32(tile().height * 0.6))
+    try waitFor("The projects don’t scroll away") { try !tile().contains(window.mouse) }
+    try waitFor("Something goes on away from the pointer") { OtherPhotos.running == 0 }
+    let gone = OtherPhotos.turns
+    try pause(0.4)
+    guard OtherPhotos.turns == gone else { throw Failure("\(OtherPhotos.turns - gone) turns away from the pointer") }
+    try top()
+    try waitFor("Nothing takes turns back under the pointer") { OtherPhotos.turns > gone }
 
     // A click opens at once, and the screen leaves nothing behind.
     let place = try tile()
