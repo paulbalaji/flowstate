@@ -6,14 +6,21 @@ action=$1
 build=(swift build -c release)
 # CI optimises file by file, on every core. A whole module takes more than twice as long, on one core for most of it.
 # What people download is one module, which release.sh checks.
-[[ -z ${CI:-} ]] || build+=(-Xswiftc -no-whole-module-optimization)
+# With its own driver, SwiftPM compiles a program beside the library it uses, and not only once all of that is optimised.
+[[ -z ${CI:-} ]] || build+=(-Xswiftc -no-whole-module-optimization --use-integrated-swift-driver)
 unset FLOWSTATE_TIMING
 if [[ $action == timing ]]; then
     # The hooks need a compile flag. Keep these objects away from the app's.
     export FLOWSTATE_TIMING=1
     build+=(--scratch-path .build/timing)
 fi
-if [[ $action == library ]]; then exec "${build[@]}" "${@:2}" >&2; fi
+# SwiftPM stops at the first target that does not compile. One run of CI shows the errors of all of them.
+swiftFailed() { [[ -z ${CI:-} ]] || Scripts/check-swift.sh >&2 || true; exit 1; }
+# Zig shows the output of a step only when it ends, so each says how long it took and how much processing that was.
+timed() { local TIMEFORMAT="Building $1 took %R s with %U s of processing"; time "${@:2}" >&2; }
+# For CI's three cores the library alone is too little work. There it comes with the checks, in one build.
+[[ $action != library || -z ${CI:-} ]] || exit 0
+if [[ $action == library ]]; then timed "$3" "${build[@]}" "${@:2}" || swiftFailed; exit; fi
 if [[ $action == icon ]]; then
     xcrun swift Scripts/icon.swift .build/flowstate.iconset
     exec iconutil --convert icns .build/flowstate.iconset --output .build/flowstate.icns
@@ -23,8 +30,10 @@ preview=$3
 shift 3
 bin=$("${build[@]}" --show-bin-path)
 compile() {
-    "${build[@]}" --product "$@" -Xlinker "$engine" -Xlinker "$preview" -Xlinker -framework -Xlinker Metal -Xlinker -lxml2 -Xlinker -lz >&2
+    timed "$1" "${build[@]}" --product "$@" -Xlinker "$engine" -Xlinker "$preview" -Xlinker -framework -Xlinker Metal -Xlinker -lxml2 -Xlinker -lz || swiftFailed
 }
+# SwiftPM says it was built for macOS 14, and macOS treats an app by the SDK it names. Say the same as the app.
+appChecks() { compile AppChecks -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$(xcrun --sdk macosx --show-sdk-version)"; }
 tool() {
     local name=$1
     shift
@@ -34,13 +43,17 @@ tool() {
 
 case "$action" in
     test-host)
-        tool KernelBench --check-only
-        tool Checks "$@"
+        # CI runs the halves of Checks on two Macs. The first has the kernels, too.
+        [[ ${FLOWSTATE_PART:-0/2} != 0/2 ]] || tool KernelBench --check-only
+        # Says how busy the Mac was, too.
+        time tool Checks "$@"
         exit ;;
-    checks) compile KernelBench; compile Checks; exit ;;
+    checks)
+        compile Checks
+        [[ ${FLOWSTATE_PART:-0/2} != 0/2 ]] || compile KernelBench
+        exit ;;
     app-checks)
-        # SwiftPM says it was built for macOS 14, and macOS treats an app by the SDK it names. Say the same as the app.
-        compile AppChecks -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$(xcrun --sdk macosx --show-sdk-version)"
+        appChecks
         cp "$bin/AppChecks" Resources/wordmark.svg Resources/howe-ridge.jpg .build/
         builtFor() { xcrun vtool -show-build "$1" | grep -E "platform|minos|sdk"; }
         [[ $(builtFor .build/AppChecks) == "$(builtFor .build/flowstate.app/Contents/MacOS/flowstate)" ]] ||
@@ -61,7 +74,11 @@ case "$action" in
     bench) tool KernelBench "$@"; exit ;;
     workflow) tool WorkflowBench "$@"; exit ;;
     timing) tool WindowBench "$@"; exit ;;
-    app) ;;
+    app)
+        if [[ -n ${CI:-} ]]; then
+            appChecks
+            timed FlowstateMac "${build[@]}" --product FlowstateMac
+        fi ;;
     *) exit 2 ;;
 esac
 
