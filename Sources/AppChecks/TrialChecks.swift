@@ -463,6 +463,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
         }
     }
     defer { holds.forEach { $0.cancel() } }
+    // While other photos are still being opened, these two have to wait, and the photo below would get in before them.
     try waitFor("Try did not start both opens") { held == 2 }
     try stage.click("Light")
     try waitFor("Nothing shows that the old look is not the preset yet") { (try? brightness(broken) < bright * 0.75) == true }
