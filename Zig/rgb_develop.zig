@@ -231,10 +231,8 @@ pub fn lighting(edits: Settings) !?[3]@Vector(3, f32) {
 }
 
 fn encodeRows(output: []Pixel, picture: *stages.Picture, first: usize, end: usize) void {
-    for (picture.rows(first, end), output[first * picture.width .. end * picture.width]) |rgb, *pixel| {
-        for (rgb, pixel[0..3]) |v, *code| code.* = sdr.proPhoto(v);
-        pixel[3] = 65535;
-    }
+    for (picture.rows(first, end), output[first * picture.width .. end * picture.width]) |rgb, *pixel|
+        pixel.* = sdr.deliveryCodes(rgb, false);
 }
 
 pub const Source = struct {
