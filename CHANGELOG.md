@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The photo and Navigator stay visible when you move a slider while the original is loading or the window is covered.
 - A double-click on the count of a stack opens and closes the stack. It used to open the photo in Loupe as well.
 - Undo and Redo also take back the message about the change. “Applied City to 8 photos” used to stay on screen after ⌘Z.
 - When you try a preset that changes Exposure in a mask, **Quick preview** tells you when the highlights are still updating from the original RAW. The photo updates automatically.

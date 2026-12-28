@@ -221,6 +221,10 @@ import os
             try checkBrushRepair(root)
             return true
         }
+        check("Fit and Navigator keep the photo during a mask drag and show the last edit") {
+            try checkCanvasDuringDrag(root)
+            return true
+        }
         check("Holding a brush stroke still never starts the settled picture") {
             try checkPausedStroke(root)
             return true
