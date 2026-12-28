@@ -1773,7 +1773,9 @@ let menuCheck = "--check-menu"
             guard let lib = projects.library else { throw Failure("No project") }
             if let way = ExportExit(rawValue: CommandLine.arguments.last ?? "") {
                 try await wait("No window") { lib.keyboard.view?.window != nil }
-                lib.keyboard.view?.window?.close()
+                let window = lib.keyboard.view?.window
+                window?.close()
+                window?.contentView = nil
                 // Run Stage on the run loop so its clicks can drain the main queue.
                 RunLoop.main.perform {
                     MainActor.assumeIsolated {
@@ -1850,7 +1852,7 @@ let menuCheck = "--check-menu"
 
 /// The real workspace, with the mouse and the keyboard.
 @MainActor final class Stage {
-    let lib: Library
+    var lib: Library
     let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
     let spoken: SpokenView
 

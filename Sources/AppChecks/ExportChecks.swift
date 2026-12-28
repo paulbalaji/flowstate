@@ -49,8 +49,9 @@ enum ExportExit: String, CaseIterable {
             stage.window.passDoubleClickTime()
             try stage.click(tile)
             try waitFor("The project did not change") { !projects.opening && projects.current == other.id && !projects.showsWall }
-            // The app and this offscreen window both saw the change. Attach the keyboard to the test window.
-            fallthrough
+            guard let library = projects.library else { throw Failure("No library after changing projects") }
+            stage.lib = library
+            try waitFor("No workspace after changing projects") { lib.keyboard.view?.window === stage.window }
         case .close:
             stage.close()
             stage.window.contentView = nil
