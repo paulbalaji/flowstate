@@ -1018,3 +1018,8 @@ keep their own values. Reading a whole project has one extra indirection.
 
 Compare uses the Grid index to find one or two selected photos. During Add,
 in a stack or with more photos selected, it searches its own order.
+
+Brush checks the RAW on disk, then reuses the open full frame by digest.
+Follow Edges uses the unfiltered source and the preview keeps the repairs.
+With only a reduced frame available Brush still opens the original.
+A 2,048 px guide visibly lost small gaps in a Q3 stroke.

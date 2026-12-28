@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Brush and saved masks with Follow Edges respond faster when the full RAW photo is already open.
 - Compare opens faster in large projects.
 - Rating photos and saving individual edits are faster in large projects.
 - Nearby detail comes into focus faster as you move around an edited photo at 100% on Macs with 16 GB of memory or more.

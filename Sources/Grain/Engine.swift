@@ -391,6 +391,14 @@ package actor EngineQueue {
         _ = try native(photo)
     }
 
+    // A brush may outlive the view. Check the file even on a hit, and let
+    // the session retain the frame without changing the current zoom or pan.
+    func brushSource(_ photo: Photo) throws -> EngineFrame {
+        let data = try Imaging.verifiedOriginal(photo)
+        if let original, original.digest == photo.digest { return original.frame }
+        return try EngineFrame(data)
+    }
+
     private func native(_ photo: Photo, keep: Bool = true) throws -> EngineFrame {
         if keep { retainOnly(photo.digest) }
         let frame: EngineFrame
