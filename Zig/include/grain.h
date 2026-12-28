@@ -238,13 +238,9 @@ typedef struct {
 // Native rectangles use integer pixels from the top left of the finished crop.
 // Exactly one of camera and picture supplies the original. Output is ProPhoto RGBA16.
 typedef struct { size_t x, y, width, height; } sg_region;
-// Optional for RAW pans. Zero initially. One serial owner must release on
-// any change to the original or edits. Never retain settings pointers.
-typedef struct { float *pixels; sg_region rect; float floor; } sg_scene;
-void sg_scene_release(sg_scene *scene);
 int32_t sg_native_region(const sg_raw_frame *camera, const sg_raw_settings *raw,
                          const uint16_t *picture, const sg_rgb_settings *rgb,
-                         size_t width, size_t height, sg_region region, uint16_t *output, sg_scene *scene);
+                         size_t width, size_t height, sg_region region, uint16_t *output);
 // One serial owner. Retain the camera until release. Output has the
 // prepared region's dimensions. False means the guides no longer apply.
 typedef struct sg_guides sg_guides;
