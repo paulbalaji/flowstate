@@ -433,7 +433,8 @@ A missing filmstrip preview waits for a pause in Develop redraws to leave the sl
 ### Editing and moving at 100%
 
 Fit can show the reduced RAW while native detail finishes. Keep the opening cover for crops, clipping warnings and Reduce Motion.
-Below 16 GiB, Fit leaves the full decode for native detail to make room for export.
+Below 16 GiB, Fit can keep one unfiltered RAW while dragging so the next change needn’t reopen it.
+Release it when the drag ends, on memory pressure or before a rendered export.
 After 250 ms at Fit, Develop can prepare a RAW for zoom at preview priority. Zoom joins that read. Moving on cancels it without blocking the next canvas. Low Power Mode and serious thermal pressure skip it.
 Reuse unchanged colour during Texture and sharpening drags. A distant pan can reuse finished tone and noise guides for the same RAW and edits.
 When wider filters allow, run Texture on just the section with a 21 px margin.
@@ -471,7 +472,9 @@ Check both conversions against the D50 profile matrices and transfer curves in d
 The Mac reconstructs aligned RGGB samples in Metal. Green and direction estimates expire before the lens pass. The rectilinear crop takes the decoder’s stride, active bounds and calibration, with the interpolation phases shared with Zig. Start the first pipelines at launch. A failed command gets one retry with the immutable input, then the photo reports an error. Linux and reference tests keep the Zig implementation. Threadgroups follow the pipeline’s width and limit. A one-row grid, including the meter reductions, gets a single row per group.
 Compare Metal against Zig with clipped, tiny, wide and odd mosaics starting partway into a page, as in CR2. Check lens sampling in both orientations on a strided crop, including a warp outside the sensor.
 
-Meter the unfiltered camera samples once with an exact histogram of 8 × 8 green sums. Zig reads three numbers for the tone tables. The colour noise passes then write an immutable camera buffer lent directly to native Develop. Repaired or reduced frames have their own storage. No second full-size camera copy is needed for the handoff. Decoding, sensor calibration and the special camera corrections still use the processor.
+Meter the unfiltered camera samples once with an exact histogram of complete 8 × 8 green sums. Zig reads three numbers for the tone tables. Keep the RGB cell means and colour noise calibration with the original. Native Develop borrows the filtered camera buffer directly.
+
+When the Colour amount changes at Fit, restore each sample as Metal reduces the image. The rounded samples determine both the area mean and the noise covariance, so reuse neither across amounts. Accumulate centred integer moments in sensor order, then rotate and pool by brightness. Only the reduced pixels and 256 noise buckets go back to Zig. Compare both the native filter and the reduction with Zig at all four rotations.
 
 Share one Metal queue across reconstruction and passes that borrow photo buffers. A new queue for each pass let three export workers compete with the canvas, taking Exposure p95 from 14.87 to 19.45 ms. With the shared queue, p95 was 14.36 ms against 15.64 ms for the original renderer in six pairs of 120 frames during nine exports.
 

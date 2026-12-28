@@ -362,7 +362,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **0.9.0** · One bar for the project, Import, Library, Develop and Export. A project of your choice from the first start. JPEGs keep full colour resolution at every quality. Colour noise reduction you can see while you drag, or in 0.10.0 if it isn’t ready.
+- **0.9.0** · One bar for the project, Import, Library, Develop and Export. A project of your choice from the first start. JPEGs keep full colour resolution at every quality. Faster RAW previews while you drag Colour under Noise Reduction.
 - **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36), [removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) once the fills look right, [evening out a shoot](https://github.com/paulbalaji/flowstate/issues/135) once it can match enough photos, and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
 
 Tethering, HDR and panorama merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).

@@ -534,6 +534,9 @@ final class Library {
     private(set) var drafting = false
     var draft: Photo? {
         didSet {
+            if viewer.memory < 16 << 30, oldValue?.digest != draft?.digest {
+                viewer.engine.trackDrag(job == nil && !conserveMemory ? draft?.digest : nil)
+            }
             if (oldValue == nil) != (draft == nil) { drafting = draft != nil }
             if draft == nil { heal.staged = nil }
         }

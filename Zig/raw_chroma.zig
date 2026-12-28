@@ -349,70 +349,132 @@ const Guide = struct {
     }
 };
 
-pub fn filter(allocator: std.mem.Allocator, source: []const Pixel, w: usize, model: noise.Model, weights: [3]f32, neutral: [3]f64, iso: u32, settings: *const @import("develop.zig").Settings, camera: ?*?*@import("preview.zig").CameraBuffer) !?[]Pixel {
+// The noise model, capture white and loss at black belong to the original.
+// Only strength, tolerance, radius and margin change during a drag.
+pub const Calibration = struct {
+    weights: RGB,
+    neutral: RGB,
+    gain: RGB,
+    shot: RGB,
+    read: RGB,
+    rate: RGB,
+    high: bool,
+    visible: f32,
+    clips: [3]noise.Clip,
+
+    pub fn init(model: noise.Model, weights: [3]f32, neutral: [3]f64, iso: u32) ?Calibration {
+        const scaled = model.scaled(@splat(65535), 1);
+        // Ignore a profile that claims more than full-scale noise at white.
+        for (model.variance(@splat(1))) |v| if (!(v > 0 and v <= 1)) return null;
+        const white: RGB = @floatCast(@as(@Vector(3, f64), neutral));
+        const light = sum(white * weights);
+        if (!(light > 0 and std.math.isFinite(light))) return null;
+        // Shot noise at middle grey in 8-bit linear codes. Fade in above
+        // the quantisation floor. Higher manual amounts reach quieter files.
+        // The fade spans less than half a stop, so from ISO 1600 it would
+        // leave a clean sensor noisier than the next higher ISO.
+        const shot: RGB = @floatCast(@as(@Vector(3, f64), scaled.a));
+        const grey = 255 * @sqrt(0.18 * sum(shot) / (3 * 65535));
+        const high = iso >= noise.minimum_measured_iso;
+        var clips: [3]noise.Clip = undefined;
+        if (high) for (&clips, scaled.a, scaled.b, scaled.lift) |*clip, a, b, lift| {
+            clip.* = .init(a, b, lift);
+        };
+        const read: RGB = @floatCast(@as(@Vector(3, f64), scaled.b));
+        return .{
+            .visible = if (high) 1 else std.math.clamp((grey - 1.5) * 4, 0, 1),
+            .high = high,
+            .clips = clips,
+            .weights = weights,
+            .neutral = white / all(light),
+            .gain = all(light) / white,
+            .shot = shot,
+            .read = read,
+            // Where the fit finds no shot noise, a sixteenth of white with
+            // read noise alone still says how far to trust the channel.
+            .rate = all(1) / @max(all(1e-9), @max(shot, read / all(4096))),
+        };
+    }
+    pub fn parameters(cal: *const Calibration, w: usize, h: usize, settings: *const @import("develop.zig").Settings) ?Filter {
+        const extra = @max(0, (settings.chroma - 25) / 75);
+        const strength = std.math.lerp(cal.visible * 0.97, 1, extra) * @min(1, settings.chroma / 25);
+        if (strength == 0) return null;
+
+        return .{
+            .width = @intCast(w),
+            .height = @intCast(h),
+            .strength = strength,
+            .tolerance = 16 * (1.5 - settings.chroma_detail / 100) * (0.75 + settings.chroma / 100),
+            .radius = 1 + settings.smoothness / 50 + extra + @as(f32, if (cal.high) 1 else 0),
+            // Two at the default Smoothness. One would leave single cells of
+            // noise standing as coloured spots.
+            .margin = settings.smoothness / 25 + extra,
+            .weights = cal.weights,
+            .neutral = cal.neutral,
+            .gain = cal.gain,
+            .shot = cal.shot,
+            .read = cal.read,
+            .rate = cal.rate,
+        };
+    }
+
+    pub const Table = [3][64][2]f32;
+    pub fn table(cal: *const Calibration, dest: *Table) []const u8 {
+        if (!cal.high) return &.{};
+        for (dest, &cal.clips) |*channel, *clip| {
+            for (channel, clip.mean, clip.truth) |*entry, mean, truth| entry.* = .{ @floatCast(mean), @floatCast(truth) };
+        }
+        return std.mem.asBytes(dest);
+    }
+};
+
+fn filter(allocator: std.mem.Allocator, source: []const Pixel, w: usize, model: noise.Model, weights: [3]f32, neutral: [3]f64, iso: u32, settings: *const @import("develop.zig").Settings, camera: ?*?*@import("preview.zig").CameraBuffer) !?[]Pixel {
+    const cal = Calibration.init(model, weights, neutral, iso) orelse return null;
+    return apply(allocator, source, w, &cal, settings, camera);
+}
+
+pub fn apply(allocator: std.mem.Allocator, source: []const Pixel, w: usize, cal: *const Calibration, settings: *const @import("develop.zig").Settings, camera: ?*?*@import("preview.zig").CameraBuffer) !?[]Pixel {
     const h = source.len / w;
+    const parameters = cal.parameters(w, h, settings) orelse return null;
+    const metal = @import("builtin").os.tag == .macos and (!@import("builtin").is_test or (camera != null and camera.?.* != null));
+    const pixels = try @import("pages.zig").buffer(allocator, Pixel, source.len);
+    errdefer allocator.free(pixels);
+    if (metal) {
+        try @import("preview.zig").colourCamera(camera.?, source, pixels, parameters, cal);
+        return pixels;
+    }
     const cols = (w + side - 1) / side;
     const rows = (h + side - 1) / side;
-    const scaled = model.scaled(@splat(65535), 1);
-    // Ignore a profile that claims more than full-scale noise at white.
-    for (model.variance(@splat(1))) |v| if (!(v > 0 and v <= 1)) return null;
-    const white: RGB = @floatCast(@as(@Vector(3, f64), neutral));
-    const light = sum(white * weights);
-    if (!(light > 0 and std.math.isFinite(light))) return null;
-    // Shot noise at middle grey in 8-bit linear codes. Fade in above
-    // the quantisation floor. Higher manual amounts reach quieter files.
-    // The fade spans less than half a stop, so from ISO 1600 it would
-    // leave a clean sensor noisier than the next higher ISO.
-    const shot: RGB = @floatCast(@as(@Vector(3, f64), scaled.a));
-    const grey = 255 * @sqrt(0.18 * sum(shot) / (3 * 65535));
-    const extra = @max(0, (settings.chroma - 25) / 75);
-    const visible = if (iso >= noise.minimum_measured_iso) 1 else std.math.clamp((grey - 1.5) * 4, 0, 1);
-    const strength = std.math.lerp(visible * 0.97, 1, extra) * @min(1, settings.chroma / 25);
-    if (strength == 0) return null;
-    const metal = @import("builtin").os.tag == .macos and (!@import("builtin").is_test or (camera != null and camera.?.* != null));
-    const count = if (metal) 0 else rows * cols;
+    const count = rows * cols;
     const cells = try allocator.alloc(RGB, 2 * count);
     defer allocator.free(cells);
-    const high = iso >= noise.minimum_measured_iso;
+    const high = cal.high;
     const rest = try allocator.alloc(@Vector(4, f32), if (high) count else 0);
     defer allocator.free(rest);
     const gains = try allocator.alloc(f32, rest.len);
     defer allocator.free(gains);
-    const pixels = try allocator.alloc(Pixel, source.len);
-    errdefer allocator.free(pixels);
-    var clips: [3]noise.Clip = undefined;
-    for (&clips, scaled.a, scaled.b, scaled.lift) |*clip, a, b, lift| clip.* = .init(a, b, lift);
-    const read: RGB = @floatCast(@as(@Vector(3, f64), scaled.b));
     const guide = Guide{
         .source = source,
         .pixels = pixels,
-        .strength = strength,
-        .tolerance = 16 * (1.5 - settings.chroma_detail / 100) * (0.75 + settings.chroma / 100),
-        .radius = 1 + settings.smoothness / 50 + extra + @as(f32, if (high) 1 else 0),
+        .strength = parameters.strength,
+        .tolerance = parameters.tolerance,
+        .radius = parameters.radius,
         .high = high,
-        .clips = clips,
+        .clips = cal.clips,
         .rest = rest,
         .gains = gains,
-        // Two at the default Smoothness. One would leave single cells of
-        // noise standing as coloured spots.
-        .margin = settings.smoothness / 25 + extra,
+        .margin = parameters.margin,
         .w = w,
         .cols = cols,
         .cells = cells[0..count],
         .ratios = cells[count..],
-        .weights = weights,
-        .neutral = white / all(light),
-        .gain = all(light) / white,
-        .shot = shot,
-        .read = read,
-        // Where the fit finds no shot noise, a sixteenth of white with
-        // read noise alone still says how far to trust the channel.
-        .rate = all(1) / @max(all(1e-9), @max(shot, read / all(4096))),
+        .weights = cal.weights,
+        .neutral = cal.neutral,
+        .gain = cal.gain,
+        .shot = cal.shot,
+        .read = cal.read,
+        .rate = cal.rate,
     };
-    if (metal) {
-        try filterMetal(&guide, camera.?);
-        return pixels;
-    }
     const n = @min(48, rows);
     strips(&guide, rows, n, Guide.means);
     if (high) {
@@ -623,30 +685,6 @@ pub const Filter = extern struct {
     read: [3]f32,
     rate: [3]f32,
 };
-
-fn filterMetal(guide: *const Guide, camera: *?*@import("preview.zig").CameraBuffer) !void {
-    const settings = Filter{
-        .width = @intCast(guide.w),
-        .height = @intCast(guide.source.len / guide.w),
-        .strength = guide.strength,
-        .tolerance = guide.tolerance,
-        .radius = guide.radius,
-        .margin = guide.margin,
-        .weights = guide.weights,
-        .neutral = guide.neutral,
-        .gain = guide.gain,
-        .shot = guide.shot,
-        .read = guide.read,
-        .rate = guide.rate,
-    };
-    var table: [3][64][2]f32 = undefined;
-    if (guide.high) {
-        for (&table, &guide.clips) |*channel, *clip| {
-            for (channel, clip.mean, clip.truth) |*entry, mean, truth| entry.* = .{ @floatCast(mean), @floatCast(truth) };
-        }
-    }
-    try @import("preview.zig").colourCamera(camera, guide.source, guide.pixels, settings, if (guide.high) std.mem.asBytes(&table) else &.{}, guide.high);
-}
 
 test "Metal meters the input before colour noise and lends the filtered plane" {
     if (comptime @import("builtin").os.tag != .macos) return error.SkipZigTest;

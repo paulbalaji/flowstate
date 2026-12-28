@@ -623,8 +623,12 @@ pub fn meterCamera(camera: *?*CameraBuffer, source: []const [3]u16, width: usize
     plan.sizes[3] = bins * 4;
     plan.sizes[4] = blocks * 8;
     plan.sizes[5] = groups * 8;
+    const stride = (width + 7) / 8;
+    const lines = (source.len / width + 7) / 8;
+    plan.sizes[7] = stride * lines * 12;
+    plan.add("cameraMeans", 0, stride, lines, .{ 0, 7, 0, 0 }, [2]u32{ @intCast(width), @intCast(source.len / width) });
     plan.add("clearMeter", 0, bins, 1, .{ 3, 0, 0, 0 }, @as(u32, 0));
-    plan.add("readMeter", 0, cols, rows, .{ 0, 3, 0, 0 }, @as(u32, @intCast(width)));
+    plan.add("readMeter", 0, cols, rows, .{ 7, 3, 0, 0 }, @as(u32, @intCast(stride)));
     plan.add("sumMeter", 0, blocks, 1, .{ 3, 4, 0, 0 }, @as(u32, 0));
     plan.add("groupMeter", 0, groups, 1, .{ 4, 5, 0, 0 }, @as(u32, 0));
     plan.add("finishMeter", 0, 1, 1, .{ 3, 4, 5, 1 }, @as(u32, 0));
@@ -632,8 +636,16 @@ pub fn meterCamera(camera: *?*CameraBuffer, source: []const [3]u16, width: usize
     return .{ .pivot_ev = reading[0], .bright = reading[1], .dark = reading[2] };
 }
 
-pub fn colourCamera(camera: *?*CameraBuffer, source: []const [3]u16, destination: [][3]u16, settings: @import("raw_chroma.zig").Filter, clips: []const u8, high: bool) !void {
+const chroma = @import("raw_chroma.zig");
+pub fn colourCamera(camera: *?*CameraBuffer, source: []const [3]u16, destination: [][3]u16, settings: chroma.Filter, cal: *const chroma.Calibration) !void {
     var plan = Plan{};
+    colourCells(&plan, camera.*, settings, cal.high);
+    plan.add("cameraRestore", @intFromBool(cal.high), settings.width, settings.height, .{ 0, 3, 1, 0 }, settings);
+    var table: chroma.Calibration.Table = undefined;
+    _ = try bufferPasses(camera, &plan, std.mem.sliceAsBytes(source), std.mem.sliceAsBytes(destination), cal.table(&table));
+}
+
+fn colourCells(plan: *Plan, camera: ?*CameraBuffer, settings: chroma.Filter, high: bool) void {
     const w = settings.width;
     const h = settings.height;
     const cols = (w + 7) / 8;
@@ -641,18 +653,79 @@ pub fn colourCamera(camera: *?*CameraBuffer, source: []const [3]u16, destination
     const count = @as(usize, cols) * rows;
     plan.sizes[3] = count * 12;
     plan.sizes[4] = count * 12;
-    plan.add("cameraMeans", 0, cols, rows, .{ 0, 3, 0, 0 }, settings);
-    plan.add("cameraRatios", @intFromBool(high), cols, rows, .{ 3, 4, 0, 0 }, settings);
+    // Slot 11 borrows the immutable cell means from the original.
+    const means: u32 = if (camera != null) 11 else 7;
+    if (means == 7) {
+        plan.sizes[7] = count * 12;
+        plan.add("cameraMeans", 0, cols, rows, .{ 0, 7, 0, 0 }, [2]u32{ w, h });
+    }
+    plan.add("cameraRatios", @intFromBool(high), cols, rows, .{ means, 4, 0, 0 }, settings);
     if (high) {
         plan.sizes[5] = count * 16;
         plan.sizes[6] = count * 4;
-        plan.add("cameraResidual", 0, cols, rows, .{ 3, 4, 5, 6 }, settings);
+        plan.add("cameraResidual", 0, cols, rows, .{ means, 4, 5, 6 }, settings);
         plan.add("cameraDetail", 0, cols, rows, .{ 4, 5, 6, 3 }, settings);
     } else {
-        plan.add("cameraCoarse", 0, cols, rows, .{ 3, 4, 0, 0 }, settings);
+        plan.add("cameraCoarse", 0, cols, rows, .{ means, 4, 3, 0 }, settings);
     }
-    plan.add("cameraRestore", @intFromBool(high), w, h, .{ 0, 3, 1, 0 }, settings);
-    _ = try bufferPasses(camera, &plan, std.mem.sliceAsBytes(source), std.mem.sliceAsBytes(destination), clips);
+}
+
+const Curve = @import("raw_preview.zig").Curve;
+const CameraArea = extern struct { width: u32, height: u32, turn: u32, shot: [3]f32, read: [3]f32, filter: chroma.Filter };
+const CameraSpread = extern struct { cov: [6]f32, count: f32 };
+
+pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []const [3]u16, model: ?@import("raw_noise.zig").Model, filter: ?chroma.Filter) !void {
+    const width, const height = src.rotation.size(src.width, src.height);
+    const cols, const rows = src.rotation.size(dst.width, dst.height);
+    const area = CameraArea{
+        .width = @intCast(width),
+        .height = @intCast(height),
+        .turn = @backingInt(src.rotation),
+        .filter = filter orelse std.mem.zeroes(chroma.Filter),
+        .shot = if (model) |m| @as(@Vector(3, f32), @floatCast(@as(@Vector(3, f64), m.a))) else @splat(0),
+        .read = if (model) |m| @as(@Vector(3, f32), @floatCast(@as(@Vector(3, f64), m.b))) else @splat(0),
+    };
+    const count = cols * rows;
+    var plan = Plan{};
+    var table: chroma.Calibration.Table = undefined;
+    var clips: []const u8 = &.{};
+    var flags: u32 = @intFromBool(model != null);
+    if (filter) |settings| {
+        const cal = &src.chroma_calibration.?;
+        colourCells(&plan, src.colour.buffer, settings, cal.high);
+        flags |= if (cal.high) @as(u32, 6) else 2;
+        clips = cal.table(&table);
+    }
+    if (model != null) {
+        // Six pairs of words and a count per shard, independent of Fit size.
+        const words = 256 * 256 * 13;
+        plan.sizes[8] = words * @sizeOf(u32);
+        plan.add("clearMeter", 0, words, 1, .{ 8, 0, 0, 0 }, @as(u32, 0));
+    }
+    plan.add("cameraReduce", flags, cols, rows, .{ 0, 1, if (model != null) 8 else 0, if (filter != null) 3 else 0 }, area);
+    if (model != null) plan.add("cameraCurve", 0, 256, 1, .{ 8, 0, 0, 0 }, @as(u32, 0));
+    const samples = std.mem.sliceAsBytes(pixels);
+    var input: [*]f32 = undefined;
+    var output: [*]Pixel = undefined;
+    var data: *Tables = undefined;
+    const metal = sg_metal_prepare(count * @sizeOf(sdr.Linear), 256 * @sizeOf(CameraSpread), @constCast(samples.ptr), samples.len, dst.colour.averages.ptr, &input, &output, &data, src.colour.buffer) orelse return error.Metal;
+    defer sg_metal_release(metal);
+    var seconds: f64 = 0;
+    for (0..2) |_| {
+        if (clips.len != 0) @memcpy(@as([*]u8, @ptrCast(data))[0..clips.len], clips);
+        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) continue;
+        if (model != null) {
+            const curve = try allocator.create(Curve);
+            const bins: *const [256]CameraSpread = @ptrCast(data);
+            for (&curve.buckets, bins) |*bucket, bin| {
+                bucket.cov = @floatCast(@as(@Vector(6, f32), bin.cov));
+                bucket.count = bin.count;
+            }
+            dst.noise_curve = curve;
+        }
+        return;
+    }
+    return error.Metal;
 }
 
 // Quadratic spacing resolves the ProPhoto toe to less than half a code.

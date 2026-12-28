@@ -2161,13 +2161,11 @@ kernel void clearMeter(device uint *bins [[buffer(0)]], uint i [[thread_position
     bins[i] = 0;
 }
 
-kernel void readMeter(device const packed_ushort3 *source [[buffer(0)]], device atomic_uint *bins [[buffer(1)]],
-                      constant uint &width [[buffer(5)]], uint2 p [[thread_position_in_grid]]) {
-    uint sum = 0;
-    for (uint y = 0; y < 8; ++y) {
-        uint first = (8 * p.y + y) * width + 8 * p.x;
-        for (uint x = 0; x < 8; ++x) sum += source[first + x].g;
-    }
+kernel void readMeter(device const RGB *cells [[buffer(0)]], device atomic_uint *bins [[buffer(1)]],
+                      constant uint &stride [[buffer(5)]], uint2 p [[thread_position_in_grid]]) {
+    // Only complete cells enter the meter. Their green sums fit in 22 bits
+    // and dividing by 64 to form the mean loses no precision.
+    uint sum = uint(cells[p.y * stride + p.x].g * 64);
     atomic_fetch_add_explicit(bins + max(256u, sum), 1u, memory_order_relaxed);
 }
 
@@ -2268,12 +2266,12 @@ inline float3 unclipped(float3 mean, device const float2 *table) {
 }
 
 kernel void cameraMeans(device const packed_ushort3 *source [[buffer(0)]], device RGB *cells [[buffer(1)]],
-                        constant cameraNoise::Filter &f [[buffer(5)]], uint2 p [[thread_position_in_grid]],
+                        constant uint2 &sensor [[buffer(5)]], uint2 p [[thread_position_in_grid]],
                         uint2 size [[threads_per_grid]]) {
-    uint2 end = min((p + 1) * 8, uint2(f.width, f.height));
+    uint2 end = min((p + 1) * 8, sensor);
     uint3 sum = 0;
     for (uint y = p.y * 8; y < end.y; ++y)
-        for (uint x = p.x * 8; x < end.x; ++x) sum += uint3(source[y * f.width + x]);
+        for (uint x = p.x * 8; x < end.x; ++x) sum += uint3(source[y * sensor.x + x]);
     uint2 span = end - p * 8;
     cells[p.y * size.x + p.x] = float3(sum) / (span.x * span.y);
 }
@@ -2319,7 +2317,8 @@ kernel void cameraRatios(device const RGB *cells [[buffer(0)]], device RGB *rati
     }
 }
 
-kernel void cameraCoarse(device RGB *cells [[buffer(0)]], device const RGB *ratios [[buffer(1)]],
+kernel void cameraCoarse(device const RGB *cells [[buffer(0)]], device const RGB *ratios [[buffer(1)]],
+                         device RGB *result [[buffer(2)]],
                          constant cameraNoise::Filter &f [[buffer(5)]], uint2 position [[thread_position_in_grid]], uint2 extent [[threads_per_grid]]) {
     int2 p = int2(position), size = int2(extent);
     using namespace cameraNoise;
@@ -2341,7 +2340,7 @@ kernel void cameraCoarse(device RGB *cells [[buffer(0)]], device const RGB *rati
         }
     }
     float share = noise / max(1.f, noise + .5f * total(centre * centre));
-    cells[i] = near + share * (pooled / weight - near);
+    result[i] = near + share * (pooled / weight - near);
 }
 
 kernel void cameraResidual(device const RGB *cells [[buffer(0)]], device const RGB *ratios [[buffer(1)]],
@@ -2385,9 +2384,7 @@ kernel void cameraDetail(device const RGB *ratios [[buffer(0)]], device const fl
     cells[i] = max(0.f, float3(ratios[i]) + back * gains[i]);
 }
 
-kernel void cameraRestore(device const packed_ushort3 *src [[buffer(0)]], device const RGB *cells [[buffer(1)]],
-                          device packed_ushort3 *dst [[buffer(2)]], constant cameraNoise::Filter &f [[buffer(5)]],
-                          uint2 p [[thread_position_in_grid]]) {
+inline ushort3 restored(device const packed_ushort3 *src, device const RGB *cells, constant cameraNoise::Filter &f, uint2 p, bool highISO) {
     using namespace cameraNoise;
     uint2 grid = (uint2(f.width, f.height) + 7) / 8;
     uint2 q = (p + 4) / 8;
@@ -2402,7 +2399,7 @@ kernel void cameraRestore(device const packed_ushort3 *src [[buffer(0)]], device
     float y = max(0.f, luminance(value, f));
     float3 noise = f.shot * value + float3(f.read);
     float sum = total(noise);
-    if (features) {
+    if (highISO) {
         float3 weights = f.weights;
         float spread = total(weights * weights * noise);
         float trust = clamp(2 * sum / max(1.f, total(ratio * ratio) * spread) - 1, 0.f, 1.f);
@@ -2411,5 +2408,100 @@ kernel void cameraRestore(device const packed_ushort3 *src [[buffer(0)]], device
     }
     float3 delta = ratio * y - value;
     float amount = min(1.f, (1 + f.tolerance * sum) / max(1.f, total(delta * delta)));
-    dst[i] = ushort3(clamp(value + delta * (f.strength * amount * amount) + .5f, 0.f, 65535.f));
+    return ushort3(clamp(value + delta * (f.strength * amount * amount) + .5f, 0.f, 65535.f));
+}
+
+kernel void cameraRestore(device const packed_ushort3 *src [[buffer(0)]], device const RGB *cells [[buffer(1)]],
+                          device packed_ushort3 *dst [[buffer(2)]], constant cameraNoise::Filter &f [[buffer(5)]],
+                          uint2 p [[thread_position_in_grid]]) {
+    dst[p.y*f.width + p.x] = restored(src, cells, f, p, features);
+}
+
+// Integer overlap on the native grid. Both moments use the rounded codes
+// seen by Develop. Centre each footprint before conversion to float so
+// the variance of a nearly uniform bright patch survives subtraction.
+struct CameraArea {
+    uint width, height, turn;
+    RGB shot, read;
+    cameraNoise::Filter filter;
+};
+struct CameraSpread {
+    RGB diagonal, pairs;
+    float count;
+};
+
+// Split each brightness bucket 256 ways to limit contention. Each shard
+// sees at most 2^24 sites with covariance at most 2^30 in magnitude.
+// Eight fractional bits fit in a signed sum. Count the low word's carries
+// so the result is independent of the order in which threads finish.
+inline void addSpread(device atomic_uint *words, float v) {
+    ulong n = as_type<ulong>(long(round(v * 256)));
+    uint previous = atomic_fetch_add_explicit(words, uint(n), memory_order_relaxed);
+    atomic_fetch_add_explicit(words + 1, uint(n >> 32) + uint(previous + uint(n) < previous), memory_order_relaxed);
+}
+
+kernel void cameraReduce(device const packed_ushort3 *src [[buffer(0)]],
+                         device RGB *out [[buffer(1)]], device atomic_uint *spread [[buffer(2)]],
+                         device const RGB *cells [[buffer(3)]], constant CameraArea &a [[buffer(5)]], uint2 p [[thread_position_in_grid]],
+                         uint2 size [[threads_per_grid]]) {
+    uint2 sensor(a.width, a.height);
+    uint2 lo = p * sensor, hi = lo + sensor;
+    uint2 first = lo / size, last = (hi - 1) / size;
+    int3 base = int3(src[first.y * sensor.x + first.x]);
+    long3 sum = 0, squares = 0, pairs = 0;
+    for (uint y = first.y; y <= last.y; ++y) {
+        uint dy = min(hi.y, (y+1)*size.y) - max(lo.y, y*size.y);
+        for (uint x = first.x; x <= last.x; ++x) {
+            uint dx = min(hi.x, (x+1)*size.x) - max(lo.x, x*size.x);
+            ushort3 code = features & 2 ? restored(src, cells, a.filter, uint2(x,y), features & 4)
+                                        : ushort3(src[y*sensor.x+x]);
+            long3 delta = long3(int3(code) - base);
+            long3 weighted = delta * long(dx * dy);
+            sum += weighted;
+            if (features & 1) {
+                squares += weighted * delta;
+                pairs += weighted.xxy * delta.yzz;
+            }
+        }
+    }
+    float area = float(sensor.x * sensor.y);
+    float3 offset = float3(sum) / area;
+    float3 mean = clamp(float3(base) + offset, 0.f, 65535.f);
+    // A half turn is applied by Develop, just as for the native frame.
+    uint index = a.turn == 1 ? p.x * size.y + size.y - 1 - p.y :
+                 a.turn == 3 ? (size.x - 1 - p.x) * size.y + p.y : p.y * size.x + p.x;
+    out[index] = mean;
+    if (features & 1) {
+        float3 diagonal = float3(squares) / area - offset * offset;
+        float3 cross = float3(pairs) / area - offset.xxy * offset.yzz;
+        float expected = cameraNoise::total(a.shot * mean + float3(a.read));
+        float observed = cameraNoise::total(diagonal);
+        float scale = observed > expected ? expected / observed : 1.f;
+        uint bucket = min(255u, uint(sqrt(cameraNoise::total(mean) / 3)));
+        device atomic_uint *bin = spread + 13 * (bucket * 256 + (index % 256));
+        for (uint k = 0; k < 3; ++k) {
+            addSpread(bin + 2 * k, diagonal[k] * scale);
+            addSpread(bin + 6 + 2 * k, cross[k] * scale);
+        }
+        atomic_fetch_add_explicit(bin + 12, 1u, memory_order_relaxed);
+    }
+}
+
+inline float readSpread(device const uint *words) {
+    return float(as_type<long>(uint2(words[0], words[1]))) / 256;
+}
+
+kernel void cameraCurve(device const uint *bins [[buffer(0)]], device CameraSpread *curve [[buffer(4)]],
+                        uint i [[thread_position_in_grid]]) {
+    float3 diagonal = 0, pairs = 0;
+    uint count = 0;
+    for (uint j = 0; j < 256; ++j) {
+        device const uint *b = bins + 13 * (i * 256 + j);
+        for (uint k = 0; k < 3; ++k) {
+            diagonal[k] += readSpread(b + 2 * k);
+            pairs[k] += readSpread(b + 6 + 2 * k);
+        }
+        count += b[12];
+    }
+    curve[i] = {diagonal, pairs, float(count)};
 }
