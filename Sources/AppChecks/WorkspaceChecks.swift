@@ -310,8 +310,8 @@ import os
         check("What opens takes the keyboard without a click, and not from someone who types") { try checkOpeningKeys(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
-        for way in ExportExit.allCases {
-            check("Export after \(way.rawValue) with ⇧⌘E, ⌥⇧⌘E, Return and arrows") { try checkAppMenu(root, export: way) }
+        check("Export after Projects, Done, Library, Escape, Close and Develop with ⇧⌘E, ⌥⇧⌘E, Return and arrows") {
+            try checkAppMenu(root, export: true)
         }
         check("New drives leave the destination folder under the pointer") { try checkFolderUnderPointer(root, source: false) }
         check("New drives leave the source folder under the pointer") { try checkFolderUnderPointer(root, source: true) }
@@ -1324,37 +1324,54 @@ private enum Interruption { case cancel, abandon, move }
 /// Starts the app in a process of its own to check its menu bar, which does not exist outside the running app.
 let menuCheck = "--check-menu"
 
-@MainActor private func checkAppMenu(_ root: URL, export: ExportExit? = nil) throws -> Bool {
+@MainActor private func checkAppMenu(_ root: URL, export: Bool = false) throws -> Bool {
     guard hasSession else { return false }
-    let root = root.appending(path: export?.rawValue ?? "Menus")
-    let app = Process(), output = Pipe(), home = root.appending(path: "Menu"), shoot = root.appending(path: "Menu photos")
+    let root = root.appending(path: export ? "Export visits" : "Menus")
+    let app = Process(), output = root.appending(path: "Menu.txt"), home = root.appending(path: "Menu"), shoot = root.appending(path: "Menu photos")
     guard let sample = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg") else { throw Failure("No sample photo") }
     for folder in [home, shoot] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    // Keep colour for the before/after Monochrome check, at a fraction of the export work.
+    let jpeg: Data, width: Int, height: Int
+    if export {
+        guard let source = CGImageSourceCreateWithURL(sample as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 96
+              ] as CFDictionary),
+              let small = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [:]) else { throw Failure("No menu photo") }
+        (jpeg, width, height) = (small, image.width, image.height)
+    } else { (jpeg, width, height) = (try Data(contentsOf: sample), 1600, 1067) }
     let photos = try (0..<3).map { i in
-        let url = shoot.appending(path: "\(i).jpg"), data = try Data(contentsOf: sample) + Data([UInt8(i)])
+        let url = shoot.appending(path: "\(i).jpg"), data = jpeg + Data([UInt8(i)])
         try data.write(to: url)
-        var photo = try workspacePhoto(url, bytes: data, width: 1600, height: 1067)
-        if export != nil, i == 2 { photo.albums.insert("Finalists") }
+        var photo = try workspacePhoto(url, bytes: data, width: width, height: height)
+        if export, i == 2 { photo.albums.insert("Finalists") }
         return photo
     }
     try Catalogue(at: home).save(photos)
     let other = root.appending(path: "Menu Other.flowstate")
     let second = try Catalogue.project(other, cache: home, create: true)
-    if export != nil { try second.save(photos) }
+    if export { try second.save(photos) }
     var listed = ProjectList(home: home)
     _ = listed.opened(other, identity: ProjectIdentity(at: other), bookmark: nil)
     _ = listed.opened(listed.defaultFile, identity: ProjectIdentity(at: listed.defaultFile), bookmark: nil)
     app.executableURL = Bundle.main.executableURL
-    app.arguments = [menuCheck] + (export.map { [$0.rawValue] } ?? [])
+    app.arguments = export ? [menuCheck, "Export"] : [menuCheck]
     app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
-    app.standardOutput = output
+    try Data().write(to: output)
+    let log = try FileHandle(forWritingTo: output)
+    app.standardOutput = log
+    func trace() -> String { (try? String(contentsOf: output, encoding: .utf8)) ?? "" }
     try app.run()
     defer { if app.isRunning { app.terminate(); app.waitUntilExit() } }
-    try waitFor("The app did not check its menu") { !app.isRunning }
-    guard app.terminationStatus == 0 else {
-        throw Failure(String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+    // The child flushes a line at each step. Give each its own deadline, including launch and quit.
+    while app.isRunning {
+        let start = try log.offset()
+        try waitFor("The app did not check its menu\n\(trace())") { try log.offset() != start || !app.isRunning }
     }
-    if export != nil { return true }
+    guard app.terminationStatus == 0 else {
+        throw Failure(trace())
+    }
+    if export { return true }
     // It ended like a force quit, long after the project had opened.
     var list = ProjectList(home: home)
     guard list.records.map(\.name) == ["Default catalogue", "Menu Other"], list.takeUnfinished() == nil else {
@@ -1759,9 +1776,18 @@ let menuCheck = "--check-menu"
     return true
 }
 
+private let menuStart = ContinuousClock.now
+
+func menuStep(_ name: String) {
+    let elapsed = menuStart.duration(to: .now)
+    print("\(Int(elapsed / .milliseconds(1))) ms · \(name)")
+    fflush(stdout)
+}
+
 /// Runs in the app that `checkAppMenu` starts. The menu bar only stays up to date while the app's own event loop goes on.
 @MainActor func checkMenu(_ projects: Projects) {
     reportCrashesHere()
+    menuStep("Open project")
     @MainActor func wait(_ failure: @autoclosure () -> String, _ ready: @MainActor () -> Bool) async throws {
         for _ in 0..<100 {
             if ready() { return }
@@ -1769,24 +1795,25 @@ let menuCheck = "--check-menu"
         }
         throw Failure("Timed out after 10 s: \(failure())")
     }
+    if CommandLine.arguments.last == "Export" {
+        // Wait for the app window to appear. Stage needs the run loop free to drain the main queue.
+        let order = Flowstate.goBehind
+        Flowstate.goBehind = {
+            Flowstate.goBehind = order
+            order()
+            RunLoop.main.perform {
+                MainActor.assumeIsolated {
+                    do { try checkExportVisits(projects); exit(0) }
+                    catch { print(error.localizedDescription); exit(1) }
+                }
+            }
+        }
+        return
+    }
     Task {
         do {
             try await wait("No project") { projects.library != nil && !projects.busy }
             guard let lib = projects.library else { throw Failure("No project") }
-            if let way = ExportExit(rawValue: CommandLine.arguments.last ?? "") {
-                try await wait("No window") { lib.keyboard.view?.window != nil }
-                let window = lib.keyboard.view?.window
-                window?.close()
-                window?.contentView = nil
-                // Run Stage on the run loop so its clicks can drain the main queue.
-                RunLoop.main.perform {
-                    MainActor.assumeIsolated {
-                        do { try checkExportVisits(projects, way); exit(0) }
-                        catch { print(error.localizedDescription); exit(1) }
-                    }
-                }
-                return
-            }
             // As the keyboard makes it, since a made-up ⇧⌘O also counts as ⌘O.
             @MainActor func press(_ key: CGKeyCode, _ flags: CGEventFlags) -> Bool {
                 NSApp.mainMenu?.items.compactMap(\.submenu).forEach { $0.delegate?.menuNeedsUpdate?($0) }
@@ -1797,7 +1824,9 @@ let menuCheck = "--check-menu"
             @MainActor func item(_ title: String) -> String {
                 NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items).first { $0.title == title }.map { "\($0.isEnabled) \($0.keyEquivalent) \($0.keyEquivalentModifierMask.rawValue)" } ?? "none"
             }
+            menuStep("Projects")
             try await wait("⇧⌘O doesn’t show the projects: \(item("Projects…")), \(projects.canShowWall)") { projects.showsWall || press(31, [.maskCommand, .maskShift]) && projects.showsWall }
+            menuStep("Undo Remove from List")
             projects.remove(projects.list.records[1])
             try await wait("⌘Z doesn’t bring a project back: \(item("Undo Remove from List"))") { projects.list.records.count == 2 || press(6, .maskCommand) && projects.list.records.count == 2 }
             projects.closeWall()
@@ -1805,6 +1834,7 @@ let menuCheck = "--check-menu"
             guard let window = NSApp.windows.first(where: { $0.styleMask.contains(.titled) && $0.frame.width >= WorkspaceLayout.minimum.width }) else { throw Failure("No window") }
             let bar = SpokenView(reading: window)
             @MainActor func click(_ page: Page) async throws {
+                menuStep(page.rawValue)
                 try await wait("The bar has no \(page.rawValue): \(bar.labels)") { bar.frame(page.rawValue).width > 0 }
                 let place = window.convertFromScreen(bar.frame(page.rawValue))
                 for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -1819,6 +1849,7 @@ let menuCheck = "--check-menu"
             let card = Projects.home.appending(path: "Card")
             try FileManager.default.createDirectory(at: card.appending(path: "DCIM"), withIntermediateDirectories: true)
             for key in [false, true] {
+                menuStep(key ? "⌘I" : "File → Import")
                 var menus: [NSMenu] { NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] }
                 @MainActor func item() -> NSMenuItem? {
                     // SwiftUI fills a menu when it is about to open.
@@ -1838,7 +1869,9 @@ let menuCheck = "--check-menu"
                 try await wait("\(key ? "⌘I" : "File → Import…") does not open Import") { lib.sheet == .ingest }
                 lib.sheet = nil
             }
+            menuStep("Try and Undo")
             try await checkTrialMenu(lib) { failure, ready in try await wait(failure, ready) }
+            menuStep("Check project opened")
             // Library was on screen, so its project no longer counts as opening.
             try await wait("The app still thinks that its project is opening") {
                 var list = ProjectList(home: Projects.home)

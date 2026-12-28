@@ -2,12 +2,17 @@ import AppKit
 @testable import Flowstate
 import Grain
 
-enum ExportExit: String, CaseIterable {
-    case done = "Done", library = "Library", escape = "Escape", develop = "Develop", project = "Projects", close = "Close"
+private enum ExportExit: String, CaseIterable {
+    case project = "Projects", done = "Done", library = "Library", escape = "Escape", close = "Close", develop = "Develop"
 }
 
 /// Each row runs in the app, for the real Export Again menu item. Number keeps both deliveries as evidence.
-@MainActor func checkExportVisits(_ projects: Projects, _ way: ExportExit) throws {
+@MainActor func checkExportVisits(_ projects: Projects) throws {
+    menuStep("Open workspace")
+    try waitFor("No workspace") { !projects.busy && projects.library?.keyboard.view?.window != nil }
+    let window = projects.library?.keyboard.view?.window
+    window?.close()
+    window?.contentView = nil
     var stage = try Stage(projects: projects)
     defer { stage.close() }
     var lib: Library { stage.lib }
@@ -36,7 +41,7 @@ enum ExportExit: String, CaseIterable {
         try stage.click(label)
         guard lib.selected.count == 1, lib.active?.name == name else { throw Failure("Click on \(name): \(stage.state)") }
     }
-    func leave() throws {
+    func leave(_ way: ExportExit) throws {
         switch way {
         case .done, .library, .develop: try stage.click(way.rawValue)
         case .escape: try escape()
@@ -61,8 +66,8 @@ enum ExportExit: String, CaseIterable {
     }
 
     enum Next: String { case shortcut, again, enter, arrows, draft, empty, undo, failure, edit, filter, collection, flag, remove }
-    func visit(_ next: Next) throws {
-        let folder = Projects.home.appending(path: next.rawValue)
+    func visit(_ way: ExportExit, _ next: Next) throws {
+        let folder = Projects.home.appending(path: way.rawValue).appending(path: next.rawValue)
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
         if lib.develop { try stage.click("Library") }
         if lib.scope != .all { try stage.click("All photos") }
@@ -150,7 +155,7 @@ enum ExportExit: String, CaseIterable {
             try finish(["1.jpg", "2.jpg", "1-2.jpg"])
             guard stage.spoken.contains("Export incomplete") else { throw Failure("The unseen failure disappeared") }
             try stage.click("Export incomplete")
-            try leave()
+            try leave(way)
             return
         }
         // A watched result, or the unsubmitted set that can wrongly survive a click in Library.
@@ -162,7 +167,7 @@ enum ExportExit: String, CaseIterable {
             try files(all)
             guard stage.spoken.contains("Done") else { throw Failure("No result for the watched export") }
         }
-        try leave()
+        try leave(way)
         let first = watching ? all : []
         let written = watching ? ["0-2.jpg", "1-2.jpg", "2-2.jpg"] : all
         switch next {
@@ -243,18 +248,24 @@ enum ExportExit: String, CaseIterable {
         }
     }
     var problems = [String]()
-    var actions: [Next] = [.shortcut, .again, .enter, .arrows]
-    if way == .escape { actions += [.draft, .empty, .undo, .failure, .edit] }
-    if way == .library { actions += [.filter, .collection, .flag] }
-    if way == .develop { actions.append(.remove) }
-    for action in actions {
-        do { try visit(action) }
-        catch {
-            problems.append("\(action): \(error.localizedDescription)")
-            if stage.spoken.contains("Done") { try stage.click("Done") }
-            else if lib.presenting { try escape() }
-            lib.exportDraft = nil
+    // Compare the two projects before either has edits. Remove leaves only two photos, so it goes last.
+    for way in ExportExit.allCases {
+        var actions: [Next] = [.shortcut, .again, .enter, .arrows]
+        if way == .escape { actions += [.draft, .empty, .undo, .failure, .edit] }
+        if way == .library { actions += [.filter, .collection, .flag] }
+        if way == .develop { actions.append(.remove) }
+        for action in actions {
+            menuStep("\(way.rawValue) · \(action)")
+            do { try visit(way, action) }
+            catch {
+                problems.append("\(way.rawValue) · \(action): \(error.localizedDescription)")
+                menuStep(error.localizedDescription)
+                if stage.spoken.contains("Done") { try stage.click("Done") }
+                else if lib.presenting { try escape() }
+                lib.exportDraft = nil
+            }
         }
     }
+    menuStep("Finished Export")
     if !problems.isEmpty { throw Failure(problems.joined(separator: "\n")) }
 }
