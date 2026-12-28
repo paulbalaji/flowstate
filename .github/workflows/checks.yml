@@ -94,7 +94,7 @@ jobs:
       - name: Check comparison metrics on synthetic data
         run: .build/toolchain/bin/python -W error Scripts/run_tests.py
 
-  # The next three build on a Mac at the same time. The app is the longest, so nothing is in it that can run elsewhere.
+  # The next four build on a Mac at the same time. The app is the longest, so nothing is in it that can run elsewhere.
   engine:
     needs: site
     if: contains(fromJSON(needs.site.outputs.jobs), 'engine')
@@ -113,6 +113,10 @@ jobs:
   native:
     needs: site
     if: contains(fromJSON(needs.site.outputs.jobs), 'native')
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [0/2, 1/2]
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -123,6 +127,8 @@ jobs:
         with:
           compiled: app
       - name: Test rendering parity and the Swift integration
+        env:
+          FLOWSTATE_PART: ${{ matrix.half }}
         run: |
           .build/toolchain/bin/python Scripts/synthetic_dng.py "$RUNNER_TEMP/Chart.dng"
           FLOWSTATE_TEST_DNG="$RUNNER_TEMP/Chart.dng" Scripts/zig.sh test-host
@@ -141,7 +147,7 @@ jobs:
           compiled: app
       - name: Package the app and build the tools that go with it
         run: |
-          Scripts/package.sh tools
+          Scripts/package.sh tools --summary all
           # Preserve executable permissions and the signed bundle across runners.
           tar -C .build -cf "$RUNNER_TEMP/app.tar" flowstate.app AppChecks AppChecks.app-sha256 RenderPairs Screenshots wordmark.svg howe-ridge.jpg
       - uses: actions/upload-artifact@v7
@@ -187,39 +193,27 @@ jobs:
           .build/toolchain/bin/python -m pip install --no-compile --disable-pip-version-check 'numpy>=2,<3' 'Pillow>=11.1,<13' 'tifffile>=2024.1'
           RENDER_PAIRS="$PWD/.build/RenderPairs" SCREENSHOTS="$PWD/.build/Screenshots" .build/toolchain/bin/python -W error Scripts/run_tests.py test_app_tools test_reference_render test_iphone_import test_app_score
 
-  workspace-26:
+  # Each Mac runs two or three of the seven pieces of AppChecks side by side, so that all three take about as long.
+  # GitHub gives us about five Macs at once: these, install-15 and the second native half. The first half
+  # is short, so that its Mac is free when these start.
+  checks-26:
     needs: [site, package]
-    if: contains(fromJSON(needs.site.outputs.jobs), 'workspace-26')
-    runs-on: macos-26
-    timeout-minutes: 10
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: app
-      - name: Check the packaged workspace on macOS 26
-        run: |
-          tar -xf app.tar
-          codesign --verify --strict flowstate.app
-          FLOWSTATE_BACKGROUND=1 FLOWSTATE_HOME="$(mktemp -d)" ./AppChecks workspace flowstate.app
-
-  controls-26:
-    needs: [site, package]
-    if: contains(fromJSON(needs.site.outputs.jobs), 'controls-26')
+    if: contains(fromJSON(needs.site.outputs.jobs), 'checks-26')
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        third: [0/3, 1/3, 2/3]
     runs-on: macos-26
     timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@v8
         with:
           name: app
-      - name: End a drag on every control of the app on macOS 26
-        env:
-          # Taken from the matrix itself, so the parts always cover the whole table.
-          FLOWSTATE_PART: ${{ strategy.job-index }}/${{ strategy.job-total }}
-        run: |
+      - run: |
           tar -xf app.tar
           codesign --verify --strict flowstate.app
-          FLOWSTATE_BACKGROUND=1 FLOWSTATE_HOME="$(mktemp -d)" ./AppChecks controls
+      - name: Check the packaged workspace and end a drag on every control on macOS 26
+        env:
+          FLOWSTATE_BACKGROUND: 1
+          FLOWSTATE_PART: ${{ matrix.third }}
+        run: FLOWSTATE_HOME="$(mktemp -d)" ./AppChecks everything flowstate.app

@@ -257,8 +257,7 @@ import SwiftUI
     defer { stage.close() }
     /// Two clicks at the same place soon after each other are a double-click, which opens the photo.
     func single() throws {
-        let end = Date.now + NSEvent.doubleClickInterval + 0.05
-        try waitFor("The time for a double-click does not end") { Date.now > end }
+        window.passDoubleClickTime()
         guard !lib.loupe else { throw Failure("A click on the count opens the photo in Loupe") }
     }
     for size in [WorkspaceLayout.defaultSize, WorkspaceLayout.minimum] {
