@@ -24,58 +24,75 @@ struct ImportMode: Equatable {
     }
 }
 
+/// The project keeps the choices and the scan, even without a window.
+@MainActor @Observable final class ImportDraft {
+    let selection = ImportSelection()
+    var source = URL.picturesDirectory
+    var picked: URL?
+    var addingPerson = false
+    var changing = false
+    var second: URL?
+    var importing = ImportMode()
+    var name = ""
+    var subfolderChoice: Bool?
+    var message: String?
+    var reviewing = false
+    var trackable: URL?
+    var track = false
+    @ObservationIgnored var probing: Task<Void, Never>?
+    var checking = false
+    var roots = [URL]()
+    var mounts = 0
+
+    func disconnected() {
+        probing?.cancel()
+        checking = false
+        selection.reset()
+        trackable = nil
+        reviewing = false
+        roots = []
+        message = "Drive disconnected. Choose another source."
+    }
+}
+
 struct ImportWorkspace: View {
     /// The cards that hold these folders. The checks have none to put in.
     static var cards = CardImport.sources
     let lib: Library
     let projects: Projects
-    @ViewState private var selection = ImportSelection()
-    @ViewState private var source = URL.picturesDirectory
-    /// The folder picked in this window, whoever took the photos.
-    @ViewState private var picked: URL?
+    @Bindable var draft: ImportDraft
     @ViewState private var destinations = [String: CardImport.Destination]()
+    private struct Check: Equatable { let saved: CardImport.Destination?, mount: Int }
     @ViewState private var checked: (saved: CardImport.Destination, available: Bool)?
     @FocusState private var enteringCredit: Bool
     @FocusState private var choosingCredit: Bool
     @FocusState private var onPhotos: Bool
     @ViewState private var people = [String]()
     @ViewState private var regular: String?
-    @ViewState private var addingPerson = false
     @ViewState private var overPeople = false
-    @ViewState private var changing = false
-    @ViewState private var second: URL?
     @ViewState private var free: Int64?
     @ViewState private var shortage: String?
-    @ViewState private var importing = ImportMode()
-    @ViewState private var name = ""
-    @ViewState private var subfolderChoice: Bool?
-    @ViewState private var message: String?
     @ViewState private var dropping = false
-    @ViewState private var reviewing = false
-    @ViewState private var trackable: URL?
-    @ViewState private var track = false
-    @ViewState private var probing: Task<Void, Never>?
-    @ViewState private var checking = false
-    @ViewState private var roots = [URL]()
 
-    private var copy: Bool { importing.copy }
+    private var selection: ImportSelection { draft.selection }
+    private var copy: Bool { draft.importing.copy }
 
-    private var credit: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var credit: String { draft.name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var saved: CardImport.Destination? {
-        guard copy, picked == nil else { return nil }
+        guard copy, draft.picked == nil else { return nil }
         return destinations[credit] ?? destinations[""]
     }
     /// Nothing until the saved folder has been found.
     private var available: Bool? { checked?.saved == saved ? checked?.available : nil }
-    private var destination: URL? { picked ?? (available == true ? saved?.folder : nil) }
+    private var destination: URL? { draft.picked ?? (available == true ? saved?.folder : nil) }
     private var byPhotographer: Bool {
-        !credit.isEmpty && (subfolderChoice ?? destinations[credit]?.subfolder ?? true)
+        !credit.isEmpty && (draft.subfolderChoice ?? destinations[credit]?.subfolder ?? true)
     }
 
     private var photographer: some View {
         HStack(spacing: 4) {
             SectionTitle("Photographer")
-            TextField("From the photo", text: $name)
+            TextField("From the photo", text: $draft.name)
                 .textFieldStyle(.plain).focused($enteringCredit).accessibilityLabel("Photographer")
         }
         .padding(.horizontal, 7).frame(height: 24).chip(.well)
@@ -85,7 +102,7 @@ struct ImportWorkspace: View {
     private func photographers(rows: Int) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             SectionTitle("Photographer").accessibilityAddTraits(.isHeader)
-            PhotographerList(name: $name, adding: $addingPerson, people: people, regular: regular, rows: rows,
+            PhotographerList(name: $draft.name, adding: $draft.addingPerson, people: people, regular: regular, rows: rows,
                              focused: $choosingCredit, typing: $enteringCredit)
                 .onHover { overPeople = $0 }
         }
@@ -100,7 +117,7 @@ struct ImportWorkspace: View {
         let found = await CardImport.regular(selection.files, in: lib.photos)
         guard !Task.isCancelled, let found, let place = people.firstIndex(of: found) else { return }
         regular = found
-        if name.isEmpty, !addingPerson, !overPeople { people.insert(people.remove(at: place), at: 0) }
+        if draft.name.isEmpty, !draft.addingPerson, !overPeople { people.insert(people.remove(at: place), at: 0) }
     }
 
     /// Without a name the photos go straight into the chosen folder.
@@ -115,7 +132,7 @@ struct ImportWorkspace: View {
 
     /// What the lit choice does, beside it.
     private var meaning: String {
-        if importing.staysOnCard { return "Your photos stay on this card. flowstate can’t open them once it’s removed or erased." }
+        if draft.importing.staysOnCard { return "Your photos stay on this card. flowstate can’t open them once it’s removed or erased." }
         return copy ? "Copies and checks each file. Identical files are skipped." : "Leaves your files where they are."
     }
 
@@ -141,7 +158,7 @@ struct ImportWorkspace: View {
 
     private var room: Room {
         Room(listing: selection.listing, count: selection.selectedCount, bytes: selection.selectedBytes,
-             folders: [destination, second].compactMap { $0 }, subfolder: subfolder)
+             folders: [destination, draft.second].compactMap { $0 }, subfolder: subfolder)
     }
 
     private func choices(_ height: CGFloat) -> some View {
@@ -150,7 +167,7 @@ struct ImportWorkspace: View {
                 mode("Add", enabled: false)
                 mode("Copy", enabled: true)
             }
-            Text(meaning).foregroundStyle(importing.staysOnCard ? Color.ink : .quietInk)
+            Text(meaning).foregroundStyle(draft.importing.staysOnCard ? Color.ink : .quietInk)
                 .fixedSize(horizontal: false, vertical: true)
             Hairline()
             Group {
@@ -169,23 +186,23 @@ struct ImportWorkspace: View {
                 Label(destination?.folderLabel ?? "Choose a folder", systemImage: "folder")
                     .lineLimit(1).truncationMode(.middle).help(destination?.path ?? "Choose a folder")
                 Spacer(minLength: 0)
-                Button(changing ? "Done" : "Change…") { changing.toggle() }
-                    .accessibilityLabel(changing ? "Close destination folders" : "Change destination")
+                Button(draft.changing ? "Done" : "Change…") { draft.changing.toggle() }
+                    .accessibilityLabel(draft.changing ? "Close destination folders" : "Change destination")
             }.padding(.horizontal, Style.edge)
-            if changing {
-                ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory }, set: { picked = $0 }),
+            if draft.changing {
+                ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory }, set: { draft.picked = $0 }),
                               title: "Folders", importing: true, selected: destination != nil)
                     .frame(height: 212)
             }
             Toggle("Create photographer subfolder", isOn: Binding(
-                get: { byPhotographer }, set: { subfolderChoice = $0 }
+                get: { byPhotographer }, set: { draft.subfolderChoice = $0 }
             )).disabled(credit.isEmpty).padding(.horizontal, Style.edge).padding(.top, 10)
             HStack {
-                Button("Second copy…") { chooseDestination($second) }
+                Button("Second copy…") { chooseDestination($draft.second) }
                     .help("Make another checked copy on a different drive")
-                if let second {
+                if let second = draft.second {
                     Text(second.folderLabel).font(.fileName(Style.small)).lineLimit(1).truncationMode(.head).help(second.path)
-                    Button { self.second = nil } label: { Image(systemName: "xmark") }
+                    Button { draft.second = nil } label: { Image(systemName: "xmark") }
                         .help("Remove second copy").accessibilityLabel("Remove second copy")
                 }
             }.padding(.horizontal, Style.edge).frame(height: 40)
@@ -201,7 +218,7 @@ struct ImportWorkspace: View {
             shortage = nil
             let files = selection.selectedFiles
             // Only the second drive gets photos that the project already has.
-            let first = second == nil ? files : files.filter { selection.known[$0] == nil }
+            let first = draft.second == nil ? files : files.filter { selection.known[$0] == nil }
             for folder in room.folders where shortage == nil {
                 let found = await CardImport.shortage(folder == destination ? first : files, in: folder, photographer: subfolder)
                 guard !Task.isCancelled else { return }
@@ -212,7 +229,7 @@ struct ImportWorkspace: View {
 
     /// What is still in the way of the import.
     private var obstacle: String? {
-        if let message { return message }
+        if let message = draft.message { return message }
         if copy, let shortage { return shortage }
         if available == false { return "Saved folder unavailable. Choose a destination." }
         return copy && destination != nil && target == nil ? "Enter a valid photographer folder name" : nil
@@ -254,12 +271,12 @@ struct ImportWorkspace: View {
                     choices(height)
                     if copy { copyPanel }
                     else {
-                        if let trackable {
+                        if let trackable = draft.trackable {
                             if lib.trackingIncludes(trackable) {
                                 Label("Tracked", systemImage: "checkmark").foregroundStyle(Color.quietInk).padding(Style.edge)
                             } else {
                                 VStack(alignment: .leading, spacing: 6) {
-                                    Toggle("Track this folder", isOn: $track)
+                                    Toggle("Track this folder", isOn: $draft.track)
                                     Text("New photos wait for your review").foregroundStyle(Color.quietInk)
                                 }.padding(Style.edge)
                             }
@@ -278,7 +295,7 @@ struct ImportWorkspace: View {
             }
             if let obstacle {
                 Text(obstacle).lineLimit(2).truncationMode(.middle).help(obstacle)
-                    .foregroundStyle(message == nil && (shortage == nil || !copy) ? Color.quietInk : Color.warning)
+                    .foregroundStyle(draft.message == nil && (shortage == nil || !copy) ? Color.quietInk : Color.warning)
                     .padding(.horizontal, Style.edge)
             }
             Button(action: submit) {
@@ -294,18 +311,18 @@ struct ImportWorkspace: View {
         GeometryReader { area in
             HStack(spacing: 1) {
                 VStack(spacing: 0) {
-                    ImportBrowser(folder: Binding(get: { source }, set: { select([$0]) }), title: "Source",
-                                  importing: true, selected: !reviewing && !roots.isEmpty, other: chooseFiles, foundCard: useCard,
+                    ImportBrowser(folder: Binding(get: { draft.source }, set: { select([$0]) }), title: "Source",
+                                  importing: true, selected: !draft.reviewing && !draft.roots.isEmpty, other: chooseFiles, foundCard: useCard,
                                   recent: lib.recentSources, sources: lib.importCards)
                     Button("Lightroom catalogue…") { projects.chooseClassic() }
                         .buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).padding(.bottom, Style.edge)
                         .accessibilityLabel("Import Lightroom Catalogue…")
                 }
                 .frame(width: min(220, max(176, area.size.width * 0.16))).background(Color.panel)
-                if roots.isEmpty && message == nil {
+                if draft.roots.isEmpty && draft.message == nil {
                     empty(area.size.height)
                 } else {
-                    ImportGrid(selection: selection, checking: checking)
+                    ImportGrid(selection: selection, checking: draft.checking)
                         .background {
                             Color.clear.focusable().focusEffectDisabled().focused($onPhotos)
                                 .takesKeys(lib.keyboard) { if lib.sheet == .ingest { onPhotos = true } }
@@ -333,6 +350,7 @@ struct ImportWorkspace: View {
         .onAppear {
             destinations = (try? lib.catalogue.importDestinations()) ?? [:]
             listPeople()
+            guard draft.roots.isEmpty else { return }
             if !lib.reviewAdditions.isEmpty {
                 select(lib.reviewAdditions, review: true)
                 return
@@ -343,30 +361,10 @@ struct ImportWorkspace: View {
                 lib.droppedFiles = []
             }
         }
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { event in
-            guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL,
-                  roots.contains(where: { $0.pathComponents.starts(with: volume.pathComponents) }) else { return }
-            probing?.cancel()
-            checking = false
-            selection.reset()
-            lib.importCards = []
-            trackable = nil
-            reviewing = false
-            roots = []
-            message = "Drive disconnected. Choose another source."
-        }
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { event in
-            guard reviewing, let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL,
-                  roots.contains(where: { $0.pathComponents.starts(with: volume.pathComponents) }) else { return }
-            lib.discardImport()
-        }
-        .onChange(of: lib.sheet) {
-            if lib.sheet != .ingest { enteringCredit = false; choosingCredit = false; onPhotos = false }
-        }
-        .onChange(of: copy && second != nil, initial: true) { selection.secondCopy = copy && second != nil }
-        .onDisappear { probing?.cancel(); selection.cancel() }
+        .onChange(of: copy && draft.second != nil, initial: true) { selection.secondCopy = copy && draft.second != nil }
         .task(id: Listed(listing: selection.listing, scanning: selection.scanning)) { await findRegular() }
-        .task(id: saved) {
+        .task(id: Check(saved: saved, mount: draft.mounts)) {
+            checked = nil
             guard let saved else { return }
             let available = await saved.available()
             if !Task.isCancelled { checked = (saved, available) }
@@ -374,36 +372,36 @@ struct ImportWorkspace: View {
     }
 
     private func mode(_ title: String, enabled: Bool) -> some View {
-        Button(title) { importing.choose(copy: enabled); track = false; message = nil }
+        Button(title) { draft.importing.choose(copy: enabled); draft.track = false; draft.message = nil }
             .buttonStyle(ToolButtonStyle(active: copy == enabled, word: true, width: 48)).font(.system(size: Style.heading, weight: .medium))
             .help(enabled ? "Copy the photos into a folder and check each copy" : "Use the files where they are, without a second file")
     }
 
     private func useCard(_ card: URL) {
-        guard roots.isEmpty, !reviewing, lib.sheet == .ingest else { return }
+        guard draft.roots.isEmpty, !draft.reviewing, lib.sheet == .ingest else { return }
         select([card.appending(component: "DCIM", directoryHint: .isDirectory)])
     }
 
     private func select(_ roots: [URL], review: Bool = false) {
         guard let first = roots.first else { return }
-        reviewing = review
+        draft.reviewing = review
         if !review { lib.reviewAdditions = [] }
-        track = false
-        trackable = nil
-        source = first.hasDirectoryPath ? first : first.deletingLastPathComponent()
+        draft.track = false
+        draft.trackable = nil
+        draft.source = first.hasDirectoryPath ? first : first.deletingLastPathComponent()
         let folders = Set(roots.map { $0.hasDirectoryPath ? $0 : $0.deletingLastPathComponent() })
-        probing?.cancel()
+        draft.probing?.cancel()
         selection.reset()
-        self.roots = roots
-        message = nil
-        checking = true
-        probing = Task {
+        draft.roots = roots
+        draft.message = nil
+        draft.checking = true
+        draft.probing = Task {
             let cards = await Self.cards(folders)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, lib.importDraft === draft else { return }
             show(roots, cards: cards, folderCount: folders.count, review: review)
             if !review, cards.isEmpty, roots.count == 1, first.hasDirectoryPath,
                let folder = try? await Library.checkedFolder(first), !Task.isCancelled {
-                trackable = folder
+                draft.trackable = folder
             }
         }
     }
@@ -411,11 +409,11 @@ struct ImportWorkspace: View {
     private func show(_ roots: [URL], cards: Set<URL>, folderCount: Int, review: Bool) {
         guard let first = roots.first else { return }
         let changed = cards != lib.importCards
-        if changed { name = ""; addingPerson = false; picked = nil; subfolderChoice = nil; listPeople() }
+        if changed { draft.name = ""; draft.addingPerson = false; draft.picked = nil; draft.subfolderChoice = nil; listPeople() }
         lib.offeredCard = nil
         lib.importCards = cards
-        checking = false
-        importing.open(removable: !cards.isEmpty, review: review)
+        draft.checking = false
+        draft.importing.open(removable: !cards.isEmpty, review: review)
         if review {
             if lib.sheet == .ingest { lib.reviewAdditions = roots }
             selection.review(roots, folderCount: folderCount)
@@ -423,7 +421,7 @@ struct ImportWorkspace: View {
         }
         if roots.count == 1, first.path == "/" || first.path == URL.homeDirectory.path {
             selection.reset()
-            message = "Choose a photo folder inside this location."
+            draft.message = "Choose a photo folder inside this location."
             return
         }
         selection.scan(roots, folderCount: folderCount, in: lib)
@@ -444,21 +442,21 @@ struct ImportWorkspace: View {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.prompt = "Choose"
-        if panel.runModal() == .OK { choice.wrappedValue = panel.url; message = nil }
+        if panel.runModal() == .OK { choice.wrappedValue = panel.url; draft.message = nil }
     }
 
     private func submit() {
         guard !selection.scanning, selection.selectedCount > 0, lib.job == nil else { return }
         guard !copy || destination != nil && shortage == nil else { return }
-        lib.ingest(selection.selectedFiles, destination: copy ? destination : nil, second: copy ? second : nil,
+        lib.ingest(selection.selectedFiles, destination: copy ? destination : nil, second: copy ? draft.second : nil,
                    subfolder: subfolder,
                    listed: selection.files, known: selection.known, others: selection.others,
-                   photographer: credit, reviewing: reviewing, saved: saved, tracking: track && !copy ? trackable : nil)
+                   photographer: credit, reviewing: draft.reviewing, saved: saved, tracking: draft.track && !copy ? draft.trackable : nil)
         guard lib.job != nil else { return }
-        if !reviewing, lib.importCards.isEmpty {
-            lib.recentSources = [source] + lib.recentSources.filter { $0 != source }.prefix(2)
+        if !draft.reviewing, lib.importCards.isEmpty {
+            lib.recentSources = [draft.source] + lib.recentSources.filter { $0 != draft.source }.prefix(2)
         }
-        lib.discardImport()
+        lib.sheet = nil
         lib.send(.grid)
     }
 }

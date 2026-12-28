@@ -3,7 +3,7 @@ import Grain
 
 /// A draft belongs to the project. Returning from Develop keeps the set and reads its edits again.
 @MainActor @Observable final class ExportDraft {
-    var ids = [Photo.ID]()
+    private(set) var ids = [Photo.ID]()
     var current: Photo.ID?
     var removed = [Photo.ID]()
     var destination: URL?
@@ -16,6 +16,10 @@ import Grain
     var preset: String?
     var collapsed = Set<String>()
     var initialised = false
+
+    func undoRemoval() {
+        if let id = removed.popLast() { current = id }
+    }
 
     func move(_ step: Int) {
         let excluded = Set(removed)
@@ -115,7 +119,7 @@ struct ExportWorkspace: View {
                 HStack(spacing: 1) {
                     ExportPicture(lib: lib, photos: photos, current: $draft.current,
                                   options: preview.options ?? options, paired: paired, names: names, remove: { remove() },
-                                  undo: draft.removed.isEmpty ? nil : { undo() })
+                                  undo: draft.removed.isEmpty ? nil : { draft.undoRemoval() })
                     settings.frame(width: min(340, max(282, area.size.width * 0.24)))
                 }
                 footer
@@ -186,8 +190,6 @@ struct ExportWorkspace: View {
         draft.removed.append(set[index].id)
         draft.current = set[index + 1 < set.count ? index + 1 : index - 1].id
     }
-
-    private func undo() { draft.current = draft.removed.popLast() }
 
     private var settings: some View {
         ScrollView {
@@ -340,7 +342,8 @@ struct ExportWorkspace: View {
             do {
                 let batch = try await lib.worker.prepareExport(targets, catalogue: lib.photos, folder: destination, options: export)
                 try Task.checkCancellation()
-                if lib.page == .export { lib.export(batch) }
+                guard lib.page == .export, lib.exportDraft === draft, targets.map(\.id) == photos.map(\.id) else { return }
+                lib.export(batch)
             } catch {
                 if !Task.isCancelled, lib.page == .export { lib.error = error.localizedDescription }
             }

@@ -56,8 +56,9 @@ struct WorkspaceKeys: NSViewRepresentable {
         enum Owner { case drag, slider, photo, control, external }
 
         func owner(slider: Bool, browsing: Bool) -> Owner {
-            guard let view, view.acceptsKeys, !view.presenting,
+            guard let view, view.acceptsKeys,
                   !(view.window?.firstResponder is NSTextView) else { return .external }
+            if view.presenting { return slider ? .slider : .external }
             if drag != nil { return .drag }
             if let pending { return pending.row == nil ? .photo : .slider }
             if slider { return .slider }

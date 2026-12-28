@@ -30,7 +30,8 @@ extension Library {
         guard !asking, sheet == nil || sheet == .ingest || sheet == .export else { return false }
         return switch page {
         case .library: true
-        case .develop, .export: current != nil
+        case .develop: current != nil
+        case .export: current != nil || exportProgress != nil || exportSummary != nil
         case .importing: job == nil
         }
     }
@@ -141,8 +142,7 @@ struct TopBar: View {
     }
 
     private var project: some View {
-        // Import and Export keep their choices only while the workspace is there, so the projects can't cover it. Only
-        // a dialogue, which has to be answered first, dims the name.
+        // Only a dialogue that needs an answer dims the name.
         let dimmed = !onWall && projects.library?.canShow(.library) == false
         return Button { if onWall { projects.closeWall() } else { projects.showWall() } } label: {
             HStack(spacing: 7) {

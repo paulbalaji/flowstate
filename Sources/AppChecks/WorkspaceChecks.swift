@@ -2180,13 +2180,20 @@ private struct LateField: View {
 /// Retiring the JPEGmini switch must leave a single handoff choice that Export Again and presets can use.
 @MainActor private func checkAfterExport() throws -> Bool {
     let defaults = UserDefaults.standard
-    let old = "openExportsInJPEGmini", keys = [old, "afterExport", "recentExportApps"]
+    let old = "openExportsInJPEGmini", keys = [old, "afterExport", "recentExportApps", "exportPresets", "previousExport", "convertedExportActions"]
     let saved = keys.map { defaults.object(forKey: $0) }
     defer { for (key, value) in zip(keys, saved) { defaults.set(value, forKey: key) } }
+    for key in keys { defaults.removeObject(forKey: key) }
+    var settings = try JSONSerialization.jsonObject(with: JSONEncoder().encode(ExportOptions())) as? [String: Any] ?? [:]
+    settings["jpegmini"] = true
+    defaults.set(try JSONSerialization.data(withJSONObject: [["name": "Delivery", "settings": settings]]), forKey: "exportPresets")
     defaults.set(true, forKey: old)
     AfterExport.migrate()
     guard defaults.object(forKey: old) == nil, case .application(let chosen) = AfterExport.saved,
-          chosen.identifier == ExportApp.jpegmini.identifier else { throw Failure("The post-processing choice was lost") }
+          chosen.identifier == ExportApp.jpegmini.identifier,
+          let converted = defaults.data(forKey: "exportPresets"),
+          try ExportPreset.load(converted).first?.settings.action == .application(chosen),
+          !converted.contains(Data("\"jpegmini\"".utf8)) else { throw Failure("The post-processing choice was lost") }
     var options = ExportOptions()
     options.afterExport = .application(chosen)
     let presets = try ExportPreset.change([], name: "Delivery", settings: options)
@@ -2207,7 +2214,10 @@ private struct LateField: View {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let file = base.appending(path: "Lake.jpg")
     try workspaceJPEG().write(to: file)
-    let stage = try Stage(base.appending(path: "Project"), photo: file), lib = stage.lib
+    let other = base.appending(path: "Shore.jpg"), bytes = try workspaceJPEG() + Data([1])
+    try bytes.write(to: other)
+    let stage = try Stage(base.appending(path: "Project"), photo: file, others: [workspacePhoto(other, bytes: bytes, width: 24, height: 16)])
+    let lib = stage.lib
     let previous = lib.previousExport
     defer { stage.close(); lib.previousExport = previous }
     var plan: Result<DeliveryBatch.Previous, Error>?
@@ -2217,6 +2227,31 @@ private struct LateField: View {
     }
     try waitFor("No previous export") { plan != nil }
     lib.previousExport = try plan?.get()
+    // Opening from the bar after changing selection must replace both the preview and the files Return writes.
+    try stage.click("Export")
+    try stage.key(53, "\u{1b}")
+    try stage.key(124, "\u{f703}")
+    guard lib.active?.url == other else { throw Failure("The other photo was not selected") }
+    try stage.click("Export")
+    try stage.key(36, "\r")
+    try waitFor("The second visit did not export") { lib.sheet == nil && lib.job == nil }
+    let written = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+    guard written == ["Shore.jpg"] else { throw Failure("Shore was selected but Return exported \(written)") }
+    try FileManager.default.removeItem(at: folder.appending(path: "Shore.jpg"))
+
+    // A visit to one member keeps the set. The shortcut on that page takes the selection anew.
+    try stage.key(0, "a", .command)
+    try stage.click("Export")
+    try stage.click("Remove from export")
+    try stage.key(6, "z", .command)
+    guard stage.spoken.contains("Export 2 photos") else { throw Failure("Undo lost a photo from Export") }
+    try stage.click("Library")
+    try stage.key(123, "\u{f702}")
+    try stage.click("Export")
+    guard stage.spoken.contains("Export 2 photos") else { throw Failure("A visit to one member lost the set") }
+    try stage.key(14, "e", [.command, .shift])
+    guard stage.spoken.contains("Export 1 photo"), lib.sheetTargets == lib.selected else { throw Failure("Export still has the old set") }
+    try stage.key(53, "\u{1b}")
     try stage.key(2, "d")
     try stage.key(6, "z")
     let photo = lib.current, state = lib.workspace
@@ -2398,7 +2433,8 @@ private struct LateField: View {
     let first = base.appending(path: "first.jpg"), jpeg = try workspaceJPEG()
     try jpeg.write(to: first)
     for i in 1...3 { try (jpeg + Data([UInt8(i)])).write(to: card.appending(path: "DCIM/\(i).jpg")) }
-    let stage = try Stage(base.appending(path: "Project"), photo: first), lib = stage.lib
+    var stage = try Stage(base.appending(path: "Project"), photo: first)
+    let lib = stage.lib
     defer { stage.close() }
     lib.ingest([card.appending(path: "DCIM/1.jpg")], destination: start, photographer: "")
     try waitFor("The first copy did not finish") { lib.job == nil }
@@ -2412,6 +2448,17 @@ private struct LateField: View {
     for (code, text) in [(UInt16(11), "B"), (31, "o"), (11, "b")] { try stage.key(code, text) }
     try stage.click("Picked")
     try waitFor("The folder was not chosen: \(stage.spoken.texts)") { stage.spoken.texts.contains { $0.hasPrefix("To Picked / Bob\n") } }
+    // A new window on the same project must keep every choice, including the unticked files.
+    try stage.click("2.jpg")
+    try stage.click("Library")
+    stage.close()
+    stage = try Stage(lib)
+    try stage.click("Import")
+    try waitFor("Reopening lost the folder, photographer or ticks") {
+        stage.spoken.contains("Import 2 photos") && !stage.spoken.isSelected("2.jpg") &&
+            stage.spoken.texts.contains { $0.hasPrefix("To Picked / Bob\n") }
+    }
+    try stage.click("2.jpg")
     try stage.click("Create photographer subfolder")
     try stage.clickField("Photographer")
     for (code, text) in [(UInt16(49), " "), (1, "S")] { try stage.key(code, text) }
