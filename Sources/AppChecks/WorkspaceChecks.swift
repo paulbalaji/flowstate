@@ -5806,6 +5806,11 @@ private func checkImportSafety() throws -> Bool {
     guard try quit(library, projects, answer: false) == ([], true) else { throw Failure("Quitting asks after an export") }
 
     // Quit as a file is being written, each time with one more finished. Export Again takes the same way out.
+    // Each file that is being written can still be finished, near the end all of them.
+    let atOnce = try result("Export plan") {
+        try await library.worker.prepareExport(library.selection, catalogue: library.photos, folder: folder, options: ExportOptions()).workers(memory: library.worker.memory)
+    }
+    var cutShort = 0
     for attempt in 0..<4 {
         let place = try destination("Quit \(attempt)")
         if attempt == 3 {
@@ -5818,11 +5823,16 @@ private func checkImportSafety() throws -> Bool {
             let hidden = try files(place).map { $0.hasPrefix(".") }
             return hidden.contains(true) && hidden.count { !$0 } >= attempt
         }
+        let left = library.unfinished?.left ?? 0
         let answer = try quit(library, projects, answer: true)
         let count = try whole(place)
-        guard answer.asked.count == 4, answer.ends, library.job == nil, count >= attempt, count < total else { throw Failure("Quit ends with \(count) files, asked \(answer.asked)") }
+        guard answer.asked.count == 4, answer.ends, library.job == nil, count >= attempt, count <= total - left + atOnce else {
+            throw Failure("Quit ends with \(count) files, asked \(answer.asked), \(atOnce) at once")
+        }
+        if count < total { cutShort += 1 }
         library.cancelPresentation()
     }
+    guard cutShort > 0 else { throw Failure("Quit never came before the end of an export") }
 
     // Copying in from a card stops the same way.
     let copies = try destination("Copies")
