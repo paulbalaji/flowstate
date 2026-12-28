@@ -11,7 +11,7 @@ struct PhotographerList: View {
     let regular: String?
     /// How many full rows show at once. The rest scroll.
     let rows: Int
-    let focused, onNew: Bool
+    let focused, onNew, reachesAll: Bool
     @FocusState.Binding var typing: Bool
     let choose: (String) -> Void
     let add: () -> Void
@@ -46,11 +46,13 @@ struct PhotographerList: View {
                         .accessibilityLabel("Photographer")
                 } else {
                     Button(action: add) { Text("Someone new…").padding(.leading, 17) }
+                        .focusable(reachesAll)
+                        .onKeyPress(.space) { add(); return .handled }
                         .overlay { if focused && onNew { Rectangle().strokeBorder(Color.active, lineWidth: 1.5).padding(1) } }
                 }
             }
-            // The list has the keyboard, not a row in it.
-            .buttonStyle(StudioMenuRowStyle(ring: false))
+            // Keyboard navigation also visits the buttons individually.
+            .buttonStyle(StudioMenuRowStyle(ring: reachesAll))
         }
         .background(Color.well).clipShape(RoundedRectangle(cornerRadius: Style.radius))
         .focusRing(focused || typing)
@@ -71,6 +73,8 @@ struct PhotographerList: View {
                 }
             }
         }
+        .focusable(reachesAll)
+        .onKeyPress(.space) { choose(person); return .handled }
         .background(chosen ? Color.selected : .clear)
         .help(help)
         .accessibilityLabel(title).accessibilityValue(note ?? "")
