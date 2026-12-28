@@ -29,7 +29,7 @@ RULES = [
     # Run by hand, or read by the Python tests at most.
     *((f"Scripts/{name}", {"tools"}) for name in (
         "brush-timing.sh", "check-linux.sh", "check-response.sh", "profile-probe.cpp", "profile-probe.sh", "release.sh",
-        "reference_capture.lua", "samples.tsv", "screenshots.sh", "warp_probe.swift", "zr-probe.mm", "zr-probe.sh")),
+        "real_files.json", "reference_capture.lua", "samples.tsv", "screenshots.sh", "warp_probe.swift", "zr-probe.mm", "zr-probe.sh")),
 ]
 # What each job builds from Package.swift. Everything a target depends on counts too.
 PRODUCTS = {

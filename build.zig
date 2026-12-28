@@ -71,6 +71,7 @@ pub fn build(b: *std.Build) void {
     checks.expectExitCode(0);
     checks.has_side_effects = true;
     checks.step.dependOn(&library.step);
+    b.step("checks", "Build the checks without running them").dependOn(&checks.step);
 
     // For CI's cache.
     const objects = b.step("objects", "Compile the engine");
