@@ -16,7 +16,7 @@ package enum CardImport {
         package let subfolder: Bool
         private let volume: String?
 
-        init(_ url: URL, subfolder: Bool) {
+        package init(_ url: URL, subfolder: Bool) {
             folder = url.standardizedFileURL.resolvingSymlinksInPath()
             self.subfolder = subfolder
             volume = WriteLocation(folder).uuid
@@ -38,6 +38,23 @@ package enum CardImport {
         guard let values = try? disk.resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey]),
               values.volumeTotalCapacity ?? 0 > 0, let free = values.volumeAvailableCapacity else { return nil }
         return max(Int64(free), values.volumeAvailableCapacityForImportantUsage ?? 0)
+    }
+
+    /// The only person whose photos come from the camera of these files, going by the first and the last one.
+    @concurrent package static func regular(_ files: [URL], in photos: [Photo]) async -> String? {
+        guard let first = files.first, let last = files.last else { return nil }
+        func body(_ file: URL) -> [String]? {
+            guard let properties = autoreleasepool(invoking: { Photo.properties(at: file) }) else { return nil }
+            let photo = Imaging.details(file, properties: properties, digest: "", photographer: "", correctable: false, width: 0, height: 0)
+            return photo.exif?.serial.map { [photo.camera, $0] }
+        }
+        guard let camera = body(first), body(last) == camera else { return nil }
+        var person: String?
+        for photo in photos where photo.exif?.serial == camera[1] && photo.camera == camera[0] {
+            guard !photo.photographer.isEmpty, photo.photographer == person ?? photo.photographer else { return nil }
+            person = photo.photographer
+        }
+        return person
     }
 
     /// Says so if the copies don't fit. A file with the same name and size counts as copied, so that a full card can be continued.

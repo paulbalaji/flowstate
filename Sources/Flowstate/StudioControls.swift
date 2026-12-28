@@ -314,6 +314,7 @@ struct StudioPicker<T: Hashable>: View {
 }
 
 struct StudioMenuRowStyle: ButtonStyle {
+    var ring = true
     @Environment(\.isFocused) private var focused
     @ViewState private var hovered = false
 
@@ -324,7 +325,7 @@ struct StudioMenuRowStyle: ButtonStyle {
             .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
             .contentShape(Rectangle())
             .background(configuration.isPressed ? Color.controlPressed : hovered ? .controlHover : .clear)
-            .overlay { if focused { Rectangle().strokeBorder(Color.active, lineWidth: 1.5).padding(1) } }
+            .overlay { if ring, focused { Rectangle().strokeBorder(Color.active, lineWidth: 1.5).padding(1) } }
             .onHover { hovered = $0 }
     }
 }

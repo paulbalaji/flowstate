@@ -266,6 +266,7 @@ import os
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
         check("A photo without its XMP file or with a changed copy counts as new") { try checkKnownPhotos(root) }
         check("A card that comes back for another folder brings only its new photos") { try checkCardTwice(root) }
+        check("One click or key says who took the photos, and nobody is chosen without one") { try checkPhotographers(root) }
         check("The Lens panel never describes another photo") { try checkLensText(root) }
         check("a closed window opens at the next start and a minimised one stays minimised, with macOS set to keep windows") { try checkReopening(root) }
         check("Import waits for its button, Escape leaves nothing behind, and a review outlives its window") { try checkImportScreen(root) }
@@ -1680,11 +1681,13 @@ let menuCheck = "--check-menu"
 }
 
 /// A photo with its own capture time, and an XMP file if asked.
-@MainActor private func cardPhoto(_ url: URL, _ n: Int, xmp: Bool = false) throws -> URL {
+@MainActor private func cardPhoto(_ url: URL, _ n: Int, xmp: Bool = false, serial: String? = nil) throws -> URL {
     guard let source = try CGImageSourceCreateWithData(workspaceJPEG() as CFData, nil),
           let target = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil) else { throw Failure("No photo") }
     let date = String(format: "2026:01:12 09:%02d:%02d", n / 60, n % 60)
-    CGImageDestinationAddImageFromSource(target, source, 0, [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: date]] as CFDictionary)
+    CGImageDestinationAddImageFromSource(target, source, 0, [
+        kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: date].merging(serial.map { [kCGImagePropertyExifBodySerialNumber: $0] } ?? [:]) { $1 }
+    ] as CFDictionary)
     guard CGImageDestinationFinalize(target) else { throw Failure("No photo") }
     if xmp { try Data(url.lastPathComponent.utf8).write(to: url.deletingPathExtension().appendingPathExtension("xmp")) }
     return url
@@ -1773,6 +1776,129 @@ let menuCheck = "--check-menu"
         throw Failure("Select them left DROP 2 with \(try names(drop2)), \(lib.status)")
     }
     try checkSecondDrive(base, lib: lib, finish: done)
+    return true
+}
+
+@MainActor private func checkPhotographers(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Photographers", directoryHint: .isDirectory)
+    let shoot = base.appending(path: "Ann’s work", directoryHint: .isDirectory)
+    let long = "Maximiliana Featherstonehaugh-Cholmondeley of the Northern Lights Collective"
+    func card(_ name: String, _ numbers: ClosedRange<Int>, serial: String? = nil) throws -> URL {
+        let card = base.appending(path: name, directoryHint: .isDirectory), dcim = card.appending(path: "DCIM", directoryHint: .isDirectory)
+        try manager.createDirectory(at: dcim, withIntermediateDirectories: true)
+        for i in numbers { _ = try cardPhoto(dcim.appending(path: "\(name)-\(i).jpg"), 400 + i, serial: serial) }
+        return card
+    }
+    try manager.createDirectory(at: shoot, withIntermediateDirectories: true)
+    let first = try cardPhoto(base.appending(path: "first.jpg"), 0)
+    func stage(_ people: [String]) throws -> ImportStage {
+        let others = try people.enumerated().map { i, person in
+            var photo = try workspacePhoto(base.appending(path: "\(people.count)-\(i).jpg"), bytes: Data([UInt8(people.count), UInt8(i)]))
+            photo.photographer = person
+            return photo
+        }
+        return try ImportStage(base.appending(path: "Project \(people.count)"), photo: first, others: others)
+    }
+    /// The rows from top to bottom.
+    func order(_ stage: ImportStage, _ names: [String]) -> [String] {
+        names.filter { stage.spoken.contains($0) }.sorted { stage.spoken.frame($0).midY > stage.spoken.frame($1).midY }
+    }
+    func down(_ stage: ImportStage, _ times: Int = 1) throws { for _ in 0..<times { try stage.key(125, "\u{F701}") } }
+
+    // Nobody yet: only the field.
+    let none = try stage([]), plain = try card("Plain", 1...2)
+    defer { none.close() }
+    try none.open(plain, "Import 2 photos")
+    guard !none.spoken.contains("Someone new…"), none.spoken.contains("Photographer") else { throw Failure("A project without names shows a list") }
+    try none.click("Copy")
+    try none.click("Cancel")
+
+    let one = try stage(["Ann Lee"])
+    defer { one.close() }
+    try one.open(plain, "Import 2 photos")
+    guard order(one, ["Someone new…", "Ann Lee", "From the photo"]) == ["From the photo", "Ann Lee", "Someone new…"], one.spoken.isSelected("From the photo"),
+          !one.spoken.isSelected("Ann Lee") else { throw Failure("One name: \(one.spoken.labels)") }
+    try one.click("Cancel")
+
+    // Three, the last import by Cy.
+    let three = try stage(["Ann Lee", long, "Cy Moss"]), lib = three.lib, spoken = three.spoken
+    defer { three.close() }
+    try lib.catalogue.remember(CardImport.Destination(shoot, subfolder: true), for: "Ann Lee")
+    let names = ["From the photo", "Cy Moss", "Ann Lee", long, "Someone new…"]
+    try three.open(plain, "Import 2 photos")
+    guard order(three, names.sorted()) == names, spoken.isSelected("From the photo") else { throw Failure("Order: \(order(three, names.sorted()))") }
+    try three.click("Copy")
+    guard order(three, names.sorted()) == names, spoken.isSelected("From the photo") else { throw Failure("Copy has another order or a choice") }
+    try three.click("Ann Lee")
+    try waitFor("One click does not bring back the folder: \(spoken.texts)") { spoken.texts.contains { $0.hasPrefix("Ann’s work / Ann Lee, 2 photos") } }
+    // The keys go on from there, stop at the end and come back.
+    try down(three)
+    guard spoken.isSelected(long), !spoken.isSelected("Ann Lee") else { throw Failure("↓ does not choose the next one") }
+    try down(three, 3)
+    guard spoken.isSelected(long) else { throw Failure("↓ at the end loses the choice") }
+    try three.key(126, "\u{F700}")
+    try three.key(126, "\u{F700}")
+    guard spoken.isSelected("Ann Lee") else { throw Failure("↑ does not come back") }
+    try three.click("Import 2 photos")
+    try three.photoHasKeys(after: "Import with a chosen name")
+    try waitFor("The copy did not finish") { lib.job == nil }
+    guard lib.error == nil, lib.photos.suffix(2).allSatisfy({ $0.photographer == "Ann Lee" }),
+          try manager.contentsOfDirectory(atPath: shoot.appending(path: "Ann Lee").path).count == 2 else { throw Failure("Copy: \(lib.error ?? lib.status)") }
+
+    // Someone new, only with keys after the first click.
+    try three.open(card("Next", 11...12), "Import 2 photos")
+    guard order(three, names.sorted()) == ["From the photo", "Ann Lee", "Cy Moss", long, "Someone new…"], spoken.isSelected("From the photo") else {
+        throw Failure("Whoever imported last is not first")
+    }
+    try three.click("From the photo")
+    try down(three, 4)
+    try three.key(36, "\r")
+    try waitFor("Someone new does not let you type") { three.window.firstResponder is NSTextView }
+    for (code, text) in [(UInt16(35), "P"), (0, "a"), (7, "x")] { try three.key(code, text) }
+    guard spoken.contains("Photographer"), !spoken.contains("Someone new…"), !spoken.isSelected("From the photo") else { throw Failure("The field did not take the row's place") }
+    try three.click("Import 2 photos")
+    try waitFor("Add did not finish") { lib.job == nil }
+    guard lib.error == nil, lib.photos.suffix(2).allSatisfy({ $0.photographer == "Pax" }) else { throw Failure("Add: \(lib.photos.suffix(2).map(\.photographer))") }
+
+    // Only Ann has used this camera. That moves her up, no more.
+    for (name, person) in [("Body", "Ann Lee"), ("Other", "Cy Moss")] {
+        let files = try manager.contentsOfDirectory(at: card(name, name == "Body" ? 21...22 : 31...32, serial: name).appending(path: "DCIM"), includingPropertiesForKeys: nil)
+        lib.ingest(files, destination: nil, photographer: person)
+        try waitFor("Add did not finish") { lib.job == nil }
+    }
+    try three.open(card("Again", 23...24, serial: "Body"), "Import 2 photos")
+    try waitFor("Import does not know the camera") { spoken.texts.contains("used this camera before") }
+    guard order(three, ["Cy Moss", "Ann Lee", "From the photo"]) == ["From the photo", "Ann Lee", "Cy Moss"], spoken.isSelected("From the photo") else {
+        throw Failure("The camera chooses someone")
+    }
+    try three.click("Cancel")
+
+    // Thirty scroll. The panel keeps its size, also in the smallest window.
+    let crowd = (1...30).map { String(format: "Person %02d", $0) }, many = try stage(crowd)
+    defer { many.close() }
+    try many.open(plain, "Import 2 photos")
+    try many.click("Copy")
+    let height = { many.spoken.frame("Photographers").height }
+    guard height() < 190 else { throw Failure("Thirty names take \(height()) points") }
+    try many.click("From the photo")
+    try down(many, 30)
+    func reaches(_ name: String) -> Bool { many.spoken.isSelected(name) && many.spoken.frame("Photographers").insetBy(dx: -1, dy: -1).contains(many.spoken.frame(name)) }
+    try waitFor("↓ does not scroll to the last name: \(many.spoken.frame("Person 29")), \(many.spoken.frame("Photographers"))") { reaches("Person 29") }
+    many.window.setContentSize(WorkspaceLayout.minimum)
+    try waitFor("The list does not shrink with the window") { height() < 110 }
+    for _ in 1...30 { try many.key(126, "\u{F700}") }
+    try down(many, 2)
+    try waitFor("The narrow list does not follow the keys") { reaches("Person 01") }
+    let screen = many.window.convertToScreen(many.window.contentLayoutRect)
+    for name in ["Photographers", "Second copy…", "Import 2 photos"] where !screen.contains(many.spoken.frame(name)) {
+        throw Failure("The smallest window cuts off \(name): \(many.spoken.frame(name)) in \(screen)")
+    }
+    // Add has its own list. It starts at the chosen name.
+    try down(many, 18)
+    try waitFor("The narrow list does not follow the keys") { reaches("Person 19") }
+    try many.click("Add")
+    try waitFor("Add hides the chosen name") { reaches("Person 19") }
     return true
 }
 
