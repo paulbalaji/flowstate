@@ -22,6 +22,11 @@ size_t sg_delivery_keywords(const char *existing, const char *shared, const char
 // Decimal kilobytes. Zero signals nonpositive input or overflow.
 int64_t sg_delivery_bytes(int64_t kilobytes);
 
+// RGBA8 with a one-pixel ImageIO sample for the profile and approved metadata.
+// Quality from 0.10 up to (excluding) 1. Returns owned JPEG bytes (release with sg_bytes_free), or NULL on failure.
+uint8_t *sg_jpeg_encode(const uint8_t *pixels, size_t width, size_t height, size_t stride, double quality,
+                        const uint8_t *sample, size_t size, size_t *length);
+
 typedef struct {
     uint8_t low, high, current;
 } sg_jpeg_search;

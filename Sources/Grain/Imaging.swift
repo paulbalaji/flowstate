@@ -721,23 +721,63 @@ package actor Imaging {
     }
 
     nonisolated func exportJPEG(_ image: CGImage, options: ExportOptions, metadata: [CFString: Any] = [:]) throws -> Data {
-        guard let limit = options.maxJPEGBytes else { return try jpeg(image, quality: options.quality, metadata: metadata) }
+        let width = image.width, height = image.height
+        guard width <= 65500, height <= 65500 else { throw Failure("JPEG dimensions cannot exceed 65,500 pixels.") }
         var search = sg_jpeg_search()
         var quality = sg_jpeg_begin(&search, options.quality)
+        let limit = options.maxJPEGBytes ?? Int.max
         guard limit > 0, quality > 0 else { throw Failure("Invalid JPEG size or quality.") }
-        var best: Data?
-        // Reuse the rendered pixels. Drain ImageIO temporaries between attempts on large frames.
-        while quality > 0 {
-            try Task.checkCancellation()
-            let candidate = try autoreleasepool { try jpeg(image, quality: quality, metadata: metadata) }
-            let fits = candidate.count <= limit
-            if fits { best = candidate }
-            quality = sg_jpeg_next(&search, fits)
+        // Keep the full-quality export unchanged, including with a generous limit.
+        if quality == 1 {
+            let full = try autoreleasepool { try jpeg(image, quality: 1, metadata: metadata) }
+            if full.count <= limit { return full }
+            quality = sg_jpeg_next(&search, false)
         }
-        guard let best else {
-            throw Failure("JPEG exceeds the file size limit. Increase the limit or reduce the long edge.")
+        // ImageIO supplies the destination profile and the same capture and credit
+        // fields as before. Only the metadata of this one-pixel image is used.
+        guard let pixel = image.cropping(to: CGRect(x: 0, y: 0, width: 1, height: 1)) else {
+            throw Failure("Cannot read the image.")
         }
-        return best
+        let sample = try jpeg(pixel, quality: 1, metadata: metadata)
+        func compress(_ pixels: UnsafePointer<UInt8>, stride: Int) throws -> Data {
+            var best: Data?
+            while quality > 0 {
+                try Task.checkCancellation()
+                var length = 0
+                let pointer = sample.withUnsafeBytes {
+                    sg_jpeg_encode(pixels, width, height, stride, quality, $0.bindMemory(to: UInt8.self).baseAddress,
+                                   $0.count, &length)
+                }
+                guard let pointer else { throw Failure("Cannot save the JPEG.") }
+                let data = Data(bytesNoCopy: pointer, count: length, deallocator: .custom {
+                    sg_bytes_free($0.assumingMemoryBound(to: UInt8.self), $1)
+                })
+                let fits = length <= limit
+                if fits { best = data }
+                quality = sg_jpeg_next(&search, fits)
+            }
+            guard let best else {
+                throw Failure("JPEG exceeds the file size limit. Increase the limit or reduce the long edge.")
+            }
+            return best
+        }
+        let order = image.bitmapInfo.intersection(.byteOrderMask)
+        if image.bitsPerComponent == 8, image.bitsPerPixel == 32, order.isEmpty || order == .byteOrder32Big,
+           image.alphaInfo == .premultipliedLast || image.alphaInfo == .noneSkipLast,
+           let data = image.dataProvider?.data, CFDataGetLength(data) >= image.bytesPerRow * height,
+           let pixels = CFDataGetBytePtr(data) {
+            return try withExtendedLifetime(data) {
+                try compress(pixels, stride: image.bytesPerRow)
+            }
+        }
+        guard let space = image.colorSpace,
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 4 * width,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let pixels = context.data else { throw Failure("Cannot read the image.") }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return try withExtendedLifetime(context) {
+            try compress(pixels.assumingMemoryBound(to: UInt8.self), stride: context.bytesPerRow)
+        }
     }
 
     // Provisional pixels never satisfy a request for the developed picture.

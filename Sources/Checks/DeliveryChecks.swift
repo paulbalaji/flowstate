@@ -91,6 +91,11 @@ extension Checks {
                 let iptc = properties[kCGImagePropertyIPTCDictionary] as? [CFString: Any]
                 let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
                 let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+                if format == .jpeg {
+                    try expect(exif?[kCGImagePropertyExifPixelXDimension] as? Int == properties[kCGImagePropertyPixelWidth] as? Int
+                               && exif?[kCGImagePropertyExifPixelYDimension] as? Int == properties[kCGImagePropertyPixelHeight] as? Int,
+                               "JPEG EXIF dimensions match the exported pixels")
+                }
                 try expect(exif?[kCGImagePropertyExifDateTimeOriginal] as? String == "2024:03:01 01:59:59"
                            && exif?[kCGImagePropertyExifDateTimeDigitized] as? String == "2024:03:01 01:59:59"
                            && exif?[kCGImagePropertyExifOffsetTimeOriginal] as? String == "+05:45"

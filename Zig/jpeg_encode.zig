@@ -292,10 +292,12 @@ const Writer = struct {
     }
 };
 
-fn encode(rgba: [*]const u8, width: usize, height: usize, stride: usize, tables: [3]Table, interval: usize) ![]u8 {
-    if (width == 0 or height == 0 or width > 65500 or height > 65500 or stride < 4 * width or stride > std.math.maxInt(usize) / height) return error.InvalidSize;
+fn encode(rgba: [*]const u8, width: usize, height: usize, stride: usize, tables: [3]Table, app: []const u8) ![]u8 {
     const cols = (width + 7) / 8;
     const rows = (height + 7) / 8;
+    // Two MCU rows per restart. Keep the histogram overhead bounded
+    // for very narrow crops. Even at maximum width DRI fits in 16 bits.
+    const interval = @max(2, 256 / cols);
     const count = (rows + interval - 1) / interval;
     const segments = try alloc.alloc(Segment, count);
     defer alloc.free(segments);
@@ -306,7 +308,17 @@ fn encode(rgba: [*]const u8, width: usize, height: usize, stride: usize, tables:
         const start = i * interval * cols * 192;
         s.* = .{ .tokens = tokens[start..@min(tokens.len, start + interval * cols * 192)] };
     }
-    const picture = Picture{ .rgba = rgba, .width = width, .height = height, .stride = stride, .cols = cols, .rows = rows, .interval = interval, .segments = segments, .factors = .{ weights(tables[0]), weights(tables[1]), weights(tables[2]) } };
+    const picture = Picture{
+        .rgba = rgba,
+        .width = width,
+        .height = height,
+        .stride = stride,
+        .cols = cols,
+        .rows = rows,
+        .interval = interval,
+        .segments = segments,
+        .factors = .{ weights(tables[0]), weights(tables[1]), weights(tables[2]) },
+    };
     const tasks = @min(count, 96);
     develop.strips(&picture, count, tasks, Picture.analyse);
     var hist: [1024]u64 = @splat(0);
@@ -325,7 +337,7 @@ fn encode(rgba: [*]const u8, width: usize, height: usize, stride: usize, tables:
         offset += s.bytes.len;
     }
     var h = Header{};
-    h.marker(0xd8, 0);
+
     h.marker(0xdb, 197);
     for (tables, 0..) |table, i| {
         h.byte(@intCast(i));
@@ -350,11 +362,13 @@ fn encode(rgba: [*]const u8, width: usize, height: usize, stride: usize, tables:
     h.marker(0xda, 12);
     for ([_]u8{ 3, 1, 0, 2, 0x11, 3, 0x11, 0, 63, 0 }) |b| h.byte(b);
     develop.strips(&writer, count, tasks, Writer.emit);
-    var length = h.used;
+    var length = 2 + app.len + h.used;
     for (segments) |s| length += s.bytes.len + 2;
     const out = try alloc.alloc(u8, length);
-    @memcpy(out[0..h.used], h.data[0..h.used]);
-    offset = h.used;
+    @memcpy(out[0..2], "\xff\xd8");
+    @memcpy(out[2..][0..app.len], app);
+    @memcpy(out[2 + app.len ..][0..h.used], h.data[0..h.used]);
+    offset = 2 + app.len + h.used;
     for (segments, 0..) |s, i| {
         @memcpy(out[offset..][0..s.bytes.len], s.bytes);
         offset += s.bytes.len;
@@ -363,6 +377,145 @@ fn encode(rgba: [*]const u8, width: usize, height: usize, stride: usize, tables:
         offset += 2;
     }
     return out;
+}
+
+// Y, Cb and Cr from jpegli (BSD-3-Clause, see docs/jpegli-LICENSE.txt).
+// 4:4:4 at distances 0.5 and 1, adaptive quantisation disabled.
+const fine = [3]Table{
+    .{
+        1, 1, 3, 2, 3, 3, 3, 3,
+        1, 2, 2, 2, 3, 3, 4, 4,
+        3, 2, 3, 3, 3, 3, 3, 4,
+        2, 2, 3, 3, 4, 4, 4, 4,
+        3, 3, 3, 4, 4, 4, 5, 5,
+        3, 3, 3, 4, 4, 5, 4, 5,
+        3, 4, 3, 4, 5, 4, 5, 5,
+        3, 4, 4, 4, 5, 5, 5, 4,
+    },
+    .{
+        2,  6,  8,  9,  10, 15, 16, 25,
+        6,  8,  8,  12, 14, 14, 23, 19,
+        8,  8,  10, 16, 17, 21, 89, 21,
+        9,  12, 16, 16, 14, 22, 22, 31,
+        10, 14, 17, 14, 17, 13, 17, 44,
+        15, 14, 21, 22, 13, 27, 40, 59,
+        16, 23, 89, 22, 17, 40, 53, 77,
+        25, 19, 21, 31, 44, 59, 77, 98,
+    },
+    .{
+        3, 4, 6, 6, 7, 8,  8,  8,
+        4, 5, 6, 6, 7, 6,  6,  7,
+        6, 6, 6, 6, 8, 6,  7,  8,
+        6, 6, 6, 6, 7, 7,  7,  7,
+        7, 7, 8, 7, 6, 8,  8,  7,
+        8, 6, 6, 7, 8, 7,  9,  56,
+        8, 6, 7, 7, 8, 9,  55, 73,
+        8, 7, 8, 7, 7, 56, 73, 100,
+    },
+};
+const small = [3]Table{
+    .{
+        2, 3, 5, 5, 6,  6,  7,  7,
+        3, 4, 5, 5, 6,  6,  7,  7,
+        5, 5, 5, 6, 6,  7,  7,  7,
+        5, 5, 6, 6, 7,  8,  8,  8,
+        6, 6, 6, 7, 8,  9,  10, 10,
+        6, 6, 7, 8, 9,  9,  9,  11,
+        7, 7, 7, 8, 10, 9,  9,  9,
+        7, 7, 7, 8, 10, 11, 9,  8,
+    },
+    .{
+        5,  11, 16,  19, 19, 30,  32,  51,
+        11, 15, 16,  24, 29, 29,  47,  37,
+        16, 16, 19,  32, 34, 42,  179, 43,
+        19, 24, 32,  32, 28, 44,  44,  62,
+        19, 29, 34,  28, 34, 26,  35,  89,
+        30, 29, 42,  44, 26, 54,  81,  117,
+        32, 47, 179, 44, 35, 81,  107, 154,
+        51, 37, 43,  62, 89, 117, 154, 195,
+    },
+    .{
+        5,  8,  13, 11, 15, 15,  16,  16,
+        8,  11, 12, 12, 14, 12,  12,  15,
+        13, 12, 12, 12, 15, 12,  14,  15,
+        11, 12, 12, 12, 13, 14,  13,  15,
+        15, 14, 15, 13, 12, 17,  16,  14,
+        15, 12, 12, 14, 17, 15,  17,  112,
+        16, 12, 14, 13, 16, 17,  110, 145,
+        16, 15, 15, 15, 14, 112, 145, 200,
+    },
+};
+
+fn quantisation(quality: f64) [3]Table {
+    const q = quality * 100;
+    var result: [3]Table = undefined;
+    for (&result, fine, small) |*dst, high, low| {
+        for (dst, high, low) |*v, h, l| {
+            const a: f64 = @floatFromInt(h);
+            const b: f64 = @floatFromInt(l);
+            const step = if (q >= 92)
+                a * (1 - 0.05 * (q - 92))
+            else if (q >= 80)
+                a + (b - a) * ((92 - q) / 12)
+            else
+                b * (1 + 3.2 * (80 - q) / q);
+            v.* = @intFromFloat(std.math.clamp(@round(step), 1, 255));
+        }
+    }
+    return result;
+}
+
+// ImageIO writes the same APP markers for a one-pixel image in the
+// destination colour space. Only the EXIF dimensions describe that pixel.
+fn metadata(sample: []const u8, width: usize, height: usize) ![]u8 {
+    const tiff = @import("dng_warp.zig");
+    if (!std.mem.startsWith(u8, sample, "\xff\xd8")) return error.InvalidHeader;
+    var app: std.ArrayList(u8) = .empty;
+    errdefer app.deinit(alloc);
+    var pos: usize = 2;
+    while (pos + 4 <= sample.len and sample[pos] == 255) {
+        const marker = sample[pos + 1];
+        if (marker == 0xda) return app.toOwnedSlice(alloc);
+        const size = tiff.short(sample[pos + 2 ..], .big);
+        const end = pos + 2 + size;
+        if (size < 2 or end > sample.len) return error.InvalidHeader;
+        if (marker >= 0xe0 and marker <= 0xef) {
+            const start = app.items.len;
+            try app.appendSlice(alloc, sample[pos..end]);
+            const payload = app.items[start + 4 ..];
+            if (marker == 0xe1 and std.mem.startsWith(u8, payload, "Exif\x00\x00")) {
+                const data = payload[6..];
+                const root = try tiff.Ifd.root(data);
+                if (root.find(0x8769) != null) {
+                    const offset = tiff.word(try root.read(0x8769, 4, 1), root.order);
+                    const exif = try tiff.Ifd.init(data, root.order, offset);
+                    for ([_]u16{ 0xa002, 0xa003 }, [_]usize{ width, height }) |tag, n| {
+                        const entry = exif.find(tag) orelse continue;
+                        const field = data[@intFromPtr(entry) - @intFromPtr(data.ptr) + 8 ..];
+                        switch (tiff.short(entry[2..], root.order)) {
+                            3 => std.mem.writeInt(u16, field[0..2], @intCast(n), root.order),
+                            4 => std.mem.writeInt(u32, field[0..4], @intCast(n), root.order),
+                            else => return error.InvalidHeader,
+                        }
+                    }
+                }
+            }
+        }
+        pos = end;
+    }
+    return error.InvalidHeader;
+}
+
+pub export fn sg_jpeg_encode(pixels: [*]const u8, width: usize, height: usize, stride: usize, quality: f64, sample: [*]const u8, size: usize, length: *usize) ?[*]u8 {
+    length.* = 0;
+    if (!(quality >= 0.1 and quality < 1)) return null;
+    if (width == 0 or height == 0 or width > 65500 or height > 65500) return null;
+    if (stride < 4 * width or stride > std.math.maxInt(usize) / height) return null;
+    const app = metadata(sample[0..size], width, height) catch return null;
+    defer alloc.free(app);
+    const result = encode(pixels, width, height, stride, quantisation(quality), app) catch return null;
+    length.* = result.len;
+    return result.ptr;
 }
 
 test "a horizontal change lands in the first AC coefficient" {

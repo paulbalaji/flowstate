@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- JPEG exports keep fine colour detail such as lettering and threads at every quality. At 92% files can be larger than before. Quality 100% is unchanged.
+
 ## [0.7.0] - 2026-12-28
 
 ### Before you update
