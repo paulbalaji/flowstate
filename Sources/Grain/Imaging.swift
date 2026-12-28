@@ -1384,9 +1384,6 @@ extension Imaging {
         let release = await startPhoto(photo, .screen, bytesPerPixel: 48)
         defer { release() }
         try checkDetailMemory(photo, rect: rect)
-        if photo.edits.masks?.book != nil {
-            return try exportFrame(photo, edge: 0, format: .RGBA16, outputSpace: Self.proPhotoSpace() ?? Self.rgb).image.cropping(to: rect)
-        }
         let image = try await engine.region(photo, rect: rect, imaging: self, picture: activeOriginal(photo), panning: pan)
         try Task.checkCancellation()
         return image

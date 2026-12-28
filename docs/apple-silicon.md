@@ -433,6 +433,7 @@ Reuse unchanged colour during Texture and sharpening drags. A distant pan can re
 When wider filters allow, run Texture on just the section with a 21 px margin.
 
 Keep up to one quarter of a developed picture, including gradients, at 16 GiB, or a whole frame from 24 GiB when a filter already needed it.
+Brush and Subject need the whole finished image. From 24 GiB, reuse that image after verifying the original again.
 Limit this to 65 MP, charge the saved region to the shared budget and release it under memory pressure.
 
 ### Large projects

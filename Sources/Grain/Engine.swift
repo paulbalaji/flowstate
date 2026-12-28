@@ -318,14 +318,22 @@ package actor EngineQueue {
     private final class Pan {
         var id: Photo.ID?
         let edits: Edits
+        let digest: String
+        let painted: CGImage?
         var scene = sg_scene()
 
-        init(_ photo: Photo) {
+        init(_ photo: Photo, painted: CGImage? = nil) {
             id = photo.id
             edits = photo.edits
+            digest = photo.digest
+            self.painted = painted
+            if painted != nil { PhotoBudget.detail(from: 0, to: bytes) }
         }
 
-        var bytes: UInt64 { UInt64(scene.rect.width * scene.rect.height * 3 * MemoryLayout<Float>.stride) }
+        var bytes: UInt64 {
+            if let painted { return UInt64(painted.bytesPerRow * painted.height) }
+            return UInt64(scene.rect.width * scene.rect.height * 3 * MemoryLayout<Float>.stride)
+        }
 
         deinit {
             let previous = bytes
@@ -336,7 +344,7 @@ package actor EngineQueue {
     private var pan: Pan?
     private var underPressure = false
 
-    package var hasPanDetail: Bool { pan?.id != nil && pan?.scene.pixels != nil }
+    package var hasPanDetail: Bool { pan?.id != nil && (pan?.scene.pixels != nil || pan?.painted != nil) }
 
     // Unmapping a large section on the detail queue delays live edits.
     // Drop its key now and free the pixels at the next settled request.
@@ -425,7 +433,7 @@ package actor EngineQueue {
     package func retainOnly(_ digest: String?) {
         if original?.digest != digest { guides = nil; section = nil; light = nil; original = nil }
         if finished?.digest != digest { finished = nil; repaired = nil }
-        if original == nil && finished == nil { endPan() }
+        if pan?.digest != digest { endPan() }
     }
 
     // A slider change cancels the old tile, but still needs the same
@@ -898,7 +906,24 @@ extension EngineQueue {
     func region(_ photo: Photo, rect: CGRect, imaging: Imaging, picture: CIImage?, panning: Bool) throws -> CGImage? {
         try Task.checkCancellation()
         retainOnly(photo.digest)
-        if pan?.id != photo.id || pan?.edits != photo.edits { endPan() }
+        if let pan, pan.id != photo.id || pan.edits != photo.edits || pan.edits.masks?.book !== photo.edits.masks?.book {
+            endPan()
+        }
+        // Brush and Subject already need the full finished picture. Keep
+        // that instead of a second scene, and still check the original.
+        if photo.edits.masks?.book != nil {
+            if panning, let image = pan?.painted {
+                guard try Imaging.digest(photo.url) == photo.digest else { throw Failure.changedOriginal }
+                return image.cropping(to: rect)
+            }
+            endPan()
+            let image = try imaging.exportFrame(photo, edge: 0, format: .RGBA16, outputSpace: Imaging.proPhotoSpace() ?? Imaging.rgb).image
+            try Task.checkCancellation()
+            if panning, !underPressure, imaging.memory >= 24 << 30, image.width * image.height <= 65_000_000 {
+                pan = Pan(photo, painted: image)
+            }
+            return image.cropping(to: rect)
+        }
         let camera: EngineFrame?
         let size: CGSize
         if photo.isRaw {
