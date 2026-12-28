@@ -535,7 +535,10 @@ final class Library {
     var draft: Photo? {
         didSet {
             if viewer.memory < 16 << 30, oldValue?.digest != draft?.digest {
-                viewer.engine.trackDrag(job == nil && !conserveMemory ? draft?.digest : nil)
+                // Only a live change to RAW colour noise needs another reduction from the original.
+                let changing = keyboard.drag?.cancelled == false && draft?.isRaw == true &&
+                    draft?.edits.rawColour != active?.edits.rawColour
+                viewer.engine.trackDrag(changing && job == nil && !conserveMemory ? draft?.digest : nil)
             }
             if (oldValue == nil) != (draft == nil) { drafting = draft != nil }
             if draft == nil { heal.staged = nil }

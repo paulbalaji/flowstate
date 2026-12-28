@@ -351,6 +351,7 @@ package actor EngineQueue {
     private var underPressure = false
 
     package var hasPanDetail: Bool { pan?.id != nil && (pan?.scene.pixels != nil || pan?.painted != nil) }
+    package nonisolated var hasDragSource: Bool { cache.withLock { $0.drag?.source != nil } }
 
     // Unmapping a large section on the detail queue delays live edits.
     // Drop its key now and free the pixels at the next settled request.
@@ -369,8 +370,14 @@ package actor EngineQueue {
 
     // Smaller Macs normally discard the decode after Fit. The draft owns
     // at most one unfiltered plane. Ending it also disarms an unfinished read.
-    package nonisolated func trackDrag(_ digest: String?) {
-        cache.withLock { $0.drag = digest.map { ($0, nil) } }
+    package nonisolated func trackDrag(_ digest: String?, keeping current: String? = nil) {
+        let previous = cache.withLock { cache -> EngineFrame? in
+            if let current, cache.drag?.digest == current { return nil }
+            defer { cache.drag = digest.map { ($0, nil) } }
+            return cache.drag?.source
+        }
+        // Unmapping the original must not hold up readers of the cache.
+        withExtendedLifetime(previous) {}
     }
 
     private var finished: (digest: String, size: CGSize, samples: PictureSamples)?
@@ -446,7 +453,7 @@ package actor EngineQueue {
     }
 
     package func retainOnly(_ digest: String?) {
-        cache.withLock { if $0.drag?.digest != digest { $0.drag = nil } }
+        trackDrag(nil, keeping: digest)
         if original?.digest != digest { guides = nil; section = nil; light = nil; original = nil }
         if finished?.digest != digest { finished = nil; repaired = nil }
         if pan?.digest != digest { endPan() }
