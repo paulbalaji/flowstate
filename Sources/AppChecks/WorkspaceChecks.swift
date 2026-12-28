@@ -5585,7 +5585,11 @@ private func checkImportSafety() throws -> Bool {
 
     // The grid saves that tile, one for each edit it stops at, and a copy keeps its own.
     let previews = folder.appending(path: "Shared")
-    func tiles() throws -> Set<String> { try Set(FileManager.default.contentsOfDirectory(atPath: previews.path).filter { $0.hasPrefix(lost.digest) && $0.contains(".grid_edits_") }) }
+    func tiles() throws -> Set<String> {
+        try Set(FileManager.default.contentsOfDirectory(atPath: previews.path).filter {
+            $0.hasPrefix(lost.digest) && $0.contains(".grid_edits_") && $0.hasSuffix(".jpg")
+        })
+    }
     try waitFor("The grid saves no picture of an edited JPEG") { (try? tiles().count) == 1 }
     let first = try tiles(), twin = lost.copyVersion()
     host.rootView = FrameView(engine: engine, photo: twin, edge: 640)
