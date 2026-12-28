@@ -119,13 +119,13 @@ const Scene = extern struct {
         return true;
     }
 
-    fn nearby(size: Size, r: Rect, measured: bool) ?Rect {
+    fn nearby(size: Size, r: Rect, local: bool) ?Rect {
         const budget = size[0] * size[1] / 4;
         if (r.width * r.height >= budget) return null;
-        // With the maps ready, limit speculative work to half a view
-        // beyond each edge. A further jump can use the maps again.
+        // If the last stages run locally, limit speculative work to
+        // half a view beyond each edge.
         const next = r.expanded(size, @min(r.width, r.height) / 2);
-        if (measured and next.width * next.height <= budget) return next;
+        if (local and next.width * next.height <= budget) return next;
         // Leave space to pan horizontally even on a wide display. Shift
         // unused margin back into the picture when close to an edge.
         const w = @min(size[0], @max(size[0] / 2, 2 * r.width), budget / r.height);
@@ -238,7 +238,6 @@ const Original = union(enum) {
             defer allocator.free(whole.pixels);
             try self.read(&whole, false);
             try d.applyRange(&whole, s, allocator, null, .calibration, .calibration, .distortion);
-            src.cancelled = whole.cancelled;
             extract(whole, src);
             return;
         }
@@ -253,28 +252,37 @@ const Original = union(enum) {
                 // An idle slider preparation may already have measured the
                 // entire photo. Its finite windows belong to the old view.
                 const ready = if (maps) |n| n.ready.load(.acquire) else false;
-                const keep = if (scene != null) Scene.nearby(size, r, ready) else null;
-                const area = if (ready)
-                    (keep orelse r).expanded(size, if (s.texture != 0) @import("texture.zig").radius else 0)
-                else
-                    Rect{ .width = size[0], .height = size[1] };
-                var whole = try area.picture(size);
-                defer allocator.free(whole.pixels);
-                try self.read(&whole, false);
+                // Without another wide filter or a noise sample, no
+                // pixel after Glow can affect a distant part of the frame.
+                const crop = s.texture != 0 and !denoise and s.clarity == 0 and s.dehaze == 0 and
+                    r.width * r.height < size[0] * size[1] / 4;
+                const keep = if (scene != null) Scene.nearby(size, r, ready or crop) else null;
+                const full = Rect{ .width = size[0], .height = size[1] };
+                const area = (keep orelse r).expanded(size, if (s.texture != 0) @import("texture.zig").radius else 0);
+                var work = try (if (ready) area else full).picture(size);
+                defer allocator.free(work.pixels);
+                try self.read(&work, false);
                 var guides: @import("guides.zig").Guides = undefined;
+                var first = @import("develop_cache.zig").Stage.calibration;
                 if (ready) {
                     guides = maps.?.guides;
                     guides.reuse.texture = false;
-                    whole.guides = &guides;
+                    work.guides = &guides;
+                } else if (crop and !area.holds(full)) {
+                    try d.applyRange(&work, s, allocator, null, .calibration, .calibration, .glow);
+                    var part = try area.picture(size);
+                    extract(work, &part);
+                    allocator.free(work.pixels);
+                    work = part;
+                    first = .vibrance;
                 }
-                try d.applyRange(&whole, s, allocator, null, .calibration, .calibration, .dehaze);
-                if (denoise) src.noise_floor = if (ready) maps.?.floor else noise.noiseFloor(&whole);
-                src.cancelled = whole.cancelled;
-                extract(whole, src);
+                try d.applyRange(&work, s, allocator, null, first, .calibration, .dehaze);
+                if (denoise) src.noise_floor = if (ready) maps.?.floor else noise.noiseFloor(&work);
+                extract(work, src);
                 if (keep) |rect| {
                     // A gesture may have cancelled refinement during the last pass.
-                    if (whole.cancelled) |ask| if (ask()) return error.Cancelled;
-                    scene.?.save(whole, rect, src.noise_floor);
+                    if (work.cancelled) |ask| if (ask()) return error.Cancelled;
+                    scene.?.save(work, rect, src.noise_floor);
                 }
             }
         } else {
@@ -315,6 +323,7 @@ const Original = union(enum) {
 
 fn extract(whole: d.Picture, src: *d.Picture) void {
     src.camera = whole.camera;
+    src.cancelled = whole.cancelled;
     const Rows = struct {
         from: *const d.Picture,
         to: *d.Picture,
@@ -670,7 +679,7 @@ test "native sections match export across seams, the noise grid and the corners 
     defer masks.deinit();
     const cases = [_]d.Settings{
         .{ .sharpen = 85, .chroma = 45, .luminance = 30, .lens_amount = 40, .vignette = -30, .grain = 55, .size = 80 },
-        .{ .contrast = 28, .whites = 60, .blacks = -40, .texture = 25, .turns = 1, .crop_ratio = 1.3, .centre_x = 0.2, .grain = 33 },
+        .{ .contrast = 28, .highlights = -25, .shadows = 35, .vibrance = 45, .whites = 60, .blacks = -40, .texture = 25, .turns = 1, .crop_ratio = 1.3, .centre_x = 0.2, .grain = 33 },
         .{ .highlights = -45, .shadows = 32, .dehaze = 20, .clarity = 43, .texture = 37, .sharpen = 80, .distortion = 28, .rotation = 5, .chroma = 45, .grain = 25 },
         .{ .masks = &masks },
         .{ .masks = &masks, .highlights = -45, .sharpen = 80, .distortion = 28, .rotation = 5, .chroma = 45, .crop_ratio = 1.3, .grain = 25, .upright = .{ 1, 0.03, 0, -0.02, 1, 0, 0.09, 0.14, 1 } },

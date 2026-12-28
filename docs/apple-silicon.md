@@ -1016,3 +1016,6 @@ When Develop has finished preparing the slider guides for the same RAW frame and
 
 Sampling one pixel per 4 × 4 cell for the wide filters shifted brightness after strong edits on high ISO photos.
 Repeating the last draw between slider updates spent GPU time without a consistent improvement in response.
+Sharing a command buffer between Develop and display colour conversion raised CPU time on Exposure without consistently reducing latency.
+
+With Texture active and less than a quarter of the original requested, crop after Glow and run Vibrance through Texture on the padded section. This saves work on the first zoom without changing the inputs to the filters. Masks, Clarity, Dehaze and noise reduction after colour processing still need the whole photo.
