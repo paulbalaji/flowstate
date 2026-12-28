@@ -1013,6 +1013,7 @@ One experiment to try next on an unmasked frame is to run the existing CPU Contr
 When Develop has finished preparing the slider guides for the same RAW frame and edits, a distant pan can reuse the tone pyramid, Glow, Clarity, Dehaze and noise measurements. Recompute Texture with a 21 px margin around the new section. A jump beyond the saved area before preparation finishes can still require the whole photo.
 
 Sampling one pixel per 4 × 4 cell for the wide filters shifted brightness after strong edits on high ISO photos.
+Measuring Clarity before Texture shifted brightness on the GR III even with the native grid.
 Repeating the last draw between slider updates spent GPU time without a consistent improvement in response.
 Sharing a command buffer between Develop and display colour conversion raised CPU time on Exposure without consistently reducing latency.
 
