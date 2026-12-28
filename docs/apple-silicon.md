@@ -180,3 +180,39 @@ The app already uses ImageIO in `Imaging.jpeg`. I compared the same sRGB BGRA8 p
 | M5 Ultra, 36 CPU cores | 1,200 | 1.94× | 1.9 | 0.46 |
 
 The Bayer scenario extrapolates the measured 8-to-15-worker curve as (cores / 8) raised to 0.44. It ignores differences in core speeds and will overstate gains if scheduling, serial work or memory limits intervene. M1 may still gain from better load balance. The other columns scale 7.43 ms of copies and the 1.8 ms GPU floor by 307 divided by assumed bandwidth. Memory saved is identical across chips. Neither model includes submission overhead. Do not extrapolate codec, SME or Accelerate speedups from bandwidth. Run those locally before selecting a path. Prefer feature checks and one shared implementation over chip-name switches.
+
+## Cold RAW rows in Try and Grid ([#140](https://github.com/paulbalaji/flowstate/issues/140))
+
+Measured on the 48 GiB M5 Pro at `430a8d0f`, Zig 0.17.1 safe and Swift 6.4.4 release.
+Twelve different public RAWs in the same order throughout (ZR, two R6 III,
+three α7 IV, three Q3, two 5D IV and GR III). Storage was warm. Each pair
+alternated in an exclusive timing slot, with one warm-up pair then five pairs.
+Times are medians. CPU includes all threads. RSS is the median process peak
+in decimal MB.
+
+| Two concurrent opens, twelve photos | Before ms | After ms | Before CPU s | After CPU s | Before RSS MB | After RSS MB |
+|---|---:|---:|---:|---:|---:|---:|
+| Data and SHA-256 → verified original | 3387 | 3413 | 35.85 | 35.83 | 1829 | 1685 |
+| No colour noise reduction → import default 25 | 3528 | 3734 | 36.88 | 39.72 | 1685 | 1726 |
+
+The standalone decode used empty edits. Try filters colour noise before
+reducing to 1,024 px. That added 206 ms. The difference between the two
+ways of reading and checking a file was within the spread. These are
+separate paired runs, so their absolute times also vary.
+
+Decoding a quarter of the sites would remove at most 75% of work that
+scales linearly with the number of sites. Even assuming the entire 90%
+decode share scaled that way, the saving would be 67.5% of serial opening
+time. Reading, verification and some unpacking remain. This is an optimistic
+estimate only. Skipping sites changes the picture, so we did not try it.
+
+At 1,320 × 830 with four columns, SwiftUI requested **sixteen** tiles
+while the counter waited for the first twelve. The offscreen test selected
+400 entries cycling the same twelve originals, pinned Exposure +0.60,
+Contrast +24 and Vibrance +28 after 200 ms, and flushed the view when all
+twelve pictures were available. With two opens, preparation had a median
+160 ms head start. Four of five runs still completed thirteen opens. A
+preset change cancels the previous requests, but a decode already running
+can finish while a second request for the same digest starts. The median
+gap from the last required open to the flush was only 22 ms. The old
+one-second difference is not a fixed cost of drawing a preset.
