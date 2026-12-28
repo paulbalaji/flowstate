@@ -15,7 +15,9 @@ let package = Package(
         // -enable-testing lets AppChecks reach the internals of the same library that the app ships with.
         .target(name: "Flowstate", dependencies: ["Grain", "GrainZig"],
                 swiftSettings: [.unsafeFlags(["-enable-testing"])] + (timing ? [.define("TIMING")] : [])),
-        .executableTarget(name: "AppChecks", dependencies: ["Flowstate", "Grain", "GrainZig"]),
+        // Without optimisation this builds in a third of the time, and the app it checks is the same. Checks compares pixels
+        // itself: there the run takes longer than the build saves.
+        .executableTarget(name: "AppChecks", dependencies: ["Flowstate", "Grain", "GrainZig"], swiftSettings: [.unsafeFlags(["-Onone"])]),
         .executableTarget(name: "Screenshots", dependencies: ["Flowstate", "Grain"]),
         .executableTarget(name: "RenderPairs", dependencies: ["Grain", "GrainZig"]),
         .executableTarget(name: "KernelBench", dependencies: ["Grain"]),

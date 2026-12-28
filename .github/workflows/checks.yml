@@ -94,7 +94,7 @@ jobs:
       - name: Check comparison metrics on synthetic data
         run: .build/toolchain/bin/python -W error Scripts/run_tests.py
 
-  # The next three build on a Mac at the same time. The app is the longest, so nothing is in it that can run elsewhere.
+  # The next four build on a Mac at the same time. The app is the longest, so nothing is in it that can run elsewhere.
   engine:
     needs: site
     if: contains(fromJSON(needs.site.outputs.jobs), 'engine')
@@ -113,6 +113,10 @@ jobs:
   native:
     needs: site
     if: contains(fromJSON(needs.site.outputs.jobs), 'native')
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [0/2, 1/2]
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -123,6 +127,8 @@ jobs:
         with:
           compiled: app
       - name: Test rendering parity and the Swift integration
+        env:
+          FLOWSTATE_PART: ${{ matrix.half }}
         run: |
           .build/toolchain/bin/python Scripts/synthetic_dng.py "$RUNNER_TEMP/Chart.dng"
           FLOWSTATE_TEST_DNG="$RUNNER_TEMP/Chart.dng" Scripts/zig.sh test-host

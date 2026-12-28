@@ -533,12 +533,17 @@ import UniformTypeIdentifiers
 
     /// These take as long as all of `run` and share nothing with it, so both run at once.
     static func pictureChecks() async throws {
+        try await subjectChecks()
+        try await brushChecks()
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let engine = Imaging(previews: try Catalogue(at: root.appending(path: ".library")).previews)
         try await CropChecks.run(root, engine: engine)
         try await EditToolChecks.run(root, engine: engine)
+        try await maskPlaceCheck()
+        try await maskTurnCheck()
+        try await maskGuardOnPicture()
     }
 
     static func main() async {
@@ -547,16 +552,24 @@ import UniformTypeIdentifiers
         do {
             if CommandLine.arguments.dropFirst().first == "--brush-timing" { return try await brushTiming() }
             if CommandLine.arguments.dropFirst().first == "--brush-crash" { return try await brushCrash() }
-            try await subjectChecks()
-            if CommandLine.arguments.dropFirst().first == "--subject-only" { return try await subjectFiles() }
-            try await brushChecks()
-            if CommandLine.arguments.dropFirst().first == "--brush-only" { return }
-            async let pictures: Void = pictureChecks()
-            try await run()
-            try await pictures
-            try await maskPlaceCheck()
-            try await maskTurnCheck()
-            try await maskGuardOnPicture()
+            if CommandLine.arguments.dropFirst().first == "--subject-only" {
+                try await subjectChecks()
+                return try await subjectFiles()
+            }
+            if CommandLine.arguments.dropFirst().first == "--brush-only" {
+                try await subjectChecks()
+                return try await brushChecks()
+            }
+            // Neither half reads what the other made. FLOWSTATE_PART=0/2 runs the pictures alone, 1/2 the files.
+            switch ProcessInfo.processInfo.environment["FLOWSTATE_PART"] {
+            case nil:
+                async let pictures: Void = pictureChecks()
+                try await run()
+                try await pictures
+            case "0/2": try await pictureChecks()
+            case "1/2": try await run()
+            case let part?: throw Failure("FLOWSTATE_PART is \(part), not 0/2 or 1/2")
+            }
         }
         catch { print(error.localizedDescription); exit(1) }
     }

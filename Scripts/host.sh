@@ -13,7 +13,9 @@ if [[ $action == timing ]]; then
     export FLOWSTATE_TIMING=1
     build+=(--scratch-path .build/timing)
 fi
-if [[ $action == library ]]; then exec "${build[@]}" "${@:2}" >&2; fi
+# SwiftPM stops at the first target that does not compile. One run of CI shows the errors of all of them.
+swiftFailed() { [[ -z ${CI:-} ]] || Scripts/check-swift.sh >&2 || true; exit 1; }
+if [[ $action == library ]]; then "${build[@]}" "${@:2}" >&2 || swiftFailed; exit; fi
 if [[ $action == icon ]]; then
     xcrun swift Scripts/icon.swift .build/flowstate.iconset
     exec iconutil --convert icns .build/flowstate.iconset --output .build/flowstate.icns
@@ -23,7 +25,9 @@ preview=$3
 shift 3
 bin=$("${build[@]}" --show-bin-path)
 compile() {
-    "${build[@]}" --product "$@" -Xlinker "$engine" -Xlinker "$preview" -Xlinker -framework -Xlinker Metal -Xlinker -lxml2 -Xlinker -lz >&2
+    local start=$SECONDS
+    "${build[@]}" --product "$@" -Xlinker "$engine" -Xlinker "$preview" -Xlinker -framework -Xlinker Metal -Xlinker -lxml2 -Xlinker -lz >&2 || swiftFailed
+    echo "Building $1 took $((SECONDS - start)) s" >&2 # Zig shows the output of a step only when it ends.
 }
 tool() {
     local name=$1
@@ -34,7 +38,8 @@ tool() {
 
 case "$action" in
     test-host)
-        tool KernelBench --check-only
+        # CI runs the halves of Checks on two Macs. The first has the kernels, too.
+        [[ ${FLOWSTATE_PART:-0/2} != 0/2 ]] || tool KernelBench --check-only
         # Says how busy the Mac was, too.
         time tool Checks "$@"
         exit ;;
