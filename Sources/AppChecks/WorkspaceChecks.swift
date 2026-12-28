@@ -1419,6 +1419,7 @@ let menuCheck = "--check-menu"
     let unsuited = "need the original RAW file", unreadable = "can’t read lens corrections"
     try waitFor("No text for the JPEG") { shows(unsuited) }
     lib.select(lib.photos[1])
+    try nextTurn("The panel did not follow the photo")
     try waitFor("No text for the RAW") {
         if shows(unsuited) { throw Failure("The text of the photo before stays while the next one is read") }
         return shows(unreadable)
