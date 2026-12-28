@@ -181,7 +181,7 @@ Return applies the crop and Escape cancels it. Moving to another photo or tool, 
 
 ### Heal, masks, Glow and Transform
 
-Press ⇧W for **Masking**. Press M and drag for a linear gradient or ⇧M for a radial one. Choose **Subject** to select the foreground on this Mac. Add, subtract or intersect selections under the mask, then set its sliders. O shows the overlay, ↑ and ↓ move through the list and Delete removes the selected part. Sync and Paste leave the destination’s masks alone if the source includes Subject.
+Press ⇧W for **Masking**. Press M and drag for a linear gradient or ⇧M for a radial one. Choose **Subject** to select the foreground on this Mac. Add, subtract or intersect selections under the mask, then set its sliders. On a RAW photo, Exposure in a mask adds to Exposure in Basic before highlights roll off. O shows the overlay, ↑ and ↓ move through the list and Delete removes the selected part. Sync and Paste leave the destination’s masks alone if the source includes Subject.
 
 Choose **Brush** to paint. Adjust Size with `[` and `]`, or hold Shift with those keys to change Feather. Flow sets how much a stroke adds. Turn on Follow edges for a clear boundary such as a skyline. Hold Option to erase from the selected brush. Esc discards the current stroke and Undo removes one finished stroke at a time.
 

@@ -290,7 +290,7 @@ pub const Curve = struct {
         return std.math.lerp(levels[i], levels[i + 1], x - @as(f64, @floatFromInt(i)));
     }
 
-    pub fn apply(self: *const Curve, table: *@import("profile_render.zig").Response, matrix: [3]Linear, neutral: [3]f64, ramp: f64, edits: *const @import("develop.zig").Settings) void {
+    pub fn apply(self: *const Curve, table: *@import("profile_render.zig").Response, matrix: [3]Linear, neutral: [3]f64, ramp: f64, edits: *const @import("develop.zig").Settings, projection: *Projection) void {
         // Project native RGB covariance through the current white balance,
         // exposure and colour matrix. Share the mean channel variance across
         // the response to preserve neutral colours.
@@ -317,14 +317,44 @@ pub const Curve = struct {
         }
         // Convert neutral scene light back to sensor codes. Integrate the
         // two sides of the response before drawing the picture.
-        const response = table.*;
-        const scale = 65535 * (neutral[0] + neutral[1] + neutral[2]) / (3 * ramp);
-        for (table, 0..) |*value, i| {
-            const x = @as(f64, @floatFromInt(i)) / (table.len - 1);
-            const pos = @min(255, @max(0, @sqrt(scale * x) - 0.5));
-            const lo: usize = @intFromFloat(pos);
-            const sd = std.math.lerp(sigma[lo], sigma[@min(255, lo + 1)], pos - @as(f64, @floatFromInt(lo)));
-            value.* = (sample(&response, x - sd) + sample(&response, x + sd)) / 2;
-        }
+        projection.* = .{
+            .response = table.*,
+            .scale = 65535 * (neutral[0] + neutral[1] + neutral[2]) / (3 * ramp),
+            .sigma = sigma,
+        };
+        for (table, 0..) |*value, i| value.* = projection.node(i, 1);
     }
+
+    // A mask scales the spread as well as the light. Keep the sensor
+    // bucket fixed and interpolate the same two nodes as Basic.
+    pub const Projection = struct {
+        response: @import("profile_render.zig").Response,
+        scale: f64,
+        sigma: [256]f64,
+
+        fn node(self: *const Projection, i: usize, gain: f64) f64 {
+            const x = @as(f64, @floatFromInt(i)) / (self.response.len - 1);
+            const pos = std.math.clamp(@sqrt(self.scale / gain * x) - 0.5, 0, 255);
+            const lo: usize = @intFromFloat(pos);
+            const sd = gain * std.math.lerp(self.sigma[lo], self.sigma[@min(255, lo + 1)], pos - @as(f64, @floatFromInt(lo)));
+            return (sample(&self.response, x - sd) + sample(&self.response, x + sd)) / 2;
+        }
+
+        const Local = struct {
+            projection: *const Projection,
+            gain: f64,
+
+            fn at(self: Local, x: f64) f64 {
+                const pos = x * 4096;
+                const i: usize = @intFromFloat(pos);
+                const a = self.projection.node(i, self.gain);
+                if (i == 4096) return a;
+                return a + (self.projection.node(i + 1, self.gain) - a) * (pos - @as(f64, @floatFromInt(i)));
+            }
+        };
+
+        pub fn tone(self: *const Projection, rgb: [3]f64, gain: f64) [3]f64 {
+            return @import("dcp_curve.zig").applyTone(rgb, Local{ .projection = self, .gain = gain }, Local.at);
+        }
+    };
 };

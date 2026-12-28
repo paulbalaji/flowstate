@@ -356,10 +356,14 @@ pub const Frame = struct {
         return clamp(global + self.delta(name, i), -100, 100);
     }
 
+    pub fn exposure(self: Frame, i: usize) f32 {
+        return clamp(self.delta("exposure", i), -10, 10);
+    }
+
     // Raising Exposure on a finished photo keeps its white point, like the slider
     // for the whole picture. Its hue follows the darkest and brightest channel.
-    fn expose(rgb: *[3]f32, ev: f32, finished: bool) void {
-        if (!finished or ev <= 0) {
+    fn expose(rgb: *[3]f32, ev: f32) void {
+        if (ev <= 0) {
             const gain = @exp2(ev);
             for (rgb) |*c| c.* *= gain;
             return;
@@ -381,9 +385,9 @@ pub const Frame = struct {
     pub fn gains(self: Frame, pic: *d.Picture, first: usize, end: usize) void {
         const wb = self.has("temperature") or self.has("tint");
         for (pic.rows(first, end), first * pic.width..) |*rgb, i| {
-            const ev = clamp(self.delta("exposure", i), -10, 10);
+            const ev = if (pic.camera == null) self.exposure(i) else 0;
             if (!wb) {
-                expose(rgb, ev, pic.camera == null);
+                expose(rgb, ev);
                 continue;
             }
             // Relative white balance bends each channel between black and
@@ -402,7 +406,7 @@ pub const Frame = struct {
                 const x = value.*;
                 value.* = if (x > 0 and x < 1) x * gain[c] / (1 + x * (gain[c] - 1)) else x;
             }
-            expose(rgb, ev, pic.camera == null);
+            if (ev != 0) expose(rgb, ev);
         }
     }
 };
@@ -648,7 +652,7 @@ test "an inverted linear gradient falls off like the one in Lightroom" {
 
 test "mask add, subtract and intersect stay distinct from overlapping exposures and zero edits" {
     const ramp = Component{ .shape = .{ .linear = .{ .start = .{ 0, 0 }, .end = .{ 1, 0 } } } };
-    const edits = Edits{ .exposure = 1 };
+    const edits = Edits{ .exposure = -1 };
     const source = [_]f32{ 0.125, 0.125, 0.125 };
     const cases = [_]struct { []const Mask, f32 }{
         .{ &.{}, 0 },
@@ -657,16 +661,15 @@ test "mask add, subtract and intersect stay distinct from overlapping exposures 
         .{ &.{.{ .components = &.{ ramp, ramp }, .edits = edits }}, 0.68359375 },
         .{ &.{.{ .components = &.{ full, .{ .shape = ramp.shape, .combine = .subtract }, .{ .shape = ramp.shape, .combine = .intersect } }, .edits = edits }}, 0.24609375 },
         .{ &.{ .{ .components = &.{ramp}, .edits = edits }, .{ .components = &.{ramp}, .edits = edits } }, 0.875 },
-        .{ &.{ .{ .components = &.{ramp}, .edits = edits }, .{ .components = &.{ramp}, .edits = .{ .exposure = -1 } } }, 0 },
+        .{ &.{ .{ .components = &.{ramp}, .edits = edits }, .{ .components = &.{ramp}, .edits = .{ .exposure = 1 } } }, 0 },
     };
     for (cases) |case| {
         var set = try Set.init(case[0]);
         defer set.deinit();
         var actual = source;
-        // As RAW, where Exposure is a plain gain.
-        var pic = d.Picture{ .pixels = &actual, .width = 1, .height = 1, .full_long_edge = 1, .camera = .{ .meter = .{ .pivot_ev = 2.5 } } };
+        var pic = d.Picture{ .pixels = &actual, .width = 1, .height = 1, .full_long_edge = 1 };
         try d.apply(&pic, .{ .masks = &set }, std.testing.allocator);
-        if (case[1] == 0) try std.testing.expectEqualSlices(f32, &source, &actual) else try std.testing.expectApproxEqAbs(0.125 * @exp2(case[1]), actual[0], 0.00001);
+        if (case[1] == 0) try std.testing.expectEqualSlices(f32, &source, &actual) else try std.testing.expectApproxEqAbs(0.125 * @exp2(-case[1]), actual[0], 0.00001);
     }
 }
 

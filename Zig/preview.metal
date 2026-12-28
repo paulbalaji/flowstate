@@ -12,7 +12,7 @@ struct Span {
 struct Tables {
     float delivery[4097];
     RGB destination[3], cameraMatrix[3], neutral;
-    float warmCast, sourceTone[4097], profileTone[4097];
+    float warmCast, noiseScale, sigma[256], unfiltered[4097], sourceTone[4097], profileTone[4097];
     float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
     float density[2049];
@@ -329,8 +329,21 @@ float3 softenWhite(float3 v, float3 colour, float cast) {
     float fraction = (2 * lo - 1) * max(0.f, 1 - 3 * (high(v) - lo));
     return colour + fraction * (y - colour);
 }
-float3 camera(float3 codes, device const Tables &t) {
-    float3 scene = transform(t.cameraMatrix, codes);
+// Curve.Projection.node in raw_preview.zig, for noisy reductions only.
+float noiseNode(device const Tables &t, uint i, float gain) {
+    float x = float(i) / 4096;
+    float pos = clamp(sqrt(t.noiseScale / gain * x) - .5f, 0.f, 255.f);
+    uint j = min(254u, uint(pos));
+    float sd = gain * mix(t.sigma[j], t.sigma[j + 1], pos - float(j));
+    return .5f * (linear(t.unfiltered, saturate(x - sd) * 4096) + linear(t.unfiltered, saturate(x + sd) * 4096));
+}
+float cameraTone(device const Tables &t, float pos, float gain) {
+    if (gain == 1 || t.noiseScale == 0) return linear(t.sourceTone, pos);
+    uint i = min(4095u, uint(pos));
+    return mix(noiseNode(t, i, gain), noiseNode(t, i + 1, gain), pos - float(i));
+}
+float3 camera(float3 codes, device const Tables &t, float gain) {
+    float3 scene = transform(t.cameraMatrix, codes) * gain;
     float3 src = codes / 65535.f;
     float middle = max(min(src.r, src.g), min(max(src.r, src.g), src.b));
     if (middle > 15.f / 16) {
@@ -340,7 +353,7 @@ float3 camera(float3 codes, device const Tables &t) {
     scene = sceneColour(scene);
     float3 v = saturate(scene);
     float a = low(v), b = high(v);
-    float l = linear(t.sourceTone, a * 4096), h = linear(t.sourceTone, b * 4096);
+    float l = cameraTone(t, a * 4096, gain), h = cameraTone(t, b * 4096, gain);
     float3 toned = b == a ? float3(l) : select(l + (h - l) * ((v - a) / (b - a)), float3(h), v == b);
     float y = grey(v);
     if (y != 0) {
@@ -354,31 +367,6 @@ float3 camera(float3 codes, device const Tables &t) {
     if (low(colour) == 1 && low(scene) > 1) return low(scene);
     if (high(colour) == 0 && high(scene) < 0) return high(scene);
     return colour;
-}
-
-// Packed native samples, before any averaging. The first sensor index
-// and signed steps come from the same orientation as the CPU section.
-struct NativeProfile {
-    int first, dx, dy, start;
-    uint gridWidth, gridHeight;
-};
-kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
-                          device const Tables &t [[buffer(4)]], constant NativeProfile &p [[buffer(5)]],
-                          uint2 pos [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
-    uint2 q = pos;
-    if (p.gridWidth) q = ((pos | 1u) * uint2(p.gridWidth, p.gridHeight)) / 64 + (pos & 1u);
-    float3 codes = float3(src[p.first + int(q.x) * p.dx + int(q.y) * p.dy]);
-    float3 v = camera(codes, t);
-    // Integer camera codes can miss the neutral axis by a rounding unit.
-    float3 white = t.neutral;
-    if (high(white) == 1 && low(white) != 1) {
-        float error = high(abs(high(codes) * white - codes));
-        if (error < 2) {
-            float y = grey(v);
-            v = y + max(0.f, error - 1) * (v - y);
-        }
-    }
-    dst[p.start + pos.x + pos.y * size.x] = v;
 }
 
 // See mask_preview.zig. The first packet carries orientation, input
@@ -466,6 +454,38 @@ Changes localChanges(device const Selection *s, uint2 pixel, uint sliders) {
     return result;
 }
 
+float localGain(Changes edits) {
+    return exp2(clamp(edits.value[Exposure], -10.f, 10.f));
+}
+
+// Packed native samples, before any averaging. The first sensor index
+// and signed steps come from the same orientation as the CPU section.
+struct NativeProfile {
+    int first, dx, dy, start;
+    uint gridWidth, gridHeight;
+};
+kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
+                          device const Tables &t [[buffer(4)]], constant NativeProfile &p [[buffer(5)]],
+                          device const Selection *masks [[buffer(6)]],
+                          uint2 pos [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
+    uint2 q = pos;
+    if (p.gridWidth) q = ((pos | 1u) * uint2(p.gridWidth, p.gridHeight)) / 64 + (pos & 1u);
+    float3 codes = float3(src[p.first + int(q.x) * p.dx + int(q.y) * p.dy]);
+    float gain = 1;
+    if (features & 1) gain = localGain(localChanges(masks, pos + uint2(0, uint(p.start) / size.x), 1u << Exposure));
+    float3 v = camera(codes, t, gain);
+    // Integer camera codes can miss the neutral axis by a rounding unit.
+    float3 white = t.neutral;
+    if (high(white) == 1 && low(white) != 1) {
+        float error = high(abs(high(codes) * white - codes));
+        if (error < 2) {
+            float y = grey(v);
+            v = y + max(0.f, error - 1) * (v - y);
+        }
+    }
+    dst[p.start + pos.x + pos.y * size.x] = v;
+}
+
 float localLimit(float delta, float space) {
     if (space == 0) return 0;
     float a = delta * delta, b = space * space;
@@ -523,8 +543,11 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
     if (features & (1u << 19)) pos = min(uint2(p.width, p.count / p.width) - 1, p.spacing / 2) + pos * p.spacing;
     uint i = pos.y * p.width + pos.x;
     float3 v = src[(features & (1 << 26)) ? p.count - i - 1 : i];
+    Changes edits = {};
+    const uint sliders = (features & (1u << 17) ? (1u << Highlights) - 1 : 0) | (features & (1u << 18) ? 1u << Hue | 1u << Saturation : 0);
+    if (sliders) edits = localChanges(masks, pos, sliders);
     if (features & 2)
-        v = camera(v, t);
+        v = camera(v, t, localGain(edits));
     else if (features & (1u << 29))
         v = transform(t.cameraMatrix, v);
     else if (p.exposure <= 1)
@@ -536,9 +559,6 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
         v = y + (v - y) * p.profileSaturation;
     }
     if (features & 4) v = calibrate(v, p);
-    Changes edits = {};
-    const uint sliders = (features & (1u << 17) ? (1u << Highlights) - 1 : 0) | (features & (1u << 18) ? 1u << Hue | 1u << Saturation : 0);
-    if (sliders) edits = localChanges(masks, pos, sliders);
     device const float *g = masks[0].values;
     bool early = features & (1u << 17), finished = !(features & 2);
     if (early) {
@@ -556,7 +576,7 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
             float strength = min(ev, 5.f), lo = low(v), hi = high(v);
             float dark = localBrighten(lo, strength), bright = localBrighten(hi, strength);
             v = dark + (v - lo) * (hi > lo ? (bright - dark) / (hi - lo) : 0.f);
-        } else v *= exp2(ev);
+        } else if (finished) v *= exp2(ev);
     }
     // Where a mask changes nothing, use the table of the whole picture.
     if (early && edits.value[Contrast] != 0) {

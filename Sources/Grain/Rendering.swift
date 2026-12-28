@@ -1,13 +1,12 @@
 import CryptoKit
 import Foundation
-import GrainZig
 
 // Which renderer a photo's edits were made with. Version numbers are saved in
 // catalogues, so never reuse one.
 package struct Rendering: Codable, Hashable, Sendable {
     // The only version this build draws. Raising it moves every photo when its
     // catalogue opens. See Catalogue.loadUpdated. Older builds then refuse to open it.
-    package static let current = Int(sg_brush_version())
+    package static let current = 6
 
     package struct Earlier: Codable, Hashable, Sendable {
         package let version: Int
