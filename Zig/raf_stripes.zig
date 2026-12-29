@@ -19,7 +19,7 @@ const Stats = struct {
         return .{ .total = @max(2, (range(q) + 32) / 64) };
     }
 
-    fn next(s: *Stats, b: *Bits, q: i32) !i32 {
+    inline fn next(s: *Stats, b: *Bits, q: i32) !i32 {
         const levels = range(q);
         const n: u5 = @intCast(32 - @clz(levels - 1));
         const escape = 55 - @as(u32, n);
@@ -28,8 +28,9 @@ const Stats = struct {
         const window = b.peek();
         const prefix = @clz(window);
         if (prefix > escape) return invalid;
-        var k: u5 = 0;
-        while (s.count << k < s.total) k += 1;
+        // Find the least k such that count * 2^k covers the total.
+        const shift: u5 = @intCast(@clz(s.count) -| @clz(s.total));
+        const k = shift + @as(u5, @intFromBool(s.count << shift < s.total));
         const width_bits = if (prefix == escape) n else k;
         const used: u6 = @intCast(prefix + 1 + width_bits);
         b.bit += used;
@@ -75,14 +76,14 @@ const Context = struct {
         c.q = q;
     }
 
-    fn decode(c: *Context, b: *Bits, phase: usize, p: i32, a: i32, d: i32) !i32 {
-        const q = @min(c.q, @as(i32, switch (@abs(a) + @abs(d)) {
+    inline fn decode(c: *Context, comptime lossy: bool, b: *Bits, phase: usize, p: i32, a: i32, d: i32) !i32 {
+        const q = if (!lossy) 0 else @min(c.q, @as(i32, switch (@abs(a) + @abs(d)) {
             0...5 => 0,
             6 => 1,
             7 => 2,
             else => c.q,
         }));
-        const fine = q < c.q;
+        const fine = lossy and q < c.q;
         const scale: i32 = if (fine) 3 else 9;
         const index = scale * band(a, q, fine) + band(d, q, fine);
         const bank = if (fine) &c.fine[@intCast(q)][phase][@abs(index)] else &c.main[phase][@abs(index)];
@@ -145,12 +146,12 @@ const History = struct {
     }
 };
 
-fn stripe(bytes: []const u8, quant: []const u8, map: *const Map, stride: usize, left: usize, out: []u16) !void {
+fn stripe(comptime lossy: bool, bytes: []const u8, quant: []const u8, map: *const Map, stride: usize, left: usize, out: []u16) !void {
     var bits = Bits{ .bytes = bytes };
     var history: [3]History = @splat(.{});
     var ctx = Context{};
     for (0..out.len / stride / 6) |group| {
-        ctx.reset(if (quant.len == 0) 0 else quant[group]);
+        ctx.reset(if (lossy) quant[group] else 0);
         for (map, 0..) |pair, row| {
             const start = row % 2;
             for (history[start..][0..2]) |*h| h.advance();
@@ -167,7 +168,7 @@ fn stripe(bytes: []const u8, quant: []const u8, map: *const Map, stride: usize, 
                         const slot = &h.lines[h.current][col + 1];
                         slot.* = p;
                         if (sites[col % 4]) |site| {
-                            slot.* = try ctx.decode(&bits, 2 * (row % 3) + parity, p, a, d);
+                            slot.* = try ctx.decode(lossy, &bits, 2 * (row % 3) + parity, p, a, d);
                             const x = left + col / 4 * 6;
                             if (x + site % stride < stride) out[group * 6 * stride + x + site] = @intCast(slot.*);
                         }
@@ -187,7 +188,10 @@ const Stripe = struct {
     fn run(batch: anytype, _: []void, first: usize, end: usize) !void {
         for (first..end) |i| {
             const part = &batch.parts[i];
-            try stripe(part.bytes, part.quant, batch.map, batch.stride, i * width, batch.out);
+            if (part.quant.len == 0)
+                try stripe(false, part.bytes, part.quant, batch.map, batch.stride, i * width, batch.out)
+            else
+                try stripe(true, part.bytes, part.quant, batch.map, batch.stride, i * width, batch.out);
         }
     }
 };
