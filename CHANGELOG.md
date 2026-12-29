@@ -23,7 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - If you restore an earlier project while flowstate is moving it, the restored file stays safe.
-- If the project can’t be saved, flowstate keeps your edits open and asks before quitting without saving.
+- If the project can’t be saved, flowstate asks before quitting without saving. Try Again saves the latest change on the photos you edited, even after switching collections.
 - In Develop, ⌘[ and ⌘] turn all selected photos with Auto Sync on, even when Crop is closed.
 - Auto Sync keeps Tint when you change Temp and keeps Temp when you change Tint. Changing just the crop angle or frame keeps the other setting. Copy All leaves each photo’s own lens correction in place.
 - Auto Sync keeps the other photos’ own mask parts. Deleting an imported mask no longer removes a different mask from another preset.

@@ -344,10 +344,16 @@ import SQLite3
     }
 
     func retryCropAfterCollectionChange() throws -> Bool {
-        let (lib, _, photos) = try open("collection", files: true)
+        for next in ["retry", "replace", "undo"] { try leaveCrop(next) }
+        return true
+    }
+
+    private func leaveCrop(_ next: String) throws {
+        let (lib, undo, photos) = try open("collection " + next, files: true)
         lib.change([photos[1].id]) { $0.albums.insert("Other") }
         try crop(lib, angle: 4)
-        let expected = lib.cropEdits, folder = lib.catalogue.file.deletingLastPathComponent()
+        var expected = lib.cropEdits
+        let folder = lib.catalogue.file.deletingLastPathComponent()
         guard chmod(folder.path, 0o555) == 0 else { throw Failure("Cannot make the project folder read-only") }
         defer { chmod(folder.path, 0o755) }
         lib.scope = .album("Other")
@@ -356,10 +362,20 @@ import SQLite3
         lib.cancelPresentation()
         lib.scope = .all
         lib.select(photos[0])
-        guard requestQuit(Projects(library: lib)), try lib.catalogue.load()[0].edits == expected else {
-            throw Failure("Switching collections discarded the crop after a failed save")
+        if next != "retry" {
+            try crop(lib, angle: 9)
+            expected = lib.cropEdits
+            lib.send(.finishTool)
+            turn()
+            guard try lib.catalogue.load()[0].edits == expected else { throw Failure("The newer crop wasn’t saved") }
+            if next == "undo" {
+                undo.undo()
+                expected = photos[0].edits
+            }
         }
-        return true
+        guard requestQuit(Projects(library: lib)), try lib.catalogue.load()[0].edits == expected else {
+            throw Failure("Quit saved the wrong crop after switching collections: \(next)")
+        }
     }
 
     func failedCropKeepsRedo() throws -> Bool {

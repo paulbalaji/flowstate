@@ -68,9 +68,12 @@ final class Library {
                 if masking { masks.close() }
                 draft = nil
                 // A filter or rating can take the photo away. Its crop is saved once the list has settled.
-                if let oldValue, let pendingCrop, undo?.isUndoing != true, undo?.isRedoing != true {
-                    leftCrops.append((pendingCrop, oldValue))
-                    DispatchQueue.main.async { [weak self] in self?.saveLeftCrops() }
+                if let oldValue, let pendingCrop, undo?.isUndoing != true, undo?.isRedoing != true,
+                   let slot = model.find(oldValue), let edits = cropped(photos[slot], with: pendingCrop) {
+                    waitingEdits[oldValue] = edits
+                    DispatchQueue.main.async { [weak self] in
+                        if self?.error == nil { self?.retryGesture() }
+                    }
                 }
                 crop.cancelDrag()
                 pendingCrop = nil
@@ -224,6 +227,7 @@ final class Library {
 
     private func stepCrop(to edits: Edits) {
         let prior = cropEdits, steps = cropSteps
+        if let current { supersedeWaitingEdit(on: current) }
         pendingCrop = edits
         before = false
         guard !leaving else { return }
@@ -300,43 +304,29 @@ final class Library {
         crop.release()
         crop.finish()
         leaving = false
-        guard let pending = pendingCrop, let current else { return true }
+        guard let pending = pendingCrop, let active else { return true }
         // The steps go before the saved crop takes their place in Undo.
         pendingCrop = nil
-        if save(pending, to: current) { return true }
+        guard let updated = cropped(active, with: pending) else { return true }
+        commitGesture(active, updated)
+        if error == nil { return true }
         pendingCrop = pending
         return false
     }
 
-    /// Crops of photos that were left a moment ago.
-    @ObservationIgnored private var leftCrops = [(edits: Edits, photo: Photo.ID)]()
-
-    @discardableResult
-    private func saveLeftCrops() -> Bool {
-        while !leftCrops.isEmpty {
-            let crop = leftCrops[0]
-            guard save(crop.edits, to: crop.photo) else { return false }
-            leftCrops.removeFirst()
-        }
-        return true
-    }
-
     /// Before leaving the project or quitting.
     func keepEverything() -> Bool {
-        if failedGesture != nil { retryGesture() }
+        if canRetryGesture { retryGesture() }
         // A number counts even if another app has the key window.
         if let entry = keyboard.entry, entry.currentEditor() != nil, entry.window?.makeFirstResponder(nil) != true { return false }
-        guard failedGesture == nil, saveLeftCrops() else { return false }
+        guard !canRetryGesture else { return false }
         return keepTool()
     }
 
-    private func save(_ pending: Edits, to id: Photo.ID) -> Bool {
-        guard let photo = photos.first(where: { $0.id == id }) else { return true }
+    private func cropped(_ photo: Photo, with pending: Edits) -> Edits? {
         var updated = photo.edits
         updated.apply(pending, groups: [.crop])
-        guard updated != photo.edits else { return true }
-        commitGesture(photo, updated)
-        return error == nil
+        return updated == photo.edits ? nil : updated
     }
 
     func finishAdjustment(on id: Photo.ID) {
@@ -350,25 +340,34 @@ final class Library {
     // disappear before release, even while a draft pauses the monitor.
     func saveGesture(_ photo: Photo, _ edits: Edits) {
         guard edits != photo.edits else { return }
+        savingGesture = true
+        defer { savingGesture = false }
         commitGesture(photo, edits)
-        if error != nil { failedGesture = (photo, edits, selected, autoSync) }
     }
 
-    // Releasing a slider, text field or brush ends its preview, sometimes before Quit reaches the menu.
-    // Keep its value with the save error until the photographer decides what to do.
-    private var failedGesture: (photo: Photo, edits: Edits, selection: Set<Photo.ID>, sync: Bool)?
-    var canRetryGesture: Bool { failedGesture != nil }
+    // Keep the actual edits for each photo, including Auto Sync recipients.
+    // A retry must not depend on the current collection, selection or tool.
+    @ObservationIgnored private var savingGesture = false
+    private var waitingEdits = [Photo.ID: Edits]()
+    var canRetryGesture: Bool { !waitingEdits.isEmpty }
+
+    private func supersedeWaitingEdit(on id: Photo.ID) {
+        guard !waitingEdits.isEmpty, waitingEdits.removeValue(forKey: id) != nil else { return }
+        if waitingEdits.isEmpty { error = nil }
+    }
 
     func retryGesture() {
-        guard let change = failedGesture else { return }
-        guard let active, active.id == change.photo.id, active.edits == change.photo.edits,
-              selected == change.selection, autoSync == change.sync else {
-            error = "The photo or selection changed. The adjustment couldn’t be saved."
+        guard canRetryGesture else { return }
+        let slots = model.positions(Set(waitingEdits.keys))
+        guard slots.count == waitingEdits.count else {
+            error = "A photo is no longer in this project."
             return
         }
-        failedGesture = nil
         error = nil
-        saveGesture(active, change.edits)
+        let changed = updated(slots) { photo in
+            if let edits = waitingEdits[photo.id] { photo.edits = edits }
+        }
+        saveChanges(at: slots, changed, editsOnly: true)
     }
 
     private func commitGesture(_ photo: Photo, _ edits: Edits) {
@@ -697,14 +696,14 @@ final class Library {
     @ObservationIgnored private var returnTo: Sheet?
 
     func discardGesture() {
-        failedGesture = nil
+        waitingEdits.removeAll()
         cancelPresentation()
     }
 
     func cancelPresentation() {
         if error != nil {
             // Clicking outside the message or pressing Escape isn't consent to lose an edit.
-            guard failedGesture == nil else { return }
+            guard !canRetryGesture else { return }
             error = nil
             // UndoManager has finished moving each failed group to the other stack.
             while undo?.redoActionName == "Retry Undo" { undo?.redo() }
@@ -1938,6 +1937,8 @@ final class Library {
                     geometry.apply(photos[i].edits, groups: [.crop, .transform, .rotation, .distortion, .profile, .heal])
                     if geometry != p.edits { heal.cancelDrag() }
                 }
+                // The new save wins, including Undo, even on a photo that is no longer visible.
+                if photos[i].edits != p.edits { supersedeWaitingEdit(on: p.id) }
                 if photos[i].edits != p.edits, p.id == current {
                     endPreview()
                     // Undo, Reset or Paste may replace the underlying crop.
@@ -1960,6 +1961,9 @@ final class Library {
             index(changed: indices)
         } catch {
             status = "Ready"
+            if savingGesture {
+                for photo in changed { waitingEdits[photo.id] = photo.edits }
+            }
             self.error = "Changes weren’t saved. " + error.localizedDescription
         }
     }
