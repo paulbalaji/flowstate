@@ -29,7 +29,7 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 
 - **Back up your originals separately.** This is an early preview. Use **File → Back Up Project…** for your edits and collections.
 - **Export any versions you want to keep before updating from 0.6.0 or earlier.** They can’t open a project after 0.7.0 or later has updated it. flowstate [saves a backup first](#projects-and-backups). If you update from 0.4.0 or earlier, some photos can also crop differently. [What to check](CHANGELOG.md#050---2026-12-27)
-- **Check your camera and file type below.** Only the listed RAW files open.
+- **Check your camera and file type below.** X-Trans RAF files can also open with estimated colour and exposure.
 - **Check Glow at rest.** At 100%, brightness can change slightly when you let go of a slider.
 - **Use short Heal strokes on stars.** A long stroke can be visible in a dense starry sky.
 
@@ -47,6 +47,8 @@ flowstate opens supported RAW files at any ISO, including when the ISO is missin
 | Sony α7 IV | 100 to 2500 in 14-bit, 100 to 6400 in 12-bit | Full-size compressed ARW | Landscape or portrait |
 | Ricoh GR III | 100 to 51200 | Original DNG. Excludes the GR IIIx | Landscape or portrait |
 | iPhone 18 Pro | 20, 25 and 80 in ProRAW with lossless JPEG, 1250 in ProRAW with JPEG XL, 800 to 12500 in Bayer DNG | ProRAW DNG with lossless JPEG or JPEG XL compression, or Bayer DNG with lossless JPEG compression | Landscape or portrait |
+
+**Fujifilm X-Trans RAF.** Import checks the filter pattern and RAW data, including on cameras outside the table. Develop shows “Colour and exposure are estimated.” Check fine branches and high ISO shadows at 100%. Bayer RAF files are unsupported.
 
 On the Leica Q3 and Ricoh GR III, colour noise reduction changes more gradually as Auto ISO rises. At high ISO, shadows can change as you drag a slider. When you let go, Fit updates to show more of the detail you’ll see in the export. Colour and noise can differ from Lightroom.
 

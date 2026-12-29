@@ -23,8 +23,7 @@ extension Photo {
 }
 
 extension Imaging {
-    private static let importRAF = false
-    package static let extensions = raw.filter { importRAF || $0 != "raf" } + ["jpg", "jpeg", "heic", "png", "tif", "tiff"]
+    package static let extensions = raw + ["jpg", "jpeg", "heic", "png", "tif", "tiff"]
 
     package func files(in roots: [URL], found: (@Sendable (Int) -> Void)? = nil) throws -> [URL] {
         try contents(of: roots, found: found).photos
