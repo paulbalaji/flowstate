@@ -2852,7 +2852,7 @@ final class Library {
         let targets = selection
         run(wait: Self.exportWait, work: UnfinishedWork(left: targets.count, total: targets.count)) { [self] in
             status = "Checking export folder…"
-            let prepared = try await worker.prepareExport(targets, catalogue: photos, repeating: previous)
+            let prepared = try await worker.prepareExport(targets, catalogue: photos, repeating: previous, journal: Catalogue.Journal(catalogue))
             try Task.checkCancellation()
             status = "Ready"
             guard let batch = prepared else {

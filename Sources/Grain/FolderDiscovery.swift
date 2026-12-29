@@ -110,14 +110,14 @@ package actor FolderDiscovery {
         var known = Set<PathKey>(), formats = Set<String>()
         var masters = [Content: [Photo]]()
         var unfinished = [String: [Photo]]()
-        var clocks = [String: [Photo]]()
+        var rewrites = [String: [Photo]]()
         for photo in photos {
             try Task.checkCancellation()
             known.insert(PathKey(photo.url.standardizedFileURL.path))
             guard photo.virtualCopy == nil else { continue }
             formats.insert(photo.format)
             if photo.needsDetails { unfinished[photo.name, default: []].append(photo) }
-            if photo.hasRawClock { clocks[photo.name.lowercased(), default: []].append(photo) }
+            if photo.canRecogniseRewrite { rewrites[photo.name.lowercased(), default: []].append(photo) }
             masters[Content(format: photo.format, digest: photo.digest), default: []].append(photo)
         }
 
@@ -159,8 +159,8 @@ package actor FolderDiscovery {
                     skip = removed.contains(key.digest)
                     let pending = (unfinished[url.lastPathComponent] ?? []).filter { $0.pendingMatch(url, stamp) }
                     var matches = masters[key] ?? []
-                    if matches.isEmpty, let same = clocks[url.lastPathComponent.lowercased()],
-                       let photo = try stamp.matchingClock(url, among: same, actual: key.digest) {
+                    if matches.isEmpty, let same = rewrites[url.lastPathComponent.lowercased()],
+                       let photo = try stamp.matchingOriginal(url, among: same, actual: key.digest) {
                         matches = masters[Content(format: photo.format, digest: photo.digest)] ?? []
                     }
                     for photo in matches + pending {
@@ -169,7 +169,7 @@ package actor FolderDiscovery {
                         var same = false
                         if let original, !original.placeholder {
                             let actual = try digest(photo.url, original)
-                            same = try actual == photo.digest || original.matchingClock(photo.url, among: [photo], actual: actual) != nil
+                            same = try actual == photo.digest || original.matchingOriginal(photo.url, among: [photo], actual: actual) != nil
                         }
                         switch sg_discovery_source(original == nil, original?.placeholder == true, same) {
                         case SG_DISCOVERY_MOVE: moves.insert(photo.url); possible = true

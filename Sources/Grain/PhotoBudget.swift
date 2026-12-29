@@ -214,6 +214,7 @@ package struct PhotoBudget {
     private struct Probe: Sendable {
         var ask: @Sendable (URL) -> Void
         var chunk: (@Sendable (Int) -> Void)?
+        var clockBytes: (@Sendable (Int) -> Void)?
     }
     private static let probe = OSAllocatedUnfairLock(initialState: Probe(ask: { _ in }))
     package static var asking: @Sendable (URL) -> Void {
@@ -223,6 +224,11 @@ package struct PhotoBudget {
     package static var transferred: (@Sendable (Int) -> Void)? {
         get { probe.withLock { $0 }.chunk }
         set { probe.withLock { $0.chunk = newValue } }
+    }
+
+    package static var clockBytes: (@Sendable (Int) -> Void)? {
+        get { probe.withLock { $0 }.clockBytes }
+        set { probe.withLock { $0.clockBytes = newValue } }
     }
 
     @TaskLocal package static var waitingForDrive: (@MainActor @Sendable (UUID, String?) -> Void)?

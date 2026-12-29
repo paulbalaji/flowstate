@@ -85,6 +85,40 @@ package enum TimeCorrection: Sendable {
     }
 }
 
+// One read of the candidate. A rewrite can establish identity for Locate
+// without proving the old byte checksum for a backup or a final move.
+struct OriginalFile {
+    enum Match: Equatable {
+        case same, metadata(String), uncertain, different
+
+        var verified: Bool {
+            switch self {
+            case .same, .metadata: true
+            case .uncertain, .different: false
+            }
+        }
+    }
+
+    let url: URL
+    let data: Data
+    let hash: String
+    lazy var clock = Photo.RawClock(data)
+    lazy var picture = Imaging.dngDigest(url, data)
+    var restored = [String: String]()
+
+    mutating func match(_ photo: Photo) -> Match {
+        if photo.digest == hash { return .same }
+        if photo.hasRawClock, let clock, photo.capture != clock.current {
+            if restored[photo.capture] == nil { restored[photo.capture] = clock.restoring(photo.capture) }
+            if restored[photo.capture] == photo.digest { return .same }
+        }
+        guard let expected = photo.dngDigest, expected == picture else { return .different }
+        if photo.hasRawClock, Photo.rawCapture(data) == nil,
+           Imaging.dngDigest(url, data, checking: photo) == nil { return .uncertain }
+        return .metadata(expected)
+    }
+}
+
 extension Photo {
     static func rawTime(_ data: Data) -> [CFString: String] {
         data.withUnsafeBytes { bytes in
@@ -119,25 +153,46 @@ extension Photo {
         return fields.prefix(count)
     }
 
-    // Feed the imported time into the checksum at each matching date in
-    // this file. Neither the source nor a second full buffer needs editing.
+    var canRecogniseRewrite: Bool { dngDigest != nil || hasRawClock }
+
     func matchesOriginal(_ data: Data, hash: String) -> Bool {
-        if hash == digest { return true }
-        guard hasRawClock, data.count <= Imaging.originalLimit else { return false }
-        let fields = Self.clockFields(data)
-        guard !fields.isEmpty else { return false }
-        let time = Data(capture.utf8)
-        var restored = SHA256()
-        data.withUnsafeBytes { bytes in
-            var start = 0
-            for field in fields {
-                restored.update(bufferPointer: UnsafeRawBufferPointer(rebasing: bytes[start..<field.offset]))
-                restored.update(data: time)
-                start = field.offset + time.count
-            }
-            restored.update(bufferPointer: UnsafeRawBufferPointer(rebasing: bytes[start...]))
+        var file = OriginalFile(url: url, data: data, hash: hash)
+        return file.match(self).verified
+    }
+
+    // Every range contains the same 19 bytes. Read them once and share
+    // the immutable buffer between all the proposed camera times.
+    struct RawClock: Sendable {
+        let data: Data
+        let current: String
+        private let fields: ArraySlice<sg_capture_field>
+
+        init?(_ data: Data) {
+            guard data.count <= Imaging.originalLimit else { return nil }
+            let fields = Photo.clockFields(data)
+            guard let start = fields.first?.offset else { return nil }
+            self.data = data
+            self.fields = fields
+            current = String(decoding: data[start..<start + 19], as: UTF8.self)
         }
-        return PreviewKey.hex(restored.finalize()) == digest
+
+        // Only call with a validated import time, after the exact digest failed.
+        func restoring(_ capture: String) -> String? {
+            guard capture != current else { return nil }
+            let time = Data(capture.utf8)
+            var restored = SHA256()
+            data.withUnsafeBytes { bytes in
+                var start = 0
+                for field in fields {
+                    restored.update(bufferPointer: UnsafeRawBufferPointer(rebasing: bytes[start..<field.offset]))
+                    restored.update(data: time)
+                    start = field.offset + time.count
+                }
+                restored.update(bufferPointer: UnsafeRawBufferPointer(rebasing: bytes[start...]))
+            }
+            PhotoBudget.clockBytes?(data.count)
+            return PreviewKey.hex(restored.finalize())
+        }
     }
 
     // Only called on the exclusive temporary file, never on a source URL.

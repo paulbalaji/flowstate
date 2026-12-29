@@ -1143,6 +1143,11 @@ extension Catalogue {
             }
         }
 
+        func exportSource(_ digest: String) -> String? {
+            guard let record = try? catalogue.records(digest: digest).first else { return nil }
+            return record.ownerDigest ?? record.photo.digest
+        }
+
         func record(_ source: Photo, options: ExportOptions, digest: Data,
                     filename: String, bytes: Int, picture: Data?) throws {
             guard !closed else { throw CancellationError() }

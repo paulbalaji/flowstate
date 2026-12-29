@@ -136,17 +136,19 @@ package actor OriginalAudit {
                         results[url] = .unreadable
                         continue
                     }
-                    if photo.matchesOriginal(data, hash: actual) {
-                        if photo.dngDigest == nil, let picture = Imaging.dngDigest(url, data) {
+                    var original = OriginalFile(url: url, data: data, hash: actual)
+                    switch original.match(photo) {
+                    case .same:
+                        if photo.dngDigest == nil, let picture = original.picture {
                             updates[url] = Update(photo, expected, picture, current)
                         } else {
                             verified[CacheKey(stamp: current, volume: key.volume)] = expected
                         }
                         continue
-                    }
-                    if let picture = photo.dngDigest, Imaging.dngDigest(url, data, checking: photo) == picture {
+                    case .metadata(let picture):
                         updates[url] = Update(photo, actual, picture, current)
                         continue
+                    case .different, .uncertain: break
                     }
                 } else {
                     actual = try verified[key] ?? Imaging.digest(url)
