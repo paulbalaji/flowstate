@@ -85,7 +85,7 @@ In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos 
 - **Lens Corrections** says which corrections the file carries and which are applied.
 - RAW photos use As Shot or your own Temp in Kelvin and Tint. For JPEG, HEIC, PNG and TIFF photos, 6500 and 0 mean As Shot.
 - JPEG and [TIFF](#export-tiffs) export use the same profile with your edits, at full size.
-- New RAW photos start with **Noise Reduction → Colour** at 25 and no sharpening. Reset restores these defaults. Existing photos keep their settings.
+- New RAW photos start with **Noise Reduction → Colour** at 25 and no sharpening. Reset restores these defaults. Existing photos keep their settings. At Fit, let go of the slider to see Sharpening applied before the photo is reduced, as it is on export.
 - Lens corrections are automatic. You can still adjust distortion and vignetting manually.
 - Copy, Sync and Paste carry the profile.
 - When the original is offline, Loupe, Compare and Develop can show the preview saved by Add. Grid can show saved pictures of edited photos. **Preview out of date** on Projects means the saved picture doesn’t yet show your edits. Grid and the filmstrip mark camera previews until your RAW colours are ready.
@@ -384,7 +384,6 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **0.10.1, planned** · Small fixes.
 - **0.11.0, planned** · An optional [Glass theme](https://github.com/paulbalaji/flowstate/issues/142), **Limit to** for masks and [opening RAWs by format](https://github.com/paulbalaji/flowstate/issues/127), starting with DNG and Sony ARW. Dark stays the default.
 - **0.12.0, planned** · More Canon, Nikon and Fujifilm RAWs and a Sky mask. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. A small neural network for noise reduction needs real photos to train on. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.

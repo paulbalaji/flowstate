@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - At 100% or 200% on a lightly edited RAW, you can judge Grain and Colour Noise as you drag. Noise Reduction also keeps fine detail at 200% once the area is ready.
 - At both zoom levels, linear and radial gradients keep fine detail as you adjust Exposure, colour, Texture or Sharpness, unless another edit needs the whole photo. With Brush or Subject, you see an enlarged preview until you release the slider.
 - At 100% or 200%, dragging a slider takes priority over loading the filmstrip. On Macs with under 16 GB of memory, the first change to Colour under Noise Reduction can reuse the RAW you just opened.
+- Changing a mask’s adjustments keeps its thumbnail. Each thumbnail redraws only its own brush strokes.
 - With Follow edges off, the first Brush stroke appears sooner. Painting over a gradient keeps the parts of the mask that haven’t changed. When you move a Heal pin on a RAW, flowstate can reuse repairs clear of that pin and its source. Show Spots reuses the same preview as you drag Threshold.
 - At Fit, an open RAW can reuse a saved brush stroke as you adjust the photo. With masks off, flowstate can skip the strokes when it draws the full photo.
 - Large RAWs with light edits and no masks can use the graphics chip during export. Develop can update the picture while an export is running.
@@ -34,6 +35,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- At Fit, let go of Sharpening on a RAW to see the detail you’ll get in the export.
+- During Add, a photo you open at Fit no longer waits behind a busy export.
+- If a drive disconnects during Add, flowstate retries failed reads when the drive returns.
+- Ejecting a drive ends waits for photos opened through a symbolic link or before you renamed the drive.
+- While Show Spots waits for a drive, you can still open and export other photos.
+- If a project update stops partway through, flowstate reuses the backup on the next attempt if it still matches the project.
 - Export checks every project folder, so it waits even for drives with no photos selected. When a photo is slow to load, Export, Add, Locate Original and Try now name the drive and let other photos load while they wait. Projects marks previews that don’t yet show your edits.
 - Edits such as Paste, Sync, Auto Sync and presets no longer freeze the window while a drive looks for originals. flowstate keeps your edits and shows one count of missing originals across drives. Undo or reconnect the originals to clear it. In Try, Apply checks only the originals you included. Esc leaves without applying.
 - Reopening Import straight after Add leaves the photos you just added unticked. If you rate a photo and stop Add immediately, it keeps the capture date so you can locate the original after moving it.
