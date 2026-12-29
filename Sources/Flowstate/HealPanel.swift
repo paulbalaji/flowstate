@@ -44,7 +44,7 @@ final class HealTool {
     }
 
     func stage(_ lib: Library, _ photo: Photo, command: Int, index: Int, item: sg_repair,
-               path: [sg_spot_point] = [], guide: HealGuide? = nil) throws {
+               path: [sg_spot_point] = [], guide: HealGuide.Source? = nil) throws {
         let record = photo.edits.repairs ?? .empty
         let next = try lib.withRepairView(photo) { view, _, _ in
             let edge = max(view.width, view.height)

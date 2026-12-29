@@ -432,6 +432,8 @@ A missing filmstrip preview waits for a pause in Develop redraws to leave the sl
 
 ### Editing and moving at 100%
 
+Show Spots measures local contrast once per edited preview. Threshold only changes the gain and packs the grey overlay. A repair, a changed original or a different photo needs a new measurement. The smaller, unedited guide still picks repair sources.
+
 Fit can show the reduced RAW while native detail finishes. Keep the opening cover for crops, clipping warnings and Reduce Motion.
 Below 16 GiB, Fit can keep one unfiltered RAW while dragging a colour noise slider so the next change needn’t reopen it.
 Release it when the drag ends, on memory pressure or before a rendered export.
