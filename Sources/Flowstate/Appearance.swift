@@ -159,10 +159,7 @@ struct WorkspaceLight: View {
                         let result = await Self.sample(image, size: sample.size, stage: stage, shell: shell)
                         guard !Task.isCancelled else { return }
                         light = result?.panel
-                        still.sample = result.map {
-                            let centre = shell ? $0.panel : $0.panel.cropping(to: stage) ?? $0.panel
-                            return (proof?.id, appearance, $0.edge, centre)
-                        }
+                        still.sample = result.map { (proof?.id, appearance, $0.edge, $0.floating) }
                     }
                 }
                 .clipped()
@@ -175,7 +172,7 @@ struct WorkspaceLight: View {
 
     /// Pan by moving the finished still. Neither the zoom origin nor the current
     /// adjustment is part of its key.
-    @concurrent private static func sample(_ image: CGImage?, size: CGSize, stage: CGRect, shell: Bool) async -> (panel: CGImage, edge: CGImage)? {
+    @concurrent private static func sample(_ image: CGImage?, size: CGSize, stage: CGRect, shell: Bool) async -> (panel: CGImage, edge: CGImage, floating: CGImage)? {
         let width = Int(size.width.rounded()), height = Int(size.height.rounded())
         guard let image, width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: 64, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
@@ -198,7 +195,14 @@ struct WorkspaceLight: View {
         context.draw(blurred, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
         sg_photo_rim(pixels.assumingMemoryBound(to: UInt8.self), UInt(context.width * context.height), shell)
         guard let edge = context.makeImage() else { return nil }
-        return (panel, edge)
+        if shell { return (panel, edge, panel) }
+        // One continuous gradient, even on the smallest folded panel.
+        guard let tint = CGContext(data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 0,
+                                   space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        tint.interpolationQuality = .high
+        tint.draw(edge, in: CGRect(x: 0, y: 0, width: 2, height: 2))
+        guard let floating = tint.makeImage() else { return nil }
+        return (panel, edge, floating)
     }
 }
 
@@ -218,14 +222,15 @@ struct PanelSurface: ViewModifier {
     @Environment(\.workspaceAppearance) private var choice
     var appearance: WorkspaceAppearance? = nil
     var dark: Color = .panel
-    enum Kind { case panel, stage, floating, masks, bar }
+    enum Kind { case panel, stage, floating, masks, drop, bar }
     var kind: Kind = .panel
+    @Environment(\.displayScale) private var scale
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
         let appearance = appearance ?? choice
-        let floating = kind == .floating || kind == .masks
+        let floating = kind == .floating || kind == .masks || kind == .drop
         let neutral = kind == .stage
         let joined = kind == .panel && (appearance == .shell || appearance == .glow)
         let radius = kind == .masks ? appearance.maskRadius :
@@ -235,6 +240,7 @@ struct PanelSurface: ViewModifier {
         content
             .background {
                 if appearance == .dark || neutral { dark }
+                else if kind == .drop && appearance == .islands && !strong { Color(white: 36 / 255) }
                 else if strong || appearance == .islands { Color.panel }
                 else if solid { appearance.frame.background }
                 else if floating || kind == .bar { FloatingLight(appearance: appearance) }
@@ -247,6 +253,12 @@ struct PanelSurface: ViewModifier {
             .overlay {
                 if appearance != .dark && (strong || (neutral || floating) && appearance == .shell) {
                     FrameLip(shape: shape)
+                } else if appearance == .islands && floating {
+                    shape.strokeBorder(.white.opacity(0.22), lineWidth: 1 / scale)
+                        .mask(alignment: .top) { Rectangle().frame(height: 1 / scale) }.allowsHitTesting(false)
+                } else if appearance == .glow && floating && !solid {
+                    FloatingLight(appearance: appearance, rim: true)
+                        .mask(shape.strokeBorder(lineWidth: 1 / scale)).allowsHitTesting(false)
                 } else if appearance == .dark && floating {
                     shape.strokeBorder(Color.controlEdge).allowsHitTesting(false)
                 }
@@ -257,23 +269,15 @@ struct PanelSurface: ViewModifier {
 /// Always opaque over the photo. The window's finished still moves with the panel.
 private struct FloatingLight: View {
     let appearance: WorkspaceAppearance
+    var rim = false
     @Environment(WorkspaceStill.self) private var still: WorkspaceStill?
 
     var body: some View {
         let shell = appearance == .shell
-        (shell ? Color(white: 42 / 255) : appearance.frame.background).overlay {
+        (shell ? Color(white: 42 / 255) : rim ? Color(white: 90 / 255) : appearance.frame.background).overlay {
             if let sample = still?.sample, sample.appearance == appearance {
                 let panel = Image(decorative: sample.panel, scale: 1).resizable()
-                if shell { panel }
-                else {
-                    panel.mask {
-                        HStack(spacing: 0) {
-                            LinearGradient(colors: [.white, .white.opacity(0.14)], startPoint: .leading, endPoint: .trailing).frame(width: 10)
-                            Color.white.opacity(0.14)
-                            LinearGradient(colors: [.white, .white.opacity(0.14)], startPoint: .trailing, endPoint: .leading).frame(width: 10)
-                        }
-                    }
-                }
+                panel.interpolation(.high).opacity(shell ? 1 : rim ? 0.72 : 0.08)
             }
         }
     }

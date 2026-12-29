@@ -20,7 +20,7 @@ struct FirstProject: View {
                     .multilineTextAlignment(.center).padding(.horizontal, 8)
             }
             .frame(width: layout.picture_width, height: layout.picture_height)
-            .modifier(PanelSurface(kind: .floating))
+            .modifier(PanelSurface(kind: .drop))
             .padding(8)
             .overlay { if projects.dropping { RoundedRectangle(cornerRadius: Style.plateRadius).strokeBorder(Color.active, lineWidth: 1.5) } }
             .contentShape(Rectangle())

@@ -500,14 +500,14 @@ private struct ImportPhotos: NSViewRepresentable {
             } else {
                 symbol(failed ? symbols.warning : symbols.photo, at: CGPoint(x: photo.midX, y: photo.midY))
             }
-            let square = CGRect(x: 6, y: 8, width: 20, height: 20)
+            let square = CGRect(x: 8, y: 8, width: 20, height: 20)
             NSColor.white.set()
             if checked {
                 path(square, Style.radius).fill()
                 let tick = NSBezierPath()
-                tick.move(to: CGPoint(x: 10, y: 18))
-                tick.line(to: CGPoint(x: 15, y: 13))
-                tick.line(to: CGPoint(x: 22, y: 23))
+                tick.move(to: CGPoint(x: 12, y: 18))
+                tick.line(to: CGPoint(x: 17, y: 13))
+                tick.line(to: CGPoint(x: 24, y: 23))
                 tick.lineWidth = 2.6
                 tick.lineCapStyle = .round
                 tick.lineJoinStyle = .round

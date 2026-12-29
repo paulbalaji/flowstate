@@ -58,6 +58,7 @@ struct SettingsPicker: View {
         .font(.system(size: 12)).buttonStyle(StudioButtonStyle())
         .toggleStyle(StudioToggleStyle()).frame(width: renaming ? 540 : 676)
         .dialogueSurface()
+        .offset(y: syncing && appearance == .islands ? -8 : 0)
         // Ticks nobody has changed yet follow an edit that lands behind the dialogue.
         .onChange(of: lib.startingGroups) { old, new in if groups == old { groups = new } }
     }
@@ -68,6 +69,7 @@ struct SettingsPicker: View {
                 if let source = lib.sheetSource {
                     FrameView(engine: lib.viewer, photo: source, edge: 640, originalRevision: lib.revision(for: source))
                         .frame(width: 72, height: 48).photoWell()
+                        .clipShape(RoundedRectangle(cornerRadius: appearance.thumbnailRadius))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(saving ? "\(action) Preset" : syncing ? "Sync settings" : "Copy settings")
