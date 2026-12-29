@@ -288,7 +288,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
     } else |_| if (@import("iphone_dng.zig").parse(data)) |input| {
         if (options.imported or options.detail) return 8;
         const phone = @import("iphone_frame.zig");
-        const camera = phone.cameraFrame(allocator, &input) catch return 5;
+        const camera = phone.cameraFrame(allocator, &input) catch |err| return if (err == error.UnsupportedJxl) 1 else 5;
         const calibration = @import("raw_iphone.zig").Calibration.init(data, &input, camera) catch {
             allocator.free(camera);
             return 5;

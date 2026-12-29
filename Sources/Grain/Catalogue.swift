@@ -151,7 +151,7 @@ package struct PathKey: Hashable, Codable, Sendable {
 }
 
 /// Leaves a value out of the saved record.
-@propertyWrapper package struct Unsaved: Codable, Sendable {
+@propertyWrapper package struct Unsaved: Equatable, Codable, Sendable {
     package var wrappedValue: Int?
     package init(wrappedValue: Int?) { self.wrappedValue = wrappedValue }
 }
@@ -164,12 +164,12 @@ extension KeyedDecodingContainer {
     func decode(_: Unsaved.Type, forKey _: Key) throws -> Unsaved { Unsaved(wrappedValue: nil) }
 }
 
-package struct Photo: Identifiable, Codable, Sendable {
+package struct Photo: Equatable, Identifiable, Codable, Sendable {
     // A grid snapshot copies a list of references. Swift's copy-on-write
     // array gives each changed photo its own record, including across tasks.
     private var record: [Record]
 
-    private struct Record: Codable, Sendable {
+    private struct Record: Equatable, Codable, Sendable {
         var stack: Stack?
         var virtualCopy: String?
         var copyName: String?
@@ -223,7 +223,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     package var copyName: String? { get { record[0].copyName } set { record[0].copyName = newValue } }
     var classicID: String? { get { record[0].classicID } set { record[0].classicID = newValue } }
     package var classicNote: Preset.Effect? { get { record[0].classicNote } set { record[0].classicNote = newValue } }
-    package struct Snapshot: Codable, Identifiable, Sendable {
+    package struct Snapshot: Equatable, Codable, Identifiable, Sendable {
         package let id: UUID
         package var name: String
         package internal(set) var edits: Edits
@@ -271,7 +271,7 @@ package struct Photo: Identifiable, Codable, Sendable {
 
     package fileprivate(set) var url: URL { get { record[0].url } set { record[0].url = newValue } }
     // Classic imports can start offline. An interrupted Add always has a stamp.
-    struct Pending: Codable, Sendable {
+    struct Pending: Equatable, Codable, Sendable {
         let stamp: FileStamp?
         let credit: String
         var capture: String?

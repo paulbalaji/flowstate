@@ -65,7 +65,7 @@ In our [0.3.0 comparisons](https://github.com/paulbalaji/flowstate/blob/v0.3.0/R
 
 </details>
 
-iPhone 18 Pro RAWs saved with JPEG XL no longer turn nearly black as they did in 0.8.1. flowstate redraws previews for all RAWs from this phone once.
+iPhone 18 Pro RAWs saved with JPEG XL no longer turn nearly black as they did in 0.8.1. flowstate redraws previews for all RAWs from this phone once. While the original is offline, flowstate uses the camera thumbnail if available.
 
 On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. For Bayer DNGs, flowstate skips optional lens corrections it cannot apply and keeps the others. If a required correction is unavailable, flowstate explains why the photo cannot open. Front camera files and colour accuracy on the newer file types remain unverified.
 
@@ -203,7 +203,7 @@ Use **+** beside **Glow** to add Diffusion, Bloom, Halation, Motion or Streak. C
 
 In Develop, **Previous** (⌥⌘V) applies the previous photo’s settings to the current photo, even with several selected. Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You choose which settings to include and can save that list as a subset. Copy and Sync start with the changes on this photo except Heal, masks, crop and 90° turns. Choosing Heal or Masking adds new repairs or masks once and keeps existing ones. Auto Sync leaves repairs alone. **Modified** restores that selection. White Balance only transfers between RAW photos or between finished pictures.
 
-**Auto Sync** applies each change to the selection and switches off when you leave Develop. Temp and Tint move separately. If the other RAW’s As Shot balance is still unknown, that adjustment is skipped. Choosing White Balance in Copy or Sync transfers both values. A glow slider moves only the same glow on each photo, or adds that glow where there is none. Adding or deleting a glow does the same on all of them. Presets, Paste, Sync and Auto Sync skip offline photos and tell you how many they skipped.
+**Auto Sync** applies each change to the selection and switches off when you leave Develop. The switch takes effect when you finish a drag or save a crop. Changing collections keeps the crop’s selection. Choosing photos yourself changes it. Temp and Tint move separately. If the other RAW’s As Shot balance is still unknown, that adjustment is skipped. Choosing White Balance in Copy or Sync transfers both values. A glow slider moves only the same glow on each photo, or adds that glow where there is none. Adding or deleting a glow does the same on all of them. Presets, Paste, Sync and Auto Sync skip offline photos and tell you how many they skipped.
 
 With Auto Sync on, each photo keeps its own mask parts. Adding a part puts it last on each matching mask. **Subtract** takes it out of that photo’s selection and **Intersect** keeps only the overlap. Moving or deleting a part affects just that part. Older imports numbered masks from the start of each preset, so they sync only while the masks still match.
 

@@ -34,6 +34,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Loading a nearby thumbnail or checking another photo’s white balance keeps the open RAW available at 100%, even offline. Dragging a slider on another photo no longer shows the previous photo’s detail.
 - Develop stays responsive while Grid opens RAWs on a slow drive. The edited photo appears sooner when you return to Grid.
 - Grid, import and export keep making progress while you drag a slider or paint a mask.
+- flowstate reports unsupported JPEG XL bit depths in iPhone RAWs instead of showing the wrong brightness.
+- Resuming an interrupted move from 0.9.0 can now pick up Photos without making a second copy. Projects you removed stay off the list.
+- Offline iPhone 18 Pro RAWs keep their saved edits on screen, including on Projects. For unedited photos, the camera thumbnail replaces a black preview from 0.8.1.
+- Crop uses the Auto Sync switch when you save. Changing collections or clicking **Try Again** keeps the photos you chose.
+- Repeating a rating or flag, or leaving Crop by marking a photo, no longer adds an empty Undo step.
+- Before replacing a DNG, flowstate warns you about Lightroom edits saved inside it. A note saying there was no crop no longer triggers the warning.
 
 ## [0.9.0] - 2026-12-29
 

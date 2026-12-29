@@ -96,6 +96,8 @@ package struct ProjectList: Sendable {
         /// Set while a project opens. Still set at the next start, that project never got as far as Library.
         var opening: UUID?
         var projects: [ProjectRecord]
+        // Identifies the staged file until Photos and its backup are listed.
+        var publishing: ProjectIdentity?
     }
 
     package let folder: URL
@@ -222,16 +224,25 @@ package struct ProjectList: Sendable {
         }.map(\.element)
     }
 
+    var publishing: ProjectIdentity? { saved.publishing }
+
+    mutating func willPublish(_ staged: URL) throws {
+        guard let identity = ProjectIdentity(at: staged) else { throw Failure("Couldn’t identify the new project.") }
+        saved.publishing = identity
+        try write()
+    }
+
     /// Keep the position, opening date and picture when a file changes location.
     mutating func replaceEarlier(with file: URL?, replacing missing: ProjectRecord.ID? = nil) throws {
         let index = saved.projects.firstIndex { $0.file.lastPathComponent == EarlierProject.name }
             ?? saved.projects.firstIndex { $0.id == missing }
-        guard index != nil || file != nil else { return }
+        guard index != nil || file != nil || saved.publishing != nil else { return }
+        saved.publishing = nil
         let previous = index.map { saved.projects.remove(at: $0) }
         if let file {
             let identity = ProjectIdentity(at: file)
             if let identity, saved.projects.contains(where: { $0.file.path == file.path && $0.identity == identity }) {
-                if previous != nil { try write() }
+                try write()
                 return
             }
             var record = previous ?? ProjectRecord(file)

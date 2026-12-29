@@ -12,7 +12,8 @@ import SQLite3
 
 @MainActor func checkQuitSave(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
-    try retryNumber(root.appending(path: "Typing"))
+    try retryNumber(root.appending(path: "Typing"), crop: false)
+    try retryNumber(root.appending(path: "Typing Angle"), crop: true)
     var failures = [String]()
     for fault in ["read-only", "moved", "locked", "normal"] {
         for tool in ["crop", "slider", "mask", "number"] {
@@ -115,15 +116,20 @@ import SQLite3
     guard tool == "mask" ? saved.masks != nil : saved == expected else { throw Failure("Quit lost the edit") }
 }
 
-@MainActor private func retryNumber(_ root: URL) throws {
+@MainActor private func retryNumber(_ root: URL, crop: Bool) throws {
     let lib = try localLibrary(root, count: 3)
     lib.change([lib.photos[1].id]) { $0.albums.insert("Other") }
     lib.selected = [lib.photos[0].id, lib.photos[2].id]
     lib.autoSync = true
     let stage = try Stage(lib), window = stage.window
     defer { stage.close() }
-    try waitFor("No Exposure") { stage.spoken.frame("Exposure").width > 0 }
-    let frame = window.convertFromScreen(stage.spoken.frame("Exposure"))
+    if crop {
+        print("Auto Sync · first and third, R, Angle 2, read-only, Other, reconnect, Try Again")
+        try stage.key(15, "r")
+    }
+    let control = crop ? "Crop, Angle" : "Exposure"
+    try waitFor("Missing " + control) { stage.spoken.frame(control).width > 0 }
+    let frame = window.convertFromScreen(stage.spoken.frame(control))
     try window.click(CGPoint(x: frame.maxX - 18, y: frame.midY))
     try waitFor("No number field") { window.firstResponder is NSTextView }
     try stage.key(19, "2")
@@ -136,7 +142,9 @@ import SQLite3
     }
     guard chmod(folder.path, 0o755) == 0 else { throw Failure("Cannot restore permissions") }
     try stage.click("Try Again")
-    guard lib.error == nil, try lib.catalogue.load().map(\.edits.exposure) == [2, 0, 2] else {
-        throw Failure(lib.error ?? "Try Again didn’t save Exposure on the original selection")
+    let saved = try lib.catalogue.load()
+    let values = saved.map { crop ? -($0.edits.framing?.angle ?? 0) : $0.edits.exposure }
+    guard lib.error == nil, values == [2, 0, 2], saved.map(\.edits) == lib.photos.map(\.edits) else {
+        throw Failure(lib.error ?? "Try Again didn’t save " + control + " on the original selection: \(values)")
     }
 }

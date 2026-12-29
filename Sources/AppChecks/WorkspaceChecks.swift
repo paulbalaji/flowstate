@@ -259,11 +259,19 @@ import os
         try checkMasks(root)
         print("PASS Masking drags, sliders, keys, Copy, Previous, Auto Sync, newer records and Undo")
         let walks = CropWalks(root: root)
+        check("Undo after a mark leaves Crop") { try checkUndoAfterCrop(root) }
+        check("Leaving Crop with Auto Sync") { try checkCropSelection(root) }
         check("a turn with Auto Sync leaves the other crops alone") { try walks.turnWithAutoSync() }
         check("Esc puts a dragged angle back") { try walks.escapeInAngle() }
         check("Export waits for a crop that could not be saved") { try walks.refusedCrop() }
         check("crops for photos of unknown orientation never hold up the window") { try walks.unknownOrientation() }
         check("a silent drive leaves its photos unchanged") { try walks.silentDrive() }
+        check("generated edits keep Undo, the saved project and other photos intact") {
+            // 40 switches off Auto Sync in Crop. 60071 repeats a mark.
+            try runEditSequences(count: 13, seed: 1) == 0 && runEditSequences(count: 1, seed: 40) == 0 &&
+                runEditSequences(count: 1, seed: 60071) == 0
+        }
+        check("generated Adds, exports and project changes keep edits and never stand still") { try runOrderSequences(count: 10, seed: 1) == 0 }
         check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
         check("a crop that could not be saved keeps Redo") { try walks.failedCropKeepsRedo() }
         check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }

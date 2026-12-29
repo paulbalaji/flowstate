@@ -1,3 +1,4 @@
+import AppKit
 @testable import Flowstate
 import Foundation
 import Grain
@@ -31,10 +32,32 @@ import Grain
             // In twos and threes that take as long as each other on GitHub. Two of the longest and a third slow each other down.
             let parts = workspace(arguments[1])
             exit(sideBySide([[parts[0], controls[3]], [controls[0], controls[2]], [parts[1], parts[2], controls[1]]]))
+        case "sequences" where arguments.count == 3, "orders" where arguments.count == 3:
+            // Before a release: AppChecks sequences 1000 1 and AppChecks orders 300 1
+            guard let count = Int(arguments[1]), count >= 0, let seed = UInt64(arguments[2]), seed <= UInt64.max - UInt64(count),
+                  count > 0 || ProcessInfo.processInfo.environment["REPLAY"] != nil else {
+                print("Expected a count and starting seed")
+                exit(2)
+            }
+            exit(sequences(arguments[0], count, seed: seed))
         default:
             print("Usage: AppChecks workspace flowstate.app | AppChecks controls | AppChecks everything flowstate.app")
             exit(2)
         }
+    }
+}
+
+@MainActor private func sequences(_ kind: String, _ count: Int, seed: UInt64) -> Int32 {
+    reportCrashesHere()
+    Watchdog.shared.start()
+    setvbuf(stdout, nil, _IOLBF, 0)
+    let home = FileManager.default.temporaryDirectory.appending(path: "home-" + UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: home) }
+    guard setenv("FLOWSTATE_HOME", home.path, 0) == 0, keepSettings(in: home) else { print("FAIL The settings are not separate"); return 1 }
+    _ = NSApplication.shared.setActivationPolicy(.prohibited)
+    do { return try (kind == "orders" ? runOrderSequences(count: count, seed: seed) : runEditSequences(count: count, seed: seed)) == 0 ? 0 : 1 } catch {
+        print("FAIL \(error.localizedDescription)")
+        return 1
     }
 }
 

@@ -17,7 +17,7 @@
 - Before 1.0, `EarlierProject` gives SQLite a private copy of the earlier database and its journal. SQLite copies every page and checks integrity. Missing paint stays a warning on the affected photo.
 - The wall hides the earlier entry but saves it until a checked project takes its place. Only then, with a separate backup, can the old file go. A link leaves its target intact. Read-only originals stay in place.
 - Publishing a name does not put it on disk. Flush the project, backup and list before removing the earlier file, and their folders where supported. On a write error, keep the earlier file and retry on the next start.
-- On restart, reuse byte-identical copies without recovery files. To check, interrupt the move after publication and reopen. There should be one project, one backup and no unfinished copy.
+- On restart, reuse the project only when its file identity matches the one staged for the move, its contents still match and there are no recovery files. An interrupted 0.9.0 move has no identity. Recover it only from the private copy’s exact write time, with a single matching file and no later change to the file or list. Listing clears the identity, so a project removed from the list stays off it. To check, interrupt the move after publication and reopen. There should be one project, one backup and no unfinished copy.
 - Consolidating a journal releases the file lock. If the earlier file changed in place, leave it for the next start to check again. A restore can arrive in that gap.
 - Export checks the hash of the original before it renders. A photo whose drive is gone can still show its saved preview.
 - A photo keeps its identity while the project is open, also when its path changes.
@@ -63,7 +63,7 @@ All projects share the folder, and one of them may be on a drive that is offline
 
 Grid saves a finished 640 px JPEG at quality 0.94 when edits settle. Quick pictures and offline stand-ins never replace it.
 Incomplete masks have no saved key, so missing brush strokes in one project cannot affect a healthy copy. A saved JPEG needs an end marker.
-With the original connected, changed RAW edits can reuse an editable 2,048 px frame. Both kinds of extra preview share the smaller of 5 GB and 10% of free space in Application Support. Each write removes the oldest extras first if necessary.
+With the original connected, Grid can decode a RAW afresh or reopen its editable 2,048 px frame. The saved frame rounds samples to 13 bits before compression, so even with the same edits its thumbnail JPEG can differ from a fresh render. Both kinds of extra preview share the smaller of 5 GB and 10% of free space in Application Support. Each write removes the oldest extras first if necessary.
 
 ## Masks
 
@@ -119,6 +119,8 @@ Install [Zig 0.17.1](https://ziglang.org/download/) as in the [build instruction
 | `Scripts/check-response.sh` | On an idle Mac: 50 ms limit for Replace, Paste on 200 RAWs and Stop |
 | `Scripts/zig.sh timing -- raw RAW1 RAW2` | On an idle Mac: input to displayed frame in the front window. `browse`, `edit` and `panels` take at least four photos |
 | `Scripts/zig.sh bench` | Kernel speed |
+| `.build/AppChecks sequences 1000 1` | Before a release: 1000 generated runs of edits, crops, masks, stacks, Undo and refused writes, starting with seed 1. CI runs seeds 1 to 13, 40 and 60071 |
+| `.build/AppChecks orders 300 1` | Before a release: the same for Add, Copy, Export, previews and changes of project in every order. CI does 10. `REPLAY=file` repeats the steps that either prints |
 | `Scripts/real_files.py` | Before a release: one real photo per camera against [the last release](../Scripts/real_files.json) |
 
 Run AppChecks with `FLOWSTATE_BACKGROUND=1` and `FLOWSTATE_HOME` set to a temporary folder, and delete the folder afterwards. It needs somebody logged in on the screen.
