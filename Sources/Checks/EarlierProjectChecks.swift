@@ -7,7 +7,12 @@ extension Checks {
     static func moveEarlierProject() async throws {
         guard let path = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] else { throw Failure("The move needs a home of its own") }
         let home = URL(fileURLWithPath: path), step = CommandLine.arguments.dropFirst(2).first
-        try await EarlierProject.$reached.withValue({ if "\($0)" == step { kill(getpid(), SIGKILL) } }) {
+        try await EarlierProject.$reached.withValue({
+            guard "\($0)" == step else { return }
+            // The worker can reach retirement before the process dies.
+            guard kill(getpid(), SIGKILL) == 0 else { perror("kill"); exit(1) }
+            while true { pause() }
+        }) {
             _ = try await EarlierProject.move(ProjectList(home: home), to: home.appending(path: "Pictures/flowstate"))
         }
     }
@@ -36,14 +41,26 @@ extension Checks {
             let entry = list.opened(source, identity: ProjectIdentity(at: source), bookmark: nil)
 
             func start(until step: String? = nil) throws -> Bool {
+                let before = try FileStamp(source)
                 let child = Process()
+                let output = Pipe()
+                child.standardOutput = output
+                child.standardError = output
                 child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
                 child.arguments = ["--move-earlier"] + (step.map { [$0] } ?? [])
                 child.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path]) { $1 }
                 try child.run()
+                let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
                 child.waitUntilExit()
-                if step == nil { return child.terminationReason == .exit && child.terminationStatus == 0 }
-                return child.terminationReason == .uncaughtSignal && child.terminationStatus == SIGKILL
+                let stopped = step == nil ? child.terminationReason == .exit && child.terminationStatus == 0
+                    : child.terminationReason == .uncaughtSignal && child.terminationStatus == SIGKILL
+                let whole = step == nil || manager.contentsEqual(atPath: source.path, andPath: kept.path)
+                if !stopped || !whole {
+                    print("Move \(step ?? "finish"): \(child.terminationReason == .exit ? "exit" : "signal") \(child.terminationStatus), whole \(whole)", text)
+                    print("Before", before as Any, "after", try FileStamp(source) as Any, "kept", try FileStamp(kept) as Any)
+                }
+                if let step { try expect(whole, "a move killed when \(step) leaves the earlier file whole") }
+                return stopped
             }
             func moved(_ label: String) throws {
                 let files = try manager.contentsOfDirectory(atPath: folder.path).sorted()
@@ -91,7 +108,7 @@ extension Checks {
                 } else { try expect(!manager.fileExists(atPath: incoming.path), "the restored catalogue arrived during the move") }
                 try expect((try? Data(contentsOf: source)) == bytes, "moving an earlier project preserves a newly restored catalogue")
             } else if let step {
-                try expect(start(until: step) && manager.contentsEqual(atPath: source.path, andPath: kept.path), "a move killed when \(step) leaves the earlier file whole")
+                try expect(start(until: step), "the move stops with SIGKILL when \(step)")
                 try expect(start(), "the next start finishes a move killed when \(step)")
                 try moved("a move killed when \(step)")
             } else {
