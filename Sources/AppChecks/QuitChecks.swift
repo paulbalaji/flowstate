@@ -78,7 +78,13 @@ import SQLite3
     let file = lib.catalogue.file, folder = file.deletingLastPathComponent(), away = root.appending(path: "Away")
     guard tool == "mask" || expected != original, try lib.catalogue.savedPhotos()[0].edits == original else { throw Failure("No pending edit") }
     var question: NSAlert?
-    quitting.ask = { question = $0; return false }
+    var draggingAtWarning = false
+    quitting.ask = {
+        draggingAtWarning = lib.holdingDrag
+        window.loseRelease()
+        question = $0
+        return false
+    }
     func request() throws -> NSApplication.TerminateReply {
         guard try !window.handles(stage.keyEvent(12, "q", .command), in: lib) else { throw Failure("⌘Q missed the menu") }
         return try quitReply(quitting)
@@ -98,7 +104,13 @@ import SQLite3
             if fault == "moved" { try? FileManager.default.moveItem(at: away, to: folder) }
             sqlite3_close(writer)
         }
+        if fault == "moved", tool == "mask" {
+            // A write ahead of the stroke can fail before the button comes up.
+            try lib.catalogue.saves.submit("the project") { _ in }
+            try waitFor("No earlier save failure") { lib.saveFailure != nil }
+        }
         let reply = try request()
+        guard !draggingAtWarning else { throw Failure("Quit took the mouse release and left a drag active") }
         var discard = false
         if reply == .terminateCancel, tool == "crop" {
             if fault == "locked" {

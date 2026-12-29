@@ -1149,11 +1149,9 @@ struct Workspace: View {
     }
 
     private func handle(_ event: NSEvent) -> Bool {
-        // The question before quitting can take the release and then keep the app open. Any other release can get
-        // lost too, and the next key finds the button up. Nothing here keeps ⌘Q from the menu.
-        let quits = event.modifierFlags.contains(.command) && event.characters(byApplyingModifiers: .command) == "q"
-        if lib.keyboard.drag != nil, quits || !lib.keyboard.buttonDown() { lib.releaseSlider() }
-        if quits { lib.masks.finishPick(); lib.masks.stopPicking(); return false }
+        // Let the menu take Quit. Any other key can find a lost slider release.
+        if event.modifierFlags.contains(.command), event.characters(byApplyingModifiers: .command) == "q" { return false }
+        if lib.keyboard.drag != nil, !lib.keyboard.buttonDown() { lib.releaseDrag() }
         if let trial = lib.presetTrial, lib.error == nil, [36, 76].contains(event.keyCode) {
             let modifiers = event.modifierFlags.intersection([.command, .shift, .control, .option])
             if modifiers == .command {

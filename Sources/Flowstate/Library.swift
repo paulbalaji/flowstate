@@ -304,7 +304,7 @@ final class Library {
 
     /// Saves what the open tool did so far. Only Escape and Cancel throw a crop away. False if it could not be saved.
     @discardableResult
-    func keepTool() -> Bool {
+    func keepTool(commitCrop: Bool = true) -> Bool {
         let slider = keyboard.drag != nil && (!presenting || saveFailure != nil)
         guard slider || toolOpen || masking && (masks.dragging || masks.sliding || masks.renaming != nil) else { return true }
         // A command such as Paste can finish a gesture in the same event.
@@ -327,11 +327,11 @@ final class Library {
         }
         guard cropTool else { return error == nil }
         // Undo of single drags ends here, so the last one needs no step.
-        leaving = true
+        leaving = commitCrop
         crop.release()
         crop.finish()
         leaving = false
-        guard let pending = pendingCrop, let active else { return true }
+        guard commitCrop, let pending = pendingCrop, let active else { return true }
         // The steps go before the saved crop takes their place in Undo.
         pendingCrop = nil
         guard let updated = cropped(active, with: pending.edits) else { return true }
@@ -644,11 +644,12 @@ final class Library {
     }
 
     /// Whatever the same event does next is an Undo step of its own.
-    func releaseSlider() {
+    func releaseDrag() {
         let previous = ownUndoStep
         ownUndoStep = true
         defer { ownUndoStep = previous }
-        keyboard.drag?.release()
+        if let drag = keyboard.drag { drag.release() }
+        else if holdingDrag { keepTool(commitCrop: false) }
     }
 
     /// A number typed into a slider belongs to the photo, or with Auto Sync the photos, it was typed for.

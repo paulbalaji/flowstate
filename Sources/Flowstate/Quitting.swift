@@ -62,6 +62,9 @@ struct UnfinishedWork {
         guard let library = projects?.library else { return .terminateNow }
         let request = UUID()
         pending = request
+        // Either question can take the mouse release, even if the user keeps the project open.
+        library.releaseDrag()
+        library.masks.stopPicking()
         guard let job = library.job, let work = library.unfinished, work.left > 0 else {
             return save(library, request)
         }
