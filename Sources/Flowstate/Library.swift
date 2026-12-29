@@ -70,7 +70,7 @@ final class Library {
                 // A filter or rating can take the photo away. Its crop is saved once the list has settled.
                 if let oldValue, let pendingCrop, undo?.isUndoing != true, undo?.isRedoing != true,
                    let slot = model.find(oldValue), let edits = cropped(photos[slot], with: pendingCrop.edits) {
-                    saveCrop(photos[slot], edits, to: pendingCrop.targets, queue: true)
+                    saveCrop(photos[slot], edits, to: pendingCrop.selection, queue: true)
                     DispatchQueue.main.async { [weak self] in
                         if self?.error == nil { self?.retryGesture() }
                     }
@@ -214,7 +214,7 @@ final class Library {
     // A collection can hide any part of the selection before the crop is saved.
     struct PendingCrop {
         let edits: Edits
-        let targets: Set<Photo.ID>
+        var selection: Set<Photo.ID>
     }
     private var pendingCrop: PendingCrop? { didSet { if pendingCrop == nil, oldValue != nil { forgetCropSteps() } } }
     @ObservationIgnored private(set) lazy var crop = CropSession(library: self)
@@ -234,8 +234,7 @@ final class Library {
         let prior = cropEdits, steps = cropSteps
         guard let current else { return }
         supersedeWaitingEdit(on: current)
-        let targets = pendingCrop?.targets ?? (sg_sync_selection(workspace, selected.contains(current)) ? selected : [current])
-        pendingCrop = PendingCrop(edits: edits, targets: targets)
+        pendingCrop = PendingCrop(edits: edits, selection: pendingCrop?.selection ?? selected)
         before = false
         guard !leaving else { return }
         let alone = startUndoStep()
@@ -315,7 +314,7 @@ final class Library {
         // The steps go before the saved crop takes their place in Undo.
         pendingCrop = nil
         guard let updated = cropped(active, with: pending.edits) else { return true }
-        saveCrop(active, updated, to: pending.targets, queue: false)
+        saveCrop(active, updated, to: pending.selection, queue: false)
         if error == nil { return true }
         pendingCrop = pending
         return false
@@ -337,7 +336,8 @@ final class Library {
     }
 
     private func saveCrop(_ photo: Photo, _ edits: Edits, to targets: Set<Photo.ID>, queue: Bool) {
-        if targets.count > 1 && !isGone(photo) {
+        // Like a slider release, use Auto Sync when the gesture is committed. Retries keep the resulting edits.
+        if targets.count > 1 && sg_sync_selection(workspace, targets.contains(photo.id)) && !isGone(photo) {
             apply(edits, raw: photo.isRaw, to: targets, from: photo, queue: queue)
         } else if queue {
             waitingEdits[photo.id] = edits
@@ -1377,6 +1377,7 @@ final class Library {
         guard !visible.isEmpty else { return }
         keepingCandidate = false
         selected = Set(visible.map(\.id))
+        pendingCrop?.selection = selected
         reconcileAnchor()
     }
 
@@ -1405,6 +1406,7 @@ final class Library {
         select(visible[place])
         guard current == visible[place].id else { return false }
         selected = shown
+        pendingCrop?.selection = selected
         return true
     }
 
@@ -1438,6 +1440,7 @@ final class Library {
         default: preconditionFailure("Unknown selection action")
         }
         current = id
+        pendingCrop?.selection = selected
         before = false
     }
 

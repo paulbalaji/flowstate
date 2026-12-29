@@ -13,9 +13,9 @@ import Grain
         return photo
     }
     // The same turn, committed by Return, leaving the photo or leaving for a collection.
-    for way in ["Return", "Right", "Finalists", "Other"] {
+    for way in ["Return", "Right", "Finalists", "Other", "Auto Sync off", "Auto Sync on", "Select All", "One"] {
         let modifier: NSEvent.ModifierFlags = way == "Right" ? .shift : .command
-        print("Auto Sync · G, Frame-0, \(modifier == .shift ? "Shift" : "Command")-click Frame-1, R, ⌥⇧⌘A, ⌘], \(way)\(way == "Other" ? ", Return" : "")")
+        print("Auto Sync · G, Frame-0, \(modifier == .shift ? "Shift" : "Command")-click Frame-1, R, \(way == "Auto Sync on" ? "" : "⌥⇧⌘A, ")⌘], \(way)\(way == "Other" ? ", Return" : "")")
         let catalogue = try Catalogue.fixture(at: root.appending(path: "Turn " + way))
         try catalogue.save(photos)
         let lib = try Library(catalogue: catalogue)
@@ -27,12 +27,17 @@ import Grain
         stage.window.passDoubleClickTime()
         try stage.click(photos[1].name, modifiers: modifier)
         try stage.key(15, "r")
-        try stage.key(0, "A", [.option, .command, .shift])
+        if way != "Auto Sync on" { try stage.key(0, "A", [.option, .command, .shift]) }
         try stage.key(30, "]", .command)
-        guard lib.active?.name == photos[1].name, lib.selected.count == 2, lib.autoSync, lib.cropTool,
+        guard lib.active?.name == photos[1].name, lib.selected.count == 2, lib.autoSync == (way != "Auto Sync on"), lib.cropTool,
               lib.cropEdits.turns == 1 else { throw Failure("No pending turn for two photos before \(way)") }
         switch way {
         case "Return": try stage.key(36, "\r")
+        case "Auto Sync off", "Auto Sync on", "Select All", "One":
+            if way == "Select All" { try stage.key(0, "a", .command) }
+            else if way == "One" { try stage.click("Frame 2 · " + photos[1].name) }
+            else { try stage.click("Auto Sync") }
+            try stage.key(36, "\r")
         case "Right": try stage.key(124, "\u{f703}", [.numericPad, .function])
         default:
             try stage.click(way)
@@ -42,8 +47,9 @@ import Grain
         }
         try waitFor("The active turn was lost after \(way)") { lib.photos[1].edits.turns == 1 || lib.error != nil }
         let screen = lib.photos.map(\.edits.turns), saved = try catalogue.load().map(\.edits.turns)
-        guard screen == [1, 1, 0], saved == screen else {
-            throw Failure("After \(way), expected [1, 1, 0], saw \(screen), saved \(saved)")
+        let expected = ["Auto Sync off", "One"].contains(way) ? [0, 1, 0] : way == "Select All" ? [1, 1, 1] : [1, 1, 0]
+        guard screen == expected, saved == screen else {
+            throw Failure("After \(way), expected \(expected), saw \(screen), saved \(saved)")
         }
         print("PASS Auto Sync turn via \(way)")
     }

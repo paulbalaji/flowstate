@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - flowstate reports unsupported JPEG XL bit depths in iPhone RAWs instead of showing the wrong brightness.
 - If moving an earlier project is interrupted, trying again keeps projects you removed off the list and leaves other copies alone.
 - Offline iPhone 18 Pro RAWs keep their saved edits on screen, including on Projects. For unedited photos, the camera thumbnail replaces a black preview from 0.8.1.
-- Auto Sync keeps turns and straightening on the photos you selected, even if you switch collections or need to click **Try Again**.
+- Crop uses the Auto Sync switch when you save. Changing collections or clicking **Try Again** keeps the photos you chose.
 - After rating or unflagging a photo with Crop open, Undo stops at your first change.
 - Before replacing a DNG, flowstate warns you about Lightroom edits saved inside it. A note saying there was no crop no longer triggers the warning.
 
