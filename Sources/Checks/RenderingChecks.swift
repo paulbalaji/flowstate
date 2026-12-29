@@ -140,6 +140,8 @@ extension Checks {
         let plain = try paintedMask(finished, follow: false)
         let disabled = try MaskSet.apply(.enable(mask: 0), to: guided).record
         let repair = try repairFixture(#"{"version":1,"orientation":1,"spots":[{"id":"a","mode":"clone","target":[0.2,0.3],"source":[0.5,0.6],"size":0.02}]}"#)
+        let invisible = try repairFixture(#"{"version":1,"orientation":1,"spots":[{"id":"a","mode":"clone","target":[0.2,0.3],"source":[0.5,0.6],"size":0.02,"opacity":0}]}"#)
+        add(6, both, "Follow Edges with Heal at zero opacity", false) { $0.masks = guided; $0.repairs = invisible }
         add(6, both, "Follow Edges alone", false) { $0.masks = guided }
         add(6, both, "disabled Follow Edges with Heal", false) { $0.repairs = repair; $0.masks = disabled }
         add(6, both, "plain brush with noise reduction", false) { finish([\.chroma: 70])(&$0); $0.masks = plain }

@@ -133,8 +133,9 @@ final class ImportSelection {
         }
         scanning = true
         let listing = listing, photos = lib.photos
-        // Apart from the audit under way, which can take minutes.
-        let audit = OriginalAudit(cache: lib.catalogue.previews, project: lib.catalogue.file)
+        // Use Add's receipts without waiting for the whole project to finish checking.
+        let audit = OriginalAudit(cache: lib.catalogue.previews, project: lib.catalogue.file,
+                                  receipts: lib.monitor?.receipts ?? [:])
         task = Task { [weak self] in
             do {
                 let (found, others) = try await Self.discover(roots) { count in

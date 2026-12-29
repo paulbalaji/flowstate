@@ -6,6 +6,11 @@ extension Library {
 
     func startMonitoring(receipts: OriginalAudit.Receipts = [:]) {
         guard !closed else { return }
+        // A second Add can replace a monitor that hasn't published the first one yet.
+        var receipts = receipts
+        if !receipts.isEmpty, let earlier = monitor?.receipts, !earlier.isEmpty {
+            receipts.merge(earlier) { latest, _ in latest }
+        }
         stopMonitoring()
         newPhotos = []
         possibleMoves = []
@@ -28,6 +33,7 @@ extension Library {
     static var settling = Duration.seconds(2)
     private weak var library: Library?
     private let audit: OriginalAudit
+    private(set) var receipts: OriginalAudit.Receipts
     let discovery: FolderDiscovery
     private var folderTask: Task<Void, Never>?
     private var pendingDiscovery = false
@@ -41,6 +47,7 @@ extension Library {
 
     init(_ library: Library, receipts: OriginalAudit.Receipts) {
         self.library = library
+        self.receipts = receipts
         discovery = FolderDiscovery(excluding: library.catalogue.previews)
         audit = OriginalAudit(cache: library.catalogue.previews, project: library.catalogue.file, receipts: receipts)
         orientation = NotificationCenter.default.addObserver(forName: OriginalAudit.Orientation.verified, object: nil, queue: nil) { [weak self] note in
@@ -159,6 +166,7 @@ extension Library {
                     library.showOriginalIssues(library.originalIssues.merging(early) { _, new in new })
                 }
                 guard !Task.isCancelled, let self, let library = self.library else { return }
+                receipts.removeAll()
                 if library.canUpdateOriginals {
                     let changed = try library.applyDNGUpdates(updates)
                     library.showOriginalIssues(issues)

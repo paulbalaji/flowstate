@@ -70,15 +70,19 @@ package actor OriginalAudit {
         return CacheKey(stamp: stamp, volume: volumes[device] ?? "")
     }
 
-    /// The originals that are still the files in the catalogue, from the last audit and without reading them.
-    /// One that the audit has yet to read isn't among them.
+    private func previousHash(_ url: URL, _ key: CacheKey, _ known: [CacheKey: String]) -> String? {
+        if let receipt = receipts[url], receipt.stamp == key.stamp { return receipt.hash }
+        return key.volume.isEmpty ? nil : known[key]
+    }
+
+    /// Match the current stamp against Add or the last completed audit without reading the original again.
     package func intact(_ photos: [Photo]) -> [URL: FileStamp] {
         let known = load()
         var volumes = [dev_t: String](), found = [URL: FileStamp]()
         for photo in photos {
             guard let stamp = try? FileStamp(photo.url) else { continue }
             let key = Self.key(photo.url, stamp, &volumes)
-            if !key.volume.isEmpty, known[key] == photo.digest { found[photo.url] = stamp }
+            if !key.volume.isEmpty, previousHash(photo.url, key, known) == photo.digest { found[photo.url] = stamp }
         }
         return found
     }
@@ -101,8 +105,7 @@ package actor OriginalAudit {
             do {
                 guard let stamp = try FileStamp(url) else { results[url] = .offline; continue }
                 let key = Self.key(url, stamp, &volumes)
-                let receipt = receipts[url]
-                let previous = receipt?.stamp == stamp ? receipt?.hash : (key.volume.isEmpty ? nil : known[key])
+                let previous = previousHash(url, key, known)
                 switch sg_check_original(stamp.placeholder, verifyAll, previous != nil, previous == photo.digest) {
                 case SG_ORIGINAL_OFFLINE: results[url] = .offline
                 case SG_ORIGINAL_HASH: pending.append((slot, key))

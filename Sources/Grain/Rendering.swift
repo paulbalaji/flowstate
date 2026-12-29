@@ -35,9 +35,14 @@ package struct Rendering: Codable, Hashable, Sendable {
         { photo, _ in photo.isRaw && photo.edits.masks?.changesExposure == true },
         // 7, in 0.10.0. Follow Edges used to replay on filtered or repaired pixels.
         { photo, _ in
-            guard photo.isRaw, photo.edits.rawColour.amount > 0 || photo.edits.repairs != nil,
-                  let record = photo.edits.masks, let book = record.book, let set = try? MaskSet(record) else { return false }
-            return withExtendedLifetime((book, set)) { sg_brush_changes_edges(book.handle, set.handle) }
+            guard photo.isRaw, let record = photo.edits.masks, let book = record.book, let set = try? MaskSet(record),
+                  withExtendedLifetime((book, set), { sg_brush_changes_edges(book.handle, set.handle) }) else { return false }
+            if photo.edits.rawColour.amount > 0 { return true }
+            guard let repairs = photo.edits.repairs else { return false }
+            return (try? repairs.withSpots { spots in
+                var item = sg_repair()
+                return (0..<repairs.count).contains { sg_spots_item(spots, $0, &item) && item.opacity > 0 }
+            }) == true
         }
     ]
 
