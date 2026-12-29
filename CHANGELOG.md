@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- In **Settings** or **View → Appearance**, choose **Islands** for separate panels, **Shell** for one continuous frame or **Glow** for edges lit by the photo. In all three, the Navigator outlines the part you see when you zoom in to develop a photo. **Dark** stays the default.
+- In **Settings** or **View → Appearance**, choose **Islands** for separate panels, **Shell** for one continuous frame or **Glow** for edges lit by the photo. In all four appearances, the Navigator outlines the part you see when you zoom in to develop a photo. **Dark** stays the default.
 
 ### Changed
 

@@ -155,6 +155,7 @@ struct HeadingMenu<Items: View>: View {
 
 /// Every line in the left panel: a mark or a chevron, a name, and a number at the right edge.
 struct SidebarRow: View {
+    @Environment(\.workspaceAppearance) private var appearance
     let title: String
     /// Folders are file names, so I, l and 0 must differ.
     var folder = false
@@ -187,7 +188,7 @@ struct SidebarRow: View {
                 if !note.isEmpty { Text(note).foregroundStyle(Color.warning).fixedSize() }
                 if let count {
                     Text(count.formatted() + (checking ? "…" : "")).font(.figures(Style.body)).fixedSize()
-                        .foregroundStyle(!enabled ? Color.disabledInk : selected ? .active : .quietInk)
+                        .foregroundStyle(!enabled ? Color.disabledInk : selected ? .active : appearance.caption)
                 }
             }
             .padding(.leading, Style.indent + inset)
@@ -263,6 +264,7 @@ struct SidebarRowBody<Label: View>: View {
 
 /// The last edits of this photo in this session.
 private struct EditHistory: View {
+    @Environment(\.workspaceAppearance) private var appearance
     let lib: Library
 
     var body: some View {
@@ -274,7 +276,7 @@ private struct EditHistory: View {
                             Text("Step \(steps.count - i)")
                             Spacer()
                             Text("\(steps[i].exposure.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false)))) EV")
-                                .font(.figures(Style.body)).foregroundStyle(Color.quietInk)
+                                .font(.figures(Style.body)).foregroundStyle(appearance.caption)
                         }.padding(.leading, Style.indent)
                     }.buttonStyle(SidebarRowStyle()).help("Go back to this edit")
                 }

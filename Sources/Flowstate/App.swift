@@ -311,7 +311,7 @@ struct Workspace: View {
     @Environment(\.workspaceAppearance) private var choice
     private var appearance: WorkspaceAppearance { state.full ? .dark : choice }
     private var showRegion: Bool {
-        appearance != .dark && lib.develop && state.zoom > 0 && !lib.cropTool && !lib.compare
+        !state.full && lib.develop && state.zoom > 0 && !lib.cropTool && !lib.compare
     }
     private var state: sg_workspace { lib.workspace }
     @ViewState private var visibleRegion = CGRect.zero
@@ -415,7 +415,7 @@ struct Workspace: View {
                     StudioForm {
                         VStack(alignment: .leading, spacing: 10) {
                             if !change.changedRAW.isEmpty || !change.uncertainRAW.isEmpty {
-                                Text("Estimates based on camera and file type").foregroundStyle(Color.quietInk)
+                                Text("Estimates based on camera and file type").foregroundStyle(appearance.caption)
                                 let changed = change.changedRAW.values.reduce(0, +)
                                 Text("\(changed) RAW photo\(changed == 1 ? "" : "s") may look different.")
                                 cameraCounts(change.changedRAW)
@@ -573,9 +573,8 @@ struct Workspace: View {
                             }
                         }
                         .overlay {
-                            if appearance == .shell || appearance == .glow {
-                                RoundedRectangle(cornerRadius: frame.radius, style: .continuous)
-                                    .strokeBorder(.white.opacity(0.6), lineWidth: 1)
+                            if appearance == .shell {
+                                FrameLip(shape: RoundedRectangle(cornerRadius: frame.radius, style: .continuous))
                                     .padding(.horizontal, max(0, frame.gap - layout.gap))
                                     .padding(.bottom, state.toolbar ? frame.gap : 0)
                                     .allowsHitTesting(false)
@@ -631,6 +630,7 @@ struct Workspace: View {
                     if state.strip, lib.current != nil { filmstrip(layout) }
                 }
                 .modifier(PanelSurface(appearance: appearance, dark: .well, edge: .bottom))
+                .background(appearance == .glow && state.toolbar ? frame.background : .clear)
                 .padding(.horizontal, frame.edge)
             }
         }
@@ -703,7 +703,7 @@ struct Workspace: View {
                             .buttonStyle(ToolButtonStyle(active: lib.before, word: true, width: nil)).help("Show the photo without your edits" + (lib.develop ? " (\\)" : ""))
                     }
                 } else {
-                    if !layout.compactToolbar { Text("Sort").foregroundStyle(Color.quietInk).padding(.leading, 6) }
+                    if !layout.compactToolbar { Text("Sort").foregroundStyle(appearance.caption).padding(.leading, 6) }
                     StudioPicker("Sort", selection: $lib.ordering, options: Ordering.allCases) { $0.rawValue }
                         .frame(width: 122)
                     if !layout.compactToolbar {
@@ -718,7 +718,7 @@ struct Workspace: View {
             Spacer(minLength: single ? nil : 0)
             HStack(spacing: spacing) {
                 if single {
-                    if lib.sampling && !layout.compactToolbar { Text("Click a neutral area").foregroundStyle(Color.quietInk) }
+                    if lib.sampling && !layout.compactToolbar { Text("Click a neutral area").foregroundStyle(appearance.caption) }
                     // Both choices, so the lit one says how the photo is shown. Works with the side panels closed.
                     HStack(spacing: 0) {
                         ForEach(0...2, id: \.self) { scale in
@@ -742,7 +742,7 @@ struct Workspace: View {
         .background {
             if appearance == .dark { Color.panel }
             else if appearance == .glow {
-                appearance.frame.background
+                Color.clear.modifier(PanelSurface(appearance: appearance, edge: .bottom))
             }
         }
     }
@@ -846,7 +846,7 @@ struct Workspace: View {
             }.buttonStyle(ToolButtonStyle()).padding(.trailing, -7)
         }
         .buttonStyle(BareButtonStyle()).lineLimit(1).font(.system(size: 12))
-        .foregroundStyle(Color.quietInk).background(appearance == .dark ? Color.well : .clear)
+        .foregroundStyle(appearance.caption).background(appearance == .dark ? Color.well : .clear)
     }
 
     func stripCell(_ photo: Photo, number: Int, side: CGFloat) -> some View {
@@ -1110,9 +1110,8 @@ struct Workspace: View {
     private func tile(_ item: Photo, grid: WorkspaceLayout.Grid, trial: PresetTrial?, @ViewBuilder corner: () -> some View) -> some View {
         // In Try every photo counts the same, and the preset would mark nearly all of them as developed.
         let current = trial == nil && lib.current == item.id, selected = lib.selected.contains(item.id)
-        let mounted = appearance != .dark && trial == nil
         let text = current || selected ? Color.active : .restInk
-        let surface: Color = mounted ? appearance.mount(selected: selected) : current ? .mount : selected ? .selected : backdrop
+        let surface: Color = trial == nil ? appearance.mount(selected: selected) : selected ? .selected : backdrop
         let marks = gridMarks(item, grid: grid, surface: surface)
         let details = item.frameDescription(issue: lib.issue(for: item), export: lib.exporting[item.id], trying: trial != nil)
         return VStack(spacing: 0) {
@@ -1156,14 +1155,9 @@ struct Workspace: View {
         }
         .padding(.horizontal, 6).padding(.top, 5)
         .background {
-            if mounted {
+            if trial == nil {
                 Color.clear.modifier(PhotoMount(current: current, selected: selected, range: selected && lib.selectedRange))
-            } else if current || selected { surface }
-        }
-        .overlay {
-            if current && !mounted {
-                RoundedRectangle(cornerRadius: appearance.mountRadius).strokeBorder(.white, lineWidth: 3)
-            }
+            } else if selected { surface }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(details)

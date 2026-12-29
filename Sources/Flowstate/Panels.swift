@@ -32,6 +32,7 @@ struct Inspector: View {
     /// The room of a permanent scroll bar, as with a mouse. The panels leave it free also while there is no bar.
     /// The curve and the close-up are as high as they are wide. When the panels followed the width a bar left them,
     /// it made everything fit, went away and was needed again, forever. Bars that fade away take no room.
+    @Environment(\.workspaceAppearance) private var appearance
     @ViewState private var bar = Self.barRoom
     private static var barRoom: CGFloat {
         NSScroller.preferredScrollerStyle == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
@@ -57,6 +58,7 @@ struct Inspector: View {
 
     private func inspector(size: CGSize) -> some View {
         let width = max(0, size.width - bar)
+        let fade: CGFloat = lib.develop && (appearance == .islands || appearance == .glow) ? 22 : 0
         let layout = WorkspaceLayout.Inspector(size: size, panelWidth: width)
         return VStack(spacing: 0) {
             DraftContent { histogram(layout) }
@@ -88,6 +90,14 @@ struct Inspector: View {
                 if !lib.toolOpen { facts(layout) }
                 }
                 .frame(width: width).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, fade)
+            }
+            .overlay(alignment: .bottom) {
+                if fade > 0 {
+                    let ground = appearance == .glow ? appearance.frame.background : Color.panel
+                    LinearGradient(colors: [ground.opacity(0), ground], startPoint: .top, endPoint: .bottom)
+                        .frame(height: fade).allowsHitTesting(false)
+                }
             }
             if lib.develop {
                 HStack(spacing: 5) {
@@ -187,7 +197,7 @@ struct Inspector: View {
                         Spacer(minLength: 4)
                     }
                     DisclosureMark(open: histogramOpen)
-                }.foregroundStyle(Color.quietInk).frame(height: 27).contentShape(Rectangle())
+                }.foregroundStyle(appearance.caption).frame(height: 27).contentShape(Rectangle())
             }
             .help(histogramOpen ? "Hide the histogram" : "Show the histogram")
             .accessibilityLabel("Histogram, " + settings).accessibilityValue(histogramOpen ? "Expanded" : "Collapsed")
@@ -428,7 +438,7 @@ struct Inspector: View {
     }
 
     private func field(_ title: String) -> some View {
-        Text(title).foregroundStyle(Color.quietInk).frame(width: Style.axis - 7, alignment: .trailing)
+        Text(title).foregroundStyle(appearance.caption).frame(width: Style.axis - 7, alignment: .trailing)
     }
 
     @ViewBuilder private func detail(_ title: String, _ value: String) -> some View {

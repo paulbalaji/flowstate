@@ -136,7 +136,7 @@ struct TopBar: View {
                 } else {
                     // On the line that the words beside it stand on.
                     Text(" ").font(.system(size: Style.heading)).overlay(alignment: .centerFirstTextBaseline) {
-                        Wordmark(height: 10).foregroundStyle(window == .inactive ? Color.disabledInk : .quietInk)
+                        Wordmark(height: 10).foregroundStyle(window == .inactive ? Color.disabledInk : appearance.caption)
                     }.accessibilityHidden(true)
                 }
             }.allowsHitTesting(false)

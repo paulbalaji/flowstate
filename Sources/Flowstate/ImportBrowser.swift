@@ -193,7 +193,7 @@ struct ImportBrowser: View {
     }
 
     private func message(_ text: String) -> some View {
-        Text(text).font(.system(size: Style.body)).foregroundStyle(Color.quietInk)
+        Text(text).font(.system(size: Style.body)).foregroundStyle(appearance.caption)
             .fixedSize(horizontal: false, vertical: true).padding(.leading, Style.indent).padding(.vertical, 4)
     }
 

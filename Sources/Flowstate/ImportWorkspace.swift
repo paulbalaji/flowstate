@@ -229,7 +229,7 @@ struct ImportWorkspace: View {
                 mode("Add", enabled: false)
                 mode("Copy", enabled: true)
             }
-            Text(meaning).foregroundStyle(draft.importing.staysOnCard ? Color.ink : .quietInk)
+            Text(meaning).foregroundStyle(draft.importing.staysOnCard ? Color.ink : appearance.caption)
                 .fixedSize(horizontal: false, vertical: true)
             Hairline()
             Group {
@@ -300,9 +300,9 @@ struct ImportWorkspace: View {
     private func empty(_ height: CGFloat) -> some View {
         ScrollView {
             VStack(spacing: 12) {
-                Image(systemName: "folder.badge.plus").font(.system(size: 30)).foregroundStyle(Color.quietInk)
+                Image(systemName: "folder.badge.plus").font(.system(size: 30)).foregroundStyle(appearance.caption)
                 Text("Drop photos or a folder here").font(.system(size: Style.title, weight: .medium))
-                Text("Insert a card or choose a source on the left.").foregroundStyle(Color.quietInk)
+                Text("Insert a card or choose a source on the left.").foregroundStyle(appearance.caption)
                 Button("Choose files or folders…", action: chooseFiles)
                 if !lib.trackedFolders.isEmpty {
                     SectionTitle("Tracked folders").frame(maxWidth: .infinity, alignment: .leading).padding(.top)
@@ -335,11 +335,11 @@ struct ImportWorkspace: View {
                     else {
                         if let trackable = draft.trackable {
                             if lib.trackingIncludes(trackable) {
-                                Label("Tracked", systemImage: "checkmark").foregroundStyle(Color.quietInk).padding(Style.edge)
+                                Label("Tracked", systemImage: "checkmark").foregroundStyle(appearance.caption).padding(Style.edge)
                             } else {
                                 VStack(alignment: .leading, spacing: 6) {
                                     Toggle("Track this folder", isOn: $draft.track)
-                                    Text("New photos wait for your review").foregroundStyle(Color.quietInk)
+                                    Text("New photos wait for your review").foregroundStyle(appearance.caption)
                                 }.padding(Style.edge)
                             }
                         }
@@ -357,7 +357,7 @@ struct ImportWorkspace: View {
             }
             if let obstacle {
                 Text(obstacle).lineLimit(2).truncationMode(.middle).help(obstacle)
-                    .foregroundStyle(draft.message == nil && (shortage == nil || !copy) ? Color.quietInk : Color.warning)
+                    .foregroundStyle(draft.message == nil && (shortage == nil || !copy) ? appearance.caption : Color.warning)
                     .padding(.horizontal, Style.edge)
             }
             Button(action: submit) {
@@ -382,7 +382,7 @@ struct ImportWorkspace: View {
                 }
                 .frame(width: min(220, max(176, area.size.width * 0.16))).modifier(PanelSurface(appearance: appearance, edge: .leading))
                 if draft.roots.isEmpty && draft.message == nil {
-                    empty(area.size.height - 2 * appearance.frame.edge).modifier(PanelSurface(appearance: appearance, dark: .clear))
+                    empty(area.size.height - 2 * appearance.frame.edge).modifier(PanelSurface(appearance: appearance, dark: .clear, edge: .top))
                 } else {
                     ImportGrid(selection: selection, project: projects.title, checking: draft.checking)
                         .modifier(PanelSurface(appearance: appearance, dark: .well, neutral: true))

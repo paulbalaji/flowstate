@@ -17,9 +17,17 @@ enum WorkspaceAppearance: String, CaseIterable {
         switch self {
         case .dark: .well
         case .islands: Color(white: 64 / 255)
-        case .shell: Color(white: 0.02)
+        case .shell: Color(white: 28 / 255)
         case .glow: Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255)
         }
+    }
+
+    @MainActor var caption: Color { self == .shell ? .restInk : .quietInk }
+
+    @MainActor var sliderLabel: Color {
+        if self == .dark { return .restInk }
+        if self == .shell && !Contrast.shared.increased { return Color(white: 196 / 255) }
+        return .ink
     }
 
     @MainActor var frame: Frame {
@@ -116,9 +124,9 @@ struct WorkspaceLight: View {
                         Image(decorative: light, scale: 1).resizable()
                             .frame(width: rect.width, height: rect.height)
                             .offset(x: rect.minX, y: rect.minY)
-                            .opacity(0.28)
+                            .opacity(shell ? 0.16 : 0.35)
                     } else {
-                        LinearGradient(colors: [Color(white: 0.14), Color(white: 0.06)],
+                        LinearGradient(colors: [Color(white: shell ? 0.19 : 0.14), appearance.frame.background],
                                        startPoint: .topLeading, endPoint: .bottomTrailing)
                     }
                 }
@@ -144,20 +152,35 @@ struct WorkspaceLight: View {
     /// Soften the sample once, before SwiftUI stretches it across the window.
     private static func sample(_ image: CGImage, neutral: Bool) -> CGImage? {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: 12, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+              let context = CGContext(data: nil, width: 64, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
         guard let small = context.makeImage() else { return nil }
-        let light = CIImage(cgImage: small).transformed(by: CGAffineTransform(scaleX: 32, y: 32))
-        let soft = light.clampedToExtent().applyingGaussianBlur(sigma: 24)
-        // The blur averages neighbouring colours. Keep the hue visible in low light.
-        let wash = soft.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: neutral ? 0 : 1.8])
-            .applyingFilter("CIGammaAdjust", parameters: ["inputPower": 0.65])
-        // At 28% over the frame even a white sky must leave quiet captions legible.
-        // Core Image works in linear light. 0.15 is sRGB 108 before compositing.
-        let result = neutral ? wash.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: log2(0.15)]) : wash
+        let light = CIImage(cgImage: small).transformed(by: CGAffineTransform(scaleX: 10, y: 10))
+        // At a 2640 px window these correspond to 120 px of blur and 24 px.
+        let soft = light.clampedToExtent().applyingGaussianBlur(sigma: neutral ? 29 : 6)
+        let wash = soft.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: neutral ? 0 : 1.2])
+            .applyingFilter("CIGammaAdjust", parameters: ["inputPower": neutral ? 0.4 : 0.55])
+        // In linear light, bound Shell to sRGB 28…177 before compositing over 28.
+        // In Glow cap the brightest edge, including a single saturated channel.
+        let result = neutral
+            ? wash.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: log2(0.44)])
+                .applyingFilter("CIColorClamp", parameters: ["inputMinComponents": CIVector(x: 0.012, y: 0.012, z: 0.012, w: 0)])
+            : wash.applyingFilter("CIColorClamp", parameters: ["inputMaxComponents": CIVector(x: 0.39, y: 0.39, z: 0.39, w: 1)])
         return renderer.createCGImage(result, from: light.extent)
+    }
+}
+
+struct FrameLip: View {
+    let shape: RoundedRectangle
+    @Environment(\.displayScale) private var scale
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let strong = contrast == .increased
+        shape.strokeBorder(.white.opacity(strong ? 1 : 0.25), lineWidth: strong ? 1 : 1 / scale)
+            .allowsHitTesting(false)
     }
 }
 
@@ -178,18 +201,15 @@ struct PanelSurface: ViewModifier {
         content
             .background {
                 if appearance == .dark || neutral { dark }
-                else if !joined || solid || strong { Color.panel }
-                else if appearance == .glow {
-                    if let edge { falloff(edge) }
-                    else { appearance.frame.background }
-                }
+                else if !joined || strong { Color.panel }
+                else if solid { appearance.frame.background }
+                else if appearance == .glow, let edge { falloff(edge) }
             }
             .clipShape(shape)
             .contentShape(shape)
             .overlay {
-                if appearance != .dark && (strong || neutral && appearance != .islands) {
-                    shape.strokeBorder(.white.opacity(strong ? 1 : 0.6), lineWidth: 1)
-                        .allowsHitTesting(false)
+                if appearance != .dark && (strong || neutral && appearance == .shell) {
+                    FrameLip(shape: shape)
                 }
             }
     }
@@ -198,7 +218,7 @@ struct PanelSurface: ViewModifier {
     /// out sit on the same opaque neutral ground regardless of the photograph.
     private func falloff(_ edge: Edge) -> some View {
         GeometryReader { area in
-            let depth = controlsAt ?? 40
+            let depth: CGFloat = edge == .leading ? 60 : min(controlsAt ?? 32, 32)
             let x = min(1, depth / max(1, area.size.width))
             let y = min(1, depth / max(1, area.size.height))
             let ends: (UnitPoint, UnitPoint) = switch edge {

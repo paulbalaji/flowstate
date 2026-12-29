@@ -139,9 +139,13 @@ private struct ExportStatus: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: result.symbol).font(.system(size: 14)).frame(width: 16)
-            Text(result.title).lineLimit(1)
+            if case .skipped = result {
+                Text(result.title).fontWeight(.semibold).foregroundStyle(Color.active)
+            } else {
+                Text(result.title)
+            }
         }
-        .font(.system(size: Style.body))
+        .font(.system(size: Style.body)).lineLimit(1)
         .accessibilityElement(children: .ignore).accessibilityLabel("Export status, " + result.description)
         .help(result.description)
     }

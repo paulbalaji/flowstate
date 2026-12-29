@@ -154,7 +154,7 @@ struct DevelopSlider: View {
                     Text(title)
                     Text(title).tracking(-0.5)
                 }
-                .foregroundStyle(!available ? Color.disabledInk : edited ? .active : appearance == .dark ? .restInk : .ink)
+                .foregroundStyle(!available ? Color.disabledInk : edited ? .active : appearance.sliderLabel)
                 .lineLimit(1)
                 // The slider that + and − move.
                 .background { if active { Color.clear.chip(.selected).padding(.horizontal, -4) } }
@@ -204,7 +204,7 @@ struct DevelopSlider: View {
                     } else {
                         hold(Text(unit == "°" ? readout + unit : readout).font(.figures(Style.body)).tracking(unit == "°" ? -0.5 : 0)
                             .fixedSize()
-                            .foregroundStyle(!available ? Color.disabledInk : edited ? .active : hoveringValue ? .ink : .quietInk)
+                            .foregroundStyle(!available ? Color.disabledInk : edited ? .active : hoveringValue ? .ink : appearance.caption)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                             .background(alignment: .trailing) {
                                 // Shows that the number can be typed or dragged.

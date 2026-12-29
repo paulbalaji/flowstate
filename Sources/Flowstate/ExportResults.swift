@@ -24,7 +24,7 @@ struct ExportProgress: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(lib.progressMessage).font(.figures(Style.heading))
                     ProgressView(value: lib.exportProgress)
-                    Text("You can keep editing in Develop.").foregroundStyle(Color.quietInk)
+                    Text("You can keep editing in Develop.").foregroundStyle(appearance.caption)
                     Hairline()
                     if let batch {
                         Text(batch.options.format.rawValue)
@@ -53,7 +53,7 @@ struct ExportResults: View {
             Text(summary.title).font(.system(size: Style.title, weight: .medium))
             Text(summary.counts).font(.figures(Style.body))
             Text(summary.folder.folderLabel).font(.fileName(Style.body)).lineLimit(1).truncationMode(.head)
-                .foregroundStyle(Color.quietInk).help(summary.folder.path)
+                .foregroundStyle(appearance.caption).help(summary.folder.path)
             if !summary.groups.isEmpty || !summary.details.isEmpty {
                 Hairline()
                 if !summary.groups.isEmpty {
@@ -62,7 +62,7 @@ struct ExportResults: View {
                         Spacer()
                         Text("Export")
                     }
-                    .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
+                    .font(.system(size: Style.small)).foregroundStyle(appearance.caption)
                 }
                 StudioForm {
                     VStack(alignment: .leading, spacing: Style.margin) {
@@ -75,7 +75,7 @@ struct ExportResults: View {
                                     HStack(alignment: .firstTextBaseline) {
                                         Text(item.source.name).help(item.source.url.path)
                                         Spacer()
-                                        Text(item.filename).foregroundStyle(Color.quietInk)
+                                        Text(item.filename).foregroundStyle(appearance.caption)
                                     }
                                     .font(.fileName(Style.body))
                                 }
