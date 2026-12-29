@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Adjustments respond faster at Fit on an open RAW with a saved brush stroke. With all masks off, full-size renders can also skip replaying the strokes.
 - At 100% and 200% on a RAW, linear and radial gradients keep fine detail while you adjust Exposure, colour, Texture or Sharpness, unless another edit needs the whole photo.
+- While you adjust a Brush or Subject mask at 100% or 200%, you see an enlarged preview until you release the slider.
 - At 100% and 200%, you can see the full detail of a RAW while dragging Grain or Colour Noise. Noise Reduction also keeps its detail at 200% once the area is ready.
 - Dragging sliders at 100% or 200% uses less memory when you move quickly between RAW photos.
 - Exporting a full-size JPEG from an edited JPEG uses less memory.
