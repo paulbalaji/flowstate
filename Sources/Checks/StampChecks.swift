@@ -73,7 +73,7 @@ extension Checks {
             try expect(try rendered.renderedFile?.verifiedURL() == output, "post-processing at \(step) ns")
 
             let copy = folder.appending(path: photo.name)
-            try Imaging.copyVerified(photo.url, to: copy, expected: photo.digest, flush: { fd in
+            try await Imaging.copyVerified(photo.url, to: copy, expected: photo.digest, flush: { fd in
                 try Imaging.flush(fd)
                 if files.fileExists(atPath: copy.path) { try roundFile(copy) }
             })
@@ -96,9 +96,9 @@ extension Checks {
             let moved = folder.appending(path: "Moved.JPG")
             try files.moveItem(at: copy, to: moved)
             try Data(contentsOf: photo.url).write(to: moved)
-            let moves = try VerifiedMove.verify([(recovered, moved)])
+            let moves = try await VerifiedMove.verify([(recovered, moved)])
             try roundFile(moved)
-            _ = try library.commitRelinks(moves)
+            _ = try await library.commitRelinks(moves)
             try expect(try library.load().first?.url == moved, "relink after verification at \(step) ns")
         }
     }

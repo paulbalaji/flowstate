@@ -175,7 +175,7 @@ import GrainZig
         ("relinked", { lib, photo in
             let next = photo.url.deletingLastPathComponent().appending(path: "Moved.jpg")
             try FileManager.default.moveItem(at: photo.url, to: next)
-            lib.applyRelinks([photo.url: try lib.catalogue.relink(photo, to: next)])
+            lib.applyRelinks([photo.url: try lib.catalogue.relinkForCheck(photo, to: next)])
         }),
         ("disconnected", { _, photo in try FileManager.default.removeItem(at: photo.url) }),
         ("replaced", { _, photo in try Data("something else".utf8).write(to: photo.url) }),

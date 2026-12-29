@@ -56,7 +56,7 @@ extension Checks {
         try library.save(burst)
         let moved = folder.appending(path: "Moved.jpg")
         try FileManager.default.moveItem(at: burst[0].url, to: moved)
-        _ = try library.relink(burst[0], to: moved)
+        _ = try await library.relink(burst[0], to: moved)
         let backup = folder.appending(path: "Bursts.flowstate")
         try await library.backup(to: backup)
         let saved = try Catalogue.project(backup, cache: folder.appending(path: "Preview")).load()

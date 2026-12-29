@@ -13,10 +13,10 @@ package actor ImportPreviews {
         images.totalCostLimit = 32 * 1024 * 1024
     }
 
-    package func thumbnail(_ url: URL) -> CGImage? {
+    package func thumbnail(_ url: URL) async -> CGImage? {
         guard !Task.isCancelled else { return nil }
         if let image = images.object(forKey: url as NSURL) { return image }
-        let thumbnail: CGImage? = try? PhotoBudget.reading(url) {
+        let thumbnail: CGImage? = try? await PhotoBudget.reading(url, .thumbnail) {
             // A damaged card can claim any size. ImageIO on macOS 15 crashes from 141 TB.
             guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 1 << 40,
                   let source = CGImageSourceCreateWithURL(url as CFURL, nil),

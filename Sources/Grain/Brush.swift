@@ -251,8 +251,7 @@ extension Imaging {
     package func savedGuide(_ photo: Photo) async throws -> BrushGuide? {
         guard photo.edits.masks?.book?.guided == true else { return nil }
         if photo.isRaw { return try await rawGuide(engine.brushSource(photo), digest: photo.digest) }
-        guard try Self.digest(photo.url) == photo.digest else { throw Failure("The original has changed since import.") }
-        let source = try decodePicture(photo.url)
+        let source = try await decodePicture(photo)
         let w = Int(source.extent.width), h = Int(source.extent.height)
         try checkMemory(w, h)
         return try brushGuide(w, h, guided: true) { source }
@@ -272,16 +271,15 @@ extension Imaging {
                 return try CanvasFrame(renderer: renderer, context: display, image: CIImage(cgImage: image))
             }
         } else {
-            let stamp = try FileStamp(photo.url)
-            guard try Self.digest(photo.url) == photo.digest else { throw Failure("The original has changed since import.") }
-            let source = try decodePicture(photo.url)
+            let stamp = try await FileStamp.read(photo.url)
+            let source = try await decodePicture(photo)
             let w = Int(source.extent.width), h = Int(source.extent.height)
             try checkMemory(w, h)
             let guide = try brushGuide(w, h, guided: true) { source }
             var samples = try proPhoto(source, w, h)
             try photo.edits.repairs?.apply(to: &samples, width: w, height: h, nativeEdge: max(w, h))
             let pixels = samples
-            guard try FileStamp(photo.url) == stamp else { throw Failure("The original has changed since import.") }
+            guard try await FileStamp.read(photo.url) == stamp else { throw Failure("The original has changed since import.") }
             session = try BrushSession(photo, guide: guide, target: target)
             let picture = try PicturePreview(source, samples: pixels, nativeEdge: max(w, h), repairs: photo.edits.repairs)
             if picture.opaque {

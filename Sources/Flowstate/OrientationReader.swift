@@ -21,7 +21,7 @@ final class OrientationReader: Sendable {
                 defer { waiting[drive] = first ? kept + photos : kept + old }
                 return waiting[drive] == nil
             }
-            if idle { DispatchQueue.global(qos: .utility).async { self.read(drive) } }
+            if idle { Task(priority: .utility) { await self.read(drive) } }
         }
     }
 
@@ -30,9 +30,9 @@ final class OrientationReader: Sendable {
         answers.withLock { $0.ready = [] }
     }
 
-    private func read(_ drive: String) {
+    private func read(_ drive: String) async {
         while let photo = next(drive) {
-            if let answer = autoreleasepool(invoking: photo.oriented) { send(answer) }
+            if let answer = try? await PhotoBudget.reading(photo.url, .separate(UUID()), { photo.oriented() }) { send(answer) }
         }
     }
 

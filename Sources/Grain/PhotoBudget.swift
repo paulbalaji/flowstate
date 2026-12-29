@@ -45,8 +45,9 @@ package struct PhotoBudget {
     private var screens = 0
     private var places = [UUID: Place]()
 
-    private struct Place {
-        let screen: Bool
+    fileprivate struct Place {
+        let work: Work
+        let limit: UInt64
         var cost: UInt64
     }
 
@@ -81,6 +82,7 @@ package struct PhotoBudget {
     private mutating func admit() -> [Request] {
         guard screens == 0, !waiting.isEmpty else { return [] }
         var ready = [Request]()
+        var grids = places.values.filter { $0.work == .grid }.count
         let mac = ProcessInfo.processInfo
         let serial = pressure || mac.isLowPowerModeEnabled || mac.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
         let slots = serial ? 1 : max(1, mac.activeProcessorCount / 2)
@@ -88,18 +90,20 @@ package struct PhotoBudget {
         _ = withUnsafeMutablePointer(to: &usage) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
         }
-        while running < slots, let next = waiting.first {
+        while running < slots, let index = waiting.firstIndex(where: { $0.work != .grid || grids < EngineQueue.limit }) {
+            let next = waiting[index]
             // Leave room for the canvas and caches. A large original can
             // always run alone, subject to the decoder's own size check.
             if running > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + next.bytes > next.limit { break }
-            take(next.id, Place(screen: false, cost: next.bytes))
-            ready.append(waiting.removeFirst())
+            take(next.id, Place(work: next.work, limit: next.limit, cost: next.bytes))
+            if next.work == .grid { grids += 1 }
+            ready.append(waiting.remove(at: index))
         }
         return ready
     }
 
     private mutating func count(_ place: Place, _ change: Int) {
-        if place.screen { screens += change } else { running += change }
+        if place.work == .screen { screens += change } else { running += change }
     }
 
     private mutating func take(_ id: UUID, _ place: Place) {
@@ -113,12 +117,15 @@ package struct PhotoBudget {
         fileprivate let id: UUID?
         @TaskLocal fileprivate static var current: UUID?
 
-        package func callAsFunction() {
-            guard let id else { return }
-            update {
-                guard let place = $0.places.removeValue(forKey: id) else { return }
+        package func callAsFunction() { _ = pause() }
+
+        fileprivate func pause() -> Place? {
+            guard let id else { return nil }
+            return update {
+                guard let place = $0.places.removeValue(forKey: id) else { return nil }
                 $0.count(place, -1)
                 $0.reserved -= place.cost
+                return place
             }
         }
 
@@ -137,96 +144,70 @@ package struct PhotoBudget {
         }
     }
 
-    // Only uninterruptible file work crosses this boundary. The caller keeps its
-    // actor, caches and defers. A late answer can never touch any of them.
-    private static let readers = OSAllocatedUnfairLock(initialState: [String: [UUID: Bool]]())
-
     // Passing a function itself as inout to withLock can wrap it in another
     // calling convention conversion on every read. Copy an immutable value.
-    private struct Probe: Sendable { let ask: @Sendable (URL) -> Void }
+    private struct Probe: Sendable {
+        var ask: @Sendable (URL) -> Void
+        var chunk: (@Sendable (Int) -> Void)?
+    }
     private static let probe = OSAllocatedUnfairLock(initialState: Probe(ask: { _ in }))
     package static var asking: @Sendable (URL) -> Void {
         get { probe.withLock { $0 }.ask }
-        set { probe.withLock { $0 = Probe(ask: newValue) } }
+        set { probe.withLock { $0.ask = newValue } }
+    }
+    package static var transferred: (@Sendable (Int) -> Void)? {
+        get { probe.withLock { $0 }.chunk }
+        set { probe.withLock { $0.chunk = newValue } }
     }
 
-    package static func outstanding(_ url: URL) -> Int {
-        readers.withLock { $0[Photo.drive(url)]?.count ?? 0 }
-    }
+    @TaskLocal package static var waitingForDrive: (@MainActor @Sendable (UUID, String?) -> Void)?
+    @TaskLocal fileprivate static var activity: OSAllocatedUnfairLock<ContinuousClock.Instant?>?
 
-    // A large file can take longer than a second. Count silence since the last chunk.
-    @TaskLocal private static var activity: OSAllocatedUnfairLock<Int?>?
-
-    static func progress() throws {
-        try activity?.withLock {
+    static func progress(_ bytes: Int = 0) throws {
+        guard let activity else { return }
+        if bytes > 0 { transferred?(bytes) }
+        try activity.withLock {
             guard $0 != nil else { throw CancellationError() }
-            $0 = 0
+            $0 = .now
         }
     }
 
-    package static func reading<T: Sendable>(_ url: URL, _ read: @escaping @Sendable () throws -> T) throws -> T {
+    package enum Read: Equatable {
+        case stamp, bytes(Int), digest(FileStamp), thumbnail, header, date(FileStamp?)
+        case separate(UUID)
+    }
+
+    package static func reading<T: Sendable>(_ url: URL, _ kind: Read = .separate(UUID()),
+                                    _ read: @escaping @Sendable () throws -> T) async throws -> T {
+        let turn = Turn(id: Turn.current)
+        let (reply, paused) = await OriginalReads.shared.ask(url, kind, turn, read)
         try Task.checkCancellation()
-        if activity != nil { try progress(); return try read() }
-        let drive = Photo.drive(url), id = UUID()
-        // A busy drive can still answer. Refuse only when *all* its readers
-        // have been left behind, never just because ten photos arrived at once.
-        while try !readers.withLock({ drives in
-            if let busy = drives[drive], busy.count == 10 {
-                if busy.values.allSatisfy({ $0 }) { throw Failure("The original is unavailable.") }
-                return false
-            }
-            drives[drive, default: [:]][id] = false
-            return true
-        }) {
+        if let paused, let id = turn.id {
+            _ = await start(paused.work, cost: paused.cost, limit: paused.limit, id: id)
             try Task.checkCancellation()
-            usleep(1000)
         }
-        let result = OSAllocatedUnfairLock<Result<T, Error>?>(initialState: nil)
-        let clock = OSAllocatedUnfairLock<Int?>(initialState: 0)
-        let done = DispatchSemaphore(value: 0)
-        let place = Turn.current, ask = asking
-        DispatchQueue.global(qos: .userInitiated).async {
-            let answer = Result {
-                try $activity.withValue(clock) {
-                    try Turn.$current.withValue(place) {
-                        ask(url)
-                        try progress()
-                        return try autoreleasepool(invoking: read)
-                    }
-                }
-            }
-            readers.withLock {
-                $0[drive]?[id] = nil
-                if $0[drive]?.isEmpty == true { $0[drive] = nil }
-            }
-            result.withLock { $0 = answer }
-            done.signal()
-        }
-        // The synchronous ImageIO and file APIs also serve synchronous callers.
-        // Never wait on the drive itself, or keep a lock across the wait.
-        while done.wait(timeout: .now() + .milliseconds(10)) == .timedOut {
-            let cancelled = Task.isCancelled
-            let left = clock.withLock { ticks in
-                ticks? += 1
-                guard cancelled || ticks == 100 else { return false }
-                ticks = nil
-                return true
-            }
-            if left {
-                readers.withLock { if $0[drive]?[id] != nil { $0[drive]?[id] = true } }
-                try Task.checkCancellation()
-                throw Failure("The original is unavailable.")
-            }
-        }
-        try Task.checkCancellation()
-        return try result.withLock { try $0!.get() }
+        return try reply.get()
+    }
+
+    package static func subscribers(_ url: URL) async -> Int { await OriginalReads.shared.subscribers(url) }
+
+    package static func outstanding(_ url: URL) async -> Int { await OriginalReads.shared.count(url) }
+
+    package static func unmounted(_ volume: URL) async { await OriginalReads.shared.unmounted(volume) }
+
+    package static func simulateSilence(_ duration: Duration) async {
+        await OriginalReads.shared.check(at: .now + duration)
     }
 
     static func start(_ work: Work, bytes: UInt64, memory: UInt64) async -> Turn {
-        let limit = limit(memory), cost = min(bytes, limit), id = UUID()
+        let limit = limit(memory)
+        return await start(work, cost: min(bytes, limit), limit: limit, id: UUID())
+    }
+
+    private static func start(_ work: Work, cost: UInt64, limit: UInt64, id: UUID) async -> Turn {
         if work == .screen {
             shared.withLock {
-                $0.take(id, Place(screen: true, cost: cost))
+                $0.take(id, Place(work: work, limit: limit, cost: cost))
             }
         } else {
             let admitted = await withTaskCancellationHandler {
@@ -259,7 +240,7 @@ extension Imaging {
         // picture, but a small PNG or JPEG can expand to a full frame.
         var pixels = Double(photo.width) * Double(photo.height)
         if photo.needsDetails, !photo.isRaw, !Task.isCancelled,
-           let size = try? PhotoBudget.reading(photo.url, { () -> Double? in
+           let size = try? await PhotoBudget.reading(photo.url, .header, { () -> Double? in
                guard let source = CGImageSourceCreateWithURL(photo.url as CFURL, nil),
                      let header = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
                      let width = header[kCGImagePropertyPixelWidth] as? Int,
@@ -277,5 +258,155 @@ extension Imaging {
         let release = await startPhoto(photo, work, bytesPerPixel: bytesPerPixel)
         defer { release() }
         return try await release.hold(isolation: isolation, draw)
+    }
+}
+
+// Only system calls occupy a thread. The actor owns the queue and subscribers,
+// never the bytes being filled. Requests for different facts about the same
+// file follow one another. Identical requests share the same immutable reply.
+private actor OriginalReads {
+    static let shared = OriginalReads()
+    private typealias Reply = Result<any Sendable, Error>
+
+    private struct Listener {
+        let turn: PhotoBudget.Turn
+        let notice: (@MainActor @Sendable (UUID, String?) -> Void)?
+        let finish: (Reply, PhotoBudget.Place?) -> Void
+        var paused: PhotoBudget.Place?
+        var notified = false
+    }
+
+    private final class Request {
+        let url: URL
+        let kind: PhotoBudget.Read
+        let read: @Sendable () throws -> any Sendable
+        let token = UUID()
+        let activity = OSAllocatedUnfairLock<ContinuousClock.Instant?>(initialState: .now)
+        var listeners = [UUID: Listener]()
+        var running = false
+
+        init(_ url: URL, _ kind: PhotoBudget.Read, _ read: @escaping @Sendable () throws -> any Sendable) {
+            self.url = url
+            self.kind = kind
+            self.read = read
+        }
+
+        func finish(_ id: UUID, _ result: Reply) {
+            guard let listener = listeners.removeValue(forKey: id) else { return }
+            if listener.notified, let notice = listener.notice { DispatchQueue.main.async { notice(id, nil) } }
+            listener.finish(result, listener.paused)
+        }
+    }
+
+    private var drives = [String: [Request]]()
+    private var timer: Task<Void, Never>?
+
+    func subscribers(_ url: URL) -> Int { drives[Photo.drive(url)]?.first { $0.url == url }?.listeners.count ?? 0 }
+
+    func count(_ url: URL) -> Int { drives[Photo.drive(url)]?.filter(\.running).count ?? 0 }
+
+    func ask<T: Sendable>(_ url: URL, _ kind: PhotoBudget.Read, _ turn: PhotoBudget.Turn,
+                          _ read: @escaping @Sendable () throws -> T) async -> (Result<T, Error>, PhotoBudget.Place?) {
+        let drive = Photo.drive(url), id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else { return continuation.resume(returning: (.failure(CancellationError()), nil)) }
+                let request: Request
+                if let shared = drives[drive]?.first(where: { $0.url == url && $0.kind == kind && !$0.listeners.isEmpty }) {
+                    request = shared
+                } else {
+                    request = Request(url, kind, read)
+                    drives[drive, default: []].append(request)
+                }
+                request.listeners[id] = Listener(turn: turn, notice: PhotoBudget.waitingForDrive) { reply, paused in
+                    let typed = reply.flatMap { value -> Result<T, Error> in
+                        guard let result = value as? T else { return .failure(Failure("Could not read the original.")) }
+                        return .success(result)
+                    }
+                    continuation.resume(returning: (typed, paused))
+                }
+                admit(drive)
+                if !request.running { request.listeners[id]?.paused = turn.pause() }
+            }
+        } onCancel: {
+            Task { await self.cancel(drive, id) }
+        }
+    }
+
+    private func cancel(_ drive: String, _ id: UUID) {
+        guard let request = drives[drive]?.first(where: { $0.listeners[id] != nil }) else { return }
+        request.finish(id, .failure(CancellationError()))
+        if request.listeners.isEmpty {
+            request.activity.withLock { $0 = nil }
+            if !request.running { remove(request, drive) }
+        }
+    }
+
+    func unmounted(_ volume: URL) {
+        let drive = Photo.drive(volume)
+        for request in drives.removeValue(forKey: drive) ?? [] {
+            request.activity.withLock { $0 = nil }
+            for id in request.listeners.keys { request.finish(id, .failure(POSIXError(.ENODEV))) }
+        }
+    }
+
+    private func admit(_ drive: String) {
+        guard let pending = drives[drive] else { return }
+        if timer == nil {
+            timer = Task {
+                while !drives.isEmpty {
+                    try? await Task.sleep(for: .milliseconds(200))
+                    check(at: .now)
+                }
+                timer = nil
+            }
+        }
+        var busy = Set(pending.filter(\.running).map(\.url))
+        for request in pending where !request.running {
+            if busy.count == 10 { break }
+            guard busy.insert(request.url).inserted else { continue }
+            request.running = true
+            let read = request.read, activity = request.activity, url = request.url, token = request.token
+            let place = request.listeners.values.first?.turn.id
+            DispatchQueue.global(qos: .userInitiated).async {
+                let reply = Result {
+                    try PhotoBudget.$activity.withValue(activity) {
+                        try PhotoBudget.Turn.$current.withValue(place) {
+                            PhotoBudget.asking(url)
+                            try PhotoBudget.progress()
+                            return try autoreleasepool(invoking: read)
+                        }
+                    }
+                }
+                Task { await self.done(drive, token, reply) }
+            }
+        }
+    }
+
+    private func done(_ drive: String, _ token: UUID, _ result: Reply) {
+        guard let request = drives[drive]?.first(where: { $0.token == token }) else { return }
+        for id in request.listeners.keys { request.finish(id, result) }
+        remove(request, drive)
+    }
+
+    private func remove(_ request: Request, _ drive: String) {
+        drives[drive]?.removeAll { $0 === request }
+        if drives[drive]?.isEmpty == true { drives[drive] = nil }
+        else { admit(drive) }
+    }
+
+    func check(at now: ContinuousClock.Instant) {
+        for (drive, requests) in drives {
+            for request in requests {
+                guard let last = request.activity.withLock({ $0 }), now - last >= .seconds(1) else { continue }
+                for (id, listener) in request.listeners {
+                    if listener.paused == nil { request.listeners[id]?.paused = listener.turn.pause() }
+                    if now - last >= .seconds(3), !listener.notified, let notice = listener.notice {
+                        request.listeners[id]?.notified = true
+                        DispatchQueue.main.async { notice(id, drive) }
+                    }
+                }
+            }
+        }
     }
 }

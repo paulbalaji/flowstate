@@ -24,6 +24,7 @@ import SwiftUI
     /// These could not be drawn. They stay out of every preset until Try is opened again.
     private(set) var failures = [Photo.ID: String]()
     private var changed = Set<Photo.ID>()
+    let driveWait = DriveWait()
     var message: String?
     private var planned: UUID?
     @ObservationIgnored private var plans = [UUID: [Change]]()
@@ -67,7 +68,7 @@ import SwiftUI
         self.viewer = viewer
         staggerRAWs = viewer.memory >= 24 << 30 && items.allSatisfy(Imaging.canReduce)
         self.issues = issues
-        stamps = Self.stamps(of: items)
+        stamps = Self.stamps(of: items, wait: driveWait)
         choose(preset)
     }
 
@@ -89,13 +90,21 @@ import SwiftUI
     @ObservationIgnored private var applying: Task<[FileStamp?], Never>?
 
     func currentStamps(at positions: [Int]) async -> [FileStamp?] {
-        let request = Self.stamps(of: positions.map { items[$0] })
+        let request = Self.stamps(of: positions.map { items[$0] }, wait: driveWait)
         applying = request
         defer { applying = nil }
         return await request.value
     }
 
-    private static func stamps(of items: [Photo]) -> Task<[FileStamp?], Never> { Task.detached { items.map { try? $0.askStamp() } } }
+    private static func stamps(of items: [Photo], wait: DriveWait) -> Task<[FileStamp?], Never> {
+        Task {
+            await PhotoBudget.$waitingForDrive.withValue(wait.update) {
+                var result = [FileStamp?]()
+                for photo in items where !Task.isCancelled { result.append(try? await photo.askStamp()) }
+                return result
+            }
+        }
+    }
 
     var showing: Preset? { temporary ?? pinned }
 
@@ -266,7 +275,7 @@ import SwiftUI
             admit()
         }
         try Task.checkCancellation()
-        return try await work()
+        return try await PhotoBudget.$waitingForDrive.withValue(driveWait.update) { try await work() }
     }
 
     // Going back to a preset, such as after a glance at another, needs no second drawing.
@@ -323,7 +332,7 @@ struct PresetTrialBar: View {
                     .disabled(!counts.can_apply).help("Apply to the included photos (⌘Return)")
             }
             .padding(10)
-            if let message = session.message {
+            if let message = session.driveWait.message ?? session.message {
                 Text(message).foregroundStyle(Color.warning).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10).padding(.bottom, 10)
             }

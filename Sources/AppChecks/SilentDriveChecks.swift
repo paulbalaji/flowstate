@@ -118,6 +118,31 @@ private final class TestDrive: Sendable {
         print("PASS Paste and Auto Sync on 50 photos never wait for a silent drive")
     }
 
+    do {
+        let (lib, _, _) = try open("Waiting", 1)
+        lib.stopMonitoring()
+        let photos = lib.photos, out = folder.appending(path: "Export")
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let batch = try result("Planning the export") {
+            try await lib.worker.prepareExport(photos, catalogue: photos, folder: out, options: ExportOptions())
+        }
+        let gate = DispatchSemaphore(value: 0)
+        PhotoBudget.asking = { url in
+            guard url == photos[0].url else { return }
+            Task { await PhotoBudget.simulateSilence(.seconds(4)) }
+            gate.wait()
+        }
+        defer { PhotoBudget.asking = { _ in }; gate.signal() }
+        lib.export(batch)
+        try waitFor("No drive named during Export") { lib.progressMessage == "Waiting for this Mac" }
+        lib.stopJob()
+        try waitFor("Stop waited for the drive") { lib.job == nil }
+        guard !lib.progressMessage.hasPrefix("Waiting for "), try FileManager.default.contentsOfDirectory(atPath: out.path).isEmpty else {
+            throw Failure("Cancelled export left a file or message")
+        }
+        print("PASS Export names the drive and Stop leaves while it is still asleep")
+    }
+
     let xmp = #"<r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:Exposure2012="+0.50"/></r:RDF>"#
     let preset = try Preset(url: folder.appending(path: "Light.xmp"), data: Data(xmp.utf8), source: SG_XMP)
     do {
@@ -140,11 +165,15 @@ private final class TestDrive: Sendable {
         lib.tryPreset(preset)
         guard let session = lib.presetTrial else { throw Failure("No Try") }
         try waitFor("Try is not ready") { session.summary.can_apply }
-        PhotoBudget.asking = { asked in if asked == url { silent.wait() } }
+        PhotoBudget.asking = { asked in
+            guard asked == url else { return }
+            Task { await PhotoBudget.simulateSilence(.seconds(4)) }
+            silent.wait()
+        }
         defer { PhotoBudget.asking = { _ in }; for _ in 0..<4 { silent.signal() } }
         lib.applyTrial()
         try nextTurn("Apply waits for a silent drive")
-        try waitFor("Try doesn’t say what it waits for") { session.message != nil }
+        try waitFor("Try doesn’t say what it waits for") { session.driveWait.message == "Waiting for this Mac" }
         guard lib.presetTrial === session, session.checking else { throw Failure("Apply went ahead without the drive") }
         lib.cancelPresentation()
         guard lib.presetTrial == nil else { throw Failure("Esc doesn’t leave Try while a drive says nothing") }
@@ -188,6 +217,10 @@ private final class TestDrive: Sendable {
         drive.speak(missing: [photo.url])
         try waitFor("No word about the missing original") { lib.status == "1 original is missing. Your edits are saved." }
         try expect(lib, [0.5, 0.5], "Creating a copy lost the original’s edit")
+        drive.speak()
+        try waitFor("A drive back before the first audit left its missing message") {
+            !lib.status.contains("original is missing")
+        }
     }
     do {
         let (lib, undo, drive) = try open("Close", 1)

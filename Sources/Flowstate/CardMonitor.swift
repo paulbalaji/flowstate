@@ -76,6 +76,7 @@ struct CardMonitor: ViewModifier {
             }
             .onReceive(notifications.publisher(for: NSWorkspace.didUnmountNotification)) { event in
                 guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+                Task { await PhotoBudget.unmounted(volume) }
                 refreshFolders(on: volume)
                 probes.removeValue(forKey: volume)?.cancel()
                 func removed(_ card: URL) -> Bool { card.path.utf8.elementsEqual(volume.path.utf8) }

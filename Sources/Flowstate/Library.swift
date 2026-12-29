@@ -823,6 +823,8 @@ final class Library {
     /// The photos of the last import that would make a stack or join one. Gone with the next action, not when
     /// something in the background updates the grid.
     private(set) var burstOffer: (photos: [Photo.ID], earlier: [Photo.ID], label: String)?
+    private var driveWait = DriveWait()
+    var progressMessage: String { job == nil ? status : driveWait.message ?? status }
     var status = "Ready" {
         didSet {
             exportedFolder = nil
@@ -917,7 +919,9 @@ final class Library {
         return changed
     }
 
-    func showOriginalIssues(_ issues: [URL: OriginalIssue]) {
+    func showOriginalIssues(_ issues: [URL: OriginalIssue], complete: Bool = true) {
+        // The drive can return between the edit and the very first audit.
+        if complete, !reportedMissing.isEmpty, reportedMissing.allSatisfy({ issues[$0] != .offline }) { unsay(status) }
         // A drive can go offline and return during one edit, while the
         // monitor is paused. Retry provisional RAW frames even then.
         originalRevision &+= 1
@@ -926,7 +930,6 @@ final class Library {
         if let active, issues[active.url] == .offline, !originalOffline, keepTool() { endTools() }
         // Loupe can hold a picture that was only good enough while the drive was away.
         for photo in photos where originalIssues[photo.url] == .offline && issues[photo.url] == nil { viewer.discardLoupe(photo) }
-        if reportedMissing.contains(where: { originalIssues[$0] == .offline && issues[$0] != .offline }) { unsay(status) }
         originalIssues = issues
         // What was read from a file that is not the original doesn't count.
         for slot in photos.indices where photos[slot].orientationRead != nil {
@@ -2113,7 +2116,8 @@ final class Library {
         jobWait = wait
         unfinished = work
         let generation = jobGeneration
-        job = Task {
+        driveWait = DriveWait()
+        job = Task { [driveWait] in
             defer {
                 if generation == jobGeneration {
                     let wasExporting = exportProgress != nil
@@ -2130,7 +2134,8 @@ final class Library {
             }
             do {
                 try Task.checkCancellation()
-                do { try await operation() } catch { await finally(); throw error }
+                do { try await PhotoBudget.$waitingForDrive.withValue(driveWait.update) { try await operation() } }
+                catch { await finally(); throw error }
                 await finally()
             } catch {
                 guard generation == jobGeneration else { return }

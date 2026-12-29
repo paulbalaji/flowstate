@@ -453,11 +453,9 @@ extension Photo {
 
     var originalOrientation: Int? {
         if Thread.isMainThread { Self.headerReadsOnMain += 1 }
-        return try? PhotoBudget.reading(url) {
-            guard let stamp = try? FileStamp(url), !stamp.placeholder,
-                  let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-            return Self.orientation(source)
-        }
+        guard let stamp = try? FileStamp(url), !stamp.placeholder,
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return Self.orientation(source)
     }
 
     static func orientation(_ source: CGImageSource) -> Int? {
@@ -829,7 +827,7 @@ extension Imaging {
                         continue
                     }
                 }
-                var (data, picture) = try await turn.hold { try render(output, options: options) }
+                var (data, picture) = try await turn.hold { try await render(output, options: options) }
                 guard !location.disconnected else { throw POSIXError(.ENODEV) }
                 try await report.finish(&data, picture: picture, at: destination, output: output, options: options,
                                         parent: parent, release: &release, didPublish: item.didPublish, journal: journal)
@@ -845,31 +843,31 @@ extension Imaging {
         return report
     }
 
-    package func exportPreview(_ photo: Photo, options: ExportOptions) throws -> CGImage {
+    package func exportPreview(_ photo: Photo, options: ExportOptions) async throws -> CGImage {
         try Task.checkCancellation()
         // Add lists a photo with a temporary digest until it reads the original.
-        let photo = photo.needsDetails ? try reference(photo).restoringChanges(from: photo) : photo
+        let photo = photo.needsDetails ? try await reference(photo).restoringChanges(from: photo) : photo
         if options.format == .raw {
             guard photo.isRaw else { throw Failure("No RAW selected for this photo.") }
-            return try preview(photo, edge: 2048, original: true)
+            return try await preview(photo, edge: 2048, original: true)
         }
-        return try exportPicture(photo, options: options, includeCredit: nil).image
+        return try await exportPicture(photo, options: options, includeCredit: nil).image
     }
 
-    private func exportPicture(_ photo: Photo, options: ExportOptions, includeCredit: Bool?) throws -> (image: CGImage, metadata: [CFString: Any]) {
+    private func exportPicture(_ photo: Photo, options: ExportOptions, includeCredit: Bool?) async throws -> (image: CGImage, metadata: [CFString: Any]) {
         guard let working = Self.proPhotoSpace() else { throw Failure("Cannot read the image.") }
-        return try autoreleasepool {
-            let (source, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16,
+        do {
+            let (source, metadata) = try await exportFrame(photo, edge: options.longEdge, format: .RGBA16,
                                                      outputSpace: working, includeCredit: includeCredit)
             return (try Self.exportRGB(source, tiff: options.format == .tiff ? options.space : nil), metadata)
         }
     }
 
-    private func render(_ output: Delivery.Output, options: ExportOptions) throws -> (Data, Data?) {
+    private func render(_ output: Delivery.Output, options: ExportOptions) async throws -> (Data, Data?) {
         let photo = output.source
-        if output.kind == .original { return (try PhotoBudget.reading(photo.url) { try Data(contentsOf: photo.url) }, nil) }
+        if output.kind == .original { return (try await PhotoBudget.reading(photo.url) { try Data(contentsOf: photo.url) }, nil) }
+        let (image, metadata) = try await exportPicture(photo, options: options, includeCredit: options.includeCredit)
         return try autoreleasepool {
-            let (image, metadata) = try exportPicture(photo, options: options, includeCredit: options.includeCredit)
             try Task.checkCancellation()
             if output.kind == .jpeg {
                 var tags = metadata
@@ -892,7 +890,7 @@ extension Imaging {
     // Each Imaging actor serialises its own decoder. Submit one more item
     // only when that actor has released the previous render.
     package nonisolated func export(_ batch: DeliveryBatch, journal: Catalogue.Journal? = nil,
-                                    progress: @MainActor @Sendable (Int, [Photo.ID], Set<Photo.ID>) -> Void = { _, _, _ in }) async throws -> [DeliveryReport] {
+                                    progress: @MainActor @Sendable (Int, [Photo.ID], Set<Photo.ID>) async -> Void = { _, _, _ in }) async throws -> [DeliveryReport] {
         await journal?.beginExport(batch.originals)
         let options = batch.options
         if memory < 16 << 30, options.format != .raw {

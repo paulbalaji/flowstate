@@ -213,7 +213,7 @@ extension Checks {
                 if change == .moved { try files.removeItem(at: target); try files.moveItem(at: previous, to: target) }
                 else { try files.removeItem(at: previous) }
                 camera = target
-                try db.relink(old, to: camera)
+                try await db.relink(old, to: camera)
             case .distinctCase:
                 camera = root.appending(path: "CAFÉ-0001.JPG")
                 try original.write(to: camera, options: .withoutOverwriting)
@@ -255,11 +255,11 @@ extension Checks {
                 case 1: try db.save([camera])
                 case 2:
                     try files.removeItem(at: camera.url)
-                    camera = try db.relink(camera, to: targets[2])[0]
+                    camera = try await db.relink(camera, to: targets[2])[0]
                 case 3:
                     try files.removeItem(at: targets[3])
                     try files.moveItem(at: camera.url, to: targets[3])
-                    camera = try db.relink(camera, to: targets[3])[0]
+                    camera = try await db.relink(camera, to: targets[3])[0]
                 default: break
                 }
             } catch { errorDuringChange = error }

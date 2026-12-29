@@ -48,13 +48,13 @@ package struct FileStamp: Hashable, Codable {
 
     // Only reading an original can be abandoned. Stop and Quit still have
     // to verify and account for the copies already made.
-    func recheckOriginal(_ url: URL, digest: String) throws -> FileStamp? {
-        try PhotoBudget.reading(url) { try refreshed(url, digest: digest) }
+    func recheckOriginal(_ url: URL, digest: String) async throws -> FileStamp? {
+        try await PhotoBudget.reading(url) { try refreshed(url, digest: digest) }
     }
 
     func verifiedDigest(_ url: URL) throws -> String {
         guard !placeholder else { throw Failure("The file is not available locally.") }
-        return try PhotoBudget.reading(url) {
+        do {
             let handle = try FolderDiscovery.openLocal(url)
             defer { try? handle.close() }
             let opened = try FileStamp(descriptor: handle.fileDescriptor)
@@ -66,8 +66,12 @@ package struct FileStamp: Hashable, Codable {
         }
     }
 
-    static func read(_ url: URL) throws -> FileStamp? {
-        try PhotoBudget.reading(url) { try FileStamp(url) }
+    func originalDigest(_ url: URL) async throws -> String {
+        try await PhotoBudget.reading(url, .digest(self)) { try verifiedDigest(url) }
+    }
+
+    static func read(_ url: URL) async throws -> FileStamp? {
+        try await PhotoBudget.reading(url, .stamp) { try FileStamp(url) }
     }
 
     package init?(_ url: URL) throws {
@@ -136,21 +140,23 @@ package struct VerifiedMove: Sendable {
     private let before: (stamp: FileStamp, digest: String)?
     private let after: FileStamp
 
-    package static func verify(_ requests: [(Photo, URL)], requireDirect: Bool = false) throws -> [VerifiedMove] {
+    package static func verify(_ requests: [(Photo, URL)], requireDirect: Bool = false) async throws -> [VerifiedMove] {
         guard !requests.isEmpty else { throw Failure("Select an original to reconnect.") }
         var sources = Set<URL>(), destinations = Set<FileStamp.Identity>()
         var moves = [VerifiedMove]()
         for (photo, file) in requests {
             try Task.checkCancellation()
-            let url = try PhotoBudget.reading(file) { file.standardizedFileURL.resolvingSymlinksInPath() }
+            let url = try await PhotoBudget.reading(file) { file.standardizedFileURL.resolvingSymlinksInPath() }
             guard url.isFileURL, !requireDirect || file == url,
                   url != photo.url || (photo.needsDetails && !requireDirect), url.pathExtension.uppercased() == photo.format,
-                  let after = try FileStamp.read(url),
-                  try !photo.needsDetails || PhotoBudget.reading(url, { photo.pendingMatch(url, after) }) else {
+                  let after = try await FileStamp.read(url) else {
                 throw Failure("The chosen file does not match the original.")
             }
-            let hash = try after.verifiedDigest(url)
-            let details: Photo? = try photo.needsDetails ? PhotoBudget.reading(url) {
+            if photo.needsDetails, try await !PhotoBudget.reading(url, .separate(UUID()), { photo.pendingMatch(url, after) }) {
+                throw Failure("The chosen file does not match the original.")
+            }
+            let hash = try await after.originalDigest(url)
+            let details: Photo? = photo.needsDetails ? try await PhotoBudget.reading(url) {
                 guard let pending = photo.pending, let properties = Photo.properties(at: url),
                       let width = properties[kCGImagePropertyPixelWidth] as? Int,
                       let height = properties[kCGImagePropertyPixelHeight] as? Int else { return nil }
@@ -164,10 +170,10 @@ package struct VerifiedMove: Sendable {
                 throw Failure("Each original needs a different file.")
             }
             var before: (FileStamp, String)?
-            if let stamp = try FileStamp.read(photo.url) {
+            if let stamp = try await FileStamp.read(photo.url) {
                 let available = Failure("The original is already available.")
                 if stamp == photo.pendingStamp { throw available }
-                let actual = try stamp.verifiedDigest(photo.url)
+                let actual = try await stamp.originalDigest(photo.url)
                 guard actual != photo.digest else { throw available }
                 before = (stamp, actual)
             }
@@ -176,13 +182,13 @@ package struct VerifiedMove: Sendable {
         return moves
     }
 
-    func checkUnchanged() throws {
+    func checkUnchanged() async throws {
         try Task.checkCancellation()
         let changed = Failure("A file changed during verification. Search again.")
         if let before {
-            guard try before.stamp.recheckOriginal(photo.url, digest: before.digest) != nil else { throw changed }
-        } else if try FileStamp.read(photo.url) != nil { throw changed }
-        guard try after.recheckOriginal(destination, digest: details?.digest ?? photo.digest) != nil else { throw changed }
+            guard try await before.stamp.recheckOriginal(photo.url, digest: before.digest) != nil else { throw changed }
+        } else if try await FileStamp.read(photo.url) != nil { throw changed }
+        guard try await after.recheckOriginal(destination, digest: details?.digest ?? photo.digest) != nil else { throw changed }
     }
 }
 
@@ -193,7 +199,13 @@ extension Photo {
     }
 
     /// The same for a photo being drawn. A silent drive takes no place from other photos once this one is cancelled.
-    package func askStamp() throws -> FileStamp? { try PhotoBudget.reading(url) { localStamp } }
+    package func askStamp() async throws -> FileStamp? {
+        guard let stamp = try? await FileStamp.read(url), !stamp.placeholder else {
+            try Task.checkCancellation()
+            return nil
+        }
+        return stamp
+    }
 
     /// The part of the path that tells drives apart.
     package static func drive(_ url: URL) -> String { url.pathComponents.prefix(3).joined(separator: "/") }

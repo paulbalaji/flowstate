@@ -406,9 +406,9 @@ Memory pressure, serious heat or Low Power Mode restrict queued work to one phot
 Export allows up to three originals at 64 bytes per pixel before resizing. Replacements stay serial. The worker gives back its memory allowance once it has flushed and verified the temporary file, before moving the previous file to the Trash.
 When the destination can hold the original RGB picture, use the same ProPhoto16 pages for both. The last stage writes only after all source reads, including alpha and any Metal retry. Check full size, rotation and transparency against separate buffers.
 Release RGB scratch before converting the finished picture. TIFF and Find Original share the conversion.
-Develop still asks for originals in order on each drive. A blocking read runs separately from the code that owns the reader, queue position and memory allowance.
-Cancellation or about a second without progress lets that code return all three. A late answer is discarded. The system call can still hold the thread, its file and any bytes already read.
-After ten such calls on one drive, further reads there report the original unavailable until one returns. Other drives have their own limit. The silent drive checks stop each read inside the file worker.
+One system call at a time per original. Requests for the same stamp or bytes share the reply. Each drive can have ten reads in flight. Further requests wait without a thread.
+After about a second without progress the read returns its photo slot and memory allowance. The system can still hold a thread, the file and any bytes already read. The reply queues for another slot before decoding.
+Stop detaches the caller. Waiting alone never fails a read. The slow drive checks hold the system calls while another drive finishes Grid, Develop and Export.
 Below 16 GiB, a rendered export releases cached native samples. The canvas and visible tile stay on screen. A later pan can read the original again.
 
 Only Develop needs the unfiltered camera pixels to change colour noise reduction again. Export releases them and the file bytes before rendering.

@@ -1,8 +1,22 @@
 import Foundation
 import Grain
+import Observation
 import os
 
-/// Ask once per file for all pending edits. A timeout is no proof that the file is missing.
+/// Keep a job’s progress intact while one or more of its originals wait.
+@MainActor @Observable final class DriveWait {
+    private var drives = [UUID: String]()
+    var message: String? {
+        guard let drive = drives.values.first else { return nil }
+        let path = drive.split(separator: "/")
+        let name = path.first == "Volumes" && path.count > 1 ? String(path[1]) : "this Mac"
+        return "Waiting for \(name)"
+    }
+
+    func update(_ id: UUID, _ drive: String?) { drives[id] = drive }
+}
+
+/// Ask once per file for all pending edits.
 final class OriginalPresence: Sendable {
     typealias Answer = @MainActor @Sendable (_ missing: Set<URL>) -> Void
     /// By drive. No entry once a drive has nothing left to say.
@@ -25,18 +39,17 @@ final class OriginalPresence: Sendable {
                 defer { waiting[drive, default: []].append((Set(urls), collect)) }
                 return waiting[drive] == nil
             }
-            if idle { DispatchQueue.global(qos: .userInitiated).async { self.look(drive) } }
+            if idle { Task { await self.look(drive) } }
         }
     }
 
-    private func look(_ drive: String) {
+    private func look(_ drive: String) async {
         while let asked = next(drive) {
-            let missing = Set(asked.flatMap(\.urls)).filter { url in
-                (try? PhotoBudget.reading(url) { [exists] in exists(url) }) == false
+            var missing = Set<URL>()
+            for url in Set(asked.flatMap(\.urls)) {
+                if (try? await PhotoBudget.reading(url) { [exists] in exists(url) }) == false { missing.insert(url) }
             }
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated { for step in asked { step.answer(step.urls.intersection(missing)) } }
-            }
+            for step in asked { await step.answer(step.urls.intersection(missing)) }
         }
     }
 

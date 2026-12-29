@@ -717,7 +717,7 @@ struct Workspace: View {
             }
             if lib.job != nil {
                 if lib.exportProgress != nil {
-                    Button(lib.status) { lib.show(.export) }.fixedSize()
+                    Button(lib.progressMessage) { lib.show(.export) }.fixedSize()
                 }
                 ProgressView().controlSize(.small)
                 Button("Stop") { lib.stopJob() }.buttonStyle(StudioButtonStyle(height: 20))
@@ -729,8 +729,8 @@ struct Workspace: View {
             if let offer = lib.burstOffer, lib.canStack {
                 Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
-            if lib.exportProgress == nil, lib.status != "Ready" {
-                Text(lib.status).lineLimit(1).help(lib.status).layoutPriority(1)
+            if lib.exportProgress == nil, lib.progressMessage != "Ready" {
+                Text(lib.progressMessage).lineLimit(1).help(lib.progressMessage).layoutPriority(1)
             }
             if let warning = lib.active?.edits.masks?.maskWarning, warning != lib.status {
                 Text(warning).help(warning)
