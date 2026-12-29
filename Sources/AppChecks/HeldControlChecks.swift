@@ -467,7 +467,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         try update()
         let after = lib.photos.map(\.edits)
         guard lib.draft == nil, lib.stagedMasks == nil, lib.heal.staged == nil, !lib.masks.sliding, !lib.holdingDrag else { throw Failure("something stays staged") }
-        guard try lib.catalogue.load().map(\.edits) == after else { throw Failure("the catalogue differs from the screen") }
+        guard try lib.catalogue.savedPhotos().map(\.edits) == after else { throw Failure("the catalogue differs from the screen") }
         // A brush or a new gradient only becomes an edit on release.
         guard kept && (canvas || lib.photos[0].id == first.id && control.name.hasPrefix("Crop")) ? after[0] != before[0] : after[0] == (kept ? held : before[0]) else {
             throw Failure(kept ? "the drag is lost: \(try changes(held, after[0])) from \(try changes(after[0], held))" : "the drag is saved: \(try changes(before[0], after[0]))")

@@ -385,8 +385,11 @@ struct Workspace: View {
             guard let window = note.object as? NSWindow, window === lib.keyboard.view?.window else { return }
             if lib.sheet == .export { lib.sheet = nil }
             // Save before the controls and their field editor leave the window.
-            if !projects.opening, !lib.keepEverything() {
-                DispatchQueue.main.async { [openWindow] in openWindow(id: "main") }
+            guard !projects.opening else { return }
+            let kept = lib.keepEverything()
+            Task { [openWindow] in
+                if kept { try? await lib.catalogue.saves.drain() }
+                if projects.library === lib, !kept || lib.saveFailure != nil { openWindow(id: "main") }
             }
         }
         .onDisappear { secondary.panel?.close() }
@@ -475,11 +478,12 @@ struct Workspace: View {
                     StudioForm { Text(error).textSelection(.enabled) }
                     HStack {
                         Spacer()
-                        if lib.canRetryGesture {
+                        if lib.saveFailure == nil, lib.canRetryGesture {
                             Button("Discard Change", action: lib.discardGesture).buttonStyle(StudioButtonStyle())
                         }
-                        Button(lib.canRetryGesture ? "Try Again" : "OK") {
-                            if lib.canRetryGesture { lib.retryGesture() } else { lib.cancelPresentation() }
+                        Button(lib.saveFailure != nil || lib.canRetryGesture ? "Try Again" : "OK") {
+                            if lib.saveFailure != nil { lib.retrySave() }
+                            else if lib.canRetryGesture { lib.retryGesture() } else { lib.cancelPresentation() }
                         }.keyboardShortcut(.defaultAction).buttonStyle(StudioButtonStyle(primary: true))
                     }
                 }

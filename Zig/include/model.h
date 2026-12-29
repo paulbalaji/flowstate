@@ -77,6 +77,4 @@ uint8_t *sg_edit_preset(const uint8_t *request, size_t len, const uint8_t *file,
 uint64_t sg_model_identity(const sg_model *model, size_t slot);
 // Retire sorted catalogue slots. Returns true when the action is empty.
 bool sg_inverse_discard(const sg_model *model, uint64_t *ids, size_t length, const size_t *slots, size_t count);
-void sg_history_push(sg_model *model, size_t slot, const uint8_t *data, size_t length);
-uint8_t *sg_history(const sg_model *model, size_t slot, size_t *length);
 #endif

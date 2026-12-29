@@ -73,7 +73,7 @@ extension Library {
                 guard let library = self?.library, library.monitor === self,
                       let photo = library.photos.first(where: { $0.url == update.url }),
                       photo.digest == update.old, photo.dngDigest == nil else { return }
-                do { _ = try library.applyDNGUpdates([update.url: update]) }
+                do { _ = try await library.applyDNGUpdates([update.url: update]) }
                 catch { library.error = error.localizedDescription }
             }
         }
@@ -133,7 +133,6 @@ extension Library {
               library.canUpdateOriginals else { return }
         pendingDiscovery = false
         library.scanningFolders = true
-        let removed = (try? library.catalogue.removedOriginals()) ?? []
         folderTask = Task(priority: .utility) { [weak self, roots = library.trackedFolders, photos = library.photos, discovery] in
             defer {
                 if !Task.isCancelled, let self {
@@ -143,6 +142,7 @@ extension Library {
                 }
             }
             do {
+                let removed = try await library.catalogue.saves.perform { try $0.removedOriginals() }
                 while !Task.isCancelled {
                     let changes = try await discovery.scan(roots: roots, photos: photos, removed: removed)
                     guard !Task.isCancelled, let self, let library = self.library else { return }
@@ -178,7 +178,7 @@ extension Library {
                 guard !Task.isCancelled, let self, let library = self.library else { return }
                 receipts.removeAll()
                 if library.canUpdateOriginals {
-                    let changed = try library.applyDNGUpdates(updates)
+                    let changed = try await library.applyDNGUpdates(updates)
                     library.showOriginalIssues(issues)
                     try await library.resolveBalances()
                     if changed {

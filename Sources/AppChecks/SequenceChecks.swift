@@ -102,14 +102,15 @@ private enum Action: CaseIterable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         let expected = try encoder.encode(lib.photos)
-        guard try encoder.encode(lib.catalogue.load()) == expected else { throw Failure("Unsaved changes") }
+        guard try encoder.encode(lib.catalogue.savedPhotos()) == expected else { throw Failure("Unsaved changes") }
         let count = past.count
         while undo.canUndo { try travel(false) }
         guard past.isEmpty else { throw Failure("Missing Undo") }
         for _ in 0..<count { try travel(true) }
         guard undo.canRedo == !future.isEmpty else { throw Failure("Missing Redo") }
+        _ = try lib.catalogue.afterSaves()
         let db = try Catalogue.fixture(at: project)
-        guard try encoder.encode(db.load()) == expected, try db.trackedFolders() == [drive],
+        guard try encoder.encode(db.savedPhotos()) == expected, try db.trackedFolders() == [drive],
               Set(lib.photos.map(\.id)).count == lib.photos.count,
               lib.photos.allSatisfy({ files[$0.url] == $0.digest }) else { throw Failure("Catalogue mismatch") }
         for (url, digest) in files where try hash(url) != digest { throw Failure("Original changed \(url.lastPathComponent)") }
@@ -306,7 +307,7 @@ private enum Action: CaseIterable {
                 let next = photo.url.deletingLastPathComponent().appending(path: "Moved-\(step).\(photo.url.pathExtension)")
                 try fm.moveItem(at: photo.url, to: next)
                 files[next] = files.removeValue(forKey: photo.url)
-                lib.applyRelinks([photo.url: try lib.catalogue.relink(photo, to: next)])
+                lib.applyRelinks([photo.url: try lib.catalogue.afterSaves().relink(photo, to: next)])
             case .offline:
                 let offline = root.appending(path: "Offline")
                 try fm.moveItem(at: drive, to: offline)

@@ -84,7 +84,7 @@ struct Broken: Error { let rule, detail: String }
         Watchdog.shared.moved()
         var reached = false
         DispatchQueue.main.async { DispatchQueue.main.async { reached = true } }
-        while !reached { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01)) }
+        while !reached || lib.catalogue.saves.running { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01)) }
         // Ends the Undo step of this event, as AppKit does.
         RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.001))
     }
@@ -339,7 +339,7 @@ struct Broken: Error { let rule, detail: String }
         if pending != nil { allowed.formUnion(together) }
 
         refusalShown = lib.error != nil
-        if let error = lib.error {
+        if let error = lib.error, lib.saveFailure == nil {
             guard refused else { throw Broken(rule: "an unexpected message", detail: "\(kind): \(error)") }
             lib.cancelPresentation()
             // Closing the message keeps a refused gesture for Try Again. A crop is saved again below.
@@ -426,6 +426,15 @@ struct Broken: Error { let rule, detail: String }
                 at += 1
             }
         }
+        if let failure = lib.saveFailure {
+            guard refusing != nil else { throw Broken(rule: "unexpected save failure", detail: failure) }
+            let held = try state()
+            lib.cancelPresentation()
+            guard lib.saveFailure != nil else { throw Broken(rule: "Escape lost a failed save", detail: failure) }
+            lib.retrySave()
+            turn()
+            guard lib.saveFailure == nil, try state() == held else { throw Broken(rule: "retry changed an edit", detail: lib.error ?? failure) }
+        }
         let shown = try state(), stored = try saved()
         guard shown == stored else { throw Broken(rule: "what is saved is not what is shown", detail: "\(kind) " + difference(shown, stored)) }
         guard Set(lib.photos.map(\.id)).count == lib.photos.count else { throw Broken(rule: "a photo is there twice", detail: "\(kind)") }
@@ -447,7 +456,7 @@ struct Broken: Error { let rule, detail: String }
         if redo { undo.redo() } else { undo.undo() }
         turn()
         let word = redo ? "Redo" : "Undo"
-        if let error = lib.error {
+        if let error = lib.error, lib.saveFailure == nil {
             guard refused else { throw Broken(rule: "\(word) fails", detail: error) }
             lib.cancelPresentation()
             turn()

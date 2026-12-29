@@ -7,11 +7,21 @@ import SQLite3
     let quitting = Quitting()
     quitting.projects = projects
     quitting.ask = { _ in false }
-    return withExtendedLifetime(projects) { quitting.applicationShouldTerminate(NSApp) == .terminateNow }
+    return withExtendedLifetime(projects) { (try? quitReply(quitting)) == .terminateNow }
+}
+
+@MainActor private func quitReply(_ quitting: Quitting) throws -> NSApplication.TerminateReply {
+    var answer: Bool?
+    quitting.end = { answer = $0 }
+    let reply = quitting.applicationShouldTerminate(NSApp)
+    guard reply == .terminateLater else { return reply }
+    try waitFor("No answer after saving") { answer != nil }
+    return answer == true ? .terminateNow : .terminateCancel
 }
 
 @MainActor func checkQuitSave(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
+    try queuedRatings(root.appending(path: "Two windows"))
     try retryNumber(root.appending(path: "Typing"), crop: false)
     try retryNumber(root.appending(path: "Typing Angle"), crop: true)
     var failures = [String]()
@@ -60,12 +70,12 @@ import SQLite3
         }
     }
     let file = lib.catalogue.file, folder = file.deletingLastPathComponent(), away = root.appending(path: "Away")
-    guard tool == "mask" || expected != original, try lib.catalogue.load()[0].edits == original else { throw Failure("No pending edit") }
+    guard tool == "mask" || expected != original, try lib.catalogue.savedPhotos()[0].edits == original else { throw Failure("No pending edit") }
     var question: NSAlert?
     quitting.ask = { question = $0; return false }
     func request() throws -> NSApplication.TerminateReply {
         guard try !window.handles(stage.keyEvent(12, "q", .command), in: lib) else { throw Failure("⌘Q missed the menu") }
-        return quitting.applicationShouldTerminate(NSApp)
+        return try quitReply(quitting)
     }
     if fault != "normal" {
         var writer: OpaquePointer?
@@ -91,7 +101,7 @@ import SQLite3
                 lib.job = Task {}
                 quitting.ask = { $0.messageText == "Quit while exporting?" }
                 quitting.end = { answer = $0 }
-                guard try request() == .terminateLater else { throw Failure("Quit didn’t wait for the export") }
+                guard quitting.applicationShouldTerminate(NSApp) == .terminateLater else { throw Failure("Quit didn’t wait for the export") }
                 try waitFor("No answer after the export") { answer != nil }
                 guard answer == false else { throw Failure("Quit after export lost the edit") }
                 lib.job = nil
@@ -103,16 +113,17 @@ import SQLite3
         }
         guard reply == .terminateCancel else { throw Failure("Quit allowed with unsaved changes") }
         guard let alert = question, alert.buttons.first?.keyEquivalent == "\r", alert.buttons.last?.keyEquivalent != "\r",
-              alert.buttons.last?.hasDestructiveAction == true, lib.photos[0].edits == original else { throw Failure("No safe way back") }
+              alert.buttons.last?.hasDestructiveAction == true, lib.saveFailure != nil, tool == "mask" || lib.photos[0].edits == expected else { throw Failure("No safe way back") }
         if tool == "crop", !discard || !lib.cropTool || lib.cropEdits != expected { throw Failure("Lost the crop") }
         if tool == "number" {
             try stage.key(53, "\u{1b}")
-            guard lib.canRetryGesture else { throw Failure("Escape discarded an unsaved number") }
+            guard lib.saveFailure != nil else { throw Failure("Escape discarded an unsaved number") }
         }
         question = nil
     }
+    if lib.saveFailure != nil { lib.retrySave() }
     guard try request() == .terminateNow, question == nil else { throw Failure("Cannot quit after reconnecting") }
-    let saved = try lib.catalogue.load()[0].edits
+    let saved = try lib.catalogue.savedPhotos()[0].edits
     guard tool == "mask" ? saved.masks != nil : saved == expected else { throw Failure("Quit lost the edit") }
 }
 
@@ -142,9 +153,44 @@ import SQLite3
     }
     guard chmod(folder.path, 0o755) == 0 else { throw Failure("Cannot restore permissions") }
     try stage.click("Try Again")
-    let saved = try lib.catalogue.load()
+    let saved = try lib.catalogue.savedPhotos()
     let values = saved.map { crop ? -($0.edits.framing?.angle ?? 0) : $0.edits.exposure }
     guard lib.error == nil, values == [2, 0, 2], saved.map(\.edits) == lib.photos.map(\.edits) else {
         throw Failure(lib.error ?? "Try Again didn’t save " + control + " on the original selection: \(values)")
+    }
+}
+
+// Both windows edit the same project. Refuse the first save and send the
+// other events before the main queue can deliver its failure.
+@MainActor private func queuedRatings(_ root: URL) throws {
+    let lib = try localLibrary(root, count: 1)
+    let first = try Stage(lib)
+    defer { first.close() }
+    let second = try Stage(lib)
+    defer { second.close() }
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    lib.undo = undo
+    _ = try lib.catalogue.afterSaves()
+    var writer: OpaquePointer?
+    defer { sqlite3_close(writer) }
+    guard sqlite3_open(lib.catalogue.file.path, &writer) == SQLITE_OK,
+          sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot hold the writer") }
+    for (stage, code, stars) in [(first, 18, 1), (second, 19, 2), (first, 20, 3)] {
+        undo.beginUndoGrouping()
+        try stage.sendKey(UInt16(code), String(stars))
+        undo.endUndoGrouping()
+        guard lib.active?.rating == stars else { throw Failure("A window lost a rating") }
+    }
+    if try !second.window.handles(second.keyEvent(6, "z", .command), in: lib) { undo.undo() }
+    guard lib.active?.rating == 2 else { throw Failure("Undo waited for a save") }
+    try waitFor("A refused rating went unnoticed") { second.spoken.frame("Try Again").width > 0 }
+    try second.key(53, "\u{1b}")
+    guard lib.saveFailure != nil, lib.active?.rating == 2, try lib.catalogue.load().first?.rating == 0,
+          sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Escape lost a rating") }
+    try second.click("Try Again")
+    _ = try lib.catalogue.afterSaves()
+    guard try Catalogue.fixture(at: root.appending(path: "Project")).load()[0].rating == 2 else {
+        throw Failure("Retry replayed an older rating over Undo")
     }
 }

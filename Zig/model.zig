@@ -145,7 +145,6 @@ const Model = struct {
     groups: std.AutoHashMapUnmanaged(StackID, Group) = .empty,
     expanded: std.AutoHashMapUnmanaged(StackID, void) = .empty,
     dirty_groups: bool = false,
-    recent: std.AutoHashMapUnmanaged(u64, Recent) = .empty,
 
     fn removeDigest(m: *Model, photo: Photo) void {
         const digest = photo.text(photo.row.digest);
@@ -230,12 +229,9 @@ export fn sg_model_destroy(m: *Model) void {
     for (m.photos.items) |p| alloc.free(p.data);
     var keys = m.digests.keyIterator();
     while (keys.next()) |key| alloc.free(key.*);
-    var recent = m.recent.valueIterator();
-    while (recent.next()) |entry| entry.deinit();
     clearGroups(m);
     m.groups.deinit(alloc);
     m.expanded.deinit(alloc);
-    m.recent.deinit(alloc);
     m.photos.deinit(alloc);
     m.keys.deinit(alloc);
     m.ids.deinit(alloc);
@@ -265,10 +261,6 @@ export fn sg_model_remove(m: *Model, slots: [*]const usize, count: usize) void {
                 m.copies -= 1;
             } else if (photo.row.digest.length != 0) {
                 m.removeDigest(photo);
-            }
-            if (m.recent.getPtr(photo.id)) |entry| {
-                entry.deinit();
-                _ = m.recent.remove(photo.id);
             }
             alloc.free(photo.data);
             removed += 1;
@@ -606,30 +598,4 @@ export fn sg_inverse_discard(m: *const Model, ids: [*]u64, length: usize, slots:
 
 fn orderSlot(a: usize, b: usize) std.math.Order {
     return std.math.order(a, b);
-}
-
-const Recent = struct {
-    edits: std.ArrayList(Text) = .empty,
-
-    fn deinit(self: *Recent) void {
-        for (self.edits.items) |data| alloc.free(data);
-        self.edits.deinit(alloc);
-    }
-};
-
-export fn sg_history_push(m: *Model, slot: usize, data: [*]const u8, length: usize) void {
-    const entry = m.recent.getOrPut(alloc, m.photos.items[slot].id) catch @panic("out of memory");
-    if (!entry.found_existing) entry.value_ptr.* = .{};
-    const edits = &entry.value_ptr.edits;
-    if (edits.items.len == 20) alloc.free(edits.pop().?);
-    edits.insert(alloc, 0, alloc.dupe(u8, data[0..length]) catch @panic("out of memory")) catch @panic("out of memory");
-}
-
-export fn sg_history(m: *const Model, slot: usize, length: *usize) ?[*]u8 {
-    const history = m.recent.get(m.photos.items[slot].id) orelse return null;
-    const records = std.mem.join(alloc, ",", history.edits.items) catch @panic("out of memory");
-    defer alloc.free(records);
-    const result = std.mem.concat(alloc, u8, &.{ "[", records, "]" }) catch @panic("out of memory");
-    length.* = result.len;
-    return result.ptr;
 }

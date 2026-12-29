@@ -142,7 +142,7 @@ import Grain
     try FileManager.default.createDirectory(at: archive, withIntermediateDirectories: false)
     let moved = archive.appending(path: "renamed.dng")
     try bytes.write(to: moved)
-    let family = try lib.catalogue.relink(proof, to: moved)
+    let family = try lib.catalogue.afterSaves().relink(proof, to: moved)
     lib.applyRelinks([master.url: family])
     try expandAll()
     let destination = moved.standardizedFileURL.resolvingSymlinksInPath().deletingLastPathComponent().path

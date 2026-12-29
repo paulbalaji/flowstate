@@ -28,6 +28,8 @@ const Catalogue = struct {
     writer: ?*c.sqlite3_stmt = null,
     classic: ?*Rows = null,
     version: c_int = 0,
+    attempt: ?[*:0]const u8 = null,
+    uncertain: bool = false,
     newest: i64,
     next_photo: i64 = 0,
     writing: enum { none, schema, normal, relink } = .none,
@@ -240,7 +242,32 @@ const Catalogue = struct {
     fn commit(self: *Catalogue) Error!void {
         self.finishWriter();
         errdefer self.rollback();
-        try self.exec("COMMIT");
+        if (self.attempt) |token| {
+            self.writer = try self.prepare("INSERT OR REPLACE INTO catalogue_metadata(key,record) VALUES('save',?)");
+            try self.put(&.{token});
+            self.finishWriter();
+        }
+        self.exec("COMMIT") catch |err| {
+            // A failed COMMIT can leave the transaction open. If SQLite
+            // already ended it, distinguish a rollback from a lost reply.
+            if (self.attempt) |token| {
+                if (c.sqlite3_get_autocommit(self.db) != 0) {
+                    self.uncertain = true;
+                    if (!stillAtPath(self.db)) return err;
+                    try self.checkCurrent();
+                    const query = try self.prepare("SELECT coalesce((SELECT record FROM catalogue_metadata WHERE key='save'),'')");
+                    defer _ = c.sqlite3_finalize(query);
+                    if (c.sqlite3_step(query) != c.SQLITE_ROW) return err;
+                    const value = c.sqlite3_column_text(query, 0) orelse return err;
+                    self.uncertain = false;
+                    if (std.mem.eql(u8, std.mem.span(value), std.mem.span(token))) {
+                        self.writing = .none;
+                        return;
+                    }
+                }
+            }
+            return err;
+        };
         self.writing = .none;
     }
 
@@ -317,6 +344,13 @@ pub export fn sg_catalogue_untouched(path: [*:0]const u8) bool {
         \\ + EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name NOT IN
         \\ ('photos','saved_filters','catalogue_metadata','exports','export_values','sqlite_sequence'))
     , "0");
+}
+
+pub export fn sg_catalogue_attempt(self: *Catalogue, token: ?[*:0]const u8) i32 {
+    self.attempt = token;
+    if (token != null and (self.uncertain or c.sqlite3_get_autocommit(self.db) == 0))
+        return status(self.fail("Could not confirm the last save. Check the project before continuing."));
+    return 0;
 }
 
 // SQLite itself refuses every change on this connection while it is held.

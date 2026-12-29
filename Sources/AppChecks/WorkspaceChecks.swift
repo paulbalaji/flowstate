@@ -9,6 +9,16 @@ import SwiftUI
 import SQLite3
 import os
 
+extension Catalogue {
+    @MainActor func afterSaves() throws -> Catalogue {
+        try waitFor("Project saves") { !saves.running }
+        if let error = saves.failure { throw Failure(error) }
+        return self
+    }
+
+    @MainActor func savedPhotos() throws -> [Photo] { try afterSaves().load() }
+}
+
 // Keep the main actor running while background work publishes its result.
 // Send each action once and fail if the expected state never arrives.
 @MainActor func waitFor(_ failure: @autoclosure () -> String, _ ready: () throws -> Bool) throws {
@@ -481,13 +491,13 @@ import os
     guard library.visible.isEmpty, library.tally[.rejects] == 4 else { throw Failure("Stale pick filter after marking") }
     undo.undo()
     guard library.visible.map(\.id) == [photos[0].id], library.tally[.picks] == 1, library.tally[.rejects] == 0,
-          try catalogue.load().map(\.flag) == photos.map(\.flag) else { throw Failure("Undo lost mixed flags") }
+          try catalogue.savedPhotos().map(\.flag) == photos.map(\.flag) else { throw Failure("Undo lost mixed flags") }
     library.scope = .all
-    guard library.visible.first?.id == photos[1].id, try catalogue.load().map(\.rating) == [0, 5, 0, 0] else {
+    guard library.visible.first?.id == photos[1].id, try catalogue.savedPhotos().map(\.rating) == [0, 5, 0, 0] else {
         throw Failure("Undo lost rating order")
     }
     undo.redo()
-    guard try catalogue.load().allSatisfy({ $0.rating == 3 && $0.flag == .reject && $0.edits.exposure == 1 }) else {
+    guard try catalogue.savedPhotos().allSatisfy({ $0.rating == 3 && $0.flag == .reject && $0.edits.exposure == 1 }) else {
         throw Failure("Redo changed an edit or missed a mark")
     }
     // Only the smart collection may look selected while it is on show, and a changed filter ends that.
@@ -640,7 +650,7 @@ private func checkImportMode() throws {
             undo.endUndoGrouping()
             guard let active = lib.active, lib.error == nil, lib.draft == nil, active.edits.lens,
                   lib.previewPhoto(active).edits == active.edits,
-                  try catalogue.load().first(where: { $0.id == active.id })?.edits == active.edits else { throw Failure("Saved edits during \(name)") }
+                  try catalogue.savedPhotos().first(where: { $0.id == active.id })?.edits == active.edits else { throw Failure("Saved edits during \(name)") }
         }
         func release() throws {
             guard let up = NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
@@ -674,7 +684,7 @@ private func checkImportMode() throws {
               withoutPanel("Transform", saved) == first.edits else { throw Failure("Guides changed another panel") }
         undo.undo()
         guard lib.photos.map(\.edits) == original else { throw Failure("Undo Guides changed the open photos") }
-        guard try catalogue.load().map(\.edits) == original else { throw Failure("Undo Guides changed saved edits") }
+        guard try catalogue.savedPhotos().map(\.edits) == original else { throw Failure("Undo Guides changed saved edits") }
         try ends("Undo Guides and release", release)
 
         try edit("rotate") { lib.change(lib.markTargets, editsOnly: true) { $0.edits.turns = 1 } }
@@ -695,7 +705,7 @@ private func checkImportMode() throws {
             try hold("Undo")
             undo.undo()
         }
-        guard try catalogue.load().map(\.edits) == original else { throw Failure("Undo while an eye is held") }
+        guard try catalogue.savedPhotos().map(\.edits) == original else { throw Failure("Undo while an eye is held") }
         try hold("Redo")
         undo.redo()
         guard lib.active?.edits.turns == 1 else { throw Failure("Redo while an eye is held") }
@@ -969,7 +979,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     settings.exposure = 2
     lib.showOriginalIssues([negative.url: .offline])
     lib.apply(settings, raw: true, to: [negative.id, lens.id, online.id], groups: [.exposure])
-    guard try db.load().last?.edits.exposure == 2, lib.photos[0].edits.exposure == 1,
+    guard try db.savedPhotos().last?.edits.exposure == 2, lib.photos[0].edits.exposure == 1,
           lib.photos[3].edits == lens.edits, lib.status.contains(photoCountLabel(2)) else {
         throw Failure("Paste missed a connected RAW before its first thumbnail or changed an offline RAW")
     }
@@ -1035,7 +1045,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     guard lib.active?.rating == 0, lib.active?.keywords == [], lib.active?.copyright == nil, lib.active?.digest == hash, lib.active?.width == 64 else {
         throw Failure("Undo replaced the verified identity with the provisional one")
     }
-    let savedCredit = try catalogue.load().last?.photographer
+    let savedCredit = try catalogue.savedPhotos().last?.photographer
     let creditUndone = lib.active?.photographer == "" && savedCredit == ""
     undo.redo()
     guard lib.active?.rating == 4, lib.active?.photographer == "Assistant", lib.active?.keywords == ["Proof"],
@@ -1051,11 +1061,12 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         guard let item = interrupted.photos.last, item.needsDetails else { throw Failure("No unfinished photo to cancel") }
         interrupted.select(item)
         interrupted.change { $0.rating = 5 }
+        // Stop before the nested run loop can finish reading the last frame.
+        interrupted.job?.cancel()
+        _ = try interrupted.catalogue.afterSaves()
         guard try Catalogue.fixture(at: project).load().contains(where: { $0.needsDetails && $0.rating == 5 }) else {
             throw Failure("Lost an edit before Add completed")
         }
-        // Stop before the nested run loop can finish reading the last frame.
-        interrupted.job?.cancel()
         if !undoFirst {
             // Open a separate copy of the saved project, as after a crash.
             let copy = root.appending(path: UUID().uuidString)
@@ -1074,14 +1085,15 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
             reopened.select(savedFirst)
             try waitFor("Add did not finish after reopening") { reopened.job == nil }
             guard reopened.current == savedFirst.id, reopened.selected == [savedFirst.id],
-                  reopened.cull(.rate(3, advance: false)), try saved.load().map(\.rating) == [3, 5],
-                  let recovered = try saved.load().last, recovered.digest == hash, !recovered.needsDetails else {
+                  reopened.cull(.rate(3, advance: false)), try reopened.catalogue.savedPhotos().map(\.rating) == [3, 5],
+                  let recovered = try reopened.catalogue.savedPhotos().last, recovered.digest == hash, !recovered.needsDetails else {
                 throw Failure("Finishing Add lost a saved rating or changed the restored selection")
             }
             print("PASS finishing Add preserves the next selection while the restored photo loads")
         }
         if undoFirst {
             history.undo()
+            _ = try interrupted.catalogue.afterSaves()
             guard try !Catalogue.fixture(at: project).load().contains(where: \.needsDetails) else {
                 throw Failure("Undo kept an unedited provisional photo")
             }
@@ -1099,12 +1111,12 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
             guard unfinished.first?.rating == 5 else { throw Failure("Cancelling Add lost a rating") }
             interrupted.resumeAdding(from: folder)
             try waitFor("Reconnected Add did not finish") { interrupted.job == nil }
-            guard interrupted.job == nil, let recovered = try interrupted.catalogue.load().last,
+            guard interrupted.job == nil, let recovered = try interrupted.catalogue.savedPhotos().last,
                   recovered.digest == hash, recovered.rating == 5, !recovered.needsDetails else {
                 throw Failure("Reconnecting did not finish the edited photo")
             }
             history.undo()
-            guard try interrupted.catalogue.load().last?.rating == 0 else { throw Failure("Lost Undo after reconnection") }
+            guard try interrupted.catalogue.savedPhotos().last?.rating == 0 else { throw Failure("Lost Undo after reconnection") }
         }
     }
     guard creditUndone else { throw Failure("Undo kept the credit assigned during Add") }
@@ -1131,7 +1143,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         try waitFor("Add from the test card did not finish") { lib.job == nil }
         guard lib.job == nil, try originals() == before, before == [file.path],
               try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["only.jpg"],
-              try catalogue.load().contains(where: { $0.url == file && $0.digest == hash }) else {
+              try catalogue.savedPhotos().contains(where: { $0.url == file && $0.digest == hash }) else {
             throw Failure("Add duplicated an original on the volume or lost its reference")
         }
         print("PASS Add left exactly one original in the folder and on the test volume")
@@ -1157,7 +1169,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         lib.paste()
         lib.sheet = .export
         guard lib.error == nil, lib.comparison === pair, lib.active?.id == frames[1].id,
-              lib.sheet == .export, lib.selection.map(\.id) == [frames[1].id], try db.load().map(\.edits.exposure) == [1, 1, 0] else {
+              lib.sheet == .export, lib.selection.map(\.id) == [frames[1].id], try db.savedPhotos().map(\.edits.exposure) == [1, 1, 0] else {
             throw Failure("Compare pasted or exported a different photo after import")
         }
         lib.sheet = nil
@@ -1209,7 +1221,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         if cancel { lib.stopJob() }
         else { try fm.moveItem(at: folder, to: root.appending(path: UUID().uuidString)) }
         try waitFor("Interrupted Add did not finish") { lib.job == nil }
-        let saved = try db.load()
+        let saved = try db.savedPhotos()
         guard saved.map(\.id) == lib.photos.map(\.id),
               saved.dropLast().map(\.url) == Array(files.prefix(count)),
               saved.dropLast().allSatisfy({ $0.digest == hash && !$0.needsDetails }),
@@ -1251,7 +1263,7 @@ private enum Interruption { case cancel, abandon, move }
         try waitFor("Add did not report the missing file") { lib.job == nil }
         guard lib.error?.contains(last.path) == true,
               let live = lib.photos.last, live.id == pending.id, live.needsDetails, live.rating == 5,
-              let saved = try db.load().last, saved.id == live.id else { throw Failure("Lost an unfinished rating") }
+              let saved = try db.savedPhotos().last, saved.id == live.id else { throw Failure("Lost an unfinished rating") }
         _ = try VerifiedMove.verify([(saved, moved)])
         _ = try VerifiedMove.verify([(live, moved)])
     } else {
@@ -1290,7 +1302,7 @@ private enum Interruption { case cancel, abandon, move }
         _ = lib.cull(.flag(.pick, advance: true))
         try waitFor("Import did not finish between ratings") { lib.job == nil }
         _ = lib.cull(.rate(5, advance: false))
-        let saved = try db.load()
+        let saved = try db.savedPhotos()
         guard lib.job == nil, lib.error == nil, saved.first?.flag == .pick,
               saved.map(\.rating) == [0, 5, 0] else { throw Failure("Import redirected a rating to another photo") }
     }
@@ -1329,18 +1341,18 @@ private enum Interruption { case cancel, abandon, move }
     lib.ingest(selected, destination: nil, photographer: "A", reviewing: true)
     try waitFor("Reviewed Add") { lib.job == nil }
     guard let error = lib.error, error.hasSuffix("File changed or is incomplete. Choose Library → Look for New Photos."),
-          try db.load().map(\.url) == Array(files.prefix(3)), undo.canUndo else {
+          try db.savedPhotos().map(\.url) == Array(files.prefix(3)), undo.canUndo else {
         throw Failure(lib.error ?? "An incomplete original was accepted")
     }
     lib.cancelPresentation()
     try bytes[3].write(to: files[3], options: .atomic)
     undo.undo()
     try waitForReview()
-    guard try db.load().map(\.url) == [files[0]], try files.map({ try Data(contentsOf: $0) }) == bytes else {
+    guard try db.savedPhotos().map(\.url) == [files[0]], try files.map({ try Data(contentsOf: $0) }) == bytes else {
         throw Failure("Undo changed original files or left part of the batch in the catalogue")
     }
     undo.redo()
-    guard try db.load().map(\.url) == Array(files.prefix(3)), lib.photos.map(\.photographer) == ["", "A", "A"] else {
+    guard try db.savedPhotos().map(\.url) == Array(files.prefix(3)), lib.photos.map(\.photographer) == ["", "A", "A"] else {
         throw Failure(lib.error ?? "Redo lost the reviewed originals or credit")
     }
     // The monitor knows what it has read. A new one would read every original again.
@@ -1376,7 +1388,7 @@ private enum Interruption { case cancel, abandon, move }
         throw Failure(lib.error ?? "Reviewed Copy did not recover exactly one photo")
     }
     undo.undo()
-    guard try db.load().map(\.url) == Array(files.prefix(3)),
+    guard try db.savedPhotos().map(\.url) == Array(files.prefix(3)),
           try [files[3], twin, copy].allSatisfy({ try Data(contentsOf: $0) == bytes[3] }) else {
         throw Failure("Undo of reviewed Copy changed a file or an earlier import")
     }
@@ -1630,8 +1642,8 @@ let menuCheck = "--check-menu"
     first.cropEdits.crop = .square
     first.current = photos[1].id
     projects.open(files[1])
-    let left = try Catalogue.read(files[0], cache: home)[0].edits.crop
     try waitFor("Cannot open the second project") { !projects.opening }
+    let left = try Catalogue.read(files[0], cache: home)[0].edits.crop
     projects.shown()
     guard projects.library !== first, projects.title == "Late Two" else { throw Failure("\(projects.title) is open") }
 
@@ -2413,7 +2425,7 @@ private struct LateField: View {
     try waitFor("The window did not close") { lib.monitor == nil }
     guard lib.job != nil else { throw Failure("The review ended before the window closed") }
     try waitFor("The review did not finish") { lib.job == nil }
-    guard lib.error == nil, try catalogue.load().count == 10, try files() == arrived else {
+    guard lib.error == nil, try catalogue.savedPhotos().count == 10, try files() == arrived else {
         throw Failure("Closing the window lost the review: \(lib.error ?? lib.status)")
     }
     return true
@@ -3401,7 +3413,7 @@ private struct LateField: View {
     lib.ingest(Array(files.prefix(2)), destination: out, photographer: "")
     try waitFor("Copy did not finish merging duplicate destinations") { lib.job == nil }
     guard lib.job == nil, lib.error == nil, lib.photos.map(\.url) == [files[2]],
-          try lib.catalogue.load().map(\.url) == [files[2]] else { throw Failure("Duplicate rows after Copy retry") }
+          try lib.catalogue.savedPhotos().map(\.url) == [files[2]] else { throw Failure("Duplicate rows after Copy retry") }
     // The transfer plan predates restoration of this edited destination.
     var restored = lib.photos[0]
     restored.rating = 5
@@ -3412,7 +3424,7 @@ private struct LateField: View {
     try waitFor("Copy did not finish checking the restored destination") { stale.job == nil }
     guard stale.job == nil, stale.photos.isEmpty,
           stale.error?.components(separatedBy: " · ").last == "Another photo in this project already uses this destination.",
-          try lib.catalogue.load().map(\.rating) == [5] else {
+          try lib.catalogue.savedPhotos().map(\.rating) == [5] else {
         throw Failure("Copy replaced a restored photo")
     }
 }
@@ -3512,11 +3524,11 @@ private struct LateField: View {
     }
     lib.selected = Set(lib.visible.map(\.id))
     lib.mark { $0.rating = 4 }
-    guard try catalogue.load().dropFirst().allSatisfy({ $0.rating == 0 }) else { throw Failure("Pending search rated a hidden photo") }
+    guard try catalogue.savedPhotos().dropFirst().allSatisfy({ $0.rating == 0 }) else { throw Failure("Pending search rated a hidden photo") }
     try waitFor("Search did not finish") { !lib.visible.isEmpty }
     guard lib.visible.map(\.id) == [wanted.id] else { throw Failure("Refresh lost the search") }
     lib.mark { $0.rating = 5 }
-    guard try catalogue.load().filter({ $0.rating != 0 }).map(\.id) == [wanted.id], lib.active?.rating == 5 else { throw Failure("Search targeted the wrong photo") }
+    guard try catalogue.savedPhotos().filter({ $0.rating != 0 }).map(\.id) == [wanted.id], lib.active?.rating == 5 else { throw Failure("Search targeted the wrong photo") }
 
     // The first search starts as Add ends. Offering to stack must not read the empty grid.
     let folder = root.appending(path: "Pending files")
@@ -3605,11 +3617,11 @@ func checkMixedDeliveries(_ root: URL) throws {
     undo.beginUndoGrouping()
     lib.commit(source, edits)
     undo.endUndoGrouping()
-    guard try catalogue.load().map(\.edits.exposure) == [1, 1, 0] else {
+    guard try catalogue.savedPhotos().map(\.edits.exposure) == [1, 1, 0] else {
         throw Failure("Auto Sync changed a hidden photo with an equivalent filename")
     }
     undo.undo()
-    guard try catalogue.load().map(\.edits.exposure) == [0, 0, 0] else {
+    guard try catalogue.savedPhotos().map(\.edits.exposure) == [0, 0, 0] else {
         throw Failure("Undo missed the visible photo")
     }
     lib.clearFilters()
@@ -3627,7 +3639,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.filter.search = "active"
     lib.filter.search = "Å Café"
     undo.redo()
-    guard try catalogue.load().map({ $0.albums.contains("Café") }) == [false, false, true] else {
+    guard try catalogue.savedPhotos().map({ $0.albums.contains("Café") }) == [false, false, true] else {
         throw Failure("Removed the wrong collection member")
     }
     try waitFor("Search did not finish") { !lib.visible.isEmpty }
@@ -3708,9 +3720,9 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.preview(.grain(.coarse))
     let texture = try frame(width: 480)
     guard type.wrappedValue == .standard, lib.previewEdits(for: copy) == nil, !undo.canUndo,
-          try catalogue.load().allSatisfy({ $0.edits == photo.edits }) else { throw Failure("Grain preview saved an edit") }
+          try catalogue.savedPhotos().allSatisfy({ $0.edits == photo.edits }) else { throw Failure("Grain preview saved an edit") }
     type.wrappedValue = .coarse
-    guard lib.previewEdits(for: photo) == nil, try catalogue.load().allSatisfy({ $0.edits.grainType == .coarse && $0.edits.finishing?.grain == 25 })
+    guard lib.previewEdits(for: photo) == nil, try catalogue.savedPhotos().allSatisfy({ $0.edits.grainType == .coarse && $0.edits.finishing?.grain == 25 })
     else { throw Failure("Grain Type or Amount lost in Auto Sync") }
     undo.undo()
     guard lib.photos.allSatisfy({ $0.edits == photo.edits }) else { throw Failure("Partial grain Undo") }
@@ -3823,7 +3835,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     // Leaving during a drag keeps it, as Crop does.
     try key("r")
     guard lib.cropTool, lib.draft == nil, let moved = lib.active, moved.edits.framing == cropped.edits.framing,
-          moved.edits.repairs != photo.edits.repairs, try catalogue.load().map(\.edits) == [moved.edits] else { throw Failure("Crop lost the repair") }
+          moved.edits.repairs != photo.edits.repairs, try catalogue.savedPhotos().map(\.edits) == [moved.edits] else { throw Failure("Crop lost the repair") }
     try key("\r")
     undo.undo()
     guard lib.active?.edits == cropped.edits else { throw Failure("Undo the repair") }
@@ -3917,10 +3929,10 @@ func checkMixedDeliveries(_ root: URL) throws {
             undo.endUndoGrouping()
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
             guard lib.draft == nil, lib.heal.drag == nil else { throw Failure("Heal is still dragging after \(name)") }
-            let kept = try catalogue.load().first?.edits
+            let kept = try catalogue.savedPhotos().first?.edits
             guard kept != painted, kept?.repairs?.count == (x == 384 ? 1 : 2), lib.photos[0].edits == kept else { throw Failure("Leaving Heal with \(name) lost the repair") }
             undo.undo()
-            guard try catalogue.load().first?.edits == painted else { throw Failure("Undo after leaving Heal with \(name)") }
+            guard try catalogue.savedPhotos().first?.edits == painted else { throw Failure("Undo after leaving Heal with \(name)") }
         }
     }
     lib.select(photo)
@@ -3946,7 +3958,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     undo.undo()
     guard lib.active?.edits == painted, moved != painted else { throw Failure("Heal Undo lost a stroke") }
     undo.redo()
-    guard lib.active?.edits == moved, try catalogue.load().first?.edits == moved else { throw Failure("Heal Redo lost a stroke") }
+    guard lib.active?.edits == moved, try catalogue.savedPhotos().first?.edits == moved else { throw Failure("Heal Redo lost a stroke") }
 }
 
 @MainActor private func checkGlow(_ root: URL) throws -> Bool {
@@ -3971,7 +3983,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         try panel.press(name)
         undo.endUndoGrouping()
     }
-    func glow() throws -> sg_glow_list? { try catalogue.load().first?.edits.glow?.value }
+    func glow() throws -> sg_glow_list? { try catalogue.savedPhotos().first?.edits.glow?.value }
     try waitFor("Glow rows") { panel.contains("Hide Bloom") && panel.contains("Delete Motion") && panel.contains("Add a glow") }
     try press("Motion")
     try waitFor("Direction for Motion") { panel.contains("Glow, Direction") }
@@ -3985,7 +3997,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard try glow()?.count == 1 else { throw Failure("Glow was not deleted") }
     undo.undo()
     undo.undo()
-    guard try catalogue.load().first?.edits == photo.edits else { throw Failure("Undo after hiding and deleting a glow") }
+    guard try catalogue.savedPhotos().first?.edits == photo.edits else { throw Failure("Undo after hiding and deleting a glow") }
     return true
 }
 
@@ -4179,7 +4191,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard lib.cropTool, lib.crop.frame == moved else { throw Failure("Cancel one drag") }
     try step { try key("\r") }
     guard !lib.cropTool, lib.active?.edits.framing?.angle == 5, lib.active?.edits != original[2],
-          try catalogue.load().map(\.edits) == lib.photos.map(\.edits) else { throw Failure("Save a changed import") }
+          try catalogue.savedPhotos().map(\.edits) == lib.photos.map(\.edits) else { throw Failure("Save a changed import") }
     undo.undo()
     guard !undo.canUndo, lib.photos.map(\.edits) == original else { throw Failure("Undo the whole crop") }
 
@@ -4190,7 +4202,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard lib.photos.map(\.edits) == original, lib.active?.flag == Flag.none else { throw Failure("Crop swap escaped staging") }
     step { lib.select(second) }
     guard lib.cropTool, lib.photos[0].edits.framing != nil, lib.photos[1...].map(\.edits) == Array(original[1...]),
-          try catalogue.load().map(\.edits) == lib.photos.map(\.edits) else { throw Failure("Changing photo lost the crop") }
+          try catalogue.savedPhotos().map(\.edits) == lib.photos.map(\.edits) else { throw Failure("Changing photo lost the crop") }
     lib.crop.press(.move)
     lib.crop.pull(by: CGSize(width: 25, height: 0), swept: 0, shift: false, minimum: 20)
     try step { try key("g") }
@@ -4213,11 +4225,11 @@ func checkMixedDeliveries(_ root: URL) throws {
             if changed { step { lib.crop.shape = .portrait } }
             try step(leave)
             lib.sheet = nil
-            let saved = try catalogue.load().map(\.edits)
+            let saved = try catalogue.savedPhotos().map(\.edits)
             guard changed ? CropShape(saved[0].cropFrame(photo: first.uprightSize)) == .portrait : saved[0] == original[0], Array(saved[1...]) == Array(original[1...]), lib.photos.map(\.edits) == saved,
                   undo.canUndo == changed, !lib.cropTool || !["G", "E", "D", "W"].contains(name) else { throw Failure("Leaving Crop with \(name)") }
             if changed { undo.undo() }
-            guard !undo.canUndo, try catalogue.load().map(\.edits) == original else { throw Failure("Undo after leaving Crop with \(name)") }
+            guard !undo.canUndo, try catalogue.savedPhotos().map(\.edits) == original else { throw Failure("Undo after leaving Crop with \(name)") }
             undo.removeAllActions()
             if lib.cropTool { try key("\u{1b}") }
         }
@@ -4274,11 +4286,11 @@ func checkMixedDeliveries(_ root: URL) throws {
     var expected = original
     for i in 0...1 { (expected[i].crop, expected[i].framing) = (.original, framing) }
     expected[1].centerY = 0.3
-    guard !lib.cropTool, framing != nil, lib.photos.map(\.edits) == expected, try catalogue.load().map(\.edits) == expected else {
+    guard !lib.cropTool, framing != nil, lib.photos.map(\.edits) == expected, try catalogue.savedPhotos().map(\.edits) == expected else {
         throw Failure("Crop Auto Sync changed unrelated fields")
     }
     undo.undo()
-    guard !undo.canUndo, try catalogue.load().map(\.edits) == original else { throw Failure("Crop Auto Sync Undo") }
+    guard !undo.canUndo, try catalogue.savedPhotos().map(\.edits) == original else { throw Failure("Crop Auto Sync Undo") }
     lib.autoSync = false
 
     // Quitting and going to another project save it too. A missing one stays out of the recent projects.
@@ -4287,16 +4299,16 @@ func checkMixedDeliveries(_ root: URL) throws {
     try key("r")
     drag(.move, 30, 10)
     guard requestQuit(projects) else { throw Failure("Cannot quit while cropping") }
-    let quit = try catalogue.load()[2].edits.framing
+    let quit = try catalogue.savedPhotos()[2].edits.framing
     drag(.move, 20, 0)
     projects.showWall()
-    guard projects.showsWall, try catalogue.load()[2].edits.framing != quit else { throw Failure("Showing the projects lost the crop") }
+    guard projects.showsWall, try catalogue.savedPhotos()[2].edits.framing != quit else { throw Failure("Showing the projects lost the crop") }
     projects.closeWall()
     try key("r")
     drag(.move, -50, 0)
     projects.open(root.appending(path: "Missing.flowstate"))
     try waitFor("The missing project never reported back") { !projects.opening }
-    let left = try catalogue.load().map(\.edits)
+    let left = try catalogue.savedPhotos().map(\.edits)
     guard lib.error != nil, quit != original[2].framing, left[2].framing != quit, Array(left[0...1]) == Array(original[0...1]) else {
         throw Failure("Leaving the project lost the crop")
     }
@@ -4347,7 +4359,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         undo.beginUndoGrouping()
         lib.matchTotalExposures()
         undo.endUndoGrouping()
-        guard lib.photos.map(\.edits) == expected, try catalogue.load().map(\.edits) == expected,
+        guard lib.photos.map(\.edits) == expected, try catalogue.savedPhotos().map(\.edits) == expected,
               lib.status == "Exposure · 2 changed · 1 missing EXIF · 1 outside ±5 EV",
               lib.photos[2].rating == 4, lib.selected == selection, lib.current == items[1].id else {
             throw Failure("Exposure match changed unrelated settings or missed a recipient")
@@ -4356,11 +4368,11 @@ func checkMixedDeliveries(_ root: URL) throws {
         lib.matchTotalExposures()
         guard undo.groupingLevel == 0 else { throw Failure("Repeated exposure match added an undo step") }
         undo.undo()
-        guard try catalogue.load().map(\.edits) == items.map(\.edits), !undo.canUndo else {
+        guard try catalogue.savedPhotos().map(\.edits) == items.map(\.edits), !undo.canUndo else {
             throw Failure("Exposure match Undo")
         }
         undo.redo()
-        guard try catalogue.load().map(\.edits) == expected else { throw Failure("Exposure match Redo") }
+        guard try catalogue.savedPhotos().map(\.edits) == expected else { throw Failure("Exposure match Redo") }
         undo.undo()
     }
 }
@@ -4467,7 +4479,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     expected.basic?.shadows = 0
     let after = lib.photos.map(\.edits)
     guard lib.photos.first(where: { $0.id == second.id })?.edits == expected,
-          lib.history(first.id)?.count == 1, try catalogue.load().map(\.edits) == after else {
+          lib.history(first.id)?.count == 1, try catalogue.savedPhotos().map(\.edits) == after else {
         throw Failure("Auto Sync missed a secondary-only Tone adjustment")
     }
     // An explicit empty group would itself add an undo step.
@@ -4493,7 +4505,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     undo.beginUndoGrouping()
     lib.commit(first, Edits(), reset: true)
     undo.endUndoGrouping()
-    guard !lib.autoSync, try catalogue.load().map(\.edits) == [Edits(), after[1]] else {
+    guard !lib.autoSync, try catalogue.savedPhotos().map(\.edits) == [Edits(), after[1]] else {
         throw Failure("Reset outside Develop changed a second photo")
     }
     let resetPhotos = lib.photos.map(\.edits)
@@ -4502,42 +4514,34 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard sqlite3_open(root.appending(path: "Basic/Shoot.flowstate").path, &writer) == SQLITE_OK else {
         throw Failure("Cannot open test writer")
     }
-    // Neither a failed rating nor the transient slider preview should
-    // survive a rejected save or create a step ahead of the last real edit.
+    // Refuse the head, queue a second change and Undo before acknowledgement.
     guard sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK,
-          let saved = lib.active else { throw Failure("Cannot stage a failed save") }
+          let saved = lib.active, saved.rating != 5 else { throw Failure("Cannot stage a failed save") }
+    undo.beginUndoGrouping()
     lib.mark { $0.rating = 5 }
-    guard lib.error == "Changes weren’t saved. database is locked", lib.active?.rating == saved.rating,
-          saved.rating != 5 else { throw Failure("Rejected rating remained visible") }
-    lib.cancelPresentation()
+    undo.endUndoGrouping()
     var draft = saved
     draft.edits.exposure = 2
-    lib.draft = draft
+    undo.beginUndoGrouping()
     lib.commit(saved, draft.edits)
-    guard lib.error == "Changes weren’t saved. database is locked", let current = lib.active,
-          lib.previewPhoto(current).edits == saved.edits, lib.photos.map(\.edits) == resetPhotos,
-          sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Rejected edit remained visible") }
+    undo.endUndoGrouping()
+    undo.undo()
+    try waitFor("A refused save went unnoticed") { lib.saveFailure != nil }
     lib.cancelPresentation()
-    for redo in [false, true] {
-        guard sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock test catalogue") }
-        let before = lib.photos.map(\.edits)
-        if redo { undo.redo() } else { undo.undo() }
-        guard lib.error == "Changes weren’t saved. database is locked", lib.photos.map(\.edits) == before,
-              sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Locked edit changed photos") }
-        lib.cancelPresentation()
-        if redo { undo.redo() } else { undo.undo() }
-        guard lib.error == nil, try catalogue.load().map(\.edits) == (redo ? resetPhotos : after) else {
-            throw Failure("Failed Undo or Redo lost its retry")
-        }
-    }
-    // The keyboard still reaches Undo while the error is showing.
+    guard lib.error?.contains(saved.name) == true, lib.active?.rating == 5,
+          lib.photos.map(\.edits) == resetPhotos, try catalogue.load().first?.rating == saved.rating,
+          sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Lost a refused edit or its Undo") }
+    lib.retrySave()
+    guard try catalogue.savedPhotos() == lib.photos else { throw Failure("Retry changed the visible edits") }
+    undo.redo()
+    guard lib.active?.edits.exposure == 2, try catalogue.savedPhotos() == lib.photos else { throw Failure("Retry lost Redo") }
     for redo in [false, true] {
         guard sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock test catalogue") }
         for _ in 1...2 { if redo { undo.redo() } else { undo.undo() } }
+        try waitFor("No refusal during Undo") { lib.saveFailure != nil }
         guard sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot unlock test catalogue") }
-        lib.cancelPresentation()
-        for _ in 1...2 { if redo { undo.redo() } else { undo.undo() } }
-        guard lib.error == nil, try catalogue.load().map(\.edits) == (redo ? resetPhotos : prior) else {
+        lib.retrySave()
+        guard lib.active?.rating == (redo ? 5 : saved.rating), try catalogue.savedPhotos() == lib.photos else {
             throw Failure("Repeated Undo or Redo lost a step")
         }
     }
@@ -4582,7 +4586,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     step(gray, 1)
     guard lib.active?.edits.colour?.grayMixer == ["Blue": 5] else { throw Failure("Stale B&W Mix binding") }
     step(gray, -1)
-    guard try catalogue.load().map(\.edits) == [saved, second.edits] else {
+    guard try catalogue.savedPhotos().map(\.edits) == [saved, second.edits] else {
         throw Failure("B&W Mix reset left a neutral record or changed another photo")
     }
 }
@@ -4614,7 +4618,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.confirmSettings([.profile])
     lib.selected = Set(lib.photos.map(\.id))
     grouped { lib.syncImmediately() }
-    guard profiles() == [.mono, .mono, .mono], try catalogue.load().allSatisfy({ $0.edits.profile == .mono })
+    guard profiles() == [.mono, .mono, .mono], try catalogue.savedPhotos().allSatisfy({ $0.edits.profile == .mono })
         else { throw Failure("Sync Monochrome") }
     undo.undo()
     guard profiles() == [.mono, .colour, .colour] else { throw Failure("Undo Monochrome") }
@@ -4672,7 +4676,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         if let error = lib.error { throw Failure(error) }
     }
     try meter { lib.selected.insert(copy.id) }
-    guard try catalogue.load().allSatisfy({ $0.edits == first.edits }) else {
+    guard try catalogue.savedPhotos().allSatisfy({ $0.edits == first.edits }) else {
         throw Failure("Auto applied to a later selection")
     }
     try meter { lib.draft = first; lib.draft?.edits.exposure = -1 }
@@ -4681,7 +4685,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     }
     lib.draft = nil
     try meter {}
-    guard try catalogue.load().allSatisfy({ $0.edits.exposure > 0 }) else {
+    guard try catalogue.savedPhotos().allSatisfy({ $0.edits.exposure > 0 }) else {
         throw Failure("Auto missed the unchanged selection")
     }
 }
@@ -4737,11 +4741,11 @@ func checkMixedDeliveries(_ root: URL) throws {
         guard undo.groupingLevel == 0, lib.photos.map(\.edits) == expected,
               lib.selected == selection, lib.current == current else { throw Failure("Batch targeting or no-op") }
         undo.undo()
-        guard lib.photos.map(\.edits) == prior, try catalogue.load().map(\.edits) == prior else {
+        guard lib.photos.map(\.edits) == prior, try catalogue.savedPhotos().map(\.edits) == prior else {
             throw Failure("Batch Undo")
         }
         undo.redo()
-        guard lib.photos.map(\.edits) == expected, try catalogue.load().map(\.edits) == expected,
+        guard lib.photos.map(\.edits) == expected, try catalogue.savedPhotos().map(\.edits) == expected,
               lib.photos.map(\.rating) == [0, 3, 0] else { throw Failure("Batch Redo") }
     }
 
@@ -4904,7 +4908,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     edit([master.id]) { TimeCorrection.shift(seconds: 60).apply(to: &$0) }
     edit([copy.id]) { $0.edits.exposure = 1 }
     library.scope = .unavailable
-    let family = try catalogue.relink(copy, to: moved)
+    let family = try catalogue.afterSaves().relink(copy, to: moved)
     library.applyRelinks([missing: family])
     guard library.unavailableCount == 0, library.scope == .all, undo.canUndo, library.selected == Set(family.map(\.id)),
           library.selection.count == 2, library.selection.allSatisfy({ $0.url == moved }),
@@ -4915,23 +4919,23 @@ func checkMixedDeliveries(_ root: URL) throws {
 
     // A different row with identical bytes now occupies the master's first path.
     try data.write(to: missing)
-    library.applyRelinks([duplicate.url: try catalogue.relink(duplicate, to: missing)])
+    library.applyRelinks([duplicate.url: try catalogue.afterSaves().relink(duplicate, to: missing)])
     library.ordering = .rating
     undo.undo()
     guard undo.canRedo, library.active?.edits.exposure == 0 else { throw Failure("Undo after first move") }
     try FileManager.default.moveItem(at: moved, to: final)
     let wrong = root.appending(path: "wrong.dng")
     try Data("mismatched bytes".utf8).write(to: wrong)
-    guard (try? catalogue.relink(active, to: wrong)) == nil, undo.canUndo, undo.canRedo else {
+    guard (try? catalogue.afterSaves().relink(active, to: wrong)) == nil, undo.canUndo, undo.canRedo else {
         throw Failure("Failed move changed the catalogue or history")
     }
-    library.applyRelinks([moved: try catalogue.relink(active, to: final)])
+    library.applyRelinks([moved: try catalogue.afterSaves().relink(active, to: final)])
 
     // Check both memory and SQLite after each operation. A stale snapshot can
     // otherwise appear to work until the next launch or recreate a missing row.
     func check(_ step: Int) throws {
         let batch = step >= 2
-        for rows in [library.photos, try catalogue.load()] {
+        for rows in [library.photos, try catalogue.savedPhotos()] {
             guard library.error == nil, rows.map(\.url) == [final, final, missing, other.url],
                   rows.map(\.virtualCopy) == [nil, "proof", nil, nil],
                   rows.map(\.rating) == [0, 0, 2, step >= 1 ? 5 : 0],
@@ -4964,8 +4968,8 @@ func checkMixedDeliveries(_ root: URL) throws {
     try FileManager.default.moveItem(at: final, to: archive)
     try Data("other".utf8).write(to: extra)
     let history = library.history(proof.id)
-    library.applyRelinks([final: try catalogue.relink(proof, to: archive),
-                          other.url: try catalogue.relink(other, to: extra)])
+    library.applyRelinks([final: try catalogue.afterSaves().relink(proof, to: archive),
+                          other.url: try catalogue.afterSaves().relink(other, to: extra)])
     guard let activeCopy = library.active, activeCopy.url == archive, activeCopy.virtualCopy == "proof",
           library.selected == [PathKey(archive.path), activeCopy.id, PathKey(extra.path)],
           history != nil, library.history(activeCopy.id) == history, library.history(proof.id) == nil else {
@@ -4973,7 +4977,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     }
     undo.redo()
     guard library.active?.edits.exposure == 1,
-          try catalogue.load().map(\.url) == [archive, archive, missing, extra] else {
+          try catalogue.savedPhotos().map(\.url) == [archive, archive, missing, extra] else {
         throw Failure("Batch Redo restored stale paths")
     }
     undo.undo()
@@ -5228,7 +5232,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     try open()
     for (code, text) in [(UInt16(18), "1"), (47, "."), (26, "7")] { try press(code, text) }
     guard requestQuit(Projects(library: lib)) else { throw Failure("Cannot quit while typing") }
-    let kept = try catalogue.load()[0].edits.exposure
+    let kept = try catalogue.savedPhotos()[0].edits.exposure
     guard kept == 1.7 else { throw Failure("Quitting before Return keeps Exposure \(kept) instead of 1.7") }
     return true
 }
@@ -5512,7 +5516,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard try quits(), lib.draft == nil, lib.photos[0].edits == held else { throw Failure("⌘Q does not save the held slider and go on to the menu") }
     guard requestQuit(Projects(library: lib)) else { throw Failure("Cannot quit with a slider held") }
     try mouse(.leftMouseUp, end)
-    guard lib.photos[0].edits == held, try catalogue.load()[0].edits == held else { throw Failure("Quitting lost the held slider") }
+    guard lib.photos[0].edits == held, try catalogue.savedPhotos()[0].edits == held else { throw Failure("Quitting lost the held slider") }
     lib.commit(lib.photos[0], unheld[0])
 
     lib.autoSync = false
@@ -5952,7 +5956,7 @@ private func checkImportSafety() throws -> Bool {
     guard lib.exportSummary?.retry != nil else { throw Failure("Missing retry for offline source") }
     try (jpeg + [1]).write(to: source.url)
     undo.undo()
-    guard try db.load().contains(where: { $0.id == camera.id }) else { throw Failure("Undo did not restore the original") }
+    guard try db.savedPhotos().contains(where: { $0.id == camera.id }) else { throw Failure("Undo did not restore the original") }
     lib.retryExport()
     lib.confirmReplacement()
     try waitFor("Retry did not end") { lib.job == nil }
@@ -6039,10 +6043,10 @@ private func checkImportSafety() throws -> Bool {
     upgraded.askToRemove()
     upgraded.confirmRemoval()
     undo.endUndoGrouping()
-    guard try upgraded.catalogue.load().map(\.id) == [first.id] else { throw Failure("Removal failed after upgrade") }
+    guard try upgraded.catalogue.savedPhotos().map(\.id) == [first.id] else { throw Failure("Removal failed after upgrade") }
     undo.undo()
     guard upgraded.current == raw.id, upgraded.visible.map(\.id) == [raw.id],
-          let saved = try upgraded.catalogue.load().last, saved.id == raw.id, saved.edits == raw.edits,
+          let saved = try upgraded.catalogue.savedPhotos().last, saved.id == raw.id, saved.edits == raw.edits,
           saved.rendering?.earlier?.version == 3, saved.snapshots?.first?.id == raw.snapshots?.first?.id else {
         throw Failure("Undo lost the upgraded photo, its snapshot or its place in After update")
     }
@@ -6207,7 +6211,7 @@ private func checkImportSafety() throws -> Bool {
     projects.open(db.file)
     try waitFor("Reopen did not finish after the drive returned") { !projects.opening }
     guard let lib = projects.library, lib.develop, lib.current == photos[1].id,
-          lib.cull(.rate(5, advance: false)), try db.load().map(\.rating) == [0, 5] else {
+          lib.cull(.rate(5, advance: false)), try db.savedPhotos().map(\.rating) == [0, 5] else {
         throw Failure("Retry lost Develop or rated the wrong photo")
     }
     return true
@@ -6285,7 +6289,7 @@ private func checkImportSafety() throws -> Bool {
     undo.endUndoGrouping()
     try waitFor("Paste blocked the window") { response != nil }
     if let response { print("Response Paste \(response / .milliseconds(1)) ms") }
-    let saved = try catalogue.load().filter(\.isRaw)
+    let saved = try catalogue.savedPhotos().filter(\.isRaw)
     guard saved.count == 200, saved.allSatisfy({ $0.rendering?.earlier?.version == 3 && $0.edits.exposure == 1 }) else {
         throw Failure("Paste missed upgraded RAWs while the drive was blocked")
     }
@@ -6335,7 +6339,7 @@ private func checkImportSafety() throws -> Bool {
     guard !expired.withLock({ $0 }) else { throw Failure("Window did not release the replacement within 30 s") }
     guard lib.exportSummary == nil, try search?.get().matches.contains(where: { $0.exact }) == false,
           !FileManager.default.fileExists(atPath: folder.appending(path: photos[1].name).path),
-          try catalogue.load().first(where: { $0.id == photos[0].id })?.edits.exposure == 1 else {
+          try catalogue.savedPhotos().first(where: { $0.id == photos[0].id })?.edits.exposure == 1 else {
         throw Failure("Cancelled export wrote another file or lost a newer edit")
     }
     return true
@@ -6616,13 +6620,13 @@ private func checkImportSafety() throws -> Bool {
         throw Failure("Export Again replaced a file without confirmation")
     }
     undo.undo()
-    guard lib.error == "Finish exporting first", try catalogue.load().count == 3 else {
+    guard lib.error == "Finish exporting first", try catalogue.savedPhotos().count == 3 else {
         throw Failure("Undo removed the photo awaiting confirmation")
     }
     lib.cancelPresentation()
     lib.cancelPresentation()
     undo.undo()
-    guard try catalogue.load().count == 2, lib.active?.id == photos[0].id else { throw Failure("Lost Undo after cancellation") }
+    guard try catalogue.savedPhotos().count == 2, lib.active?.id == photos[0].id else { throw Failure("Lost Undo after cancellation") }
     lib.undo = nil
 
     // A replacement may have become an original since Export Again prepared
@@ -6640,7 +6644,7 @@ private func checkImportSafety() throws -> Bool {
     repeating.select(photos[0])
     func blockedUndo() throws {
         undo.undo()
-        guard repeating.error == "Finish exporting first", try store.load().contains(where: { $0.id == copy.id }) else {
+        guard repeating.error == "Finish exporting first", try store.savedPhotos().contains(where: { $0.id == copy.id }) else {
             throw Failure("Undo removed a copy during export")
         }
         repeating.cancelPresentation()
@@ -6662,7 +6666,7 @@ private func checkImportSafety() throws -> Bool {
     }
     repeating.cancelPresentation()
     undo.undo()
-    guard try !store.load().contains(where: { $0.id == copy.id }) else { throw Failure("Export lost Undo") }
+    guard try !store.savedPhotos().contains(where: { $0.id == copy.id }) else { throw Failure("Export lost Undo") }
     let reopened = try Library(catalogue: store)
     reopened.select(photos[0])
     reopened.exportAgain()
@@ -6917,10 +6921,10 @@ private final class CountedHost<Content: View>: NSHostingView<Content> {
     lib.select(second)
     lib.change(lib.sheetTargets, edit.apply)
     lib.sheet = nil
-    let saved = try catalogue.load()
+    let saved = try catalogue.savedPhotos()
     guard saved.map(\.photographer) == ["Alex", "Sam"], saved.allSatisfy({ $0.matches("Press Coast") }),
           saved.map(\.keywords) == [["Ice", "Coast"], ["Boat", "Coast"]] else { throw Failure("Lost individual attribution") }
     undo.undo()
-    guard try catalogue.load().map(\.keywords) == [first.keywords, second.keywords],
+    guard try catalogue.savedPhotos().map(\.keywords) == [first.keywords, second.keywords],
           lib.photos.allSatisfy({ $0.copyright == nil }) else { throw Failure("Undo lost photo details") }
 }

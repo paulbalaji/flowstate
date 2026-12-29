@@ -386,6 +386,11 @@ final class Projects {
                 }
             }
             do {
+                if let library {
+                    try await library.catalogue.saves.drain()
+                    try Task.checkCancellation()
+                    try library.catalogue.hold(true)
+                }
                 // Its first save must not meet a reader.
                 filling?.reader.cancel()
                 if let filling, filling.file.path == url.path { await filling.reader.value }
@@ -469,6 +474,7 @@ final class Projects {
         library.run {
             library.workingFile = destination.lastPathComponent
             library.status = "Backing up project…"
+            try await library.catalogue.saves.drain()
             try await library.catalogue.backup(to: destination)
             try Task.checkCancellation()
             library.status = "Verified backup · \(destination.lastPathComponent)"

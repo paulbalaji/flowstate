@@ -407,9 +407,7 @@ final class Library {
     private(set) var copied: (source: Photo, groups: Set<EditGroup>)?
     func history(_ key: Photo.ID) -> [Edits]? {
         _ = photos
-        guard var steps = model.history(key) else { return nil }
-        for i in steps.indices { catalogue.restoreMasks(in: &steps[i]) }
-        return steps
+        return model.history(key)
     }
     let keyboard = WorkspaceKeys.Focus()
     // Only the two pictures read this. A slider draft can become an edit when
@@ -717,7 +715,7 @@ final class Library {
     func cancelPresentation() {
         if error != nil {
             // Clicking outside the message or pressing Escape isn't consent to lose an edit.
-            guard !canRetryGesture else { return }
+            guard saveFailure == nil, !canRetryGesture else { return }
             error = nil
             // UndoManager has finished moving each failed group to the other stack.
             while undo?.redoActionName == "Retry Undo" { undo?.redo() }
@@ -745,13 +743,13 @@ final class Library {
     var sheetPendingBalance: Set<Photo.ID> { Set(whenOpened.photos.filter(\.pendingBalance).map(\.id)) }
 
     private func latest(_ photo: Photo) -> Photo { model.find(photo.id).map { photos[$0] } ?? photo }
-    private var sheetRevision: Int64?
+    private var sheetRevision: Int?
 
     func confirmCatalogueChange() -> Bool {
         let revision = sheetRevision
         sheet = nil
         do {
-            guard try catalogue.revision() == revision else {
+            guard catalogue.saves.revision == revision else {
                 throw Failure("The project changed. Check the photos and try again.")
             }
             return true
@@ -775,7 +773,7 @@ final class Library {
                 sheet = nil
                 return
             }
-            sheetRevision = sheet == .removePhoto || sheet == .findOriginals ? try? catalogue.revision() : nil
+            sheetRevision = sheet == .removePhoto || sheet == .findOriginals ? catalogue.saves.revision : nil
             // An import or a menu command can change the selection behind a dialogue.
             switch sheet {
             case .snapshot, .removePhoto, .savePreset:
@@ -865,7 +863,7 @@ final class Library {
     private func resolveBalances(for digest: String) throws {
         guard !closed, let slots = pendingBalances[digest], let frame = viewer.engine.frame(digest) else { return }
         let changes = updated(slots) { $0.resolveBalance(frame.asShotWhite) }
-        try catalogue.save(changes)
+        try save(changes)
         for (i, photo) in zip(slots, changes) { photos[i] = photo }
         pendingBalances[digest] = nil
         index(changed: slots)
@@ -882,7 +880,23 @@ final class Library {
             }
         }
     }
-    var error: String?
+    private var message: String?
+    private(set) var saveFailure: String?
+    var error: String? {
+        get { saveFailure ?? message }
+        set { message = newValue }
+    }
+
+    func retrySave() {
+        saveFailure = nil
+        message = nil
+        catalogue.saves.retry()
+    }
+
+    private func save(_ changes: [Photo]) throws {
+        guard let first = changes.first else { return }
+        try catalogue.saves.submit(first.name) { try $0.save(changes) }
+    }
     @ObservationIgnored var monitor: OriginalMonitor?
     private(set) var originalIssues = [URL: OriginalIssue]()
     private(set) var unavailableCount = 0
@@ -904,10 +918,12 @@ final class Library {
         issue(for: photo) == .offline || monitor != nil && !FileManager.default.fileExists(atPath: photo.url.path)
     }
 
-    func applyDNGUpdates(_ updates: [URL: OriginalAudit.Update]) throws -> Bool {
+    func applyDNGUpdates(_ updates: [URL: OriginalAudit.Update]) async throws -> Bool {
         guard !updates.isEmpty else { return false }
+        try await Catalogue.Saves.verifyDNG(updates)
+        guard !closed, !Task.isCancelled else { return false }
         let slots = photos.indices.filter { updates[photos[$0].url] != nil }
-        let changes = try catalogue.acceptDNGUpdates(updates, for: slots.map { photos[$0] })
+        let changes = try catalogue.saves.dng(updates, for: slots.map { photos[$0] })
         guard !changes.isEmpty else { return false }
         let changed = zip(slots, changes).contains { photos[$0].digest != $1.digest }
         for (slot, photo) in zip(slots, changes) { photos[slot] = photo }
@@ -1150,6 +1166,7 @@ final class Library {
             filter = position.filter
         }
         photos = loaded
+        catalogue.saves.refused = { [weak self] in self?.saveFailure = $0 }
         pressure.setEventHandler { [weak self] in
             MainActor.assumeIsolated { self?.memoryChanged() }
         }
@@ -1284,7 +1301,7 @@ final class Library {
 
     private func persist(_ updated: [SavedFilter]) {
         do {
-            try catalogue.saveFilters(updated)
+            try catalogue.saves.submit("the collection") { try $0.saveFilters(updated) }
             savedFilters = updated
         } catch { self.error = error.localizedDescription }
     }
@@ -1456,10 +1473,7 @@ final class Library {
     }
 
     func restoreStep(_ edits: Edits, on photo: Photo) {
-        var snapshot = photo
-        snapshot.edits = edits
-        catalogue.restoreMasks(in: &snapshot)
-        commit(photo, snapshot.edits)
+        commit(photo, edits)
     }
 
     func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false, gesture: Bool = false) {
@@ -1547,7 +1561,7 @@ final class Library {
         let slots = photos.indices.filter { photos[$0].digest == update.digest && photos[$0].pendingPhoneColour }
         guard !slots.isEmpty else { return }
         let changes = updated(slots) { $0.resolveColour(update.available) }
-        try catalogue.save(changes)
+        try save(changes)
         for (slot, photo) in zip(slots, changes) {
             photos[slot] = photo
             if photo.changedPhoneColour { model.updated.insert(slot) }
@@ -1563,7 +1577,7 @@ final class Library {
             return photo.url == update.url && photo.digest == update.digest && photo.needsVerifiedOrientation
         }
         guard !slots.isEmpty else { return }
-        let changes = try catalogue.acceptOrientation(update, for: slots.map { photos[$0] })
+        let changes = try catalogue.saves.orientation(update, for: slots.map { photos[$0] })
         for (slot, photo) in zip(slots, changes) {
             photos[slot] = photo
             if let source = copied?.source, source.id == photo.id, source.digest == photo.digest {
@@ -1684,7 +1698,8 @@ final class Library {
         guard let (slots, marks) = changes(at: slots, marks, same: { $0.mark == $1 }) else { return }
         burstOffer = nil
         do {
-            try catalogue.saveMarks(marks, in: photos, at: slots)
+            let records = slots.map { photos[$0] }
+            try catalogue.saves.submit(records[0].name) { try $0.saveMarks(marks, in: records) }
         } catch {
             status = "Ready"
             self.error = "Changes weren’t saved. " + error.localizedDescription
@@ -1956,7 +1971,7 @@ final class Library {
             if editsOnly { before = false }
             burstOffer = nil
             let inverse = undo.map { _ in model.inverse(photos, slots: indices, replacingWith: changed, editsOnly: editsOnly) }
-            try catalogue.save(changed)
+            try save(changed)
             if let inverse {
                 let pending = changed.contains(where: \.needsDetails) ? inverse : nil
                 if let pending { pendingUndo.add(pending) }
@@ -2065,7 +2080,7 @@ final class Library {
                     if catalogueChange, let reason = library.catalogueWait { throw Failure(reason) }
                     try action(library)
                 } catch { library.error = error.localizedDescription }
-                guard library.error != nil, let undo = library.undo else {
+                guard library.message != nil, let undo = library.undo else {
                     // Unless the step had something to say itself.
                     if let said { library.unsay(said) }
                     return
@@ -2098,10 +2113,7 @@ final class Library {
     func close() -> Bool {
         guard job == nil, !presenting, !drafting, keepEverything() else { return false }
         masks.cancelSubject()
-        do { try catalogue.hold(true) } catch {
-            self.error = error.localizedDescription
-            return false
-        }
+        catalogue.saves.sealed = true
         wasMonitoring = monitor != nil
         stopMonitoring()
         closed = true
@@ -2112,14 +2124,17 @@ final class Library {
     func reopen() {
         // From work that was refused in the meantime.
         error = nil
-        do { try catalogue.hold(false) } catch { self.error = error.localizedDescription }
+        if !catalogue.saves.running {
+            do { try catalogue.hold(false) } catch { self.error = error.localizedDescription }
+        }
         closed = false
+        catalogue.saves.sealed = false
         if wasMonitoring { startMonitoring() }
     }
 
     /// `finally` runs however the operation ends, and still belongs to the job.
     func run(wait: String? = nil, work: UnfinishedWork? = nil, finally: @escaping @MainActor () async -> Void = {}, _ operation: @escaping @MainActor () async throws -> Void) {
-        guard job == nil, !closed else { return }
+        guard job == nil, !closed, !catalogue.saves.sealed else { return }
         burstOffer = nil
         jobWait = wait
         unfinished = work
@@ -2286,7 +2301,7 @@ final class Library {
     @ObservationIgnored private var capturePriority = Set<Photo.ID>()
 
     private func finishAdding() {
-        catalogue.finishAdding()
+        try? catalogue.saves.submit("the import order") { $0.finishAdding() }
         capturePriority.removeAll()
     }
 
@@ -2305,7 +2320,8 @@ final class Library {
             photos[live].pendingCapture = capture
             if draft?.id == id { draft?.pendingCapture = capture }
             if photos[live].hasPendingEdits {
-                do { try catalogue.save([photos[live]], admission: pending.digest) }
+                let record = photos[live]
+                do { try catalogue.saves.submit(record.name) { try $0.save([record], admission: pending.digest) } }
                 catch { failures.append("\(pending.url.path) · \(error.localizedDescription)") }
             }
         }
@@ -2319,6 +2335,8 @@ final class Library {
         let listed = try await batch.list(files)
         try Task.checkCancellation()
         guard listed.allSatisfy({ model.find($0.id) == nil }) else { throw Failure("A photo is already in the project.") }
+        try await catalogue.saves.drain()
+        try Task.checkCancellation()
         try catalogue.reserveOrder(listed)
         defer { if generation == jobGeneration { finishAdding() } }
         photos.append(contentsOf: listed)
@@ -2374,6 +2392,7 @@ final class Library {
                         continue
                     }
                     let details = try await viewer.admitReference(pending)
+                    try await catalogue.saves.drain()
                     try Task.checkCancellation()
                     guard let i = model.find(pending.id), photos[i].digest == pending.digest, photos[i].pendingStamp == pending.pendingStamp,
                           pending.pendingStamp != nil || (try? FileStamp(file)) == stamp else {
@@ -2588,6 +2607,8 @@ final class Library {
                             return false
                         }
                         if !reviewing {
+                            try await catalogue.saves.drain()
+                            try Task.checkCancellation()
                             try catalogue.admit(photo)
                             photos.append(photo)
                         }
@@ -2616,6 +2637,8 @@ final class Library {
                 if folder == nil { try await discovery.recheck(reviewed.map(\.url)) }
                 guard generation == jobGeneration else { return }
                 if let initial = reviewed.first {
+                    try await catalogue.saves.drain()
+                    try Task.checkCancellation()
                     try catalogue.save(reviewed, admission: "")
                     accepted()
                     photos.append(contentsOf: reviewed)
@@ -2663,7 +2686,7 @@ final class Library {
                 status = (omitted.isEmpty ? "" : omitted.joined(separator: ", ") + " · ")
                     + (new.isEmpty ? "Checked again, nothing new to copy." : (omitted.isEmpty && new.count > 1 ? "All " : "") + photoCountLabel(new.count) + " copied and checked\(drives).")
                 if failures.isEmpty, let parent {
-                    try catalogue.remember(parent, for: photographer)
+                    try catalogue.saves.submit("the import destination") { try $0.remember(parent, for: photographer) }
                 }
             }
             if !separate { status += " flowstate can’t tell whether the drives are separate." }
@@ -2968,7 +2991,7 @@ extension Library {
         var copy = photo.copyVersion()
         if let edits { copy.edits = edits }
         do {
-            try catalogue.save([copy])
+            try save([copy])
             photos.append(copy)
             index()
             if scope == .duplicates { scope = .all }
@@ -3001,7 +3024,7 @@ extension Library {
         let copyOnly = removed.count == 1 && first.virtualCopy != nil
         let parent = copyOnly && model.find(parentKey) != nil ? try model.identities([parentKey]).first : nil
         let histories = removed.map { model.history($0.id) ?? [] }
-        let saved = try catalogue.remove(removed, forgetting: review)
+        let saved = try catalogue.saves.remove(removed, forgetting: review)
         let survivors = photos.count - removed.count
         let updated = model.updated.intersection(IndexSet(slots))
         let rawReview = model.rawReview.intersection(IndexSet(slots))
@@ -3055,7 +3078,7 @@ extension Library {
             guard records.allSatisfy({ $0.virtualCopy == nil || library.model.find($0.id) == nil }) else {
                 throw Failure("This virtual copy is already in the project.")
             }
-            try library.catalogue.restore(saved, as: records)
+            try library.catalogue.saves.restore(saved, as: records)
             if !copyOnly, let existing {
                 library.model.remove([existing])
                 library.photos.remove(at: existing)
@@ -3394,7 +3417,7 @@ extension Library {
         let records = slots.map { photos[$0] }
         let changes = try classicChanges(updated, prior)
         let transferred = changes.map { photos[$0.0] }
-        let saved = try catalogue.remove(records, undoClassic: true, restoringEdits: changes.map(\.1))
+        let saved = try catalogue.saves.remove(records, undoClassic: true, restoringEdits: changes.map(\.1))
         for (slot, photo) in changes { photos[slot] = photo }
         if !slots.isEmpty {
             model.remove(slots)
@@ -3411,7 +3434,7 @@ extension Library {
                 throw Failure("A photo is already in this project.")
             }
             let redo = try library.classicChanges(updated, transferred)
-            try library.catalogue.restore(saved, as: records, reapplyingEdits: redo.map(\.1))
+            try library.catalogue.saves.restore(saved, as: records, reapplyingEdits: redo.map(\.1))
             for (slot, photo) in redo { library.photos[slot] = photo }
             if !redo.isEmpty { library.index(changed: redo.map(\.0)) }
             if !slots.isEmpty {

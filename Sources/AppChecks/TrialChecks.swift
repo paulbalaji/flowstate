@@ -49,7 +49,7 @@ import GrainZig
 }
 
 @MainActor private func edits(_ lib: Library) throws -> [Photo.ID: Edits] {
-    try Dictionary(uniqueKeysWithValues: lib.catalogue.load().map { ($0.id, $0.edits) })
+    try Dictionary(uniqueKeysWithValues: lib.catalogue.savedPhotos().map { ($0.id, $0.edits) })
 }
 
 @MainActor private func checkTrialExits(_ root: URL, preset: Preset, saved: Preset) throws {
@@ -168,7 +168,7 @@ import GrainZig
         ("relinked", { lib, photo in
             let next = photo.url.deletingLastPathComponent().appending(path: "Moved.jpg")
             try FileManager.default.moveItem(at: photo.url, to: next)
-            lib.applyRelinks([photo.url: try lib.catalogue.relink(photo, to: next)])
+            lib.applyRelinks([photo.url: try lib.catalogue.afterSaves().relink(photo, to: next)])
         }),
         ("disconnected", { _, photo in try FileManager.default.removeItem(at: photo.url) }),
         ("replaced", { _, photo in try Data("something else".utf8).write(to: photo.url) }),
