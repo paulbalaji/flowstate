@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Add** reads the camera and date together with the photo. Only photos you select or change need an early date check.
 - With **Second copy**, the second drive can start copying while the first checks its copy. Both still read back every file.
 - **Copy** selects the first new photo as soon as it opens, unless you moved on while the files were copying. You can edit it while the rest open.
 - **Add** reads new photos faster from the internal drive when the selection includes photos already in the project.
