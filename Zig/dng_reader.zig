@@ -1155,3 +1155,30 @@ test "ten thousand small DNG mutations either refuse or return a complete image"
         } else try std.testing.expect(slot == null);
     }
 }
+
+test "positive DNG exposure keeps bright greys distinct and leaves room for exposure edits" {
+    var bytes = bayerFixture();
+    std.mem.writeInt(i32, bytes[456..460], 7, .little); // +3.5 EV, offset -1.5 EV
+    var slot: ?*develop.Prepared = null;
+    var w: usize = 0;
+    var h: usize = 0;
+    try std.testing.expectEqual(0, develop.sg_raw_prepare(&bytes, bytes.len, null, &slot, &w, &h));
+    const frame = slot.?;
+    defer develop.sg_raw_release(frame);
+    var normal: [12][4]u16 = undefined;
+    var raised: [12][4]u16 = undefined;
+    try std.testing.expectEqual(0, develop.sg_raw_profile(frame, 1, &normal, 3, 4, &.{}));
+    try std.testing.expectEqual(0, develop.sg_raw_profile(frame, 1, &raised, 3, 4, &.{ .exposure_ev = 0.5 }));
+    for (0..3) |c| {
+        try std.testing.expect(normal[0][c] < raised[0][c]);
+        try std.testing.expect(raised[0][c] < 65535);
+    }
+
+    // The green sites reach white before the other two. Preserving
+    // their clipped ratio would draw a pink rim around a white light.
+    frame.neutral = .{ 0.5, 1, 0.5 };
+    @memset(frame.colour.storage, .{ 49151, 65535, 49151 });
+    try std.testing.expectEqual(0, develop.sg_raw_profile(frame, 1, &normal, 3, 4, &.{}));
+    try std.testing.expectEqual(normal[0][0], normal[0][1]);
+    try std.testing.expectEqual(normal[0][1], normal[0][2]);
+}

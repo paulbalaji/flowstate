@@ -12,7 +12,7 @@ struct Span {
 struct Tables {
     float delivery[4097];
     RGB destination[3], cameraMatrix[3], neutral;
-    float warmCast, noiseScale, sigma[256], unfiltered[4097], sourceTone[4097], profileTone[4097];
+    float warmCast, dngShoulder, noiseScale, sigma[256], unfiltered[4097], sourceTone[4097], profileTone[4097];
     float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
     float density[2049];
@@ -347,12 +347,18 @@ float3 camera(float3 codes, device const Tables &t, float gain) {
     float3 scene = transform(t.cameraMatrix, codes) * gain;
     float3 src = codes / 65535.f;
     float middle = max(min(src.r, src.g), min(max(src.r, src.g), src.b));
-    if (middle > 15.f / 16) {
-        float weight = saturate(16 * middle - 15) * saturate(2 * low(src / float3(t.neutral)) - 1);
+    float level = t.dngShoulder > 0 ? high(src) : middle;
+    if (level > 15.f / 16) {
+        float weight = saturate(16 * level - 15) * saturate(2 * low(src / float3(t.neutral)) - 1);
         scene += weight * (grey(scene) - scene);
     }
     scene = sceneColour(scene);
     float3 v = saturate(scene);
+    if (t.dngShoulder > 0) {
+        float peak = max(0.f, high(scene));
+        float root = 1 + sqrt(t.dngShoulder * peak);
+        v = saturate(peak / (root * root));
+    }
     float a = low(v), b = high(v);
     float l = cameraTone(t, a * 4096, gain), h = cameraTone(t, b * 4096, gain);
     float3 toned = b == a ? float3(l) : select(l + (h - l) * ((v - a) / (b - a)), float3(h), v == b);
@@ -363,6 +369,7 @@ float3 camera(float3 codes, device const Tables &t, float gain) {
     }
     toned = skyBlue(toned);
     if (t.warmCast >= 0) toned = softenWhite(v, toned, t.warmCast);
+    if (t.dngShoulder > 0 && high(scene) > 0) toned = scene * (h / high(scene));
     float3 colour = holdHue(scene, toned);
     if (high(colour) != low(colour)) colour = compress<false>(colour, t);
     if (low(colour) == 1 && low(scene) > 1) return low(scene);

@@ -954,7 +954,12 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .rgba = &.{},
         .pixels = output,
         .width = frame.sensorWidth(),
-        .sensor = .{ .matrix_only = if (baseline > 0) .{ .soften_white = calibration.warm_cast } else .colour },
+        .sensor = .{ .matrix_only = if (baseline <= 0)
+            .colour
+        else if (frame.model == .dng)
+            .{ .dng = 1 - @exp2(-baseline) }
+        else
+            .{ .soften_white = calibration.warm_cast } },
         .transform = try cameraTransform(frame, edits),
         .ramp = @exp2(baseline + edits.exposure_ev),
         .treatment = .prophoto,

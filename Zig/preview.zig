@@ -747,6 +747,7 @@ const Tables = extern struct {
     camera_matrix: [3]sdr.Linear,
     neutral: sdr.Linear,
     warm_cast: f32,
+    dng_shoulder: f32,
     noise_scale: f32,
     sigma: [256]f32,
     unfiltered: tone.Table,
@@ -820,6 +821,10 @@ pub const Preview = struct {
             for (&t.sigma, noise.sigma) |*v, x| v.* = @floatCast(x);
             for (&t.unfiltered, noise.response) |*v, x| v.* = @floatCast(x);
         }
+        t.dng_shoulder = switch (job.sensor.matrix_only) {
+            .dng => |amount| @floatCast(amount),
+            else => 0,
+        };
         t.warm_cast = switch (job.sensor.matrix_only) {
             .soften_white => |cast| @floatCast(cast),
             else => -1,

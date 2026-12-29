@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Open more DNG photos using the colour and white balance recorded in the file, including linear DNGs that store lossless JPEG in groups of rows. If essential information is missing, flowstate explains why.
 
+### Fixed
+
+- Keep more sky detail and colour in bright areas when a DNG asks for extra exposure.
+
 ## [0.9.0] - 2026-12-29
 
 ### Changed
