@@ -100,6 +100,15 @@ final class Projects {
 
     func showWall() {
         guard canShowWall, let library, library.keepEverything() else { return }
+        // Keep Try Again in reach if a queued edit is refused.
+        if library.catalogue.saves.running {
+            Task {
+                do { try await library.catalogue.saves.drain() }
+                catch { return } // The workspace is showing Try Again.
+                if self.library === library { showWall() }
+            }
+            return
+        }
         if library.onTransferPage { (page, library.sheet) = (library.page, nil) }
         library.savePosition()
         message = nil
@@ -386,6 +395,11 @@ final class Projects {
                 }
             }
             do {
+                if let library {
+                    try await library.catalogue.saves.drain()
+                    try Task.checkCancellation()
+                    try library.catalogue.hold(true)
+                }
                 // Its first save must not meet a reader.
                 filling?.reader.cancel()
                 if let filling, filling.file.path == url.path { await filling.reader.value }
@@ -469,6 +483,7 @@ final class Projects {
         library.run {
             library.workingFile = destination.lastPathComponent
             library.status = "Backing up project…"
+            try await library.catalogue.saves.drain()
             try await library.catalogue.backup(to: destination)
             try Task.checkCancellation()
             library.status = "Verified backup · \(destination.lastPathComponent)"

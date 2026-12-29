@@ -50,16 +50,16 @@ import SwiftUI
     lib.confirmSettings([.heal, .masks])
     lib.select(photos[1])
     lib.paste()
-    guard try catalogue.load()[1].edits.repairs?.count == 2 else { throw Failure("Lost or duplicated repairs") }
+    guard try catalogue.savedPhotos()[1].edits.repairs?.count == 2 else { throw Failure("Lost or duplicated repairs") }
     lib.applyPrevious()
-    let reopened = try Library(catalogue: catalogue)
+    let reopened = try Library(catalogue: catalogue.afterSaves())
     reopened.select(photos[0])
     reopened.send(.develop)
     reopened.beginSettings(.copySettings)
     reopened.confirmSettings([.heal, .masks])
     reopened.select(photos[1])
     reopened.paste()
-    let edits = try catalogue.load()[1].edits
+    let edits = try catalogue.savedPhotos()[1].edits
     guard edits.repairs?.count == 2, edits == lib.photos[1].edits, try edits.masks.map(MaskSet.init)?.items(width: 480, height: 320).count == 2 else {
         throw Failure("Previous or Paste after reopening added a repair or mask again")
     }
@@ -141,8 +141,8 @@ private let drawingSize = CGSize(width: 480, height: 320)
     let other = try localLibrary(root.appending(path: "Other"))
     guard let preset = presets.scan().presets.first else { throw Failure("Missing personal preset") }
     other.apply(preset)
-    guard try other.catalogue.load()[0].edits == saved, other.error == nil else { throw Failure("Incomplete personal preset") }
-    let reopened = try Library(catalogue: lib.catalogue)
+    guard try other.catalogue.savedPhotos()[0].edits == saved, other.error == nil else { throw Failure("Incomplete personal preset") }
+    let reopened = try Library(catalogue: lib.catalogue.afterSaves())
     reopened.select(reopened.photos[0])
     reopened.send(.develop)
     guard let snapshot = reopened.active?.snapshots?.first else { throw Failure("No snapshot") }
@@ -209,7 +209,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
     let before = lib.active?.edits
     try paint(lib)
     lib.step(1)
-    guard lib.current == lib.photos[1].id, try lib.catalogue.load()[0].edits != before else { throw Failure("Step lost the stroke") }
+    guard lib.current == lib.photos[1].id, try lib.catalogue.savedPhotos()[0].edits != before else { throw Failure("Step lost the stroke") }
 }
 
 @MainActor func checkLateChange(_ root: URL) throws {
@@ -382,7 +382,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
         undo.undo()
         let held = lib.photos.map(\.edits)
         guard held[0] != before[0], held[0].exposure == before[0].exposure, held[1] == before[1], lib.draft == nil,
-              lib.keyboard.drag == nil, try lib.catalogue.load().map(\.edits) == held else { throw Failure("Lost \(name)") }
+              lib.keyboard.drag == nil, try lib.catalogue.savedPhotos().map(\.edits) == held else { throw Failure("Lost \(name)") }
         undo.undo()
         guard lib.photos.map(\.edits) == before, !undo.canUndo else { throw Failure("Wrong Undo boundary for \(name)") }
         undo.redo()
@@ -447,7 +447,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
             undo.beginUndoGrouping()
             lib.finishAdjustment(on: lib.photos[0].id)
             undo.endUndoGrouping()
-            guard try lib.catalogue.load().map(\.edits.glow) == after else { throw Failure("Auto Sync with \(name), step \(i + 1)") }
+            guard try lib.catalogue.savedPhotos().map(\.edits.glow) == after else { throw Failure("Auto Sync with \(name), step \(i + 1)") }
             states.append(after)
             lib.autoSync = false
             guard try exports(lib, "Synced \(name) \(i)") == exports(library("Wanted \(name) \(i)", after), "Wanted \(name) \(i)") else {
@@ -457,12 +457,12 @@ private let drawingSize = CGSize(width: 480, height: 320)
         }
         for state in states.dropLast().reversed() {
             undo.undo()
-            guard try lib.catalogue.load().map(\.edits.glow) == state else { throw Failure("One Undo did not restore all photos with \(name)") }
+            guard try lib.catalogue.savedPhotos().map(\.edits.glow) == state else { throw Failure("One Undo did not restore all photos with \(name)") }
         }
         guard !undo.canUndo else { throw Failure("Extra Undo step with \(name)") }
         for state in states.dropFirst() {
             undo.redo()
-            guard try lib.catalogue.load().map(\.edits.glow) == state else { throw Failure("Redo with \(name)") }
+            guard try lib.catalogue.savedPhotos().map(\.edits.glow) == state else { throw Failure("Redo with \(name)") }
         }
     }
 }

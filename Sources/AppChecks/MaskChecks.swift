@@ -21,7 +21,7 @@ import SwiftUI
     for photo in photos { session.learnFrame(of: photo, portrait: false) }
     lib.select(photos[0])
     func fail(_ step: String) -> Failure { Failure("Masks: \(step)") }
-    func masks(_ index: Int) throws -> MaskRecord? { try catalogue.load().first { $0.id == photos[index].id }?.edits.masks }
+    func masks(_ index: Int) throws -> MaskRecord? { try catalogue.savedPhotos().first { $0.id == photos[index].id }?.edits.masks }
     func items(_ index: Int) throws -> [MaskItem] { try masks(index).map { try MaskSet($0).items(width: 600, height: 400) } ?? [] }
     func key(_ input: String, _ modifiers: NSEvent.ModifierFlags = []) throws {
         guard let action = WorkspaceShortcut.resolve(input, modifiers: modifiers, develop: lib.develop, single: true,
@@ -189,12 +189,12 @@ import SwiftUI
     var mixed = try (0..<2).map { try workspacePhoto(root.appending(path: "mixed-\($0).jpg"), bytes: Data([UInt8($0 + 60)]), width: 600, height: 400) }
     let side = MaskRecord(json: #"{"version":1,"orientation":6,"masks":[{"id":"own","name":"Own","components":[{"id":"a","shape":{"linear":{"start":[0.1,0.5],"end":[0.4,0.5]}}}]}]}"#)
     mixed[1].edits.masks = side
-    try catalogue.save(mixed)
+    try catalogue.afterSaves().save(mixed)
     let pair = try Library(catalogue: catalogue)
     for photo in mixed { pair.masks.learnFrame(of: photo, portrait: false) }
     /// Where each mask's gradient starts and ends on the picture you see.
     func places(_ index: Int) throws -> [String: [CGPoint]] {
-        guard let photo = try catalogue.load().first(where: { $0.id == mixed[index].id }), let record = photo.edits.masks else { return [:] }
+        guard let photo = try catalogue.savedPhotos().first(where: { $0.id == mixed[index].id }), let record = photo.edits.masks else { return [:] }
         return Dictionary(uniqueKeysWithValues: try MaskSet(record).items(width: 600, height: 400).map { item in
             guard let gradient = item.parts.first?.gradient, let marks = MaskFrame(photo).marks(gradient, in: size) else { throw fail("reading a place") }
             return (item.name, marks.ends)

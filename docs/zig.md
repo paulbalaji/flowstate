@@ -13,6 +13,9 @@
 ## Data
 
 - Originals stay ordinary files at absolute paths. The project holds paths, metadata and edits as JSON records. Projects share the `Previews` folder in `~/Library/Application Support/flowstate`. Previews can be rebuilt while the originals are there.
+- Background edits save in order. Each batch writes a unique token in the same transaction. If the drive disappears during commit, **Try Again** checks the returning file and token before repeating any edits. If the whole folder returns, a later change from another writer blocks the save.
+- **Known risk of losing edits.** Moving only the project file during a save can leave its rollback journal behind. If you edit the file elsewhere and put it back beside that journal, either **Try Again** or opening the project can roll back the newer edits. Keep the file and its journal together.
+- If the drive stalls and you force quit in the first half second, you can lose unsaved edits before **Saving…** appears.
 - `FLOWSTATE_HOME` isolates the project list, previews, settings and suggested project folder for checks.
 - Before 1.0, `EarlierProject` gives SQLite a private copy of the earlier database and its journal. SQLite copies every page and checks integrity. Missing paint stays a warning on the affected photo.
 - The wall hides the earlier entry but saves it until a checked project takes its place. Only then, with a separate backup, can the old file go. A link leaves its target intact. Read-only originals stay in place.
@@ -22,7 +25,7 @@
 - Export checks the hash of the original before it renders. A photo whose drive is gone can still show its saved preview.
 - A photo keeps its identity while the project is open, also when its path changes.
 
-An edit goes by the last check of the originals, is saved at once and only then asks the drives, in [OriginalPresence](../Sources/Flowstate/OriginalPresence.swift). A drive can take for ever to answer, so nothing on the main thread may ask one. A missing original changes the message and triggers a check of availability. Taking edits back on a late reply could erase a later edit and its Undo step. Try asks before it applies, because there the photo must still be the file on screen.
+An edit goes by the last check of the originals. It joins the save queue before [OriginalPresence](../Sources/Flowstate/OriginalPresence.swift) asks the drives. If a drive reports a missing original, the notice says **Saving…** while edits are pending. A project read leaves the confirmation alone. Export keeps its own counts while another app receives the files, so a drive reply cannot replace them. A drive can take for ever to answer, so nothing on the main thread may ask one. A missing original changes the message and triggers a check of availability. Taking edits back on a late reply could erase a later edit and its Undo step. Try asks before it applies, because there the photo must still be the file on screen.
 
 ## Rendering
 

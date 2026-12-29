@@ -63,7 +63,12 @@ struct ImportMode: Equatable {
     // The first key can arrive before SwiftUI has put the page on screen.
     func opened(in lib: Library) {
         area = .photos
-        destinations = (try? lib.catalogue.importDestinations()) ?? [:]
+        if lib.catalogue.saves.running {
+            Task {
+                destinations = (try? await lib.catalogue.saves.perform { try $0.importDestinations() }) ?? [:]
+                people = PhotographerList.people(lib.photos, known: lib.credits + destinations.keys)
+            }
+        } else { destinations = (try? lib.catalogue.importDestinations()) ?? [:] }
         people = PhotographerList.people(lib.photos, known: lib.credits + destinations.keys)
     }
 

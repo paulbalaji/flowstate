@@ -83,7 +83,7 @@ struct Wall: View {
             }
             Spacer(minLength: 0)
             if let library = projects.library, library.job != nil {
-                Text(library.status).lineLimit(1)
+                Text(library.progressMessage).lineLimit(1)
                 Button("Stop") { library.stopJob() }
             } else if projects.backingUp != nil { Button("Stop") { projects.stopBackup() } }
         }.buttonStyle(StudioButtonStyle())

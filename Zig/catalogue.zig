@@ -28,6 +28,9 @@ const Catalogue = struct {
     writer: ?*c.sqlite3_stmt = null,
     classic: ?*Rows = null,
     version: c_int = 0,
+    counter: ?u32 = null,
+    prior_changes: i64 = 0,
+    batch: bool = false,
     newest: i64,
     next_photo: i64 = 0,
     writing: enum { none, schema, normal, relink } = .none,
@@ -131,7 +134,7 @@ const Catalogue = struct {
         try self.refuseNewer();
     }
 
-    fn connect(self: *Catalogue, path: [*:0]const u8, create: bool) Error!void {
+    fn openWriter(self: *Catalogue, path: [*:0]const u8, create: bool) Error!void {
         const creation: c_int = if (create) c.SQLITE_OPEN_CREATE else 0;
         const flags = @as(c_int, c.SQLITE_OPEN_READWRITE) | creation;
         if (c.sqlite3_open_v2(path, &self.db, flags, null) != c.SQLITE_OK) {
@@ -141,6 +144,10 @@ const Catalogue = struct {
         }
         if (c.sqlite3_create_function(self.db, "picture_matches", 2, c.SQLITE_UTF8 | c.SQLITE_DIRECTONLY, null, matchesPicture, null, null) != c.SQLITE_OK)
             return self.sqliteFail();
+    }
+
+    fn connect(self: *Catalogue, path: [*:0]const u8, create: bool) Error!void {
+        try self.openWriter(path, create);
         // Two instances can open the same catalogue at once. Saves still fail straight away.
         _ = c.sqlite3_busy_timeout(self.db, 5000);
         defer _ = c.sqlite3_busy_timeout(self.db, 0);
@@ -166,6 +173,7 @@ const Catalogue = struct {
                 if (!existing) try self.commit();
             }
         }
+        self.counter = fileCounter(self.db);
         self.version = try self.dataVersion();
     }
 
@@ -188,7 +196,49 @@ const Catalogue = struct {
         if (try self.dataVersion() != self.version) return self.fail("The project changed elsewhere. Reopen it before saving.");
     }
 
+    // data_version is local to a connection. Only a rollback journal has a
+    // comparable change counter (SQLite file format §1.3.6). Use SQLite's
+    // descriptor, since closing a second one can release our locks.
+    fn fileCounter(db: ?*c.sqlite3) ?u32 {
+        var file: ?*c.sqlite3_file = null;
+        if (c.sqlite3_file_control(db, "main", c.SQLITE_FCNTL_FILE_POINTER, @ptrCast(&file)) != c.SQLITE_OK) return null;
+        const methods = (file orelse return null).pMethods orelse return null;
+        var header: [10]u8 = undefined;
+        if (methods.*.xRead.?(file, &header, header.len, 18) != c.SQLITE_OK or header[0] != 1 or header[1] != 1) return null;
+        return std.mem.readInt(u32, header[6..10], .big);
+    }
+
+    // macOS can invalidate the connection permanently when a file is
+    // renamed, even after the same inode returns. Never create or upgrade
+    // anything on retry. The caller checks file identity on both sides.
+    fn reconnect(self: *Catalogue, retry: ?[*:0]const u8) Error!void {
+        const path = c.sqlite3_db_filename(self.db, "main") orelse return self.fail(open_failure);
+        const counter = self.counter orelse return self.fail("Could not verify the returning project.");
+        var fresh = Catalogue{ .newest = self.newest };
+        defer {
+            _ = c.sqlite3_close(fresh.db);
+            c.sqlite3_free(@ptrCast(fresh.owned));
+        }
+        fresh.openWriter(path, false) catch return self.fail(open_failure);
+        const version = fresh.dataVersion() catch return self.fail(open_failure);
+        // The batch and its token advance the rollback journal counter once.
+        // A later writer can leave our token intact, so check both.
+        const arrived = if (retry) |token| fresh.hasSave(token) orelse return self.fail(open_failure) else false;
+        const expected = counter +% @as(u32, @intFromBool(arrived));
+        if (!stillAtPath(fresh.db) or fileCounter(fresh.db) != expected)
+            return self.fail("The project changed elsewhere. Reopen it before saving.");
+        self.prior_changes = sg_catalogue_changes(self);
+        std.mem.swap(?*c.sqlite3, &self.db, &fresh.db);
+        self.version = version;
+    }
+
     fn beginWrite(self: *Catalogue) Error!void {
+        if (self.batch) {
+            // The batch already owns the write lock and checked data_version.
+            if (c.sqlite3_get_autocommit(self.db) != 0) return self.fail("The save was interrupted.");
+            self.writing = .normal;
+            return;
+        }
         if (self.writing != .schema) try self.exec("BEGIN IMMEDIATE");
         self.writing = .normal;
         errdefer self.rollback();
@@ -239,9 +289,52 @@ const Catalogue = struct {
 
     fn commit(self: *Catalogue) Error!void {
         self.finishWriter();
-        errdefer self.rollback();
-        try self.exec("COMMIT");
+        if (self.batch) {
+            self.writing = .none;
+            return;
+        }
+        try self.finish(null);
+    }
+
+    fn saved(self: *Catalogue, token: [*:0]const u8) Error!void {
+        if (!self.batch or self.writing != .none or c.sqlite3_get_autocommit(self.db) != 0)
+            return self.fail("The save was interrupted.");
+        self.writer = try self.prepare("INSERT OR REPLACE INTO catalogue_metadata(key,record) VALUES('save',?)");
+        try self.put(&.{token});
+        self.finishWriter();
+        self.batch = false;
+        self.writing = .normal;
+        try self.finish(token);
+    }
+
+    // A failed read gives no answer. Keep the original write error for the user.
+    fn hasSave(self: *Catalogue, token: [*:0]const u8) ?bool {
+        var query: ?*Rows = null;
+        if (c.sqlite3_prepare_v2(self.db, "SELECT record FROM catalogue_metadata WHERE key='save'", -1, &query, null) != c.SQLITE_OK) return null;
+        defer _ = c.sqlite3_finalize(query);
+        return switch (c.sqlite3_step(query)) {
+            c.SQLITE_DONE => false,
+            c.SQLITE_ROW => std.mem.eql(u8, std.mem.span(c.sqlite3_column_text(query, 0) orelse return null), std.mem.span(token)),
+            else => null,
+        };
+    }
+
+    fn finish(self: *Catalogue, confirmation: ?[*:0]const u8) Error!void {
+        self.exec("COMMIT") catch |err| {
+            // Never take our own uncommitted token for proof of a save.
+            self.rollback();
+            const token = confirmation orelse return err;
+            if (c.sqlite3_get_autocommit(self.db) == 0 or !stillAtPath(self.db)) return err;
+            const arrived = self.hasSave(token) orelse return err;
+            if (!arrived) return err;
+            try self.checkCurrent();
+        };
         self.writing = .none;
+        // A concurrent writer may have won the lock immediately after COMMIT.
+        self.counter = fileCounter(self.db);
+        if (self.counter != null) self.checkCurrent() catch {
+            self.counter = null;
+        };
     }
 
     // Leaves message alone: it describes the failure that caused the rollback.
@@ -319,6 +412,42 @@ pub export fn sg_catalogue_untouched(path: [*:0]const u8) bool {
     , "0");
 }
 
+pub export fn sg_catalogue_begin_batch(self: *Catalogue, retry: ?[*:0]const u8) i32 {
+    if (self.batch or self.writing != .none) return status(self.fail("A save is already in progress."));
+    if (c.sqlite3_get_autocommit(self.db) == 0) self.exec("ROLLBACK") catch return -1;
+    // Recovering a journal when a folder returns can advance data_version
+    // even on an unchanged file. Compare the on-disk counter on a fresh
+    // connection when available. WAL needs the original connection.
+    if (!stillAtPath(self.db) or (retry != null and self.counter != null))
+        self.reconnect(retry) catch return -1;
+    self.beginWrite() catch return -1;
+    if (retry) |token| {
+        const arrived = self.hasSave(token) orelse {
+            self.rollback();
+            return status(self.fail("Could not confirm the last save. Try again when the project is available."));
+        };
+        if (arrived) {
+            self.counter = Catalogue.fileCounter(self.db);
+            self.rollback();
+            return 1;
+        }
+    }
+    self.writing = .none;
+    self.batch = true;
+    return 0;
+}
+
+pub export fn sg_catalogue_saved(self: *Catalogue, token: [*:0]const u8) i32 {
+    return status(self.saved(token));
+}
+
+pub export fn sg_catalogue_cancel_batch(self: *Catalogue) void {
+    if (!self.batch) return;
+    self.batch = false;
+    self.writing = .normal;
+    self.rollback();
+}
+
 // SQLite itself refuses every change on this connection while it is held.
 pub export fn sg_catalogue_hold(self: *Catalogue, held: bool) i32 {
     return status(self.exec(if (held) "PRAGMA query_only=1" else "PRAGMA query_only=0"));
@@ -334,6 +463,7 @@ pub export fn sg_catalogue_pending(self: *const Catalogue) bool {
 
 pub export fn sg_catalogue_close(catalogue: ?*Catalogue) void {
     const self = catalogue orelse return;
+    sg_catalogue_cancel_batch(self);
     self.rollback();
     _ = c.sqlite3_close(self.db);
     c.sqlite3_free(@ptrCast(self.owned));
@@ -603,7 +733,7 @@ fn sg_catalogue_begin_photos(self: *Catalogue) i32 {
 }
 
 pub export fn sg_catalogue_changes(self: *Catalogue) i64 {
-    return c.sqlite3_total_changes64(self.db);
+    return self.prior_changes + c.sqlite3_total_changes64(self.db);
 }
 
 // Only the header field belongs to this write. A Develop or export snapshot
@@ -1419,6 +1549,104 @@ test "backup refuses missing, foreign, malformed and integrity-failing sources" 
     try testing.expectEqual(-1, sg_catalogue_backup(source, true, copy));
     try live.exec("DROP TABLE catalogue_metadata; CREATE TABLE invalid(x CHECK(x>0)); PRAGMA ignore_check_constraints=ON; INSERT INTO invalid VALUES(-1)");
     try testing.expectEqual(-1, sg_catalogue_backup(source, true, copy));
+}
+
+test "retry after a missing project folder recovers the journal and both ratings" {
+    const Move = struct {
+        from: [*:0]const u8,
+        to: [*:0]const u8,
+        fn duringCommit(context: ?*anyopaque) callconv(.c) c_int {
+            const move: *@This() = @ptrCast(@alignCast(context orelse return 1));
+            return c.rename(move.from, move.to);
+        }
+    };
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const folder = try testPath(&tmp, "folder");
+    defer testing.allocator.free(folder);
+    const away = try testPath(&tmp, "away");
+    defer testing.allocator.free(away);
+    const path = try testPath(&tmp, "folder/project");
+    defer testing.allocator.free(path);
+    try testing.expectEqual(0, c.mkdir(folder, 0o700));
+    const self = try testOpen(path, true);
+    defer sg_catalogue_close(self);
+    try self.beginWrite();
+    try self.exec("INSERT INTO photos(path,record) VALUES('/a','0'),('/b','0')");
+    try self.commit();
+    try testing.expectEqual(0, sg_catalogue_begin_batch(self, null));
+    try self.exec("UPDATE photos SET record='5' WHERE path='/a'");
+    var move = Move{ .from = folder, .to = away };
+    _ = c.sqlite3_commit_hook(self.db, Move.duringCommit, &move);
+    const result = sg_catalogue_saved(self, "first");
+    _ = c.sqlite3_commit_hook(self.db, null, null);
+    try testing.expectEqual(0, c.rename(away, folder));
+    if (result != 0) {
+        const retry = sg_catalogue_begin_batch(self, "first");
+        try testing.expect(retry >= 0);
+        if (retry == 0) {
+            try self.exec("UPDATE photos SET record='5' WHERE path='/a'");
+            try testing.expectEqual(0, sg_catalogue_saved(self, "first"));
+        }
+    }
+    try testing.expectEqual(0, sg_catalogue_begin_batch(self, null));
+    try self.exec("UPDATE photos SET record='4' WHERE path='/b'");
+    try testing.expectEqual(0, sg_catalogue_saved(self, "next"));
+    const reopened = try testOpen(path, false);
+    defer sg_catalogue_close(reopened);
+    try expectRecords(sg_catalogue_query_photos(reopened), reopened, &.{ "5", "4" });
+}
+
+test "retry after a missing project saves a rolled back batch once" {
+    try interruptedSave(false, false);
+}
+
+test "retry after a missing project recognises a committed batch without replay" {
+    try interruptedSave(true, false);
+}
+
+test "retry after a missing project refuses a later write even with the same save token" {
+    try interruptedSave(true, true);
+}
+
+fn interruptedSave(committed: bool, changed: bool) !void {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try testPath(&tmp, "project");
+    defer testing.allocator.free(path);
+    const away = try testPath(&tmp, "away");
+    defer testing.allocator.free(away);
+    const self = try testOpen(path, true);
+    defer sg_catalogue_close(self);
+
+    // End the transaction before finish gets its answer. Its COMMIT fails
+    // in both cases, and the file is away when it tries to read the token.
+    try self.beginWrite();
+    try self.exec("INSERT INTO photos(path,record) VALUES('/a','1'); INSERT INTO catalogue_metadata VALUES('save','one')");
+    try self.exec(if (committed) "COMMIT" else "ROLLBACK");
+    try testing.expectEqual(0, c.rename(path, away));
+    try testing.expectError(error.Catalogue, self.finish("one"));
+    try testing.expectEqual(0, c.rename(away, path));
+
+    if (changed) {
+        const other = try testOpen(path, false);
+        defer sg_catalogue_close(other);
+        try other.exec("UPDATE photos SET record='3'");
+        try testing.expectEqual(-1, sg_catalogue_begin_batch(self, "one"));
+        try expectRecords(sg_catalogue_query_photos(other), other, &.{"3"});
+        return;
+    }
+    try testing.expectEqual(@as(i32, @intFromBool(committed)), sg_catalogue_begin_batch(self, "one"));
+    if (!committed) {
+        try self.exec("INSERT INTO photos(path,record) VALUES('/a','1')");
+        try testing.expectEqual(0, sg_catalogue_saved(self, "one"));
+    }
+    try testing.expectEqual(0, sg_catalogue_begin_batch(self, null));
+    try self.exec("INSERT INTO photos(path,record) VALUES('/b','2')");
+    try testing.expectEqual(0, sg_catalogue_saved(self, "two"));
+    const reopened = try testOpen(path, false);
+    defer sg_catalogue_close(reopened);
+    try expectRecords(sg_catalogue_query_photos(reopened), reopened, &.{ "1", "2" });
 }
 
 test "a commit from another connection blocks later writes" {

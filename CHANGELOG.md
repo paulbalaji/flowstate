@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- You can keep editing and undo changes while the project saves. After half a second, **Saving…** shows how many changes are waiting. Editing pauses at eight changes or three seconds, whichever comes first. You can still browse and zoom. If saving fails, your changes stay on screen. Choose **Try Again** after reconnecting the drive or making space.
 - When importing presets or catalogue edits, flowstate skips Transform settings that would move the wrong edge or leave empty corners. Presets check the photo after rotation and name up to three photos for each setting left out, with a count of any others. Existing edits keep their framing.
 - With Colour Noise on, skin and cloth have fewer coloured patches in RAW photos taken at very high ISO. Black hair and clothing look less purple. Faint colours no longer change abruptly just above ISO 1600. At 100%, the colour stays in place as you drag the slider.
 - Lowering Exposure in Basic or a mask deepens mid-tones and keeps more colour in bright skies on JPEG, HEIC, PNG and TIFF photos.
@@ -23,6 +24,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- When an original goes missing, flowstate waits for the project to finish saving before saying your edits are saved.
+- Export reports keep their photo counts if a drive replies while flowstate sends the files to another app.
 - Lightroom catalogue imports now follow the orientation of turned and mirrored photos, including their crops and offsets. They keep turns made in Classic when the original is available and crops that reach the edge of the photo.
 - Saved presets, Lightroom presets and copied settings now keep each photo’s framing when a change to Rotate, Scale or offsets would zoom in to fill the corners. Scale below 100 now works when all four corners of the crop fit.
 - **Try** keeps the existing crop when it skips a turn. With **Auto Sync**, turning a selection inside or outside Crop turns each photo by the same amount or tells you which settings were left out. A missing original no longer hides that notice.

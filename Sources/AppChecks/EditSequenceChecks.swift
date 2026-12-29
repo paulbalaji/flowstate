@@ -84,7 +84,7 @@ struct Broken: Error { let rule, detail: String }
         Watchdog.shared.moved()
         var reached = false
         DispatchQueue.main.async { DispatchQueue.main.async { reached = true } }
-        while !reached { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01)) }
+        while !reached || lib.catalogue.saves.running { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01)) }
         // Ends the Undo step of this event, as AppKit does.
         RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.001))
     }
@@ -339,7 +339,7 @@ struct Broken: Error { let rule, detail: String }
         if pending != nil { allowed.formUnion(together) }
 
         refusalShown = lib.error != nil
-        if let error = lib.error {
+        if let error = lib.error, lib.saveFailure == nil {
             guard refused else { throw Broken(rule: "an unexpected message", detail: "\(kind): \(error)") }
             lib.cancelPresentation()
             // Closing the message keeps a refused gesture for Try Again. A crop is saved again below.
@@ -402,7 +402,7 @@ struct Broken: Error { let rule, detail: String }
             guard states[0] == before else { throw Broken(rule: "a restart shows something else", detail: difference(before, states[0])) }
         default:
             if let refusing {
-                let before = try state()
+                let before = try state(), targets = lib.markTargets
                 try self.refusing(refusing) { try play(kind, n, refused: true) }
                 if let owed {
                     self.owed = nil
@@ -414,9 +414,20 @@ struct Broken: Error { let rule, detail: String }
                     guard kept == was else { throw Broken(rule: "a refused crop cannot be saved again", detail: "\(kind)") }
                 }
                 if !refusalShown, try state() == before, ![.escape, .grid, .develop, .one, .several, .next, .scope].contains(kind) {
-                    let status = lib.status
-                    try play(kind, n, refused: false)
-                    guard try state() == before else { throw Broken(rule: "a refused write said nothing", detail: "\(kind): \(status)") }
+                    // An unchanged mark can still advance. Repeating the key would
+                    // test a different photo. Check the original targets directly.
+                    if (kind == .rate || kind == .flag), targets != lib.markTargets {
+                        let flag = [Flag.pick, .reject, .none][Int(n[0] % 3)]
+                        for photo in lib.photos where targets.contains(photo.id) {
+                            guard kind == .rate ? photo.rating == Int(n[0] % 6) : photo.flag == flag else {
+                                throw Broken(rule: "a refused mark said nothing", detail: "\(kind)")
+                            }
+                        }
+                    } else {
+                        let status = lib.status
+                        try play(kind, n, refused: false)
+                        guard try state() == before else { throw Broken(rule: "a refused write said nothing", detail: "\(kind): \(status)") }
+                    }
                 }
             } else { try play(kind, n, refused: false) }
             let now = try state()
@@ -425,6 +436,15 @@ struct Broken: Error { let rule, detail: String }
                 states.append(now)
                 at += 1
             }
+        }
+        if let failure = lib.saveFailure {
+            guard refusing != nil else { throw Broken(rule: "unexpected save failure", detail: failure) }
+            let held = try state()
+            lib.cancelPresentation()
+            guard lib.saveFailure != nil else { throw Broken(rule: "Escape lost a failed save", detail: failure) }
+            lib.retrySave()
+            turn()
+            guard lib.saveFailure == nil, try state() == held else { throw Broken(rule: "retry changed an edit", detail: lib.error ?? failure) }
         }
         let shown = try state(), stored = try saved()
         guard shown == stored else { throw Broken(rule: "what is saved is not what is shown", detail: "\(kind) " + difference(shown, stored)) }
@@ -447,7 +467,7 @@ struct Broken: Error { let rule, detail: String }
         if redo { undo.redo() } else { undo.undo() }
         turn()
         let word = redo ? "Redo" : "Undo"
-        if let error = lib.error {
+        if let error = lib.error, lib.saveFailure == nil {
             guard refused else { throw Broken(rule: "\(word) fails", detail: error) }
             lib.cancelPresentation()
             turn()
