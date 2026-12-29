@@ -70,6 +70,62 @@ extension Checks {
             guard done else { task.cancel(); throw Failure("A silent drive holds up \(name)") }
             try await task.value
         }
+        do {
+            let output = folder.appending(path: "Proofs")
+            try fm.createDirectory(at: output, withIntermediateDirectories: true)
+            let target = output.appending(path: "Print-0001.jpg")
+            let link = drive.appending(path: "Other.jpg")
+            try fm.copyItem(at: jpg, to: target)
+            try fm.createSymbolicLink(at: link, withDestinationURL: target)
+            let alias = try await source.ingest(link)
+            let selection = Array(healthy.prefix(2)), catalogue = selection + [alias]
+            let db = try Catalogue.fixture(at: folder.appending(path: "Mixed"))
+            try db.save(catalogue)
+            let blocked = DispatchSemaphore(value: 0)
+            PhotoBudget.asking = { if $0.path == drive.path { blocked.wait() } }
+            defer { PhotoBudget.asking = { _ in }; blocked.signal() }
+            try await finishes("export from a mixed project") {
+                let batch = try await source.prepareExport(selection, catalogue: catalogue, folder: output, options: ExportOptions())
+                let reports = try await source.export(batch, journal: Catalogue.Journal(db))
+                try expect(reports.flatMap(\.written).count == 2, "Skip leaves an unrelated drive asleep")
+            }
+            var options = ExportOptions()
+            options.prefix = "Print"
+            options.conflict = .replace
+            func replace() async throws -> [DeliveryReport] {
+                let batch = try await source.prepareExport(selection, catalogue: catalogue, folder: output, options: options)
+                return try await source.export(batch, journal: Catalogue.Journal(db))
+            }
+            let job = Task { try await replace() }
+            try await finishes("checking a possible link") {
+                while await PhotoBudget.subscribers(drive) == 0 { try await Task.sleep(for: .milliseconds(5)) }
+            }
+            job.cancel()
+            try await finishes("Stop during the link check") {
+                let reports = try await job.value
+                try expect(reports.flatMap(\.written).map(\.lastPathComponent) == ["Print-0002.jpg"] &&
+                           fm.contentsEqual(atPath: target.path, andPath: jpg.path),
+                           "only the replacement waits for the link and Stop leaves the original alone")
+            }
+            PhotoBudget.asking = { _ in }
+            blocked.signal()
+            let reports = try await replace()
+            try expect(reports.first?.failed == ["Print-0001.jpg · Original photo protected."] &&
+                       fm.contentsEqual(atPath: target.path, andPath: jpg.path),
+                       "Replace protects the same photo under a different name on another drive")
+
+            let mounted = drive.appending(path: "Mounted")
+            try fm.createSymbolicLink(at: mounted, withDestinationURL: output)
+            let missing = try await source.ingest(mounted.appending(path: target.lastPathComponent))
+            try fm.removeItem(at: target)
+            for policy in [ExportConflict.skip, .number, .replace] {
+                options.conflict = policy
+                let batch = try await source.prepareExport([selection[0]], catalogue: [missing], folder: output, options: options)
+                let report = try await source.export(batch)[0]
+                try expect(!fm.fileExists(atPath: target.path) && (policy != .number || report.written.count == 1),
+                           "a missing original keeps its name through a folder alias for \(policy)")
+            }
+        }
         func export(_ engine: Imaging, _ item: Photo) async throws -> Bool {
             let output = folder.appending(path: UUID().uuidString)
             try fm.createDirectory(at: output, withIntermediateDirectories: true)

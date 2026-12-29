@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Export can save new files while another drive in the same project sleeps. You can cancel while flowstate checks the destination or waits to protect an original before replacing a file.
 - If a drive is slow to wake, Export, Add, Locate Original and Try name the drive and carry on when it answers. Grid, Develop and Export can still open photos on other drives. Projects marks a preview that doesn’t yet show your edits.
 - Paste, Sync, Auto Sync, presets and every other edit no longer freeze the window while a slow drive is asked for the originals. If any originals turn out to be missing, flowstate keeps your edits and gives one count across drives. The message clears on Undo or when the originals return. In Try, Apply checks only the originals you included. Esc leaves without applying.
 - With Follow edges on, a RAW brush stroke stays where you painted it when you let go and export. Choose **After update** to review earlier strokes that can look different with colour noise reduction or Heal.

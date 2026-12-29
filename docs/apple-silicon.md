@@ -409,6 +409,8 @@ Release RGB scratch before converting the finished picture. TIFF and Find Origin
 One system call at a time per original. Requests for the same stamp or bytes share the reply. Each drive can have ten reads in flight. Further requests wait without a thread.
 After about a second without progress the read returns its photo slot and memory allowance. The system can still hold a thread, the file and any bytes already read. The reply queues for another slot before decoding.
 Stop detaches the caller. Waiting alone never fails a read. The slow drive checks hold the system calls while another drive finishes Grid, Develop and Export.
+Export uses the drive prefix to defer checks of other folders. New files claim their names exclusively. When a replacement might need another drive, new files go first.
+Before replacing a file, flowstate checks the live project, including deferred folders. A file or folder can become a link after confirmation.
 Below 16 GiB, a rendered export releases cached native samples. The canvas and visible tile stay on screen. A later pan can read the original again.
 
 Only Develop needs the unfiltered camera pixels to change colour noise reduction again. Export releases them and the file bytes before rendering.
