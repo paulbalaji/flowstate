@@ -14,6 +14,7 @@
 
 - Originals stay ordinary files at absolute paths. The project holds paths, metadata and edits as JSON records. Projects share the `Previews` folder in `~/Library/Application Support/flowstate`. Previews can be rebuilt while the originals are there.
 - Background edits save in order. Each batch writes a unique token in the same transaction. If the drive disappears during commit, **Try Again** checks the returning file and token before repeating any edits. A later change from another writer still blocks the save.
+- If the drive stalls and you force quit in the first half second, you can lose unsaved edits before **Saving…** appears.
 - `FLOWSTATE_HOME` isolates the project list, previews, settings and suggested project folder for checks.
 - Before 1.0, `EarlierProject` gives SQLite a private copy of the earlier database and its journal. SQLite copies every page and checks integrity. Missing paint stays a warning on the affected photo.
 - The wall hides the earlier entry but saves it until a checked project takes its place. Only then, with a separate backup, can the old file go. A link leaves its target intact. Read-only originals stay in place.

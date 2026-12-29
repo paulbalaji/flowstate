@@ -29,14 +29,15 @@ extension Catalogue {
                 paused = false
                 return
             }
+            let showAfter = Duration.milliseconds(500)
             let age = first.submitted.duration(to: .now)
             paused = changes.count >= 8 || age >= .seconds(3)
-            if paused || age >= .seconds(1) {
+            if paused || age >= showAfter {
                 let count = changes.count == 1 ? "1 change" : "\(changes.count) changes"
                 notice = "Saving… " + count + (paused ? " · Editing paused" : "")
             } else { notice = nil }
             guard !paused, warning == nil else { return }
-            let deadline = first.submitted + (notice == nil ? .seconds(1) : .seconds(3))
+            let deadline = first.submitted + (notice == nil ? showAfter : .seconds(3))
             warning = Task { [weak self] in
                 do { try await Task.sleep(until: deadline, clock: .continuous) }
                 catch { return }
