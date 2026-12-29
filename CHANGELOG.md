@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Keep black corners out of Sony photos with shorter lens correction tables and retain DNG lens corrections that need a little more room at the edges.
 - A damaged or incomplete RAW no longer makes a supported camera appear unsupported.
 - RAW thumbnails stay the same when you reopen a project after changing Colour Noise.
 

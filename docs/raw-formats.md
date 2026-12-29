@@ -40,6 +40,10 @@ Import offers DNGs and Sony ARWs beyond the eight checked cameras. Other Sony bo
 
 Check bounds, types and counts before every read in all three groups. A bad pixel offset stops the decode. A bad offset to a crop leaves the full active image. A damaged instruction length ends that list because the next instruction cannot be located safely.
 
+Sony distortion tables in 0x7037 use 11 or 16 samples. Read the count, since padding can repeat the last value. Check that the mapped radius increases across the grid, including between samples. A strong barrel correction can still be monotonic when its polynomial terms alternate in sign.
+
+For a rectilinear DNG warp, keep the specified crop when its samples fit. Otherwise narrow the field of view just enough to keep the four-tap filter inside the active image, with a single scale for all three colours.
+
 ## DNG admission and evidence
 
 The existing checked readers take precedence. If none recognises a layout, `sg_raw_prepare` can use `Zig/dng_reader.zig` for a DNG with one full-size image. A file naming a checked camera cannot retry through this reader. The saved preview header lacks the full calibration, so generic DNGs bypass that cache. The returned handle owns its samples and calibration. Develop and export share the built-in profile stages. No external camera profile, sensitivity-based exposure correction or substitute preview is used.
