@@ -456,6 +456,13 @@ package actor EngineQueue {
         _ = try native(photo)
     }
 
+    // Lend a matching native frame to one Fit draw. Never replace the
+    // current photo or retain a second original for the brush.
+    func paintedSource(_ photo: Photo) -> EngineFrame? {
+        guard let frame = decoded(photo.digest), frame.suits(photo.edits) else { return nil }
+        return frame
+    }
+
     // A brush may outlive the view. Check the file even on a hit, and let
     // the session retain the frame without changing the current zoom or pan.
     func brushSource(_ photo: Photo) throws -> EngineFrame {
