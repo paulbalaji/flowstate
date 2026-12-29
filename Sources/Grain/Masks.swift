@@ -280,13 +280,13 @@ package final class MaskSet {
     // A gesture edits the photo it started on. Keep other changes that
     // arrived in the meantime, including a Subject on this same original.
     package static func merging(_ target: MaskRecord?, from before: MaskRecord?, to after: MaskRecord?) -> MaskRecord? {
+        if target == before { return after }
         var skipped = false
         return merging(target, from: before, to: after, removingLastSample: false, skipped: &skipped)
     }
 
     private static func merging(_ target: MaskRecord?, from before: MaskRecord?, to after: MaskRecord?,
                                 removingLastSample: Bool, skipped: inout Bool) -> MaskRecord? {
-        if target == before && !removingLastSample { return after }
         do {
             let mine = try target.map(MaskSet.init), old = try before.map(MaskSet.init), new = try after.map(MaskSet.init)
             var next: OpaquePointer?
