@@ -2,12 +2,25 @@ import Foundation
 import ImageIO
 import GrainZig
 
+package func fileList(_ names: [String]) -> String {
+    let more = names.count > 3 ? " and \(names.count - 3) more" : ""
+    return names.prefix(3).joined(separator: ", ") + more
+}
+
 /// What Lightroom shows differently, for the summary after an export.
 package struct LightroomNotes: Sendable, Equatable {
     /// Edits that have no place in Lightroom's settings.
     package internal(set) var left = [String]()
     /// Edits that arrive, but not as they were.
     package internal(set) var changed = [String]()
+
+    fileprivate(set) var limited = false
+
+    package static func limitWarning(_ count: Int) -> String? {
+        guard count > 0 else { return nil }
+        let photos = count == 1 ? "1 photo" : "\(count) photos"
+        return "Limited masks on \(photos) aren’t included."
+    }
 
     /// One line for each thing, with the files it happened to.
     package static func summary(_ files: [(name: String, notes: LightroomNotes)]) -> [String] {
@@ -21,11 +34,12 @@ package struct LightroomNotes: Sendable, Equatable {
             }
             return order.map { text in
                 let found = names[text] ?? []
-                let more = found.count > 3 ? " and \(found.count - 3) more" : ""
-                return "\(title) · \(text) · " + found.prefix(3).joined(separator: ", ") + more
+                return "\(title) · \(text) · " + fileList(found)
             }
         }
-        return lines("Left out", \.left) + lines("Changed", \.changed)
+        let limited = files.compactMap { $0.notes.limited ? $0.name : nil }
+        let warning = limitWarning(limited.count).map { [$0 + " · " + fileList(limited)] } ?? []
+        return warning + lines("Left out", \.left) + lines("Changed", \.changed)
     }
 }
 
@@ -37,6 +51,7 @@ extension Edits {
         if let repairs, repairs.count > 0 { report.notes.left.append("Heal") }
         if !lens { report.notes.changed.append("Lens corrections aren’t switched off") }
         let xmp = try withEngineSettings(edge: 0, everything: true) { develop in
+            if let set = develop.pointee.masks { report.notes.limited = sg_masks_limited(set) }
             var raw = sg_raw_settings()
             raw.exposure_ev = exposure
             raw.develop = develop

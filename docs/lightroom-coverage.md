@@ -105,7 +105,7 @@ A RAW copy keeps all its metadata, including the location. Not planned: publishi
 | Point curves | Rounded to 256 steps |
 | Colour, Monochrome | Adobe Standard, in colour or black and white. Adobe Standard v2 on the Leica Q3 |
 | Linear and radial gradients | Add and Subtract. An intersection subtracts the inverse, which changes the edge of an inverted linear gradient a little |
-| Masks with Brush, Subject, Hue, a limit or a group | Left out whole |
+| Masks with Brush, Subject, Hue, a limit or a group | Left out whole. Export counts photos with limited masks before writing and names the copies afterwards |
 | Several glows | The first in the menu's order |
 | Grain type | Standard |
 | Transform | Left out. A crop made with it stays, and the summary says to check it |

@@ -26,6 +26,7 @@ struct ExportWorkspace: View {
     @ViewState private var restoring = true
     @ViewState private var pendingReturn = false
     @ViewState private var warning: String?
+    @ViewState private var limitedCopies: Int?
     @ViewState private var names = [Photo.ID: String]()
     @ViewState private var paired = [Photo.ID: Photo]()
     @FocusState private var onPhoto: Bool
@@ -153,6 +154,7 @@ struct ExportWorkspace: View {
         names = [:]
         paired = [:]
         warning = nil
+        limitedCopies = nil
         guard let destination, let settings = preview.options else { return }
         do {
             try await Task.sleep(for: .milliseconds(140))
@@ -161,6 +163,7 @@ struct ExportWorkspace: View {
             names = batch.names
             paired = batch.paired
             warning = batch.warning
+            limitedCopies = batch.limitedCopies
         } catch { if !Task.isCancelled { warning = error.localizedDescription } }
     }
 
@@ -299,6 +302,10 @@ struct ExportWorkspace: View {
                         Text(missing.name + "  ·  Original unavailable").lineLimit(1).truncationMode(.middle).foregroundStyle(Color.warning)
                     } else { Text(preview.text).lineLimit(1).truncationMode(.middle) }
                     if let warning { Text(warning).foregroundStyle(Color.warning).lineLimit(2).help(warning) }
+                }
+                if options.writesLightroomEdits,
+                   let message = LightroomNotes.limitWarning(limitedCopies ?? photos.count { $0.isRaw && $0.edits.masks?.hasLimitedMasks == true }) {
+                    Text(message).foregroundStyle(Color.warning)
                 }
                 appAdvice
             }
