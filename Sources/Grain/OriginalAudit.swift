@@ -42,17 +42,14 @@ package actor OriginalAudit {
 
     package struct Update: Sendable {
         package let url: URL
-        package let old, new: String
-        package let picture: String?
-        package let clock: Data?
+        package let old, new, picture: String
         let stamp: FileStamp?
 
-        init(_ photo: Photo, _ digest: String, _ picture: String?, _ clock: Data?, _ stamp: FileStamp?) {
+        init(_ photo: Photo, _ digest: String, _ picture: String, _ stamp: FileStamp?) {
             url = photo.url
             old = photo.digest
             new = digest
             self.picture = picture
-            self.clock = clock
             self.stamp = stamp
         }
     }
@@ -128,8 +125,7 @@ package actor OriginalAudit {
             try Task.checkCancellation()
             do {
                 let actual: String
-                if photo.isRaw, key.stamp.size <= Imaging.originalLimit,
-                   verifyAll || photo.rawClock != nil || photo.format == "DNG" {
+                if photo.isRaw, key.stamp.size <= Imaging.originalLimit {
                     let file = try FolderDiscovery.openLocal(url)
                     defer { try? file.close() }
                     guard try FileStamp(descriptor: file.fileDescriptor) == key.stamp,
@@ -141,20 +137,17 @@ package actor OriginalAudit {
                         continue
                     }
                     if photo.matchesOriginal(data, hash: actual) {
-                        let clock = photo.rawClock ?? (verifyAll ? photo.clockProof(data) : nil)
-                        let picture = photo.dngDigest ?? Imaging.dngDigest(url, data)
-                        if clock != photo.rawClock || picture != photo.dngDigest {
-                            updates[url] = Update(photo, expected, picture, clock, current)
+                        if photo.dngDigest == nil, let picture = Imaging.dngDigest(url, data) {
+                            updates[url] = Update(photo, expected, picture, current)
                         } else {
                             verified[CacheKey(stamp: current, volume: key.volume)] = expected
                         }
                         continue
                     }
-                    // A third-party DNG rewrite may move every offset. Replace
-                    // the clock proof only after the existing picture check.
-                    if let picture = photo.dngDigest, Imaging.dngDigest(url, data) == picture {
-                        let clock = verifyAll || photo.rawClock != nil ? photo.clockProof(data) : nil
-                        updates[url] = Update(photo, actual, picture, clock, current)
+                    // The DNG picture digest ignores dates. Don’t let it hide a damaged clock.
+                    if let picture = photo.dngDigest, photo.capture.isEmpty || Photo.rawCapture(data) != nil,
+                       Imaging.dngDigest(url, data) == picture {
+                        updates[url] = Update(photo, actual, picture, current)
                         continue
                     }
                 } else {

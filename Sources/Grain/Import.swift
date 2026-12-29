@@ -366,7 +366,6 @@ extension Imaging {
         var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer, correctable: corrections?.adjustable == true,
                                  width: image.width, height: image.height)
         photo.dngDigest = Self.dngDigest(input, bytes)
-        photo.rawClock = photo.clockProof(bytes)
         photo.picture = Picture(image)?.signature
         let preview = !embedded ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
         if let file = file(preview) {

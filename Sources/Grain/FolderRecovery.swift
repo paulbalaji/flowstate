@@ -124,7 +124,7 @@ package enum FolderRecovery {
                     if photo.needsDetails { unfinished[photo.name, default: []].append(photo) }
                     else {
                         wanted.insert(key)
-                        if photo.rawClock != nil { clocks[photo.name.lowercased(), default: []].append(photo) }
+                        if photo.hasRawClock { clocks[photo.name.lowercased(), default: []].append(photo) }
                     }
                     formats.insert(photo.format)
                 }

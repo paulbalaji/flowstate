@@ -34,13 +34,7 @@ typedef struct {
     size_t offset;
     uint8_t old[19];
 } sg_capture_field;
-size_t sg_capture_ranges(const uint8_t *data, size_t len, const uint8_t *original,
-                         size_t original_len, sg_capture_field offsets[SG_CAPTURE_MAX_FIELDS]);
-
-#define SG_CAPTURE_PROOF_SIZE 51
-size_t sg_capture_proof(const uint8_t *data, size_t len, uint8_t out[SG_CAPTURE_PROOF_SIZE]);
-// Scratch is disposable, even on failure. Only accept after a full SHA-256 match.
-bool sg_capture_restore_clock(uint8_t *scratch, size_t len, const uint8_t *proof, size_t size);
+size_t sg_capture_ranges(const uint8_t *data, size_t len, sg_capture_field offsets[SG_CAPTURE_MAX_FIELDS]);
 
 bool sg_capture_verified(const uint8_t *source, const uint8_t *copy, size_t len,
                          const sg_capture_field *fields, size_t count,

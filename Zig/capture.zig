@@ -141,54 +141,17 @@ const Camera = struct {
     }
 };
 
-pub export fn sg_capture_ranges(data: ?[*]const u8, len: usize, original: ?[*]const u8, original_len: usize, offsets: ?*[8]Field) usize {
-    if (original_len != 19) return 0;
-    const source = (original orelse return 0)[0..19];
-    if (parse(source) == null) return 0;
+pub export fn sg_capture_ranges(data: ?[*]const u8, len: usize, offsets: ?*[8]Field) usize {
     const file = (data orelse return 0)[0..len];
     const camera = Camera.read(file) catch return 0;
-    const date = ascii(camera.exif, 0x9003) orelse return 0;
-    if (!std.mem.eql(u8, std.mem.span(date), source)) return 0;
+    const source = std.mem.span(ascii(camera.exif, 0x9003) orelse return 0);
+    if (parse(source) == null) return 0;
     var fields = ClockFields{ .offsets = offsets orelse return 0, .original = source, .file = file };
     fields.collect(camera.root) catch return 0;
     if (camera.exif.data.ptr != camera.root.data.ptr) fields.collect(camera.exif) catch return 0;
     if (camera.root.data.ptr == file.ptr and !fields.picture) return 0;
     std.mem.sort(Field, fields.offsets[0..fields.count], {}, Field.earlier);
     return fields.count;
-}
-
-// The project already holds a hash of every original byte. Save one common
-// wall clock and its sorted offsets, never a second picture fingerprint.
-const Proof = [19 + 8 * 4]u8;
-
-pub export fn sg_capture_proof(data: ?[*]const u8, len: usize, out: ?*Proof) usize {
-    const bytes = out orelse return 0;
-    const time = sg_capture_raw_time(data, len).original orelse return 0;
-    var fields: [8]Field = undefined;
-    const n = sg_capture_ranges(data, len, time, std.mem.len(time), &fields);
-    if (n == 0 or len > std.math.maxInt(u32)) return 0;
-    bytes[0..19].* = fields[0].old;
-    for (fields[0..n], 0..) |field, i| {
-        std.mem.writeInt(u32, bytes[19 + i * 4 ..][0..4], @intCast(field.offset), .little);
-    }
-    return 19 + n * 4;
-}
-
-// Only a disposable, owned buffer may be passed here. Include torn dates:
-// validate the restored file, then require the caller to hash it in full.
-// A saved offset is never authority to ignore bytes at that position.
-pub export fn sg_capture_restore_clock(scratch: ?[*]u8, len: usize, proof: ?[*]const u8, size: usize) bool {
-    if (size < 23 or size > @sizeOf(Proof) or (size - 19) % 4 != 0) return false;
-    const saved = (proof orelse return false)[0..size];
-    const bytes = (scratch orelse return false)[0..len];
-    var i: usize = 19;
-    while (i < size) : (i += 4) {
-        const offset = tiff.word(saved[i..], .little);
-        if (offset > len or len - offset < 20) return false;
-        @memcpy(bytes[offset..][0..19], saved[0..19]);
-    }
-    var expected: Proof = undefined;
-    return sg_capture_proof(bytes.ptr, len, &expected) == size and std.mem.eql(u8, expected[0..size], saved);
 }
 
 const Field = extern struct {
@@ -541,7 +504,7 @@ test "RAW copy changes matching clocks only, preserving the modification date an
         "\x00\x00\x00\x00" ++
         "2024:03:02 04:05:06\x00" ++ camera ++ "\x00" ++ camera ++ "\x00" ++ camera ++ "\x00";
     var offsets: [8]Field = undefined;
-    const count = sg_capture_ranges(source, source.len, camera, camera.len, &offsets);
+    const count = sg_capture_ranges(source, source.len, &offsets);
     try std.testing.expectEqual(2, count);
     try std.testing.expectEqual(112, offsets[0].offset);
     try std.testing.expectEqual(132, offsets[1].offset);
@@ -556,21 +519,11 @@ test "RAW copy changes matching clocks only, preserving the modification date an
         try std.testing.expect(!sg_capture_verified(source, &copy, copy.len, &offsets, count, target, target.len));
         copy[i] ^= 1;
     }
-    var proof: Proof = undefined;
-    const n = sg_capture_proof(source, source.len, &proof);
-    try std.testing.expectEqual(27, n);
-    var torn = copy;
-    torn[112] = 0;
-    try std.testing.expect(sg_capture_restore_clock(&torn, torn.len, &proof, n));
-    try std.testing.expectEqualSlices(u8, source, &torn);
-    for ([_]u32{ 0, 8, 132, 152, 0xffffffff }) |offset| {
-        var forged = proof;
-        std.mem.writeInt(u32, forged[19..23], offset, .little);
-        torn = copy;
-        try std.testing.expect(!sg_capture_restore_clock(&torn, torn.len, &forged, n));
-    }
-    try std.testing.expectEqual(0, sg_capture_ranges(&copy, copy.len, camera, camera.len, &offsets));
-    for (0..source.len) |end| try std.testing.expectEqual(0, sg_capture_ranges(source, end, camera, camera.len, &offsets));
+    try std.testing.expectEqual(count, sg_capture_ranges(&copy, copy.len, &offsets));
+    try std.testing.expectEqualStrings(target, &offsets[0].old);
+    copy[112] = ' ';
+    try std.testing.expectEqual(0, sg_capture_ranges(&copy, copy.len, &offsets));
+    for (0..source.len) |end| try std.testing.expectEqual(0, sg_capture_ranges(source, end, &offsets));
     for ([_]struct { usize, u8 }{
         .{ 18, 112 }, // strip points to a date
         .{ 72, 152 }, // date points to a strip
@@ -582,6 +535,6 @@ test "RAW copy changes matching clocks only, preserving the modification date an
     }) |fault| {
         var bad = source.*;
         bad[fault[0]] = fault[1];
-        try std.testing.expectEqual(0, sg_capture_ranges(&bad, bad.len, camera, camera.len, &offsets));
+        try std.testing.expectEqual(0, sg_capture_ranges(&bad, bad.len, &offsets));
     }
 }

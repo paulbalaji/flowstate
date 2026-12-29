@@ -117,7 +117,7 @@ package actor FolderDiscovery {
             guard photo.virtualCopy == nil else { continue }
             formats.insert(photo.format)
             if photo.needsDetails { unfinished[photo.name, default: []].append(photo) }
-            if photo.rawClock != nil { clocks[photo.name.lowercased(), default: []].append(photo) }
+            if photo.hasRawClock { clocks[photo.name.lowercased(), default: []].append(photo) }
             masters[Content(format: photo.format, digest: photo.digest), default: []].append(photo)
         }
 

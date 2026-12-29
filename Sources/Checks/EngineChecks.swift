@@ -719,7 +719,7 @@ extension Checks {
             return try await engine.export(batch)
         }
         let reports = try await export([first, second], .raw, .number)
-        try expect(reports.count == 2 && reports.allSatisfy { $0.correctedRAW && $0.warnings.isEmpty },
+        try expect(reports.count == 2 && reports.allSatisfy { $0.written.count == 1 && $0.warnings.isEmpty },
                    "RAW copies keep separate corrections")
         let audit = OriginalAudit(cache: output)
         _ = try await audit.review([source], verifyAll: true)
@@ -744,17 +744,6 @@ extension Checks {
             let copy = try await engine.ingest(file)
             try expect(copy.capture == third.displayCapture, "JPEG and RAW carry the same corrected time")
         }
-        // A stale project clock must never overwrite an unrelated date.
-        guard var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(first)) as? [String: Any] else {
-            throw Failure("Expected a photo record")
-        }
-        fields["capture"] = "1999:12:31 23:59:59"
-        let stale = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
-        let kept = try await export([stale], .raw, .number)[0]
-        try expect(try kept.written.count == 1 && !kept.correctedRAW &&
-                   kept.warnings == ["\(kept.written[0].lastPathComponent) keeps the camera's time."] &&
-                   Data(contentsOf: kept.written[0]) == bytes,
-                   "a mismatched camera clock falls back to the exact original")
         try expect(try Data(contentsOf: source.url) == bytes, "RAW clock changes never reach the original")
 
         var options = ExportOptions()
@@ -849,7 +838,7 @@ extension Checks {
         _ = try await checkRedrawnThumbnail(added, camera: early.image, previews: saved, saved: true)
         try FileManager.default.removeItem(at: saved)
         var photo = try await engine.ingest(url)
-        if photo.isRaw, photo.rawClock != nil, !photo.capture.isEmpty { try await rawClock(photo, engine: engine, folder: folder) }
+        if photo.isRaw, !photo.capture.isEmpty { try await rawClock(photo, engine: engine, folder: folder) }
         let name = photo.camera.trimmingCharacters(in: .whitespaces)
         let initial = try await bytes(engine.preview(photo, edge: 640))
         try expect(added.digest == photo.digest && added.camera == photo.camera &&

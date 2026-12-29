@@ -129,7 +129,7 @@ int32_t sg_catalogue_orientation(sg_catalogue *catalogue, const char *keys, cons
 // abandon a write, call rollback; it does nothing when no write is active.
 int32_t sg_catalogue_begin_dng(sg_catalogue *catalogue);
 int32_t sg_catalogue_update_dng(sg_catalogue *catalogue, const char *key, const char *old_hash,
-                               const char *new_hash, const char *picture_hash, const char *clock);
+                               const char *new_hash, const char *picture_hash);
 int32_t sg_catalogue_record_export(sg_catalogue *catalogue, const char *key, const char *photo, const char *edits,
                                   const char *settings, int64_t rendering, const uint8_t digest[32], const struct sg_brush_book *book);
 void sg_picture(const uint8_t grey[32400], uint8_t result[724]);

@@ -100,46 +100,55 @@ extension Photo {
         }
     }
 
-    func clockProof(_ data: Data) -> Data? {
-        guard isRaw, data.count <= Imaging.originalLimit else { return nil }
-        var proof = [UInt8](repeating: 0, count: Int(SG_CAPTURE_PROOF_SIZE))
-        let size = data.withUnsafeBytes { bytes in
-            sg_capture_proof(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &proof)
-        }
-        return size == 0 ? nil : Data(proof.prefix(size))
+    var hasRawClock: Bool {
+        var time = capture
+        return isRaw && time.withUTF8 { sg_capture_valid($0.baseAddress, $0.count) }
     }
 
-    // The first digest remains the project key. A mismatch may be a partial
-    // clock correction. Never alter the caller’s bytes or accept a partial hash.
+    static func rawCapture(_ data: Data) -> String? {
+        guard var time = rawTime(data)[kCGImagePropertyExifDateTimeOriginal],
+              time.withUTF8({ sg_capture_valid($0.baseAddress, $0.count) }) else { return nil }
+        return time
+    }
+
+    private static func clockFields(_ data: Data) -> ArraySlice<sg_capture_field> {
+        var fields = [sg_capture_field](repeating: .init(), count: Int(SG_CAPTURE_MAX_FIELDS))
+        let count = data.withUnsafeBytes { bytes in
+            sg_capture_ranges(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &fields)
+        }
+        return fields.prefix(count)
+    }
+
+    // Feed the imported time into the checksum at each matching date in
+    // this file. Neither the source nor a second full buffer needs editing.
     func matchesOriginal(_ data: Data, hash: String) -> Bool {
         if hash == digest { return true }
-        guard isRaw, let rawClock, data.count <= Imaging.originalLimit else { return false }
-        var scratch = data
-        let restored = scratch.withUnsafeMutableBytes { bytes in
-            rawClock.withUnsafeBytes { proof in
-                sg_capture_restore_clock(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count,
-                                         proof.bindMemory(to: UInt8.self).baseAddress, proof.count)
+        guard hasRawClock, data.count <= Imaging.originalLimit else { return false }
+        let fields = Self.clockFields(data)
+        guard !fields.isEmpty else { return false }
+        let time = Data(capture.utf8)
+        var restored = SHA256()
+        data.withUnsafeBytes { bytes in
+            var start = 0
+            for field in fields {
+                restored.update(bufferPointer: UnsafeRawBufferPointer(rebasing: bytes[start..<field.offset]))
+                restored.update(data: time)
+                start = field.offset + time.count
             }
+            restored.update(bufferPointer: UnsafeRawBufferPointer(rebasing: bytes[start...]))
         }
-        return restored && PreviewKey.hex(SHA256.hash(data: scratch)) == digest
+        return PreviewKey.hex(restored.finalize()) == digest
     }
 
     // Only called on the exclusive temporary file, never on a source URL.
     // Keep the verified original in memory until the copy passes readback.
     func writeCorrectedRAW(in file: FileHandle, original: Data) throws -> Data? {
-        guard var target = correctedCapture, target != capture,
-              target.withUTF8({ sg_capture_valid($0.baseAddress, $0.count) }) else { return nil }
-        var camera = capture
-        var fields = [sg_capture_field](repeating: .init(), count: Int(SG_CAPTURE_MAX_FIELDS))
-        let count = original.withUnsafeBytes { source in
-            camera.withUTF8 { date in
-                sg_capture_ranges(source.bindMemory(to: UInt8.self).baseAddress, source.count, date.baseAddress, date.count, &fields)
-            }
-        }
-        guard count > 0 else { return nil }
+        var target = displayCapture
+        let fields = Self.clockFields(original)
+        guard !fields.isEmpty, target.withUTF8({ sg_capture_valid($0.baseAddress, $0.count) }) else { return nil }
         try file.write(contentsOf: original)
         let correction = Data(target.utf8)
-        for field in fields.prefix(count) {
+        for field in fields {
             try file.seek(toOffset: UInt64(field.offset))
             try file.write(contentsOf: correction)
         }
@@ -150,9 +159,11 @@ extension Photo {
         let verified = original.withUnsafeBytes { source in
             copy.withUnsafeBytes { result in
                 target.withUTF8 { time in
-                    sg_capture_verified(source.bindMemory(to: UInt8.self).baseAddress,
-                                        result.bindMemory(to: UInt8.self).baseAddress, result.count,
-                                        fields, count, time.baseAddress, time.count)
+                    fields.withUnsafeBufferPointer { ranges in
+                        sg_capture_verified(source.bindMemory(to: UInt8.self).baseAddress,
+                                            result.bindMemory(to: UInt8.self).baseAddress, result.count,
+                                            ranges.baseAddress, ranges.count, time.baseAddress, time.count)
+                    }
                 }
             }
         }
@@ -173,9 +184,10 @@ extension Photo {
         } else {
             source = Self.properties(at: url)?[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
         }
-        // A clock correction shifts whole seconds. Never infer a zone from
-        // the size of the shift, or attach precision from a different shot.
-        guard source[kCGImagePropertyExifDateTimeOriginal] as? String == capture else { return result }
+        // Verified RAW bytes can already carry a correction. Fractions and
+        // time zones still belong to that shot, even after another shift.
+        guard let original = source[kCGImagePropertyExifDateTimeOriginal] as? String,
+              original == capture || (isRaw && raw != nil) else { return result }
         func precision(_ offset: CFString, _ fraction: CFString) {
             if let zone = source[offset] as? String, zone.wholeMatch(of: /[+-](?:(?:0[0-9]|1[0-3]):[0-5][0-9]|14:00)/) != nil {
                 result[offset] = zone
@@ -185,7 +197,7 @@ extension Photo {
             }
         }
         precision(kCGImagePropertyExifOffsetTimeOriginal, kCGImagePropertyExifSubsecTimeOriginal)
-        if source[kCGImagePropertyExifDateTimeDigitized] as? String == capture {
+        if source[kCGImagePropertyExifDateTimeDigitized] as? String == original {
             result[kCGImagePropertyExifDateTimeDigitized] = time
             precision(kCGImagePropertyExifOffsetTimeDigitized, kCGImagePropertyExifSubsecTimeDigitized)
         }

@@ -326,7 +326,6 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var retainedPrevious = false
     package fileprivate(set) var skipped = [String]()
     package fileprivate(set) var warnings = [String]()
-    package fileprivate(set) var correctedRAW = false
     package struct Missing: Sendable {
         fileprivate let output: Delivery.Output
         package let reason: String? // nil when the batch stopped before publication
@@ -345,10 +344,15 @@ package struct DeliveryReport: Sendable {
         guard !data.isEmpty else { throw Failure("The exported file is empty.") }
         var digest = SHA256.hash(data: data)
         var expected = PreviewKey.hex(digest)
-        let correcting = output.kind == .original && output.source.correctedCapture != nil
+        var correcting = false
         if output.kind == .original {
             guard output.source.matchesOriginal(data, hash: expected) else { throw Failure.changedOriginal }
             Imaging.recordBaseline(output.source, data)
+            // Locate may have reconnected a previously corrected copy. Reset
+            // then needs a write too, but repeating the same correction doesn’t.
+            if output.source.correctedCapture != nil || expected != output.source.digest {
+                correcting = Photo.rawCapture(data) != output.source.displayCapture
+            }
         }
         try Task.checkCancellation()
         let temporary = url.deletingLastPathComponent().appending(path: ".flowstate-\(UUID().uuidString).partial")
@@ -427,8 +431,7 @@ package struct DeliveryReport: Sendable {
         if case .kept = previous { retainedPrevious = true }
         replaced[url] = previous?.note
         if output.kind != .original { renderedFile = RenderedFile(url, stamp: published, digest: expected) }
-        if corrected { correctedRAW = true }
-        else if correcting { warnings.append("\(output.name) keeps the camera's time.") }
+        if correcting && !corrected { warnings.append("\(output.name) couldn’t take the corrected time. Exported an unchanged copy.") }
         written.append(url)
     }
 }
@@ -722,6 +725,7 @@ extension Imaging {
         let replaces = options.conflict == .replace
         let originals = try await OriginalFiles(in: folder).checking(catalogue.map(\.url.path) + selection.map(\.url.path), replacing: replaces)
         let known = replaces ? Dictionary(grouping: catalogue + selection, by: \.digest) : [:]
+        let clocks = Dictionary(grouping: known.values.compactMap { $0.first }.filter(\.hasRawClock), by: \.format)
         var reserved = originals.names.union(plans.flatMap(\.filenames).map(OriginalFiles.fold))
         for i in plans.indices {
             try Task.checkCancellation()
@@ -773,10 +777,16 @@ extension Imaging {
                         }
                         // The project's path for an original can be out of date, or become a link later.
                         // So a file with its bytes only counts as a copy while the original is still in place.
-                        let redelivers = output.kind == .original && digest == output.source.digest
+                        let candidates = (known[digest] ?? []) + (clocks[url.pathExtension.uppercased()] ?? [])
+                        let matches = try await PhotoBudget.reading(url) {
+                            try stamp.matchingOriginals(url, among: candidates, actual: digest)
+                        }
                         var copy = true
-                        for original in Set((known[digest] ?? []).map(\.url)) where copy {
-                            copy = try await stamp.isCopy(of: original, digest: redelivers ? nil : digest)
+                        for key in Set(matches.map(\.digest)) {
+                            for original in known[key] ?? [] where copy {
+                                let same = output.kind == .original && output.source.url == original.url && output.source.digest == key
+                                copy = try await stamp.isCopy(of: original, redelivering: same)
+                            }
                         }
                         if !copy {
                             output.skip = "Original photo protected."

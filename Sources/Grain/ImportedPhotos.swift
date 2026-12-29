@@ -57,7 +57,7 @@ package enum ImportedPhotos {
             let stem = file.deletingPathExtension().lastPathComponent
             return Imaging.unnumbered(stem).flatMap { name in
                 let matches = names[(name + "." + file.pathExtension).lowercased()] ?? []
-                return name == stem ? matches : matches.filter { $0.rawClock != nil }
+                return name == stem ? matches : matches.filter { $0.hasRawClock }
             }
         }
         var failures = [String]()

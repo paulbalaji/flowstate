@@ -69,27 +69,30 @@ package struct FileStamp: Hashable, Codable {
 
     // A card backup and the last check before a move still require exact
     // bytes. Only use the restored clock to identify a photograph.
-    func matchingClock(_ url: URL, among photos: [Photo], actual: String? = nil) throws -> Photo? {
-        guard !placeholder, size <= Imaging.originalLimit, photos.contains(where: { $0.rawClock != nil }) else { return nil }
+    func matchingOriginals(_ url: URL, among photos: [Photo], actual: String? = nil) throws -> [Photo] {
+        guard !placeholder, size <= Imaging.originalLimit, photos.contains(where: { $0.hasRawClock && $0.digest != actual }) else {
+            return photos.filter { $0.digest == actual }
+        }
         let file = try FolderDiscovery.openLocal(url)
         defer { try? file.close() }
         guard try FileStamp(descriptor: file.fileDescriptor) == self else { throw Failure.changedOriginal }
         let data = try Imaging.readFile(file, limit: Int(size))
         let hash = PreviewKey.hex(SHA256.hash(data: data))
         guard actual == nil || actual == hash, try FileStamp(url) == self else { throw Failure.changedOriginal }
-        if let exact = photos.first(where: { $0.digest == hash }) { return exact }
-        var match: Photo?
-        for photo in photos where photo.rawClock != nil && photo.matchesOriginal(data, hash: hash) {
-            if let match, match.digest != photo.digest { return nil }
-            match = photo
+        return try photos.filter { photo in
+            try Task.checkCancellation()
+            return photo.matchesOriginal(data, hash: hash)
         }
-        return match
+    }
+
+    func matchingClock(_ url: URL, among photos: [Photo], actual: String? = nil) throws -> Photo? {
+        let matches = try matchingOriginals(url, among: photos, actual: actual)
+        guard let first = matches.first, matches.allSatisfy({ $0.digest == first.digest }) else { return nil }
+        return first
     }
 
     func recognises(_ url: URL, as photo: Photo, digest: String) async throws -> Bool {
-        if digest == photo.digest { return true }
-        guard photo.rawClock != nil else { return false }
-        return try await PhotoBudget.reading(url) { try matchingClock(url, among: [photo], actual: digest) != nil }
+        try await PhotoBudget.reading(url) { try !matchingOriginals(url, among: [photo], actual: digest).isEmpty }
     }
 
     func originalDigest(_ url: URL) async throws -> String {
@@ -97,13 +100,13 @@ package struct FileStamp: Hashable, Codable {
     }
 
     // A network share mounted twice has two device numbers for one file, so compare the file number alone.
-    // Pass no digest if the caller reads and verifies the original itself.
-    func isCopy(of original: URL, digest: String?) async throws -> Bool {
+    func isCopy(of original: Photo, redelivering: Bool) async throws -> Bool {
         do {
-            guard let there = try await FileStamp.read(original), there.size == size,
+            guard let there = try await FileStamp.read(original.url), there.size == size,
                   there.identity.inode != identity.inode else { return false }
-            guard let digest else { return true }
-            return try await there.originalDigest(original) == digest
+            if redelivering { return true } // Export verifies this source before publication.
+            let hash = try await there.originalDigest(original.url)
+            return try await there.recognises(original.url, as: original, digest: hash)
         } catch {
             try Task.checkCancellation()
             return false

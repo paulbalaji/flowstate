@@ -41,7 +41,7 @@ extension Imaging {
             photo.verifiedOrientation(Photo.orientation(source))?.publish()
         }
         if photo.dngDigest == nil, let baseline = dngDigest(photo.url, raw) {
-            let update = OriginalAudit.Update(photo, photo.digest, baseline, photo.rawClock, nil)
+            let update = OriginalAudit.Update(photo, photo.digest, baseline, nil)
             NotificationCenter.default.post(name: OriginalAudit.baseline, object: update)
         }
     }
