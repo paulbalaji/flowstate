@@ -230,6 +230,19 @@ fn prefixes(comptime groups: []const []const u4) [1024]jpeg.Code {
 }
 
 fn linearise(record: []const u8, curve: *[4096]u16, rows: usize, white: u16, order: std.lang.Endian) !usize {
+    // The older DX record stores every output code, not interpolation points.
+    if (record.len == 3290 and std.mem.startsWith(u8, record, "DX")) {
+        if (white != 4095 or std.mem.readInt(u16, record[2120..2122], order) != 567) return error.UnsupportedNef;
+        var last: u16 = 0;
+        for (curve[0..567], 0..) |*entry, i| {
+            const code = std.mem.readInt(u16, record[2122 + 2 * i ..][0..2], order);
+            if (code < last or code > white) return error.InvalidCurve;
+            entry.* = code;
+            last = code;
+        }
+        if (curve[0] != 0 or last != white) return error.InvalidCurve;
+        return rows;
+    }
     if (record.len != 624 or record[0] != 'D' or (record[1] != 32 and record[1] != 64) or
         std.mem.readInt(u16, record[10..12], order) != 257) return error.UnsupportedNef;
     const split = std.mem.readInt(u16, record[562..564], order);
@@ -259,9 +272,12 @@ pub fn predictOrdered(bytes: []const u8, record: []const u8, w: usize, raw: []u1
     var curve: [4096]u16 = undefined;
     const rows = raw.len / w;
     const split = if (lossless) rows else try linearise(record, &curve, rows, white, order);
+    const direct = record.len == 3290;
+    const seeds = if (direct) record[2112..] else record[2..];
+    const last: i32 = if (lossless) @as(i32, white) + 1 else if (direct) 567 else if (white == 4095 and record[1] == 64) 1024 else 4096;
     var seed: [2][2]i32 = undefined;
     for (0..4) |i| {
-        const sample = std.mem.readInt(u16, record[2 + 2 * i ..][0..2], order);
+        const sample = std.mem.readInt(u16, seeds[2 * i ..][0..2], order);
         if (sample > (if (lossless) white else @as(u16, 4095))) return error.InvalidSample;
         seed[i / 2][i % 2] = sample;
     }
@@ -281,7 +297,6 @@ pub fn predictOrdered(bytes: []const u8, record: []const u8, w: usize, raw: []u1
             const half = @divTrunc(step, 2);
             const delta = value * step + (if (value < 0) -half else half);
             const prediction = prior[x % 2] + delta;
-            const last: i32 = if (lossless) @as(i32, white) + 1 else if (white == 4095 and record[1] == 64) 1024 else 4096;
             const margin: i32 = if (y < split) 0 else 16;
             if (prediction < -margin or prediction >= last + margin) return error.InvalidSample;
             prior[x % 2] = prediction;
@@ -378,4 +393,19 @@ test "NEF ignores storage bytes after the final complete sample" {
         try packedRows(12, false, bytes[0 .. 6 + n], 2, &raw);
         try std.testing.expectEqual([4]u16{ 4095, 1, 2, 4095 }, raw);
     }
+}
+
+test "NEF DX uses four row seeds and a direct 12-bit code table" {
+    var record: [3290]u8 = @splat(0);
+    @memcpy(record[0..2], "DX");
+    for (0..4) |i| std.mem.writeInt(u16, record[2112 + 2 * i ..][0..2], @intCast(10 + i), .big);
+    std.mem.writeInt(u16, record[2120..2122], 567, .big);
+    for (0..567) |i| std.mem.writeInt(u16, record[2122 + 2 * i ..][0..2], @intCast(i * 4095 / 566), .big);
+    var raw: [8]u16 = undefined;
+    const flat = "\xf7\xbd\xef\x7b\xde";
+    try predictOrdered(flat, &record, 4, &raw, 4095, .big);
+    try std.testing.expectEqual([8]u16{ 72, 79, 72, 79, 86, 94, 86, 94 }, raw);
+    try std.testing.expectError(error.UnsupportedNef, predictOrdered(flat, record[0..3255], 4, &raw, 4095, .big));
+    record[2121] = 0;
+    try std.testing.expectError(error.UnsupportedNef, predictOrdered(flat, &record, 4, &raw, 4095, .big));
 }

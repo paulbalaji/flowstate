@@ -613,7 +613,10 @@ pub fn nefRaw(main: Ifd) !Ifd {
     const raw = sensor orelse return error.UnsupportedNef;
     if (!try raw.matches(259, &.{34713}) or !try raw.matches(262, &.{32803}) or
         !try raw.matches(277, &.{1}) or
-        !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(33422, 1, 4), "\x00\x01\x01\x02"))
+        !try raw.matches(33421, &.{ 2, 2 })) return error.UnsupportedNef;
+    const colours = try raw.read(33422, 1, 4);
+    if (!std.mem.eql(u8, colours, "\x00\x01\x01\x02") and
+        !(raw.find(0xc7d5) == null and std.mem.eql(u8, colours, "\x02\x01\x01\x00")))
         return error.UnsupportedNef;
     return raw;
 }

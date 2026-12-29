@@ -104,6 +104,12 @@ fn makerRecords(root: dng.Ifd) !dng.Ifd {
     const exif = try dng.Ifd.init(root.data, root.order, dng.word(try root.read(34665, 4, 1), root.order));
     const note = exif.find(37500) orelse return error.UnsupportedNef;
     const payload = try exif.read(37500, 7, dng.word(note[4..], exif.order));
+    // The original MakerNote is an IFD with file-relative offsets.
+    if (payload.len >= 6 and !std.mem.startsWith(u8, payload, "Nikon") and exif.order == .big and 6 + 12 * @as(usize, dng.short(payload, exif.order)) <= payload.len) {
+        const dir = try dng.Ifd.init(root.data, root.order, dng.word(note[8..], exif.order));
+        if (!std.mem.eql(u8, try dir.read(1, 7, 4), "0101")) return error.UnsupportedNef;
+        return dir;
+    }
     if (!std.mem.startsWith(u8, payload, "Nikon\x00\x02") or payload.len < 10) return error.UnsupportedNef;
     return dng.Ifd.root(payload[10..]);
 }
@@ -172,7 +178,14 @@ fn older(data: []const u8) !Metadata {
         const pitch = if (precision == 14 or raw.find(0xc7d5) != null) std.mem.alignForward(usize, row, 16) else row;
         if ((precision != 14 and precision != 12) or w > 12000 or h > 12000 or bytes != pitch * h) return error.UnsupportedNef;
     }
+    const bggr = (try raw.read(33422, 1, 4))[0] == 2;
+    if (bggr != (mode == 1)) return error.UnsupportedNef;
     const codec: Codec = switch (mode) {
+        1 => blk: {
+            const record = try maker.read(0x8c, 7, 3290);
+            if (precision != 12 or !std.mem.startsWith(u8, record, "DX")) return error.UnsupportedNef;
+            break :blk .{ .predictive = record };
+        },
         13, 14 => return error.HighEfficiency,
         10 => if (precision == 14 and maker.find(0x96) == null) .packed14 else return error.UnsupportedNef,
         6 => if (precision == 12 and maker.find(0x96) == null) .packed12 else return error.UnsupportedNef,
@@ -185,11 +198,24 @@ fn older(data: []const u8) !Metadata {
         else => return error.UnsupportedNef,
     };
     const area = try olderArea(maker, root, w, h);
+    var size = outputSize(maker, area);
+    if (bggr) {
+        // Two columns per row at the same physical distance.
+        const x = try raw.read(282, 5, 1);
+        const y = try raw.read(283, 5, 1);
+        const xd = dng.word(x[4..], raw.order);
+        const yd = dng.word(y[4..], raw.order);
+        const xn = dng.word(x, raw.order);
+        const yn = dng.word(y, raw.order);
+        if (xd == 0 or yd == 0 or yn == 0 or @as(u128, xn) * yd != 2 * @as(u128, yn) * xd or
+            size[1] > 6000 or size[0] * size[1] > 32000000) return error.UnsupportedNef;
+        size[1] *= 2;
+    }
     const optics = dng.nefInfo(raw) catch null;
     const lens = if (optics) |info| dng.zrOptics(info, .capture) catch null else null;
     return .{
         .area = area,
-        .size = outputSize(maker, area),
+        .size = size,
         .rotation = Rotation.fromRoot(root) catch Rotation.fromRoot(raw) catch .none,
         .root = root,
         .raw = raw,
@@ -309,23 +335,29 @@ pub fn generalFrame(allocator: std.mem.Allocator, input: Metadata, noise: *?@imp
     const full = try allocator.alloc(Camera, raw.len);
     defer allocator.free(full);
     const white = input.white;
-    try @import("bayer.zig").rggb(raw, area.w, area.h, full, input.neutral, input.black, white);
+    const bggr = (try input.raw.read(33422, 1, 4))[0] == 2;
+    var neutral = input.neutral;
+    if (bggr) std.mem.swap(f64, &neutral[0], &neutral[2]);
+    try @import("bayer.zig").rggb(raw, area.w, area.h, full, neutral, input.black, white);
     noise.* = if (iso >= n.minimum_measured_iso) n.measure(raw, full, area.w, input.black, white) else n.estimate(raw, area.w, input.black, white);
+    if (bggr) for (full) |*pixel| {
+        std.mem.swap(u16, &pixel[0], &pixel[2]);
+    };
     const crop = try corrected(allocator, area, full, input.lens, input.vignette, .general);
     const bounds = area.active();
     if (bounds[2] == input.size[0] and bounds[3] == input.size[1]) return crop;
     defer allocator.free(crop);
-    return reduced(allocator, crop, bounds[2], bounds[3], input.size);
+    return resample(allocator, crop, bounds[2], bounds[3], input.size);
 }
 
-// The medium and small rasters have their own output dimensions.
-fn reduced(allocator: std.mem.Allocator, src: []const Camera, w: usize, h: usize, size: [2]usize) ![]Camera {
+// Resample at pixel centres, extending the outer rows for non-square sites.
+fn resample(allocator: std.mem.Allocator, src: []const Camera, w: usize, h: usize, size: [2]usize) ![]Camera {
     const dst = try allocator.alloc(Camera, size[0] * size[1]);
     const dx_scale = 2 * size[0];
     const dy_scale = 2 * size[1];
     const total = dx_scale * dy_scale;
     for (0..size[1]) |y| {
-        const sy = (2 * y + 1) * h - size[1];
+        const sy = (2 * y + 1) * h -| size[1];
         const y0 = sy / dy_scale;
         const y1 = @min(y0 + 1, h - 1);
         const dy = sy % dy_scale;
