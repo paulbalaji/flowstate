@@ -98,11 +98,21 @@ struct WorkspaceKeys: NSViewRepresentable {
             // message because Escape and the next key can arrive in one turn.
             if let library, library.error != nil {
                 let modifiers = event.modifierFlags.intersection([.command, .control, .shift, .option])
-                if modifiers == .command, ["q", "c"].contains(event.charactersIgnoringModifiers) { return event }
-                if modifiers.isEmpty, !event.isARepeat {
+                if modifiers == .command {
+                    let key = event.characters(byApplyingModifiers: .command)
+                    if key == "q" { return event }
+                    if key == "c", !event.isARepeat { library.copyError() }
+                    return nil
+                }
+                if event.isARepeat { return nil }
+                if event.keyCode == 48, modifiers.isSubset(of: .shift) {
+                    // With at most two buttons, Tab and Shift-Tab go to the same place.
+                    library.errorButton = library.canRetryGesture && library.errorButton != .discard ? .discard : .confirm
+                } else if modifiers.isEmpty {
                     switch event.keyCode {
                     case 53: library.cancelPresentation()
-                    case 36, 76: library.confirmError()
+                    case 49 where library.errorButton == .discard: library.discardGesture()
+                    case 36, 49, 76: library.confirmError()
                     default: break
                     }
                 }

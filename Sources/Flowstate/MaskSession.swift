@@ -149,6 +149,7 @@ final class MaskSession {
     // MARK: Changing
 
     func select(mask: String, part: String? = nil) {
+        if renaming != nil, !WorkspaceKeys.finishEntry() { return }
         cancelSubject()
         if maskID != mask || part != nil { partID = part }
         maskID = mask

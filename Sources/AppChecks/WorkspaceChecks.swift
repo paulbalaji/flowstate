@@ -2588,6 +2588,31 @@ func menuStep(_ name: String) {
     try masks.key(36, "\r")
     try waitFor("Return did not start a mask name") { masks.typed != nil }
     try masks.write("ab")
+    // Send keys through the app monitor while the error covers the editor.
+    for (code, text) in [(UInt16(36), "\r"), (76, "\u{3}"), (49, " ")] {
+        let message = "Could not read the photo", view = masks.spoken
+        masks.lib.error = message
+        try waitFor("No error over the mask name") { view.contains("OK") }
+        guard let editor = masks.window.firstResponder as? NSTextView,
+              let label = view.all().first(where: { view.read($0, "accessibilityValue") as? String == message }),
+              let rect = (view.read(label, "accessibilityFrame") as? NSValue)?.rectValue, !rect.isEmpty else {
+            throw Failure("Missing error message or mask name")
+        }
+        let selection = editor.selectedRange()
+        let frame = masks.window.convertFromScreen(rect)
+        try masks.window.click(CGPoint(x: frame.minX + 5, y: frame.midY))
+        for (key, letter) in [(UInt16(35), "p"), (51, "\u{7f}"), (123, "\u{f702}"), (124, "\u{f703}"), (48, "\t")] {
+            NSApp.sendEvent(try masks.keyEvent(key, letter))
+            guard masks.lib.error != nil, masks.window.firstResponder === editor, editor.string == "ab", editor.selectedRange() == selection else {
+                throw Failure("Clicking the message or pressing key \(key) disturbed the mask name")
+            }
+        }
+        NSApp.sendEvent(try masks.keyEvent(code, text))
+        guard masks.lib.error == nil, masks.typed == "ab", masks.lib.masks.items.count == 1 else {
+            throw Failure("Key \(code) did not dismiss just the error")
+        }
+        try waitFor("The error stayed on screen") { !view.contains("OK") }
+    }
     try typeAfterError(masks.lib, in: masks.window, keys: [(51, "\u{7f}"), (35, "p")])
     guard photo != nil, masks.lib.active?.id == photo, masks.lib.masks.items.count == 1, masks.typed == "ap" else {
         throw Failure("Backspace and p left \(masks.lib.masks.items.count) masks, name \(masks.typed ?? "-"), \(masks.state)")
@@ -2596,6 +2621,14 @@ func menuStep(_ name: String) {
     try masks.window.click(CGPoint(x: frame.width / 2, y: frame.height / 2))
     guard masks.typed == nil, masks.lib.masks.items.first?.name == "ap" else {
         throw Failure("Clicking the photo lost the mask name or left it editing")
+    }
+    try paint(masks.lib)
+    try masks.key(36, "\r")
+    try waitFor("No second mask name") { masks.typed != nil }
+    try masks.write("second")
+    try masks.click("ap, 1 of 2")
+    try waitFor("Selecting another mask lost the new name") {
+        masks.lib.masks.selected?.name == "ap" && masks.lib.masks.items.last?.name == "second"
     }
     try masks.key(36, "\r")
     try waitFor("Cannot edit the mask name again") { masks.typed != nil }
@@ -4912,7 +4945,6 @@ func checkMixedDeliveries(_ root: URL) throws {
             throw Failure("Failed Undo or Redo lost its retry")
         }
     }
-    // The keyboard still reaches Undo while the error is showing.
     for redo in [false, true] {
         guard sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock test catalogue") }
         for _ in 1...2 { if redo { undo.redo() } else { undo.undo() } }

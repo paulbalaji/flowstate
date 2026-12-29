@@ -740,6 +740,12 @@ final class Library {
         cancelPresentation()
     }
 
+    func copyError() {
+        guard let error else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(error, forType: .string)
+    }
+
     func confirmError() {
         if canRetryGesture { retryGesture() } else { cancelPresentation() }
     }
@@ -924,7 +930,9 @@ final class Library {
             }
         }
     }
-    var error: String?
+    enum ErrorButton { case discard, confirm }
+    var errorButton: ErrorButton?
+    var error: String? { didSet { errorButton = nil } }
     @ObservationIgnored var monitor: OriginalMonitor?
     private(set) var originalIssues = [URL: OriginalIssue]()
     private(set) var unavailableCount = 0

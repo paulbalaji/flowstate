@@ -145,7 +145,7 @@ struct Flowstate: App {
                         .keyboardShortcut("z").disabled(!workspace.canUndoRemoval)
                     Button("Redo") {}.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(true)
                 }
-            } else if library?.sheet == .classicImport || library?.presetTrial != nil {
+            } else if workspace?.error != nil || library?.sheet == .classicImport || library?.presetTrial != nil {
                 CommandGroup(replacing: .undoRedo) {
                     Button("Undo") {}.keyboardShortcut("z").disabled(true)
                     Button("Redo") {}.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(true)
@@ -162,6 +162,11 @@ struct Flowstate: App {
                         .keyboardShortcut("z", modifiers: redo ? [.command, .shift] : .command)
                         .disabled(blocked || available != true)
                     }
+                }
+            }
+            if let workspace, workspace.error != nil {
+                CommandGroup(replacing: .pasteboard) {
+                    Button("Copy Message", action: workspace.copyError).keyboardShortcut("c")
                 }
             }
             CommandGroup(replacing: .newItem) {
@@ -292,6 +297,7 @@ struct Workspace: View {
     @Binding var canvasShade: Int
     @Environment(\.undoManager) private var undo
     @FocusState private var browsing: Bool
+    @AccessibilityFocusState private var readingError: Bool
     @FocusedValue(\.slider) private var sliderFocused
     @FocusedValue(\.presetRow) private var presetFocused
     @ViewState private var tabbing = false
@@ -475,14 +481,19 @@ struct Workspace: View {
         .studioOverlay(presented: lib.error != nil, keepsEditor: true, cancel: lib.cancelPresentation) {
             if let error = lib.error {
                 VStack(alignment: .leading, spacing: 14) {
-                    StudioForm { Text(error).textSelection(.enabled) }
+                    StudioForm {
+                        // Selecting text here would end the edit underneath. Copy takes the whole message.
+                        Text(error).accessibilityFocused($readingError).onAppear { readingError = true }
+                    }
                     HStack {
                         Spacer()
                         if lib.canRetryGesture {
                             Button("Discard Change", action: lib.discardGesture).buttonStyle(StudioButtonStyle())
+                                .focusRing(lib.errorButton == .discard)
                         }
                         Button(lib.canRetryGesture ? "Try Again" : "OK", action: lib.confirmError)
                             .keyboardShortcut(.defaultAction).buttonStyle(StudioButtonStyle(primary: true))
+                            .focusRing(lib.errorButton == .confirm)
                     }
                 }
                 .padding(Style.margin).frame(width: 420).dialogueSurface()
