@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Full-size RAW exports can finish sooner and use less memory, especially on Macs with 8 GB.
+- Full-size RAW exports can use less memory while you edit at Fit. At 100% on a 60 MP photo, exporting can use more memory on Macs with 8 GB.
 - In Develop, you can move on sooner after letting go of a slider when the photo has the keyboard.
 
 ## [0.10.0] - 2026-12-29
