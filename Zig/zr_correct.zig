@@ -9,7 +9,7 @@ const warp = @import("nikon_warp.zig");
 const quantize = @import("warp_probe.zig").quantize;
 const Camera = [3]u16;
 
-const Codec = union(enum) { info, packed14, packed12, small, predictive: []const u8 };
+const Codec = union(enum) { info, plain, packed14, packed12, small, predictive: []const u8 };
 
 pub const Metadata = struct {
     codec: Codec = .info,
@@ -127,17 +127,13 @@ fn blackLevel(records: dng.Ifd, info: bool, precision: u16) !u16 {
     return if (precision == 12) level / 4 else level;
 }
 
-fn olderArea(maker: dng.Ifd, root: dng.Ifd, w: usize, h: usize) !frame.Area {
+fn olderArea(maker: dng.Ifd, w: usize, h: usize) !frame.Area {
     if (maker.read(0x45, 3, 4)) |crop| {
         var active: [4]usize = undefined;
         for (&active, 0..) |*v, i| v.* = dng.short(crop[i * 2 ..], maker.order);
         if (frame.Area.checked(w, h, active)) |area| return area else |_| {}
     } else |_| {}
-    if (root.find(272)) |entry| {
-        const name = root.read(272, 2, dng.word(entry[4..], root.order)) catch "";
-        if (@import("camera_profiles.zig").nefCrop(name, w, h)) |crop| return frame.Area.checked(w, h, crop) else |_| {}
-    }
-    return frame.Area.checked(w, h, .{ 0, 0, w, h });
+    return frame.Area.checked(w, h, @import("camera_profiles.zig").nefCrop(w, h));
 }
 
 fn outputSize(maker: dng.Ifd, area: frame.Area) [2]usize {
@@ -153,13 +149,16 @@ fn outputSize(maker: dng.Ifd, area: frame.Area) [2]usize {
     return .{ sw, sh };
 }
 
-fn older(data: []const u8) !Metadata {
-    const root = try dng.Ifd.root(data);
-    const raw = try dng.nefRaw(root);
-    const maker = try makerRecords(root);
-    const precision = dng.short(try raw.read(258, 3, 1), raw.order);
-    const w = dng.word(try raw.read(256, 4, 1), raw.order);
-    const h = dng.word(try raw.read(257, 4, 1), raw.order);
+fn olderCodec(raw: dng.Ifd, maker: dng.Ifd, precision: u16, w: usize, h: usize) !Codec {
+    const colours = try raw.read(33422, 1, 4);
+    if (try raw.matches(259, &.{1})) {
+        if (maker.find(0x93) != null or maker.find(0x96) != null or
+            (raw.find(317) != null and !try raw.matches(317, &.{1})) or
+            (raw.find(266) != null and !try raw.matches(266, &.{1}))) return error.UnsupportedNef;
+        // Only the layouts with verified packing and byte order.
+        if ((precision == 14 and raw.order == .little) or (precision == 12 and raw.order == .big)) return .plain;
+        return error.UnsupportedNef;
+    }
     // The compression label is optional on early NEFs. The predictor
     // record is authoritative. Without one require an exact packed strip.
     const mode: u16 = if (maker.find(0x93) != null)
@@ -168,6 +167,7 @@ fn older(data: []const u8) !Metadata {
         switch (dng.word(entry[4..], maker.order)) {
             46 => 3,
             624 => 4,
+            1412 => 1,
             else => return error.UnsupportedNef,
         }
     else if (precision == 14) 10 else 6;
@@ -178,12 +178,16 @@ fn older(data: []const u8) !Metadata {
         const pitch = if (precision == 14 or raw.find(0xc7d5) != null) std.mem.alignForward(usize, row, 16) else row;
         if ((precision != 14 and precision != 12) or w > 12000 or h > 12000 or bytes != pitch * h) return error.UnsupportedNef;
     }
-    const bggr = (try raw.read(33422, 1, 4))[0] == 2;
-    if (bggr != (mode == 1)) return error.UnsupportedNef;
-    const codec: Codec = switch (mode) {
+    if ((colours[0] == 2) != (mode == 1) or
+        (colours[0] == 1 and mode != 4)) return error.UnsupportedNef;
+    return switch (mode) {
         1 => blk: {
-            const record = try maker.read(0x8c, 7, 3290);
-            if (precision != 12 or !std.mem.startsWith(u8, record, "DX")) return error.UnsupportedNef;
+            if (precision != 12) return error.UnsupportedNef;
+            const record = if (maker.find(0x96) != null)
+                try maker.read(0x96, 7, 1412)
+            else
+                try maker.read(0x8c, 7, 3290);
+            if (!std.mem.startsWith(u8, record, if (record.len == 1412) "D\x10" else "DX")) return error.UnsupportedNef;
             break :blk .{ .predictive = record };
         },
         8 => if (precision == 12 and maker.find(0x96) == null) .small else return error.UnsupportedNef,
@@ -198,7 +202,17 @@ fn older(data: []const u8) !Metadata {
         },
         else => return error.UnsupportedNef,
     };
-    if (codec == .packed14 or codec == .packed12) {
+}
+
+fn older(data: []const u8) !Metadata {
+    const root = try dng.Ifd.root(data);
+    const raw = try dng.nefRaw(root);
+    const maker = try makerRecords(root);
+    const precision = dng.short(try raw.read(258, 3, 1), raw.order);
+    const w = dng.word(try raw.read(256, 4, 1), raw.order);
+    const h = dng.word(try raw.read(257, 4, 1), raw.order);
+    const codec = try olderCodec(raw, maker, precision, w, h);
+    if (codec == .packed14 or codec == .packed12 or codec == .plain) {
         // Different sensor widths can round to the same 16-byte pitch.
         // CropHiSpeed also records the raster before the active crop.
         if (maker.read(0x1b, 3, 7)) |crop| {
@@ -206,10 +220,13 @@ fn older(data: []const u8) !Metadata {
             if (columns != 0 and columns != w) return error.InvalidStrip;
         } else |_| {}
     }
-    const area = try olderArea(maker, root, w, h);
+    const area = if (codec == .small)
+        try frame.Area.checked(w, h, .{ 0, 0, w, h })
+    else
+        try olderArea(maker, w, h);
     // Mode 8 already contains the final raster, not a sensor crop.
     var size = if (codec == .small) [2]usize{ w, h } else outputSize(maker, area);
-    if (bggr) {
+    if (codec == .predictive and codec.predictive.len == 3290) {
         // Two columns per row at the same physical distance.
         const x = try raw.read(282, 5, 1);
         const y = try raw.read(283, 5, 1);
@@ -241,6 +258,18 @@ fn older(data: []const u8) !Metadata {
 }
 
 fn asShot(records: dng.Ifd, info: bool) ![3]f64 {
+    if (!info and records.find(12) == null) {
+        const balance = try records.read(0x97, 7, 140);
+        if (!std.mem.startsWith(u8, balance, "0103")) return error.UnsupportedNef;
+        // Four short gains in R, G, B, G order.
+        const red = dng.short(balance[20..], records.order);
+        const green = dng.short(balance[22..], records.order);
+        const blue = dng.short(balance[24..], records.order);
+        if (green == 0 or green != dng.short(balance[26..], records.order) or
+            @min(red, blue) < green or @max(red, blue) > @as(u32, green) * 16) return error.UnsupportedNef;
+        const g: f64 = @floatFromInt(green);
+        return .{ g / @as(f64, @floatFromInt(red)), 1, g / @as(f64, @floatFromInt(blue)) };
+    }
     // R, B, G, G gains. The MakerNote uses its own TIFF byte order.
     const gains = if (info) try records.read(9, 7, 36) else try records.read(12, 5, 4);
     var values: [4]f64 = undefined;
@@ -315,11 +344,30 @@ test "ZR preflight accepts only the lossless strip and compression record" {
 
 fn strip(input: Metadata) ![]const u8 {
     const raw = input.raw;
+    if (raw.find(284) != null and !try raw.matches(284, &.{1})) return error.InvalidStrip;
+    if (input.codec == .plain) {
+        const rows = dng.word(try raw.read(278, 4, 1), raw.order);
+        if (rows == 0) return error.InvalidStrip;
+        const count: u32 = @intCast((input.area.h - 1) / rows + 1);
+        const offsets = try raw.read(273, 4, count);
+        const sizes = try raw.read(279, 4, count);
+        const start = dng.word(offsets, raw.order);
+        const pitch = if (input.white == 4095) input.area.w / 2 * 3 else input.area.w * 2;
+        const length = pitch * input.area.h;
+        if (raw.overlaps(start, length) or input.root.overlaps(start, length)) return error.InvalidStrip;
+        // Every strip must describe the corresponding whole rows. Only
+        // contiguous data can be decoded as a single span below.
+        for (0..count) |i| {
+            const y = i * rows;
+            if (dng.word(offsets[4 * i ..], raw.order) != start + pitch * y or
+                dng.word(sizes[4 * i ..], raw.order) != pitch * @min(rows, input.area.h - y)) return error.InvalidStrip;
+        }
+        return dng.region(raw.data, start, length);
+    }
     const offset = dng.word(try raw.read(273, 4, 1), raw.order);
     const size = dng.word(try raw.read(279, 4, 1), raw.order);
     if (raw.overlaps(offset, size) or input.root.overlaps(offset, size)) return error.InvalidStrip;
     if (raw.find(278) != null and dng.word(try raw.read(278, 4, 1), raw.order) < input.area.h) return error.InvalidStrip;
-    if (raw.find(284) != null and !try raw.matches(284, &.{1})) return error.InvalidStrip;
     return dng.region(raw.data, offset, size);
 }
 
@@ -333,6 +381,22 @@ pub fn decodeStrip(input: Metadata, payload: []const u8, raw: []u16) !void {
             try frame.predictOrdered(payload, record[4..50], area.w, raw, input.white, .little, 0);
         },
         .small => return error.UnsupportedNef, // No mosaic.
+        .plain => {
+            if (input.white == 4095) {
+                if (payload.len != raw.len / 2 * 3) return error.InvalidStrip;
+                for (0..raw.len / 2) |i| {
+                    const bits = std.mem.readInt(u24, payload[3 * i ..][0..3], .big);
+                    raw[2 * i] = @intCast(bits >> 12);
+                    raw[2 * i + 1] = @intCast(bits & 4095);
+                }
+            } else {
+                if (payload.len != raw.len * 2) return error.InvalidStrip;
+                for (raw, 0..) |*sample, i| {
+                    sample.* = dng.short(payload[2 * i ..], .little);
+                    if (sample.* > input.white) return error.InvalidSample;
+                }
+            }
+        },
         .packed14 => try frame.packedRows(14, true, payload, area.w, raw),
         .packed12 => try frame.packedRows(12, input.raw.find(0xc7d5) != null, payload, area.w, raw),
         .predictive => |record| {
@@ -389,11 +453,17 @@ pub fn generalFrame(allocator: std.mem.Allocator, input: Metadata, noise: *?@imp
     const full = try allocator.alloc(Camera, raw.len);
     defer allocator.free(full);
     const white = input.white;
-    const bggr = (try input.raw.read(33422, 1, 4))[0] == 2;
+    // A horizontal reflection of an even row turns GRBG into RGGB
+    // and GBRG into BGGR. Restore sensor coordinates before projection.
+    const colours = try input.raw.read(33422, 1, 4);
+    const reflect = colours[0] == 1;
+    const bggr = colours[0] == 2 or colours[1] == 2;
+    if (reflect) for (0..area.h) |y| std.mem.reverse(u16, raw[y * area.w ..][0..area.w]);
     var neutral = input.neutral;
     if (bggr) std.mem.swap(f64, &neutral[0], &neutral[2]);
     try @import("bayer.zig").rggb(raw, area.w, area.h, full, neutral, input.black, white);
     noise.* = if (iso >= n.minimum_measured_iso) n.measure(raw, full, area.w, input.black, white) else n.estimate(raw, area.w, input.black, white);
+    if (reflect) for (0..area.h) |y| std.mem.reverse(Camera, full[y * area.w ..][0..area.w]);
     if (bggr) for (full) |*pixel| {
         std.mem.swap(u16, &pixel[0], &pixel[2]);
     };
@@ -559,4 +629,49 @@ test "NEF small pairs share chroma across columns only and undo capture gains on
     try std.testing.expectApproxEqAbs(@as(f64, @floatFromInt(samples[0][1])), @as(f64, @floatFromInt(samples[0][0])) * 2, 1);
     try std.testing.expectError(error.InvalidStrip, smallFrame(encoded[0..23], 4, &samples, white));
     try std.testing.expectError(error.InvalidStrip, smallFrame(&encoded, 2, samples[0..4], white));
+}
+
+test "NEF plain strips cover all rows once including a short last strip" {
+    var data: [122]u8 = @splat(0);
+    data[8] = 5;
+    dng.field(&data, 10, .little, 259, 3, 1, 1);
+    dng.field(&data, 22, .little, 273, 4, 2, 80);
+    dng.field(&data, 34, .little, 278, 4, 1, 3);
+    dng.field(&data, 46, .little, 279, 4, 2, 88);
+    dng.field(&data, 58, .little, 284, 3, 1, 1);
+    data[80] = 106;
+    data[84] = 118;
+    data[88] = 12;
+    data[92] = 4;
+    var input: Metadata = undefined;
+    input.area = .{ .w = 2, .h = 4, .top = 0, .left = 0 };
+    input.white = 16383;
+    input.codec = .plain;
+    input.raw = try dng.Ifd.init(&data, .little, 8);
+    input.root = input.raw;
+    try std.testing.expectEqual(16, (try strip(input)).len);
+    data[84] -= 1;
+    try std.testing.expectError(error.InvalidStrip, strip(input));
+    data[84] += 1;
+    data[92] -= 1;
+    try std.testing.expectError(error.InvalidStrip, strip(input));
+}
+
+test "NEF older colour record keeps the as-shot gains when the rational tag is absent" {
+    var data: [168]u8 = @splat(0);
+    data[9] = 1;
+    dng.field(&data, 10, .big, 0x97, 7, 140, 28);
+    @memcpy(data[28..32], "0103");
+    data[48..56].* = .{ 2, 0, 1, 0, 1, 128, 1, 0 };
+    const maker = try dng.Ifd.init(&data, .big, 8);
+    try std.testing.expectEqual([3]f64{ 0.5, 1, 2.0 / 3.0 }, try asShot(maker, false));
+    data[50] = 0;
+    try std.testing.expectError(error.UnsupportedNef, asShot(maker, false));
+}
+
+test "NEF older raster has the same active crop without a model name" {
+    var data: [14]u8 = @splat(0);
+    const empty = try dng.Ifd.init(&data, .little, 8);
+    try std.testing.expectEqual([4]usize{ 32, 10, 4288, 2848 }, (try olderArea(empty, 4352, 2868)).active());
+    try std.testing.expectEqual([4]usize{ 0, 0, 4352, 2870 }, (try olderArea(empty, 4352, 2870)).active());
 }

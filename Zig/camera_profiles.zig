@@ -217,22 +217,24 @@ pub fn find(camera: []const u8, format: []const u8) ?*const Calibration {
     return null;
 }
 
-// These MakerNotes predate the active-area record. Centred margins
-// inferred from the sensor raster and the full-size camera JPEG.
-pub fn nefCrop(name: []const u8, w: usize, h: usize) ![4]usize {
-    const Entry = struct { name: []const u8, width: usize, height: usize, left: usize, top: usize = 8 };
+// Centred margins inferred from the raster and full-size camera JPEG.
+// Earlier MakerNotes can omit the active area on several bodies sharing a sensor.
+pub fn nefCrop(w: usize, h: usize) [4]usize {
+    const Entry = struct { width: usize, height: usize, left: usize, top: usize };
     const entries = [_]Entry{
-        .{ .name = "NIKON D600", .width = 6080, .height = 4028, .left = 32, .top = 6 },
-        .{ .name = "NIKON D700", .width = 4288, .height = 2844, .left = 16, .top = 6 },
-        .{ .name = "NIKON D3", .width = 4288, .height = 2844, .left = 16, .top = 6 },
-        .{ .name = "NIKON D810", .width = 7380, .height = 4928, .left = 10 },
-        .{ .name = "NIKON D5600", .width = 6016, .height = 4016, .left = 8 },
-        .{ .name = "NIKON D3300", .width = 6016, .height = 4016, .left = 8 },
+        .{ .width = 3040, .height = 2014, .left = 16, .top = 7 },
+        .{ .width = 3904, .height = 2616, .left = 16, .top = 12 },
+        .{ .width = 4288, .height = 2844, .left = 16, .top = 6 },
+        .{ .width = 4352, .height = 2868, .left = 32, .top = 10 },
+        .{ .width = 4620, .height = 3084, .left = 6, .top = 6 },
+        .{ .width = 5584, .height = 3726, .left = 8, .top = 7 },
+        .{ .width = 6016, .height = 4016, .left = 8, .top = 8 },
+        .{ .width = 6080, .height = 4028, .left = 32, .top = 6 },
+        .{ .width = 7380, .height = 4928, .left = 10, .top = 8 },
     };
     for (entries) |entry| {
-        if (w != entry.width or h != entry.height) continue;
-        if (name.len == entry.name.len + 1 and name[entry.name.len] == 0 and @import("std").mem.eql(u8, name[0..entry.name.len], entry.name))
+        if (w == entry.width and h == entry.height)
             return .{ entry.left, entry.top, w - 2 * entry.left, h - 2 * entry.top };
     }
-    return error.UnsupportedNef;
+    return .{ 0, 0, w, h };
 }

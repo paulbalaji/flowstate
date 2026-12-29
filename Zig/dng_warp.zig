@@ -623,12 +623,16 @@ pub fn nefRaw(main: Ifd) !Ifd {
         sensor = child;
     }
     const raw = sensor orelse return error.UnsupportedNef;
-    if (!try raw.matches(259, &.{34713}) or !try raw.matches(262, &.{32803}) or
+    const older = raw.find(0xc7d5) == null;
+    if ((!try raw.matches(259, &.{34713}) and !(older and try raw.matches(259, &.{1}))) or
+        !try raw.matches(262, &.{32803}) or
         !try raw.matches(277, &.{1}) or
         !try raw.matches(33421, &.{ 2, 2 })) return error.UnsupportedNef;
     const colours = try raw.read(33422, 1, 4);
     if (!std.mem.eql(u8, colours, "\x00\x01\x01\x02") and
-        !(raw.find(0xc7d5) == null and std.mem.eql(u8, colours, "\x02\x01\x01\x00")))
+        !(older and (std.mem.eql(u8, colours, "\x02\x01\x01\x00") or
+            std.mem.eql(u8, colours, "\x01\x02\x00\x01") or
+            std.mem.eql(u8, colours, "\x01\x00\x02\x01"))))
         return error.UnsupportedNef;
     return raw;
 }
@@ -1455,4 +1459,18 @@ test "NEF a bad crop or orientation leaves a bounded full sensor available" {
         try std.testing.expect(layout.estimated);
         try std.testing.expectEqual([4]usize{ 0, 0, 6064, 4040 }, layout.area.active());
     }
+}
+
+test "NEF permits green-first Bayer only on older sensor records" {
+    var data = zrFixture();
+    field(&data, 218, .little, 33422, 1, 4, 0x01000201);
+    const root = try Ifd.root(&data);
+    try std.testing.expectError(error.UnsupportedNef, nefRaw(root));
+    data[120] = 9;
+    _ = try nefRaw(root);
+    field(&data, 170, .little, 259, 3, 1, 1);
+    field(&data, 218, .little, 33422, 1, 4, 0x01020001);
+    _ = try nefRaw(root);
+    data[226] = 5;
+    try std.testing.expectError(error.UnsupportedNef, nefRaw(root));
 }

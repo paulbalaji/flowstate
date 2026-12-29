@@ -6,7 +6,7 @@ On linear ProRAW with the embedded Apple profile, the file’s map and curve rep
 
 A missing Bayer colour transform can use the general pair. Develop says “Colour and exposure are estimated.” under Profile when the reader estimated a starting value.
 
-An NEF can open without a camera profile. Read packed samples directly, reconstruct lossless differences or apply the compressed file’s curve after prediction. Reduce medium and small images after lens correction. The mosaic directory supplies precision, Bayer order and sensor dimensions. Nikon’s records supply the active crop, black level and white balance. Where the crop is absent, use recorded margins for that raster and body, then the whole sensor. Without a white level, use the full code range. Measure noise on the mosaic. Estimate colour with equal weights for the D850 and Z f sensor measurements at both illuminants, with zero extra exposure. The Nikon ZR retains its calibrated starting point.
+An NEF can open without a camera profile. Read packed samples directly, reconstruct lossless differences or apply the compressed file’s curve after prediction. Reduce medium and small images after lens correction. The mosaic directory supplies precision, Bayer order and sensor dimensions. Nikon’s records supply the active crop, black level and white balance. Where the crop is absent, use measured margins for that raster, then the whole sensor. Without a white level, use the full code range. Measure noise on the mosaic. Estimate colour with equal weights for the D850 and Z f sensor measurements at both illuminants, with zero extra exposure. The Nikon ZR retains its calibrated starting point.
 
 | NEF data | Decision |
 | --- | --- |
@@ -14,7 +14,9 @@ An NEF can open without a camera profile. Read packed samples directly, reconstr
 | Missing or invalid crop, output size, orientation, black level, gains or optional corrections | Show an estimated start. Use the full image, no rotation, zero black, unit gains or no correction for the affected setting. |
 | Padding at the end of a strip | Keep partial groups and declared extra prediction rows. Refuse surplus packed groups because they can change the stride of every row. |
 
-The older DX compression record stores its four predictors and a direct 567-entry curve in the original MakerNote. BGGR swaps red and blue around reconstruction. A 2:1 horizontal to vertical resolution ratio calls for twice as many output rows to preserve detail and show square pixels.
+Older direct curves have 567 entries for DX and 683 for D followed by 0x10. The 257-knot curves span the full index range for D-space and a quarter for D@. DX records with twice the horizontal resolution need twice as many output rows for square pixels.
+
+Uncompressed strips must describe consecutive whole rows of big-endian 12-bit pairs or little-endian 14-bit samples in words. Reflect green-first rows and swap red and blue for blue-first rows as needed for RGGB reconstruction. Restore sensor coordinates before correcting the lens.
 
 [RAW Size S](https://www.rawdigger.com/howtouse/nikon-small-raw-internals) (mode 8) stores two brightness samples with shared colour, despite the Bayer tag. Interpolate colour within each row. Invert the estimated square-law response at nominal white 2047 and remove capture gains before applying As Shot. The original mosaic and its highlight range are unavailable.
 
