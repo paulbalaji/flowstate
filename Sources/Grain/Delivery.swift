@@ -844,6 +844,8 @@ extension Imaging {
 
     package func exportPreview(_ photo: Photo, options: ExportOptions) throws -> CGImage {
         try Task.checkCancellation()
+        // Add lists a photo with a temporary digest until it reads the original.
+        let photo = photo.needsDetails ? try reference(photo).restoringChanges(from: photo) : photo
         if options.format == .raw {
             guard photo.isRaw else { throw Failure("No RAW selected for this photo.") }
             return try preview(photo, edge: 2048, original: true)

@@ -9,6 +9,10 @@ package enum EarlierProject {
     private static let staging = ".flowstate-move-"
     private static let suffixes = ["-journal", "-wal", "-shm"]
 
+    /// Checks stop or hold the move here, on the worker.
+    package enum Step { case copied, published, listed, backedUp, unlocked }
+    @TaskLocal package static var reached: @Sendable (Step) -> Void = { _ in }
+
     package static func exists(in home: URL) -> Bool {
         var info = stat()
         return lstat(home.appending(path: name).path, &info) == 0 || errno != ENOENT
@@ -75,7 +79,7 @@ package enum EarlierProject {
                 try stageFile(journal, at: stage.appending(path: name + suffixes[i]))
             }
             try Catalogue.sqliteCopy(from: input, project: false, to: copy)
-            try Task.checkCancellation()
+            reached(.copied)
             guard try FileStamp(source) == original, try sidecarStamps() == stamps else { throw changed }
             if !sg_catalogue_untouched(copy.path) {
                 func identical(_ item: String) -> Bool {
@@ -95,21 +99,53 @@ package enum EarlierProject {
                 if list.hasEarlier || backup == nil || missing != nil {
                     let found = files.first { $0.wholeMatch(of: /Photos( [0-9]+)?\.flowstate/) != nil && identical($0) }
                     let project = try found.map { folder.appending(component: $0) } ?? publish(copy, as: "Photos", in: folder)
+                    reached(.published)
                     try list.replaceEarlier(with: project, replacing: missing?.id)
+                    reached(.listed)
                     if backup == nil { _ = try publish(copy, as: project.deletingPathExtension().lastPathComponent + " Backup", in: folder) }
+                    reached(.backedUp)
                 }
             } else { try list.replaceEarlier(with: nil) }
         } else { try list.replaceEarlier(with: nil) }
         // A read-only source may stay. The checked project and backup already count.
-        if linked { unlink(source.path) }
-        else if writing >= 0 {
-            if stamps.contains(where: { $0 != nil }) {
-                guard lseek(fd, 0, SEEK_SET) == 0, lockf(fd, F_ULOCK, 0) == 0,
-                      try FileStamp(source) == original, try sidecarStamps() == stamps else { throw changed }
-                _ = sg_catalogue_retire(source.path)
-            } else { unlink(source.path) }
+        guard linked || writing >= 0 else { return list }
+        guard try FileStamp(source) == original, try sidecarStamps() == stamps else { throw changed }
+        let expected = linked ? FileStamp(link) : original
+        if !linked, stamps.contains(where: { $0 != nil }) {
+            // Fold the WAL into the database before separating their names, even across a crash.
+            guard lseek(fd, 0, SEEK_SET) == 0, lockf(fd, F_ULOCK, 0) == 0,
+                  sg_catalogue_consolidate(source.path) else { throw busy }
+            reached(.unlocked)
+            guard lockf(fd, F_TLOCK, 0) == 0 else { throw busy }
+            // SQLite released the lock. A restore could have changed the same file.
+            // A checkpoint can change it too. Verify that copy again on the next start.
+            guard !original.coarseTimes, try FileStamp(descriptor: fd) == original else { return list }
+            guard try FileStamp(source) == expected else { throw changed }
+            // SQLite can leave cold journals behind. Only remove ones we copied.
+            for (i, stamp) in try sidecarStamps().enumerated() {
+                guard let stamp else { continue }
+                guard stamp == stamps[i] else { throw changed }
+                try retire(sidecars[i], stamp)
+            }
         }
+        try retire(source, expected)
         return list
+    }
+
+    // A restore can replace the file even after the last check. Take the name away
+    // first, then check the file we actually took. Renaming changes ctime.
+    private static func retire(_ file: URL, _ expected: FileStamp) throws {
+        let held = file.deletingLastPathComponent().appending(component: "Recovered " + UUID().uuidString + " " + file.lastPathComponent)
+        try Imaging.publishExclusive(file.path, to: held.path)
+        var info = stat()
+        let found = lstat(held.path, &info) == 0 ? FileStamp(info) : nil
+        guard let found, found.identity == expected.identity, found.size == expected.size,
+              found.seconds == expected.seconds, found.nanos == expected.nanos else {
+            do { try Imaging.publishExclusive(held.path, to: file.path) }
+            catch { throw Failure("The file changed. Check “\(held.lastPathComponent)” beside it.") }
+            throw Failure("The file changed during the copy. Try again.")
+        }
+        unlink(held.path)
     }
 
     private static func clear(_ stage: URL) {

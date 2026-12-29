@@ -199,7 +199,9 @@ Use **+** beside **Glow** to add Diffusion, Bloom, Halation, Motion or Streak. C
 
 In Develop, **Previous** (⌥⌘V) applies the previous photo’s settings to the current photo, even with several selected. Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You choose which settings to include and can save that list as a subset. Copy and Sync start with the changes on this photo except Heal, masks, crop and 90° turns. Choosing Heal or Masking adds new repairs or masks once and keeps existing ones. Auto Sync leaves repairs alone. **Modified** restores that selection. White Balance only transfers between RAW photos or between finished pictures.
 
-**Auto Sync** applies each change to the selection and switches off when you leave Develop. A glow slider moves only the same glow on each photo, or adds that glow where there is none. Adding or deleting a glow does the same on all of them. Presets, Paste, Sync and Auto Sync skip offline photos and tell you how many they skipped.
+**Auto Sync** applies each change to the selection and switches off when you leave Develop. Temp and Tint move separately. If the other RAW’s As Shot balance is still unknown, that adjustment is skipped. Choosing White Balance in Copy or Sync transfers both values. A glow slider moves only the same glow on each photo, or adds that glow where there is none. Adding or deleting a glow does the same on all of them. Presets, Paste, Sync and Auto Sync skip offline photos and tell you how many they skipped.
+
+With Auto Sync on, each photo keeps its own mask parts. Adding a part puts it last on each matching mask. **Subtract** takes it out of that photo’s selection and **Intersect** keeps only the overlap. Moving or deleting a part affects just that part. Older imports numbered masks from the start of each preset, so they sync only while the masks still match.
 
 **Match Total Exposures** (⌥⇧⌘M) evens out a sequence using shutter speed, aperture and ISO. It skips photos with missing data or whose Exposure would pass ±5, and cannot account for changing light. One Undo restores the whole batch.
 
@@ -250,6 +252,8 @@ Resized, recompressed or slightly cropped pictures can give several possible mat
 On first start choose **New Project…** or drop photos, a folder or a card on Projects. Choose a name and a folder. Press Return to review the photos you dropped in Import.
 
 If you added photos without naming a project in an earlier version, look for **Photos.flowstate** in `~/Pictures/flowstate`. **Photos Backup.flowstate** is beside it. If the name is taken, flowstate uses **Photos 2**, **Photos 3** and so on.
+
+If the move takes a moment, flowstate shows a message while it makes the backup. A project you open from Finder waits for the move to finish.
 
 If the earlier file is read-only, flowstate leaves it in place. Work in **Photos.flowstate** from then on. If the move stops partway through, open flowstate again to finish it.
 

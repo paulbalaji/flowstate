@@ -65,7 +65,7 @@ struct MainView: View {
                 // The Wall doesn't end what the project is doing.
                 .modifier(CardMonitor(lib: library, hidden: projects.showsWall))
                 .onAppear { library.loadPresets() }
-                .onDisappear { if !projects.opening, library.keepTool() { library.savePosition() } }
+                .onDisappear { if !projects.opening { library.savePosition() } }
                 .id(ObjectIdentifier(library))
             } else { Wall(projects: projects, onBar: onBar) }
         }.modifier(FirstDrop(projects: projects))
@@ -286,6 +286,7 @@ struct DraftContent<Content: View>: View {
 }
 
 struct Workspace: View {
+    @Environment(\.openWindow) private var openWindow
     @Bindable var lib: Library
     let projects: Projects
     @Binding var canvasShade: Int
@@ -381,7 +382,12 @@ struct Workspace: View {
         }
         .task(id: lib.engineRequest) { await lib.prepareEngine() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
-            if lib.sheet == .export, note.object as? NSWindow === lib.keyboard.view?.window { lib.sheet = nil }
+            guard let window = note.object as? NSWindow, window === lib.keyboard.view?.window else { return }
+            if lib.sheet == .export { lib.sheet = nil }
+            // Save before the controls and their field editor leave the window.
+            if !projects.opening, !lib.keepEverything() {
+                DispatchQueue.main.async { [openWindow] in openWindow(id: "main") }
+            }
         }
         .onDisappear { secondary.panel?.close() }
         .onChange(of: undo) { lib.undo = undo }
@@ -467,8 +473,15 @@ struct Workspace: View {
             if let error = lib.error {
                 VStack(alignment: .leading, spacing: 14) {
                     StudioForm { Text(error).textSelection(.enabled) }
-                    Button("OK", action: lib.cancelPresentation).keyboardShortcut(.defaultAction)
-                        .buttonStyle(StudioButtonStyle(primary: true)).frame(maxWidth: .infinity, alignment: .trailing)
+                    HStack {
+                        Spacer()
+                        if lib.canRetryGesture {
+                            Button("Discard Change", action: lib.discardGesture).buttonStyle(StudioButtonStyle())
+                        }
+                        Button(lib.canRetryGesture ? "Try Again" : "OK") {
+                            if lib.canRetryGesture { lib.retryGesture() } else { lib.cancelPresentation() }
+                        }.keyboardShortcut(.defaultAction).buttonStyle(StudioButtonStyle(primary: true))
+                    }
                 }
                 .padding(Style.margin).frame(width: 420).dialogueSurface()
             }
@@ -716,8 +729,12 @@ struct Workspace: View {
             if let offer = lib.burstOffer, lib.canStack {
                 Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
-            if let warning = lib.active?.edits.masks?.maskWarning { Text(warning) }
-            else if lib.exportProgress == nil, lib.status != "Ready", !lib.checkingOriginals || lib.job != nil { Text(lib.status).lineLimit(1).help(lib.status) }
+            if lib.exportProgress == nil, lib.status != "Ready" {
+                Text(lib.status).lineLimit(1).help(lib.status).layoutPriority(1)
+            }
+            if let warning = lib.active?.edits.masks?.maskWarning, warning != lib.status {
+                Text(warning).help(warning)
+            }
             if let folder = lib.exportedFolder {
                 Button("Show in Finder") { Finder.show(folder) }
             }
@@ -1247,7 +1264,7 @@ struct Workspace: View {
         case .auto(let balance): if lib.job == nil { lib.autoAdjust(photo, whiteBalance: balance) }
         case .reveal: Finder.reveal(photo.url)
         case .selectAll: lib.selectAll()
-        case .rotate(let turn): lib.change(lib.markTargets, editsOnly: true) { $0.edits.turns = Int(sg_rotate(Int32(truncatingIfNeeded: $0.edits.turns), Int32(turn))) }
+        case .rotate(let turn): lib.change(lib.editTargets, editsOnly: true) { $0.edits.turns = Int(sg_rotate(Int32(truncatingIfNeeded: $0.edits.turns), Int32(turn))) }
         case .navigate(let delta, let extend): lib.step(delta, extend: extend)
         case .rate, .flag, .star, .addTarget, .comparePhotos, .stack, .unstack, .toggleStack, .promote: return false
         // Consumed above by Zig or the import handler. Enumerate them so

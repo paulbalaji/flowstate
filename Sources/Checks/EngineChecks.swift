@@ -59,6 +59,13 @@ extension Checks {
             try expect(reverse.skipped == 1 && reverse.edits[0].white == negative.edits.white,
                        "mixed sync leaves the RAW balance alone")
         }
+        var cooler = negative.edits
+        cooler.white?.temperature = 3900
+        let loaded = try negative.edits.applying(to: [raw], fromRaw: true, groups: [], previous: cooler,
+                                                 asShot: { _ in WhiteBalance(4700, -20) })
+        try expect(loaded.edits[0].white == WhiteBalance(4100, -20), "Temp keeps another RAW’s As Shot tint")
+        let unknown = try negative.edits.applying(to: [raw], fromRaw: true, groups: [], previous: cooler)
+        try expect(unknown.skipped == 1 && unknown.edits[0] == raw.edits, "skip Temp if the other tint is unknown")
         try expect(try await engine.prepareEngine(raw) == .failed(unsupported), "a file the engine cannot read is reported as unsupported")
         try await checkRefused(raw, reason: unsupported, engine: engine, folder: folder)
 
@@ -587,19 +594,20 @@ extension Checks {
         let asked = ContinuousClock.now
         let prepared = try await viewer.thumbnail(added)
         print("Timing \(url.lastPathComponent): first thumbnail in \(asked.duration(to: .now))")
-        // Pictures from 0.5.0 can show blue lamps black. Stand in the camera's
-        // picture for them and expect a new one, not the old one.
-        let drawn = try FileManager.default.contentsOfDirectory(atPath: previews.path).filter { $0.contains(".raw2.") }
+        // Stand in the camera picture for an earlier decoder's saved pictures.
+        let current = ".\(added.rawDecoder)."
+        let previous = added.rawDecoder == "raw3" ? ".raw2." : ".raw."
+        let drawn = try FileManager.default.contentsOfDirectory(atPath: previews.path).filter { $0.contains(current) }
         // The grid leaves no Loupe preview of a noisy RAW, but 0.5.0 did.
         for file in Set(drawn + [viewer.engineProxy(added)?.lastPathComponent].compactMap { $0 }) {
-            let old = previews.appending(path: file.replacingOccurrences(of: ".raw2.", with: ".raw."))
+            let old = previews.appending(path: file.replacingOccurrences(of: current, with: previous))
             try? FileManager.default.removeItem(at: previews.appending(path: file))
             try? FileManager.default.removeItem(at: old)
             try await viewer.writeRenderedJPEG(early.image, to: old, options: ExportOptions())
         }
         let again = try await Imaging(previews: previews).thumbnail(added)
         try expect(try !drawn.isEmpty && again.source == .rendered && bytes(again.image) == bytes(prepared.image),
-                   "\(added.name) draws a new thumbnail in place of the one from 0.5.0")
+                   "\(added.name) draws a new thumbnail in place of the earlier one")
         var photo = try await engine.ingest(url)
         let name = photo.camera.trimmingCharacters(in: .whitespaces)
         let initial = try await bytes(engine.preview(photo, edge: 640))

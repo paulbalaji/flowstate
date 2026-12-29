@@ -25,6 +25,7 @@ final class RawPreviews: Sendable {
         let key = "\(photo.digest) \(photo.renderingVersion) \(c.amount.bitPattern) \(c.detail.bitPattern) \(c.smoothness.bitPattern) " +
             "\(stamp.identity.device) \(stamp.identity.inode) \(stamp.size) \(stamp.seconds) \(stamp.nanos) \(stamp.changeSeconds) \(stamp.changeNanos)"
         var hash = SHA256()
+        if photo.rawDecoder == "raw3" { hash.update(data: Data(photo.rawDecoder.utf8)) }
         hash.update(data: Data(key.utf8))
         hash.update(data: bytes)
         return hash.finalize()
