@@ -7,7 +7,12 @@ extension Checks {
     static func moveEarlierProject() async throws {
         guard let path = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] else { throw Failure("The move needs a home of its own") }
         let home = URL(fileURLWithPath: path), step = CommandLine.arguments.dropFirst(2).first
-        try await EarlierProject.$reached.withValue({ if "\($0)" == step { kill(getpid(), SIGKILL) } }) {
+        try await EarlierProject.$reached.withValue({
+            guard "\($0)" == step else { return }
+            // The worker can reach retirement before the process dies.
+            guard kill(getpid(), SIGKILL) == 0 else { perror("kill"); exit(1) }
+            while true { pause() }
+        }) {
             _ = try await EarlierProject.move(ProjectList(home: home), to: home.appending(path: "Pictures/flowstate"))
         }
     }
@@ -23,7 +28,8 @@ extension Checks {
             photo.edits.exposure = Double(number) / 4
             photos.append(photo)
         }
-        for step in [nil, "copied", "published", "listed", "backedUp", "restored", "in place", "WAL"] {
+        for step in [nil, "copied", "published", "listed", "backedUp", "flush", "folder error", "unsupported",
+                     "linked Pictures", "linked home", "restored", "in place", "WAL"] {
             let home = root.appending(path: "Earlier \(step ?? "whole")"), folder = home.appending(path: "Pictures/flowstate")
             let source = home.appending(path: "Catalogue.sqlite"), kept = home.appending(path: "Kept")
             let project = folder.appending(path: "Photos.flowstate"), backup = folder.appending(path: "Photos Backup.flowstate")
@@ -36,16 +42,28 @@ extension Checks {
             let entry = list.opened(source, identity: ProjectIdentity(at: source), bookmark: nil)
 
             func start(until step: String? = nil) throws -> Bool {
+                let before = try FileStamp(source)
                 let child = Process()
+                let output = Pipe()
+                child.standardOutput = output
+                child.standardError = output
                 child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
                 child.arguments = ["--move-earlier"] + (step.map { [$0] } ?? [])
                 child.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path]) { $1 }
                 try child.run()
+                let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
                 child.waitUntilExit()
-                if step == nil { return child.terminationReason == .exit && child.terminationStatus == 0 }
-                return child.terminationReason == .uncaughtSignal && child.terminationStatus == SIGKILL
+                let stopped = step == nil ? child.terminationReason == .exit && child.terminationStatus == 0
+                    : child.terminationReason == .uncaughtSignal && child.terminationStatus == SIGKILL
+                let whole = step == nil || manager.contentsEqual(atPath: source.path, andPath: kept.path)
+                if !stopped || !whole {
+                    print("Move \(step ?? "finish"): \(child.terminationReason == .exit ? "exit" : "signal") \(child.terminationStatus), whole \(whole)", text)
+                    print("Before", before as Any, "after", try FileStamp(source) as Any, "kept", try FileStamp(kept) as Any)
+                }
+                if let step { try expect(whole, "a move killed when \(step) leaves the earlier file whole") }
+                return stopped
             }
-            func moved(_ label: String) throws {
+            func moved(_ label: String, edited: [Photo]? = nil) throws {
                 let files = try manager.contentsOfDirectory(atPath: folder.path).sorted()
                 try expect(files == ["Photos Backup.flowstate", "Photos.flowstate"] && !manager.fileExists(atPath: source.path),
                            "\(label) leaves Photos, its backup and nothing else")
@@ -53,12 +71,40 @@ extension Checks {
                 try expect(records.map(\.id) == [entry] && ProjectList.look(for: records[0]) == ProjectIdentity(at: project).map {
                     .ready(project.resolvingSymlinksInPath(), $0)
                 }, "\(label) lists Photos once")
-                for read in try [Catalogue.project(project, cache: home).load(), Catalogue.read(backup, cache: home)] {
-                    try expect(read.map(\.url) == photos.map(\.url) && read.map(\.rating) == [1, 2, 3] && read.map(\.edits) == photos.map(\.edits),
+                let current = try Catalogue.project(project, cache: home).load()
+                for (read, expected) in [(current, edited ?? photos), (try Catalogue.read(backup, cache: home), photos)] {
+                    try expect(read.map(\.url) == expected.map(\.url) && read.map(\.rating) == expected.map(\.rating) && read.map(\.edits) == expected.map(\.edits),
                                "\(label) keeps every edit and rating")
                 }
             }
-            if step == "WAL" {
+            if let step, step == "linked Pictures" || step == "linked home" {
+                let link = step == "linked home" ? home : folder.deletingLastPathComponent()
+                let target = root.appending(component: "Target for " + step)
+                try manager.moveItem(at: link, to: target)
+                try manager.createSymbolicLink(at: link, withDestinationURL: target)
+                try expect(start(), "the earlier project moves through a \(step) folder")
+                try moved("a move through a \(step) folder")
+            } else if step == "flush" || step == "folder error" || step == "unsupported" {
+                let saved = try await EarlierProject.move(list, to: folder) { fd in
+                    var info = stat()
+                    guard fstat(fd, &info) == 0 else { throw Failure("Invalid flush descriptor") }
+                    if info.st_mode & S_IFMT == S_IFDIR { throw POSIXError(step == "unsupported" ? .ENOTSUP : .EIO) }
+                    if step == "flush" { throw POSIXError(.ENOSPC) }
+                    try Imaging.flush(fd)
+                }
+                if step == "unsupported" {
+                    try moved("a move without directory flush support")
+                    continue
+                }
+                try expect(manager.contentsEqual(atPath: source.path, andPath: kept.path), "a failed flush keeps the earlier file whole")
+                try expect(saved.records.map(\.id) == [entry], "a failed flush returns the saved project list")
+                var edited = photos
+                edited[0].edits.exposure = 2
+                edited[0].rating = 5
+                try Catalogue.project(project, cache: home).save(edited)
+                try expect(start(), "the next start retries the flush")
+                try moved("a move after a failed flush", edited: edited)
+            } else if step == "WAL" {
                 try run(source, "PRAGMA journal_mode=WAL")
                 try Data([0]).write(to: URL(fileURLWithPath: source.path + "-shm"))
                 try expect(start() && start(), "a move with a journal finishes on restart")
@@ -91,7 +137,7 @@ extension Checks {
                 } else { try expect(!manager.fileExists(atPath: incoming.path), "the restored catalogue arrived during the move") }
                 try expect((try? Data(contentsOf: source)) == bytes, "moving an earlier project preserves a newly restored catalogue")
             } else if let step {
-                try expect(start(until: step) && manager.contentsEqual(atPath: source.path, andPath: kept.path), "a move killed when \(step) leaves the earlier file whole")
+                try expect(start(until: step), "the move stops with SIGKILL when \(step)")
                 try expect(start(), "the next start finishes a move killed when \(step)")
                 try moved("a move killed when \(step)")
             } else {
