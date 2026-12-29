@@ -8,11 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- RAW copies carry the time you corrected in **Adjust Capture Time…**. Your originals don’t change. Export names any copies that kept the camera’s time.
 - Full-size RAW exports can finish sooner and use less memory, especially on Macs with 8 GB.
 
 ### Removed
 
-- **Include edits for Lightroom** in Export. 0.10.0 is the last version that writes these edits. Copies you exported earlier stay as they are. With Original RAW, you can now tick **Include corrected capture time**. It’s off by default, even in earlier presets. To take a finished photo into any editor, export a 16-bit TIFF.
+- **Include edits for Lightroom** in Export. 0.10.0 is the last version that writes these edits. Copies you exported earlier stay as they are. To take a finished photo into any editor, export a 16-bit TIFF.
 
 ## [0.10.0] - 2026-12-29
 
