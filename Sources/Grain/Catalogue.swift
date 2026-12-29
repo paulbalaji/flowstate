@@ -1118,15 +1118,15 @@ extension Catalogue {
             try await originals.checking(keys.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }, replacing: replacing)
         }
 
-        func isOriginal(_ url: URL, replacing: Bool = false) async throws -> Bool {
+        func isOriginal(_ url: URL, replacing: FileStamp.Identity? = nil) async throws -> Bool {
             let folder = url.deletingLastPathComponent()
             while true {
                 guard !closed else { throw CancellationError() }
                 let current = try catalogue.revision()
                 let cached = originals?.folder == folder
                 if cached, revision == current, let originals {
-                    if replacing {
-                        let refreshed = try await originals.refreshed()
+                    if let replacing {
+                        let refreshed = try await originals.refreshed(protecting: replacing)
                         guard !closed else { throw CancellationError() }
                         guard try catalogue.revision() == current else { continue }
                         self.originals = refreshed
@@ -1145,7 +1145,7 @@ extension Catalogue {
                 // originals when catalogue keys change.
                 if !cached || snapshot != keys {
                     let base = originals.flatMap { $0.folder == folder ? $0 : nil } ?? OriginalFiles(in: folder)
-                    originals = try await Self.inspect(snapshot, using: base, replacing: replacing)
+                    originals = try await Self.inspect(snapshot, using: base, replacing: replacing != nil)
                     keys = snapshot
                 }
                 revision = current

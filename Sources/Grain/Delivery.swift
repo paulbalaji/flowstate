@@ -106,6 +106,7 @@ struct OriginalFiles: Sendable {
     let folder: URL
     private var folders = [PathKey: Folder]()
     private var grouped = [PathKey: [String]]()
+    private var linked = Set<URL>()
     private(set) var names = Set<String>()
 
     static func fold(_ name: String) -> String {
@@ -173,10 +174,16 @@ struct OriginalFiles: Sendable {
 
     // The catalogue can stay unchanged while a directory or a file in it
     // becomes a link. Check directories off the workspace actor before Replace.
-    @concurrent func refreshed() async throws -> OriginalFiles {
+    @concurrent func refreshed(protecting opened: FileStamp.Identity) async throws -> OriginalFiles {
         let changed = folders.compactMap { $0.value.unchanged($0.key.value) ? nil : $0.key }
-        if changed.isEmpty { return self }
-        return try await inspected(changed, replacing: true)
+        let result = changed.isEmpty ? self : try await inspected(changed, replacing: true)
+        // A link in an unchanged folder can reach a different file after a
+        // directory in its target moves. Only those links need a path check.
+        for url in result.linked {
+            try Task.checkCancellation()
+            if try FileStamp(url)?.identity == opened { throw Failure("Original photo protected.") }
+        }
+        return result
     }
 
     private func inspected(_ paths: [PathKey], replacing: Bool) async throws -> OriginalFiles {
@@ -195,12 +202,15 @@ struct OriginalFiles: Sendable {
             }
         }
         result.names = []
+        result.linked = []
         for (parent, names) in grouped {
             guard let checked = result.folders[parent] else { throw CancellationError() }
             if checked.destination { result.names.formUnion(names.map(Self.fold)) }
             if !checked.links.isEmpty {
                 for name in names where checked.links.contains(Self.fold(name)) {
-                    let target = URL(fileURLWithPath: parent.value + "/" + name, isDirectory: false).resolvingSymlinksInPath()
+                    let link = URL(fileURLWithPath: parent.value + "/" + name, isDirectory: false)
+                    guard result.linked.insert(link).inserted else { continue }
+                    let target = link.resolvingSymlinksInPath()
                     if Self.fold(target.deletingLastPathComponent().path) == Self.fold(folder.path) {
                         result.names.insert(Self.fold(target.lastPathComponent))
                     }
@@ -221,9 +231,10 @@ private func replace(_ url: URL, confirmed: FileStamp, previousDigest: String,
     defer { try? previous.close() }
     var prior = confirmed
     func checkConfirmed(requireDigest: Bool = false) async throws {
+        let opened = try FileStamp(descriptor: previous.fileDescriptor).identity
         let protected: Bool
-        if let journal { protected = try await journal.isOriginal(url, replacing: true) }
-        else { protected = try await originals.refreshed().names.contains(OriginalFiles.fold(url.lastPathComponent)) }
+        if let journal { protected = try await journal.isOriginal(url, replacing: opened) }
+        else { protected = try await originals.refreshed(protecting: opened).names.contains(OriginalFiles.fold(url.lastPathComponent)) }
         if protected { throw Failure("Original photo protected.") }
         var info = stat()
         try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
