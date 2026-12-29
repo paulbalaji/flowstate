@@ -14,6 +14,17 @@ extension Checks {
             }
         }
         print("PASS Add identifies all \(Imaging.raw.count) RAW file types from the camera extension")
+        // Discovery for relinking must still see files that Import leaves out.
+        let originals = ["ILCE-7.ARW", "ILCE-7M4.ARW", "ILCE-7R.ARW", "Other.DNG"].map { root.resolvingSymlinksInPath().appending(path: $0) }
+        for file in originals {
+            try syntheticDNG(model: file.deletingPathExtension().lastPathComponent, at: file)
+        }
+        let offered = try await engine.contents(of: originals)
+        let recovery = try await engine.files(in: originals)
+        try expect(Set(offered.photos) == Set([originals[0], originals[1], originals[3]]) &&
+                   offered.others == [originals[2]] && Set(recovery) == Set(originals),
+                   "Import offers DNG and the two checked Sony bodies while relinking sees every original")
+        for file in originals { try FileManager.default.removeItem(at: file) }
         let manager = FileManager.default
         let shoot = root.appending(path: ".shoot")
         let cardA = shoot.appending(path: "Card A")

@@ -31,7 +31,7 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 
 - **Back up your originals separately.** This is an early preview. Use **File → Back Up Project…** for your edits and collections.
 - **Export any versions you want to keep before updating.** A backup preserves your edits, but an update can change how they look. If you update from 0.4.0 or earlier, some photos can also crop differently. [What to check](CHANGELOG.md#050---2026-12-27)
-- **Check your camera and file type below.** Only the listed RAW files open.
+- **Check your camera and file type below.** Other Bayer and linear DNGs can also open.
 - **Check Glow at rest.** At 100%, brightness can change slightly when you let go of a slider.
 - **Use short Heal strokes on stars.** A long stroke can be visible in a dense starry sky.
 
@@ -77,6 +77,8 @@ On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW.
 The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 when present.
 
 **Other DNGs (experimental, unreleased).** Add and Copy can open [Bayer and linear RGB DNGs](docs/raw-formats.md#dng-admission-and-evidence) even when a crop, correction or colour setting is missing or damaged. Metadata says when we haven’t checked the camera. Bright skies, colour and shadow detail can differ from the camera preview. Develop says when it had to estimate the starting image. Monochrome cameras and some compression types are still unsupported. The cameras above keep their checked layouts.
+
+Import offers ARWs from the original α7 and α7 IV only. This restriction does not affect photos already in a project.
 
 ## Choose a profile in Develop
 

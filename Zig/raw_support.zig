@@ -3,6 +3,25 @@ const r6 = @import("r6_render.zig");
 const gr3 = @import("gr3_dng.zig");
 const iphone = @import("iphone_dng.zig");
 
+// Restrict new imports only. Existing projects and relinking always use
+// every available reader, including ones still awaiting colour checks.
+pub export fn sg_raw_import(format: [*:0]const u8, bytes: ?[*]const u8, len: usize) bool {
+    const std = @import("std");
+    const ext = std.mem.span(format);
+    const formats = [_]struct { extension: []const u8, general: bool }{
+        .{ .extension = "DNG", .general = true },
+        .{ .extension = "ARW", .general = false },
+    };
+    for (formats) |entry| {
+        if (std.ascii.eqlIgnoreCase(ext, entry.extension) and !entry.general) {
+            const root = @import("dng_warp.zig").Ifd.root((bytes orelse return false)[0..len]) catch return false;
+            const model = root.cameraName() catch return false;
+            return @import("camera_profiles.zig").find(model, ext) != null;
+        }
+    }
+    return true;
+}
+
 /// A recognised container can fail before its reader even reaches the
 /// camera calibration. Diagnose broken storage separately from support.
 pub export fn sg_raw_damaged(bytes: ?[*]const u8, len: usize) bool {

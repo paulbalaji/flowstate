@@ -325,6 +325,8 @@ int32_t sg_rgb_reduce(const void *context,
                       bool (*read)(const void *context, size_t first, size_t rows, uint16_t *pixels),
                       size_t width, size_t height, uint16_t *out, size_t out_width, size_t out_height);
 
+// Pass NULL first. If false, check the model in the file header.
+bool sg_raw_import(const char *format, const uint8_t *bytes, size_t len);
 // A recognised RAW with invalid storage or an incomplete picture.
 bool sg_raw_damaged(const uint8_t *bytes, size_t len);
 bool sg_dng_digest(const uint8_t *bytes, size_t len, uint16_t orientation, uint8_t out[32]);

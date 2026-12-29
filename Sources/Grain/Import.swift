@@ -26,15 +26,26 @@ extension Imaging {
     package static let extensions = raw + ["jpg", "jpeg", "heic", "png", "tif", "tiff"]
 
     package func files(in roots: [URL], found: (@Sendable (Int) -> Void)? = nil) throws -> [URL] {
-        try contents(of: roots, found: found).photos
+        try contents(of: roots, importing: false, found: found).photos
+    }
+
+    static func offeredForImport(_ url: URL) -> Bool {
+        let ext = url.pathExtension
+        if sg_raw_import(ext, nil, 0) { return true }
+        // The Model field is in the first TIFF directory, before the preview.
+        guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+              let file = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? file.close() }
+        guard let header = try? file.read(upToCount: 64 << 10) else { return false }
+        return header.withUnsafeBytes { sg_raw_import(ext, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
     }
 
     /// The photos, and the files that Import leaves alone, such as videos.
-    package func contents(of roots: [URL], found: (@Sendable (Int) -> Void)? = nil) throws -> (photos: [URL], others: [URL]) {
+    package func contents(of roots: [URL], importing: Bool = true, found: (@Sendable (Int) -> Void)? = nil) throws -> (photos: [URL], others: [URL]) {
         var paths = Set<URL>(), others = Set<URL>()
         let manager = FileManager.default
         func insert(_ url: URL) {
-            if Self.extensions.contains(url.pathExtension.lowercased()) {
+            if Self.extensions.contains(url.pathExtension.lowercased()), !importing || Self.offeredForImport(url) {
                 paths.insert(url.standardizedFileURL.resolvingSymlinksInPath())
                 if paths.count.isMultiple(of: 250) { found?(paths.count) }
             } else { others.insert(url.standardizedFileURL.resolvingSymlinksInPath()) }

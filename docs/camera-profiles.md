@@ -6,7 +6,7 @@ On linear ProRAW with the embedded Apple profile, the file’s map and curve rep
 
 ## When a camera gains its first tuning
 
-All seven cameras below have had a calibration since first support. No reader currently substitutes the general pair for a required matrix. A reader using both an estimated pair and an estimated exposure sets `estimated_start` on the prepared frame. Develop then says “Colour and exposure are estimated.” under Profile.
+The eight cameras below have had a calibration since first support. A missing Bayer colour transform can use the general pair. Develop says “Colour and exposure are estimated.” under Profile when the reader estimated a starting value. A later colour tuning can replace an estimated matrix. It cannot recover missing framing, levels or capture white.
 
 For a camera previously using the file or the general pair, set `since` on its first colour record to the new rendering version. Keep the earlier transform and file exposure on the frame. Only the transform and the extra exposure change at render time, so copies can share sensor pixels. Existing photos and snapshots retain the earlier start. **After update** lists the affected cameras. Choosing **Colour** on one copy opts it in. Reset, Copy and Sync leave that choice alone. The separate ProRAW update above has its own reset rule.
 

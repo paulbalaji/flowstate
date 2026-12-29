@@ -11,6 +11,7 @@
 | CR3, R6 Mark III | File ColorData v66, four blacks, normal and specular white | File gains, measured R6 II donor table | File CMP1 checked RGGB | File CDI1 matched to table, TIFF rotation | Measured ISO curve | File lens samples and correction records, fitted mapping |
 | CR2, 5D Mark IV | Measured masked pixels, table white 16383 | File ColorData v13 gains, measured spectral table | Table RGGB, reduced images already combined | File SensorInfo and AspectInfo checked against table, TIFF rotation | Measured ISO curve | File lens identity alone gives no calibrated correction |
 | NEF, ZR | File black checked at 1008, table white scaling | File balance, measured Z f donor table | File RGGB | Nikon crop record checked against four grids, TIFF rotation | Measured patches | Nikon lens and vignette records plus fitted mapping |
+| ARW, original α7 | SR2 levels | File gains, measured α7 III donor with red correction | File Bayer | EXIF dimensions, TIFF rotation | Estimated from the image | File correction packets where present |
 | ARW, α7 IV | File 0x7310 and WhiteLevel checked against 12/14-bit table | File balance, measured spectral table | File Bayer checked | File rectangle checked against full and APS-C table, TIFF rotation | Measured ISO curve | File correction packets and measured lens scaling |
 
 Read Zig/raw_develop.zig alongside camera_profiles.zig and raw_noise.zig for precedence. The readers are dng_warp, gr3_dng, iphone_dng, iphone_mosaic, r6_mosaic, r6_identity, r6_container, cr2_ifd, zr_correct and arw2_input. Exposure offsets and lens fits are separate from sensor colour. ISO alone supplies neither.
@@ -28,6 +29,8 @@ Count distinct make and model strings with at least one CC0 file of each extensi
 Proposed label for a file outside the checked cameras: “This camera hasn't been checked.” No new setting.
 
 ## When to open a RAW
+
+Import offers general DNGs and the two checked Sony bodies. The format switches in `sg_raw_import` apply only to new photos. Relinking and opening existing photos still use all readers. A zero image dimension, an impossible storage offset or a short file means damage once the layout is recognised. Test a good file, then each broken field and a 1,024-byte prefix.
 
 | Group | What the reader finds | What happens |
 |---|---|---|

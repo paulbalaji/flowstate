@@ -237,13 +237,6 @@ fn sensorCrop(root: Ifd, raw: Ifd, w: u32, h: u32) ![4]u32 {
     return area;
 }
 
-fn cameraName(root: Ifd) ![]const u8 {
-    const name = root.find(272) orelse return error.MissingTag;
-    const model = try root.read(272, 2, tiff.word(name[4..], .little));
-    if (model.len < 2 or model[model.len - 1] != 0) return error.UnsupportedArw;
-    return model[0 .. model.len - 1];
-}
-
 fn captureWhite(metadata: Ifd, inline_levels: bool, bits: u16) !u16 {
     if (inline_levels) {
         const value = tiff.short(try metadata.read(50717, 3, 1), .little);
@@ -298,7 +291,7 @@ pub fn parse(bytes: []const u8) !Input {
     const maker = root.find(271) orelse return error.MissingTag;
     const make = try root.read(271, 2, tiff.word(maker[4..], .little));
     if (!std.mem.eql(u8, make, "SONY\x00") and !std.mem.eql(u8, make, "SONY \x00")) return error.UnsupportedArw;
-    const camera = cameraName(root) catch blk: {
+    const camera = root.cameraName() catch blk: {
         estimated = true;
         break :blk "";
     };
