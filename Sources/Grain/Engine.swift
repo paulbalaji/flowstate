@@ -533,7 +533,7 @@ package actor EngineQueue {
         photo.isRaw && decoded(photo.digest) == nil ? try await open(photo, read: true)?.data : nil
     }
 
-    @concurrent static func stamp(_ photo: Photo) async throws -> FileStamp? { try photo.askStamp() }
+    @concurrent package static func stamp(_ photo: Photo) async throws -> FileStamp? { try photo.askStamp() }
 
     @concurrent private static func read(_ photo: Photo) async throws -> Data { try Imaging.verifiedOriginal(photo) }
 

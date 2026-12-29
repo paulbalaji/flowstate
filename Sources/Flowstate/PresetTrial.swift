@@ -86,7 +86,9 @@ import SwiftUI
     @ObservationIgnored private var slow: Task<Void, Never>?
     private static let asking = "Checking the originals. Press Esc to leave without applying."
 
-    func currentStamps() async -> [FileStamp?] { await Self.stamps(of: items).value }
+    func currentStamps(at positions: [Int]) async -> [FileStamp?] {
+        await Self.stamps(of: positions.map { items[$0] }).value
+    }
 
     private static func stamps(of items: [Photo]) -> Task<[FileStamp?], Never> { Task.detached { items.map { try? $0.askStamp() } } }
 

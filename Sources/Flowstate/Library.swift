@@ -415,11 +415,13 @@ final class Library {
         guard let session = presetTrial, session.summary.can_apply, let preset = session.pinned,
               pointerChoice == nil, error == nil, job == nil, !searchPending, !session.checking else { return }
         // A drive that says nothing leaves Try open, and Esc still closes it.
+        let positions = session.positions
         session.checking = true
         Task { [weak self] in
-            let stamps = await session.currentStamps()
+            let stamps = await session.currentStamps(at: positions)
             session.checking = false
-            guard let self, !closed, presetTrial === session, session.pinned?.reading == preset.reading else { return }
+            guard let self, !closed, presetTrial === session, session.pinned?.reading == preset.reading,
+                  session.positions == positions else { return }
             // The key press is long over. Its Undo step must not join whatever comes next.
             let previous = ownUndoStep
             ownUndoStep = true
@@ -431,12 +433,12 @@ final class Library {
     private func applyTrial(_ session: PresetTrial, _ preset: Preset, _ stamps: [FileStamp?]) {
         guard session.summary.can_apply, pointerChoice == nil, error == nil, job == nil, !searchPending else { return }
         var slots = [Int](), changes = [Photo](), outdated = Set<Photo.ID>()
-        for index in session.positions {
+        for (index, stamp) in zip(session.positions, stamps) {
             let shown = session.items[index], change = session.plan[index]
             // The original can change or go away while the monitor waits for Try to close.
             guard selected.contains(shown.id), model.find(shown.id, visible: true) != nil, let slot = model.find(shown.id),
                   photos[slot].edits == shown.edits, photos[slot].digest == shown.digest, photos[slot].url == shown.url,
-                  issue(for: shown) == nil, canEdit(photos[slot]), stamps[index] == change.stamp else {
+                  issue(for: shown) == nil, canEdit(photos[slot]), stamp == change.stamp else {
                 outdated.insert(shown.id)
                 continue
             }
@@ -2303,9 +2305,10 @@ final class Library {
                         continue
                     }
                     let details = try await viewer.admitReference(pending)
+                    let currentStamp: FileStamp? = if pending.pendingStamp == nil { try await EngineQueue.stamp(pending) } else { stamp }
                     try Task.checkCancellation()
                     guard let i = model.find(pending.id), photos[i].digest == pending.digest, photos[i].pendingStamp == pending.pendingStamp,
-                          pending.pendingStamp != nil || (try? FileStamp(file)) == stamp else {
+                          currentStamp == stamp else {
                         throw Failure("The photo changed during import.")
                     }
                     var slots = [i]
