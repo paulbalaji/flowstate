@@ -28,8 +28,10 @@ struct WorkspaceKeys: NSViewRepresentable {
         // claim on typing until the workspace is enabled again.
         private(set) weak var interruptedField: NSTextField?
         private var selection = NSRange()
+        @ObservationIgnored fileprivate var waiting: [NSEvent]?
 
         func interruptTyping() {
+            waiting = nil
             guard let editor = view?.window?.firstResponder as? NSTextView else { return }
             interruptedField = editor.delegate as? NSTextField
             // Disabling the field discards marked text. Its selection can
@@ -40,15 +42,23 @@ struct WorkspaceKeys: NSViewRepresentable {
         }
 
         func resumeTyping() {
-            guard let field = interruptedField, let window = field.window else { return }
-            // The next key can arrive before SwiftUI removes the disabled overlay.
-            window.contentView?.layoutSubtreeIfNeeded()
-            guard window.makeFirstResponder(field), let editor = field.currentEditor() as? NSTextView,
-                  NSMaxRange(selection) <= editor.string.utf16.count else { return }
-            editor.setSelectedRange(selection)
+            guard interruptedField != nil else { return }
+            // On macOS 15 makeFirstResponder can succeed without an editor while
+            // SwiftUI is still enabling the field. Keep keys sent straight after Escape.
+            waiting = []
+            DispatchQueue.main.async { [self] in
+                guard let keys = waiting else { return }
+                defer { waiting = nil; interruptedField = nil }
+                guard let field = interruptedField, let window = field.window else { return }
+                window.contentView?.layoutSubtreeIfNeeded()
+                guard field.window === window, field.isEnabled,
+                      !(window.firstResponder is NSTextView) || field.currentEditor() != nil,
+                      window.makeFirstResponder(field), let editor = field.currentEditor() as? NSTextView,
+                      NSMaxRange(selection) <= editor.string.utf16.count else { return }
+                editor.setSelectedRange(selection)
+                for key in keys { editor.keyDown(with: key) }
+            }
         }
-
-        func finishedInterruption() { interruptedField = nil }
 
         /// Keyboard navigation in System Settings, which Control-F7 also changes.
         var reachesAll = { NSApp.isFullKeyboardAccessEnabled }
@@ -124,7 +134,8 @@ struct WorkspaceKeys: NSViewRepresentable {
             if window.firstResponder is NSTextView || focus.interruptedField != nil,
                event.modifierFlags.isDisjoint(with: [.command, .control]),
                let key = event.charactersIgnoringModifiers?.first, key.isLetter || key.isNumber {
-                if window.firstResponder is NSTextView { window.sendEvent(event) }
+                if focus.waiting != nil { focus.waiting?.append(event) }
+                else if window.firstResponder is NSTextView { window.sendEvent(event) }
                 return nil
             }
             if let editor = window.firstResponder as? NSTextView {
