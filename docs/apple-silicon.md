@@ -422,7 +422,7 @@ Copy starts a single read after the first admission so a pair cannot race the fi
 From 16 GiB, Add prepares up to four new photos on one internal volume. It rechecks stamps and saves each family in order with its latest edits.
 External, mixed or removable drives and originals over 128 MiB keep one reader. Known paths do not use a reader slot.
 Read the original capture time with the file stamp before making a row editable. The first saved rating then has the evidence Locate needs even if Add stops before verification. A changed stamp or unreadable header supplies no evidence.
-Publish the first new row on its own, then groups of 32. Grid can show a stamp-checked camera thumbnail during the full RAW read. A pending edit still needs the verified original.
+Publish the first new row on its own, then groups of 32. Request the first camera thumbnail alongside its date. Grid can reuse the picture already shown in Import if the path and stamp match. A pending edit still needs the verified original.
 In capture order, keep new identities at the end until another sort or a change of scope. Check with earlier captures arriving later and rate the next photo with the keyboard.
 Keep ImageIO's thumbnail choice because a smaller embedded JPEG can be a mask.
 

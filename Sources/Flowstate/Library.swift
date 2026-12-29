@@ -2412,6 +2412,11 @@ final class Library {
             if folder == nil && !reviewing {
                 // Before the long part. Whatever Stop, Quit or an unreadable file leaves out comes back in the review.
                 if let tracking, !trackingIncludes(tracking) { includeTrackedFolder(tracking) }
+                var picture: Task<Void, Never>?
+                if let submitted, let first = files.first, Imaging.raw.contains(first.pathExtension.lowercased()) {
+                    picture = Task { await submitted.selection.prepareGrid(first) }
+                }
+                defer { picture?.cancel() }
                 try await addReferences(files, batch: batch, follow: follow)
                 if generation == jobGeneration, let incoming {
                     if !incoming.added.isEmpty || error == nil && !Task.isCancelled { accepted() }

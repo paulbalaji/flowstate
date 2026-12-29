@@ -23,7 +23,22 @@ final class ImportSelection {
     /// How far a scan is: the files it has found, then what it says about them.
     private(set) var found = 0
     private(set) var progress: String?
-    fileprivate private(set) var previews = ImportPreviews()
+    private(set) var previews = ImportPreviews()
+    private var picture: (URL, FileStamp, Imaging.Preview)?
+
+    // Start alongside the first date, even if Import has not drawn its tiles yet.
+    func prepareGrid(_ url: URL) async {
+        let source = previews
+        let preview = await source.leading(url)
+        if source === previews, !Task.isCancelled { picture = preview }
+    }
+
+    func camera(for photo: Photo) -> Imaging.Preview? {
+        guard let (url, stamp, preview) = picture, url == photo.url,
+              stamp == photo.pendingStamp, photo.edits == photo.initialEdits else { return nil }
+        return preview
+    }
+
     var listing: ObjectIdentifier { ObjectIdentifier(previews) }
 
     // Check all / none stays constant time even on a full card. Only materialise
@@ -113,6 +128,7 @@ final class ImportSelection {
         sizes = [:]
         error = nil
         previews = ImportPreviews()
+        picture = nil
         selectAll(true)
         self.folderCount = folderCount
     }
@@ -180,16 +196,27 @@ final class ImportSelection {
 // new cache, since two cards can mount at exactly the same path.
 actor ImportPreviews {
     private let images = NSCache<NSURL, CGImage>()
+    private var first: (URL, FileStamp, Imaging.Preview)?
+
+    func leading(_ url: URL) -> (URL, FileStamp, Imaging.Preview)? {
+        if first?.0 != url { _ = thumbnail(url, leading: true) }
+        return first?.0 == url ? first : nil
+    }
 
     init() {
         images.countLimit = 128
         images.totalCostLimit = 32 * 1024 * 1024
     }
 
-    func thumbnail(_ url: URL) -> CGImage? {
+    func thumbnail(_ url: URL, leading: Bool = false) -> CGImage? {
         guard !Task.isCancelled else { return nil }
         if let image = images.object(forKey: url as NSURL) { return image }
+        let stamp = leading ? try? FileStamp(url) : nil
         guard let image = Self.picture(url, create: CardImport.volume(containing: url) == nil) else { return nil }
+        if let stamp, (try? FileStamp(url)) == stamp {
+            let preview = Imaging.Preview(image, source: .camera)
+            first = (url, stamp, preview)
+        }
         images.setObject(image, forKey: url as NSURL, cost: image.bytesPerRow * image.height)
         return image
     }
@@ -389,7 +416,7 @@ private struct ImportPhotos: NSViewRepresentable {
             reading = Task {
                 for tile in pending {
                     guard !Task.isCancelled else { return }
-                    let image = await previews.thumbnail(tile.url)
+                    let image = await previews.thumbnail(tile.url, leading: tile.url == files.first)
                     guard !Task.isCancelled else { return }
                     tile.show(image)
                 }

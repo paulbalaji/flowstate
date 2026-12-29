@@ -42,6 +42,7 @@ struct FrameView: View {
     let photo: Photo
     let edge: Int
     var originalRevision = 0
+    var camera: Imaging.Preview?
     var trial: PresetTrial?
     /// The one just applied. Its pictures stand in until the grid has saved its own.
     var tried: PresetTrial?
@@ -83,7 +84,7 @@ struct FrameView: View {
                             profile: before ? .colour : photo.edits.profile,
                             loupeEdits: openingIn?.develop == false ? photo.edits : nil)
         if edge == 640 {
-            Thumbnail(engine: engine, photo: photo, originalRevision: originalRevision, photoOpacity: photoOpacity, marks: marks, issue: issue, trial: trial, tried: tried)
+            Thumbnail(engine: engine, camera: camera, photo: photo, originalRevision: originalRevision, photoOpacity: photoOpacity, marks: marks, issue: issue, trial: trial, tried: tried)
         } else {
             var picture: Photo {
                 var copy = photo
@@ -398,6 +399,7 @@ private struct DevelopPhoto: View {
 
 private struct Thumbnail: View {
     let engine: Imaging
+    let camera: Imaging.Preview?
     let photo: Photo
     let originalRevision: Int
     let photoOpacity: Double
@@ -446,7 +448,7 @@ private struct Thumbnail: View {
         // decoder has already refused the original. Keep the refusal visible.
         let broken = photo.rendering?.earlier == nil ? engine.engineFailure(photo) : nil
         let error = broken ?? failed?.reason
-        let quick = (trial != nil || photo.needsDetails) && ready == nil && draft?.request == request ? draft?.preview : nil, shown = quick ?? current
+        let quick = (trial != nil || photo.needsDetails) && ready == nil && draft?.request == request ? draft?.preview : nil, shown = quick ?? current ?? camera
         let image = error != nil && photo.isRaw ? nil : shown?.image
         // Its old look is not what the preset does.
         let waiting = trial != nil && ready == nil && quick == nil && error == nil && loading == request
@@ -502,7 +504,7 @@ private struct Thumbnail: View {
                 if let ready { result = trial == nil && (photo.isRaw || photo.edits != photo.initialEdits) ? (try? await engine.thumbnail(photo)) ?? ready : ready }
                 else if let trial { result = try await draw(trial, request: request) }
                 else {
-                    if photo.needsDetails, let camera = await ImportPreviews.pending(photo, viewer: engine) {
+                    if camera == nil, photo.needsDetails, let camera = await ImportPreviews.pending(photo, viewer: engine) {
                         try Task.checkCancellation()
                         draft = (request, camera)
                     }
