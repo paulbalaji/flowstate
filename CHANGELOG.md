@@ -41,9 +41,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - While **Show Spots** waits for a drive, other photos can still open and export.
 - Opening a photo at Fit during **Add** no longer waits for a busy export to finish.
 - After you reconnect a drive, **Add** retries photos that it couldn’t read while the drive was away.
-- Restarting an interrupted project update reuses its backup if the project and backup still match.
 - Canon EOS 5D Mark IV Dual Pixel RAW photos taken at ISO 102400 can open without a false warning that the file is damaged. Dark areas can still look purple.
 - Apertures in photo information, filters and statistics now read ƒ/1.8 instead of ƒ/1.79986. Apertures below ƒ/1 keep up to two decimal places.
+- Updating a project keeps the selected photo and target collection. If interrupted, flowstate reuses a matching backup and shows the update notice again until you dismiss it. Removing a photo no longer stops the project reopening, and **After update** follows moved originals and includes ProRAW photos verified later.
+- With the original offline, Loupe can show a brushed JPEG saved only in Grid. If there’s no saved picture with the strokes, Loupe explains how to see them.
+- After you dismiss an error, you can keep typing straight away in Search, collection and preset names, and photo credits and keywords. The keys no longer flag or rate the photo or replace text you finished typing before the error.
 - At Fit, Develop now shows the same sharpening as the export once you stop adjusting a RAW photo.
 - Reopening Import straight after Add leaves the photos you just added unticked.
 - If a drive is slow to wake, Export, Add, Locate Original and Try name the drive and carry on when it answers. Grid, Develop and Export can still open photos on other drives. Projects marks a preview that doesn’t yet show your edits.

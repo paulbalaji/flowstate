@@ -1204,6 +1204,10 @@ package actor Imaging {
                     var requested = photo
                     if original { requested.edits = requested.initialEdits }
                     if let saved = try? await finishedPreview(requested, edge: edge) { return Preview(saved.image, source: .outdated) }
+                    if edge == 2048, !requested.isRaw, requested.edits.masks?.book != nil {
+                        if let tile = try? await savedGrid(requested) { return Preview(tile, source: .offline) }
+                        throw Failure("No saved preview with these brush strokes. Reconnect the original to see them.")
+                    }
                     if let saved = try? await previousRAW(requested, edge: edge, original: original, geometryOnly: false) {
                         return Preview(saved, source: .outdated)
                     }

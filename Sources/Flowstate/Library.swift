@@ -750,7 +750,7 @@ final class Library {
         } else if replacement != nil { replacement = nil }
         else if originalSearch != nil { originalSearch = nil }
         else if subsetAction != nil { subsetAction = nil }
-        else if upgrade != nil { upgrade = nil }
+        else if upgrade != nil { dismissUpgrade() }
         else if presetTrial != nil { endTrial() }
         else if sheet == .classicImport { closeClassic() }
         else if sheet == nil, exportSummary != nil { unreadExports.removeLast() }
@@ -881,10 +881,19 @@ final class Library {
     private var pendingBalances = [String: [Int]]()
     @ObservationIgnored private var unorientedCopies = [URL: [Int]]()
 
+    private func dismissUpgrade() {
+        do {
+            // The previous version’s position is reachable only through this notice.
+            savePosition()
+            try catalogue.dismissUpgrade()
+            upgrade = nil
+        } catch { self.error = error.localizedDescription }
+    }
+
     func showUpdated() {
         let show = upgrade?.count ?? 0
-        upgrade = nil
-        guard show > 0 else { return }
+        dismissUpgrade()
+        guard upgrade == nil, show > 0 else { return }
         send(.grid)
         clearFilters()
         scope = .updated
@@ -910,7 +919,18 @@ final class Library {
             }
         }
     }
-    var error: String?
+    var error: String? {
+        willSet {
+            if newValue != nil, error == nil { keyboard.interruptTyping() }
+        }
+        didSet {
+            if error == nil, oldValue != nil {
+                keyboard.resumeTyping()
+                // A dialogue underneath stays open, so presenting won't change.
+                if presenting { keyboard.finishedInterruption() }
+            }
+        }
+    }
     @ObservationIgnored var monitor: OriginalMonitor?
     private(set) var originalIssues = [URL: OriginalIssue]()
     private(set) var unavailableCount = 0
@@ -1580,7 +1600,10 @@ final class Library {
         try catalogue.save(changes)
         for (slot, photo) in zip(slots, changes) {
             photos[slot] = photo
-            if photo.changedPhoneColour { model.updated.insert(slot) }
+            if photo.changedPhoneColour {
+                model.updated.insert(slot)
+                upgrade?.include(photo, at: slot)
+            }
         }
         index(changed: slots)
     }

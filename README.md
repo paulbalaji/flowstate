@@ -177,6 +177,8 @@ If two cameras disagree on the time, right-click selected photos and choose **Ad
 
 ### Use the keyboard
 
+If an error interrupts your typing, press Esc to return to the same field and selection. You can keep typing straight away.
+
 On the photo or in the grid, Tab hides the side panels and Shift-Tab hides all panels, as in Lightroom Classic. Press again to bring them back. Click a slider’s name, then use Tab and Shift-Tab to move between sliders. Tab after the last slider returns to the photo. To reach every control without a mouse, press Control-F7 to turn on **Keyboard navigation** in macOS. Tab then always moves between controls.
 
 Use the arrow keys on a focused slider, with Shift for larger steps or Option for fine adjustments. Press Esc or ⌘Z to cancel a drag on a slider, the tone curve or a colour wheel. After a drag or a change of photo, Left and Right move between photos again. Space opens Loupe or toggles zoom, even on a focused slider.
@@ -267,11 +269,11 @@ If the earlier file is read-only, flowstate leaves it in place. Work in **Photos
 
 Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v7 …**. To go back, open the backup in your previous version of flowstate. If a project needs a newer version, update flowstate to open it.
 
-**Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists photos that may look different after the update, such as RAW photos with a Follow edges stroke and colour noise reduction or Heal. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
+If the update is interrupted, flowstate reuses the backup only if the project still matches it. The notice returns until you dismiss it. If you remove a photo in the meantime, the review still lists the remaining affected photos. **Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists photos that may look different after the update, such as RAW photos with a Follow edges stroke and colour noise reduction or Heal. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
 
 For iPhone 18 Pro, **After update** lists unedited ProRAW photos with a supported colour map. If an older project doesn’t identify the file type, flowstate checks it when it next reads the original. Bayer DNGs keep their colours.
 
-**Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the project or quit flowstate. Offline and unsupported RAW photos keep any saved previews with a warning. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
+**Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the project or quit flowstate. Offline and unsupported RAW photos keep any saved previews with a warning. For an offline JPEG with brush strokes, Loupe can also show the smaller saved picture from Grid. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
 
 flowstate reopens your last project. If it can’t, you’ll see Projects instead. Click its name at the top left or press ⇧⌘O to see every project as one picture of up to nine of its photos. They are spread over the days of the shoot, and photos that look nearly the same appear once. Picks come first, then photos with the most stars, and rejects stay out. Click a project to open it, use the arrow keys and Return, or type the start of any word in its name. Rest the pointer on a project to see its file path. After you open it in 0.9.0, more of its photos take turns in the picture unless Reduce Motion or Low Power Mode is on. Esc takes you back. During import, export or backup, you can look at the list from Library or Develop but can’t switch projects. Leave the progress or results view in Export before opening Projects.
 
