@@ -56,7 +56,7 @@ struct GlowPanel: View {
                 .accessibilityValue(count == 0 ? "Empty" : open ? "Expanded" : "Collapsed")
                 .overlay(alignment: .leading) { PanelEye(title: "Glow", lib: lib, inUse: value?.active == true) }
                 .overlay(alignment: .trailing) {
-                    HeadingMenu(title: "Add a glow", shown: true) { close in
+                    HeadingMenu(title: "Add a glow", shown: true, photo: lib.current) { close in
                         ForEach(styles.indices.filter { i in !glows.contains { $0.style == i } }, id: \.self) { i in
                             Button(styles[i]) { close(); change(SG_GLOW_ADD, UInt32(i)) }
                         }
@@ -83,6 +83,7 @@ struct GlowPanel: View {
             }
         }
         .onChange(of: count) { folded = false }
+        .onChange(of: lib.current) { if folded { folded = false } }
     }
 }
 

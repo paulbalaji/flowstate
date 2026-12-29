@@ -454,7 +454,7 @@ When a RAW is open and there is no memory pressure, one cold thumbnail can decod
 
 ### Releasing a slider
 
-The canvas owns its focus and the key monitor reads the focused slider or preset. Moving focus no longer needs to update the whole workspace. Changing photo closes the Profile, White balance and Grain type menus without rebuilding their buttons or the Grain sliders.
+The canvas owns its focus and the key monitor reads the focused slider or preset. Moving focus no longer needs to update the whole workspace. Changing photo closes the Profile, White balance, Grain type and Add a glow menus without rebuilding their buttons or the Grain and Glow panels.
 Check by dragging Exposure, releasing and pressing Right Arrow immediately. The next photo should open. Click the thumb without moving it and the arrow should adjust Exposure instead. Escape while dragging discards the edit.
 
 ### Editing and moving at 100%

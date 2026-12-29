@@ -237,7 +237,7 @@ struct Inspector: View {
             section("Grain", open: true) {
                 GrainPanel(lib: lib, type: grainType, value: staged(\.finishing, FinishingEdits()))
             }
-            GlowPanel(value: stage(\.glow), lib: lib).id(photo.id)
+            GlowPanel(value: stage(\.glow), lib: lib)
             section("Detail") {
                 DetailPanel(value: staged(\.finishing, FinishingEdits()), lib: lib, photo: displayed)
             }

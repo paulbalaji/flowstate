@@ -140,12 +140,14 @@ struct HeadingButtonStyle: ButtonStyle {
 struct HeadingMenu<Items: View>: View {
     let title: String
     let shown: Bool
+    var photo: Photo.ID? = nil
     @ViewBuilder let items: (_ close: @escaping () -> Void) -> Items
     @ViewState private var showing = false
 
     var body: some View {
         Button { showing = true } label: { Image(systemName: "plus") }
             .buttonStyle(HeadingButtonStyle(shown: shown || showing)).help(title).accessibilityLabel(title)
+            .onChange(of: photo) { if showing { showing = false } }
             .popover(isPresented: $showing, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 0) { items { showing = false } }
                     .buttonStyle(StudioMenuRowStyle()).frame(width: 230).padding(.vertical, 4).background(Color.panel)
