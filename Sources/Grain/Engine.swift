@@ -620,17 +620,15 @@ package actor EngineQueue {
         return (prepared, try imaging.gridImage(fit))
     }
 
-    // A saved reduction can still need the full RAW for a noisy photo.
-    // Share one window of reads across early and late refinements. Each
-    // already holds its own place in the photo budget.
+    // PhotoBudget bounds the whole Grid. Keep the first reads serial
+    // while the shader library starts and on smaller Macs.
     private var unpacking = 0
 
     private func openForGrid(_ photo: Photo, _ imaging: Imaging, refine: Bool) async throws -> EngineFrame {
         // A full queue must never send a read back onto the canvas actor.
         while true {
             try await yieldToScreen()
-            let limit = refine && imaging.memory >= 24 << 30 && !underPressure ? Self.limit : 1
-            if unpacking < limit { break }
+            if unpacking == 0 || (refine && imaging.memory >= 24 << 30 && !underPressure) { break }
             try await Task.sleep(for: .milliseconds(16))
         }
         unpacking += 1

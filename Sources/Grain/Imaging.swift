@@ -236,37 +236,28 @@ package actor Imaging {
         Imaging(previews: previews, memory: memory, saved: saved, sharing: self)
     }
 
-    // Keep cold requests within the reduced frame cache. Otherwise a long
-    // run of JPEGs can delay drawing until every RAW needs decoding again.
+    // Count requests only to choose a reader. PhotoBudget owns admission.
     private var drawingThumbnails = 0
-    private var waitingThumbnails = [CheckedContinuation<Void, Never>]()
 
     package func thumbnail(_ photo: Photo, settle: ContinuousClock.Instant? = nil) async throws -> Preview {
         if photo.needsDetails {
             await prepareReference(photo, using: thumbnails, priority: .grid)
             try Task.checkCancellation()
         }
-        let photo = photo.needsDetails ? try reference(photo).restoringChanges(from: photo) : photo
+        let photo = photo.needsDetails ? try await admitReference(photo, priority: .grid).restoringChanges(from: photo) : photo
         if let preview = try await readyThumbnail(photo) {
             keepTile(preview, for: photo, drawn: false)
             return preview
         }
-        let queued = drawingThumbnails == EngineQueue.limit
-        if queued {
-            await withCheckedContinuation { waitingThumbnails.append($0) }
-        } else {
-            drawingThumbnails += 1
-        }
+        let queued = drawingThumbnails >= EngineQueue.limit
+        drawingThumbnails += 1
         defer {
-            if waitingThumbnails.isEmpty {
-                drawingThumbnails -= 1
-                if drawingThumbnails == 0 {
-                    tileReaders.removeAll()
-                    nextReader = 0
-                }
-            } else { waitingThumbnails.removeFirst().resume() }
+            drawingThumbnails -= 1
+            if drawingThumbnails == 0 {
+                tileReaders.removeAll()
+                nextReader = 0
+            }
         }
-        try Task.checkCancellation()
         // Give the first visible tiles a quick picture. Count only time
         // spent waiting for a place, never time spent decoding the photo.
         let release = await startPhoto(photo, .grid)

@@ -40,6 +40,7 @@ package struct PhotoBudget {
     }()
     private var waiting = [Request]()
     private var running = 0
+    private var grids = 0
     private var reserved: UInt64 = 0
     private var pressure = false
     private var screens = 0
@@ -93,13 +94,17 @@ package struct PhotoBudget {
         _ = withUnsafeMutablePointer(to: &usage) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
         }
-        while running < slots, let next = waiting.first {
+        // Every Grid source needs a place, including a saved proxy that
+        // turns out to need the original for a mask or a refinement.
+        while running < slots, let index = waiting.firstIndex(where: { $0.work != .grid || grids < EngineQueue.limit }) {
+            let next = waiting[index]
             // Leave room for the canvas and caches. A large original can
             // always run alone, subject to the decoder's own size check.
             if running > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + next.bytes > next.limit { break }
+            if next.work == .grid { grids += 1 }
             running += 1
             reserved += next.bytes
-            ready.append(waiting.removeFirst())
+            ready.append(waiting.remove(at: index))
         }
         return ready
     }
@@ -136,6 +141,7 @@ package struct PhotoBudget {
         return {
             update {
                 if work == .screen { $0.screens -= 1 } else { $0.running -= 1 }
+                if work == .grid { $0.grids -= 1 }
                 $0.reserved -= cost
             }
         }
