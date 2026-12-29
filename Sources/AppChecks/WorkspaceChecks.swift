@@ -3,7 +3,7 @@ import CryptoKit
 import CoreImage
 import Metal
 @testable import Flowstate
-import Grain
+@testable import Grain
 import GrainZig
 import SwiftUI
 import SQLite3
@@ -291,7 +291,7 @@ extension Catalogue {
                 runEditSequences(count: 1, seed: 60071) == 0
         }
         check("generated Adds, exports and project changes keep edits and never stand still") { try runOrderSequences(count: 10, seed: 1) == 0 }
-        try checkSilentOriginals(root)
+        check("a late drive reply keeps the edit notice") { try checkSilentOriginals(root); return true }
         check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
         check("a crop that could not be saved keeps Redo") { try walks.failedCropKeepsRedo() }
         check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }
@@ -358,6 +358,7 @@ extension Catalogue {
         check("What opens takes the keyboard without a click, and not from someone who types") { try checkOpeningKeys(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
+        check("Transform checks the exported crop for each recipient and command") { try checkAppMenu(root, transform: true) }
         check("Export after Projects, Done, Library, Escape, Close and Develop with ⇧⌘E, ⌥⇧⌘E, Return and arrows") {
             try checkAppMenu(root, export: true)
         }
@@ -1020,22 +1021,6 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     guard replaced.photos.map(\.digest) == [replacement.digest], replaced.upgrade?.slots == [] else {
         throw Failure("After update includes a different photo added at the removed photo’s path")
     }
-
-    // Verification can be saved after the notice, even by a build that does not know about it.
-    let late = root.appending(path: "LatePhone.flowstate")
-    var phone = try workspacePhoto(root.appending(path: "later.dng"), bytes: Data([3]), camera: "iPhone 18 Pro", version: 6)
-    phone.edits = phone.initialEdits
-    try Catalogue.project(late, cache: root, create: true, rendering: 6).save([phone])
-    let db = try Catalogue.project(late, cache: root)
-    guard var pending = try db.loadUpdated().first, pending.pendingPhoneColour, db.upgrade?.count == 0 else {
-        throw Failure("Expected an unverified phone photo")
-    }
-    pending.resolveColour(true)
-    try db.save([pending])
-    let verified = try Library(catalogue: Catalogue.project(late, cache: root))
-    guard verified.upgrade?.slots == [0], verified.upgrade?.changedRAW[phone.displayCamera] == 1 else {
-        throw Failure("Lost the verified ProRAW from After update")
-    }
 }
 
 @MainActor private func checkUpdatedPhotos(_ root: URL) throws {
@@ -1680,15 +1665,15 @@ private enum Interruption { case cancel, abandon, move }
 /// Starts the app in a process of its own to check its menu bar, which does not exist outside the running app.
 let menuCheck = "--check-menu"
 
-@MainActor private func checkAppMenu(_ root: URL, export: Bool = false) throws -> Bool {
+@MainActor private func checkAppMenu(_ root: URL, export: Bool = false, transform: Bool = false) throws -> Bool {
     guard hasSession else { return false }
-    let root = root.appending(path: export ? "Export visits" : "Menus")
+    let root = root.appending(path: transform ? "Transform" : export ? "Export visits" : "Menus")
     let app = Process(), output = root.appending(path: "Menu.txt"), home = root.appending(path: "Menu"), shoot = root.appending(path: "Menu photos")
     guard let sample = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg") else { throw Failure("No sample photo") }
     for folder in [home, shoot] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
     // Keep colour for the before/after Monochrome check, at a fraction of the export work.
     let jpeg: Data, width: Int, height: Int
-    if export {
+    if export || transform {
         guard let source = CGImageSourceCreateWithURL(sample as CFURL, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 96
@@ -1696,10 +1681,12 @@ let menuCheck = "--check-menu"
               let small = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [:]) else { throw Failure("No menu photo") }
         (jpeg, width, height) = (small, image.width, image.height)
     } else { (jpeg, width, height) = (try Data(contentsOf: sample), 1600, 1067) }
-    let photos = try (0..<3).map { i in
-        let url = shoot.appending(path: "\(i).jpg"), data = jpeg + Data([UInt8(i)])
+    let photos = try (0..<(transform ? TransformCase.allCases.count + 1 : 3)).map { i in
+        let mirrored = transform && i == TransformCase.mirrored.rawValue + 1
+        let data = try (mirrored ? mirroredJPEG(jpeg) : jpeg) + Data([UInt8(i)])
+        let url = shoot.appending(path: "\(i).jpg")
         try data.write(to: url)
-        var photo = try workspacePhoto(url, bytes: data, width: width, height: height)
+        var photo = try workspacePhoto(url, bytes: data, width: width, height: height, orientation: mirrored ? 2 : 1)
         if export, i == 2 { photo.albums.insert("Finalists") }
         return photo
     }
@@ -1712,7 +1699,7 @@ let menuCheck = "--check-menu"
     _ = listed.opened(other, identity: ProjectIdentity(at: other), bookmark: nil)
     _ = listed.opened(shootProject.file, identity: ProjectIdentity(at: shootProject.file), bookmark: nil)
     app.executableURL = Bundle.main.executableURL
-    app.arguments = export ? [menuCheck, "Export"] : [menuCheck]
+    app.arguments = transform ? [menuCheck, "Transform"] : export ? [menuCheck, "Export"] : [menuCheck]
     app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
     try Data().write(to: output)
     let log = try FileHandle(forWritingTo: output)
@@ -1728,7 +1715,7 @@ let menuCheck = "--check-menu"
     guard app.terminationStatus == 0 else {
         throw Failure(trace())
     }
-    if export { return true }
+    if export || transform { return true }
     // It ended like a force quit, long after the project had opened.
     var list = ProjectList(home: home)
     guard list.records.map(\.name) == ["Shoot", "Menu Other"], list.takeUnfinished() == nil else {
@@ -2218,7 +2205,8 @@ func menuStep(_ name: String) {
         }
         throw Failure("Timed out after 10 s: \(failure())")
     }
-    if CommandLine.arguments.last == "Export" {
+    let transform = CommandLine.arguments.last == "Transform"
+    if transform || CommandLine.arguments.last == "Export" {
         // Wait for the app window to appear. Stage needs the run loop free to drain the main queue.
         let order = Flowstate.goBehind
         Flowstate.goBehind = {
@@ -2226,7 +2214,10 @@ func menuStep(_ name: String) {
             order()
             RunLoop.main.perform {
                 MainActor.assumeIsolated {
-                    do { try checkExportVisits(projects); exit(0) }
+                    do {
+                        if transform { try checkTransformTransfers(projects) } else { try checkExportVisits(projects) }
+                        exit(0)
+                    }
                     catch { print(error.localizedDescription); exit(1) }
                 }
             }

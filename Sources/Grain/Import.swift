@@ -367,7 +367,6 @@ extension Imaging {
                                  width: image.width, height: image.height)
         photo.dngDigest = Self.dngDigest(input, bytes)
         photo.rawClock = photo.clockProof(bytes)
-        photo.proRAWColour = photo.phoneColour(bytes)
         photo.picture = Picture(image)?.signature
         let preview = !embedded ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
         if let file = file(preview) {

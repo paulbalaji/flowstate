@@ -8,7 +8,7 @@ extension Imaging {
         -> (record: MaskRecord, mask: Int, part: Int) {
         try Task.checkCancellation()
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
-        let start = photo.edits.withoutAdjustments
+        let start = Edits()
         let image: CGImage
         if photo.isRaw {
             let frame: EngineFrame

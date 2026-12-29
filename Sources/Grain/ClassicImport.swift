@@ -9,6 +9,7 @@ package struct ClassicImport: Sendable {
     package var count: Int { photos.count + updates.count }
     package let partial, left: Int
     package let report: sg_classic_report
+    package let skippedFraming: [String]
     package let offline: [String: Int]
 
     private final class Builder {
@@ -20,6 +21,7 @@ package struct ClassicImport: Sendable {
         var imported = [String: Int]()
         var original: Photo?
         var partial = 0, left = 0
+        var skippedFraming = Set<String>()
         var offline = [String: Int]()
         let decoder = JSONDecoder()
 
@@ -37,6 +39,27 @@ package struct ClassicImport: Sendable {
         // Consume the current state while the SQLite row is borrowed.
         // Neither the literal table nor its syntax tree survives review.
         func transfer(_ item: sg_classic_item, to photo: inout Photo) throws {
+            let tag = photo.exifOrientation ?? photo.orientationRead
+            let turns = item.orientation > 0 ? tag.map { Int(sg_classic_turns(Int32($0), item.orientation)) } ?? 0 : 0
+            guard turns >= 0 else {
+                skippedFraming.insert("Mirrored orientation")
+                photo.classicNote = .init(changes: [], adapted: [], skipped: ["All edits (mirrored orientation)"])
+                return
+            }
+            try settings(item, turns: turns, to: &photo)
+            guard turns > 0 else { return }
+            if photo.edits.turns != turns {
+                // Classic may store just the turn, without any Develop settings.
+                var turned = photo.edits
+                turned.turns = turns
+                photo.edits = photo.edits.receiving(turned, upright: photo.uprightSize).edits
+            }
+            let note = photo.classicNote
+            photo.classicNote = .init(changes: ["Rotation"] + (note?.changes ?? []),
+                                      adapted: note?.adapted ?? [], skipped: note?.skipped ?? [])
+        }
+
+        func settings(_ item: sg_classic_item, turns: Int, to photo: inout Photo) throws {
             guard let settings = item.settings else { return }
             let preset: Preset
             do {
@@ -49,19 +72,23 @@ package struct ClassicImport: Sendable {
                 photo.classicNote = .init(changes: [], adapted: [], skipped: ["All edits (unreadable settings)"])
                 return
             }
-            let skipped = Preset.labels(preset.unsupported)
-            guard !preset.supported.isEmpty else {
+            // A current Classic record is complete. An absent Colour
+            // noise reduction amount here means zero, even on a RAW.
+            var candidate = photo
+            candidate.edits = Edits()
+            let change = preset.applying(to: candidate, catalogueTurns: turns)
+            let (used, ignored) = preset.support(omitting: change.omitted)
+            let skipped = Preset.labels(ignored)
+            skippedFraming.formUnion(Preset.labels(ignored.filter { $0.hasPrefix("Perspective") || $0 == "Crop" }))
+            guard !used.isEmpty else {
                 photo.classicNote = .init(changes: [], adapted: [], skipped: skipped)
                 return
             }
-            // A current Classic record is complete. An absent Colour
-            // noise reduction amount here means zero, even on a RAW.
-            photo.edits = Edits()
-            preset.apply(to: &photo)
+            photo.edits = change.edits
             let groups = photo.edits.modifiedGroups
             let changes = EditGroup.allCases.filter { groups.contains($0) && $0 != .profile }.map(\.title)
-            let adapted = [preset.adaptedProfile].compactMap { $0 }
-            photo.classicNote = .init(changes: changes.isEmpty && adapted.isEmpty ? Preset.labels(preset.supported) : changes,
+            let adapted = [preset.adaptedProfile, preset.transformInCrop ? "Transform as a crop" : nil].compactMap { $0 }
+            photo.classicNote = .init(changes: changes.isEmpty && adapted.isEmpty ? Preset.labels(used) : changes,
                                       adapted: adapted, skipped: skipped)
             if !skipped.isEmpty { partial += 1 }
         }
@@ -115,7 +142,11 @@ package struct ClassicImport: Sendable {
                               settings: "", correctable: false)
                 photo.classicID = source
                 photo.pending = Photo.Pending(stamp: available ? stamp : nil, credit: "", capture: capture)
-                if let stamp, available, !photo.pendingMatch(url, stamp) { return -5 }
+                if available {
+                    let match = photo.classicMatch(url)
+                    guard match.matches else { return -5 }
+                    photo.orientationRead = match.orientation
+                }
                 paths.insert(photo.id)
                 if let stamp { files.insert(stamp.identity) }
             }
@@ -152,6 +183,7 @@ package struct ClassicImport: Sendable {
         builder.photos.reverse()
         builder.updates.reverse()
         return Self(name: url.lastPathComponent, photos: builder.photos, updates: builder.updates,
-                    partial: builder.partial, left: builder.left, report: report, offline: builder.offline)
+                    partial: builder.partial, left: builder.left, report: report,
+                    skippedFraming: builder.skippedFraming.sorted(), offline: builder.offline)
     }
 }

@@ -1,5 +1,5 @@
 import Foundation
-import Grain
+@testable import Grain
 import GrainZig
 
 extension Checks {
@@ -135,6 +135,9 @@ extension Checks {
         defer { try? files.removeItem(at: root) }
         let first = PresetStore(root: root), second = PresetStore(root: root)
         let all = Set(EditGroup.allCases)
+        var source = source
+        // A saved Transform needs enough Scale for both offsets.
+        source.finishing?.scale = 160
         let full = try first.save(name: "Evening", folder: "Light", edits: source, raw: false, groups: all)
         let future = root.appending(path: "Future.fspreset")
         let saved = try String(contentsOf: full.id, encoding: .utf8)
@@ -145,7 +148,7 @@ extension Checks {
         try files.removeItem(at: future)
         guard let reopened = initial.presets.first else { throw Failure("Saved preset missing in second catalogue") }
         var target = Edits()
-        reopened.apply(to: &target)
+        reopened.apply(to: &target, size: CGSize(width: 900, height: 600))
         var shared = source
         shared.repairs = nil
         try expect(target == shared && reopened.effect(on: nil).adapted.isEmpty, "all saved settings except repairs reopen exactly across catalogues")
@@ -268,7 +271,10 @@ extension Checks {
                 if recipient == changed { throw Failure("Did not vary \(key)") }
                 var target = fixture
                 target.sync(from: recipient, to: changed)
-                if try encoder.encode(target) != encoder.encode(fixture) { failures.append(key + " overwrote siblings") }
+                var expected = fixture
+                // The source turns left from 1 to 0. A level recipient turns to 3.
+                if key == ".turns" { expected.turns = 3 }
+                if try encoder.encode(target) != encoder.encode(expected) { failures.append(key + " overwrote siblings") }
                 target = recipient
                 target.sync(from: recipient, to: changed)
                 if try encoder.encode(target) != encoder.encode(changed) { failures.append(key + " missed") }
@@ -308,7 +314,7 @@ extension Checks {
             let synced = try changed.applying(to: [recipient], fromRaw: false, groups: [], previous: prior, cropOf: size)
             var expected = recipient.edits
             expected.setCrop(expected.cropFrame(photo: size).turned(to: -6))
-            try expect(synced.edits == [expected], "straightening alone keeps the other photo’s square crop")
+            try expect(synced.changes.map(\.edits) == [expected], "straightening alone keeps the other photo’s square crop")
         }
         var framed = Edits(), targetCrop = Edits()
         framed.framing = CropFraming(rect: [0.1, 0.2, 0.8, 0.9], angle: 0)

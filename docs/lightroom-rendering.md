@@ -54,7 +54,7 @@ The [twelve-photo comparison](https://github.com/paulbalaji/flowstate/blob/8a749
 
 ## Why some sliders work as they do
 
-- **Exposure on finished pictures** maps the lightest and darkest channel through one curve that keeps black and white in place, and the middle channel keeps its position. The straight gain before it clipped bright skies and missed all 18 comparisons on six JPEGs. The curve met 17. RAW photos and negative values use a plain gain.
+- **Exposure on finished pictures** maps the lightest and darkest channels through the same curve and keeps the middle channel’s relative position. Raising Exposure holds black and white in place. Lowering it darkens mid-tones more than a straight gain. Small changes leave white clouds bright. Larger changes darken them too. The same curve applies inside a mask.
 - **Exposure on RAW** acts before the camera curve. With the earlier decoder, a gain after the curve was twice as far from Lightroom.
 - **Whites on finished pictures** has its own response from a grey wedge. RAW keeps the older one. Combined with Highlights it still misses: 39 of 60 settings on six JPEGs passed.
 - **Highlights and Shadows** use a pyramid of the square root of luminance, in [local_tone_pyramid.zig](../Zig/local_tone_pyramid.zig). Still open: [#110](https://github.com/paulbalaji/flowstate/issues/110).

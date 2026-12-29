@@ -155,18 +155,21 @@ extension Photo {
         return exif?[kCGImagePropertyExifDateTimeOriginal] as? String ?? ""
     }
 
+    func classicMatch(_ file: URL) -> (matches: Bool, orientation: Int?) {
+        let info = Self.properties(at: file)
+        let exif = info?[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        let matches = sg_classic_match(Int64(width), Int64(height), capture,
+                                       info?[kCGImagePropertyPixelWidth] as? Int64 ?? 0,
+                                       info?[kCGImagePropertyPixelHeight] as? Int64 ?? 0,
+                                       exif?[kCGImagePropertyExifDateTimeOriginal] as? String ?? "", file == url)
+        return (matches, info.map { $0[kCGImagePropertyOrientation] as? Int ?? 1 })
+    }
+
     // An interrupted Add lacks a fingerprint. Without an EXIF date,
     // require the original modification time too. The user confirms the match.
     func pendingMatch(_ file: URL, _ stamp: FileStamp) -> Bool {
         guard let pending, name == file.lastPathComponent, !stamp.placeholder else { return false }
-        if classicID != nil {
-            let info = Self.properties(at: file)
-            let exif = info?[kCGImagePropertyExifDictionary] as? [CFString: Any]
-            return sg_classic_match(Int64(width), Int64(height), capture,
-                                    info?[kCGImagePropertyPixelWidth] as? Int64 ?? 0,
-                                    info?[kCGImagePropertyPixelHeight] as? Int64 ?? 0,
-                                    exif?[kCGImagePropertyExifDateTimeOriginal] as? String ?? "", file == url)
-        }
+        if classicID != nil { return classicMatch(file).matches }
         guard let prior = pending.stamp, stamp.size == prior.size,
               !stamp.placeholder, let date = pending.capture, date == Self.captureTime(at: file) else { return false }
         return !date.isEmpty || (stamp.seconds == prior.seconds && stamp.nanos == prior.nanos)

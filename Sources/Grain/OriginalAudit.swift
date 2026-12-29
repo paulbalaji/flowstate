@@ -29,21 +29,6 @@ package actor OriginalAudit {
         file = cache.appending(path: "Originals-\(key).json")
     }
 
-    package struct PhoneColour: Sendable {
-        package static let verified = Notification.Name("flowstate.verifiedPhoneColour")
-        package let digest: String
-        package let available: Bool
-
-        static func publish(_ photo: Photo, _ bytes: Data) {
-            guard photo.pendingPhoneColour, let available = photo.phoneColour(bytes) else { return }
-            Self(digest: photo.digest, available: available).publish()
-        }
-
-        func publish() {
-            NotificationCenter.default.post(name: Self.verified, object: self)
-        }
-    }
-
     package struct Orientation: Sendable {
         package static let verified = Notification.Name("flowstate.verifiedOrientation")
         package let url: URL
@@ -156,7 +141,6 @@ package actor OriginalAudit {
                         continue
                     }
                     if photo.matchesOriginal(data, hash: actual) {
-                        PhoneColour.publish(photo, data)
                         let clock = photo.rawClock ?? (verifyAll ? photo.clockProof(data) : nil)
                         let picture = photo.dngDigest ?? Imaging.dngDigest(url, data)
                         if clock != photo.rawClock || picture != photo.dngDigest {

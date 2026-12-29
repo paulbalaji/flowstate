@@ -1,5 +1,5 @@
 @testable import Flowstate
-import Grain
+@testable import Grain
 import GrainZig
 import Metal
 import SwiftUI

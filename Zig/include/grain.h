@@ -115,7 +115,6 @@ typedef struct {
     double tint;
     bool monochrome;
     bool custom_white;
-    bool earlier_colour; // Keep the starting point of existing ProRAW edits.
     const sg_develop_settings *develop; // NULL for no further edits
     // Asked between Develop stages on the calling thread. NULL never cancels.
     // True makes the render return 9. Discard its output.
@@ -165,6 +164,11 @@ typedef struct {
 } sg_preset_details;
 typedef struct { const char *key; double value; bool adapted; } sg_preset_slider;
 int32_t sg_preset_translate(sg_preset_source source, const uint8_t *bytes, size_t len, sg_preset **out);
+// Convert manual framing once the destination shape is known.
+bool sg_manual_fits(double width, double height, const sg_develop_settings *settings);
+bool sg_exif_mirrored(int64_t tag);
+bool sg_preset_axes(double width, double height, int64_t orientation, double *rotation, double *scale, double *x, double *y);
+bool sg_preset_inset(const sg_preset *preset, double width, double height, int64_t orientation, sg_crop_frame *frame);
 sg_preset_details sg_preset_info(const sg_preset *preset);
 const sg_preset_slider *sg_preset_control(const sg_preset *preset, size_t index);
 const char *sg_preset_requested(const sg_preset *preset, size_t index);
@@ -197,9 +201,6 @@ enum { SG_COLOUR = 1, SG_MONOCHROME = 2 };
 int32_t sg_raw_profile(const sg_raw_frame *frame, int32_t selection,
                        uint16_t *rgba, size_t width, size_t height,
                        const sg_raw_settings *settings);
-// 1 for a usable Apple map, 0 for an unchanged file, -1 when undecided.
-int32_t sg_proraw_colour(const uint8_t *bytes, size_t len);
-int32_t sg_stored_proraw_colour(const sg_raw_frame *frame);
 // Check potential candidates again with the decoded frame.
 bool sg_raw_needs_fit(const sg_raw_frame *frame, double iso);
 // Same render before delivery with dimension-preserving settings.

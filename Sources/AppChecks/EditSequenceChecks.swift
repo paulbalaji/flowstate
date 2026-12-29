@@ -247,7 +247,7 @@ struct Broken: Error { let rule, detail: String }
             (allowed, keepsCrop) = (selected.union(together), false)
             let limit = ContinuousClock.now + .seconds(10)
             while !session.summary.can_apply, ContinuousClock.now < limit, n[1] % 4 != 0 { turn() }
-            if n[1] % 4 == 0 { lib.cancelPresentation() } else { lib.applyTrial() }
+            if n[1] % 4 == 0 { lib.cancelPresentation() } else { try applyTrialAndWait(lib) }
             if lib.presetTrial != nil, lib.error == nil { lib.cancelPresentation() }
         case .openCrop: if lib.develop, !lib.cropTool { lib.send(.crop) }
         case .shape: if lib.cropTool { keepsCrop = false; lib.crop.shape = pick([.square, .classic, .portrait, .wide, .original], n[0])! }
@@ -303,7 +303,7 @@ struct Broken: Error { let rule, detail: String }
         case .rotate:
             guard !lib.cropTool else { break }
             allowed = lib.editTargets
-            lib.change(allowed, editsOnly: true) { $0.edits.turns = Int(sg_rotate(Int32($0.edits.turns), n[0] % 2 == 0 ? 1 : -1)) }
+            lib.rotateCrop(n[0] % 2 == 0 ? 1 : -1)
         case .one: if let photo = pick(visible, n[0]) { lib.select(photo) }
         case .several:
             let ids = Set(visible.enumerated().filter { n[0] >> UInt32($0.offset) & 1 == 1 }.map(\.element.id))
@@ -381,7 +381,7 @@ struct Broken: Error { let rule, detail: String }
         if let pending, keepsCrop, !refused, let photo = lib.photos.first(where: { $0.id == current }) {
             let open = lib.cropTool && lib.current == current
             var kept = photo.edits
-            kept.apply(pending, groups: [.crop])
+            kept.restoreCrop(pending)
             guard kept == photo.edits || open && lib.cropEdits.framing == pending.framing && lib.cropEdits.turns == pending.turns else {
                 throw Broken(rule: "an open crop was lost", detail: "\(kind)")
             }
@@ -410,7 +410,7 @@ struct Broken: Error { let rule, detail: String }
                     turn()
                     var kept = lib.photos.first { $0.id == owed.photo }?.edits ?? owed.crop
                     let was = kept
-                    kept.apply(owed.crop, groups: [.crop])
+                    kept.restoreCrop(owed.crop)
                     guard kept == was else { throw Broken(rule: "a refused crop cannot be saved again", detail: "\(kind)") }
                 }
                 if !refusalShown, try state() == before, ![.escape, .grid, .develop, .one, .several, .next, .scope].contains(kind) {

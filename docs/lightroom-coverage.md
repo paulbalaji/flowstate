@@ -54,6 +54,7 @@ Not planned: merging HDR or panoramas.
 
 [preset.zig](../Zig/preset.zig) reads XMP presets and literal legacy `.lrtemplate` tables, and never runs Lua. The arrow beside a preset lists what it changes, adapts and skips. The less obvious rules:
 
+- **Crop and rotation.** Fit a copied crop to the recipient before checking its turn, Rotate, Scale and offsets together. If the turn needs extra zoom, keep the previous crop exactly as it was.
 - **A setting that is left out keeps its value.** Zero resets it. In a catalogue the settings describe the whole photo, so a missing colour noise reduction amount there means zero.
 - **Profiles:** black and white becomes Monochrome, everything else Colour. A request for monochrome in the profile's parameters wins. At full strength Modern 01 also adds 16 to Saturation, and B&W 03 adds 40 to Contrast and takes 50 from Aqua and 15 from Blue in B&W Mix. These two were measured on exported public photos. The profile amount scales them.
 - **B&W Mix:** the `GrayMixer` numbers transfer, `AutoGrayscaleMix=True` doesn't.
@@ -68,6 +69,9 @@ flowstate's own presets are files in `~/Library/Application Support/flowstate/Pr
 
 **File → Import Lightroom Catalogue…** reads a private copy of the catalogue with its write-ahead log. Only the layout of Classic 16.1 has been checked. An unknown layout, a catalogue that changes meanwhile or a damaged log frame that hides a commit stops the import.
 
+- If Classic marks a crop with `HasCrop` and records at least one edge, the other edges default to the outside of the photo. Invalid crops are listed as skipped.
+- Classic records the final orientation. For available originals, flowstate subtracts the file’s EXIF turn so it applies only once. A reflection reverses both Rotate and the crop angle. Classic measures offsets on the sensor axes.
+- A partial preset can rely on the photo’s Scale or reset it under an existing Rotate. Presets and copied settings check the combined sliders on each turned photo before saving. If the corners would be empty, the photo keeps its manual settings and flowstate names the omissions.
 - Only settings of process version 15.4 are read. Photos with another version keep their edits in Lightroom.
 - Online originals match by file identity. The last entry in the catalogue wins. A file whose size or capture time contradicts the catalogue stays out. One second and whole time zones are allowed.
 - A virtual copy needs a direct link to its original.

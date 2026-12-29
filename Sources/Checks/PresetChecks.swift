@@ -1,5 +1,5 @@
 import Foundation
-import Grain
+@testable import Grain
 import GrainZig
 import ImageIO
 
@@ -20,11 +20,63 @@ extension Checks {
         return preset.supported.contains(key)
     }
 
+    private static func classicAxes(_ url: URL) throws {
+        // On EXIF 7 the image shifts up, so an inset samples further down.
+        let inset = """
+        s = { ProcessVersion = "15.4", PerspectiveX = 3, CropLeft = 0.12,
+              CropTop = 0.19, CropRight = 0.8, CropBottom = 0.76, CropAngle = 0 }
+        """
+        let cropped = try Preset(url: url, data: Data(inset.utf8), source: SG_CATALOGUE,
+                                 width: 4000, height: 3000, orientation: 7)
+        var result = Edits()
+        cropped.apply(to: &result, raw: true)
+        guard let box = result.framing, (result.finishing?.offsetY ?? 0) == 0,
+              zip(box.rect, [0.24, 0.2225, 0.81, 0.9025]).allSatisfy({ abs($0 - $1) < 1e-6 }) else {
+            throw Failure("A covered inset lost the mirrored crop or applied the offset twice")
+        }
+
+        let settings = """
+        s = { ProcessVersion = "15.4", PerspectiveRotate = 2, PerspectiveScale = 135,
+              PerspectiveX = 3, PerspectiveY = 5 }
+        """
+        // Sensor X goes right, Y goes up. Reflections change the sense of Rotate.
+        let expected: [(Double, Double, Double)] = [
+            (3, -5, 2), (-3, -5, -2), (-3, 5, 2), (3, 5, -2),
+            (-5, 3, -2), (5, 3, 2), (5, -3, -2), (-5, -3, 2)
+        ]
+        for (index, axes) in expected.enumerated() {
+            let tag = index + 1
+            let preset = try Preset(url: url, data: Data(settings.utf8), source: SG_CATALOGUE,
+                                    width: 4000, height: 3000, orientation: tag)
+            var edits = Edits()
+            preset.apply(to: &edits, raw: true)
+            guard let f = edits.finishing, f.rotation == axes.2, f.scale == 135,
+                  abs(f.offsetX - axes.0 * 0.75) < 1e-6, abs(f.offsetY - axes.1 * 0.75) < 1e-6 else {
+                throw Failure("Wrong Transform axes for EXIF \(tag)")
+            }
+            let size = Photo.uprightSize(width: 4000, height: 3000, orientation: tag)
+            let fits = try edits.withEngineSettings(edge: 0, geometryOnly: true) {
+                sg_manual_fits(size.width, size.height, $0)
+            }
+            try expect(fits, "Extra zoom for EXIF \(tag)")
+        }
+    }
+
     private static func pairedSettings(_ url: URL) throws {
+        try classicAxes(url)
+        let notice = Preset.transformNotice([
+            ("a.jpg", ["PerspectiveScale", "PerspectiveX"]), ("b.jpg", ["Crop", "PerspectiveX"]),
+            ("c.jpg", ["PerspectiveX"]), ("d.jpg", ["PerspectiveX"]), ("e.jpg", ["PerspectiveX"])
+        ]) ?? ""
+        try expect(notice.contains("Scale left out on 1 of 5 photos · a.jpg") &&
+                   notice.contains("Crop left out on 1 of 5 photos · b.jpg") &&
+                   notice.contains("X left out on 5 of 5 photos · a.jpg, b.jpg, c.jpg and 2 more") && !notice.contains("d.jpg"),
+                   "settings skipped equally often name their own recipients and stop at three names")
         let xmp = """
         <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
           <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/"
             c:Exposure2012="0.123456789" c:WhiteBalance="Custom" c:Temperature="7200" c:Tint="-7"
+            c:PerspectiveRotate="3.2" c:PerspectiveScale="130" c:PerspectiveX="4" c:PerspectiveY="-5"
             c:ColorGradeShadowSat="49" c:SplitToningShadowSaturation="10" c:GrainAmount="7" c:GrayMixerBlue="15">
             <c:Look><r:Description c:Name="B&amp;W 03"/></c:Look>
             <c:ToneCurvePV2012><r:Seq><r:li>5,8</r:li><r:li>210,230</r:li></r:Seq></c:ToneCurvePV2012>
@@ -34,6 +86,7 @@ extension Checks {
         """
         let settings = """
         s = { ProcessVersion = "15.4", Exposure2012 = 0.123456789, WhiteBalance = "Custom", Temperature = 7200, Tint = -7,
+              PerspectiveRotate = 3.2, PerspectiveScale = 130, PerspectiveX = 4, PerspectiveY = -5,
               ColorGradeShadowSat = 49, SplitToningShadowSaturation = 10, GrainAmount = 7, GrayMixerBlue = 15,
               Look = { Name = "B&W 03", Group = { ["en-US"] = "Fixtures" } }, ToneCurvePV2012 = {5,8,210,230},
               Masks = { { Exposure2012 = 3 } } }
@@ -41,8 +94,18 @@ extension Checks {
         let preset = try Preset(url: url, data: Data(xmp.utf8), source: SG_XMP)
         let photo = try Preset(url: url, data: Data(settings.utf8), source: SG_CATALOGUE)
         var a = Edits(), b = Edits()
-        preset.apply(to: &a, raw: true)
-        photo.apply(to: &b, raw: true)
+        let size = CGSize(width: 6000, height: 4000)
+        preset.apply(to: &a, raw: true, size: size)
+        photo.apply(to: &b, raw: true, size: size)
+        guard let manual = a.finishing, manual.rotation == 3.2, manual.scale == 130,
+              manual.offsetX > 3, manual.offsetX < 4, manual.offsetY > 4, manual.offsetY < 5 else {
+            throw Failure("The preset moved the photo in the wrong direction")
+        }
+        var thin = Edits()
+        preset.apply(to: &thin, raw: true, size: CGSize(width: 6000, height: 500))
+        guard thin.finishing?.scale == 100, thin.finishing?.rotation == 0 else {
+            throw Failure("A narrow panorama silently zoomed to remove empty corners")
+        }
         try expect(a == b && b.exposure == 0.123456789 && b.white == WhiteBalance(7200, -7) &&
                    b.profile == .mono && b.contrast == 1.2 && b.colour?.grading["Shadows"]?.saturation == 49 &&
                    b.curves?.composite.points.count == 2 && preset.supported == photo.supported &&

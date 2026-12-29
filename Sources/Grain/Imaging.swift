@@ -329,7 +329,7 @@ package actor Imaging {
         if photo.isRaw {
             let image = try developProxy(proxy, photo: photo, edge: 640, geometryOnly: false)
             // A finished JPEG has already lost the highlights. Never remember it as the preset's result.
-            if photo.edits.masks?.changesExposure == true {
+            if photo.edits.masks?.changesExposure() == true {
                 try Task.checkCancellation()
                 await draft(Preview(image))
                 return nil
@@ -1125,12 +1125,6 @@ package actor Imaging {
                 return self.engineProxy(prior).flatMap { Self.read($0, edge: proxyEdge) }
             }.first
         }
-        // A version 6 file was keyed before the saved edit acquired its
-        // ProRAW response. Try that exact picture before the unedited one.
-        if let previous = photo.beforeProRAWColour {
-            if !geometryOnly, let saved = try await finishedPreview(previous, edge: edge) { return saved.image }
-            if let image = proxy(previous.edits) { return try developProxy(image, photo: photo, edge: edge, geometryOnly: geometryOnly) }
-        }
         if let image = proxy(photo.edits) { return try developProxy(image, photo: photo, edge: edge, geometryOnly: geometryOnly) }
         // Import saved the As Shot picture even if this copy was edited later.
         if let image = proxy(photo.initialEdits) ?? proxy(Edits()) {
@@ -1303,7 +1297,7 @@ package actor Imaging {
             }
             if photo.isRaw {
                 // Grid after Apply needs the same RAW adjustments as Try, even with a saved default.
-                if edge == 640, !geometryOnly, edits.masks?.changesExposure == true {
+                if edge == 640, !geometryOnly, edits.masks?.changesExposure() == true {
                     if let frame = prepared ?? engine.frame(photo) { return try develop(frame, edits: edits, edge: edge) }
                     if let stamp = try? await photo.askStamp(), !stamp.placeholder {
                         return try develop(await tileOriginal(photo).repaired(edits.repairs), edits: edits, edge: edge)
