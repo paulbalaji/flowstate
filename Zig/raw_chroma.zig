@@ -17,6 +17,14 @@ fn sum(x: RGB) f32 {
     return @reduce(.Add, x);
 }
 
+const Signal = struct {
+    gain: f32,
+    light: f32,
+    variance: f32,
+    spread: f32,
+    amount: f32,
+};
+
 const Guide = struct {
     shadows: shadow.Grid,
     source: []const Pixel,
@@ -29,8 +37,8 @@ const Guide = struct {
     clips: [3]noise.Clip,
     /// What a cell's own colour leaves over, and the noise in that.
     rest: []@Vector(4, f32),
-    /// One over the light of a cell.
-    gains: []f32,
+    guides: []Signal,
+    read_strength: f32,
     /// Standard errors that a colour must stand out by.
     margin: f32,
     w: usize,
@@ -213,7 +221,19 @@ const Guide = struct {
             self.rest[pos] = .{ left[0], left[1], left[2], spread };
             // Dividing by the light fades out as it sinks into its noise.
             const doubt = sum(noisy * self.weights * self.weights);
-            self.gains[pos] = @max(0, light) / (light * light + doubt);
+            const inverse = @max(0, light) / (light * light + doubt);
+            // Signal power relative to one sensor site's noise. Leave the
+            // black correction and well exposed detail alone at either end.
+            const cell = self.cells[pos];
+            const peak = @reduce(.Max, cell * cell / (noisy * RGB{ 16, 32, 16 }));
+            const amount = shadow.smooth((peak - 0.8) / 1.45) * shadow.smooth((36 - peak) / 20);
+            self.guides[pos] = .{
+                .gain = inverse,
+                .light = sum(cell * self.weights),
+                .variance = doubt,
+                .spread = @max(1e-9, spread * inverse * inverse),
+                .amount = self.read_strength * amount,
+            };
         }
     }
 
@@ -247,7 +267,50 @@ const Guide = struct {
                 const a = @max(0, 1 - common * mean[3] / @max(1e-9, shared));
                 const b = @max(0, 1 - single * mean[3] / @max(1e-9, power - shared));
                 const back = middle * all(a) + (RGB{ own[0], own[1], own[2] } - middle) * all(b);
-                self.cells[pos] = @max(all(0), self.ratios[pos] + back * all(self.gains[pos]));
+                self.cells[pos] = @max(all(0), self.ratios[pos] + back * all(self.guides[pos].gain));
+            }
+        }
+    }
+
+    // Near estimates can share a colour error across several cells. Compare
+    // them every other cell out to 48 sites, but average the detailed ratios.
+    // The residuals are dead now, so reuse their storage for the result.
+    fn joint(self: *const Guide, first: usize, end: usize) void {
+        const rows = self.cells.len / self.cols;
+        const out: []RGB = @ptrCast(self.rest);
+        for (first..end) |y| {
+            for (0..self.cols) |x| {
+                const pos = y * self.cols + x;
+                const a = self.guides[pos];
+                const original = self.cells[pos];
+                if (a.amount == 0) {
+                    out[pos] = original;
+                    continue;
+                }
+                var pooled: RGB = @splat(0);
+                var total: f32 = 0;
+                var j = @max(y -| 6, y % 2);
+                while (j < rows and j <= y + 6) : (j += 2) {
+                    var i = @max(x -| 6, x % 2);
+                    while (i < self.cols and i <= x + 6) : (i += 2) {
+                        const k = j * self.cols + i;
+                        const b = self.guides[k];
+                        const diff = self.ratios[pos] - self.ratios[k];
+                        const light = a.light - b.light;
+                        // Dark cells beside thin bright strokes carry little
+                        // evidence about the colour of the stroke.
+                        const scale: f32 = if (light > 0) 1 else 9;
+                        const distance = light * light / (scale * (a.variance + b.variance)) +
+                            sum(diff * diff) / (1e-8 + a.spread + b.spread);
+                        const dx = @max(x, i) - @min(x, i);
+                        const dy = @max(y, j) - @min(y, j);
+                        const spatial: f32 = @floatFromInt(36 + dx * dx + dy * dy);
+                        const weight = 36 / (spatial * (1 + distance * distance));
+                        pooled += self.cells[k] * all(weight);
+                        total += weight;
+                    }
+                }
+                out[pos] = original + (pooled / all(total) - original) * all(a.amount);
             }
         }
     }
@@ -381,6 +444,7 @@ pub const Calibration = struct {
     read: RGB,
     rate: RGB,
     high: bool,
+    read_strength: f32,
     visible: f32,
     clips: [3]noise.Clip,
 
@@ -406,6 +470,9 @@ pub const Calibration = struct {
         return .{
             .visible = if (high) 1 else std.math.clamp((grey - 1.5) * 4, 0, 1),
             .high = high,
+            // Fade both colour corrections in over half to one 8-bit
+            // linear code of read noise, independent of the ISO tag.
+            .read_strength = shadow.smooth(2 * @sqrt(@reduce(.Max, read)) / 257 - 1),
             .clips = clips,
             .weights = weights,
             .neutral = white / all(light),
@@ -428,6 +495,7 @@ pub const Calibration = struct {
             .strength = strength,
             .shadow_cols = if (cal.shadows.len != 0) @intCast(shadow.extent(w)) else 0,
             .shadow_rows = @intCast(shadow.extent(h)),
+            .joint = cal.read_strength,
             .tolerance = 16 * (1.5 - settings.chroma_detail / 100) * (0.75 + settings.chroma / 100),
             .radius = 1 + settings.smoothness / 50 + extra + @as(f32, if (cal.high) 1 else 0),
             // Two at the default Smoothness. One would leave single cells of
@@ -476,9 +544,9 @@ pub fn apply(allocator: std.mem.Allocator, source: []const Pixel, w: usize, cal:
     const high = cal.high;
     const rest = try allocator.alloc(@Vector(4, f32), if (high) count else 0);
     defer allocator.free(rest);
-    const gains = try allocator.alloc(f32, rest.len);
-    defer allocator.free(gains);
-    const guide = Guide{
+    const guides = try allocator.alloc(Signal, rest.len);
+    defer allocator.free(guides);
+    var guide = Guide{
         .source = source,
         .pixels = pixels,
         .shadows = if (cal.shadows.len == 0) .{} else .{ .cells = cal.shadows[shadow.header..], .cols = shadow.extent(w) },
@@ -488,7 +556,8 @@ pub fn apply(allocator: std.mem.Allocator, source: []const Pixel, w: usize, cal:
         .high = high,
         .clips = cal.clips,
         .rest = rest,
-        .gains = gains,
+        .guides = guides,
+        .read_strength = parameters.joint,
         .margin = parameters.margin,
         .w = w,
         .cols = cols,
@@ -507,6 +576,10 @@ pub fn apply(allocator: std.mem.Allocator, source: []const Pixel, w: usize, cal:
         strips(&guide, rows, n, Guide.gather);
         strips(&guide, rows, n, Guide.compare);
         strips(&guide, rows, n, Guide.detail);
+        if (parameters.joint > 0) {
+            strips(&guide, rows, n, Guide.joint);
+            guide.cells = @ptrCast(rest);
+        }
     } else {
         strips(&guide, rows, n, Guide.pool);
         strips(&guide, rows, n, Guide.coarse);
@@ -713,6 +786,7 @@ pub const Filter = extern struct {
     // The signed table covers the original sensor even for a section.
     shadow_cols: u32,
     shadow_rows: u32,
+    joint: f32,
     left: u32 = 0,
     top: u32 = 0,
 };
@@ -742,13 +816,14 @@ test "Metal meters the input before colour noise and lends the filtered plane" {
     try std.testing.expectApproxEqAbs(reference.dark, meter.dark, 0.000001);
     const model = noise.Model{ .a = @splat(0.0007), .b = @splat(0.00001) };
     const settings = @import("develop.zig").Settings{ .chroma = 55, .chroma_detail = 63, .smoothness = 37 };
-    for ([_]u32{ 400, 3200 }) |iso| {
+    const noisy = noise.Model{ .a = @splat(0.005), .b = @splat(0.00016) };
+    for ([_]u32{ 400, 3200, 3200 }, [_]noise.Model{ model, model, noisy }) |iso, measured| {
         const weights = [3]f32{ 0.45, 0.75, -0.055 };
         const white = [3]f64{ 0.45, 1, 0.63 };
-        const expected = (try filter(allocator, source, width, model, weights, white, iso, &settings, null)) orelse return error.NoFilter;
+        const expected = (try filter(allocator, source, width, measured, weights, white, iso, &settings, null)) orelse return error.NoFilter;
         defer allocator.free(expected);
         var filtered = original;
-        const actual = (try filter(allocator, source, width, model, weights, white, iso, &settings, &filtered)) orelse return error.NoFilter;
+        const actual = (try filter(allocator, source, width, measured, weights, white, iso, &settings, &filtered)) orelse return error.NoFilter;
         defer allocator.free(actual);
         try std.testing.expect(filtered != null and filtered != original);
         defer filtered.?.release();
@@ -848,4 +923,22 @@ test "signed colour follows read noise and keeps faint blue across adjacent ISO 
         if (previous) |before| try std.testing.expect(@reduce(.Max, @abs(mean - before)) <= 1);
         previous = mean;
     }
+}
+
+test "colour noise evens out faint patches larger than the near neighbourhood" {
+    const w = 280;
+    var original: [w * w]Pixel = undefined;
+    for (&original, 0..) |*p, i| {
+        p.* = if ((i % w / 56 + i / w / 56) % 2 == 0) .{ 2270, 2100, 1930 } else .{ 1930, 2100, 2270 };
+    }
+    const model = noise.Model{ .a = @splat(0.005), .b = @splat(0.00016) };
+    const pixels = (try filter(std.testing.allocator, &original, w, model, .{ 0.25, 0.5, 0.25 }, @splat(1), 3200, &.{ .chroma = 25 }, null)).?;
+    defer std.testing.allocator.free(pixels);
+    // Leave less than a tenth of the original 340-code colour difference.
+    var difference: f64 = 0;
+    for (112..168) |y| for (112..168) |x| {
+        const p = pixels[y * w + x];
+        difference += @abs(@as(i32, p[0]) - p[2]);
+    };
+    try std.testing.expect(difference / (56 * 56) < 32);
 }

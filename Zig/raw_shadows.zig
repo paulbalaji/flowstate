@@ -18,7 +18,7 @@ fn all(x: f32) RGB {
 fn float(x: usize) f32 {
     return @floatFromInt(x);
 }
-fn smooth(x: f32) f32 {
+pub fn smooth(x: f32) f32 {
     const t = std.math.clamp(x, 0, 1);
     return t * t * (3 - 2 * t);
 }
@@ -168,10 +168,7 @@ pub const header = @sizeOf(Calibration.Table) / @sizeOf(Cell);
 
 pub fn finish(allocator: std.mem.Allocator, grid: Grid, cal: *Calibration, w: usize, h: usize) !void {
     if (grid.cells.len == 0) return;
-    // Only read noise lifts black. Fade in between half and one
-    // 8-bit linear code of read noise, independent of the ISO tag.
-    const strength = smooth(2 * @sqrt(@reduce(.Max, cal.read)) / 257 - 1);
-    if (strength == 0) return;
+    if (cal.read_strength == 0) return;
     const cols = extent(w);
     const rows = extent(h);
     var projected = grid;
@@ -187,7 +184,7 @@ pub fn finish(allocator: std.mem.Allocator, grid: Grid, cal: *Calibration, w: us
     } else {
         @memset(result[0..header], @splat(0));
     }
-    const pool = Pool{ .grid = projected, .dest = result[header..], .cols = cols, .cal = cal, .strength = strength };
+    const pool = Pool{ .grid = projected, .dest = result[header..], .cols = cols, .cal = cal, .strength = cal.read_strength };
     strips(&pool, rows, @min(48, rows), Pool.rows);
     cal.shadows = result;
 }
