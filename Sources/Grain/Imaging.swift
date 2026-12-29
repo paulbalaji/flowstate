@@ -688,7 +688,7 @@ package actor Imaging {
         return CGImageSourceCreateWithData(data as CFData, nil)
     }
 
-    static func read(_ url: URL, edge: Int) -> CGImage? {
+    package static func read(_ url: URL, edge: Int) -> CGImage? {
         guard let data = try? Data(contentsOf: url), let source = previewSource(data) else { return nil }
         return thumbnail(source, edge: edge)
     }

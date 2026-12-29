@@ -562,6 +562,33 @@ extension Checks {
 
     }
 
+    static func checkRAWWhites(_ photo: Photo, engine: Imaging, folder root: URL) async throws {
+        let folder = root.appending(path: "Whites")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let reference = Imaging(previews: folder)
+        func reduced(_ picture: Photo, _ file: String) async throws -> CGImage {
+            let developed = try await engine.preview(picture, edge: 2048)
+            let saved = folder.appending(path: file)
+            try await reference.savePreview(developed, for: picture, to: saved)
+            // Read the large JPEG directly. A preview request prefers the separate
+            // thumbnail, which was reduced before JPEG encoding.
+            guard let image = Imaging.read(saved, edge: 640) else { throw Failure("Missing Whites reference") }
+            return image
+        }
+        var brighter = photo
+        brighter.edits.basic = BasicEdits()
+        brighter.edits.basic?.whites = 30
+        let name = photo.camera.trimmingCharacters(in: .whitespaces)
+        let plain = try await reduced(photo, "plain.jpg")
+        let expected = try await reduced(brighter, "whites.jpg")
+        try expect(try difference(plain, expected).size > 0.01, "\(name) Whites change the reduced RAW")
+        let grid = try await engine.thumbnail(brighter)
+        await engine.tilesSaved()
+        let off = try difference(grid.image, expected).size
+        try expect(grid.source == .rendered && off < 0.01, "\(name) thumbnails use RAW Whites, \(off) of 255 off")
+    }
+
     /// Scripts/real_files.py compares the numbers of one photo with the last release instead of a limit.
     static let realFile = CommandLine.arguments.dropFirst().first == "--real-file"
 
@@ -643,20 +670,7 @@ extension Checks {
         let opened = started.duration(to: clock.now)
         // A noisy photo's file is reduced after developing, so this comparison doesn't fit it.
         if !engine.needsFit(photo) {
-            // Shrink the RAW render as the app does for a saved preview. An export is encoded differently.
-            // Applying finished-picture Whites to the neutral thumbnail gives different pixels.
-            var brighter = photo
-            brighter.edits.basic = BasicEdits()
-            brighter.edits.basic?.whites = 30
-            let developed = try await engine.preview(brighter, edge: 2048)
-            let reference = Imaging(previews: folder)
-            guard let saved = reference.engineProxy(photo) else { throw Failure("Missing preview name") }
-            try await reference.savePreview(developed, for: photo, to: saved)
-            let grid = try await engine.preview(brighter, edge: 640)
-            let expected = try await reference.preview(photo, edge: 640)
-            // The two images can hold the same pixels in a different channel order.
-            let off = try difference(grid, expected).size
-            try expect(off < 0.01, "\(name) thumbnails use RAW Whites, \(off) of 255 off")
+            try await checkRAWWhites(photo, engine: engine, folder: folder)
         }
         func time(_ change: (inout Edits) -> Void) async throws -> String {
             var times = [Duration]()
