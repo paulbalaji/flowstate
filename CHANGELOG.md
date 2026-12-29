@@ -6,26 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.10.0] - Not yet released
+
 ### Changed
 
-- iPhone 18 Pro ProRAW photos start closer to the phone’s picture. Bright areas hold more detail when you raise Exposure. Photos you’ve edited and snapshots keep their colours. When Profile says **(earlier)**, choose **Colour** to use the new starting point without losing other edits. **Reset** also uses the new starting point.
-- Saving edited Grid previews takes less time when the preview folder is full of small files.
-- When JPEG and JPEG + RAW show the same photo, switching between them keeps the preview on screen.
-- Bayer RAW photos export faster.
-- Exporting a RAW photo and its virtual copies together to JPEG or TIFF is faster when they use the same colour noise reduction and have no brush strokes.
+- ProRAW photos from the iPhone 18 Pro start closer to the phone’s picture. Bright areas hold more detail when you raise Exposure. Photos you’ve edited and snapshots keep their colours. When Profile says **(earlier)**, choose **Colour** to use the new starting point without losing other edits. **Reset** also uses the new starting point.
 - Before updating a project, flowstate saves a backup with **before v7** in its name. To go back to 0.9.0 or earlier, open a copy of that backup. It won’t include later edits.
-- Brush starts faster with Follow edges off. Painting over a gradient and moving a Heal pin away from other repairs on a RAW photo update the picture faster.
-- Adjustments respond faster at Fit on an open RAW with a saved brush stroke. With all masks off, full-size renders can also skip replaying the strokes.
+- With light edits at 100% and 200%, you can see the full detail of a RAW while dragging Grain or Colour Noise. Noise Reduction also keeps its detail at 200% once the area is ready.
 - At 100% and 200% on a RAW, linear and radial gradients keep fine detail while you adjust Exposure, colour, Texture or Sharpness, unless another edit needs the whole photo.
 - While you adjust a Brush or Subject mask at 100% or 200%, you see an enlarged preview until you release the slider.
-- At 100% and 200%, you can see the full detail of a RAW while dragging Grain or Colour Noise. Noise Reduction also keeps its detail at 200% once the area is ready.
 - Dragging sliders at 100% or 200% uses less memory when you move quickly between RAW photos.
-- Exporting a full-size JPEG from an edited JPEG uses less memory.
 - On Macs with less than 16 GB of memory, the Colour slider in Noise Reduction responds faster after opening a RAW.
-- In Heal, dragging Threshold with Show Spots on updates the overlay faster.
-- Large RAW photos with light edits export faster. Develop stays more responsive while they export.
-- Grid uses less processor time after a batch edit and finishes high ISO photos sooner. On Macs with at least 24 GB of memory, it can work on more of them together.
 - In Loupe at 100%, you can check focus sooner as you step through photos, even when a RAW photo has no saved preview.
+- Grid uses less processor time after a batch edit and finishes high ISO photos sooner. On Macs with at least 24 GB of memory, it can work on more of them together.
+- Saving edited Grid previews takes less time when the preview folder is full of small files.
+- Brush starts faster with Follow edges off. Painting over a gradient and moving a Heal pin away from other repairs on a RAW photo update the picture faster.
+- Adjustments respond faster at Fit on an open RAW with a saved brush stroke. With all masks off, full-size renders can also skip replaying the strokes.
+- In Heal, dragging Threshold with Show Spots on updates the overlay faster.
+- Bayer RAW photos export faster.
+- Large RAW photos with light edits export faster. Develop stays more responsive while they export.
+- Exporting a RAW photo and its virtual copies one after another to JPEG or TIFF is faster when they use the same colour noise reduction and have no brush strokes.
+- When JPEG and JPEG + RAW show the same photo, switching between them keeps the preview on screen.
+- Exporting a full-size JPEG from an edited JPEG uses less memory.
 
 ### Fixed
 
@@ -503,7 +505,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.9.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/paulbalaji/flowstate/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/paulbalaji/flowstate/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/paulbalaji/flowstate/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/paulbalaji/flowstate/compare/v0.7.0...v0.8.0
