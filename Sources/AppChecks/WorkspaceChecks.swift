@@ -2900,7 +2900,7 @@ private struct LateField: View {
     let written = ["raw-2.CR3", "raw-2.xmp", "raw.CR3", "raw.xmp"]
     guard try names() == written, try exposure("raw.xmp") == "1", try exposure("raw-2.xmp") == "-1",
           lib.previousExport?.options.writesLightroomEdits == true, lib.previousExport?.options.conflict == .skip,
-          lib.exportSummary?.title == "Exported for Lightroom", lib.exportSummary?.details == ["Left out · Vertical · raw-2.CR3", "Changed · Grain uses the Standard type · raw-2.CR3",
+          lib.exportSummary?.title == "Exported for Lightroom", lib.exportSummary?.details == ["Left out · Transform · raw-2.CR3", "Changed · Grain uses the Standard type · raw-2.CR3",
                                          "Changed · Check the crop, which was made with Transform on · raw-2.CR3"] else {
         throw Failure("Export wrote \(try names()), \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
     }
