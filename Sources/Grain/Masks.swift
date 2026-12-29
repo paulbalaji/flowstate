@@ -389,7 +389,8 @@ package struct MaskFrame: Equatable, Sendable {
         guard let set = try? MaskSet(record), !set.newer else { return nil }
         if let book = record.book {
             let source = guide ?? BrushGuide(width: width, height: height, rgba: nil)
-            do { try source.bind(set.handle, book: book) } catch { return nil }
+            defer { withExtendedLifetime(book) {} }
+            guard sg_brush_bind_layer(set.handle, book.handle, UInt32(source.width), UInt32(source.height), source.rgba, mask) else { return nil }
         }
         return paint(set, mask: mask, edge: edge, colour: colour, native: record.book != nil)
     }
