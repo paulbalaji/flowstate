@@ -83,21 +83,34 @@ pub fn checkedCamera(ifd: Ifd) !bool {
     return false;
 }
 
+fn rawSubIfd(root: Ifd, offset: usize) !?Ifd {
+    const child = try Ifd.init(root.data, root.order, offset);
+    if (root.overlaps(offset, 6 + 12 * child.rows.len)) return error.InvalidOffset;
+    if (try value(child, 254, 0) != 0 or child.find(256) == null or child.find(257) == null) return null;
+    return child;
+}
+
 fn rawDirectory(root: Ifd) !Ifd {
     if ((try root.read(50706, 1, 4))[0] != 1 or (root.find(50707) != null and
         dng.word(try root.read(50707, 1, 4), .big) > 0x01070100)) return error.UnsupportedDngVersion;
     var raw: ?Ifd = if (try value(root, 254, 0) == 0) root else null;
-    if (root.find(330) != null) {
-        if (dng.word(root.find(330).?[4..], root.order) > 64) return error.TooManyImages;
-        const children = try root.subIfds();
+    var missing: anyerror = error.MissingRawImage;
+    if (root.find(330)) |entry| {
+        // A broken preview must not hide a full image in IFD0 or a sibling.
+        if (dng.word(entry[4..], root.order) > 64) return raw orelse error.TooManyImages;
+        const children = root.subIfdOffsets() catch |err| return raw orelse err;
         for (0..children.len / 4) |i| {
-            const child = try Ifd.init(root.data, root.order, dng.word(children[4 * i ..], root.order));
-            if (try value(child, 254, 0) != 0) continue;
-            if (raw != null) return error.MultipleRawImages;
-            raw = child;
+            const child = rawSubIfd(root, dng.word(children[4 * i ..], root.order)) catch |err| {
+                missing = err;
+                continue;
+            };
+            if (child) |image| {
+                if (raw != null and raw.?.offset != image.offset) return error.MultipleRawImages;
+                raw = image;
+            }
         }
     }
-    return raw orelse error.MissingRawImage;
+    return raw orelse missing;
 }
 
 fn phase(pattern: []const u8) !usize {
@@ -425,12 +438,37 @@ const Locations = struct {
 
     fn read(raw: Ifd, tag: u16, count: u32) !Locations {
         const row = raw.find(tag) orelse return error.MissingTag;
+        if (dng.word(row[4..], raw.order) != count) return error.TruncatedBlock;
         const small = dng.short(row[2..], raw.order) == 3;
         return .{ .data = if (small) try raw.read(tag, 3, count) else try raw.read(tag, 4, count), .short = small, .order = raw.order };
     }
 
     fn at(self: Locations, i: usize) usize {
         return if (self.short) dng.short(self.data[i * 2 ..], self.order) else dng.word(self.data[i * 4 ..], self.order);
+    }
+
+    fn earlier(_: void, a: []const u8, b: []const u8) bool {
+        return @intFromPtr(a.ptr) < @intFromPtr(b.ptr);
+    }
+
+    fn validate(raw: Ifd, root: Ifd, offsets: Locations, sizes: Locations, count: usize) !void {
+        // Sort a separate list so decoding still follows the image order.
+        // Include the two tables: a tile cannot contain its own offsets.
+        const ranges = try allocator.alloc([]const u8, count + 2);
+        defer allocator.free(ranges);
+        ranges[0] = offsets.data;
+        ranges[1] = sizes.data;
+        for (ranges[2..], 0..) |*range, i| {
+            const start = offsets.at(i);
+            const len = sizes.at(i);
+            if (len == 0) return error.TruncatedBlock;
+            range.* = dng.region(raw.data, start, len) catch return error.TruncatedBlock;
+            if (raw.overlaps(start, len) or root.overlaps(start, len)) return error.InvalidOffset;
+        }
+        std.mem.sortUnstable([]const u8, ranges, {}, earlier);
+        for (ranges[1..], ranges[0 .. ranges.len - 1]) |next, prev| {
+            if (@intFromPtr(next.ptr) < @intFromPtr(prev.ptr) + prev.len) return error.TruncatedBlock;
+        }
     }
 };
 
@@ -458,12 +496,7 @@ pub fn damagedStorage(data: []const u8) !bool {
     if (count > 1_000_000) return false;
     const offsets = try Locations.read(raw, tag, count);
     const sizes = try Locations.read(raw, if (tag == 273) 279 else 325, count);
-    for (0..count) |i| {
-        const start = offsets.at(i);
-        const size = sizes.at(i);
-        if (size == 0 or root.overlaps(start, size) or raw.overlaps(start, size)) return true;
-        _ = try dng.region(data, start, size);
-    }
+    try Locations.validate(raw, root, offsets, sizes, count);
     return false;
 }
 
@@ -471,10 +504,6 @@ fn unpack(raw: Ifd, g: Geometry, bits: usize, channels: usize, samples: []u16) !
     const compression = try value(raw, 259, 1);
     const tiled = raw.find(324) != null;
     if (tiled and (raw.find(273) != null or raw.find(279) != null)) return error.ConflictingStorage;
-    if (channels == 1 and compression == 7 and tiled and raw.order == .big and bits == 16)
-        return optics.unpack(try @import("iphone_dng.zig").Tiles.init(raw), allocator, samples);
-    const allow_escape = channels == 1 and compression == 7 and bits == 16 and
-        (try (try Ifd.root(raw.data)).read(50706, 1, 4))[1] >= 1;
     const w = if (tiled) try value(raw, 322, null) else g.width;
     const h = if (tiled) try value(raw, 323, null) else @min(g.height, try value(raw, 278, g.height));
     if (w == 0 or h == 0 or w > 65535 or h > 65535 or w * h > 100_000_000) return error.InvalidBlockSize;
@@ -483,12 +512,17 @@ fn unpack(raw: Ifd, g: Geometry, bits: usize, channels: usize, samples: []u16) !
     if (count > 1_000_000) return error.TooManyBlocks;
     const offsets = try Locations.read(raw, if (tiled) 324 else 273, count);
     const sizes = try Locations.read(raw, if (tiled) 325 else 279, count);
+    const root = try Ifd.root(raw.data);
+    try Locations.validate(raw, root, offsets, sizes, count);
+    if (channels == 1 and compression == 7 and tiled and raw.order == .big and bits == 16)
+        return optics.unpack(try @import("iphone_dng.zig").Tiles.init(raw), allocator, samples);
+    const allow_escape = channels == 1 and compression == 7 and bits == 16 and
+        (try root.read(50706, 1, 4))[1] >= 1;
     const partial = tiled and (w != g.width or g.height % h != 0);
     const scratch = try allocator.alloc(u16, if (partial) w * h * channels else 0);
     defer allocator.free(scratch);
     for (0..count) |i| {
-        const bytes = dng.region(raw.data, offsets.at(i), sizes.at(i)) catch return error.TruncatedBlock;
-        if (raw.overlaps(offsets.at(i), bytes.len)) return error.InvalidOffset;
+        const bytes = raw.data[offsets.at(i)..][0..sizes.at(i)];
         const x = i % cols * w;
         const y = i / cols * h;
         const rows = @min(h, g.height - y);
@@ -1499,6 +1533,37 @@ test "a tile inside the directory is not pixel data" {
     try std.testing.expectError(error.InvalidOffset, prepare(try Ifd.root(&bytes)));
 }
 
+test "overlapping or repeated tiles fail before decoding in any compression" {
+    var bytes = linearFixture();
+    // Each tile is 12 bytes. Adjacent tiles need not be in file order.
+    std.mem.writeInt(u32, bytes[308..312], 628, .little);
+    std.mem.writeInt(u32, bytes[312..316], 616, .little);
+    const frame = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(frame.colour.storage);
+    for ([_]u32{ 617, 628, 308, 4 }) |offset| {
+        std.mem.writeInt(u32, bytes[312..316], offset, .little);
+        try std.testing.expectError(error.TruncatedBlock, prepare(try Ifd.root(&bytes)));
+        try std.testing.expect(@import("raw_support.zig").sg_raw_damaged(&bytes, bytes.len));
+    }
+    std.mem.writeInt(u32, bytes[312..316], 617, .little);
+    for ([_]u32{ 7, 34892, 52546 }) |compression| {
+        var compressed = bytes;
+        appendField(&compressed, 259, 3, 1, compression);
+        try std.testing.expectError(error.TruncatedBlock, prepare(try Ifd.root(&compressed)));
+    }
+    dng.field(&bytes, 10 + 8 * 12, .little, 324, 4, 1, 616);
+    try std.testing.expectError(error.TruncatedBlock, prepare(try Ifd.root(&bytes)));
+}
+
+test "a one-byte overlap between Bayer strips cannot tear the second half" {
+    var bytes = bayerFixture();
+    appendField(&bytes, 278, 4, 1, 4);
+    dng.field(&bytes, 10 + 4 * 12, .little, 273, 3, 2, 640 | (703 << 16));
+    dng.field(&bytes, 10 + 6 * 12, .little, 279, 3, 2, 64 | (64 << 16));
+    try std.testing.expectError(error.TruncatedBlock, prepare(try Ifd.root(&bytes)));
+    try std.testing.expect(@import("raw_support.zig").sg_raw_damaged(&bytes, bytes.len));
+}
+
 test "ten thousand small DNG mutations either refuse or return a complete image" {
     var rng = std.Random.DefaultPrng.init(127);
     const r = rng.random();
@@ -1651,6 +1716,40 @@ test "a preview SubIFD using TIFF type 13 preserves the Bayer image" {
     const frame = try prepare(try Ifd.root(&bytes));
     defer allocator.free(frame.colour.storage);
     try std.testing.expectEqual(12, frame.colour.storage.len);
+}
+
+test "a broken preview pointer leaves the full image intact" {
+    var bytes = bayerFixture();
+    const original = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(original.colour.storage);
+    for ([_]u32{ 0xffffffff, 0, 8, 512 }) |pointer| {
+        var damaged = bytes;
+        appendField(&damaged, 330, 13, 1, pointer);
+        const frame = try prepare(try Ifd.root(&damaged));
+        defer allocator.free(frame.colour.storage);
+        try std.testing.expectEqualSlices(Camera, original.colour.storage, frame.colour.storage);
+        try std.testing.expectEqual(original.estimated_start, frame.estimated_start);
+    }
+}
+
+test "a bad sibling cannot hide a raw SubIFD or turn directory bytes into pixels" {
+    var bytes = bayerFixture();
+    std.mem.writeInt(u32, bytes[4..8], 512, .little);
+    bytes[512] = 3;
+    dng.field(&bytes, 514, .little, 254, 4, 1, 1);
+    dng.field(&bytes, 526, .little, 330, 4, 2, 560);
+    dng.field(&bytes, 538, .little, 50706, 1, 4, 0x401);
+    std.mem.writeInt(u32, bytes[560..564], 514, .little);
+    std.mem.writeInt(u32, bytes[564..568], 8, .little);
+    const frame = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(frame.colour.storage);
+    try std.testing.expectEqual(12, frame.colour.storage.len);
+    dng.field(&bytes, 10 + 4 * 12, .little, 273, 4, 1, 512);
+    try std.testing.expectError(error.InvalidOffset, prepare(try Ifd.root(&bytes)));
+    // If the only full image is malformed, keep its original diagnosis.
+    dng.field(&bytes, 526, .little, 330, 4, 1, 8);
+    appendField(&bytes, 254, 9, 1, 0);
+    try std.testing.expectError(error.InvalidDirectory, prepare(try Ifd.root(&bytes)));
 }
 
 test "16-bit DNG mosaic reads sparse tables and the lossless JPEG category 16 escape" {

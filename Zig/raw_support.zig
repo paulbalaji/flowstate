@@ -33,7 +33,10 @@ pub export fn sg_raw_damaged(bytes: ?[*]const u8, len: usize) bool {
     inline for (.{ r6.inspect, gr3.parse, iphone.parse, @import("iphone_mosaic.zig").parse, @import("arw2_input.zig").parse }) |parse| {
         if (parse(data)) |_| {} else |err| if (err == error.DamagedFile) return true;
     }
-    return @import("dng_reader.zig").damagedStorage(data) catch |err| return err == error.InvalidOffset;
+    return @import("dng_reader.zig").damagedStorage(data) catch |err| switch (err) {
+        error.InvalidOffset, error.TruncatedBlock => true,
+        else => false,
+    };
 }
 
 /// Byte range of a full-size camera JPEG that ImageIO would miss or resize.
@@ -70,7 +73,7 @@ const dng_problems = [_]struct { reason: anyerror, message: [:0]const u8 }{
     .{ .reason = error.UnsupportedJpeg, .message = "flowstate can’t read the JPEG compression in this DNG." },
     .{ .reason = error.ExpectedBayer2x2, .message = "flowstate can’t rebuild colour from this DNG’s sensor pattern." },
     .{ .reason = error.MonochromeCamera, .message = "flowstate can’t open this monochrome RAW yet." },
-    .{ .reason = error.TruncatedBlock, .message = "The image data in this DNG is incomplete." },
+    .{ .reason = error.TruncatedBlock, .message = "The image data in this DNG is damaged or incomplete." },
     .{ .reason = error.NonIntegralValue, .message = "This DNG doesn’t give whole numbers for the size or location of its pixels." },
     .{ .reason = error.InvalidSample, .message = "The brightness values in this DNG are out of range." },
     .{ .reason = error.InvalidDirectory, .message = "flowstate can’t read the image information in this DNG." },

@@ -399,7 +399,6 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             const root = dng.Ifd.root(data) catch return 1;
             if (root.find(50706) == null) return 1;
             if (options.imported or options.detail or options.srgb or options.lens) return 8;
-            if (@import("raw_support.zig").sg_raw_damaged(data.ptr, data.len)) return 5;
             const reader = @import("dng_reader.zig");
             const status = @import("raw_support.zig").dngStatus;
             if (reader.checkedCamera(root) catch return 5) return status(error.CheckedCamera);
@@ -450,7 +449,10 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
         return 10;
     }
     var status = decode(bytes.?[0..len], frame, input);
-    if (status == 1 and @import("raw_support.zig").sg_raw_damaged(bytes, len)) status = 5;
+    // Only diagnose a refused layout. Successful DNG decodes have
+    // already validated their strips or tiles before reading pixels.
+    const support = @import("raw_support.zig");
+    if ((status == 1 or support.sg_raw_problem(status) != null) and support.sg_raw_damaged(bytes, len)) status = 5;
     frame.input = input;
     frame.input.shading_rows = null;
     if (status == 0 and (input.signed_noise or input.row_count != 0 or input.shading_rows != null or input.zoom) and frame.model != .a7iv) {
