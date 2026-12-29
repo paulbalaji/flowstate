@@ -130,7 +130,7 @@ package final class EngineFrame: @unchecked Sendable {
     // Recalculate from the original on a change, never from an earlier pass.
     // Repairs come last, so moving one keeps the filtered plane.
     func applying(_ edits: Edits) throws -> EngineFrame {
-        suits(edits) ? self : try whole.filtered(edits.rawColour).repaired(edits.repairs)
+        suits(edits) ? self : try whole.filtered(edits.rawColour).repaired(edits.repairs, previous: self)
     }
 
     func suits(_ edits: Edits) -> Bool { colour == edits.rawColour && repairs == edits.repairs }
@@ -149,11 +149,20 @@ package final class EngineFrame: @unchecked Sendable {
         needsFit ? try applying(edits) : try preview(edits)
     }
 
-    func repaired(_ record: RepairRecord?) throws -> EngineFrame {
+    func repaired(_ record: RepairRecord?, previous: EngineFrame? = nil) throws -> EngineFrame {
         guard let record else { return self }
         var frame: OpaquePointer?
-        try record.fitted(width: Int(originalSize.width), height: Int(originalSize.height)).withSpots {
-            try RepairRecord.check(sg_raw_repair(handle, $0, &frame))
+        let w = Int(originalSize.width), h = Int(originalSize.height)
+        try record.fitted(width: w, height: h).withSpots { spots in
+            guard let previous, previous.source === self, let prior = previous.repairs,
+                  let index = record.singleChange(from: prior) else {
+                return try RepairRecord.check(sg_raw_repair(handle, spots, nil, &frame))
+            }
+            defer { withExtendedLifetime(previous) {} }
+            try prior.fitted(width: w, height: h).withSpots { old in
+                var change = sg_repair_change(frame: previous.handle, spots: old, index: index)
+                try RepairRecord.check(sg_raw_repair(handle, spots, &change, &frame))
+            }
         }
         guard let frame else { throw Failure("Could not apply this repair.") }
         return EngineFrame(self, handle: frame, width: width, height: height, repairs: record)
@@ -559,8 +568,9 @@ package actor EngineQueue {
         guard let whole = frame(photo.digest, colour: photo.edits.rawColour), let repairs = photo.edits.repairs else {
             return frame(photo.digest, colour: photo.edits.rawColour)
         }
-        if let ready = cache.withLock({ $0.frames.last { $0.frame === whole }?.repaired }), ready.repairs == repairs { return ready }
-        guard let next = try? whole.repaired(repairs) else { return nil }
+        let ready = cache.withLock { $0.frames.last { $0.frame === whole }?.repaired }
+        if ready?.repairs == repairs { return ready }
+        guard let next = try? whole.repaired(repairs, previous: ready) else { return nil }
         cache.withLock { cache in
             if let index = cache.frames.lastIndex(where: { $0.frame === whole }) { cache.frames[index].repaired = next }
         }

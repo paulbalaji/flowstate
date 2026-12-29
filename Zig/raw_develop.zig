@@ -128,10 +128,11 @@ pub const Prepared = struct {
         return plane.storage[0 .. self.width * self.height];
     }
 
-    fn repair(self: *Prepared, set: *const @import("spot_record.zig").Set) !void {
+    fn repair(self: *Prepared, set: *const @import("spot_record.zig").Set, change: ?*const RepairChange) !void {
         self.noise_curve = try self.source.?.copyNoiseCurve();
-        const store = try Repairs.init(self);
-        try @import("spots.zig").apply(&store, self.width, self.height, @max(self.full_long_edge, self.width, self.height), set);
+        var store = try Repairs.init(self);
+        store.change = change;
+        try @import("spots.zig").apply(store, self.width, self.height, @max(self.full_long_edge, self.width, self.height), set);
     }
 
     // Where the decoder leaves the noise it finds in the mosaic. A
@@ -554,10 +555,37 @@ pub export fn sg_raw_export_colour(frame: *Prepared, amount: f32, detail: f32, s
     return 0;
 }
 
+const RepairChange = extern struct {
+    frame: *const Prepared,
+    spots: *const @import("spot_record.zig").Set,
+    index: usize,
+};
+
 const Repairs = struct {
     frame: *Prepared,
     forward: [3]@Vector(3, f64),
     inverse: [3]@Vector(3, f64),
+
+    change: ?*const RepairChange = null,
+
+    const patch = @import("spot_patch.zig");
+
+    pub fn reuse(self: Repairs, image: patch.Image, reach: []const [2]patch.Box) !?[]bool {
+        const prior = self.change orelse return null;
+        if (prior.frame.source != self.frame.source or prior.spots.record.spots.len != reach.len or prior.index >= reach.len) return null;
+        return try @import("spots.zig").affected(image, reach, prior.spots, prior.index);
+    }
+
+    // Keep the exact codes. A round trip through linear RGB can change them.
+    pub fn copy(self: Repairs, box: patch.Box) void {
+        const prior = self.change.?.frame.colour;
+        for (box.y..box.y + box.height) |y| for (box.x..box.x + box.width) |x| {
+            const i = self.frame.sensorIndex(x, y);
+            if (prior.averages.len != 0) {
+                self.frame.colour.averages[i] = prior.averages[i];
+            } else self.frame.colour.storage[i] = prior.storage[i];
+        };
+    }
 
     // Judge a repair in the photo's own light at 0 EV, whatever the sliders say.
     fn init(frame: *Prepared) !Repairs {
@@ -609,7 +637,7 @@ const Repairs = struct {
 
 // Every section, reduction and export reads this frame, so none of them can
 // disagree about a repair and no slider has to wait for one.
-pub export fn sg_raw_repair(src: *const Prepared, set: *const @import("spot_record.zig").Set, out: *?*Prepared) c_int {
+pub export fn sg_raw_repair(src: *const Prepared, set: *const @import("spot_record.zig").Set, change: ?*const RepairChange, out: *?*Prepared) c_int {
     if (src.input.imported) return 2;
     const dst = allocator.create(Prepared) catch return 4;
     dst.* = src.*;
@@ -620,14 +648,14 @@ pub export fn sg_raw_repair(src: *const Prepared, set: *const @import("spot_reco
     dst.noise_curve = null;
     dst.cache = null;
     const reduced = src.colour.averages.len != 0;
-    if (reduced) dst.colour.averages = allocator.dupe(Linear, src.colour.averages) catch {
+    if (reduced) dst.colour.averages = pages.copy(Linear, src.colour.averages) catch {
         allocator.destroy(dst);
         return 4;
     } else dst.colour.storage = pages.copy(Camera, src.colour.storage) catch {
         allocator.destroy(dst);
         return 4;
     };
-    dst.repair(set) catch |err| {
+    dst.repair(set, change) catch |err| {
         sg_raw_release(dst);
         return @import("spots.zig").repairStatus(err);
     };
@@ -642,7 +670,7 @@ pub export fn sg_raw_release(frame: ?*Prepared) void {
     }
     if (f.source) |src| {
         if (f.colour.storage.ptr != src.colour.storage.ptr) pages.release(Camera, f.colour.storage);
-        if (f.colour.averages.ptr != src.colour.averages.ptr) allocator.free(f.colour.averages);
+        if (f.colour.averages.ptr != src.colour.averages.ptr) pages.release(Linear, f.colour.averages);
         if (f.noise_curve != src.noise_curve) if (f.noise_curve) |curve| allocator.destroy(curve);
         allocator.destroy(f);
         return;
@@ -2841,7 +2869,7 @@ test "a repair fixes the same upright spot on every camera rotation, in the orig
         };
         @memcpy(saved, codes);
         var fixed: ?*Prepared = null;
-        try std.testing.expectEqual(0, sg_raw_repair(&src, set.?, &fixed));
+        try std.testing.expectEqual(0, sg_raw_repair(&src, set.?, null, &fixed));
         defer sg_raw_release(fixed);
         // The frame it borrows from stays as decoded, for Before and other copies.
         try std.testing.expectEqualSlices(Camera, saved, codes);
@@ -2867,7 +2895,7 @@ test "a repair fixes the same upright spot on every camera rotation, in the orig
         var after: ?*Prepared = null;
         try std.testing.expectEqual(0, sg_raw_reduce(&src, w / 4, h / 4, &before));
         defer sg_raw_release(before);
-        try std.testing.expectEqual(0, sg_raw_repair(before.?, set.?, &small));
+        try std.testing.expectEqual(0, sg_raw_repair(before.?, set.?, null, &small));
         defer sg_raw_release(small);
         try std.testing.expectEqual(0, sg_raw_reduce(fixed.?, w / 4, h / 4, &after));
         defer sg_raw_release(after);

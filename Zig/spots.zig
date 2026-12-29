@@ -160,6 +160,35 @@ fn Window(comptime Store: type) type {
     };
 }
 
+// Start at both positions of the moved pin. Overlapping targets share
+// pixels, but a donor can only read targets earlier in the list.
+pub fn affected(image: Image, reach: []const [2]patch.Box, prior: *const r.Set, moved: usize) ![]bool {
+    const redo = try pages.alloc(bool, reach.len);
+    errdefer pages.free(redo);
+    @memset(redo, false);
+    const queue = try pages.alloc(usize, reach.len + 1);
+    defer pages.free(queue);
+    const old = try Patch.reach(image, prior, moved);
+    queue[0] = moved;
+    queue[1] = moved;
+    redo[moved] = true;
+    var next: usize = 0;
+    var end: usize = 2;
+    while (next < end) : (next += 1) {
+        const index = queue[next];
+        const target = if (next == 0) old[0] else reach[index][0];
+        for (reach, 0..) |other, i| {
+            if (redo[i]) continue;
+            if (target.meets(other[0]) or (index < i and target.meets(other[1]))) {
+                redo[i] = true;
+                queue[end] = i;
+                end += 1;
+            }
+        }
+    }
+    return redo;
+}
+
 /// The store reads and writes linear RGB by upright position.
 pub fn apply(store: anytype, w: usize, h: usize, full_edge: usize, set: *const r.Set) !void {
     if (set.locked) return error.UnknownVersion;
@@ -172,6 +201,8 @@ pub fn apply(store: anytype, w: usize, h: usize, full_edge: usize, set: *const r
     const reach = try pages.alloc([2]patch.Box, set.record.spots.len);
     defer pages.free(reach);
     for (reach, 0..) |*area, i| area.* = try Patch.reach(image, set, i);
+    const redo: ?[]bool = if (@hasDecl(@TypeOf(store), "reuse")) try store.reuse(image, reach) else null;
+    defer if (redo) |flags| pages.free(flags);
     // A repair can copy what an earlier one painted. Neighbours in the list
     // that share no pixel run side by side with the same result.
     const Run = struct {
@@ -192,8 +223,16 @@ pub fn apply(store: anytype, w: usize, h: usize, full_edge: usize, set: *const r
     };
     var first: usize = 0;
     while (first < reach.len) {
+        if (comptime @hasDecl(@TypeOf(store), "reuse")) {
+            if (redo != null and !redo.?[first]) {
+                // Copy in order. An earlier donor must not see this target.
+                store.copy(reach[first][0]);
+                first += 1;
+                continue;
+            }
+        }
         var end = first + 1;
-        while (end < reach.len and apart(reach[first..end], reach[end])) end += 1;
+        while (end < reach.len and (redo == null or redo.?[end]) and apart(reach[first..end], reach[end])) end += 1;
         var failed = std.atomic.Value(u16).init(0);
         strips(Run{ .image = image, .window = window, .set = set, .first = first, .failed = &failed }, end - first, @min(end - first, 16), Run.run);
         if (failed.raw != 0) return @errorFromInt(failed.raw);

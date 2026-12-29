@@ -27,7 +27,7 @@ Export starts from the original. [EngineFrame](../Sources/Grain/Engine.swift) ha
 
 [Heal](../Zig/spots.zig) repairs the photo before anything else reads it, after colour noise reduction and before the tone guides are measured. Fit, 100%, thumbnails and export therefore need no repair step of their own. [Glow](../Zig/glow.zig) comes after Highlights and Shadows and before colour, curves, detail and crop.
 
-Show Spots measures contrast once per edited preview. Threshold only changes how that contrast maps to grey.
+Moving one RAW repair starts from a copy of the unmodified plane. Keep the previous codes for independent targets. Replay overlapping targets and later repairs that read them in order, starting from both the old and new positions. Show Spots measures contrast once per edited preview. Threshold only changes how that contrast maps to grey.
 
 ### The Develop canvas
 
