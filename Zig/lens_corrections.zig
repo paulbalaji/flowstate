@@ -104,8 +104,9 @@ fn readDng(root: Directory, out: *Corrections) !void {
     const children = if (root.find(330)) |offsets| offsets.len / 4 else 0;
     for (0..@min(children, 32) + 1) |i| {
         const raw = if (i == 0) root else try root.child(330, i - 1);
-        const kind = raw.find(254) orelse continue;
-        if (kind.len != 4 or word(kind, raw.order) != 0) continue;
+        if (raw.find(254)) |kind| {
+            if (kind.len != 4 or word(kind, raw.order) != 0) continue;
+        }
         for ([_]u16{ 51008, 51009, 51022 }) |tag| {
             if (raw.find(tag)) |list| try opcodes(list, &out.carried);
         }
@@ -247,9 +248,16 @@ fn applies(data: []const u8) Set {
         return .{ .distortion = !input.skipped_lens, .chromatic = !input.skipped_lens, .vignetting = input.vignette != null };
     } else |_| {}
     if (@import("arw2_input.zig").parse(data)) |input| {
-        _ = input.lateralCA() catch return .{};
-        return .{ .chromatic = true };
+        var set = Set{ .distortion = @import("sony_distortion.zig").embedded(&input) != null };
+        _ = input.lateralCA() catch return set;
+        set.chromatic = true;
+        return set;
     } else |_| {}
+    const root = tiff.Ifd.root(data) catch return .{};
+    const reader = @import("dng_reader.zig");
+    if (root.find(50706) != null and !(reader.checkedCamera(root) catch true)) {
+        return reader.corrections(root) catch .{};
+    }
     return .{};
 }
 

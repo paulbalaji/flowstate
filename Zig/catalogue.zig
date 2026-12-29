@@ -372,24 +372,34 @@ pub export fn sg_catalogue_matches_backup(source: [*:0]const u8, backup: [*:0]co
         c.sqlite3_step(attach) != c.SQLITE_DONE or
         c.sqlite3_exec(db, "BEGIN", null, null, null) != c.SQLITE_OK) return false;
 
-    // Only the three-table catalogues from before export records qualify.
+    // An update may start with any earlier schema. Include import order,
+    // export history and brush strokes. Unknown tables need a fresh backup.
     if (!scalarEquals(db, "PRAGMA saved.application_id", std.fmt.comptimePrint("{d}", .{application_id})) or
         !scalarEquals(db, "PRAGMA saved.integrity_check", "ok") or
         !scalarEquals(db,
-            \\SELECT (SELECT count(*) FROM main.sqlite_schema WHERE type='table')=3
-            \\ AND NOT EXISTS (SELECT * FROM main.sqlite_schema EXCEPT SELECT * FROM saved.sqlite_schema)
+            \\SELECT NOT EXISTS (SELECT * FROM main.sqlite_schema EXCEPT SELECT * FROM saved.sqlite_schema)
             \\ AND NOT EXISTS (SELECT * FROM saved.sqlite_schema EXCEPT SELECT * FROM main.sqlite_schema)
         , "1")) return false;
+    var checked: usize = 0;
     inline for (.{
-        .{ "photos", "a.path IS b.path AND a.record IS b.record AND a.rendering IS b.rendering" },
-        .{ "saved_filters", "a.record IS b.record" },
-        .{ "catalogue_metadata", "a.key IS b.key AND a.record IS b.record" },
+        .{ "photos", "rowid" },        .{ "saved_filters", "rowid" }, .{ "catalogue_metadata", "rowid" },
+        .{ "export_values", "rowid" }, .{ "exports", "rowid" },       .{ "sqlite_sequence", "rowid" },
+        .{ "brush_nodes", "hash" },    .{ "classic_imports", "id" },
     }) |table| {
-        const name, const fields = table;
-        if (!scalarEquals(db, "SELECT count(*)=(SELECT count(*) FROM main." ++ name ++ ")" ++
-            " AND count(*)=(SELECT count(*) FROM saved." ++ name ++ ")" ++
-            " FROM main." ++ name ++ " a JOIN saved." ++ name ++ " b ON a.rowid=b.rowid WHERE " ++ fields, "1")) return false;
+        const name, const key = table;
+        if (scalarEquals(db, "SELECT count(*) FROM main.sqlite_schema WHERE type='table' AND name='" ++ name ++ "'", "1")) {
+            checked += 1;
+            // Compare every column, including those absent in the oldest projects.
+            // Probe by key instead of sorting two copies of the brush data.
+            if (!scalarEquals(db, "SELECT count(*)=(SELECT count(*) FROM main." ++ name ++ ")" ++
+                " AND count(*)=(SELECT count(*) FROM saved." ++ name ++ ")" ++
+                " FROM main." ++ name ++ " a JOIN saved." ++ name ++ " b ON a." ++ key ++ "=b." ++ key ++
+                " WHERE (SELECT * FROM main." ++ name ++ " WHERE " ++ key ++ "=a." ++ key ++ ")" ++
+                " IS (SELECT * FROM saved." ++ name ++ " WHERE " ++ key ++ "=b." ++ key ++ ")", "1")) return false;
+        }
     }
+    var count: [16]u8 = undefined;
+    if (!scalarEquals(db, "SELECT count(*) FROM main.sqlite_schema WHERE type='table'", std.fmt.bufPrint(&count, "{d}", .{checked}) catch return false)) return false;
     return stillAtPath(db);
 }
 
@@ -460,7 +470,7 @@ pub export fn sg_catalogue_query_photos(self: *Catalogue) ?*Rows {
         \\SELECT CASE WHEN dng IS NOT NULL THEN json_set(record,'$.dngDigest',lower(hex(dng)),'$.rendering',json(rendering))
         \\ WHEN rendering IS NULL THEN record
         \\  ELSE json_set(record,'$.rendering',json(rendering)) END, path,
-        \\  (SELECT max(json_extract(rendering,'$.version')) FROM photos) > ?
+        \\  (SELECT max(json_extract(rendering,'$.version')) FROM photos) > ?, rowid
         \\FROM photos ORDER BY rowid
     ) catch return null;
     _ = c.sqlite3_bind_int64(rows, 1, self.newest);
@@ -735,6 +745,8 @@ pub export fn sg_catalogue_page(self: *Catalogue, rows: *Rows, length: *usize, d
             _ = status(self.fail("A photo does not match its project entry."));
             return null;
         }
+        const row = c.sqlite3_column_int64(rows, 3);
+        bytes.appendSlice(alloc, std.mem.asBytes(&row)) catch @panic("out of memory");
         bytes.appendSlice(alloc, key[0..n]) catch @panic("out of memory");
         bytes.append(alloc, 0) catch @panic("out of memory");
         bytes.appendSlice(alloc, record[0..size]) catch @panic("out of memory");
@@ -777,7 +789,7 @@ fn preserve(a: std.mem.Allocator, old: Json, new: *Json, parent: []const u8, def
             // This profile belongs to the edit that just moved into history.
             continue;
         } else if (!listed(parent, "mixer grading primaries grayMixer") and
-            !listed(key, "pending focus virtualCopy stack snapshots creditKeywords copyright exif correctedCapture requiresLensWarp nefWarpChecked proRAWColour rendering earlier earlierProRAW earlierCamera serial focalLength aperture iso shutter tint white vibrance framing glow repairs masks sensorOrientation grayMixer perspective"))
+            !listed(key, "pending focus virtualCopy stack snapshots creditKeywords copyright exif correctedCapture requiresLensWarp nefWarpChecked proRAWColour rendering earlier earlierProRAW serial focalLength aperture iso shutter tint white vibrance framing glow repairs masks sensorOrientation grayMixer perspective"))
         {
             try new.object.put(a, key, prior);
             changed = true;
@@ -924,7 +936,18 @@ pub export fn sg_catalogue_brushes(self: *Catalogue, set: *const @import("masks.
     return 0;
 }
 
-pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize, pending: ?[*:0]const u8, reserved: ?[*]const i64, books: [*]const *const Book, count: usize, edited: ?[*:0]const u8) i32 {
+pub export fn sg_catalogue_update_notice(self: *Catalogue) ?*Rows {
+    return self.prepare("SELECT record FROM catalogue_metadata WHERE key='update_notice'") catch null;
+}
+
+pub export fn sg_catalogue_dismiss_update(self: *Catalogue) i32 {
+    self.begin("DELETE FROM catalogue_metadata WHERE key='update_notice'") catch return -1;
+    defer self.rollback();
+    self.put(&.{}) catch return -1;
+    return status(self.commit());
+}
+
+pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize, pending: ?[*:0]const u8, reserved: ?[*]const i64, books: [*]const *const Book, count: usize, edited: ?[*:0]const u8, notice: ?[*:0]const u8) i32 {
     if (sg_catalogue_begin_photos(self) != 0) return -1;
     defer self.rollback();
     if (self.newest >= brushes.version) {
@@ -991,6 +1014,7 @@ pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usi
         }
         if (sg_catalogue_put_photo(self, key.ptr, record.ptr) != 0) return -1;
     }
+    if (notice) |record| write(self, "INSERT OR REPLACE INTO catalogue_metadata VALUES('update_notice',?)", &.{record}) catch return -1;
     if (edited) |ids| write(self, "UPDATE classic_imports SET edited=1 WHERE id IN (SELECT value FROM json_each(?))", &.{ids}) catch return -1;
     return status(self.commit());
 }
@@ -1149,11 +1173,11 @@ test "Undo pairs each saved photo with its new path without scanning all targets
     , "512"));
 }
 
-test "choosing Colour clears the saved camera start without removing future edits" {
+test "a project update drops the retired ProRAW marker without removing future edits" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const saved =
-        \\{"edits":{"earlierProRAW":true,"earlierCamera":true,"future":42}}
+        \\{"edits":{"earlierProRAW":true,"future":42}}
     ;
     const current =
         \\{"edits":{"exposure":0.3}}
@@ -1272,6 +1296,37 @@ test "rollback discards the write, keeps the message and allows another write" {
     try testing.expectEqual(0, sg_catalogue_put_photo(self, "/a", "\"two\""));
     try testing.expectEqual(0, sg_catalogue_commit(self));
     try expectRecords(sg_catalogue_query_photos(self), self, &.{"\"two\""});
+}
+
+test "only reuse an interrupted update's backup with identical records, brushes and import order" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const source = try testPath(&tmp, "source");
+    defer testing.allocator.free(source);
+    const copy = try testPath(&tmp, "copy");
+    defer testing.allocator.free(copy);
+    const live = try testOpen(source, true);
+    defer sg_catalogue_close(live);
+    try brushes.save(live.db, &.{});
+    try live.exec(
+        \\INSERT INTO photos(path,record,dng) VALUES('a','{}',x'1234');
+        \\INSERT INTO export_values(value) VALUES('a');
+        \\INSERT INTO brush_nodes VALUES(x'01',NULL,1,x'80');
+    );
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "copy", .data = "" });
+    try testing.expectEqual(0, sg_catalogue_backup(source, true, copy));
+    try testing.expect(sg_catalogue_matches_backup(source, copy));
+    for ([_][*:0]const u8{
+        "UPDATE photos SET rowid=2",
+        "UPDATE photos SET dng=NULL",
+        "UPDATE export_values SET value='b'",
+        "UPDATE brush_nodes SET stroke=x'81'",
+        "INSERT INTO catalogue_metadata VALUES('later','[]')",
+    }) |change| {
+        try live.exec(change);
+        try testing.expect(!sg_catalogue_matches_backup(source, copy));
+        try live.exec("UPDATE photos SET rowid=1,dng=x'1234'; UPDATE export_values SET value='a'; UPDATE brush_nodes SET stroke=x'80'; DELETE FROM catalogue_metadata;");
+    }
 }
 
 test "backup snapshots committed WAL rows, preserves unknown data and opens as a project" {

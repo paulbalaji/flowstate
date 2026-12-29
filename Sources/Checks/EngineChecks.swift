@@ -1,7 +1,8 @@
 import CoreGraphics
 import CryptoKit
 import Foundation
-import Grain
+@testable import Grain
+import GrainZig
 import ImageIO
 
 extension Checks {
@@ -15,8 +16,37 @@ extension Checks {
         let engine = Imaging(previews: previews)
 
         let input = folder.appending(path: "ricoh.dng")
-        try syntheticDNG(model: "RICOH GR III", at: input)
-        let unsupported = UnsupportedByEngine().localizedDescription
+        let calibrated = folder.appending(path: "calibrated.dng")
+        try syntheticDNG(model: "Synthetic", at: calibrated, orientation: 6)
+        let add = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: [])
+        guard let listed = try await add.list([calibrated]).first else { throw Failure("Missing DNG") }
+        var added = try await engine.reference(listed)
+        await engine.finishAdding()
+        let copies = folder.appending(path: "copies")
+        try files.createDirectory(at: copies, withIntermediateDirectories: false)
+        var opened = try await engine.ingest(calibrated, copyTo: copies)
+        let upright = CGSize(width: 512, height: 768)
+        try expect(added.uprightSize == upright && opened.uprightSize == upright,
+                   "Add and Copy apply DNG orientation once for a portrait crop")
+        try await checkRawCanvas(added, viewer: engine)
+        var unfiltered = opened
+        unfiltered.edits = Edits()
+        try await checkRawCanvas(unfiltered, viewer: engine)
+        let settings = Data("s = { ProcessVersion = \"15.4\", Exposure2012 = 0.5 }".utf8)
+        try Preset(url: folder.appending(path: "light.lrtemplate"), data: settings, source: SG_CATALOGUE).apply(to: &added)
+        opened.edits = try added.edits.applying(to: [opened], fromRaw: true, groups: [.exposure], previous: nil).changes[0].edits
+        let output = try await deliver(opened, engine: engine, folder: folder, format: .tiff)
+        try expect(added.uncheckedDNG && opened.width == 768 && opened.height == 512 &&
+                   opened.edits.exposure == 0.5 && output.written.count == 1,
+                   "Add, Copy, preset, Sync and TIFF export use the DNG’s own calibration")
+        let estimated = folder.appending(path: "estimated.dng")
+        try syntheticDNG(model: "Synthetic", at: estimated, omitting: 50721)
+        let recovered = try await engine.ingest(estimated)
+        try await checkRawCanvas(recovered, viewer: engine)
+        try expect(engine.engine.frame(recovered.digest)?.estimatedColour == true,
+                   "Develop marks a missing colour matrix as estimated")
+        try syntheticDNG(model: "Synthetic", at: input, omitting: 33422)
+        let unsupported = "This DNG has no colour filter pattern."
         do {
             _ = try await engine.ingest(input)
             throw Failure("Accepted an unsupported RAW layout")
@@ -45,27 +75,27 @@ extension Checks {
         finished.edits.tint = -12
         for previous in [nil, Edits()] as [Edits?] {
             let batch = try negative.edits.applying(to: [finished, raw], fromRaw: true, groups: [.whiteBalance, .exposure], previous: previous)
-            try expect(batch.skipped == 1 && batch.edits[0].white == nil && batch.edits[0].warmth == 300 &&
-                       batch.edits[0].tint == -12 && batch.edits[0].exposure == 1 && batch.edits[1].white == negative.edits.white,
+            try expect(batch.skipped == 1 && batch.changes[0].edits.white == nil && batch.changes[0].edits.warmth == 300 &&
+                       batch.changes[0].edits.tint == -12 && batch.changes[0].edits.exposure == 1 && batch.changes[1].edits.white == negative.edits.white,
                        "mixed sync keeps the JPEG balance while transferring compatible edits")
             var offline = Edits()
             offline.tint = 12
             offline.exposure = 0.5
             let pending = try offline.applying(to: [negative], fromRaw: true, groups: [.whiteBalance, .exposure], previous: previous)
-            try expect(pending.skipped == 1 && pending.edits[0].white == negative.edits.white &&
-                       pending.edits[0].tint == nil && pending.edits[0].exposure == 0.5,
+            try expect(pending.skipped == 1 && pending.changes[0].edits.white == negative.edits.white &&
+                       pending.changes[0].edits.tint == nil && pending.changes[0].edits.exposure == 0.5,
                        "sync and paste leave unresolved RAW white balance on its original")
             let reverse = try finished.edits.applying(to: [negative], fromRaw: false, groups: [.whiteBalance], previous: previous)
-            try expect(reverse.skipped == 1 && reverse.edits[0].white == negative.edits.white,
+            try expect(reverse.skipped == 1 && reverse.changes[0].edits.white == negative.edits.white,
                        "mixed sync leaves the RAW balance alone")
         }
         var cooler = negative.edits
         cooler.white?.temperature = 3900
         let loaded = try negative.edits.applying(to: [raw], fromRaw: true, groups: [], previous: cooler,
                                                  asShot: { _ in WhiteBalance(4700, -20) })
-        try expect(loaded.edits[0].white == WhiteBalance(4100, -20), "Temp keeps another RAW’s As Shot tint")
+        try expect(loaded.changes[0].edits.white == WhiteBalance(4100, -20), "Temp keeps another RAW’s As Shot tint")
         let unknown = try negative.edits.applying(to: [raw], fromRaw: true, groups: [], previous: cooler)
-        try expect(unknown.skipped == 1 && unknown.edits[0] == raw.edits, "skip Temp if the other tint is unknown")
+        try expect(unknown.skipped == 1 && unknown.changes[0].edits == raw.edits, "skip Temp if the other tint is unknown")
         try expect(try await engine.prepareEngine(raw) == .failed(unsupported), "a file the engine cannot read is reported as unsupported")
         try await checkRefused(raw, reason: unsupported, engine: engine, folder: folder)
 
@@ -164,7 +194,8 @@ extension Checks {
         let earlier = URL(fileURLWithPath: shared.path.replacingOccurrences(of: ".raw2.", with: ".raw."))
         try files.moveItem(at: shared, to: earlier)
         guard let kept = try await Imaging(previews: previews).openingPreview(copy) else { throw Failure("Lost an offline picture from 0.5.0") }
-        try expect(earlier != shared && kept.image.width == opening.image.width && viewer.engineProxy(copy) == earlier,
+        let available = await viewer.availableProxy(copy)
+        try expect(earlier != shared && kept.image.width == opening.image.width && available == earlier,
                    "an offline RAW keeps the picture that 0.5.0 saved")
         func redrawn() throws -> [String] { try files.contentsOfDirectory(atPath: previews.path).filter { $0.contains(".raw2.") } }
         for file in try redrawn() { try files.removeItem(at: previews.appending(path: file)) }
@@ -538,6 +569,36 @@ extension Checks {
         }
     }
 
+    // The card is gone. Replace a finished copy between reading it
+    // and publication, and keep the following photo in its own slot.
+    @MainActor private static func checkedCopies(folder: URL, raw: Data) async throws {
+        let source = folder.appending(path: "Card"), copies = folder.appending(path: "Copies")
+        let files = FileManager.default
+        for url in [source, copies] { try files.createDirectory(at: url, withIntermediateDirectories: true) }
+        defer { try? files.removeItem(at: copies) }
+        let engine = Imaging(previews: folder, memory: 24 << 30, alone: { true })
+        let batch = try await ImportBatch(engine: engine, destination: copies, photographer: "", library: [])
+        var items = [ImportBatch.Original]()
+        for i in 0..<4 {
+            let input = source.appending(path: "\(i).dng")
+            try (raw + [UInt8(i)]).write(to: input)
+            guard let item = try await batch.transfer(input) else { throw Failure("Missing copy") }
+            items.append(item)
+        }
+        try files.removeItem(at: source)
+        var published = [URL]()
+        try await batch.forOpening(items) { i, item in
+            if i == 2 { try Data([0]).write(to: item.url, options: .atomic) }
+            do {
+                _ = try await batch.open(item) { published.append($0.url); return true }
+            } catch where i == 2 {}
+            return true
+        }
+        let changed = await batch.recheck()
+        try expect(published == [items[0].url, items[1].url, items[3].url] && changed == [items[2].url],
+                   "Copy refuses a replaced destination before admission and preserves order without the card")
+    }
+
     // Add in place shows the camera's picture first and saves the unedited one
     // later. Stop, a lost drive or quitting can come in between.
     private static func stoppedAddChecks(folder: URL) async throws {
@@ -545,7 +606,9 @@ extension Checks {
         try files.createDirectory(at: drive, withIntermediateDirectories: false)
         defer { try? files.removeItem(at: drive) }
         let original = drive.appending(path: "added.dng")
-        try noisyDNG.write(to: original)
+        let raw = try noisyDNG
+        try await checkedCopies(folder: folder.appending(path: "Verified"), raw: raw)
+        try raw.write(to: original)
         for add in ["stopped", "finished", "reviewed"] {
             let previews = folder.appending(path: UUID().uuidString)
             try files.createDirectory(at: previews, withIntermediateDirectories: false)
@@ -813,7 +876,7 @@ extension Checks {
         try expect(try difference(develop, grid, scaled: true).size < 3, "\(name) grid applies exposure before the RAW curve")
         other.edits = Edits()
 
-        guard let white = engine.engine.frame(photo.digest)?.asShotWhite(photo.edits) else { throw Failure("FAIL \(name) frame") }
+        guard let white = engine.engine.frame(photo.digest)?.asShotWhite else { throw Failure("FAIL \(name) frame") }
         print("As Shot \(name): \(white.temperature.rounded()) K, tint \(white.tint.rounded())")
         var own = photo
         own.edits.white = white
@@ -891,6 +954,16 @@ extension Checks {
             let mean = try difference(preview, exported)
             let label = "\(name) \(profile.title) at \(exposure) EV, \(white.map { "\($0.temperature) K and tint \($0.tint)" } ?? "As Shot"), \(["no other control", "several controls", "several controls and Sharpening", "every control"][stack])"
             print("Export against preview \(label): mean \(mean.size), shift \(mean.shift) of 255")
+            // Keep the quick preview measurements for drags, but also check what stays on screen.
+            if max(photo.width, photo.height) > 2048, stack >= 2 || (noisy && white?.temperature == 2000) {
+                let first = try await engine.canvas(photo, revision: 0)
+                guard engine.needsFit(photo, canvas: true),
+                      let fit = try await engine.settledCanvas(photo, over: first, main: true) else {
+                    throw Failure("No settled Fit for \(label)")
+                }
+                let final = try difference(fit.image(), exported)
+                try expect(matches(final, .ordinary), "\(label) settled Fit matches export (mean \(final.size), shift \(final.shift))")
+            }
             // The preview is reduced before the tone curve and the export after it.
             // Fine contrast differs a little. The brightness as a whole must not.
             let limit: Drift = switch stack {

@@ -20,6 +20,37 @@ fn least(a: f64, b: f64) f64 {
     return if (b < a) b else a;
 }
 
+// Sensor axes after EXIF, with positive Y pointing down. A reflection
+// reverses the sense of both Classic's Rotate and its crop angle.
+pub const Axes = struct {
+    swap: bool,
+    reverse_x: bool,
+    reverse_y: bool,
+
+    pub fn fromTag(tag: i64) ?Axes {
+        const table = [_]Axes{
+            .{ .swap = false, .reverse_x = false, .reverse_y = false }, // AB
+            .{ .swap = false, .reverse_x = true, .reverse_y = false }, // BA
+            .{ .swap = false, .reverse_x = true, .reverse_y = true }, // CD
+            .{ .swap = false, .reverse_x = false, .reverse_y = true }, // DC
+            .{ .swap = true, .reverse_x = false, .reverse_y = false }, // CB
+            .{ .swap = true, .reverse_x = true, .reverse_y = false }, // BC
+            .{ .swap = true, .reverse_x = true, .reverse_y = true }, // AD
+            .{ .swap = true, .reverse_x = false, .reverse_y = true }, // DA
+        };
+        return if (tag >= 1 and tag <= table.len) table[@intCast(tag - 1)] else null;
+    }
+
+    pub fn mirrored(self: Axes) bool {
+        return self.swap != (self.reverse_x != self.reverse_y);
+    }
+};
+
+pub export fn sg_exif_mirrored(tag: i64) bool {
+    const axes = Axes.fromTag(tag) orelse return false;
+    return axes.mirrored();
+}
+
 // Classic records opposite corners in sensor coordinates. Straighten
 // the diagonal in pixels before mapping to the already oriented decoder.
 pub export fn sg_render_framing(sensor: ?*const Bounds, degrees: f64, width: i64, height: i64, orientation: i64, result: ?*Bounds) i32 {
@@ -47,14 +78,13 @@ pub export fn sg_render_framing(sensor: ?*const Bounds, degrees: f64, width: i64
     const right = @min(1, cx + x / w);
     const top = @max(0, cy - y / h);
     const bottom = @min(1, cy + y / h);
-    // The decoder already rotated the image. Rotate the bounds about its
-    // centre after straightening in sensor pixels. Rotations preserve angle.
-    out.* = switch (orientation) {
-        1 => .{ .left = left, .top = top, .right = right, .bottom = bottom },
-        3 => .{ .left = 1 - right, .top = 1 - bottom, .right = 1 - left, .bottom = 1 - top },
-        6 => .{ .left = 1 - bottom, .top = left, .right = 1 - top, .bottom = right },
-        8 => .{ .left = top, .top = 1 - right, .right = bottom, .bottom = 1 - left },
-        else => return 1,
+    const axes = Axes.fromTag(orientation) orelse return 1;
+    const l, const t, const rgt, const b = if (axes.swap) .{ top, left, bottom, right } else .{ left, top, right, bottom };
+    out.* = .{
+        .left = if (axes.reverse_x) 1 - rgt else l,
+        .top = if (axes.reverse_y) 1 - b else t,
+        .right = if (axes.reverse_x) 1 - l else rgt,
+        .bottom = if (axes.reverse_y) 1 - t else b,
     };
     return 0;
 }
@@ -71,11 +101,12 @@ fn frameRound(value: f64) f64 {
 pub export fn sg_render_framed_region(box: Bounds, width: f64, height: f64, orientation: i64) Rect {
     const w = @min(width, @max(1, frameRound((box.right - box.left) * width)));
     const h = @min(height, @max(1, frameRound((box.bottom - box.top) * height)));
-    const x = if (orientation == 3 or orientation == 6)
+    const axes = Axes.fromTag(orientation) orelse Axes.fromTag(1).?;
+    const x = if (axes.reverse_x)
         width - w - frameRound((1 - box.right) * width)
     else
         frameRound(box.left * width);
-    const y = if (orientation == 3 or orientation == 8)
+    const y = if (axes.reverse_y)
         height - h - frameRound((1 - box.bottom) * height)
     else
         frameRound(box.top * height);
@@ -204,7 +235,7 @@ test "invalid sensor framing leaves output untouched" {
     try testing.expectEqual(@as(i32, 1), sg_render_framing(null, 0, 900, 600, 1, &frame));
     try testing.expectEqual(@as(i32, 1), sg_render_framing(&full, 0, 900, 600, 1, null));
     try testing.expectEqual(@as(i32, 1), sg_render_framing(&full, 0, 0, 600, 1, &frame));
-    for ([_]i64{ 0, 2, 4, 5, 7, 9 }) |orientation| {
+    for ([_]i64{ 0, 9 }) |orientation| {
         try testing.expectEqual(@as(i32, 1), sg_render_framing(&full, 0, 900, 600, orientation, &frame));
     }
     for ([_]f64{ -46, -5, 5, 46, std.math.nan(f64) }) |degrees| {

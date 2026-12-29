@@ -21,6 +21,7 @@ import Grain
         var unsupported = [String]()
         var profile: Preset.ProfileReport?
         var lens: Preset.LensReport?
+        var estimatedColour: Bool?
     }
 
     private static func locate(_ arguments: [String], commit: Bool) async throws {
@@ -37,7 +38,7 @@ import Grain
             throw Failure("The old path is not in this project.")
         }
         if commit {
-            let updated = try project.relink(photo, to: paths[2])
+            let updated = try await project.relink(photo, to: paths[2])
             print("Updated \(updated.count) project record(s).")
         } else {
             let engine = Imaging(previews: project.previews)
@@ -117,10 +118,12 @@ import Grain
                 let folder = root.appending(path: String(index))
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
                 let written: Bool
+                var estimatedColour: Bool?
                 guard pair.matched == nil else { throw Failure("Use an explicit reference profile for this comparison.") }
                 if pair.tiff == true {
-                    try await engine.writeComparisonTIFF(photo, to: folder.appending(path: "frame-0001.tif"),
-                                                         proPhotoReference: pair.proPhotoReference.map { URL(fileURLWithPath: $0) })
+                    estimatedColour = try await engine.writeComparisonTIFF(
+                        photo, to: folder.appending(path: "frame-0001.tif"),
+                        proPhotoReference: pair.proPhotoReference.map { URL(fileURLWithPath: $0) })
                     written = true
                 } else {
                     var options = ExportOptions()
@@ -131,7 +134,7 @@ import Grain
                     written = report.written.count == 1
                 }
                 result = Result(index: index, written: written,
-                                supported: supported, unsupported: unsupported, profile: profile, lens: lens)
+                                supported: supported, unsupported: unsupported, profile: profile, lens: lens, estimatedColour: estimatedColour)
             } catch {
                 result = Result(index: index, written: false)
             }

@@ -1,6 +1,6 @@
 import Foundation
 import ImageIO
-import Grain
+@testable import Grain
 import Metal
 
 extension BrushSession {

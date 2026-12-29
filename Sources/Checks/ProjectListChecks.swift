@@ -239,8 +239,8 @@ extension Checks {
                 return photo
             }
         }
-        try expect(try engine.projectPicture(presets(photos))?.key == picture.key, "a project keeps its picture after a preset on photos that were never opened")
-        try expect(try engine.projectPicture(presets(updated))?.key == picture.key, "and also after an update")
+        try expect(try engine.projectPicture(presets(photos))?.key == "old-" + picture.key, "the wall marks the earlier picture before Grid shows the preset")
+        try expect(try engine.projectPicture(presets(updated))?.key == "old-" + picture.key, "and also after an update")
         // Nine of eighteen days have a thumbnail with the preset. It takes the place of the one without.
         let hues = [colour(1, 0, 0), colour(0, 1, 0), colour(0, 0, 1), colour(1, 1, 0), colour(1, 0, 1), colour(0, 1, 1), colour(1, 1, 1), colour(0, 0, 0), colour(0.5, 0.5, 0.5)]
         let shoot = try presets((0..<18).map { try photo(String(format: "%02x", $0 + 16), day: $0 + 1, size: (640, 427), hues[$0 / 2]) })

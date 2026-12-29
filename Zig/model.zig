@@ -141,6 +141,7 @@ const Model = struct {
     digests: std.StringHashMapUnmanaged(usize) = .empty,
     matched: usize = 0,
     next: u64 = 1,
+    append_from: u64 = std.math.maxInt(u64),
     copies: usize = 0,
     groups: std.AutoHashMapUnmanaged(StackID, Group) = .empty,
     expanded: std.AutoHashMapUnmanaged(StackID, void) = .empty,
@@ -210,9 +211,8 @@ const Model = struct {
 
 // A catalogue can identify a camera and a container without mounting the
 // drive. Only the decoder can verify compression, crop and file integrity.
-export fn sg_camera_tuned_in(camera: [*:0]const u8, format: [*:0]const u8) u16 {
-    const record = @import("camera_profiles.zig").find(std.mem.span(camera), std.mem.span(format)) orelse return 0;
-    return record.since;
+export fn sg_camera_tuned(camera: [*:0]const u8, format: [*:0]const u8) bool {
+    return @import("camera_profiles.zig").find(std.mem.span(camera), std.mem.span(format)) != null;
 }
 
 export fn sg_model_create() ?*Model {
@@ -485,14 +485,24 @@ fn foldGroups(m: *Model, slots: []usize) !usize {
     return n;
 }
 
+// Identities survive edits, removal and Undo. A later header must not
+// insert an earlier shot under the pointer while the photographer culls.
+export fn sg_model_append_new(m: *Model, append: bool) void {
+    m.append_from = if (append) @min(m.next, m.append_from) else std.math.maxInt(u64);
+}
+
 const Sort = struct {
+    append_from: u64,
     photos: []const Photo,
     order: u8,
     fn less(s: Sort, a: usize, b: usize) bool {
         const x = s.photos[a];
         const y = s.photos[b];
         return switch (s.order) {
-            1 => std.mem.lessThan(u8, x.text(x.row.capture), y.text(y.row.capture)),
+            1 => if (x.id >= s.append_from or y.id >= s.append_from)
+                x.id < y.id
+            else
+                std.mem.lessThan(u8, x.text(x.row.capture), y.text(y.row.capture)),
             else => x.row.rating > y.row.rating,
         };
     }
@@ -562,7 +572,7 @@ export fn sg_model_query(m: *Model, q: Query, bytes: [*]const u8, ranges: [*]con
         n += 1;
     }
     if (facet < 0) {
-        if (q.ordering != 0) std.mem.sort(usize, slots[0..n], Sort{ .photos = m.photos.items, .order = q.ordering }, Sort.less);
+        if (q.ordering != 0) std.mem.sort(usize, slots[0..n], Sort{ .photos = m.photos.items, .order = q.ordering, .append_from = m.append_from }, Sort.less);
         for (slots[0..n], 0..) |slot, i| m.photos.items[slot].visible = i;
         m.matched = n;
         n = foldGroups(m, slots[0..n]) catch @panic("out of memory");

@@ -1,24 +1,28 @@
-// Horizontal lossless JPEG predictor for 14- and 16-bit camera mosaics (T.81 Annex H).
+// Lossless JPEG prediction for 14- and 16-bit camera mosaics (T.81 Annex H).
 const std = @import("std");
 const pages = @import("pages.zig");
 
 pub const Code = struct {
     total: u5 = 0,
-    category: u4 = 0,
+    category: u5 = 0,
 
     pub fn init(bits: usize, category: u8) Code {
-        return .{ .total = @intCast(bits + category), .category = @intCast(category) };
+        return .{ .total = @intCast(if (category == 16) bits else bits + category), .category = @intCast(category) };
     }
 };
 
 // The 14-bit cameras use every category. Converted 16-bit DNGs have
-// sparse tables and no category 16 escape. Bound code lengths per layout.
+// sparse tables, sometimes with a category 16 escape. Bound code lengths per layout.
 pub fn table(comptime max_bits: u4, comptime precision: u5, data: []const u8, lut: *[1 << max_bits]Code) !void {
+    try buildTable(max_bits, precision, data, lut, false);
+}
+
+fn buildTable(comptime max_bits: u4, comptime precision: u5, data: []const u8, lut: *[1 << max_bits]Code, comptime predictor6: bool) !void {
     if (data.len < 17) return error.InvalidTable;
     @memset(lut, .{});
     var cursor: usize = 0;
     var symbol: usize = 16;
-    var seen: [@min(precision + 1, 16)]bool = @splat(false);
+    var seen: [precision + 1]bool = @splat(false);
     for (data[0..16], 1..) |count, bits| {
         if (count == 0) continue;
         if (bits > max_bits) return error.UnsupportedTable;
@@ -26,7 +30,10 @@ pub fn table(comptime max_bits: u4, comptime precision: u5, data: []const u8, lu
         for (0..count) |_| {
             if (symbol == data.len or cursor + size > lut.len) return error.InvalidTable;
             const k = data[symbol];
-            if (k >= seen.len or seen[k]) return error.InvalidTable;
+            // Some single-component scans assign the final all-ones
+            // code to zero as well as the ordinary zero category.
+            const terminal_zero = predictor6 and k == 0 and cursor + size == lut.len;
+            if (k >= seen.len or (seen[k] and !terminal_zero)) return error.InvalidTable;
             seen[k] = true;
             @memset(lut[cursor..][0..size], Code.init(bits, k));
             cursor += size;
@@ -34,11 +41,11 @@ pub fn table(comptime max_bits: u4, comptime precision: u5, data: []const u8, lu
         }
     }
     if (symbol != data.len) return error.InvalidTable;
-    if (precision >= 15 and (!seen[15] or cursor == lut.len)) return error.InvalidTable;
+    if (precision >= 15 and cursor == lut.len) return error.InvalidTable;
 }
 
 // Keep the next prefix in the high bits, zero-padded only for the
-// final lookup. A complete symbol (prefix plus amplitude) fits in 30 bits.
+// final lookup. A complete symbol (prefix plus amplitude) fits in 31 bits.
 pub const Scan = struct {
     rest: []const u8,
     buffer: u64 = 0,
@@ -76,13 +83,20 @@ pub const Scan = struct {
 
     pub inline fn difference(self: *Scan, comptime stuffed: bool, comptime max_bits: u4, comptime amplitude: u5, lut: *const [1 << max_bits]Code) !i32 {
         try self.fill(stuffed, @as(u6, max_bits) + amplitude);
-        const code = lut[self.buffer >> (0 -% @as(u6, max_bits))];
+        var code = lut[self.buffer >> (0 -% @as(u6, max_bits))];
         if (code.total == 0) return error.InvalidCode;
+        // DNG 1.0 stores sixteen amplitude bits even for category 16.
+        if (amplitude == 16 and code.category == 16) code.total += 16;
         if (code.total > self.available) return error.Truncated;
         const tail: u32 = @truncate(self.buffer >> (0 -% @as(u6, code.total)));
         self.buffer <<= code.total;
         self.available -= code.total;
-        const mask = (@as(u32, 1) << code.category) - 1;
+        // T.81 H.1.2.2 gives -32768 a prefix but no amplitude bits.
+        if (amplitude == 15 and code.category == 16) return -32768;
+        // The 14-bit tables exclude category 16. Preserve the four-bit
+        // shift bound so a decoded difference always fits in i16.
+        const category = if (amplitude == 14) @as(u4, @truncate(code.category)) else code.category;
+        const mask = (@as(u32, 1) << category) - 1;
         const bits: i32 = @intCast(tail & mask);
         return if (bits <= mask / 2) bits - @as(i32, @intCast(mask)) else bits;
     }
@@ -91,6 +105,24 @@ pub const Scan = struct {
         if (self.rest.len != 0 or self.available > 7 or @clz(~self.buffer) < self.available) return error.InvalidPadding;
     }
 };
+
+// Single-component, 14-bit predictor 6 (T.81 H.1). JPEG row boundaries
+// govern prediction even when the DNG strip has a different aspect ratio.
+pub fn predict6(dc: []const u8, entropy: []const u8, width: usize, pixels: []u16) !void {
+    if (width == 0 or pixels.len == 0 or pixels.len % width != 0) return error.InvalidDimensions;
+    var lut: [1 << 15]Code = undefined;
+    try buildTable(15, 14, dc, &lut, true);
+    var reader = Scan{ .rest = entropy };
+    for (pixels, 0..) |*v, i| {
+        const prediction: i32 = if (i == 0) 8192 else if (i < width) pixels[i - 1] else if (i % width == 0) pixels[i - width] else @as(i32, pixels[i - width]) + @divFloor(@as(i32, pixels[i - 1]) - pixels[i - width - 1], 2);
+        const value = prediction + try reader.difference(true, 15, 14, &lut);
+        if (value < 0 or value >= 16384) return error.InvalidSample;
+        v.* = @intCast(value);
+    }
+    // With an all-ones zero code the encoder pads the last byte with zeros.
+    if (lut[lut.len - 1].total != 0 and reader.rest.len == 0 and reader.available <= 7 and reader.buffer == 0) return;
+    try reader.finish();
+}
 
 // One shared DC table and predictor 1. The caller checks the frame and scan
 // headers. Width counts interleaved samples in one JPEG row, before reordering.
@@ -103,19 +135,22 @@ pub fn decodeScan14(
     height: usize,
     pixels: []u16,
 ) !void {
-    return decodeScan(max_bits, 14, components, 1, .{dc}, entropy, width, height, pixels);
+    return decodeScan(max_bits, 14, components, 1, .ones, .{dc}, entropy, width, height, pixels);
 }
+
+pub const Padding = enum { ones, uniform, legacy };
 
 // Two independent, sparse DC tables in component order. The largest
 // observed code has 15 bits, and the first prediction is 32768.
 pub fn decodeScan16(
+    padding: Padding,
     dc: [2][]const u8,
     entropy: []const u8,
     width: usize,
     height: usize,
     pixels: []u16,
 ) !void {
-    return decodeScan(15, 16, 2, 2, dc, entropy, width, height, pixels);
+    return decodeScan(15, 16, 2, 2, padding, dc, entropy, width, height, pixels);
 }
 
 pub fn decodeScan(
@@ -123,6 +158,7 @@ pub fn decodeScan(
     comptime precision: u5,
     comptime components: usize,
     comptime tables: usize,
+    padding: Padding,
     dc: [tables][]const u8,
     entropy: []const u8,
     width: usize,
@@ -133,7 +169,7 @@ pub fn decodeScan(
         pixels.len % width != 0 or pixels.len / width != height) return error.InvalidDimensions;
     var lut: [tables][1 << max_bits]Code = undefined;
     for (dc, &lut) |data, *codes| try table(max_bits, precision, data, codes);
-    return horizontal(.jpeg, max_bits, precision, components, tables, &lut, entropy, width, pixels);
+    return horizontal(.jpeg, max_bits, precision, components, tables, &lut, entropy, width, pixels, padding);
 }
 
 const Layout = enum {
@@ -153,10 +189,10 @@ const Layout = enum {
 // of the same phase. F0 stores literal 0xff bytes and rejects zero.
 pub fn decodeF0(lut: *const [256]Code, bytes: []const u8, width: usize, pixels: []u16) !void {
     if (width == 0 or width % 2 != 0 or pixels.len % width != 0) return error.InvalidDimensions;
-    return horizontal(.nef, 8, 14, 2, 1, &.{lut.*}, bytes, width, pixels);
+    return horizontal(.nef, 8, 14, 2, 1, &.{lut.*}, bytes, width, pixels, .ones);
 }
 
-fn horizontal(comptime layout: Layout, comptime max_bits: u4, comptime precision: u5, comptime components: usize, comptime tables: usize, lut: *const [tables][1 << max_bits]Code, entropy: []const u8, width: usize, pixels: []u16) !void {
+fn horizontal(comptime layout: Layout, comptime max_bits: u4, comptime precision: u5, comptime components: usize, comptime tables: usize, lut: *const [tables][1 << max_bits]Code, entropy: []const u8, width: usize, pixels: []u16, padding: Padding) !void {
     if (precision == 14 and scanDeltas(layout == .jpeg, max_bits, 0, lut, entropy, @ptrCast(pixels), null)) {
         return predictRows(layout, components, width, pixels);
     }
@@ -169,13 +205,29 @@ fn horizontal(comptime layout: Layout, comptime max_bits: u4, comptime precision
         var x: usize = 0;
         while (x < width) : (x += components) {
             inline for (0..components) |c| {
-                const value = prior[c] + try reader.difference(layout == .jpeg, max_bits, @min(precision, 15), &lut[c % tables]);
-                if (value < @intFromBool(layout == .nef) or value >= 1 << precision) return error.InvalidSample;
-                prior[c] = @intCast(value);
+                const delta = if (precision == 16 and padding == .legacy)
+                    try reader.difference(true, max_bits, 16, &lut[c % tables])
+                else
+                    try reader.difference(layout == .jpeg, max_bits, @min(precision, 15), &lut[c % tables]);
+                const value = prior[c] + delta;
+                if (precision == 16) {
+                    prior[c] = @truncate(@as(u32, @bitCast(value)));
+                } else {
+                    if (value < @intFromBool(layout == .nef) or value >= 1 << precision) return error.InvalidSample;
+                    prior[c] = @intCast(value);
+                }
             }
             pixels[base + x ..][0..components].* = prior;
         }
     }
+    // Some DNG 1.0 scans end on a byte boundary and still emit a
+    // stuffed all-ones fill byte. Never accept a second byte.
+    if (padding == .legacy and
+        ((reader.rest.len == 0 and reader.available == 8 and reader.buffer == 0xff00000000000000) or
+            (reader.available == 0 and std.mem.eql(u8, reader.rest, "\xff\x00")))) return;
+    // Some DNG writers zero-fill the last byte. Only after every
+    // difference has decoded, accept fewer than eight uniform fill bits.
+    if (padding == .uniform and reader.rest.len == 0 and reader.available <= 7 and reader.buffer == 0) return;
     try reader.finish();
 }
 

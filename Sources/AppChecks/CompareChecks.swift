@@ -206,7 +206,7 @@ import SQLite3
     for (photo, byte) in [(hidden, UInt8(3)), (top, 9)] {
         let found = elsewhere.appending(path: photo.name)
         try Data([byte]).write(to: found)
-        lib.applyRelinks([photo.url: try catalogue.relink(photo, to: found)])
+        lib.applyRelinks([photo.url: try catalogue.relinkForCheck(photo, to: found)])
         let reopened = try Library(catalogue: catalogue)
         for library in [lib, reopened] {
             guard library.photos.contains(where: { $0.url == found && $0.stack == photo.stack }), library.photos.map(\.stack) == stacks,
@@ -393,6 +393,60 @@ import SQLite3
     return true
 }
 
+private func classicSQL(_ classic: URL, _ statement: String) throws {
+    var db: OpaquePointer?
+    guard sqlite3_open(classic.path, &db) == SQLITE_OK else { throw Failure("Cannot create the Lightroom catalogue") }
+    defer { sqlite3_close(db) }
+    guard sqlite3_exec(db, statement, nil, nil, nil) == SQLITE_OK else { throw Failure(String(cString: sqlite3_errmsg(db))) }
+}
+
+@MainActor func classicFixture(_ base: URL, count: Int = 3, edits: String = "") throws -> URL {
+    let classic = base.appending(path: "Test.lrcat")
+    try FileManager.default.createDirectory(at: base.appending(path: "DCIM"), withIntermediateDirectories: true)
+    _ = try writeBurst(1...count, minute: 10, in: base)
+    var statement = """
+      CREATE TABLE Adobe_variablesTable(name,value);
+      INSERT INTO Adobe_variablesTable VALUES('Adobe_DBVersion','1504001');
+      CREATE TABLE AgLibraryRootFolder(id_local,absolutePath);
+      INSERT INTO AgLibraryRootFolder VALUES(1,'\(base.path.replacingOccurrences(of: "'", with: "''"))/');
+      CREATE TABLE AgLibraryFolder(id_local,rootFolder,pathFromRoot);
+      INSERT INTO AgLibraryFolder VALUES(1,1,'DCIM/');
+      CREATE TABLE AgLibraryFile(id_local,folder,baseName,extension);
+      CREATE TABLE Adobe_images(id_local,id_global,rootFile,masterImage,rating,pick,colorLabels,captureTime,fileWidth,fileHeight,orientation,copyName);
+      CREATE TABLE AgLibraryCollection(id_local,name,creationId,systemOnly);
+      CREATE TABLE AgLibraryCollectionImage(image,collection);
+      CREATE TABLE Adobe_imageDevelopSettings(hasDevelopAdjustmentsEx,hasDevelopAdjustments,hasMasks,hasBigData,hasRetouch,image,text);
+      CREATE TABLE Adobe_libraryImageDevelopSnapshot(image);
+      CREATE TABLE Adobe_libraryImageDevelopHistoryStep(image);
+      CREATE TABLE AgLibraryFolderStack(stack);
+      CREATE TABLE AgLibraryCollectionStack(stack);
+      CREATE TABLE AgLibraryDuplicateStack(stack);
+      CREATE TABLE AgLibraryKeywordImage(image);
+      CREATE TABLE AgLibraryIPTC(caption);
+      CREATE TABLE Adobe_AdditionalMetadata(xmp);
+      """
+    for i in 1...count {
+        statement += "INSERT INTO AgLibraryFile VALUES(\(i),1,'10-0\(i)','jpg');"
+        statement += "INSERT INTO Adobe_images VALUES(\(i),'\(i)',\(i),NULL,0,0,NULL,'2026-04-20T05:10:00',24,16,'AB',NULL);"
+    }
+    try classicSQL(classic, statement + edits)
+    return classic
+}
+
+extension Stage {
+    func importClassic(_ classic: URL, _ button: String) throws {
+        lib.reviewClassic(classic)
+        try waitFor("Lightroom's catalogue was not read") { lib.job == nil }
+        guard lib.error == nil, lib.classicPlan?.count ?? 0 > 0 else { throw Failure("Nothing to import: \(lib.error ?? "")") }
+        try waitFor("No \(button)") { spoken.contains(button) }
+        try click(button)
+        try waitFor("\(button) did not finish") { lib.job == nil && lib.classicDone }
+        try waitFor("No Show in Library") { spoken.contains("Show in Library") }
+        try click("Show in Library")
+        try waitFor("The photos were not read") { lib.job == nil && !lib.photos.contains(where: \.needsDetails) }
+    }
+}
+
 /// Whatever selects a photo by its identity opens its stack. A key never reaches a photo that the grid hides.
 @MainActor func checkHiddenPhotos(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
@@ -401,7 +455,6 @@ import SQLite3
     for folder in [base.appending(path: "DCIM"), out] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
     let first = base.appending(path: "first.jpg")
     try workspaceJPEG().write(to: first)
-    _ = try writeBurst(1...3, minute: 10, in: base)
     let stage = try Stage(base.appending(path: "Project"), photo: first)
     defer { stage.close() }
     let lib = stage.lib
@@ -432,57 +485,15 @@ import SQLite3
     func attempt(_ body: () throws -> Void) { do { try body() } catch { failures.append(error.localizedDescription) } }
 
     // Edits from a second Lightroom import reach a frame inside a closed stack.
-    let classic = base.appending(path: "Test.lrcat")
-    var db: OpaquePointer?
-    guard sqlite3_open(classic.path, &db) == SQLITE_OK else { throw Failure("Cannot create the Lightroom catalogue") }
-    defer { sqlite3_close(db) }
-    func sql(_ statement: String) throws {
-        guard sqlite3_exec(db, statement, nil, nil, nil) == SQLITE_OK else { throw Failure(String(cString: sqlite3_errmsg(db))) }
-    }
-    try sql("""
-      CREATE TABLE Adobe_variablesTable(name,value);
-      INSERT INTO Adobe_variablesTable VALUES('Adobe_DBVersion','1504001');
-      CREATE TABLE AgLibraryRootFolder(id_local,absolutePath);
-      INSERT INTO AgLibraryRootFolder VALUES(1,'\(base.path.replacingOccurrences(of: "'", with: "''"))/');
-      CREATE TABLE AgLibraryFolder(id_local,rootFolder,pathFromRoot);
-      INSERT INTO AgLibraryFolder VALUES(1,1,'DCIM/');
-      CREATE TABLE AgLibraryFile(id_local,folder,baseName,extension);
-      CREATE TABLE Adobe_images(id_local,id_global,rootFile,masterImage,rating,pick,colorLabels,captureTime,fileWidth,fileHeight,orientation,copyName);
-      CREATE TABLE AgLibraryCollection(id_local,name,creationId,systemOnly);
-      CREATE TABLE AgLibraryCollectionImage(image,collection);
-      CREATE TABLE Adobe_imageDevelopSettings(hasDevelopAdjustmentsEx,hasDevelopAdjustments,hasMasks,hasBigData,hasRetouch,image,text);
-      CREATE TABLE Adobe_libraryImageDevelopSnapshot(image);
-      CREATE TABLE Adobe_libraryImageDevelopHistoryStep(image);
-      CREATE TABLE AgLibraryFolderStack(stack);
-      CREATE TABLE AgLibraryCollectionStack(stack);
-      CREATE TABLE AgLibraryDuplicateStack(stack);
-      CREATE TABLE AgLibraryKeywordImage(image);
-      CREATE TABLE AgLibraryIPTC(caption);
-      CREATE TABLE Adobe_AdditionalMetadata(xmp);
-      """)
-    for i in 1...3 {
-        try sql("INSERT INTO AgLibraryFile VALUES(\(i),1,'10-0\(i)','jpg')")
-        try sql("INSERT INTO Adobe_images VALUES(\(i),'\(i)',\(i),NULL,0,0,NULL,'2026-04-20T05:10:00',24,16,'AB',NULL)")
-    }
-    func importClassic(_ button: String) throws {
-        lib.reviewClassic(classic)
-        try waitFor("Lightroom's catalogue was not read") { lib.job == nil }
-        guard lib.error == nil, lib.classicPlan?.count ?? 0 > 0 else { throw Failure("Nothing to import: \(lib.error ?? "")") }
-        try waitFor("No \(button)") { stage.spoken.contains(button) }
-        try stage.click(button)
-        try waitFor("\(button) did not finish") { lib.job == nil && lib.classicDone }
-        try waitFor("No Show in Library") { stage.spoken.contains("Show in Library") }
-        try stage.click("Show in Library")
-        try waitFor("The photos were not read") { lib.job == nil && !lib.photos.contains(where: \.needsDetails) }
-    }
-    try importClassic("Import 3 photos")
+    let classic = try classicFixture(base)
+    try stage.importClassic(classic, "Import 3 photos")
     try stage.photoHasKeys(after: "Import from Lightroom")
     lib.selected = try [id("10-01.jpg"), id("10-02.jpg"), id("10-03.jpg")]
     lib.current = try id("10-01.jpg")
     try stage.key(5, "g", .command)
     guard lib.visible.count == 2 else { throw Failure("⌘G does not stack the Lightroom photos: \(stage.state)") }
-    try sql("INSERT INTO Adobe_imageDevelopSettings VALUES(1,NULL,0,0,NULL,2,'s={ProcessVersion=\"15.4\", Exposure2012=2}')")
-    try importClassic("Import Edits")
+    try classicSQL(classic, "INSERT INTO Adobe_imageDevelopSettings VALUES(1,NULL,0,0,NULL,2,'s={ProcessVersion=\"15.4\", Exposure2012=2}')")
+    try stage.importClassic(classic, "Import Edits")
     attempt { try reaches(["10-02.jpg"], "Show in Library after Import Edits") }
 
     attempt {

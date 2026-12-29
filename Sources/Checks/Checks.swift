@@ -1,6 +1,6 @@
 import CoreGraphics
 import Foundation
-import Grain
+@testable import Grain
 import ImageIO
 import UniformTypeIdentifiers
 
@@ -224,9 +224,8 @@ import UniformTypeIdentifiers
 
         let dng = try standIn(jpeg, at: jpeg.url.deletingPathExtension().appendingPathExtension("DNG"))
         let cr3 = try standIn(plain, at: other.appending(path: "sample.CR3"))
-        try await lightroomDelivery(cr3, engine: engine, folder: folder)
+        try await dngReplacement(dng, engine: engine, folder: folder)
         try await lightroomThroughAdd(cr3, engine: engine, folder: folder)
-        try await lightroomOriginals(engine, folder: folder)
         var large = try standIn(plain, at: plain.url.deletingPathExtension().appendingPathExtension("DNG"), size: (9520, 6336))
         var small = plain
         small.edits = Edits()
@@ -600,7 +599,9 @@ import UniformTypeIdentifiers
                 return try await brushChecks()
             }
             // Neither half reads what the other made. FLOWSTATE_PART=0/2 runs the pictures and the rendering versions, 1/2 the files.
-            switch ProcessInfo.processInfo.environment["FLOWSTATE_PART"] {
+            let part = ProcessInfo.processInfo.environment["FLOWSTATE_PART"]
+            if part != "0/2" { try await silentReadChecks() }
+            switch part {
             case nil:
                 async let pictures: Void = pictureChecks()
                 try await fileChecks()

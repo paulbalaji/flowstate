@@ -78,7 +78,7 @@ extension Checks {
         try bytes.write(to: twin)
         try expect(try await audit.review(rows).issues == [source: .offline], "returning a file clears only its own issue")
 
-        try catalogue.relink(proof, to: moved)
+        try await catalogue.relink(proof, to: moved)
         try changed.write(to: source)
         let reopened = try Catalogue.project(project, cache: folder).load()
         let current = try await audit.review(reopened).issues

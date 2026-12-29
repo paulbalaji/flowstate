@@ -29,7 +29,8 @@ typedef struct {
 size_t sg_masks_count(const struct sg_masks *set);
 // False when no mask would change a pixel. Then develop without the set.
 bool sg_masks_active(const struct sg_masks *set);
-bool sg_masks_change_exposure(const struct sg_masks *set);
+bool sg_masks_change_exposure(const struct sg_masks *set, bool lower_only);
+bool sg_masks_same_coverage(const struct sg_masks *a, const struct sg_masks *b, size_t mask);
 bool sg_masks_item(const struct sg_masks *set, size_t mask, sg_mask_item *out);
 // width and height are the photo's upright size before crop. Imported shapes need it.
 bool sg_masks_part(const struct sg_masks *set, size_t mask, size_t part, size_t width, size_t height, sg_mask_part *out);
@@ -101,6 +102,8 @@ int32_t sg_masks_node(const struct sg_masks *, sg_mask_action, size_t mask, size
                        uint32_t combine, const sg_brush_node *, struct sg_masks **out, size_t *selected, size_t *index);
 bool sg_brush_bind(struct sg_masks *, const sg_brush_book *, uint32_t w, uint32_t h,
                    const uint8_t *rgba, sg_brush_drag *live);
+bool sg_brush_bind_layer(struct sg_masks *, const sg_brush_book *, uint32_t w, uint32_t h,
+                         const uint8_t *rgba, size_t mask);
 void sg_brush_changed(struct sg_masks *);
 
 // Make a changed copy of a set, or of no masks when set is NULL. On success the

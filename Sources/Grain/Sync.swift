@@ -106,7 +106,7 @@ extension Edits {
     // shifts from its own white balance. Neither pair transfers to the other.
     package func applying(to photos: [Photo], fromRaw: Bool, groups: Set<EditGroup>, previous: Edits?,
                           preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil, preset: Bool = false,
-                          asShot: (Photo) -> WhiteBalance? = { _ in nil }) throws -> (edits: [Edits], skipped: Int) {
+                          asShot: (Photo) -> WhiteBalance? = { _ in nil }) throws -> (changes: [Transfer], skipped: Int) {
         var targets = photos.map(\.edits), protected = preservingBalance
         // As Shot has no stored axes. A single slider needs the recipient's
         // other value. Never open a RAW on the main thread to find it.
@@ -156,22 +156,22 @@ extension Edits {
             prior.setCrop(prior.cropFrame(photo: size).turned(to: angle))
             return prior.framing == framing && prior.crop == crop
         }
-        if angleOnly() {
+        let levelled = angleOnly()
+        if levelled {
             for i in photos.indices {
                 guard let size = photos[i].cropSize else { continue }
                 let shown = values[i].turns % 2 == 0 ? size : CGSize(width: size.height, height: size.width)
                 let own = photos[i].edits.cropFrame(photo: shown)
                 values[i].setCrop(own.turned(to: angle))
             }
-        } else if let origin, previous.map({ $0.framing != framing }) ?? groups.contains(.crop) {
-            for i in photos.indices {
-                var item = photos[i]
-                item.edits = values[i]
-                item.adoptCrop(from: origin)
-                values[i] = item.edits
-            }
         }
-        return (values, skipped)
+        let copiedCrop = previous.map { $0.framing != framing } ?? groups.contains(.crop)
+        let transfers = photos.indices.map { i in
+            let target = photos[i]
+            return target.edits.receiving(values[i], upright: target.uprightSize,
+                                          cropFrom: copiedCrop && !levelled && target.cropSize != nil ? origin : nil)
+        }
+        return (transfers, skipped)
     }
 
     private func applying(to targets: [Edits], groups: Set<EditGroup> = [], previous: Edits? = nil) throws -> [Edits] {
@@ -203,11 +203,29 @@ extension Edits {
         return results
     }
 
-    package mutating func apply(_ source: Edits, groups: Set<EditGroup>) {
+    package mutating func reset(_ groups: Set<EditGroup>) {
+        apply(Edits(), groups: groups)
+    }
+
+    package mutating func restoreCrop(_ source: Edits) {
+        apply(source, groups: [.crop])
+    }
+
+    package mutating func restoreColourNoise(_ source: Edits) {
+        apply(source, groups: [.colorNoise])
+    }
+
+    package func sameRepairGeometry(as other: Edits) -> Bool {
+        var geometry = self
+        geometry.apply(other, groups: [.crop, .transform, .rotation, .distortion, .profile, .heal])
+        return geometry == self
+    }
+
+    mutating func apply(_ source: Edits, groups: Set<EditGroup>) {
         if let updated = try? source.applying(to: [self], groups: groups).first { self = updated }
     }
 
-    package mutating func sync(from previous: Edits, to current: Edits) {
+    mutating func sync(from previous: Edits, to current: Edits) {
         if let updated = try? current.applying(to: [self], previous: previous).first { self = updated }
     }
 }

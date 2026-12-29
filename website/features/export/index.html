@@ -71,10 +71,11 @@
       <h2 id="formats-title">Formats and files</h2>
       <ul>
         <li><strong>TIFF</strong> 16-bit with your edits, in ProPhoto RGB, Display P3 or sRGB.</li>
-        <li><strong>RAW</strong> An exact copy of the original. To include your edits, <a href="/features/lightroom-export/">export for Lightroom</a>.</li>
+        <li><strong>Original RAW</strong> The copy keeps location data. Tick Include corrected capture time to save a correction inside a DNG copy or in an XMP file beside another RAW copy.</li>
+        <li><strong>Virtual copies</strong> In 0.10.0, export a RAW and its copies together, one after another. New JPEG and TIFF files can share the work of opening the RAW if Colour under Noise Reduction is the same and none has brush strokes.</li>
         <li><strong>Long edge</strong> Set the size in pixels. flowstate doesn’t enlarge smaller photos.</li>
         <li><strong>Names</strong> Keep the original names or add a prefix and a number. You see an example as you type.</li>
-        <li><strong>If a file exists</strong> Skip it, add a number or replace it. flowstate asks before it replaces anything.</li>
+        <li><strong>If a file exists</strong> Skip it, add a number or replace it. flowstate asks before it replaces anything. Replace skips a moved or linked original if its contents still match the project.</li>
         <li><strong>Private details</strong> JPEGs and TIFFs leave out location, camera details and Develop settings. You choose whether they include credit, copyright and keywords.</li>
       </ul>
     </section>
@@ -82,6 +83,7 @@
     <section class="prose" id="after" aria-labelledby="after-title">
       <h2 id="after-title">After the export</h2>
       <div>
+        <p>Export checks every folder in the project to protect your originals. It <a href="/features/projects/#drives">waits for a sleeping drive</a> even if you haven’t selected any photos on it.</p>
         <p>You can keep editing while flowstate exports. The line under Export shows how far it is. Click Export to see more or to stop.</p>
         <p>Under After export, choose Finder or any app. It gets all finished JPEGs or TIFFs together. Check how that app saves, because it may change the files.</p>
         <p>To repeat an export with other photos, choose File → Export Again or press ⌥⇧⌘E. It uses the same folder, settings and app.</p>
@@ -92,7 +94,6 @@
       <h2 id="more-title">Read next</h2>
       <ul>
         <li><strong><a href="/features/find-exported-edit/">Find the edit behind an export</a></strong> Start from a JPEG you delivered.</li>
-        <li><strong><a href="/features/lightroom-export/">Take edits to Lightroom</a></strong> RAW copies with your crop and supported edits.</li>
         <li><strong><a href="/shortcuts/#export">Shortcuts</a></strong> The keys in Import and Export.</li>
       </ul>
     </section>

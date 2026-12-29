@@ -3,6 +3,36 @@ import Grain
 import ImageIO
 
 extension Checks {
+    static func dngReplacement(_ photo: Photo, engine: Imaging, folder: URL) async throws {
+        let out = folder.appending(path: "Replace DNG")
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let copy = out.appending(path: photo.url.lastPathComponent)
+        var options = ExportOptions()
+        (options.format, options.conflict) = (.raw, .replace)
+        for edited in [false, true] {
+            let xml = """
+            <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:HasCrop="False" \(edited ? #"c:Exposure2012="+1.50""# : "")/>
+            </r:RDF>
+            """
+            // Little-endian IFD with XMP at byte 38 and DNGVersion 1.4.
+            guard let size = UInt8(exactly: xml.utf8.count) else { throw Failure("DNG fixture is too large") }
+            let previous = Data([73, 73, 42, 0, 8, 0, 0, 0, 2, 0,
+                                 188, 2, 1, 0, size, 0, 0, 0, 38, 0, 0, 0,
+                                 18, 198, 1, 0, 4, 0, 0, 0, 1, 4, 0, 0, 0, 0, 0, 0]) + Data(xml.utf8)
+            try previous.write(to: copy)
+            let batch = try await engine.prepareExport([photo], catalogue: [photo], folder: out, options: options) { _ in throw POSIXError(.ENOTSUP) }
+            try expect(batch.replacements == [copy.lastPathComponent] && batch.replacedEdits == (edited ? 1 : 0),
+                       "Replace warns only for a DNG with edits")
+            if edited {
+                let result = try await engine.export(batch)
+                let backup = out.appending(path: copy.deletingPathExtension().lastPathComponent + "-2.DNG")
+                try expect(try result.first?.retainedPrevious == true && Data(contentsOf: backup) == previous &&
+                           Data(contentsOf: copy) == Data(contentsOf: photo.url), "Replace keeps the edited DNG intact without a Trash")
+            }
+        }
+    }
+
     @MainActor static func deliveryCredit(_ source: Photo, engine: Imaging, folder: URL) async throws {
         let tagged = folder.appending(path: "location.jpg")
         guard let input = CGImageSourceCreateWithURL(source.url as CFURL, nil),
@@ -213,7 +243,7 @@ extension Checks {
                 if change == .moved { try files.removeItem(at: target); try files.moveItem(at: previous, to: target) }
                 else { try files.removeItem(at: previous) }
                 camera = target
-                try db.relink(old, to: camera)
+                try await db.relink(old, to: camera)
             case .distinctCase:
                 camera = root.appending(path: "CAFÉ-0001.JPG")
                 try original.write(to: camera, options: .withoutOverwriting)
@@ -255,11 +285,11 @@ extension Checks {
                 case 1: try db.save([camera])
                 case 2:
                     try files.removeItem(at: camera.url)
-                    camera = try db.relink(camera, to: targets[2])[0]
+                    camera = try await db.relink(camera, to: targets[2])[0]
                 case 3:
                     try files.removeItem(at: targets[3])
                     try files.moveItem(at: camera.url, to: targets[3])
-                    camera = try db.relink(camera, to: targets[3])[0]
+                    camera = try await db.relink(camera, to: targets[3])[0]
                 default: break
                 }
             } catch { errorDuringChange = error }
@@ -318,11 +348,59 @@ extension Checks {
                    "Skip and Add a number still deliver safely without listing the folder")
     }
 
+    // Moving a photo in Finder leaves the project with its old path, in a folder that still exists.
+    // That folder can also become a link to the new one, in the moment before a file is replaced.
+    @MainActor static func misplacedOriginalChecks(_ source: Photo, engine: Imaging, folder: URL) async throws {
+        let files = FileManager.default
+        for raw in [false, true] {
+            let root = folder.appending(path: "Misplaced-\(raw)")
+            let db = try Catalogue.fixture(at: root)
+            func make(_ name: String) throws -> URL {
+                let url = root.appending(path: name, directoryHint: .isDirectory)
+                try files.createDirectory(at: url, withIntermediateDirectories: false)
+                return url
+            }
+            let name = raw ? "DSC_0001.dng" : "DSC_0001.jpg"
+            let shoot = try make("Shoot").appending(path: name), chosen = try make("Chosen"), later = try make("Later").appending(path: name)
+            if raw {
+                try noisyDNG.write(to: shoot)
+                try (noisyDNG + [0, 0]).write(to: later)
+            } else {
+                try fixture(at: shoot, stripes: true)
+                try fixture(at: later, stripes: false)
+            }
+            let bytes = try Data(contentsOf: shoot)
+            let first = try await engine.ingest(shoot), second = try await engine.ingest(later)
+            try db.save([first, second])
+            func export(_ photo: Photo) async throws -> (asked: [String], report: DeliveryReport) {
+                var options = ExportOptions()
+                (options.format, options.includeLightroomEdits) = (raw ? .raw : .jpeg, false)
+                options.conflict = .replace
+                let batch = try await engine.prepareExport([photo], catalogue: [first, second], folder: chosen, options: options) {
+                    try FileManager.default.removeItem(at: $0)
+                }
+                return (batch.replacements, try await engine.export(batch, journal: Catalogue.Journal(db))[0])
+            }
+            let target = chosen.appending(path: name)
+            // An earlier export makes way for the same photo and for another one.
+            for photo in [first, first, second, first] { _ = try await export(photo) }
+            let other = try await export(second)
+            try expect(other.asked == [name] && other.report.written == [target], "Replace takes an earlier export, RAW \(raw)")
+            try files.removeItem(at: target)
+            try files.moveItem(at: shoot, to: target)
+            let moved = try await export(second)
+            try expect(try moved.asked.isEmpty && moved.report.written.isEmpty && Data(contentsOf: target) == bytes &&
+                       moved.report.skipped == [name + " · Original photo protected."],
+                       "Replace protects an original that was moved in Finder, RAW \(raw)")
+        }
+    }
+
     static func conflictChecks(_ source: Photo, engine: Imaging, folder: URL) async throws {
         let files = FileManager.default
         try await retryOriginalChecks(source, engine: engine, folder: folder)
         try await liveOriginalChecks(source, engine: engine, folder: folder)
         try await linkedOriginalChecks(source, engine: engine, folder: folder)
+        try await misplacedOriginalChecks(source, engine: engine, folder: folder)
         let root = folder.appending(path: "conflicts")
         try files.createDirectory(at: root, withIntermediateDirectories: false)
         let existing = root.appending(path: "Job-0001.jpg")

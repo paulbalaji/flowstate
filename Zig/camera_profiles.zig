@@ -1,6 +1,7 @@
 // Computed from Weta Digital sensor measurements and scitech reflectances
 // (rawtoaces-data, Apache-2.0) with the CIE 1931 observer (CC BY 4.0).
-// Regenerate with Scripts/camera_matrices.py. See docs/camera-profiles.md.
+// Regenerate the base matrices with Scripts/camera_matrices.py. The original
+// α7 red correction comes from chart photographs. See docs/camera-profiles.md.
 const Profile = @import("dcp.zig").Profile;
 
 // Mean XYZ-to-camera pair across the 12 sensors in camera_matrices.py.
@@ -9,6 +10,18 @@ pub const all_sensors = Profile{
     .matrix1 = .{ 0.84878901, -0.18168294, -0.04328118, -0.56109606, 1.46828932, 0.41587506, -0.11577281, 0.23822130, 0.88324864 },
     .matrix2 = .{ 0.58047530, -0.06501002, -0.06675683, -0.53353144, 1.23577491, 0.25062221, -0.17977227, 0.28380694, 0.61110271 },
     .model = "All sensors",
+    .illuminant1 = 17,
+    .illuminant2 = 21,
+};
+
+// Average the four measured Sony sensors after balancing each to white.
+pub const arw_red = [2]f64{ 0.05, -0.15 };
+pub const arw = Profile{
+    .matrix1 = .{ 0.72479474, -0.17678943, -0.01308644, -0.57601514, 1.48367510, 0.41894708, -0.10683831, 0.20360858, 0.86820573 },
+    .matrix2 = .{ 0.49078246, -0.07634627, -0.03385411, -0.51224060, 1.19654246, 0.26662937, -0.15112854, 0.23264892, 0.60430940 },
+    .model = "Sony sensors",
+    .forward1 = .{ 0.65658411, 0.22206157, 0.08555118, 0.18888643, 0.92548997, -0.11437640, 0.10081323, -0.45745206, 1.18176142 },
+    .forward2 = .{ 0.86460399, 0.11424313, -0.01465026, 0.36788279, 0.92418279, -0.29206558, 0.04443370, -0.22763653, 1.00832542 },
     .illuminant1 = 17,
     .illuminant2 = 21,
 };
@@ -30,6 +43,27 @@ pub const a7iv = Profile{
 };
 
 // Provisional donors only. No claim that the sensors are identical.
+const a7_donor = Profile{
+    .matrix1 = .{ 0.72973145, -0.17823510, -0.00661371, -0.57521499, 1.48580825, 0.41022737, -0.11031005, 0.21144033, 0.86406107 },
+    .matrix2 = .{ 0.49564464, -0.07399150, -0.03166499, -0.51562245, 1.20837302, 0.25958699, -0.15713504, 0.24348636, 0.60249283 },
+    .exposure_offset = 1.0 / 6.0,
+    .illuminant1 = 17,
+    .illuminant2 = 21,
+};
+
+pub const Sony = struct {
+    matrices: Profile,
+    base_iso: u32 = 0,
+    // Green and blue response to excess red in balanced linear ProPhoto.
+    red: [2]f64 = @splat(0),
+
+    // Below native sensitivity the camera exposes longer at the same gain.
+    pub fn baseline(self: *const Sony, iso: u32) f64 {
+        if (iso == 0 or iso >= self.base_iso) return 0;
+        return @log2(@as(f64, @floatFromInt(iso)) / @as(f64, @floatFromInt(self.base_iso)));
+    }
+};
+
 const r6_donor = Profile{
     .matrix1 = .{ 0.89500216, -0.16303166, -0.06710031, -0.53453320, 1.43403302, 0.43014360, -0.11411165, 0.24680695, 0.91331264 },
     .matrix2 = .{ 0.61103639, -0.04514760, -0.08754632, -0.53311690, 1.23571851, 0.25031443, -0.18515499, 0.29747409, 0.63455199 },
@@ -46,16 +80,14 @@ const zr_donor = Profile{
     .illuminant2 = 21,
 };
 
-pub const Body = enum { r6, canon5d4, q3, gr3, iphone, a7iv, zr, nef };
+pub const Body = enum { r6, canon5d4, q3, gr3, iphone, a7iv, zr, dng, arw, nef };
 
 pub const Calibration = struct {
     // Catalogue identity is a shortlist, never proof a file can be read.
     model: []const u8 = "",
     format: []const u8 = "",
     converted_dng: bool = false,
-    // Rendering version of the first tuning. The original seven never
-    // had a general start. A later addition keeps both choices.
-    since: u16 = 1,
+    sony: ?Sony = null,
     // For a new layout, favour a full Fit render until measured.
     fit_iso: u32 = 0,
     estimate_floor: bool = true,
@@ -77,6 +109,14 @@ pub const telephoto = Calibration{ .exposure_ev = -1.0 / 12.0, .warm_cast = 0.5 
 // manufacturer coefficients are distributed. All other pairs use the
 // Apache-2.0 measurements and CC BY 4.0 observer credited above.
 pub const cameras = @import("std").EnumArray(Body, Calibration).init(.{
+    .arw = .{
+        .model = "ILCE-7",
+        .format = "ARW",
+        .fit_iso = 6400,
+        .noise_curve = true,
+        .sony = .{ .matrices = a7_donor, .base_iso = 100, .red = .{ 0.05, -0.15 } },
+    },
+    .dng = .{ .noise_curve = true, .estimate_floor = false },
     .q3 = .{
         .model = "Leica Q3",
         .format = "DNG",

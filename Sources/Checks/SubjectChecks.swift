@@ -1,5 +1,5 @@
 import Foundation
-import Grain
+@testable import Grain
 import ImageIO
 import Metal
 

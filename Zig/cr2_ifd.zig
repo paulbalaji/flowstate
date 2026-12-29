@@ -130,6 +130,7 @@ fn strip(data: []const u8, preview_start: usize, offset: usize, auxiliary: bool)
     const start: usize = try long(raw, 273);
     if (start < offset + 6 + raw.rows.len * 12) return error.InvalidOffset;
     raw.data = data[0..@min(start, preview_start)];
+    if (try raw.matches(256, &.{0}) or try raw.matches(257, &.{0})) return error.DamagedFile;
     const size: ?reduced_raw.Size = switch (try long(raw, 0xc6c5)) {
         1 => if (try raw.matches(256, &.{sensor_width}) and try raw.matches(257, &.{sensor_height}) and
             try raw.matches(0xc640, &.{ 1, slice_width, slice_width })) null else return error.UnsupportedCr2,

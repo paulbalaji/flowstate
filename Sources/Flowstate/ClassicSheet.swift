@@ -65,6 +65,7 @@ struct ClassicSheet: View {
                 .foregroundStyle(Color.quietInk)
             row("Included", included)
             row("Edits", edits, warning: plan.partial + plan.left > 0)
+            row("Framing left out", plan.skippedFraming.formatted(.list(type: .and)), warning: true)
             row("Left in Lightroom", left, warning: true)
             if r.mismatched > 0 {
                 Text("\(count(r.mismatched, "file")) \(r.mismatched == 1 ? "doesn’t" : "don’t") match the Lightroom catalogue.")
