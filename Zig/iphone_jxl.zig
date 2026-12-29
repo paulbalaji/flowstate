@@ -8,6 +8,10 @@ extern fn CFDataGetLength(data: Ref) isize;
 extern fn CFDataGetBytePtr(data: Ref) ?[*]const u8;
 extern fn CFRelease(value: Ref) void;
 extern fn CGImageSourceCreateWithData(data: Ref, options: ?Ref) ?Ref;
+extern const kCGImagePropertyDepth: Ref;
+extern fn CGImageSourceCopyPropertiesAtIndex(source: Ref, index: usize, options: ?Ref) ?Ref;
+extern fn CFDictionaryGetValue(dictionary: Ref, key: Ref) ?Ref;
+extern fn CFNumberGetValue(number: Ref, kind: isize, value: *i32) bool;
 extern fn CGImageSourceGetCount(source: Ref) usize;
 extern fn CGImageSourceCreateImageAtIndex(source: Ref, index: usize, options: ?Ref) ?Ref;
 extern fn CGImageGetWidth(image: Ref) usize;
@@ -28,6 +32,12 @@ pub fn decode(bytes: []const u8, side: usize, out: [][3]u16) !void {
     const source = CGImageSourceCreateWithData(data, null) orelse return error.InvalidJxl;
     defer CFRelease(source);
     if (CGImageSourceGetCount(source) != 1) return error.UnsupportedJxl;
+    // A 16-bit provider may contain expanded samples. Check the encoded depth too.
+    const properties = CGImageSourceCopyPropertiesAtIndex(source, 0, null) orelse return error.InvalidJxl;
+    defer CFRelease(properties);
+    const depth = CFDictionaryGetValue(properties, kCGImagePropertyDepth) orelse return error.UnsupportedJxl;
+    var bits: i32 = 0;
+    if (!CFNumberGetValue(depth, 3, &bits) or bits != 16) return error.UnsupportedJxl; // kCFNumberSInt32Type
     const image = CGImageSourceCreateImageAtIndex(source, 0, null) orelse return error.InvalidJxl;
     defer CFRelease(image);
     // kCGBitmapByteOrder16Little | kCGImageAlphaNoneSkipLast
@@ -79,4 +89,17 @@ test "JPEG XL ProRAW linearises stored codes and saturates past the last entry" 
     for (pixels, 0..) |pixel, i| {
         for (pixel, codes[i / 8]) |value, code| try std.testing.expectEqual(input.lut[code], value);
     }
+}
+
+test "JPEG XL refuses expanded twelve-bit codes before linearisation" {
+    if (!macos) return error.SkipZigTest;
+    // Lossless 8x8 RGB12, libjxl 0.11.1. ImageIO expands 64 to 1024 in RGB16.
+    const hex =
+        "0000000c4a584c200d0a870a00000014667479706a786c20000000006a786c2000000032" ++
+        "6a786c63ff0a416040d1220804010074004b188b154299b1cd82fe0221001c58bf77f695" ++
+        "69a58000000000000000";
+    var bytes: [hex.len / 2]u8 = undefined;
+    _ = try std.fmt.hexToBytes(&bytes, hex);
+    var pixels: [64][3]u16 = undefined;
+    try std.testing.expectError(error.UnsupportedJxl, decode(&bytes, 8, &pixels));
 }

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- flowstate reports unsupported JPEG XL bit depths in iPhone RAWs instead of showing the wrong brightness.
+
 ## [0.9.0] - 2026-12-29
 
 ### Changed
