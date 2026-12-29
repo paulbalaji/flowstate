@@ -16,7 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import loads visible photos first. Tab to a photographer and press Space to choose them. Select none clears the ticks without leaving Import.
 - In Develop and Loupe, use ← and → to move through selected photos without losing the selection. B adds just the current photo to the target collection. Back in Grid, marks apply to the whole selection.
 - Grid uses less processor time to show RAW photos after a batch edit. On Macs with at least 24 GB of memory, it finishes more high ISO photos together.
-- In Loupe at 100%, you can check focus sooner when a RAW photo has no saved preview.
+- In Loupe at 100%, you can check focus sooner as you step through photos, even when a RAW photo has no saved preview.
 - In Develop, dragging the Colour slider under Noise Reduction updates the RAW preview faster at Fit.
 - Export follows your Library selection. Use ← and → to check the photos, Tab to reach the settings and Return to export. File naming shows an example and the bottom line counts the files. Removing a photo in Export deselects it in Library too. Press ⌘Z before leaving Export to bring it back.
 - JPEGs keep full colour resolution at every quality. New exports start at 80%. Saved settings and presets keep their quality. At 92%, files can be larger than before. Display P3 and sRGB TIFFs keep more precise colours. TIFF exports use less memory and release more of it when they finish.

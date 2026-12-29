@@ -429,6 +429,7 @@ Keep Try's direct reduction. Halving the preview softens fine lines when its sho
 At 100%, Loupe checks for a saved rendering before requesting the full-size preview.
 It skips camera previews at Fit, including neighbours, because they cannot show focus at that zoom.
 At Fit, Loupe still prepares nearby photos as you step.
+Loupe can decode the camera picture while it checks the same bytes against the original's digest. It keeps the result only if the digest and file stamp both match.
 
 Grid reuses the original for a settled tile instead of opening it twice. Up to three JPEGs can draw together.
 For edited RAWs, Grid uses Develop's Metal preview to make the 2,048 px picture as soon as the shader library is ready. Until then it uses the CPU so the first tile needn't wait for compilation. Keep the JPEG for Loupe when the drive is away.

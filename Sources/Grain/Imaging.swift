@@ -630,18 +630,20 @@ package actor Imaging {
         remember(frame, at: native ? .native : .fit, limit: native ? 2 : 6)
     }
 
-    private static func focusImage(_ photo: Photo, native: Bool, on queue: isolated EngineQueue) -> CGImage? {
-        autoreleasepool {
-            let edge = max(photo.width, photo.height)
-            guard !Task.isCancelled, let stamp = try? FileStamp(photo.url), !stamp.placeholder,
-                  let data = try? verifiedOriginal(photo), !Task.isCancelled,
-                  let image = loupeJPEG(photo, data: data, edge: native ? edge : 2048),
-                  !Task.isCancelled, (try? FileStamp(photo.url)) == stamp else { return nil }
-            // A small or digitally cropped preview cannot prove focus at 100%.
-            if native && (max(image.width, image.height) != edge ||
-                          min(image.width, image.height) != min(photo.width, photo.height)) { return nil }
-            return image
-        }
+    private static func focusImage(_ photo: Photo, native: Bool, on queue: isolated EngineQueue) async -> CGImage? {
+        let edge = max(photo.width, photo.height)
+        guard !Task.isCancelled, let stamp = try? FileStamp(photo.url), !stamp.placeholder,
+              let data = try? readCameraFile(photo.url, limit: originalLimit), !Task.isCancelled else { return nil }
+        // Decode the same immutable bytes while checking the whole file.
+        // Never publish a preview until both the digest and stamp match.
+        async let verified: Void = verifyOriginal(photo, data)
+        let picture = autoreleasepool { loupeJPEG(photo, data: data, edge: native ? edge : 2048) }
+        guard (try? await verified) != nil, let image = picture,
+              !Task.isCancelled, (try? FileStamp(photo.url)) == stamp else { return nil }
+        // A small or digitally cropped preview cannot prove focus at 100%.
+        if native && (max(image.width, image.height) != edge ||
+                      min(image.width, image.height) != min(photo.width, photo.height)) { return nil }
+        return image
     }
 
     private static func loupeJPEG(_ photo: Photo, data: Data, edge: Int) -> CGImage? {
