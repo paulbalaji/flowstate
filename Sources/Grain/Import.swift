@@ -833,9 +833,16 @@ package actor ImportBatch {
     // the other one, and a second copy never gets its own catalogue entry.
     package func copy(_ file: File, second: ImportBatch?) async throws -> (item: Original?, failures: [String]) {
         guard let stamp = try FileStamp(file.url) else { throw Failure("The original is unavailable.") }
-        let digest = try self.digest(file.url, stamp: stamp)
+        // Planning may have read this XMP before another editor saved it.
+        // A card can give a same-size rewrite the same timestamps.
+        let digest = try file.sidecar ? stamp.verifiedDigest(file.url) : self.digest(file.url, stamp: stamp)
         let needed = await lacking(file.family, second: second)
-        if !needed.first { leftOut[file.url] = elsewhere(file.family)[file.url]?.copy }
+        if !needed.first || (second != nil && !needed.second) {
+            guard let match = elsewhere(file.family)[file.url], match.hash == digest else {
+                throw Failure("The original changed during import.")
+            }
+            if !needed.first { leftOut[file.url] = match.copy }
+        }
         var primary: Original?
         var failures = [String]()
         for drive in [needed.first ? self : nil, needed.second ? second : nil].compactMap({ $0 }) {
