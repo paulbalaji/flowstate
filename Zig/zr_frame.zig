@@ -276,13 +276,18 @@ fn predict(bytes: []const u8, record: []const u8, w: usize, raw: []u16, white: u
     return predictOrdered(bytes, record, w, raw, white, .little, 0);
 }
 
-pub fn predictOrdered(bytes: []const u8, record: []const u8, w: usize, raw: []u16, white: u16, order: std.lang.Endian, extra_rows: usize) !void {
-    if (w == 0 or w % 2 != 0 or raw.len % w != 0) return error.InvalidDimensions;
+const Predictor = struct {
+    lossless: bool,
+    split: usize,
+    last: i32,
+    seed: [2][2]i32,
+};
+
+// Add checks the same seeds, knots and split row without reading any differences.
+pub fn predictor(record: []const u8, white: u16, order: std.lang.Endian, rows: usize, curve: *[16384]u16) !Predictor {
     if (white != 4095 and white != 16383) return error.UnsupportedNef;
     const lossless = record.len == 46 and std.mem.startsWith(u8, record, "F0") and std.mem.readInt(u16, record[10..12], order) == @as(u16, if (white == 16383) 34 else 32);
-    var curve: [16384]u16 = undefined;
-    const rows = raw.len / w;
-    const bounds = if (lossless) Curve{ .count = @as(usize, white) + 1, .split = rows } else try linearise(record, &curve, rows, white, order);
+    const bounds = if (lossless) Curve{ .count = @as(usize, white) + 1, .split = rows } else try linearise(record, curve, rows, white, order);
     const seeds = if (record.len == 3290) record[2112..] else record[2..];
     const last: i32 = @intCast(bounds.count);
     const split = bounds.split;
@@ -292,6 +297,18 @@ pub fn predictOrdered(bytes: []const u8, record: []const u8, w: usize, raw: []u1
         if (sample >= last) return error.InvalidSample;
         seed[i / 2][i % 2] = sample;
     }
+    return .{ .lossless = lossless, .split = split, .last = last, .seed = seed };
+}
+
+pub fn predictOrdered(bytes: []const u8, record: []const u8, w: usize, raw: []u16, white: u16, order: std.lang.Endian, extra_rows: usize) !void {
+    if (w == 0 or w % 2 != 0 or raw.len % w != 0) return error.InvalidDimensions;
+    var curve: [16384]u16 = undefined;
+    const rows = raw.len / w;
+    const layout = try predictor(record, white, order, rows, &curve);
+    const lossless = layout.lossless;
+    const split = layout.split;
+    const last = layout.last;
+    var seed = layout.seed;
     var scan = jpeg.Scan{ .rest = bytes };
     for (0..rows) |y| {
         const table = if (lossless) &lossless12 else if (white == 16383)
@@ -323,15 +340,23 @@ pub fn predictOrdered(bytes: []const u8, record: []const u8, w: usize, raw: []u1
 
 // Nikon stores the low-order bits first, including the high bits of
 // a sample shared with the next one. Row padding is outside the samples.
+pub fn packedPitch(comptime bits: u5, aligned: bool, length: usize, w: usize, h: usize) !usize {
+    const group = if (bits == 14) 4 else 2;
+    const unit = if (bits == 14) 7 else 3;
+    if (w == 0 or w % group != 0) return error.InvalidDimensions;
+    const size = w / group * unit;
+    const pitch = if (aligned) std.mem.alignForward(usize, size, 16) else size;
+    const expected = pitch * h;
+    // A whole extra group could belong to a longer row.
+    if (length < expected or length - expected >= unit) return error.InvalidStrip;
+    return pitch;
+}
+
 pub fn packedRows(comptime bits: u5, aligned: bool, bytes: []const u8, w: usize, pixels: []u16) !void {
     const group = if (bits == 14) 4 else 2;
     const unit = if (bits == 14) 7 else 3;
-    if (w == 0 or w % group != 0 or pixels.len % w != 0) return error.InvalidDimensions;
-    const size = w / group * unit;
-    const pitch = if (aligned) std.mem.alignForward(usize, size, 16) else size;
-    const expected = pitch * (pixels.len / w);
-    // A whole extra group could belong to a longer row.
-    if (bytes.len < expected or bytes.len - expected >= unit) return error.InvalidStrip;
+    if (w == 0 or pixels.len % w != 0) return error.InvalidDimensions;
+    const pitch = try packedPitch(bits, aligned, bytes.len, w, pixels.len / w);
     const Block = if (bits == 14) u56 else u24;
     for (0..pixels.len / w) |y| {
         for (0..w / group) |i| {

@@ -30,7 +30,7 @@ Proposed label for a file outside the checked cameras: “This camera hasn't bee
 
 ## When to open a RAW
 
-Import offers DNGs by format and ARWs from the original α7 and α7 IV. Add verifies the ARW itself, since an embedded preview can survive damage to the original. A fixed-width strip may have padding smaller than one sample, pair or packet. Any more leaves the row width ambiguous. The format switches in `sg_raw_import` apply only to new photos. Relinking and opening existing photos still use all readers. A zero image dimension, an impossible storage offset or a short file means damage once the layout is recognised. Test a good file, then each broken field and a 1,024-byte prefix.
+Import offers DNGs by format and ARWs from the original α7 and α7 IV. Before counting an embedded preview, Add checks the sensor layout and data ranges in the bytes it already read. An intact preview can hide a truncated original. Unfamiliar DNGs still need the developed size. A fixed-width strip may have padding smaller than one sample, pair or packet. Any more leaves the row width ambiguous. The format switches in `sg_raw_import` apply only to new photos. Relinking and opening existing photos still use all readers. A zero image dimension, an impossible storage offset or a short file means damage once the layout is recognised. Test a good file, then each broken field and a 1,024-byte prefix.
 
 | Group | What the reader finds | What happens |
 |---|---|---|
@@ -40,13 +40,36 @@ Import offers DNGs by format and ARWs from the original α7 and α7 IV. Add veri
 
 Check bounds, types and counts before every read in all three groups. A bad pixel offset stops the decode. A bad offset to a crop leaves the full active image. A damaged instruction length ends that list because the next instruction cannot be located safely.
 
+Sony distortion tables in 0x7037 use 11 or 16 samples. Read the count, since padding can repeat the last value. Check that the mapped radius increases across the grid, including between samples. A strong barrel correction can still be monotonic when its polynomial terms alternate in sign.
+
+For a rectilinear DNG warp, keep the specified crop when its samples fit. Otherwise narrow the field of view just enough to keep the four-tap filter inside the active image, with a single scale for all three colours.
+
+## DNG geometry
+
+Use sensor coordinates until lens corrections and the crop are complete. The same EXIF transform then places the picture, brush strokes and repairs. See [DNG 1.7.1](https://helpx.adobe.com/content/dam/help/en/photoshop/pdf/DNG_Spec_1_7_1_0.pdf), pp. 23, 29–31, 44, 58 and 62. The table covers the general reader. The camera readers above also check their specific layouts.
+
+| Tag | Handling |
+|---|---|
+| Orientation | Honour all eight values from IFD0, including reflections. |
+| DefaultScale | Honour the default (1, 1). Refuse other scales because the output grid would need resampling. |
+| BestQualityScale | Harmless at native resolution. This suggests an optional enlargement. |
+| ActiveArea | Honour the active rectangle. Without it, use the full image. |
+| MaskedAreas | Harmless outside ActiveArea. Black comes from the recorded levels and deltas. |
+| DefaultCropOrigin, DefaultCropSize | Honour whole pixels relative to ActiveArea. Refuse fractional or out-of-bounds crops. |
+| DefaultUserCrop | Honour the four fractions within the default crop, rounded to pixel edges. |
+| OpcodeList1 | Honour gain maps on stored samples and supported Bayer defect and vignette corrections. |
+| OpcodeList2 | Honour gain maps and supported linear corrections in the active area. |
+| OpcodeList3 | Honour gain, radial vignette and supported rectilinear warps after demosaicing, including optional lens corrections. |
+
+Refuse TrimBounds, fisheye warps and rectilinear warps that cannot be applied on the demosaiced image.
+
 ## DNG admission and evidence
 
 The existing checked readers take precedence. If none recognises a layout, `sg_raw_prepare` can use `Zig/dng_reader.zig` for a DNG with one full-size image. The seven earlier camera models cannot retry through this reader. The original α7 calibration applies only to ARW, so a DNG naming the ILCE-7 uses the general reader. The saved preview header lacks the full calibration, so generic DNGs bypass that cache. The returned handle owns its samples and calibration. Develop and export share the built-in profile stages. No external camera profile, sensitivity-based exposure correction or substitute preview is used.
 
 - Read unsigned, scene-referred samples in row order. Refuse extra channels, non-unit row or column interleaving, sub-tile blocks and output-referred colour. See [DNG 1.7.1](https://helpx.adobe.com/content/dam/help/en/photoshop/pdf/DNG_Spec_1_7_1_0.pdf), pp. 20–23, 47, 56 and 97. Check new pixel layout tags together before decoding.
 - Try the full calibration, then a single valid matrix. Keep the recorded white where possible. Otherwise use daylight. With no usable matrix, use the measured sensor mean for Bayer or linear sRGB primaries for RGB. An estimated start never changes the file or the Exposure slider.
-- Apply the default crop within the active area. Apply the fractional user crop within that result, before rotation. For a missing white level use the code range. Zero black and zero file exposure are the defaults.
+- Missing WhiteLevel means 2 raised to BitsPerSample minus one, per plane. Black, black deltas and exposure offsets default to zero. The default CFA planes are red, green and blue. Analog balance defaults to one and camera calibration to identity. None of these defaults needs an estimate.
 - Subtract the site or RGB triplet and its row and column deltas at the active origin. Divide by white minus the highest combined black on each sample plane (DNG 1.7.1 p. 99). Bayer has one plane.
 - Follow LONG and IFD pointers to the full-size image ([TIFF Technical Notes, SubIFDs](https://www.alternatiff.com/resources/TIFFPM6.pdf), pp. 4–5). Support rectangular Bayer and interleaved linear RGB, strips or tiles. Uncompressed packed samples start on a new byte each row. Lossless JPEG support depends on frame layout, predictor and tables. Interleaved RGB scans can restart on whole rows. Each interval resets prediction and must end with valid padding and the expected marker (T.81 Annex H). Lossy JPEG and JPEG XL use the native RGB sample provider. Use the last linearisation value for codes beyond a short table. Ignore an empty table. Apply valid corrections in order, including the per-channel polynomials in lossy conversions.
 - Lossless JPEG predicts before white clipping ([T.81 Annex H](https://www.w3.org/Graphics/JPEG/itu-t81.pdf#page=138), pp. 138–140). Preserve 16-bit sums for linear RGB. Refuse negative or overflowing sums in narrower scans. At 16 bits use modulo 65536. A category 16 difference has no amplitude in DNG 1.1 onwards. DNG 1.0 records sixteen amplitude bits instead (DNG 1.7.1 pp. 123–124). The two-table mosaic reader checks dimensions against each strip or tile, including rectangular tiles. For a complete 16-bit DNG 1.1 or newer mosaic scan it accepts up to seven trailing zero bits as well as the usual one bits. Only DNG 1.0 may end a byte-aligned scan with a single stuffed all-ones fill byte. A two-component 14-bit strip can include storage after the JPEG end marker. Only bytes through that marker belong to the image.

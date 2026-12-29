@@ -355,6 +355,18 @@ test "ZR preflight accepts only the lossless strip and compression record" {
     }
 }
 
+pub fn checkHeader(input: Metadata) !void {
+    _ = try strip(input);
+    switch (input.codec) {
+        .info => _ = try losslessRecord(input),
+        .predictive => |record| {
+            var curve: [16384]u16 = undefined;
+            _ = try frame.predictor(record, input.white, input.records.order, input.area.h, &curve);
+        },
+        else => {},
+    }
+}
+
 fn strip(input: Metadata) ![]const u8 {
     const raw = input.raw;
     if (raw.find(284) != null and !try raw.matches(284, &.{1})) return error.InvalidStrip;
@@ -379,7 +391,16 @@ fn strip(input: Metadata) ![]const u8 {
     }
     const offset = dng.word(try raw.read(273, 4, 1), raw.order);
     const size = dng.word(try raw.read(279, 4, 1), raw.order);
-    if (raw.overlaps(offset, size) or input.root.overlaps(offset, size)) return error.InvalidStrip;
+    if (size == 0 or raw.overlaps(offset, size) or input.root.overlaps(offset, size)) return error.InvalidStrip;
+    const w = input.area.w;
+    const h = input.area.h;
+    switch (input.codec) {
+        .packed12 => _ = try frame.packedPitch(12, raw.find(0xc7d5) != null, size, w, h),
+        .packed14 => _ = try frame.packedPitch(14, true, size, w, h),
+        .small => try checkSmall(size, w * h),
+        .info, .predictive => if (size < w * h / 4) return error.InvalidStrip, // At least two prefix bits per site.
+        .plain => unreachable,
+    }
     if (raw.find(278) != null and dng.word(try raw.read(278, 4, 1), raw.order) < input.area.h) return error.InvalidStrip;
     return dng.region(raw.data, offset, size);
 }
@@ -424,12 +445,16 @@ fn chroma(a: u48, b: u48) f64 {
     return @as(f64, @floatFromInt((a & 4095) + (b & 4095))) * 0.5 - 2048;
 }
 
+fn checkSmall(size: usize, count: usize) !void {
+    const expected = count * 3;
+    if (size < expected or size - expected >= 6) return error.InvalidStrip;
+}
+
 fn smallFrame(payload: []const u8, width: usize, pixels: []Camera, neutral: [3]f64) !void {
     // Nikon RAW Size S stores two lumas and a shared Cb, Cr pair in
     // little-endian 12-bit codes. Interpolate only within the current row.
     if (width == 0 or width % 2 != 0 or pixels.len % width != 0) return error.InvalidStrip;
-    const expected = pixels.len * 3;
-    if (payload.len < expected or payload.len - expected >= 6) return error.InvalidStrip;
+    try checkSmall(payload.len, pixels.len);
     for (0..pixels.len / 2) |i| {
         const pair = std.mem.readInt(u48, payload[6 * i ..][0..6], .little);
         const next = if ((i + 1) % (width / 2) == 0) pair else std.mem.readInt(u48, payload[6 * (i + 1) ..][0..6], .little);
@@ -692,4 +717,23 @@ test "NEF older raster has the same active crop without a model name" {
     const empty = try dng.Ifd.init(&data, .little, 8);
     try std.testing.expectEqual([4]usize{ 32, 10, 4288, 2848 }, (try olderArea(empty, 4352, 2868)).active());
     try std.testing.expectEqual([4]usize{ 0, 0, 4352, 2870 }, (try olderArea(empty, 4352, 2870)).active());
+}
+
+test "NEF strip refuses impossible lengths before opening an embedded preview" {
+    var data: [80]u8 = @splat(0);
+    data[8] = 2;
+    dng.field(&data, 10, .little, 273, 4, 1, 48);
+    dng.field(&data, 22, .little, 279, 4, 1, 0);
+    var input: Metadata = undefined;
+    input.raw = try dng.Ifd.init(&data, .little, 8);
+    input.root = input.raw;
+    input.area = .{ .w = 4, .h = 2, .top = 0, .left = 0 };
+    input.codec = .packed14;
+    try std.testing.expectError(error.InvalidStrip, strip(input));
+    data[30] = 31;
+    try std.testing.expectError(error.InvalidStrip, strip(input));
+    data[30] = 32;
+    try std.testing.expectEqual(32, (try strip(input)).len);
+    input.codec = .small;
+    try std.testing.expectError(error.InvalidStrip, strip(input));
 }

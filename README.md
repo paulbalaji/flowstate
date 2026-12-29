@@ -53,6 +53,8 @@ flowstate opens supported RAW files at any ISO, including when the ISO is missin
 
 The development version also opens 12-bit and 14-bit NEFs from other Nikon cameras, including uncompressed, lossless and compressed files with a supported tone curve. Older files can use any of the four Bayer patterns. Uncompressed strips must be contiguous. D1X compressed photos open with square pixels. RAW Size S files use an estimated tone curve. The starting exposure accounts for High and Extra High Active D-Lighting. If optional camera settings are missing, the picture can open with a wider crop or neutral starting values. Develop marks estimated colour and exposure under **Profile**. High Efficiency and High Efficiency★ are still unsupported.
 
+RAW photos follow the orientation recorded in the file, including reflections. DNGs that require a different pixel scale can’t open yet.
+
 On the Leica Q3 and Ricoh GR III, colour noise reduction changes more gradually as Auto ISO rises. At high ISO, shadows can change as you drag a slider. When you let go, Fit updates to show more of the detail you’ll see in the export. Colour and noise can differ from Lightroom.
 
 <details>

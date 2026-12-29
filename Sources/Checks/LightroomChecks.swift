@@ -3,7 +3,7 @@ import Grain
 
 extension Checks {
     /// The files as they are exported, through Add: where they are and with Copy.
-    static func lightroomThroughAdd(_ jpeg: Photo, engine: Imaging, folder: URL) async throws {
+    static func lightroomThroughAdd(engine: Imaging, folder: URL) async throws {
         let files = FileManager.default, base = folder.appending(path: "Lightroom Add")
         defer { try? files.removeItem(at: base) }
         func make(_ name: String) throws -> URL {
@@ -21,13 +21,13 @@ extension Checks {
                 guard result.failures.isEmpty else { throw Failure("\(result.failures)") }
                 if !file.sidecar { ready = result.item }
             }
-            // The stand-in has a picture to list but no sensor data, so it's added where it now is.
-            if let ready, url.pathExtension == "NEF" { return try await add(ready.url) }
             guard let ready, let photo = try await batch.open(ready, publish: { _ in true }) else { throw Failure("Copy added nothing") }
             return photo
         }
+        // Add checks the sensor behind a preview. Use the same decodable
+        // fixture for both sidecar and embedded metadata destinations.
+        let first = try noisyDNG, second = first + [0, 0]
         for ext in ["NEF", "dng"] {
-            let first = try ext == "dng" ? noisyDNG : Data(contentsOf: jpeg.url), second = first + [0, 0]
             let a = try make("A \(ext)").appending(path: "IMG_0001.\(ext)"), b = try make("B \(ext)").appending(path: "IMG_0001.\(ext)")
             try first.write(to: a)
             try second.write(to: b)

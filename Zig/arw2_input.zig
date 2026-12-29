@@ -126,17 +126,22 @@ pub const Input = struct {
             .lossless => try lensMatches(exif, "FE 24-105mm F4 G OSS\x00"),
         };
         if (!matched or !try self.raw.matches(0x7036, &.{17})) return error.UnsupportedArw;
-        return self.distortionTable();
+        const table = try self.distortionTable();
+        if (table.count != 16) return error.UnsupportedArw;
+        return table.knots;
     }
 
-    pub fn distortionTable(self: *const Input) ![16]i16 {
+    pub fn distortionTable(self: *const Input) !struct { count: u16, knots: [16]i16 } {
         const setting = tiff.short(try self.raw.read(0x7036, 3, 1), .little);
         if (setting != 1 and setting != 17) return error.UnsupportedArw;
         const words = try self.raw.read(0x7037, 8, 17);
-        if (tiff.short(words, .little) != 16) return error.UnsupportedArw;
-        var knots: [16]i16 = undefined;
-        for (&knots, 1..) |*knot, i| knot.* = std.mem.readInt(i16, words[2 * i ..][0..2], .little);
-        return knots;
+        // Both grids occupy the same packet. Trailing words can repeat
+        // the last value instead of being zero.
+        const count = tiff.short(words, .little);
+        if (count != 11 and count != 16) return error.UnsupportedArw;
+        var knots: [16]i16 = @splat(0);
+        for (knots[0..count], 1..) |*knot, i| knot.* = std.mem.readInt(i16, words[2 * i ..][0..2], .little);
+        return .{ .count = count, .knots = knots };
     }
 };
 
@@ -517,7 +522,7 @@ test "ARW2 borrows one full strip and reads unsorted curve, white balance and IS
     defer std.testing.allocator.free(data);
     @memcpy(data[0..header.len], &header);
     const input = try parse(data);
-    for ([_]u8{ 3, 6, 8 }) |tag| {
+    for ([_]u8{ 2, 3, 4, 5, 6, 7, 8 }) |tag| {
         data[54] = tag;
         try std.testing.expectEqual(tag, (try parse(data)).rotation.tag());
     }
@@ -870,4 +875,38 @@ test "Sony strips with EXIF framing reject a crop that would read packet padding
     tiff.field(&data, 34, .little, 40962, 4, 1, 6000);
     tiff.field(&data, 46, .little, 40963, 4, 1, 3376);
     try std.testing.expectEqual([4]u32{ 12, 324, 6000, 3376 }, try sensorCrop(root, raw, 6048, 4024));
+}
+
+test "short Sony distortion packets fill the crop for both signs and ignore padding" {
+    var bytes: [80]u8 = @splat(0);
+    bytes[8] = 2;
+    tiff.field(&bytes, 10, .little, 0x7036, 3, 1, 17);
+    tiff.field(&bytes, 22, .little, 0x7037, 8, 17, 40);
+    bytes[40] = 11;
+    @memset(bytes[64..74], 0x7f);
+    const dir = try mosaic(&bytes, 8);
+    const input = Input{
+        .root = dir,
+        .raw = dir,
+        .payload = &.{},
+        .layout = .{ .compressed = @splat(0) },
+        .neutral = .{ 1, 1, 1 },
+        .iso = 100,
+        .profile = .{ .matrices = @import("camera_profiles.zig").arw },
+    };
+    const g = input.optics();
+    for ([_]bool{ true, false }) |barrel| {
+        for (0..11) |i| {
+            const r = @as(f64, @floatFromInt(i)) / 10;
+            const t = r * r;
+            const shift = if (barrel) 0.07 + t * (-0.27 + t * (0.08 - 0.04 * t)) else 0.04 * t;
+            std.mem.writeInt(i16, bytes[42 + 2 * i ..][0..2], @intFromFloat(@round(16384 * shift)), .little);
+        }
+        const p = @import("sony_distortion.zig").embedded(&input) orelse return error.MissingDistortion;
+        const edge = (g.cy - 1) / g.radius;
+        const scale = p[0] + edge * edge * (p[1] + edge * edge * (p[2] + edge * edge * p[3]));
+        const corner = p[0] + p[1] + p[2] + p[3];
+        try std.testing.expect(scale <= 1 and corner <= 1);
+        try std.testing.expect(if (barrel) scale > 0.999 and corner < 0.90 else corner > 0.999 and scale < 0.98);
+    }
 }
