@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Lowering Exposure in Basic or a mask deepens mid-tones and keeps more colour in bright skies on JPEG, HEIC, PNG and TIFF photos. Choose **After update** to review affected edits. Open the **before v8** backup to go back to the previous version.
+
 ## [0.10.0] - 2026-12-29
 
 **Back up each project before updating.** Choose **File → Back Up Project…** in 0.9.0 and back up your original photos separately. Once 0.10.0 updates a project, 0.9.0 can’t open it. Before the update, 0.10.0 automatically saves a dated **before v7** backup in the same folder as the project. To go back, open a copy of that backup in 0.9.0. It won’t include later edits.
