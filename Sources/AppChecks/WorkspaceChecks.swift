@@ -1006,8 +1006,16 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     _ = try Catalogue.project(file, cache: root).remove([first])
     let reopened = try open()
     guard reopened.upgrade?.slots == [0] else { throw Failure("Review points to the wrong photo") }
-    reopened.showUpdated()
+    let stage = try Stage(reopened)
+    defer { stage.close() }
+    let away = root.appending(path: "Moved.flowstate")
+    try FileManager.default.moveItem(at: file, to: away)
+    try stage.click("Show photos")
     guard reopened.visible.map(\.id) == [second.id] else { throw Failure("Lost After update") }
+    try waitFor("The dismissal missed the save queue") { stage.spoken.contains("Try Again") }
+    try FileManager.default.moveItem(at: away, to: file)
+    try stage.click("Try Again")
+    _ = try reopened.catalogue.afterSaves()
     let restarted = try open()
     guard restarted.upgrade == nil, restarted.current == second.id, restarted.targetCollection == "Print" else {
         throw Failure("Interrupted dismissal lost the previous selection or target, or restored the notice")
@@ -2557,6 +2565,8 @@ func menuStep(_ name: String) {
         try stage.write("ab")
         try typeAfterError(lib, in: stage.window, keys: [(8, "c")])
         guard stage.typed == "abc" else { throw Failure("Lost text before clicking \(destination)") }
+        // Escape and the next letter land together, before the workspace is visible again.
+        try waitFor("The error still covers \(destination)") { !stage.spoken.contains("OK") }
         try stage.click(destination)
         try waitFor("Did not reach \(destination)") { destination == "Library" ? !lib.develop : lib.current == lib.photos[1].id }
         let saved = try lib.catalogue.savedPhotos()

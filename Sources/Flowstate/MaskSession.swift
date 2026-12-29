@@ -557,7 +557,7 @@ final class MaskSession {
     }
 
     func finish() {
-        if pickStart != nil { stopPicking() }
+        if pickStart != nil { finishPick(); stopPicking() }
         brush.finish(in: self)
         release()
         if sliding { finishSlider() }

@@ -21,6 +21,7 @@ import SQLite3
 
 @MainActor func checkQuitSave(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
+    try interruptedGesture(root.appending(path: "Held edit"))
     try queuedRatings(root.appending(path: "Two windows"))
     try stalledRatings(root.appending(path: "Slow drive"))
     try retryNumber(root.appending(path: "Typing"), crop: false)
@@ -241,4 +242,47 @@ import SQLite3
     try FileManager.default.moveItem(at: moved, to: file)
     try stage.click("Try Again")
     guard try lib.catalogue.savedPhotos()[1].rating == 3 else { throw Failure("Retry lost the rating after a rename") }
+}
+
+/// Hold an older write until the next adjustment is on screen. Its refusal
+/// must neither roll back the preview nor split the Auto Sync selection.
+@MainActor private func interruptedGesture(_ root: URL) throws {
+    let lib = try localLibrary(root)
+    lib.selected = Set(lib.photos.map(\.id))
+    lib.autoSync = true
+    let stage = try Stage(lib), window = stage.window
+    defer { stage.close() }
+    try waitFor("No Exposure slider") { stage.spoken.frame("Exposure").width > 0 }
+    let db = try lib.catalogue.afterSaves()
+    let gate = DispatchSemaphore(value: 0)
+    defer { gate.signal() }
+    _ = Task {
+        try await db.saves.perform { _ in
+            guard gate.wait(timeout: .now() + 30) == .success else { throw Failure("The drive did not return") }
+        }
+    }
+    try waitFor("No writer") { db.saves.running }
+    try stage.key(18, "1")
+    guard db.saves.hasPendingChanges else { throw Failure("No pending rating") }
+    let box = window.convertFromScreen(stage.spoken.frame("Exposure"))
+    let end = CGPoint(x: box.midX + 18, y: box.midY)
+    try window.send(.leftMouseDown, at: CGPoint(x: box.midX, y: box.midY))
+    try window.send(.leftMouseDragged, at: end)
+    guard let held = lib.draft?.edits.exposure, held != 0 else { throw Failure("Exposure did not move") }
+
+    let away = root.appending(path: "Away.flowstate")
+    try FileManager.default.moveItem(at: db.file, to: away)
+    gate.signal()
+    try waitFor("No refusal during a drag") { lib.saveFailure != nil }
+    try nextTurn("The workspace did not show the held adjustment")
+    guard lib.draft?.edits.exposure == held else { throw Failure("An older failure cancelled Exposure") }
+    try window.send(.leftMouseUp, at: end)
+    guard lib.photos.map({ $0.edits.exposure }) == [held, held] else { throw Failure("Release lost the adjustment") }
+    try FileManager.default.moveItem(at: away, to: db.file)
+    try waitFor("No retry after release") { stage.spoken.contains("Try Again") }
+    NSApp.sendEvent(try stage.keyEvent(36, "\r"))
+    let saved = try db.savedPhotos()
+    guard saved.first?.rating == 1, saved.map({ $0.edits.exposure }) == [held, held], lib.error == nil else {
+        throw Failure("Try Again lost the rating or the adjustment")
+    }
 }

@@ -13,7 +13,8 @@
 ## Data
 
 - Originals stay ordinary files at absolute paths. The project holds paths, metadata and edits as JSON records. Projects share the `Previews` folder in `~/Library/Application Support/flowstate`. Previews can be rebuilt while the originals are there.
-- Background edits save in order. Each batch writes a unique token in the same transaction. If the drive disappears during commit, **Try Again** checks the returning file and token before repeating any edits. If the whole folder returns, a later change from another writer blocks the save.
+- Background edits save in order. A pause stops new edits but leaves room to finish the gesture in progress. Its Auto Sync changes enter the queue together behind any failed batch, with one Undo step. Closing the update notice also goes through this queue so only the writer uses the project connection.
+- Each batch writes a unique token in the same transaction. If the drive disappears during commit, **Try Again** checks the returning file and token before repeating any edits. If the whole folder returns, a later change from another writer blocks the save.
 - **Known risk of losing edits.** Moving only the project file during a save can leave its rollback journal behind. If you edit the file elsewhere and put it back beside that journal, either **Try Again** or opening the project can roll back the newer edits. Keep the file and its journal together.
 - If the drive stalls and you force quit in the first half second, you can lose unsaved edits before **Saving…** appears.
 - `FLOWSTATE_HOME` isolates the project list, previews, settings and suggested project folder for checks.
