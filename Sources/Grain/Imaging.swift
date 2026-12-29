@@ -762,7 +762,57 @@ package actor Imaging {
         return (image, readOrientation ? Photo.orientation(source) : nil)
     }
 
-    private func reducedPicture(_ image: CIImage, edge: Int) throws -> CIImage {
+    private static let reduction = Result {
+        guard let ptr = sg_metal_library(),
+              let library = Unmanaged<AnyObject>.fromOpaque(ptr).takeUnretainedValue() as? MTLLibrary,
+              let function = library.makeFunction(name: "pictureReduce") else { throw Failure("Could not resize the photo.") }
+        return try library.device.makeComputePipelineState(function: function)
+    }
+
+    private func reducePicture(_ image: CIImage, space: CGColorSpace, output: UnsafeMutableBufferPointer<UInt16>,
+                               width: Int, height: Int) throws {
+        let w = Int(image.extent.width), h = Int(image.extent.height)
+        let rows = max(1, (768 * 1024 / w) * height / h)
+        let band = min(h, (rows * h + height - 1) / height + 3)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Unorm, width: w, height: band, mipmapped: false)
+        descriptor.storageMode = .private
+        descriptor.usage = [.shaderRead, .shaderWrite, .renderTarget]
+        let pipeline = try Self.reduction.get(), device = pipeline.device
+        let failure = Failure("Could not resize the photo.")
+        // A 2048-pixel edge at eight bytes per pixel makes a whole number of pages.
+        guard let queue = device.makeCommandQueue(), let texture = device.makeTexture(descriptor: descriptor),
+              let address = output.baseAddress,
+              let target = device.makeBuffer(bytesNoCopy: address, length: output.count * 2,
+                                             options: .storageModeShared, deallocator: nil) else { throw failure }
+        var size = SIMD4(UInt32(w), UInt32(h), UInt32(width), UInt32(height))
+        guard let command = queue.makeCommandBuffer() else { throw failure }
+        for y in stride(from: 0, to: height, by: rows) {
+            try Task.checkCancellation()
+            let end = min(y + rows, height)
+            let first = max(0, y * h / height - 1), last = min(h, end * h / height + 2)
+            let box = CGRect(x: image.extent.minX, y: image.extent.maxY - CGFloat(last), width: CGFloat(w), height: CGFloat(last - first))
+            let destination = CIRenderDestination(mtlTexture: texture, commandBuffer: command)
+            destination.colorSpace = space
+            destination.isFlipped = true
+            _ = try context.startTask(toRender: image, from: box, to: destination, at: CGPoint(x: 0, y: band - (last - first)))
+            guard let encoder = command.makeComputeCommandEncoder() else { throw failure }
+            var origin = SIMD2(UInt32(first), UInt32(y))
+            encoder.setComputePipelineState(pipeline)
+            encoder.setTexture(texture, index: 0)
+            encoder.setBuffer(target, offset: 0, index: 0)
+            encoder.setBytes(&size, length: 16, index: 1)
+            encoder.setBytes(&origin, length: 8, index: 2)
+            encoder.dispatchThreads(MTLSizeMake(width, end - y, 1), threadsPerThreadgroup: MTLSizeMake(32, 8, 1))
+            encoder.endEncoding()
+        }
+        try Task.checkCancellation()
+        command.commit()
+        command.waitUntilCompleted()
+        guard command.status == .completed else { throw failure }
+    }
+
+    private func reducedPicture(_ image: CIImage) throws -> CIImage {
+        let edge = 2048
         guard max(image.extent.width, image.extent.height) > CGFloat(edge) else { return image }
         guard let space = Self.proPhotoSpace() else { throw Failure("Could not read the image.") }
         let w = Int(image.extent.width), h = Int(image.extent.height)
@@ -777,7 +827,17 @@ package actor Imaging {
         let input = Input(context: context, image: image, space: space)
         let reduced = try Edits().withEngineSettings(edge: edge, geometryOnly: true) { settings in
             try Self.engineImage(w, h, settings, alpha: true) { output, width, height in
-                withUnsafePointer(to: input) { pointer in
+                // Core Image may reuse the upload of a three-channel RGB16
+                // band before Metal has read it. Keep those reads synchronous.
+                let depth = image.properties[kCGImagePropertyDepth as String] as? Int ?? 8
+                let alpha = image.properties[kCGImagePropertyHasAlpha as String] as? Bool ?? false
+                if (depth < 16 || alpha), max(w, h) <= 16384, MTLCreateSystemDefaultDevice() != nil {
+                    try autoreleasepool {
+                        try reducePicture(image, space: space, output: output, width: width, height: height)
+                    }
+                    return 0
+                }
+                return withUnsafePointer(to: input) { pointer in
                     sg_rgb_reduce(pointer, { opaque, first, rows, pixels in
                         guard !Task.isCancelled, let opaque, let pixels else { return false }
                         let source = opaque.assumingMemoryBound(to: Input.self).pointee
@@ -795,7 +855,7 @@ package actor Imaging {
     }
 
     func savedPicture(_ url: URL) throws -> CGImage {
-        try savedPicture(reducedPicture(decodePicture(url), edge: 2048))
+        try savedPicture(reducedPicture(decodePicture(url)))
     }
 
     private func savedPicture(_ decoded: CIImage) throws -> CGImage {
@@ -821,7 +881,7 @@ package actor Imaging {
         // Keep the source behind the banded reduction for the crop and
         // native section. Both can arrive while the reduced frame is on screen.
         let (original, orientation) = try decodedPicture(photo.url, readOrientation: photo.exifOrientation == nil)
-        let frame = try reducedPicture(original, edge: 2048)
+        let frame = try reducedPicture(original)
         // The file can be swapped after it was hashed.
         guard let current = try stamp.refreshed(photo.url, digest: digest) else { throw Failure.changedOriginal }
         try Task.checkCancellation()

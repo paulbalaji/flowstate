@@ -32,6 +32,8 @@ Export starts from the original. [EngineFrame](../Sources/Grain/Engine.swift) ha
 
 [PhotoCanvas](../Sources/Flowstate/PhotoCanvas.swift) has one request in flight and replaces waiting ones with the newest edit.
 
+For JPEG, HEIC, PNG and TIFF, Core Image converts overlapping bands to 16-bit ProPhoto RGB. [Metal](../Zig/preview.metal) averages the same grid of linear-light samples as `sg_rgb_reduce` directly into the 2048 px Fit frame. Zig still reduces 16-bit pictures without an alpha channel because Core Image can repeat rows when several bands are in flight. It also handles pictures above 16384 px on either axis and Macs without Metal.
+
 - **During a drag** it draws a copy of the whole photo with a long edge of 2048 px on the [GPU](../Zig/preview.zig).
 - **At rest** a crop gets its pixels from the original, reduced to 2048 px by the export stage. The 2048 px copy alone left a crop of 10% with 205 px and as little as an eighth of its edge strength. A larger copy for drags would need 8192 px for a 25% crop of a Leica Q3 photo, and the live preview takes at most 4096.
 - **A noisy RAW** is also drawn from the full frame at rest, because averaging the samples before the curve shifts dark colours. `sg_raw_needs_fit` holds the ISO per camera from which either profile differed by more than one 8-bit code on average.
