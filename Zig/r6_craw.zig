@@ -1,8 +1,7 @@
-//! R6 Mark III C-RAW. One 14-bit tile, four RGGB components and
-//! three levels of integer 5/3 wavelets. All four share a step map.
+//! Three-level 5/3 C-RAW. Version 1 carries per-band quantisers,
+//! version 2 a step map shared by all four components.
 const std = @import("std");
 const crx = @import("r6_crx.zig");
-const mosaic = @import("r6_mosaic.zig");
 const Bytes = []const u8;
 const Allocator = std.mem.Allocator;
 const Bands = [10]Bytes;
@@ -25,7 +24,7 @@ pub fn parse(data: Bytes) !Tile {
         word(data[8..]) != 0x4000 or word(data[16..]) & 0xffff != 0 or word(data[868..]) != 0) return error.InvalidTile;
     var rest = data[header..];
     const pad = word(data[16..]) >> 16;
-    var tile: Tile = undefined;
+    var tile = Tile{ .grid = undefined, .components = undefined };
     tile.grid = try payload(&rest, @as(usize, word(data[12..])) + pad, pad);
     for (&tile.components, 0..) |*bands, phase| {
         const c = data[20 + 212 * phase ..];
@@ -46,83 +45,174 @@ pub fn parse(data: Bytes) !Tile {
     return tile;
 }
 
+const Steps = [4][10]u8;
+const Strip = struct {
+    components: [4]Bands,
+    steps: Steps,
+
+    fn read(head: Bytes, rest: *Bytes, index: u32) !Strip {
+        const initial = rest.len;
+        if (word(head) != 0xff010008 or word(head[8..]) != index << 16) return error.InvalidTile;
+        var strip: Strip = undefined;
+        for (&strip.components, 0..) |*bands, phase| {
+            const c = head[12 + 132 * phase ..];
+            if (word(c) != 0xff020008 or word(c[8..]) != (phase << 28 | 0x08000000)) return error.InvalidComponent;
+            const start = rest.len;
+            for (bands, 0..) |*band, i| {
+                const b = c[12 + 12 * i ..];
+                const flags = word(b[8..]);
+                if (word(b) != 0xff030008 or flags >> 28 != i or flags & 0x0e07fff8 != 0) return error.InvalidBand;
+                const q: u8 = @intCast((flags >> 19) & 63);
+                if (i < 4 and q != 4) return error.InvalidQuantiser;
+                strip.steps[phase][i] = q;
+                band.* = try payload(rest, word(b[4..]), flags & 7);
+            }
+            if (start - rest.len != word(c[4..])) return error.InvalidComponent;
+        }
+        if (initial - rest.len != word(head[4..])) return error.InvalidTile;
+        return strip;
+    }
+};
+
+pub fn fixed(data: Bytes, tiles: usize) !Tile {
+    const header: usize = if (tiles == 1) 544 else 1080;
+    if (data.len < header or (tiles == 1 and word(data[540..]) != 0)) return error.InvalidTile;
+    var rest = data[header..];
+    const first = try Strip.read(data[0..540], &rest, 0);
+    const second = if (tiles == 2) try Strip.read(data[540..1080], &rest, 1) else null;
+    if (rest.len != 0) return error.InvalidTile;
+    return .{ .grid = &.{}, .components = first.components, .steps = first.steps, .second = second };
+}
+
+fn readBand(i: usize, bytes: Bytes, out: []i32, w: usize, q: u8) !void {
+    if (i == 0) return crx.plane(2 * w, 2 * (out.len / w), bytes, out, 0, 0);
+    try detail(bytes, out, w);
+    if (q == 4) return;
+    const multiplier = @max(1, factor(q));
+    for (out) |*sample| {
+        sample.* *= multiplier;
+        if (@abs(sample.*) > 65535) return error.BadSample;
+    }
+}
+
 pub const Tile = struct {
     grid: Bytes,
     components: [4]Bands,
+    steps: Steps = @splat(@splat(4)),
+    second: ?Strip = null,
 
-    pub fn decode(self: Tile, allocator: Allocator, out: []u16) !void {
-        return self.decodeGrid(allocator, out, mosaic.sensor_width / 2, mosaic.sensor_height / 2);
+    pub fn decodeGrid(self: *const Tile, allocator: Allocator, out: []u16, width: usize, height: usize) !void {
+        if (width < 8 or height < 8 or width > 6144 or height > 6144) return error.InvalidDimensions;
+        if (self.second != null and width % 4 != 0) return error.InvalidDimensions;
+        const cols = (width + 7) / 8;
+        const rows = (height + 1) / 2;
+        if (out.len != width * height * 4) return error.InvalidDimensions;
+        const grid = try allocator.alloc(i32, if (self.grid.len == 0) 0 else cols * rows);
+        defer allocator.free(grid);
+        if (grid.len != 0) try quantisation(self.grid, grid, cols);
+        const side: Side = if (self.second == null) .whole else .left;
+        const span = if (side == .whole) width else width / 2;
+        const first = Plan.init(span, height, side);
+        const work = try allocator.alloc(i32, first.length);
+        defer allocator.free(work);
+        const scratch = try allocator.alloc(i32, first.length);
+        defer allocator.free(scratch);
+        try first.rebuild(allocator, work, scratch, self.components, self.steps, grid, out, width, 0);
+        if (self.second) |second| {
+            const last = Plan.init(span, height, .right);
+            try last.rebuild(allocator, work, scratch, second.components, second.steps, &.{}, out, width, span);
+        }
+    }
+};
+
+const Side = enum { whole, left, right };
+const Band = struct { start: usize, width: usize, height: usize };
+const Plan = struct {
+    side: Side,
+    width: usize,
+    height: usize,
+    bands: [10]Band = undefined,
+    length: usize = 0,
+
+    // At a horizontal seam the left tile carries extra low and high
+    // coefficients. The right tile starts with the preceding high. Keep
+    // the two lifting origins separate even when the half width is odd.
+    fn init(width: usize, height: usize, side: Side) Plan {
+        var plan = Plan{ .width = width, .height = height, .side = side };
+        for (&plan.bands, 0..) |*band, i| {
+            const scale = ([_]usize{ 8, 4, 2 })[(i -| 1) / 3];
+            const low = (i == 0 or i % 3 == 2);
+            const n = (width + scale - 1) / scale;
+            const w = switch (side) {
+                .whole => if (low) n else (width + scale / 2 - 1) / scale,
+                .left => n + 1 + @as(usize, @intFromBool(low and scale != 8 and n % 2 != 0)),
+                .right => if (low) n else width / scale + 1,
+            };
+            const h = if (i == 0 or i % 3 == 1) (height + scale - 1) / scale else (height + scale / 2 - 1) / scale;
+            band.* = .{ .start = plan.length, .width = w, .height = h };
+            plan.length += w * h;
+        }
+        return plan;
     }
 
-    fn decodeGrid(self: Tile, allocator: Allocator, out: []u16, comptime width: usize, comptime height: usize) !void {
-        const cols = (width + 7) / 8;
-        const rows = height / 2;
-        if (out.len != width * height * 4) return error.InvalidDimensions;
-        const grid = try allocator.alloc(i32, cols * rows);
-        defer allocator.free(grid);
-        try quantisation(self.grid, grid, cols);
-        const work = try allocator.alloc(i32, width * height);
-        defer allocator.free(work);
-        const scratch = try allocator.alloc(i32, width * height);
-        defer allocator.free(scratch);
-        // Each detail stream has its own Rice state. The three bands at
-        // each level follow the whole coarser rectangle in work, so all
-        // ten streams can be decoded before the first lifting step.
-        const Jobs = struct {
-            bands: Bands,
-            grid: []const i32,
-            work: []i32,
+    const Jobs = struct {
+        plan: *const Plan,
+        work: []i32,
+        bands: Bands,
+        steps: [10]u8,
+        grid: []const i32,
 
-            fn unpack(job: *const @This(), _: []void, first: usize, end: usize) !void {
-                for (first..end) |i| {
-                    if (i == 0) {
-                        try crx.plane(2 * cols, 2 * ((rows + 3) / 4), job.bands[0], job.work[0 .. cols * ((rows + 3) / 4)], 0);
-                        continue;
-                    }
-                    const step = ([_]usize{ 4, 2, 1 })[(i - 1) / 3];
-                    const w = width / step;
-                    const h = height / step;
-                    const left = (w + 1) / 2;
-                    const top = (h + 1) / 2;
-                    const dir = (i - 1) % 3;
-                    const start = switch (dir) {
-                        0 => left * top,
-                        1 => w * top,
-                        else => w * top + left * (h / 2),
-                    };
-                    const bw = if (dir == 1) left else w / 2;
-                    const bh = if (dir == 0) top else h / 2;
-                    const band = job.work[start..][0 .. bw * bh];
-                    try detail(job.bands[i], band, bw);
-                    if (step != 4) try dequantise(band, bw, job.grid, step, dir == 2);
-                }
+        fn unpack(job: *const Jobs, _: []void, first: usize, end: usize) !void {
+            for (first..end) |i| {
+                const b = job.plan.bands[i];
+                const samples = job.work[b.start..][0 .. b.width * b.height];
+                try readBand(i, job.bands[i], samples, b.width, job.steps[i]);
+                if (i >= 4 and job.grid.len != 0) try dequantise(samples, b.width, job.grid, if (i < 7) 2 else 1, i % 3 == 0, (job.plan.width + 7) / 8);
             }
-        };
-        for (self.components, 0..) |bands, phase| {
-            const jobs = Jobs{ .bands = bands, .grid = grid, .work = work };
-            try @import("raw_blocks.zig").run(void, allocator, 0, bands.len, &jobs, Jobs.unpack);
-            for ([_]usize{ 4, 2, 1 }) |step| {
-                const w = width / step;
-                const h = height / step;
-                const left = (w + 1) / 2;
-                const top = (h + 1) / 2;
-                // Bands occupy consecutive rectangles LL, HL, LH, HH.
-                // Undo the horizontal lifting first, then the vertical.
+        }
+    };
+
+    fn rebuild(self: *const Plan, allocator: Allocator, work: []i32, scratch: []i32, components: [4]Bands, steps: Steps, grid: []const i32, out: []u16, stride: usize, x0: usize) !void {
+        if (work.len < self.length or scratch.len < self.length) return error.InvalidDimensions;
+        for (components, 0..) |bands, phase| {
+            const jobs = Jobs{ .plan = self, .work = work, .bands = bands, .steps = steps[phase], .grid = grid };
+            try @import("raw_blocks.zig").run(void, allocator, 0, 10, &jobs, Jobs.unpack);
+            for ([_]usize{ 1, 4, 7 }) |i| {
+                const hl = self.bands[i];
+                const lh = self.bands[i + 1];
+                const hh = self.bands[i + 2];
+                const w = if (i == 7) self.width else self.bands[i + 4].width;
+                const h = hl.height + lh.height;
+                if (w * h > self.length or (i != 7 and w * h > self.bands[i + 3].start)) return error.InvalidDimensions;
                 for (0..h) |y| {
-                    const first = if (y < top) 0 else top * w;
-                    const n = if (y < top) top else h / 2;
-                    const row = if (y < top) y else y - top;
-                    lift(work[first + row * left ..], work[first + n * left + row * (w / 2) ..], scratch[y * w ..], w, 1);
+                    const lo = if (y < hl.height) y * lh.width else lh.start + (y - hl.height) * lh.width;
+                    const hi = if (y < hl.height) hl.start + y * hl.width else hh.start + (y - hl.height) * hh.width;
+                    const row = scratch[y * w ..][0..w];
+                    if (self.side == .whole) lift(work[lo..], work[hi..], row, w, 1) else liftTile(work[lo..][0..lh.width], work[hi..][0..hl.width], row, self.side == .right);
                 }
-                lift(scratch, scratch[top * w ..], work, h, w);
+                lift(scratch, scratch[hl.height * w ..], work, h, w);
             }
-            for (0..height) |y| {
-                const start = (2 * y + phase / 2) * (width * 2) + phase % 2;
-                for (work[y * width ..][0..width], 0..) |v, x| out[start + 2 * x] = @intCast(std.math.clamp(v + 8192, 0, 16383));
+            for (0..self.height) |y| {
+                const start = (2 * y + phase / 2) * (stride * 2) + phase % 2 + 2 * x0;
+                for (work[y * self.width ..][0..self.width], 0..) |v, x| out[start + 2 * x] = @intCast(std.math.clamp(v + 8192, 0, 16383));
             }
         }
     }
 };
+
+fn liftTile(low: []const i32, high: []const i32, out: []i32, right: bool) void {
+    const offset: usize = @intFromBool(right);
+    var prev: i32 = 0;
+    for (0..@min(low.len, out.len / 2 + 1)) |i| {
+        const a = high[(i + offset) -| 1];
+        const b = high[@min(i + offset, high.len - 1)];
+        const even = low[i] - ((a + b + 2) >> 2);
+        if (2 * i < out.len) out[2 * i] = even;
+        if (i != 0) out[2 * i - 1] = a + ((prev + even) >> 1);
+        prev = even;
+    }
+    if (right and out.len % 2 == 0) out[out.len - 1] = prev + high[high.len - 1];
+}
 
 // One quantiser per 8 columns and 2 rows of a component. Median
 // prediction as in the base band, with a shorter escape and no runs.
@@ -149,7 +239,7 @@ fn quantisation(data: Bytes, grid: []i32, cols: usize) !void {
 // neighbourhood a run is followed by a guaranteed non-zero symbol.
 fn detail(data: Bytes, band: []i32, w: usize) !void {
     var state = crx.Coding{ .stream = .{ .bytes = data } };
-    var next: [mosaic.sensor_width / 4]u4 = @splat(0);
+    var next: [3074]u4 = @splat(0);
     for (0..band.len / w) |y| {
         const row = band[y * w ..][0..w];
         const prev = band[(y -| 1) * w ..][0..w];
@@ -175,21 +265,23 @@ fn detail(data: Bytes, band: []i32, w: usize) !void {
     try state.stream.finish();
 }
 
-fn dequantise(band: []i32, w: usize, grid: []const i32, step: usize, diagonal: bool) !void {
+fn factor(index: usize) i32 {
     // CRX uses the six inverse-quantiser factors from HEVC (ITU-T H.265).
     // The CRX QP mapping was identified in LibRaw crx.cpp
     // (crxMakeQStep). A six-index rise doubles the step, with 6 fractional
     // bits. Each cell covers 8 x 2 component samples before subsampling.
     const units = [_]i32{ 40, 45, 51, 57, 64, 72 };
+    return (units[index % 6] << @intCast(index / 6)) >> 6;
+}
+
+fn dequantise(band: []i32, w: usize, grid: []const i32, step: usize, diagonal: bool, pitch: usize) !void {
     const span = 4 / step;
-    const pitch = (w + span - 1) / span;
     for (0..band.len / w) |y| {
         const row = band[y * w ..][0..w];
         const start = y * step * pitch;
-        for (grid[start..][0..pitch], 0..) |top, x| {
-            const index: usize = @intCast(if (step == 1) top else @divFloor(top + grid[start + pitch + x], 2));
-            const unit = units[index % 6] << @intCast(index / 6);
-            const horizontal = @divFloor(unit, 64);
+        for (grid[start..][0 .. (w + span - 1) / span], 0..) |top, x| {
+            const index: usize = @intCast(if (step == 1) top else @divFloor(top + grid[@min(start + pitch, grid.len - pitch) + x], 2));
+            const horizontal = factor(index);
             const divisor: i32 = @intCast(step);
             const multiplier = @max(1, @divFloor(if (diagonal) horizontal * 2 else horizontal, divisor));
             for (row[x * span .. @min(w, (x + 1) * span)]) |*v| {
@@ -224,7 +316,7 @@ test "C-RAW detail run, signed steps and symmetric wavelet boundaries" {
     try std.testing.expectEqual([4]i32{ 0, -1, 1, 0 }, band);
     try std.testing.expectError(error.BadPadding, detail("\xa7", &band, 4));
     try std.testing.expectError(error.Truncated, detail("", &band, 4));
-    try dequantise(&band, 4, &.{36}, 1, false);
+    try dequantise(&band, 4, &.{36}, 1, false, 1);
     try std.testing.expectEqual([4]i32{ 0, -40, 40, 0 }, band);
 
     const low = [_]i32{ 12, 6, -5 };
@@ -280,5 +372,18 @@ test "C-RAW vertical lifting keeps adjacent columns independent through odd and 
             lift(&.{ low[x], low[2 + x], low[4 + x] }, &.{ high[x], high[2 + x] }, &column, n, 1);
             for (0..n) |y| try std.testing.expectEqual(column[y], out[2 * y + x]);
         }
+    }
+}
+
+test "C-RAW seam uses overlapping coefficients at odd and even reconstruction widths" {
+    const low = [_]i32{ 12, 6, -5, 2, 9 };
+    const high = [_]i32{ 3, -2, 1, 3 };
+    for ([_]usize{ 8, 9 }) |n| {
+        var whole: [9]i32 = undefined;
+        var split: [9]i32 = undefined;
+        lift(&low, &high, &whole, n, 1);
+        liftTile(low[0..3], high[0..3], split[0..4], false);
+        liftTile(low[2 .. (n + 1) / 2], high[1..], split[4..n], true);
+        try std.testing.expectEqualSlices(i32, whole[0..n], split[0..n]);
     }
 }

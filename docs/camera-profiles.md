@@ -1,6 +1,6 @@
 # Camera colour, Colour and Monochrome
 
-flowstate has two profiles, Colour and Monochrome, on seven cameras. Both start from camera data in the photo or from published sensor measurements. Neither needs Adobe software. The measurements behind them are in the [long version of this page](https://github.com/paulbalaji/flowstate/blob/8a7493f32a8a9f81c59e7716b7824fdcfc8728b8/docs/camera-profiles.md).
+flowstate has two profiles, Colour and Monochrome. Both start from camera data in the photo or from published sensor measurements. The seven cameras below have their own calibrations. Neither needs Adobe software. The measurements behind them are in the [long version of this page](https://github.com/paulbalaji/flowstate/blob/8a7493f32a8a9f81c59e7716b7824fdcfc8728b8/docs/camera-profiles.md).
 
 On linear ProRAW with the embedded Apple profile, the file’s map and curve replace the usual colour response. Read the map after white balance and baseline exposure, before Exposure and masks. Keep half the local variation to soften contrast. When adding light, ease each channel towards white separately so a blue sky can still brighten. A Bayer DNG has no such profile.
 
@@ -9,6 +9,10 @@ On linear ProRAW with the embedded Apple profile, the file’s map and curve rep
 All seven cameras below have had a calibration since first support. No reader currently substitutes the general pair for a required matrix. A reader using both an estimated pair and an estimated exposure sets `estimated_start` on the prepared frame. Develop then says “Colour and exposure are estimated.” under Profile.
 
 For a camera previously using the file or the general pair, set `since` on its first colour record to the new rendering version. Keep the earlier transform and file exposure on the frame. Only the transform and the extra exposure change at render time, so copies can share sensor pixels. Existing photos and snapshots retain the earlier start. **After update** lists the affected cameras. Choosing **Colour** on one copy opts it in. Reset, Copy and Sync leave that choice alone. The separate ProRAW update above has its own reset rule.
+
+## Other Canon CR3 stills
+
+The reader selects the main sensor track and checks its 14-bit RGGB layout and inclusive crop against SensorInfo. It reads As Shot, black levels and both whites from the versioned ColorData record. Without a measured profile it uses the [all-sensors pair](../Zig/camera_profiles.zig) and zero exposure offset. This can shift red towards raspberry. The R6 Mark III full-size calibration stays separate.
 
 ## Where each camera's colour comes from
 

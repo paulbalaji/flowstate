@@ -1,4 +1,4 @@
-//! Metadata checks for the measured full-size R6 Mark III lossless CR3 layout.
+//! CR3 sensor metadata. Calibration is selected after checking the file.
 //! The container parser checks the 14-bit RGGB CMP1 and CDI1 crop boxes.
 const std = @import("std");
 const cr3 = @import("r6_container.zig");
@@ -24,6 +24,7 @@ pub const Levels = struct {
     black: u16,
     white: u16,
     headroom_ev: f64 = 0,
+    offsets: [4]u16 = @splat(0),
 
     pub fn parse(iso: u32, black: u16, white: u16) !Levels {
         // Lossless DNGs retain specular white only. Recover normal white
@@ -53,6 +54,7 @@ pub const Levels = struct {
 const Rotation = @import("raw_rotation.zig").Rotation;
 
 pub const Identity = struct {
+    calibrated: bool,
     levels: Levels,
     rotation: Rotation,
     prime: ?u16,
@@ -91,23 +93,44 @@ fn calibratedPrime(exif: []const u8, maker: []const u8, lens: []const u8) !?u16 
     return null;
 }
 
-// ColorData version 66. The four optical black levels precede normal
-// white and specular white. The latter defines the measured sensor span.
+// Offsets in words, not bytes. Versions with different lengths must
+// establish the locations independently before reading any gain or level.
+const Colour = struct { gains: usize, black: usize, ratio: u16 };
+
+fn colourData(color: []const u8) !Colour {
+    if (color.len < 2) return error.UnsupportedColorData;
+    return switch (short(color, 0)) {
+        17 => if (color.len == 1824 * 2) .{ .gains = 71, .black = 792, .ratio = 1100 } else error.UnsupportedColorData,
+        18 => if (color.len == 1816 * 2) .{ .gains = 71, .black = 792, .ratio = 1100 } else error.UnsupportedColorData,
+        33 => if (color.len == 3656 * 2) .{ .gains = 85, .black = 806, .ratio = 1100 } else error.UnsupportedColorData,
+        48 => if (color.len == 3778 * 2) .{ .gains = 105, .black = 636, .ratio = 1100 } else error.UnsupportedColorData,
+        64 => if (color.len == 4528 * 2) .{ .gains = 105, .black = 656, .ratio = 1100 } else error.UnsupportedColorData,
+        66 => if (color.len == 3778 * 2) .{ .gains = 105, .black = 656, .ratio = 1060 } else error.UnsupportedColorData,
+        else => error.UnsupportedColorData,
+    };
+}
+
 fn sensorLevels(color: []const u8, iso: u32) !Levels {
-    if (color.len != 3778 * 2 or short(color, 0) != 66) return error.UnsupportedColorData;
-    const black = short(color, 656);
-    for (657..660) |i| if (short(color, i) != black) return error.UnsupportedLevels;
-    const normal = short(color, 660);
-    const white = short(color, 661);
-    // Version 66 reserves about 6% above normal white for speculars.
-    if (@abs(@as(i32, white) * 1000 - @as(i32, normal) * 1060) > normal) return error.UnsupportedLevels;
-    return Levels.init(iso, black, white, normal);
+    const record = try colourData(color);
+    const i = record.black;
+    var sites: [4]u16 = undefined;
+    for (&sites, 0..) |*v, j| v.* = short(color, i + j);
+    const black = std.mem.min(u16, &sites);
+    const spread = std.mem.max(u16, &sites) - black;
+    if (spread > 32 or (short(color, 0) == 66 and spread != 0)) return error.UnsupportedLevels;
+    const normal = short(color, i + 4);
+    const white = short(color, i + 5);
+    if (normal <= black or normal > white or @abs(@as(i32, white) * 1000 - @as(i32, normal) * record.ratio) > normal) return error.UnsupportedLevels;
+    var levels = try Levels.init(iso, black, white, normal);
+    for (&levels.offsets, sites) |*offset, v| offset.* = v - black;
+    return levels;
 }
 
 fn asShot(color: []const u8) ![3]f64 {
-    const red = short(color, 105);
-    const blue = short(color, 108);
-    if (short(color, 106) != 1024 or short(color, 107) != 1024 or
+    const i = (try colourData(color)).gains;
+    const red = short(color, i);
+    const blue = short(color, i + 3);
+    if (short(color, i + 1) != 1024 or short(color, i + 2) != 1024 or
         red < 1024 or blue < 1024 or red > 16383 or blue > 16383) return error.UnsupportedNeutral;
     return .{ 1024 / @as(f64, @floatFromInt(red)), 1, 1024 / @as(f64, @floatFromInt(blue)) };
 }
@@ -120,13 +143,9 @@ pub fn read(boxes: cr3.Container) !Identity {
     const maker = boxes.cmt3;
     const dng = @import("dng_warp.zig");
     const iso = if (dng.Ifd.init(exif, .little, 8)) |directory| dng.exifSensitivity(directory) catch 0 else |_| 0;
-    const model = "Canon EOS R6 Mark III\x00";
-    if (!std.mem.eql(u8, try root.read(271, 2, 6), "Canon\x00") or
-        !std.mem.eql(u8, try root.read(272, 2, model.len), model) or
-        try long(maker, 0x10) != model_id) return error.UnsupportedCamera;
-
-    // CameraSettings quality must agree with the sensor track.
-    const settings = try cr3.field(maker, 1, 3, 73);
+    if (!std.mem.eql(u8, try root.read(271, 2, 6), "Canon\x00")) return error.UnsupportedCamera;
+    const settings = try cr3.shorts(maker, 1);
+    if (settings.len < 8) return error.UnsupportedQuality;
     const quality: u16 = if (boxes.compressed) 7 else raw_quality;
     if (short(settings, 3) != quality) return error.UnsupportedQuality;
     const sensor = try cr3.field(maker, 0xe0, 3, 17);
@@ -136,9 +155,13 @@ pub fn read(boxes: cr3.Container) !Identity {
         short(sensor, 5) != area.left or short(sensor, 6) != area.top or
         short(sensor, 7) != area.left + area.width - 1 or short(sensor, 8) != area.top + area.height - 1 or
         try scalar(exif, 40962) != area.width or try scalar(exif, 40963) != area.height) return error.UnsupportedCrop;
-    const prime = calibratedPrime(exif, maker, boxes.lens) catch null;
     const levels = try sensorLevels(boxes.color, iso);
+    const full = cr3.Layout{ .masked = 160, .sensor_width = 7144, .sensor_height = 4760, .top = 108, .left = 172, .width = 6960, .height = 4640 };
+    const calibrated = std.meta.eql(area, full) and short(boxes.color, 0) == 66 and
+        (long(maker, 0x10) catch 0) == model_id;
+    const prime = if (calibrated) calibratedPrime(exif, maker, boxes.lens) catch null else null;
     return .{
+        .calibrated = calibrated,
         .prime = prime,
         .neutral = try asShot(boxes.color),
         .levels = levels,
@@ -202,4 +225,34 @@ test "R6 CMT1 cannot read the camera model from its own directory or beyond the 
     try std.testing.expectError(error.InvalidOffset, dng.Ifd.root(bytes[0..47]));
     bytes[40] = 9;
     try std.testing.expectError(error.InvalidOffset, root.read(272, 2, 22));
+}
+
+test "CR3 reads v18 As Shot and sensor levels at their own offsets" {
+    var data: [1816]u16 = @splat(0);
+    data[0] = 18;
+    data[71..75].* = .{ 2048, 1024, 1024, 1536 };
+    data[792..798].* = .{ 513, 513, 513, 513, 13235, 14558 };
+    const bytes = std.mem.asBytes(&data);
+    const levels = try sensorLevels(bytes, 6400);
+    try std.testing.expectEqual(513, levels.black);
+    try std.testing.expectEqual(14558, levels.white);
+    try std.testing.expectEqual([3]f64{ 0.5, 1, 2.0 / 3.0 }, try asShot(bytes));
+    data[796] = 0;
+    try std.testing.expectError(error.UnsupportedLevels, sensorLevels(bytes, 6400));
+    data[72] = 0;
+    try std.testing.expectError(error.UnsupportedNeutral, asShot(bytes));
+    try std.testing.expectError(error.UnsupportedColorData, sensorLevels(bytes[0..1595], 100));
+}
+
+test "CR3 v33 normalises individual black levels in RGGB order" {
+    var data: [3656]u16 = @splat(0);
+    data[0] = 33;
+    data[85..89].* = .{ 2048, 1024, 1024, 2048 };
+    data[806..812].* = .{ 510, 508, 509, 510, 12735, 14008 };
+    const bytes = std.mem.asBytes(&data);
+    const levels = try sensorLevels(bytes, 100);
+    try std.testing.expectEqual(508, levels.black);
+    try std.testing.expectEqual([3]f64{ 0.5, 1, 0.5 }, try asShot(bytes));
+    data[809] = 0;
+    try std.testing.expectError(error.UnsupportedLevels, sensorLevels(bytes, 100));
 }

@@ -9,6 +9,7 @@ const crx = @import("r6_crx.zig");
 
 pub const Frame = struct {
     cal: mosaic.Calibration,
+    general: ?container.Layout = null,
     geometry: Geometry,
     planes: crx.Planes,
     calibrated_lens: []align(1) const u16,
@@ -19,15 +20,29 @@ pub fn read(data: []const u8) !Frame {
 }
 
 pub fn fromContainer(boxes: container.Container) !Frame {
-    if (boxes.layout.width != container.Layout.full.width) return error.UnsupportedCrop;
     const camera = try identity.read(boxes);
+    const planes = try crx.parse(boxes);
+    if (!camera.calibrated) return .{
+        .general = boxes.layout,
+        .cal = .{
+            .neutral = camera.neutral,
+            .levels = camera.levels,
+            .rotation = camera.rotation,
+            .baseline = 0,
+            .diagonal = @splat(1),
+            .signature = "",
+        },
+        .geometry = fileOptics(boxes) catch geometry.uncorrected,
+        .planes = planes,
+        .calibrated_lens = &.{},
+    };
     var cal = try calibration(camera.levels, camera.neutral, std.mem.bytesAsSlice(u16, boxes.color));
     cal.rotation = camera.rotation;
     const lens = std.mem.bytesAsSlice(u16, boxes.lens);
     return .{
         .cal = cal,
         .geometry = optics(camera.prime, lens, std.mem.bytesAsSlice(u16, boxes.corrections)) catch geometry.uncorrected,
-        .planes = try crx.parse(boxes.raw, boxes.compressed),
+        .planes = planes,
         .calibrated_lens = if (camera.prime != null) lens else &.{},
     };
 }
@@ -63,6 +78,21 @@ const Lateral = struct {
         return .{ .count = count, .samples = samples };
     }
 };
+
+// Only use this revision when both the lens block and the independent
+// correction item identify the same samples. Older tables use other units.
+fn fileOptics(boxes: container.Container) !Geometry {
+    const lens = std.mem.bytesAsSlice(u16, boxes.lens);
+    const copy = std.mem.bytesAsSlice(u16, boxes.corrections);
+    const a = boxes.layout;
+    if (lens.len != 750 or lens[0] != 0x5002 or lens[1] != 1148 or lens[2] != 352 or
+        lens[195] != a.width or lens[196] != a.height or lens[598] != lens[680] or
+        copy.len != 164 or lens[243] != copy[0] or
+        !std.mem.eql(u8, std.mem.asBytes(lens[476..545]), std.mem.asBytes(copy[49..118]))) return error.InvalidTable;
+    var g = try optics(null, &.{}, copy);
+    g.radius = std.math.hypot(float(a.width / 2 + 12), float(a.height / 2 + 12));
+    return g;
+}
 
 fn optics(prime: ?u16, lens: []align(1) const u16, corrections: []align(1) const u16) !Geometry {
     // CTMD items 9 and 14 both carry red, blue and radius arrays.

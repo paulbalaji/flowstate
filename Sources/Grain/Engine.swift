@@ -88,6 +88,7 @@ package final class EngineFrame: @unchecked Sendable {
             throw Failure("This RAW file is damaged or incomplete.")
         }
         if status == 1 { throw UnsupportedByEngine() }
+        if status == 15 { throw Failure("This RAW burst contains several photos. Extract a single photo on the camera first.") }
         if status == 11 { throw Failure("Multiple exposures aren’t supported yet.") }
         if status == 12 { throw Failure("High Efficiency RAW isn’t supported yet. Choose lossless compression on the camera.") }
         if status == 13 { throw Failure("This photo needs a lens correction that flowstate doesn’t support yet.") }

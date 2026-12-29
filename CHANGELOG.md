@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- More Canon CR3 photos open in Develop and export, including 1.6× crops and the main image in Dual Pixel RAW. Develop tells you when colour and exposure are estimated.
+
 ### Changed
 
 - iPhone 18 Pro ProRAW photos start closer to the phone’s picture. Bright areas hold more detail when you raise Exposure. Photos you’ve edited and snapshots keep their colours. When Profile says **(earlier)**, choose **Colour** to use the new starting point without losing other edits. **Reset** also uses the new starting point.

@@ -1,23 +1,23 @@
-//! Borrowed slices from the measured four-track R6 Mark III still layout.
+//! Borrowed slices from a Canon CR3 still. The optional Dual Pixel track is not a second exposure.
 //! Container only. Check camera identity and decode the sensor stream separately.
 const std = @import("std");
 const Bytes = []const u8;
 const invalid = error.InvalidContainer;
 pub const Layout = struct {
     sensor_width: u16,
+    masked: u16,
     sensor_height: u16,
     left: u16,
-    top: u16 = 108,
+    top: u16,
     width: u16,
     height: u16,
-
-    pub const full = Layout{ .sensor_width = 7144, .sensor_height = 4760, .left = 172, .width = 6960, .height = 4640 };
-    pub const crop = Layout{ .sensor_width = 4512, .sensor_height = 2994, .left = 180, .width = 4320, .height = 2880 };
 };
 
 pub const Container = struct {
     layout: Layout,
     compressed: bool,
+    tiles: usize,
+    grid: bool,
     cmt1: Bytes,
     cmt2: Bytes,
     cmt3: Bytes,
@@ -78,6 +78,20 @@ pub fn optionalField(tiff: Bytes, tag: u16, kind: u16, count: u32) !?Bytes {
     return value;
 }
 
+// Canon varies the length of these SHORT arrays between metadata revisions.
+pub fn shorts(tiff: Bytes, tag: u16) !Bytes {
+    return variable(tiff, tag, 3);
+}
+
+fn variable(tiff: Bytes, tag: u16, kind: u16) !Bytes {
+    const rows = try slice(tiff, 10, 12 * @as(usize, le16(try slice(tiff, 8, 2))));
+    var i: usize = 0;
+    while (i < rows.len) : (i += 12) {
+        if (le16(rows[i..]) == tag) return field(tiff, tag, kind, le32(rows[i + 4 ..]));
+    }
+    return invalid;
+}
+
 // Only the observed single-sample still layout. Consume each box inside its
 // parent in order so a duplicate track or box cannot replace a validated one.
 fn box(rest: *Bytes, name: *const [4]u8) !Bytes {
@@ -123,14 +137,18 @@ fn track(movie: *Bytes, id: u32, file: Bytes, lower: *usize) !Track {
     desc = desc[8..];
     const entry = try box(&desc, if (meta) "CTMD" else "CRAW");
     if (desc.len != 0 or entry.len < 8 or be64(entry) != 1) return invalid;
-    try words(try box(&table, "stts"), &.{ 0, 1, 1, 1 });
+    const times = try box(&table, "stts");
+    if (times.len >= 12 and be32(times[8..]) > 1) return error.BurstRoll;
+    try words(times, &.{ 0, 1, 1, 1 });
     try words(try box(&table, "stsc"), &.{ 0, 1, 1, 1, 1 });
-    if (!meta) _ = try box(&table, "free");
+    try padding(&table);
     const sizes = try box(&table, "stsz");
-    if (sizes.len != @as(usize, if (meta) 12 else 16) or be32(sizes) != 0 or be32(sizes[8..]) != 1) return invalid;
-    if (!meta and be32(sizes[4..]) != 0) return invalid;
-    const size = if (meta) be32(sizes[4..]) else be32(sizes[12..]);
-    _ = try box(&table, "free");
+    // A single sample can have either a constant size or one table entry.
+    if (sizes.len < 12 or be32(sizes) != 0 or be32(sizes[8..]) != 1) return invalid;
+    const fixed = be32(sizes[4..]);
+    if (sizes.len != (if (fixed == 0) @as(usize, 16) else 12)) return invalid;
+    const size = if (fixed == 0) be32(sizes[12..]) else fixed;
+    try padding(&table);
     const offsets = try box(&table, "co64");
     if (table.len != 0 or offsets.len != 16 or be64(offsets) != 1) return invalid;
     const offset = be64(offsets[8..]);
@@ -143,28 +161,25 @@ fn track(movie: *Bytes, id: u32, file: Bytes, lower: *usize) !Track {
 // CTMD declares each item's format, ID and length in big endian. The
 // corresponding sample uses little endian and nests maker TIFFs in 0x927c.
 fn makers(t: Track) ![3]Bytes {
-    if (t.entry.len != 76 or be32(t.entry[8..]) != 8) return invalid;
-    var out: [3]Bytes = undefined;
+    if (t.entry.len < 12) return invalid;
+    const count = be32(t.entry[8..]);
+    if ((count != 7 and count != 8) or t.entry.len != 12 + count * 8) return invalid;
+    var out: [3]Bytes = @splat(&.{});
     var rest = t.sample;
-    for ([_]u16{ 1, 3, 4, 5, 7, 8, 9, 14 }, 0..) |id, i| {
+    const ids = [_]u16{ 1, 3, 4, 5, 7, 8, 9, 14 };
+    for (ids[0..count], 0..) |id, i| {
         const desc = t.entry[12 + 8 * i ..];
         const size = be32(desc[4..]);
         const flag: u32 = if (id >= 7 and id <= 9) 0x01010000 else 0;
-        if (be32(desc) != flag + id or size < 12 or size > 1 << 20) return invalid;
+        // Older descriptors leave the high flags zero, even on maker items.
+        if ((be32(desc) != flag + id and be32(desc) != id) or size < 12 or size > 1 << 20) return invalid;
         const item = try slice(rest, 0, size);
         rest = rest[size..];
         if (le32(item) != size or le32(item[4..]) != flag + id) return invalid;
         if (id == 8 or id == 9) {
-            // Item 9 can omit the 12-byte lens entry and its 1500-byte value.
-            const without_lens = id == 9 and size == 4346 - 12 - 1500;
-            const expected: usize = if (id == 8) 106806 else 4346;
-            if ((!without_lens and size != expected) or le32(item[12..]) != size - 12 or le32(item[16..]) != 0x927c) return invalid;
-            const maker = item[20..];
-            const count: u16 = if (id == 8 or without_lens) 4 else 5;
-            if (le16(maker[8..]) != count) return invalid;
-            out[id - 8] = maker;
+            if (size < 30 or le32(item[12..]) != size - 12 or le32(item[16..]) != 0x927c) return invalid;
+            out[id - 8] = item[20..];
         } else if (id == 14) {
-            // Separate copy of the correction counts and seven 23-word arrays.
             if (size != 12 and (size != 340 or le32(item[8..]) != 0xffff0100)) return invalid;
             out[2] = item[12..];
         }
@@ -189,21 +204,79 @@ fn complete(file: Bytes) bool {
 
 fn lensTable(tiff: Bytes) !Bytes {
     if (!std.mem.startsWith(u8, tiff, "II*\x00\x08\x00\x00\x00")) return invalid;
+    if (tiff.len < 10) return invalid;
+    const count = le16(tiff[8..]);
+    if (count == 3) {
+        const block = try variable(tiff, 0x4015, 7);
+        if (block.len != 1100 and block.len != 1334 and block.len != 1500) return invalid;
+        return block;
+    }
     const value = try optionalField(tiff, 0x4015, 7, 1500);
-    if (le16(tiff[8..]) == 4 and value == null) return &.{};
+    if (le16(tiff[8..]) <= 4 and value == null) return &.{};
     const lens = value orelse return invalid;
     if (lens.ptr != tiff.ptr + 70) return invalid;
     return lens;
 }
 
+fn be16(p: Bytes) u16 {
+    return std.mem.readInt(u16, p[0..2], .big);
+}
+
+// IAD1 uses inclusive ends. Validate in sensor coordinates before subtracting.
+fn area(cdi: Bytes, w: u32, h: u32) !Layout {
+    if (w < 64 or h < 64 or w > 12288 or h > 12288 or w * h > 64_000_000 or (w | h) & 1 != 0) return invalid;
+    if (cdi.len != 60) return invalid;
+    try words(cdi[0..28], &.{ 0, 56, 0x49414431, 0, w << 16 | h, 0x10002, 0x10000 });
+    const left = be16(cdi[28..]);
+    const top = be16(cdi[30..]);
+    const right = be16(cdi[32..]);
+    const bottom = be16(cdi[34..]);
+    if (left < 24 or left >= right or right >= w or top >= bottom or bottom >= h or
+        (left | top) & 1 != 0 or (right & bottom) & 1 == 0 or right - left < 31 or bottom - top < 31) return invalid;
+    const x = be16(cdi[52..]);
+    const y = be16(cdi[54..]);
+    const end_x = be16(cdi[56..]);
+    const end_y = be16(cdi[58..]);
+    // In 1.6× mode the auxiliary rectangles can include padded rows
+    // or have a different origin. Keep the mask outside the visible crop.
+    if (x < 24 or x > left or y == 0 or y > top or end_x < x or end_y < y) return invalid;
+    try words(cdi[36..52], &.{ 0, @as(u32, x - 1) << 16 | end_y, @as(u32, x) << 16, @as(u32, end_x) << 16 | (y - 1) });
+    // If the auxiliary rectangle ends before the image, its origin
+    // must move by at least that difference to cover the crop.
+    const masked = x + (right -| end_x);
+    if (masked > left) return invalid;
+    return .{ .masked = masked, .sensor_width = @intCast(w), .sensor_height = @intCast(h), .left = left, .top = top, .width = right - left + 1, .height = bottom - top + 1 };
+}
+
+fn sensorTrack(p: Bytes) !u32 {
+    if (p.len < 12 or be64(p) != 1) return invalid;
+    const count = be32(p[8..]);
+    if (count != 3 and count != 4) return invalid;
+    var rows = p[12..];
+    var id: u32 = 0;
+    for (0..count) |_| {
+        const row = try box(&rows, "CCDT");
+        if (row.len != 16) return invalid;
+        if (be64(row) == 0 and be32(row[8..]) == 0) {
+            if (id != 0) return invalid;
+            id = be32(row[12..]);
+        }
+    }
+    if (rows.len != 0 or id == 0 or id > 3) return invalid;
+    return id;
+}
+
 pub fn parse(file: Bytes) !Container {
-    if (file.len > 256 << 20) return invalid;
-    if (file.len >= 12 and std.mem.eql(u8, file[4..12], "ftypcrx ") and !complete(file)) return error.DamagedFile;
+    if (file.len < 12 or !std.mem.eql(u8, file[4..12], "ftypcrx ")) return invalid;
+    if (!complete(file)) return error.DamagedFile;
     var rest = file;
     try words(try box(&rest, "ftyp"), &.{ 0x63727820, 1, 0x63727820, 0x69736f6d });
     var movie = try box(&rest, "moov");
-    _ = try box(&rest, "uuid");
-    _ = try box(&rest, "uuid");
+    while (rest.len >= 8 and std.mem.eql(u8, rest[4..8], "uuid")) {
+        const item = try box(&rest, "uuid");
+        if (item.len >= 16 and be64(item) == 0x5766b829bb6a47c5 and be64(item[8..]) == 0xbcfb8b9f2260d06d) return error.BurstRoll;
+    }
+    if (file.len > 256 << 20) return invalid;
     try padding(&rest);
     // A cut exactly at the box boundary leaves no partial length to check.
     if (rest.len == 0) return error.DamagedFile;
@@ -216,7 +289,8 @@ pub fn parse(file: Bytes) !Container {
     try words(try slice(uuid, 0, 16), &.{ 0x85c0b687, 0x820f11e0, 0x8111f4ce, 0x462b6a48 });
     var canon = uuid[16..];
     _ = try box(&canon, "CNCV");
-    _ = try box(&canon, "CCTP");
+    const pointers = try box(&canon, "CCTP");
+    const primary = try sensorTrack(pointers);
     _ = try box(&canon, "CTBO");
     _ = try box(&canon, "free");
     const cmt1 = try box(&canon, "CMT1");
@@ -227,52 +301,60 @@ pub fn parse(file: Bytes) !Container {
     if (canon.len != 0) return invalid;
 
     _ = try box(&movie, "mvhd");
-    _ = try track(&movie, 1, file, &lower);
-    _ = try track(&movie, 2, file, &lower);
-    const raw = try track(&movie, 3, file, &lower);
+    var picture: ?Track = null;
+    for (1..4) |id| {
+        const t = try track(&movie, @intCast(id), file, &lower);
+        if (id == primary) picture = t;
+    }
     const tables = try makers(try track(&movie, 4, file, &lower));
+    if (be32(pointers[8..]) == 4) _ = try track(&movie, 5, file, &lower);
     if (movie.len != 0 or lower != media_end) return invalid;
+    const raw = picture orelse return invalid;
     if (raw.entry.len < 82 or be32(raw.entry[78..]) != 0x10001) return invalid;
-    const layout: Layout = switch (be32(raw.entry[24..])) {
-        6960 << 16 | 4640 => Layout.full,
-        4320 << 16 | 2880 => Layout.crop,
-        else => return invalid,
-    };
-    const w: u32 = layout.sensor_width;
-    const h: u32 = layout.sensor_height;
     var details = raw.entry[82..];
     const cmp1 = try box(&details, "CMP1");
-    // One 14-bit RGGB tile. C-RAW uses three wavelet levels and
-    // a quantisation grid. Only the full sensor layout is measured.
-    const compressed = cmp1.len == 52 and be32(cmp1) == 0xff100030;
-    if (compressed and w != Layout.full.sensor_width) return invalid;
+    if (cmp1.len != 52) return invalid;
+    const w = be32(cmp1[8..]);
+    const h = be32(cmp1[12..]);
+    const layout = try area(try box(&details, "CDI1"), w, h);
+    const size = be32(raw.entry[24..]);
+    if (size != w << 16 | h and size != @as(u32, layout.width) << 16 | layout.height) return invalid;
+    const tiles: u32 = if (be32(cmp1[16..]) == w) 1 else 2;
+    if (w % (tiles * 2) != 0) return invalid;
+    // Four unbalanced RGGB planes. Other precisions need a different Rice seed and validated level records.
+    const bits = cmp1[24];
+    if (bits != 14) return invalid;
+    const compressed = cmp1[26] == 3;
+    const grid = be32(cmp1) == 0xff100030;
+    if (grid and (!compressed or tiles != 1)) return invalid;
+    const header: u32 = if (grid) 868 else if (compressed) 540 else 108;
+    const coding: u32 = if (!compressed) 0 else if (tiles == 1) 0x300 else 0x380;
+    const planes = @as(u32, bits) << 24 | 0x400000 | coding;
+    const length = (header * tiles + 7) & ~@as(u32, 7);
     try words(cmp1, &.{
-        if (compressed) 0xff100030 else 0xff000030, if (compressed) 0x02000000 else 0x01000000,
-        w,                                          h,
-        w,                                          h,
-        if (compressed) 0x0e400300 else 0x0e400000, if (compressed) 872 else 112,
-        0,                                          0x01010000,
-        0x01010000,                                 0x01010000,
+        if (grid) 0xff100030 else 0xff000030,
+        if (grid) 0x02000000 else 0x01000000,
+        w,
+        h,
+        w / tiles,
+        h,
+        planes,
+        length,
+        0,
+        0x01010000,
+        0x01010000,
+        0x01010000,
         0x01010000,
     });
-    const cdi1 = try box(&details, "CDI1");
-    const right: u32 = if (w == Layout.full.sensor_width) 7143 else 4503;
-    const bottom: u32 = if (h == Layout.full.sensor_height) 4751 else 2993;
-    try words(cdi1, &.{
-        0, 56, 0x49414431, 0, w << 16 | h, 0x10002, 0x10000,
-        @as(u32, layout.left) << 16 | layout.top, @as(u32, layout.left + layout.width - 1) << 16 | (layout.top + layout.height - 1), // inclusive crop
-        0,              159 << 16 | bottom,   160 << 16, right << 16 | 95, // masked margins
-        160 << 16 | 96, right << 16 | bottom,
-    });
-    _ = try box(&details, "free");
+    try padding(&details);
     if (details.len != 0) return invalid;
 
-    const color = try field(tables[0], 0x4001, 3, 3778);
+    const color = try shorts(tables[0], 0x4001);
     const lens = try lensTable(tables[1]);
-    // Item 8 stores a 4608-byte block before ColorData.
-    if (color.ptr != tables[0].ptr + 58 + 4608) return invalid;
     return .{
         .layout = layout,
+        .tiles = tiles,
+        .grid = grid,
         .compressed = compressed,
         .cmt1 = cmt1,
         .cmt2 = cmt2,
@@ -338,4 +420,15 @@ test "CTMD only accepts an absent lens block with the shorter directory" {
     try std.testing.expectError(invalid, lensTable(tiff[0..1569]));
     tiff[18] = 69;
     try std.testing.expectError(invalid, lensTable(&tiff));
+}
+
+test "CR3 burst roll is never mistaken for a single still or a cut-off file" {
+    const roll = "\x00\x00\x00\x18ftypcrx \x00\x00\x00\x01crx isom" ++
+        "\x00\x00\x00\x08moov" ++
+        "\x00\x00\x00\x18uuid\x57\x66\xb8\x29\xbb\x6a\x47\xc5\xbc\xfb\x8b\x9f\x22\x60\xd0\x6d" ++
+        "\x00\x00\x00\x08mdat";
+    try std.testing.expectError(error.BurstRoll, parse(roll));
+    for (12..roll.len) |end| {
+        if (parse(roll[0..end])) |_| return error.AcceptedCut else |_| {}
+    }
 }
