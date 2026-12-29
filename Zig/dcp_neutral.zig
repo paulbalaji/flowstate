@@ -96,7 +96,7 @@ fn normalized(input: Matrix) !Matrix {
     return out;
 }
 
-fn determinant(a: Vector, b: Vector, c: Vector) f64 {
+pub fn determinant(a: Vector, b: Vector, c: Vector) f64 {
     return a[0] * (b[1] * c[2] - b[2] * c[1]) +
         a[1] * (b[2] * c[0] - b[0] * c[2]) +
         a[2] * (b[0] * c[1] - b[1] * c[0]);

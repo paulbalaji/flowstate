@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Keep midtone colours from fading in Bayer DNGs with weak colour separation.
 - Keep more sky detail and colour in bright areas when a DNG asks for extra exposure.
 
 ## [0.9.0] - 2026-12-29

@@ -789,7 +789,7 @@ pub fn prepare(root: Ifd) !develop.Prepared {
     const pixels = if (linear) try rgbFrame(raw, g) else try cameraFrame(raw, g, red, neutral);
     errdefer allocator.free(pixels);
     return .{
-        .model = .dng,
+        .model = .{ .dng = if (linear) .linear else .bayer },
         .camera_profile = p,
         .neutral = neutral,
         .baseline = baseline,
@@ -1196,4 +1196,31 @@ test "positive DNG exposure keeps bright greys distinct and leaves room for expo
     try std.testing.expectEqual(0, develop.sg_raw_profile(frame, 1, &normal, 3, 4, &.{}));
     try std.testing.expect(normal[0][2] > normal[0][0]);
     try std.testing.expect(normal[0][2] > normal[0][1]);
+}
+
+test "Bayer Colour restores a half-strength yellow without moving grey or Y" {
+    var bytes = bayerFixture();
+    var frame = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(frame.colour.storage);
+    frame.baseline = 0;
+
+    // Mix equal parts of a working-space camera and grey at the same Y.
+    const matrix = @import("dcp_matrix.zig");
+    const xyz = @import("perspective.zig").inverse(matrix.prophoto).?;
+    var weak = xyz;
+    for (0..3) |r| {
+        const white = xyz[3 * r] + xyz[3 * r + 1] + xyz[3 * r + 2];
+        for (0..3) |c| weak[3 * r + c] = (xyz[3 * r + c] + white * xyz[3 + c]) / 2;
+    }
+    frame.camera_profile.?.forward1 = weak;
+    frame.camera_profile.?.forward2 = weak;
+    frame.colour.storage[0] = .{ 19660, 16384, 6554 };
+    frame.colour.storage[1] = @splat(13000);
+    var tables: develop.ProfileTables = undefined;
+    const job = try develop.profileJob(&frame, .{}, &tables, &.{}, null);
+    for (0..2) |i| {
+        const light = try job.linearPixel(i);
+        for (light, frame.colour.storage[i]) |v, code|
+            try std.testing.expectApproxEqAbs(@as(f64, @floatFromInt(code)) / 65535, v, 1e-10);
+    }
 }

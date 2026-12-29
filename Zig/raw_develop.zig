@@ -58,7 +58,7 @@ const Model = union(measured.Body) {
     iphone: @import("raw_iphone.zig").Calibration,
     a7iv: enum { compressed, lossless },
     zr,
-    dng,
+    dng: enum { bayer, linear },
 };
 pub const Prepared = struct {
     model: Model,
@@ -937,6 +937,24 @@ pub const ProfileTables = struct {
     noise: preview.Curve.Projection,
 };
 
+// A weak matrix can shrink the colour differences in a Bayer mosaic
+// even in our wide working space. With white fixed, the determinant
+// measures the area gain away from grey. Bring it up to unity at most
+// one stop, without changing Y or the direction from D50.
+fn bayerColour(forward: *[9]f64) void {
+    const m = @import("perspective.zig").product(@import("dcp_matrix.zig").prophoto, forward.*);
+    const area = wb.determinant(m[0..3].*, m[3..6].*, m[6..9].*);
+    if (area <= 0 or area >= 1) return;
+    const gain = 1 / @sqrt(@max(0.25, area));
+    for ([_]usize{ 0, 6 }) |row| {
+        const white = forward[row] + forward[row + 1] + forward[row + 2];
+        for (0..3) |i| {
+            const grey = white * forward[3 + i];
+            forward[row + i] = grey + gain * (forward[row + i] - grey);
+        }
+    }
+}
+
 pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTables, output: []Linear, matrix: ?*[3]Linear) !sdr.Render {
     const response = &tables.tone;
     const calibration = if (frame.model == .iphone and std.mem.eql(u8, frame.model.iphone.model, wb.iphone_models[2]))
@@ -965,6 +983,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .treatment = .prophoto,
         .response = response,
     };
+    if (frame.model == .dng and frame.model.dng == .bayer) bayerColour(&job.transform.forward);
     const settings = edits.develop orelse &stages.Settings{};
     if (matrix == null) {
         if (settings.masks) |set| {
