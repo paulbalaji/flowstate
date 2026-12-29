@@ -22,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- iPhone 18 Pro ProRAW photos saved with JPEG XL no longer turn nearly black after import or in exports.
+- iPhone 18 Pro RAWs saved with JPEG XL no longer turn nearly black after import or in exports as they did in 0.8.1. flowstate redraws previews for all RAWs from this phone once.
 - If you restore an earlier project while flowstate is moving it, the restored file stays safe.
 - If the project can’t be saved, flowstate asks before quitting without saving. Try Again saves the latest change on the photos you edited, even after switching collections.
 - In Develop, ⌘[ and ⌘] turn all selected photos with Auto Sync on, even when Crop is closed.
