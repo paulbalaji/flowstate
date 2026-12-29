@@ -4,6 +4,17 @@ const std = @import("std");
 pub const Method = enum { distance, directional, relative };
 pub const Pixel = [3]u16;
 
+const Sensor = extern struct {
+    width: u32,
+    height: u32,
+    black: u32,
+    white: u32,
+    neutral: [3]f32,
+    cfa: [36]u8,
+};
+
+extern fn sg_metal_xtrans(raw: [*]const u16, rgb: [*]Pixel, sensor: *const Sensor) bool;
+
 pub const Frame = struct {
     raw: []const u16,
     width: usize,
@@ -13,6 +24,25 @@ pub const Frame = struct {
     black: u16,
     white: u16,
     neutral: [3]f32,
+
+    // Both planes are whole page allocations lent until the last band completes.
+    pub fn reconstruct(f: Frame, alloc: std.mem.Allocator, out: []Pixel) !void {
+        if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test)
+            return f.metal(out);
+        return f.render(alloc, .relative, 1, out);
+    }
+
+    fn metal(f: Frame, out: []Pixel) !void {
+        const sensor = Sensor{
+            .width = @intCast(f.width),
+            .height = @intCast(f.height),
+            .black = f.black,
+            .white = f.white,
+            .neutral = f.neutral,
+            .cfa = f.cfa,
+        };
+        if (!sg_metal_xtrans(f.raw.ptr, out.ptr, &sensor)) return error.Metal;
+    }
 
     fn colour(f: Frame, x: usize, y: usize) u8 {
         return f.cfa[6 * (y % 6) + x % 6];
@@ -173,9 +203,7 @@ const Rows = struct {
     }
 };
 
-test "X-Trans preserves captured sites and area means across band boundaries and partial cells" {
-    const w = 37;
-    const h = 139;
+fn testPattern() [36]u8 {
     var cfa: [36]u8 = undefined;
     for (&cfa, 0..) |*v, i| {
         const x = i % 6;
@@ -183,6 +211,43 @@ test "X-Trans preserves captured sites and area means across band boundaries and
         const cross = (y % 3 == 2) != (x % 3 == 2);
         v.* = if (cross) @intCast(((x + y + @as(usize, @intFromBool(y % 3 == 2))) % 2) * 2) else 1;
     }
+    return cfa;
+}
+
+test "Metal X-Trans agrees with the scalar reference across bands and partial edges" {
+    if (comptime @import("builtin").os.tag != .macos) return error.SkipZigTest;
+    const alloc = std.heap.page_allocator;
+    const w = 73;
+    const h = 515;
+    const raw = try alloc.alloc(u16, w * h);
+    defer alloc.free(raw);
+    const out = try alloc.alloc(Pixel, raw.len);
+    defer alloc.free(out);
+    const expected = try alloc.alloc(Pixel, raw.len);
+    defer alloc.free(expected);
+    for ([_]u16{ 4095, 16383 }) |white| {
+        for (raw, 0..) |*v, i| v.* = @intCast((i * 137 + i / 13) % (white + 1));
+        const frame = Frame{
+            .width = w,
+            .height = h,
+            .raw = raw,
+            .black = (white + 1) / 16,
+            .white = white,
+            .neutral = .{ 0.56, 1, 0.73 },
+            .cfa = testPattern(),
+        };
+        try frame.render(alloc, .relative, 1, expected);
+        try frame.metal(out);
+        for (expected, out) |a, b| {
+            for (a, b) |x, y| try std.testing.expect(@max(x, y) - @min(x, y) <= 1);
+        }
+    }
+}
+
+test "X-Trans preserves captured sites and area means across band boundaries and partial cells" {
+    const w = 37;
+    const h = 139;
+    const cfa = testPattern();
     var src: [w * h]u16 = undefined;
     for (&src, 0..) |*v, i| v.* = @intCast(i * 137 % 65536);
     const frame = Frame{ .width = w, .height = h, .raw = &src, .black = 0, .white = 65535, .neutral = .{ 0.5, 1, 0.7 }, .cfa = cfa };

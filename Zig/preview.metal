@@ -1965,6 +1965,109 @@ kernel void glowFinish(device RGB *pixels [[buffer(0)]], device const RGB *field
     pixels[j] = original+(sharp-c);
 }
 
+namespace xtrans {
+struct Sensor {
+    int width, height, black, white;
+    float neutral[3];
+    uchar cfa[36];
+};
+
+inline int channel(int2 p, constant Sensor &s) {
+    return s.cfa[(p.y % 6) * 6 + p.x % 6];
+}
+
+inline float value(device const ushort *raw, int i, int c, constant Sensor &s) {
+    return float(int(raw[i]) - s.black) / s.neutral[c];
+}
+
+// Match xtrans.zig in neutral green units. At a measured red or blue
+// site invert the local ratio to update green. Elsewhere fill that colour.
+inline float interpolate(device const ushort *raw, device const float *plane,
+                         int2 p, int top, int c, float centre, constant Sensor &s) {
+    float measured = 0, green = 0, weight = 0;
+    for (int y = max(0, p.y - 3); y <= min(s.height - 1, p.y + 3); ++y) {
+        for (int x = max(0, p.x - 3); x <= min(s.width - 1, p.x + 3); ++x) {
+            int dx = x - p.x, dy = y - p.y, d = dx * dx + dy * dy;
+            if (d == 0 || d > 10 || channel(int2(x, y), s) != c) continue;
+            float w = 1.0f / float(d * d);
+            measured += w * value(raw, y * s.width + x, c, s);
+            if (c != 1) green += w * plane[(y - top) * s.width + x];
+            weight += w;
+        }
+    }
+    if (weight == 0) return centre;
+    if (c == 1) return measured / weight;
+    bool inverse = channel(p, s) == c;
+    float base = (inverse ? measured : green) / weight;
+    float target = (inverse ? green : measured) / weight;
+    float detail = centre - base;
+    float gain = 1 + (target - base) / (float(s.white - s.black) / 64 + abs(base) + 2 * abs(detail));
+    return target + detail * clamp(gain, 0.0f, 2.0f);
+}
+
+inline float guide(device const ushort *raw, int2 p, constant Sensor &s) {
+    const int2 axes[] = {int2(1, 0), int2(0, 1), int2(1, 1), int2(1, -1)};
+    float sum = 0, weight = 0;
+    for (int axis = 0; axis < 4; ++axis) {
+        float2 g = 0, dist = 0;
+        for (int side = 0; side < 2; ++side) {
+            for (int r = 1; r <= 2; ++r) {
+                int2 q = p + axes[axis] * (side ? r : -r);
+                if (any(q < 0) || q.x >= s.width || q.y >= s.height) break;
+                if (channel(q, s) != 1) continue;
+                g[side] = value(raw, q.y * s.width + q.x, 1, s);
+                dist[side] = r;
+                break;
+            }
+        }
+        if (any(dist == 0)) continue;
+        float span = dist.x + dist.y;
+        float cost = float(s.white - s.black) / 512 * span + abs(g.x - g.y);
+        float w = 1.0f / (cost * cost);
+        sum += w * (g.x * dist.y + g.y * dist.x) / span;
+        weight += w;
+    }
+    if (weight > 0) return sum / weight;
+    return interpolate(raw, nullptr, p, 0, 1, 0, s);
+}
+}
+
+kernel void xtransSeed(device const ushort *raw [[buffer(0)]], device float *seed [[buffer(2)]],
+                       constant xtrans::Sensor &s [[buffer(4)]], constant int2 &origin [[buffer(5)]],
+                       uint2 pos [[thread_position_in_grid]]) {
+    int2 p = int2(pos) + int2(0, origin.x);
+    seed[pos.y * s.width + pos.x] = xtrans::channel(p, s) == 1 ?
+        xtrans::value(raw, p.y * s.width + p.x, 1, s) : xtrans::guide(raw, p, s);
+}
+
+kernel void xtransGreen(device const ushort *raw [[buffer(0)]], device const float *seed [[buffer(2)]],
+                        device float *green [[buffer(3)]], constant xtrans::Sensor &s [[buffer(4)]],
+                        constant int2 &origin [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+    int2 p = int2(pos) + int2(0, origin.x);
+    int c = xtrans::channel(p, s), i = (p.y - origin.y) * s.width + p.x;
+    float g = seed[i];
+    if (c != 1) {
+        float sample = xtrans::value(raw, p.y * s.width + p.x, c, s);
+        float estimate = xtrans::interpolate(raw, seed, p, origin.y, c, sample, s);
+        g += 0.75f * (estimate - g);
+    }
+    green[i] = g;
+}
+
+kernel void xtransColour(device const ushort *raw [[buffer(0)]], device ushort *rgb [[buffer(1)]],
+                         device const float *green [[buffer(3)]], constant xtrans::Sensor &s [[buffer(4)]],
+                         constant int2 &origin [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+    int2 p = int2(pos) + int2(0, origin.x);
+    int measured = xtrans::channel(p, s), i = p.y * s.width + p.x;
+    float g = green[(p.y - origin.y) * s.width + p.x];
+    float scale = 65535.0f / float(s.white - s.black);
+    for (int c = 0; c < 3; ++c) {
+        float v = c == measured ? float(max(int(raw[i]) - s.black, 0)) :
+            (c == 1 ? g : xtrans::interpolate(raw, green, p, origin.y, c, g, s)) * s.neutral[c];
+        rgb[3 * i + c] = ushort(round(clamp(v * scale, 0.0f, 65535.0f)));
+    }
+}
+
 // RGGB after each decoder has aligned the four phases. Keep the measured
 // channel at full precision. A separate green plane lets all colour sites
 // read only finished neighbours, including across threadgroup boundaries.

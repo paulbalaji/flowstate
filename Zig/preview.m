@@ -218,6 +218,55 @@ bool sg_metal_bayer(const uint16_t *raw, uint16_t *rgb, const Sensor *sensor, ui
     }
 }
 
+// Each band reads the original mosaic and only stores the two green
+// estimates. The last pass needs three neighbours, each needing three more.
+typedef struct {
+    uint32_t width, height, black, white;
+    float neutral[3];
+    uint8_t cfa[36];
+} XTrans;
+
+bool sg_metal_xtrans(const uint16_t *raw, uint16_t *rgb, const XTrans *sensor) {
+    @autoreleasepool {
+        if (!sg_metal_library()) return false;
+        const NSUInteger w = sensor->width, h = sensor->height, band = 256;
+        const NSUInteger bytes = w * h * sizeof(uint16_t);
+        id<MTLBuffer> input = borrowed((void *)raw, bytes);
+        id<MTLBuffer> output = borrowed(rgb, 3 * bytes);
+        const NSUInteger scratch = w * (band + 12) * sizeof(float);
+        id<MTLBuffer> seed = [library.device newBufferWithLength:scratch options:MTLResourceStorageModePrivate];
+        id<MTLBuffer> green = [library.device newBufferWithLength:scratch options:MTLResourceStorageModePrivate];
+        if (!input || !output || !seed || !green || !nativeQueue) return false;
+        const Pass passes[] = {{"xtransSeed"}, {"xtransGreen"}, {"xtransColour"}};
+        id<MTLComputePipelineState> states[3];
+        for (unsigned i = 0; i < 3; ++i) {
+            states[i] = pipeline(&passes[i]);
+            if (!states[i]) return false;
+        }
+        id<MTLCommandBuffer> command = [nativeQueue commandBuffer];
+        id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
+        if (!encoder) return false;
+        [encoder setBuffer:input offset:0 atIndex:0];
+        [encoder setBuffer:output offset:0 atIndex:1];
+        [encoder setBuffer:seed offset:0 atIndex:2];
+        [encoder setBuffer:green offset:0 atIndex:3];
+        [encoder setBytes:sensor length:sizeof(*sensor) atIndex:4];
+        for (NSUInteger top = 0; top < h; top += band) {
+            for (unsigned i = 0; i < 3; ++i) {
+                const NSUInteger halo = 6 - 3 * i;
+                const uint32_t start = top > halo ? top - halo : 0;
+                const NSUInteger rows = MIN(h, top + band + halo) - start;
+                const uint32_t origin[] = {start, (uint32_t)(top > 6 ? top - 6 : 0)};
+                [encoder setBytes:origin length:sizeof(origin) atIndex:5];
+                [encoder setComputePipelineState:states[i]];
+                [encoder dispatchThreads:MTLSizeMake(w, rows, 1) threadsPerThreadgroup:groupSize(states[i], rows)];
+            }
+        }
+        [encoder endEncoding];
+        return completed(command, "X-Trans");
+    }
+}
+
 bool sg_metal_lens(const uint16_t *source, size_t bytes, uint16_t *target, size_t columns, size_t rows,
                    const void *map, size_t mapBytes, bool *valid) {
     @autoreleasepool {

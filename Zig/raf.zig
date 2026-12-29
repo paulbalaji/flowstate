@@ -3,6 +3,8 @@
 const std = @import("std");
 const tiff = @import("dng_warp.zig");
 const Rotation = @import("raw_rotation.zig").Rotation;
+const xtrans = @import("xtrans.zig");
+const pages = @import("pages.zig");
 const stripes = @import("raf_stripes.zig");
 const invalid = error.InvalidRaf;
 
@@ -82,6 +84,35 @@ pub const Sensor = struct {
     iso: u32,
     rotation: Rotation,
     baseline: f64,
+
+    pub fn cameraFrame(sensor: Sensor, alloc: std.mem.Allocator, file: Container) ![]xtrans.Pixel {
+        const raw = try pages.buffer(alloc, u16, file.width * file.height);
+        defer pages.discard(alloc, raw);
+        try file.unpack(sensor.cfa, raw);
+        // Compact towards the start of the same allocation after decoding.
+        const w = sensor.width;
+        for (0..sensor.height) |y| {
+            const from = (sensor.top + y) * file.width + sensor.left;
+            @memmove(raw[y * w ..][0..w], raw[from..][0..w]);
+        }
+        const n = w * sensor.height;
+        var frame = xtrans.Frame{
+            .raw = raw[0..n],
+            .width = w,
+            .height = sensor.height,
+            .black = sensor.black,
+            .white = sensor.white,
+            .neutral = .{ @floatCast(sensor.neutral[0]), 1, @floatCast(sensor.neutral[2]) },
+            .cfa = undefined,
+        };
+        for (&frame.cfa, 0..) |*v, i| {
+            v.* = sensor.cfa[(sensor.top + i / 6) % 6 * 6 + (sensor.left + i % 6) % 6];
+        }
+        const pixels = try pages.buffer(alloc, xtrans.Pixel, n);
+        errdefer pages.discard(alloc, pixels);
+        try frame.reconstruct(alloc, pixels);
+        return pixels;
+    }
 
     pub fn read(file: Container) !Sensor {
         const meta = file.metadata;

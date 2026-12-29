@@ -23,7 +23,8 @@ extension Photo {
 }
 
 extension Imaging {
-    package static let extensions = raw + ["jpg", "jpeg", "heic", "png", "tif", "tiff"]
+    private static let importRAF = false
+    package static let extensions = raw.filter { importRAF || $0 != "raf" } + ["jpg", "jpeg", "heic", "png", "tif", "tiff"]
 
     package func files(in roots: [URL], found: (@Sendable (Int) -> Void)? = nil) throws -> [URL] {
         try contents(of: roots, found: found).photos
@@ -257,10 +258,6 @@ extension Imaging {
         return [kCGImageSourceTypeIdentifierHint: type.identifier] as CFDictionary
     }
 
-    func cameraPreview(_ data: Data, edits: Edits) throws -> CGImage {
-        try develop(EngineFrame(data).forLoupe(edits), edits: edits, edge: 2048)
-    }
-
     // A reduced decode can succeed after only the first progressive scans.
     // Require an end marker after the last scan, allowing appended metadata.
     static func hasJPEGEnd(_ data: Data) -> Bool {
@@ -272,15 +269,18 @@ extension Imaging {
         try Task.checkCancellation()
         let imageSource = if let bytes { CGImageSourceCreateWithData(bytes as CFData, Self.referenceOptions(input)) }
                           else { CGImageSourceCreateWithURL(input as CFURL, nil) }
-        guard let source = imageSource,
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
-            throw Failure("Invalid or unsupported image.")
-        }
+        // A RAF may have a readable mosaic even when ImageIO cannot
+        // identify the camera or open the optional JPEG.
+        let raf = input.pathExtension.lowercased() == "raf"
+        let metadata = imageSource.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
+        guard raf || metadata != nil else { throw Failure("Invalid or unsupported image.") }
+        var properties = metadata ?? [:]
         var dngDigest: String?
         var corrections: sg_lens_corrections?
         var cameraFile: Data?
         let image: CGImage
-        if let bytes {
+        let embeddedPreview = bytes != nil && !raf
+        if embeddedPreview, let bytes, let source = imageSource {
             let jpeg = CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString
             let damaged = Failure("The JPEG is damaged or incomplete.")
             if jpeg, !bytes.suffix(2).elementsEqual([0xff, 0xd9]), !Self.hasJPEGEnd(bytes) { throw damaged }
@@ -312,14 +312,22 @@ extension Imaging {
             if Self.raw.contains(input.pathExtension.lowercased()) { corrections = LensCorrections.read(bytes) }
         } else {
             if Self.raw.contains(input.pathExtension.lowercased()) {
-                let data = try Self.readCameraFile(input, limit: Self.originalLimit)
-                guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest else {
+                if let bytes, bytes.count > Self.originalLimit { throw Failure("The original is too large to open on this Mac.") }
+                let data = try bytes ?? Self.readCameraFile(input, limit: Self.originalLimit)
+                guard bytes != nil || SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest else {
                     throw Failure("Original changed during import.")
                 }
                 dngDigest = Self.dngDigest(input, data)
                 corrections = LensCorrections.read(data)
                 cameraFile = data
-                image = try cameraPreview(data, edits: .rawDefaults)
+                let frame = try EngineFrame(data)
+                if raf {
+                    // Photo stores sensor dimensions. EngineFrame is upright.
+                    let sideways = (5...8).contains(properties[kCGImagePropertyOrientation] as? Int ?? 1)
+                    properties[kCGImagePropertyPixelWidth] = sideways ? frame.height : frame.width
+                    properties[kCGImagePropertyPixelHeight] = sideways ? frame.width : frame.height
+                }
+                image = try develop(frame.forLoupe(.rawDefaults), edits: .rawDefaults, edge: 2048)
             } else {
                 image = try savedPicture(input)
             }
@@ -332,9 +340,9 @@ extension Imaging {
             photo.takeCorrection(corrected, from: data)
         }
         photo.picture = Picture(image)?.signature
-        let preview = bytes == nil ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
+        let preview = embeddedPreview ? Self.key(photo, "embedded") : (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true))
         if let file = file(preview) {
-            if bytes == nil { try savePreview(image, for: photo, to: file) }
+            if !embeddedPreview { try savePreview(image, for: photo, to: file) }
             else { try jpeg(image, quality: 0.94).write(to: file, options: .atomic) }
         }
         // Ingest has already verified the original and any destination copy.

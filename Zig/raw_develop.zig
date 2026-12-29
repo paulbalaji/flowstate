@@ -58,6 +58,7 @@ const Model = union(measured.Body) {
     iphone: @import("raw_iphone.zig").Calibration,
     a7iv: enum { compressed, lossless },
     zr,
+    raf,
 };
 pub const Prepared = struct {
     model: Model,
@@ -218,6 +219,26 @@ fn cameraFailure(err: anyerror, status: c_int) c_int {
 }
 
 fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
+    if (std.mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) {
+        if (!options.built_in or options.imported or options.detail) return 8;
+        const raf = @import("raf.zig");
+        const file = raf.Container.read(data) catch return 1;
+        const sensor = raf.Sensor.read(file) catch return 1;
+        const w, const h = sensor.rotation.size(sensor.width, sensor.height);
+        frame.* = .{
+            .model = .raf,
+            .camera_profile = measured.all_sensors,
+            .estimated_start = true,
+            .iso = sensor.iso,
+            .rotation = sensor.rotation,
+            .width = w,
+            .height = h,
+            .neutral = sensor.neutral,
+            .baseline = sensor.baseline,
+        };
+        frame.colour.storage = sensor.cameraFrame(allocator, file) catch |err| return cameraFailure(err, 5);
+        return 0;
+    }
     if (cr2.parse(data)) |input| {
         if (input.multiple) return 11;
         if (options.imported and (!input.uprightIso100() or options.detail)) return 8;
@@ -1006,8 +1027,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         measured.cameras.get(frame.model);
     const headroom = if (frame.model == .r6) frame.model.r6.cal.levels.headroom_ev else 0;
     profileTone(calibration.exposure_ev + headroom, response);
-    // Only the DNG baseline comes from the file. Keep the comparison
-    // profiles' exposure assumptions out of our camera calibration.
+    // Keep file baselines separate from comparison profiles' exposure assumptions.
     const baseline = if (calibration.matrices == null or frame.tuning != null) frame.baseline else 0;
     var job = sdr.Render{
         .camera = frame.colour.storage,
@@ -1105,6 +1125,7 @@ fn readProfile(frame: *const Prepared, data: []const u8) !Profile {
     const p = try @import("dcp.zig").parse(data);
     const model = measured.cameras.get(frame.model).model;
     const supported = switch (frame.model) {
+        .raf => false,
         .r6 => |meta| std.ascii.eqlIgnoreCase(p.model, model) and sdr.supportsLook(p.name) and std.mem.eql(u8, p.calibration_signature, meta.cal.signature),
         .canon5d4, .zr => std.ascii.eqlIgnoreCase(p.model, model) and sdr.supportsLook(p.name),
         .q3 => sdr.q3ProfileV2(p),
@@ -1234,6 +1255,7 @@ fn render(frame: *const Prepared, job: sdr.Render, plus: bool, gain: f64) c_int 
     if (job.treatment != .monochrome or status != 0) return status;
     switch (frame.model) {
         .r6, .canon5d4 => unreachable,
+        .raf => {},
         .gr3 => return sdr.finishGr3Mono(job.rgba, job.width, frame.iso, plus),
         .zr => return sdr.finishZrMono(job.rgba, job.width, frame.iso),
         .a7iv => |layout| if (frame.sony_mono) return sdr.finishSonyMono(job.rgba, job.width, layout == .lossless, plus),
@@ -1531,6 +1553,7 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
             } else if (ricoh_mono and !plus) .{ .gr3 = .standard } else .{ .gr3_shoulder = patch },
             .zr => .{ .zr = patch },
             .a7iv => .{ .a7iv = patch },
+            .raf => return 8,
             .iphone => .{ .iphone = if (!phone or edits.monochrome) null else profile.Phone.init(capture, @exp2(base + std.math.clamp(edits.exposure_ev, 0, 1)), p.look, treatment, &storage) },
         },
         .hue_projection = edits.monochrome and (phone or (frame.model == .a7iv and frame.sony_mono and frame.model.a7iv == .lossless)),
@@ -1914,6 +1937,7 @@ test "RAW dense exposure and white sweeps preserve lightness and neutral ramps a
             .gr3 => "RICOH GR III",
             .a7iv => "Sony ILCE-7M4",
             .zr => "Nikon ZR",
+            .raf => unreachable,
             .iphone => |calibration| calibration.model,
         };
         const p = testProfile(name, if (model == .q3) "Adobe Standard v2" else "Adobe Standard");
@@ -1996,6 +2020,7 @@ test "Monochrome gives an even patch the same grey in the preview and at full si
             .gr3 => "RICOH GR III",
             .a7iv => "Sony ILCE-7M4",
             .zr => "Nikon ZR",
+            .raf => unreachable,
             .iphone => |calibration| calibration.model,
         }, if (model == .q3) "Adobe Standard v2" else "Adobe Standard");
         // Grid points of the preview, so nothing is interpolated.
@@ -2363,6 +2388,7 @@ test "RAW slider edges render at both sizes and keep a warm ProRAW capture indep
             .gr3 => "RICOH GR III",
             .a7iv => "Sony ILCE-7M4",
             .zr => "Nikon ZR",
+            .raf => unreachable,
             .iphone => wb.iphone_models[0],
         };
         const p = testProfile(name, if (model == .q3) "Adobe Standard v2" else "Adobe Standard");
@@ -2776,6 +2802,7 @@ test "only Q3 previews average noisy colours in linear light after the point cur
             .gr3 => "RICOH GR III",
             .a7iv => "Sony ILCE-7M4",
             .zr => "Nikon ZR",
+            .raf => unreachable,
             .iphone => |cal| cal.model,
         }, if (model == .q3) "Adobe Standard v2" else "Adobe Standard");
         var full = testFrame(model, &pixels, 2);
