@@ -18,12 +18,12 @@ struct MaskListPanel: View {
     @ViewState private var rows = [String: CGRect]()
     @ViewState private var moving: (id: String, y: CGFloat)?
 
-    private var rowRadius: CGFloat { Style.inside(appearance.floatingRadius, by: Style.edge - Style.bleed + 1) }
+    private var rowRadius: CGFloat { Style.inside(appearance.maskRadius, by: Style.edge - Style.bleed + 1) }
 
     private static let width: CGFloat = 240, overlayHeight = Style.row + Style.groupGap
 
     private func place(_ right: CGFloat, _ top: CGFloat) -> WorkspaceLayout.Floating {
-        WorkspaceLayout.Floating(stage: stage, panel: size, right: right, top: top, margin: appearance.panelGap)
+        WorkspaceLayout.Floating(stage: stage, panel: size, right: right, top: top, margin: appearance.maskGap)
     }
 
     var body: some View {
@@ -51,7 +51,7 @@ struct MaskListPanel: View {
         .frame(width: folded ? 80 : Self.width)
         .buttonStyle(.plain).font(.system(size: Style.body)).foregroundStyle(Color.restInk)
         .padding(1)
-        .modifier(PanelSurface(kind: .floating))
+        .modifier(PanelSurface(kind: .masks))
         .contentShape(Rectangle())
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .accessibilityElement(children: .contain).accessibilityLabel("Masks")
