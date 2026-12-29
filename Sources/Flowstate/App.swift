@@ -548,7 +548,7 @@ struct Workspace: View {
         return VStack(spacing: frame.gap) {
             HStack(spacing: layout.gap) {
                 if layout.left > 0 {
-                    leftPanel(layout).modifier(PanelSurface(appearance: appearance, edge: .leading))
+                    leftPanel(layout).modifier(PanelSurface(appearance: appearance))
                         .padding(.leading, frame.edge).focusSection().zIndex(1)
                 }
                 VStack(spacing: 0) {
@@ -568,6 +568,7 @@ struct Workspace: View {
                             if appearance != .dark {
                                 RoundedRectangle(cornerRadius: frame.radius, style: .continuous)
                                     .fill(backdrop)
+                                    .anchorPreference(key: PanelSource.self, value: .bounds) { PanelSource(stage: $0) }
                                     .padding(.horizontal, max(0, frame.gap - layout.gap))
                                     .padding(.bottom, state.toolbar ? frame.gap : 0)
                             }
@@ -608,7 +609,7 @@ struct Workspace: View {
                 }.frame(width: layout.canvas).background(appearance == .dark ? backdrop : .clear)
                     .clipped()
                 if state.inspector, !state.full, let photo = lib.active {
-                    // Reserve space for the light without narrowing the tools on a small window.
+                    // Leave room by the stage without narrowing the tools on a small window.
                     let minimum = WorkspaceLayout(size: .zero, leftVisible: false, rightVisible: true).right
                     let room = appearance == .glow ? min(24, max(0, layout.right - minimum)) : 0
                     DraftContent {
@@ -620,7 +621,7 @@ struct Workspace: View {
                         })
                         .padding(.leading, room)
                         .frame(width: layout.right - frame.edge)
-                        .modifier(PanelSurface(appearance: appearance, edge: .trailing, controlsAt: room + Style.edge))
+                        .modifier(PanelSurface(appearance: appearance))
                         .padding(.trailing, frame.edge).focusSection()
                 }
             }
@@ -629,8 +630,7 @@ struct Workspace: View {
                     status.padding(.horizontal, Style.edge).frame(height: layout.statusHeight)
                     if state.strip, lib.current != nil { filmstrip(layout) }
                 }
-                .modifier(PanelSurface(appearance: appearance, dark: .well, edge: .bottom))
-                .background(appearance == .glow && state.toolbar ? frame.background : .clear)
+                .modifier(PanelSurface(appearance: appearance, dark: .well))
                 .padding(.horizontal, frame.edge)
             }
         }
@@ -741,9 +741,6 @@ struct Workspace: View {
         .buttonStyle(ToolButtonStyle()).font(.system(size: Style.body)).controlSize(.small)
         .background {
             if appearance == .dark { Color.panel }
-            else if appearance == .glow {
-                Color.clear.modifier(PanelSurface(appearance: appearance, edge: .bottom))
-            }
         }
     }
 
@@ -1032,7 +1029,7 @@ struct Workspace: View {
             ScrollViewReader { scroll in
                 ScrollView { PresetPanel(lib: lib, scroll: scroll, session: session) }
             }
-            .padding(.horizontal, Style.edge).frame(width: layout.left).modifier(PanelSurface(appearance: choice, edge: .leading))
+            .padding(.horizontal, Style.edge).frame(width: layout.left).modifier(PanelSurface(appearance: choice))
             VStack(spacing: 0) {
                 PresetTrialBar(lib: lib, session: session)
                 grid(session.items, session: session).background(backdrop)

@@ -103,9 +103,9 @@ struct ExportWorkspace: View {
                         }
                         .modifier(PanelSurface(appearance: appearance, dark: .well, neutral: true))
                     settings.frame(width: min(340, max(282, area.size.width * 0.24)))
-                        .modifier(PanelSurface(appearance: appearance, edge: .trailing))
+                        .modifier(PanelSurface(appearance: appearance))
                 }
-                footer.modifier(PanelSurface(appearance: appearance, edge: .bottom))
+                footer.modifier(PanelSurface(appearance: appearance))
             }.padding(appearance.frame.edge)
         }
         .font(.system(size: Style.body)).foregroundStyle(Color.ink).background(appearance == .dark ? Color.well : .clear)

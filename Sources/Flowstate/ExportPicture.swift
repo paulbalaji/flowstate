@@ -90,7 +90,7 @@ struct ExportPicture: View {
                     }.frame(height: 86)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            .preference(key: PanelSource.self, value: .proof(source))
+            .preference(key: PanelSource.self, value: PanelSource(proof: source))
         } else { Text("Select photos in Library").frame(maxWidth: .infinity, maxHeight: .infinity) }
     }
 }
@@ -128,6 +128,7 @@ enum ExportOutcome: Equatable {
         switch self {
         case .waiting: "clock"
         case .done: "checkmark.circle"
+        case .skipped: "forward.end.fill"
         default: "exclamationmark.triangle"
         }
     }
@@ -175,7 +176,12 @@ private struct ExportTile: View {
     var body: some View {
         Button(action: choose) {
             VStack(spacing: 0) {
-                picture
+                picture.overlay {
+                    if case .skipped = result {
+                        Color.black.opacity(0.5)
+                        Image(systemName: result.symbol).font(.system(size: 23)).foregroundStyle(.white)
+                    }
+                }
                 HStack(spacing: 3) {
                     ExportStatus(result: result)
                     Spacer(minLength: 0)

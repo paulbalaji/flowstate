@@ -146,7 +146,7 @@ struct TopBar: View {
                 if appearance == .dark { Hairline().allowsHitTesting(false) }
             }
         }
-        .modifier(PanelSurface(appearance: appearance, edge: .top))
+        .modifier(PanelSurface(appearance: appearance))
         .padding(.horizontal, appearance.frame.edge)
     }
 

@@ -2,11 +2,12 @@ import SwiftUI
 import Grain
 
 struct SectionTitle: View {
+    @Environment(\.workspaceAppearance) private var appearance
     let text: String
     var quiet = false
     init(_ text: String, quiet: Bool = false) { self.text = text; self.quiet = quiet }
     var body: some View {
-        Text(text).font(.system(size: Style.heading, weight: .medium)).foregroundStyle(quiet ? Color.quietInk : .ink).lineLimit(1)
+        Text(text).font(.system(size: Style.heading, weight: .medium)).foregroundStyle(quiet ? appearance.caption : .ink).lineLimit(1)
     }
 }
 
@@ -58,7 +59,6 @@ struct Inspector: View {
 
     private func inspector(size: CGSize) -> some View {
         let width = max(0, size.width - bar)
-        let fade: CGFloat = lib.develop && (appearance == .islands || appearance == .glow) ? 22 : 0
         let layout = WorkspaceLayout.Inspector(size: size, panelWidth: width)
         return VStack(spacing: 0) {
             DraftContent { histogram(layout) }
@@ -90,15 +90,8 @@ struct Inspector: View {
                 if !lib.toolOpen { facts(layout) }
                 }
                 .frame(width: width).frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.bottom, fade)
             }
-            .overlay(alignment: .bottom) {
-                if fade > 0 {
-                    let ground = appearance == .glow ? appearance.frame.background : Color.panel
-                    LinearGradient(colors: [ground.opacity(0), ground], startPoint: .top, endPoint: .bottom)
-                        .frame(height: fade).allowsHitTesting(false)
-                }
-            }
+            .padding(.bottom, lib.develop && (appearance == .islands || appearance == .glow) ? Style.headerHeight / 2 : 0)
             if lib.develop {
                 HStack(spacing: 5) {
                     if lib.selected.count > 1 {

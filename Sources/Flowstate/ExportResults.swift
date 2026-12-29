@@ -19,7 +19,7 @@ struct ExportProgress: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             if let summary = lib.exportSummary {
-                ExportResults(lib: lib, summary: summary).modifier(PanelSurface(appearance: appearance, edge: .trailing))
+                ExportResults(lib: lib, summary: summary).modifier(PanelSurface(appearance: appearance))
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(lib.progressMessage).font(.figures(Style.heading))
@@ -36,7 +36,7 @@ struct ExportProgress: View {
                         Spacer()
                         Button("Stop") { lib.stopJob() }
                     }
-                }.padding(Style.margin).frame(width: 336, alignment: .leading).modifier(PanelSurface(appearance: appearance, edge: .trailing))
+                }.padding(Style.margin).frame(width: 336, alignment: .leading).modifier(PanelSurface(appearance: appearance))
             }
         }.padding(appearance.frame.edge)
         .background(appearance == .dark ? Color.well : .clear).foregroundStyle(Color.ink).font(.system(size: Style.body)).buttonStyle(StudioButtonStyle())

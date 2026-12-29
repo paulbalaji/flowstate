@@ -468,13 +468,25 @@ private struct ImportPhotos: NSViewRepresentable {
             let mount = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
             NSColor(symbols.appearance.mount(selected: checked)).setFill()
             mount.fill()
-            let filed = already != nil && !checked && !symbols.increased
-            if current || symbols.increased {
-                let width: CGFloat = current ? (filed ? 1.5 : 3) : 1
+            if current && !checked {
+                // Leave the ring for a ticked photo. Four short corners mark focus.
+                let corners = NSBezierPath()
+                for x in [bounds.minX + 1, bounds.maxX - 1] {
+                    for y in [bounds.minY + 1, bounds.maxY - 1] {
+                        corners.move(to: CGPoint(x: x + (x < bounds.midX ? 9 : -9), y: y))
+                        corners.line(to: CGPoint(x: x, y: y))
+                        corners.line(to: CGPoint(x: x, y: y + (y < bounds.midY ? 9 : -9)))
+                    }
+                }
+                corners.lineWidth = 1.5
+                NSColor(Color.restInk).setStroke()
+                corners.stroke()
+            } else if current || symbols.increased {
+                let width: CGFloat = current ? 3 : 1
                 let corner = radius - width / 2
                 let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: width / 2, dy: width / 2), xRadius: corner, yRadius: corner)
                 outline.lineWidth = width
-                (filed ? NSColor(Color.restInk) : .white).setStroke()
+                NSColor.white.setStroke()
                 outline.stroke()
             }
             if inRange {
@@ -491,7 +503,7 @@ private struct ImportPhotos: NSViewRepresentable {
                 let scale = min(photo.width / image.size.width, photo.height / image.size.height) * (checked ? 1 : 0.82)
                 let w = image.size.width * scale, h = image.size.height * scale
                 image.draw(in: CGRect(x: photo.midX - w / 2, y: photo.midY - h / 2, width: w, height: h),
-                           from: .zero, operation: .sourceOver, fraction: checked || (current && !filed) || symbols.increased ? 1 : 0.55)
+                           from: .zero, operation: .sourceOver, fraction: checked || symbols.increased ? 1 : 0.55)
             } else {
                 symbol(failed ? symbols.warning : symbols.photo, at: CGPoint(x: photo.midX, y: photo.midY))
             }
@@ -510,6 +522,7 @@ private struct ImportPhotos: NSViewRepresentable {
                 tick.stroke()
             } else {
                 let box = NSBezierPath(roundedRect: square.insetBy(dx: 0.75, dy: 0.75), xRadius: 4, yRadius: 4)
+                NSColor(Color.restInk).setStroke()
                 box.lineWidth = 1.5
                 box.stroke()
             }

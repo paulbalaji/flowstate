@@ -54,7 +54,7 @@ struct CompareView: View {
             }
             .padding(6)
             .modifier(PanelSurface(appearance: appearance, dark: .well, neutral: true))
-            toolbar.modifier(PanelSurface(appearance: appearance, dark: .clear, edge: .bottom))
+            toolbar.modifier(PanelSurface(appearance: appearance, dark: .clear))
         }
         .padding(appearance.frame.edge)
         .background(appearance == .dark ? Color.well : .clear)

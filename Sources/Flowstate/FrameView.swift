@@ -214,7 +214,7 @@ private struct DevelopPhoto: View {
                                 if appearance == .shell {
                                     let bounds = CGRect(x: -pixels.minX * factor, y: -pixels.minY * factor,
                                                         width: dimensions.width * factor, height: dimensions.height * factor)
-                                    Color.clear.anchorPreference(key: PanelSource.self, value: .rect(bounds)) { .zoom($0) }
+                                    Color.clear.anchorPreference(key: PanelSource.self, value: .rect(bounds)) { PanelSource(zoom: $0) }
                                 }
                                 Color.clear.allowsHitTesting(false)
                                     .onChange(of: pixels.applying(CGAffineTransform(scaleX: 1 / dimensions.width, y: 1 / dimensions.height)),
