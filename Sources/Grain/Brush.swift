@@ -63,7 +63,7 @@ extension MaskSet {
 // to paint and to replay, independently of the crop or display scale.
 package final class BrushGuide: @unchecked Sendable {
     package let width, height: Int
-    package let rgba: [UInt8]?
+    package let rgba: Data?
     let digest: String?
     let earlierProRAW: Bool
     private let lock = NSLock()
@@ -81,7 +81,7 @@ package final class BrushGuide: @unchecked Sendable {
         }
     }
 
-    init(width: Int, height: Int, rgba: [UInt8]?, photo: Photo? = nil) {
+    init(width: Int, height: Int, rgba: Data?, photo: Photo? = nil) {
         (self.width, self.height, self.rgba) = (width, height, rgba)
         digest = photo?.digest
         earlierProRAW = photo?.edits.earlierProRAW == true
@@ -99,6 +99,11 @@ package final class BrushGuide: @unchecked Sendable {
         digest == photo.digest && earlierProRAW == (photo.edits.earlierProRAW == true)
     }
 
+    func withPixels<T>(_ body: (UnsafePointer<UInt8>?) -> T) -> T {
+        guard let rgba else { return body(nil) }
+        return rgba.withUnsafeBytes { body($0.bindMemory(to: UInt8.self).baseAddress) }
+    }
+
     func prepared(_ record: MaskRecord) throws -> MaskSet {
         let set = try MaskSet(record)
         try bind(set.handle, book: record.book)
@@ -109,18 +114,21 @@ package final class BrushGuide: @unchecked Sendable {
         defer { withExtendedLifetime(book) {} }
         if sg_masks_limited(set) {
             let bound = lock.withLock {
-                guard let rgba else { return false }
                 let before = UInt64(sg_limits_bytes(limits))
-                let ok = sg_limits_bind(set, &limits, UInt32(width), UInt32(height), rgba, dragging)
+                let ok = withPixels { pixels in
+                    guard let pixels else { return false }
+                    return sg_limits_bind(set, &limits, UInt32(width), UInt32(height), pixels, dragging)
+                }
                 PhotoBudget.detail(from: before, to: UInt64(sg_limits_bytes(limits)))
                 return ok
             }
             guard bound else { throw Failure("Could not match the mask to the original photo.") }
         }
-        let ok = if let layer, let book {
-            sg_brush_bind_layer(set, book.handle, UInt32(width), UInt32(height), rgba, layer)
-        } else {
-            sg_brush_bind(set, book?.handle, UInt32(width), UInt32(height), rgba, live)
+        let ok = withPixels { pixels in
+            if let layer, let book {
+                return sg_brush_bind_layer(set, book.handle, UInt32(width), UInt32(height), pixels, layer)
+            }
+            return sg_brush_bind(set, book?.handle, UInt32(width), UInt32(height), pixels, live)
         }
         guard ok else {
             throw Failure("Could not draw the saved masks.")
@@ -178,7 +186,10 @@ package final class BrushSession {
             }
             parent = head
         }
-        guard let opened = recording ? sg_brush_recorder() : sg_brush_open(UInt32(guide.width), UInt32(guide.height), guide.rgba, parent) else {
+        let opened = recording ? sg_brush_recorder() : guide.withPixels { [parent] pixels in
+            sg_brush_open(UInt32(guide.width), UInt32(guide.height), pixels, parent)
+        }
+        guard let opened else {
             throw Failure("Could not prepare this brush.")
         }
         drag = opened
@@ -273,12 +284,13 @@ extension EngineFrame {
 
 extension Imaging {
     private nonisolated func brushGuide(_ width: Int, _ height: Int, guided: Bool, photo: Photo? = nil, source: () throws -> CIImage) throws -> BrushGuide {
-        var bytes: [UInt8]?
+        var bytes: Data?
         if guided {
             let image = try source()
-            var rgba = [UInt8](repeating: 0, count: width * height * 4)
-            context.render(image, toBitmap: &rgba, rowBytes: width * 4, bounds: image.extent, format: .RGBA8, colorSpace: Self.rgb)
-            bytes = rgba
+            // Lend the complete pages to Metal during the first limit pass.
+            let count = width * height * 4, pixels = try Self.allocatePages(count)
+            context.render(image, toBitmap: pixels, rowBytes: width * 4, bounds: image.extent, format: .RGBA8, colorSpace: Self.rgb)
+            bytes = Data(bytesNoCopy: pixels, count: count, deallocator: .unmap)
         }
         return BrushGuide(width: width, height: height, rgba: bytes, photo: photo)
     }

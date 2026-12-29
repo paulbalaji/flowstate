@@ -492,7 +492,9 @@ bool sg_limit_render(uint32_t w, uint32_t h, void **cached, const void *rgba, ui
             [encoder setComputePipelineState:state];
             MTLSize count = MTLSizeMake(w, h, 1), group = MTLSizeMake(16, 16, 1);
             if (!i) {
-                id<MTLBuffer> source = [library.device newBufferWithBytes:rgba length:4 * area options:MTLResourceStorageModeShared];
+                // The guide lends its pages until waitUntilCompleted below.
+                id<MTLBuffer> source = borrowed((void *)rgba, 4 * area);
+                if (!source) source = [library.device newBufferWithBytes:rgba length:4 * area options:MTLResourceStorageModeShared];
                 if (!source) { [encoder endEncoding]; return false; }
                 [encoder setBuffer:source offset:0 atIndex:0];
                 [encoder setBuffer:work->guide offset:0 atIndex:1];

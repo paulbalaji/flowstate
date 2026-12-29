@@ -382,11 +382,14 @@ package struct MaskFrame: Equatable, Sendable {
     }
 
     package func sample(_ guide: BrushGuide, from start: CGPoint, to end: CGPoint, in size: CGSize) -> [Float]? {
-        guard let bytes = guide.rgba, guide.width == width, guide.height == height else { return nil }
+        guard guide.width == width, guide.height == height else { return nil }
         return withPoints(size) { view, x, y in
             var rgb = [Float](repeating: 0, count: 3)
             let a = sg_mask_point(x: start.x * x, y: start.y * y), b = sg_mask_point(x: end.x * x, y: end.y * y)
-            return sg_mask_pick(view, bytes, a, b, &rgb) ? rgb : nil
+            return guide.withPixels { bytes in
+                guard let bytes else { return nil }
+                return sg_mask_pick(view, bytes, a, b, &rgb) ? rgb : nil
+            }
         }
     }
 
