@@ -39,24 +39,44 @@ pub fn decode(bytes: []const u8, side: usize, out: [][3]u16) !void {
     defer CFRelease(pixels);
     if (stride < side * 8 or stride > @as(usize, @intCast(CFDataGetLength(pixels))) / side) return error.InvalidJxl;
     const raw = CFDataGetBytePtr(pixels) orelse return error.InvalidJxl;
-    // Undo the full-range expansion before applying the DNG linearisation table.
+    // The 16-bit tile stores the DNG's ten-bit indices as integers.
+    // DNG 1.7.1 p. 99 maps an overshoot to the last table entry.
     for (out, 0..) |*pixel, i| {
         const p = raw + (i / side) * stride + (i % side) * 8;
-        for (pixel, 0..) |*v, c| v.* = std.mem.readInt(u16, p[2 * c ..][0..2], .little) >> 6;
+        for (pixel, 0..) |*v, c| v.* = @min(std.mem.readInt(u16, p[2 * c ..][0..2], .little), 1023);
     }
 }
 
-test "ImageIO preserves RGB order and low bits of ten-bit ProRAW codes" {
+test "JPEG XL ProRAW linearises stored codes and saturates past the last entry" {
     if (!macos) return error.SkipZigTest;
-    // Synthetic RGB codes shifted six places, losslessly encoded with
-    // libjxl 0.11.1 as a 16-bit RGB container. No camera data.
+    const phone = @import("iphone_dng.zig");
+    const field = @import("dng_warp.zig").field;
+    var data = phone.fixture(@import("dcp_neutral.zig").iphone_models[0]);
+    // One 8x8 tile, each row the same RGB ramp. libjxl 0.11.1, lossless
+    // unsigned 16-bit container, including values beyond ten bits.
     const hex =
         "0000000c4a584c200d0a870a00000014667479706a786c20000000006a786c2000000009" ++
-        "6a786c6c0a000000436a786c63ff0a0810fc00142d0208040100b0004b188b15420a709e" ++
-        "0ae0efdf05820018c0148002a0c0df511bc65de32ba200fea3a9012e0bff52df1d8f2e01";
-    var bytes: [hex.len / 2]u8 = undefined;
-    _ = try std.fmt.hexToBytes(&bytes, hex);
-    var pixels: [4][3]u16 = undefined;
-    try decode(&bytes, 2, &pixels);
-    try std.testing.expectEqual([4][3]u16{ .{ 0, 1023, 512 }, .{ 123, 64, 1018 }, .{ 655, 222, 345 }, .{ 19, 1, 509 } }, pixels);
+        "6a786c6c0a000000586a786c63ff0a41f00350b4080804010008014b18938e8383192816" ++
+        "5a9d08df36111d4e1dcf615223286845bf39ea0281005c0039d15e07c86719699a7eebf8" ++
+        "ad7efffdfbf7b258bb7a00bbaa0200000000000000";
+    field(&data, 70, .big, 50706, 1, 4, 0x01070000);
+    field(&data, 214, .big, 256, 4, 1, 8);
+    field(&data, 226, .big, 257, 4, 1, 8);
+    field(&data, 250, .big, 259, 3, 1, 52546 << 16);
+    field(&data, 298, .big, 322, 4, 1, 8);
+    field(&data, 310, .big, 323, 4, 1, 8);
+    field(&data, 322, .big, 324, 4, 1, 2780);
+    field(&data, 334, .big, 325, 4, 1, hex.len / 2);
+    _ = try std.fmt.hexToBytes(data[2780..], hex);
+    const input = try phone.parse(&data);
+    const pixels = try @import("iphone_frame.zig").cameraFrame(std.testing.allocator, &input);
+    defer std.testing.allocator.free(pixels);
+    // Clockwise rotation turns each original column into a row.
+    const codes = [_][3]u16{
+        .{ 0, 1, 2 },       .{ 3, 15, 16 },     .{ 63, 64, 65 },       .{ 127, 175, 255 },
+        .{ 256, 511, 512 }, .{ 600, 744, 800 }, .{ 1019, 1022, 1023 }, .{ 1023, 1023, 1023 },
+    };
+    for (pixels, 0..) |pixel, i| {
+        for (pixel, codes[i / 8]) |value, code| try std.testing.expectEqual(input.lut[code], value);
+    }
 }

@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- iPhone 18 Pro ProRAW photos saved with JPEG XL no longer turn nearly black after import or in exports.
 - If the project can’t be saved, flowstate keeps your edits open and asks before quitting without saving.
 - In Develop, ⌘[ and ⌘] turn all selected photos with Auto Sync on, even when Crop is closed.
 - Auto Sync keeps Tint when you change Temp and keeps Temp when you change Tint. Changing just the crop angle or frame keeps the other setting. Copy All leaves each photo’s own lens correction in place.
