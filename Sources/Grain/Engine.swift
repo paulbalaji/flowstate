@@ -312,13 +312,12 @@ package actor EngineQueue {
     private struct Cache {
         // The reduced frame as decoded, and its latest repairs.
         var frames = [(digest: String, frame: EngineFrame, repaired: EngineFrame?)]()
-        var drag: (digest: String, source: EngineFrame?)?
         var failures = [String: String]()
         var unsupported = Set<String>()
     }
     private nonisolated let cache = OSAllocatedUnfairLock(initialState: Cache())
     // Keep only the current decoded original alongside the reduced neighbours.
-    private var original: (digest: String, frame: EngineFrame)?
+    private var original: (digest: String, frame: EngineFrame, fitOnly: Bool)?
     // The original digest is checked by retainOnly. Virtual copies of the
     // same file and edits made while offline still need their own checks.
     private final class Pan {
@@ -351,7 +350,7 @@ package actor EngineQueue {
     private var underPressure = false
 
     package var hasPanDetail: Bool { pan?.id != nil && (pan?.scene.pixels != nil || pan?.painted != nil) }
-    package nonisolated var hasDragSource: Bool { cache.withLock { $0.drag?.source != nil } }
+    package var hasOriginal: Bool { original != nil }
 
     // Unmapping a large section on the detail queue delays live edits.
     // Drop its key now and free the pixels at the next settled request.
@@ -365,19 +364,11 @@ package actor EngineQueue {
     package func memoryPressure(_ active: Bool) {
         underPressure = active
         reductions.memoryPressure(active)
-        if active { endPan(); trackDrag(nil) }
-    }
-
-    // Smaller Macs normally discard the decode after Fit. The draft owns
-    // at most one unfiltered plane. Ending it also disarms an unfinished read.
-    package nonisolated func trackDrag(_ digest: String?, keeping current: String? = nil) {
-        let previous = cache.withLock { cache -> EngineFrame? in
-            if let current, cache.drag?.digest == current { return nil }
-            defer { cache.drag = digest.map { ($0, nil) } }
-            return cache.drag?.source
+        if active {
+            endPan()
+            // Native detail must still work if the drive has gone away.
+            if original?.fitOnly == true { retainOnly(nil) }
         }
-        // Unmapping the original must not hold up readers of the cache.
-        withExtendedLifetime(previous) {}
     }
 
     private var finished: (digest: String, size: CGSize, samples: PictureSamples)?
@@ -444,7 +435,7 @@ package actor EngineQueue {
         return try CanvasFrame(renderer: base.renderer, context: base.context, image: image)
     }
 
-    // The native photo and its live drag stay available, even offline.
+    // The native photo stays available, even offline.
     func trimCaches(keeping photo: Photo?) {
         fits.removeAll { $0.digest != photo?.digest || $0.edits != photo?.edits }
         cache.withLock { cache in
@@ -453,7 +444,6 @@ package actor EngineQueue {
     }
 
     package func retainOnly(_ digest: String?) {
-        trackDrag(nil, keeping: digest)
         if original?.digest != digest { guides = nil; section = nil; light = nil; original = nil }
         if finished?.digest != digest { finished = nil; repaired = nil }
         if pan?.digest != digest { endPan() }
@@ -481,7 +471,7 @@ package actor EngineQueue {
               let size = frame(photo.digest)?.originalSize, size.width * size.height <= 65_000_000,
               let frame = try? await Self.openForZoom(photo),
               !Task.isCancelled, !underPressure, original == nil else { return }
-        original = (photo.digest, frame)
+        original = (photo.digest, frame, false)
     }
 
     @concurrent private static func openForZoom(_ photo: Photo) async throws -> EngineFrame {
@@ -493,21 +483,24 @@ package actor EngineQueue {
 
     private func decoded(_ digest: String) -> EngineFrame? {
         if let original, original.digest == digest { return original.frame }
-        return cache.withLock { $0.drag?.digest == digest ? $0.drag?.source : nil }
+        return nil
     }
 
     private func native(_ photo: Photo, keep: Bool = true) throws -> EngineFrame {
         if keep { retainOnly(photo.digest) }
         let frame: EngineFrame
         if let source = decoded(photo.digest) {
-            if source.suits(photo.edits) { return source }
+            if source.suits(photo.edits) {
+                if keep { original?.fitOnly = false }
+                return source
+            }
             if keep { endPan(); guides = nil; section = nil }
             frame = try source.applying(photo.edits)
         } else {
             frame = try EngineFrame(Imaging.verifiedOriginal(photo)).applying(photo.edits)
         }
         try Task.checkCancellation()
-        if keep, frame.width * frame.height <= 65_000_000 { original = (photo.digest, frame) }
+        if keep, frame.width * frame.height <= 65_000_000 { original = (photo.digest, frame, false) }
         return frame
     }
 
@@ -584,8 +577,8 @@ package actor EngineQueue {
     nonisolated func unsupported(_ digest: String) -> Bool { cache.withLock { $0.unsupported.contains(digest) } }
 
     func prepare(_ photo: Photo, memory: UInt64) async throws -> EngineState {
-        // Fit only needs the reduced frame. On smaller Macs leave room for
-        // the export instead of holding a second full original for a zoom.
+        // On smaller Macs keep the unfiltered source and reduce directly
+        // into Fit. Only native detail needs a second full-size plane.
         let keep = memory >= 16 << 30
         if !keep { retainOnly(photo.digest) }
         return try await reduce(photo, keep: keep).state
@@ -642,10 +635,10 @@ package actor EngineQueue {
                     // Only a settled or zoomed request needs a new native plane.
                     source = held
                 } else if imaging == nil, !keep {
-                    // Without a native cache, filter straight into Fit.
                     source = try EngineFrame(Imaging.verifiedOriginal(photo))
                     if !underPressure, source.width * source.height <= 65_000_000 {
-                        cache.withLock { if $0.drag?.digest == photo.digest { $0.drag?.source = source } }
+                        try Task.checkCancellation()
+                        original = (photo.digest, source, true)
                     }
                 } else {
                     source = try native(photo, keep: keep)

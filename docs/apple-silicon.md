@@ -435,8 +435,7 @@ A missing filmstrip preview waits for a pause in Develop redraws to leave the sl
 Show Spots measures local contrast once per edited preview. Threshold only changes the gain and packs the grey overlay. A repair, a changed original or a different photo needs a new measurement. The smaller, unedited guide still picks repair sources.
 
 Fit can show the reduced RAW while native detail finishes. Keep the opening cover for crops, clipping warnings and Reduce Motion.
-Below 16 GiB, Fit can keep one unfiltered RAW while dragging a colour noise slider so the next change needn’t reopen it.
-Release it when the drag ends, on memory pressure or before a rendered export.
+Below 16 GiB, when Fit decodes the current RAW it can keep one unfiltered original up to 65 MP. Colour noise changes reduce from it directly, including the first change. Moving on, returning to Grid, memory pressure or starting a rendered export releases it. A saved preview alone does not include the original.
 After 250 ms at Fit, Develop can prepare a RAW for zoom at preview priority. Zoom joins that read. Moving on cancels it without blocking the next canvas. Low Power Mode and serious thermal pressure skip it.
 Reuse unchanged colour during Texture and sharpening drags. A distant pan can reuse finished tone and noise guides for the same RAW and edits.
 When wider filters allow, run Texture on just the section with a 21 px margin.
