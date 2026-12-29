@@ -78,7 +78,7 @@ The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 whe
 
 **Other DNGs (experimental, unreleased).** Add and Copy can open [Bayer and linear RGB DNGs](docs/raw-formats.md#dng-admission-and-evidence) even when a crop, correction or colour setting is missing or damaged. Metadata says when we haven’t checked the camera. Bright skies, colour and shadow detail can differ from the camera preview. Develop says when it had to estimate the starting image. Monochrome cameras and some compression types are still unsupported. The cameras above keep their checked layouts.
 
-Import offers ARWs from the original α7 and α7 IV only. This restriction does not affect photos already in a project.
+**Other Sony ARWs (experimental, unreleased).** Add and Copy can open compressed, lossless and uncompressed ARWs from more cameras. For cameras outside the table, flowstate uses the photo’s white balance and estimates colour from measured Sony sensors. Develop says “Colour and exposure are estimated.” under Profile. Check bright greens against the camera preview. Some layouts still won’t open.
 
 ## Choose a profile in Develop
 

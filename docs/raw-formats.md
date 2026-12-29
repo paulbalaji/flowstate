@@ -30,7 +30,7 @@ Proposed label for a file outside the checked cameras: “This camera hasn't bee
 
 ## When to open a RAW
 
-Import offers general DNGs and the two checked Sony bodies. The format switches in `sg_raw_import` apply only to new photos. Relinking and opening existing photos still use all readers. A zero image dimension, an impossible storage offset or a short file means damage once the layout is recognised. Test a good file, then each broken field and a 1,024-byte prefix.
+Import offers DNGs and Sony ARWs beyond the eight checked cameras. Other Sony bodies use the [measured Sony estimate](camera-profiles.md) and show the estimate notice under Profile. The format switches in `sg_raw_import` apply only to new photos. Relinking and opening existing photos still use all readers. A zero image dimension, an impossible storage offset or a short file means damage once the layout is recognised. Test a good file, then each broken field and a 1,024-byte prefix.
 
 | Group | What the reader finds | What happens |
 |---|---|---|

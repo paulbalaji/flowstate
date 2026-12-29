@@ -10,7 +10,7 @@ pub export fn sg_raw_import(format: [*:0]const u8, bytes: ?[*]const u8, len: usi
     const ext = std.mem.span(format);
     const formats = [_]struct { extension: []const u8, general: bool }{
         .{ .extension = "DNG", .general = true },
-        .{ .extension = "ARW", .general = false },
+        .{ .extension = "ARW", .general = true },
     };
     for (formats) |entry| {
         if (std.ascii.eqlIgnoreCase(ext, entry.extension) and !entry.general) {
