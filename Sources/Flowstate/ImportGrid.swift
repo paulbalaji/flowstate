@@ -78,11 +78,17 @@ final class ImportSelection {
 
     /// The photo clicked last. With Shift, everything from there to the next click gets the same tick.
     @ObservationIgnored private var anchor: URL?
+    private(set) var interval: ClosedRange<Int>?
 
     func click(_ url: URL, range: Bool) {
         if range, let anchor, let from = files.firstIndex(of: anchor), let to = files.firstIndex(of: url) {
-            select(files[min(from, to)...max(from, to)], isSelected(anchor))
-        } else { select([url], !isSelected(url)) }
+            let span = min(from, to)...max(from, to)
+            interval = span
+            select(files[span], isSelected(anchor))
+        } else {
+            interval = nil
+            select([url], !isSelected(url))
+        }
         anchor = url
     }
 
@@ -96,6 +102,7 @@ final class ImportSelection {
     }
 
     func selectKnown(_ enabled: Bool) {
+        interval = nil
         select(known.keys, enabled)
         knownSelected = enabled
     }
@@ -105,6 +112,7 @@ final class ImportSelection {
         knownSelected = enabled
         exceptions.removeAll()
         anchor = nil
+        interval = nil
         exceptionBytes = 0
     }
 
@@ -195,6 +203,7 @@ final class ImportSelection {
 
 struct ImportGrid: View {
     let selection: ImportSelection
+    let project: String
     /// The source may be on a drive that still has to wake up.
     let checking: Bool
 
@@ -248,7 +257,7 @@ struct ImportGrid: View {
                     Text(selection.folderCount == 0 ? "Choose a folder on the left or drop one here" : "No photos in this folder")
                         .foregroundStyle(Color.quietInk).padding()
                 } else {
-                    ImportPhotos(selection: selection).id(selection.listing)
+                    ImportPhotos(selection: selection, project: project).id(selection.listing)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -260,6 +269,8 @@ struct ImportGrid: View {
 /// pictures in screen order, without laying out the grid again as each one arrives.
 private struct ImportPhotos: NSViewRepresentable {
     let selection: ImportSelection
+    let project: String
+    @Environment(\.workspaceAppearance) private var appearance
     @Environment(\.isEnabled) private var enabled
 
     func makeNSView(context: Context) -> Scroll {
@@ -274,7 +285,10 @@ private struct ImportPhotos: NSViewRepresentable {
     func updateNSView(_ scroll: Scroll, context: Context) {
         // Observe ticks even on the first update, before AppKit has sized the clip.
         scroll.setAccessibilityValue("\(selection.selectedCount) of \(selection.files.count) selected")
-        if scroll.symbols.increased != Contrast.shared.increased { scroll.symbols = Symbols() }
+        if scroll.symbols.increased != Contrast.shared.increased || scroll.symbols.appearance != appearance {
+            scroll.symbols = Symbols(appearance: appearance)
+        }
+        scroll.project = project
         scroll.selection = enabled ? selection : nil
         scroll.refresh()
     }
@@ -290,20 +304,21 @@ private struct ImportPhotos: NSViewRepresentable {
     // Configuring SF Symbols for every tile costs more than the rest of a scroll.
     @MainActor struct Symbols {
         let increased = Contrast.shared.increased
-        let tick = icon("checkmark.square", .active)
-        let box = icon("square", .restInk)
+        let appearance: WorkspaceAppearance
+        let stack = icon("checkmark.rectangle.stack", .white, size: 17)
         let photo = icon("photo", .quietInk)
         let warning = icon("exclamationmark.triangle", .quietInk)
 
-        private static func icon(_ name: String, _ colour: Color) -> NSImage? {
-            let style = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+        private static func icon(_ name: String, _ colour: Color, size: CGFloat = 13) -> NSImage? {
+            let style = NSImage.SymbolConfiguration(pointSize: size, weight: .regular)
                 .applying(.init(paletteColors: [NSColor(colour)]))
             return NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(style)
         }
     }
 
     final class Scroll: NSScrollView {
-        var symbols = Symbols()
+        var symbols = Symbols(appearance: .dark)
+        var project = ""
         var selection: ImportSelection?
         var reading: Task<Void, Never>?
         private var tiles = [Int: Tile]()
@@ -343,14 +358,13 @@ private struct ImportPhotos: NSViewRepresentable {
                 let tile: Tile
                 if let existing = tiles[index] { tile = existing }
                 else {
-                    tile = Tile(url: files[index], selection: selection, symbols: symbols)
+                    tile = Tile(url: files[index], selection: selection, project: project, symbols: symbols)
                     tiles[index] = tile
                     documentView.addSubview(tile)
                 }
                 tile.frame = CGRect(x: inset + CGFloat(index % columns) * (width + gap),
                                     y: inset + CGFloat(index / columns) * (height + gap), width: width, height: height)
-                if tile.symbols.increased != symbols.increased { tile.symbols = symbols; tile.needsDisplay = true }
-                tile.checked = selection.isSelected(tile.url)
+                tile.update(symbols, checked: selection.isSelected(tile.url), inRange: selection.interval?.contains(index) == true)
             }
             guard range != visible else { return }
             range = visible
@@ -374,36 +388,45 @@ private struct ImportPhotos: NSViewRepresentable {
         private let already: String?
         var image: NSImage?
         var failed = false
-        var checked = false {
-            didSet {
-                guard oldValue != checked else { return }
-                needsDisplay = true
-            }
+        private var checked = false
+        private var inRange = false
+        private var symbols: Symbols
+
+        func update(_ symbols: Symbols, checked: Bool, inRange: Bool) {
+            guard self.checked != checked || self.inRange != inRange || self.symbols.appearance != symbols.appearance ||
+                    self.symbols.increased != symbols.increased else { return }
+            self.symbols = symbols
+            self.checked = checked
+            self.inRange = inRange
+            describe()
+            needsDisplay = true
         }
 
-        var symbols: Symbols
+        private func describe() {
+            let value = [checked ? "Selected" : "Left out", inRange ? "In range" : nil, already, failed ? "Preview unavailable" : nil]
+            setAccessibilityValue(value.compactMap { $0 }.joined(separator: ", "))
+            let path = selection.known[url].map { "\nAlready in " + $0.url.path } ?? ""
+            toolTip = (checked ? "Leave out" : "Select") + (failed ? " · Preview unavailable" : "") + "\n" + url.path + path
+        }
 
-        init(url: URL, selection: ImportSelection, symbols: Symbols) {
+        init(url: URL, selection: ImportSelection, project: String, symbols: Symbols) {
             self.symbols = symbols
             self.url = url
             self.selection = selection
-            let copy = selection.known[url]
-            already = copy.map { $0.folder.map { "Already in " + $0 } ?? "In project" }
+            already = selection.known[url] == nil ? nil : "In " + project
             super.init(frame: .zero)
             wantsLayer = true
             setAccessibilityElement(true)
             setAccessibilityRole(.button)
             setAccessibilityLabel(url.lastPathComponent)
-            setAccessibilityValue(already)
-            let place = copy.flatMap { $0.folder == nil ? nil : "\nAlready in \($0.url.path)" } ?? ""
-            toolTip = url.path + place
+            describe()
         }
 
         required init?(coder: NSCoder) { nil }
 
         func show(_ preview: CGImage?) {
             if let preview { image = NSImage(cgImage: preview, size: .zero) }
-            else { failed = true; toolTip = "Preview unavailable · " + (toolTip ?? url.path) }
+            else { failed = true; describe() }
             needsDisplay = true
         }
 
@@ -434,7 +457,15 @@ private struct ImportPhotos: NSViewRepresentable {
         private static let nameFont = NSFont.fileName(Style.body)
 
         override func draw(_ dirtyRect: NSRect) {
-            if checked { NSColor(Color.selected).setFill(); bounds.fill() }
+            let radius = symbols.appearance.mountRadius
+            let mount = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+            NSColor(symbols.appearance.mount(selected: checked)).setFill()
+            mount.fill()
+            NSColor.white.set()
+            if symbols.increased {
+                NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius).stroke()
+            }
+            if inRange { CGRect(x: radius, y: 0, width: bounds.width - 2 * radius, height: 3).fill() }
             let ink = NSColor(checked ? Color.active : Color.restInk)
             func symbol(_ icon: NSImage?, at point: CGPoint) {
                 guard let icon else { return }
@@ -442,18 +473,36 @@ private struct ImportPhotos: NSViewRepresentable {
             }
             let photo = CGRect(x: 6, y: 36, width: bounds.width - 12, height: bounds.height - 41)
             if let image {
-                let scale = min(photo.width / image.size.width, photo.height / image.size.height)
+                let scale = min(photo.width / image.size.width, photo.height / image.size.height) * (checked ? 1 : 0.88)
                 let w = image.size.width * scale, h = image.size.height * scale
                 image.draw(in: CGRect(x: photo.midX - w / 2, y: photo.midY - h / 2, width: w, height: h),
-                           from: .zero, operation: .sourceOver, fraction: checked ? 1 : 0.45)
+                           from: .zero, operation: .sourceOver, fraction: checked || symbols.increased ? 1 : 0.72)
             } else {
                 symbol(failed ? symbols.warning : symbols.photo, at: CGPoint(x: photo.midX, y: photo.midY))
             }
-            symbol(checked ? symbols.tick : symbols.box, at: CGPoint(x: 14, y: 18))
+            let square = CGRect(x: 6, y: 8, width: 20, height: 20)
+            NSColor.white.set()
+            if checked {
+                NSBezierPath(roundedRect: square, xRadius: 4, yRadius: 4).fill()
+                let tick = NSBezierPath()
+                tick.move(to: CGPoint(x: 10, y: 18))
+                tick.line(to: CGPoint(x: 15, y: 13))
+                tick.line(to: CGPoint(x: 22, y: 23))
+                tick.lineWidth = 2.6
+                tick.lineCapStyle = .round
+                tick.lineJoinStyle = .round
+                NSColor.black.setStroke()
+                tick.stroke()
+            } else {
+                let box = NSBezierPath(roundedRect: square.insetBy(dx: 0.75, dy: 0.75), xRadius: 4, yRadius: 4)
+                box.lineWidth = 1.5
+                box.stroke()
+            }
+            if already != nil { symbol(symbols.stack, at: CGPoint(x: bounds.width - 17, y: 18)) }
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byTruncatingMiddle
             func line(_ text: String, y: CGFloat, font: NSFont) {
-                (text as NSString).draw(in: CGRect(x: 27, y: y, width: bounds.width - 33, height: 16),
+                (text as NSString).draw(in: CGRect(x: 32, y: y, width: bounds.width - (already == nil ? 38 : 64), height: 16),
                                         withAttributes: [.font: font, .foregroundColor: ink, .paragraphStyle: paragraph])
             }
             line(url.lastPathComponent, y: already == nil ? 10 : 17, font: Self.nameFont)

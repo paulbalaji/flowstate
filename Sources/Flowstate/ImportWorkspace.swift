@@ -363,7 +363,7 @@ struct ImportWorkspace: View {
             Button(action: submit) {
                 Text(photoCountLabel(selection.selectedCount, verb: "Import")).frame(maxWidth: .infinity)
             }
-            .buttonStyle(StudioButtonStyle(primary: true))
+            .buttonStyle(StudioButtonStyle(primary: true, primaryFill: .white))
             .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && (target == nil || shortage != nil)))
             .padding(Style.edge)
         }
@@ -384,7 +384,7 @@ struct ImportWorkspace: View {
                 if draft.roots.isEmpty && draft.message == nil {
                     empty(area.size.height - 2 * appearance.frame.edge).modifier(PanelSurface(appearance: appearance, dark: .clear))
                 } else {
-                    ImportGrid(selection: selection, checking: draft.checking)
+                    ImportGrid(selection: selection, project: projects.title, checking: draft.checking)
                         .modifier(PanelSurface(appearance: appearance, dark: .well, neutral: true))
                     settings(area.size.height - 2 * appearance.frame.edge).frame(width: min(310, max(260, area.size.width * 0.24)))
                         .modifier(PanelSurface(appearance: appearance))

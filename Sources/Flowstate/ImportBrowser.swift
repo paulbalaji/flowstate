@@ -81,7 +81,7 @@ struct ImportBrowser: View {
                         ForEach(cards) { card in
                             HStack(spacing: 4) {
                                 let dcim = card.url.appending(component: "DCIM", directoryHint: .isDirectory)
-                                SidebarRow(title: card.name, folder: true, symbol: "sdcard",
+                                BrowserRow(title: card.name, symbol: "sdcard",
                                            selected: folder.pathComponents.starts(with: card.url.pathComponents)) {
                                     browse(dcim)
                                 }.help(card.url.path)
@@ -186,7 +186,9 @@ struct ImportBrowser: View {
     }
 
     private func row(_ place: BrowserPlace) -> some View {
-        SidebarRow(title: place.name, folder: true, symbol: place.icon) { browse(place.url) }.help(place.url.path)
+        BrowserRow(title: place.name, symbol: place.icon, selected: selected && folder.standardizedFileURL == place.url.standardizedFileURL) {
+            browse(place.url)
+        }.help(place.url.path)
     }
 
     private func message(_ text: String) -> some View {
@@ -306,5 +308,39 @@ private struct BrowserPlace: Identifiable, Sendable {
                   info.isDirectory == true, info.isPackage != true else { return nil }
             return BrowserPlace(url: item, name: item.lastPathComponent)
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+}
+
+private struct BrowserRow: View {
+    let title: String
+    let symbol: String?
+    let selected: Bool
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorSchemeContrast) private var contrast
+    @FocusState private var focused: Bool
+    @ViewState private var hovering = false
+
+    var body: some View {
+        let strong = contrast == .increased
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: selected ? "checkmark" : enabled ? (symbol ?? "folder") : "lock").frame(width: 16)
+                Text(title).font(.fileName(Style.body)).fontWeight(selected ? .semibold : .regular)
+                    .underline(hovering && enabled).lineLimit(1).truncationMode(.middle)
+            }
+            .padding(.horizontal, 6).frame(maxWidth: .infinity, alignment: .leading).frame(height: 32)
+            .chip(!enabled ? .well : selected ? .selected : hovering ? .control : .clear)
+            .overlay {
+                if focused || strong {
+                    RoundedRectangle(cornerRadius: Style.radius)
+                        .strokeBorder(.white, style: StrokeStyle(lineWidth: focused ? 2 : 1, dash: focused && strong ? [4, 3] : []))
+                        .padding(focused ? -2 : 0)
+                }
+            }.contentShape(Rectangle())
+        }
+        .buttonStyle(BareButtonStyle()).focused($focused).focusEffectDisabled()
+        .onHover { hovering = $0 }
+        .accessibilityLabel(title).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

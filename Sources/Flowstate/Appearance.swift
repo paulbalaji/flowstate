@@ -94,3 +94,36 @@ struct FloatingSurface: ViewModifier {
             }
     }
 }
+
+extension WorkspaceAppearance {
+    var mountRadius: CGFloat { self == .dark ? 4 : 7 }
+
+    func mount(selected: Bool) -> Color {
+        let grey = (selected ? 56.0 : self == .dark ? 21 : 24) / 255
+        let blue = self == .dark ? grey : (selected ? 60.0 : 26) / 255
+        return Color(red: grey, green: grey, blue: blue)
+    }
+}
+
+struct PhotoMount: ViewModifier {
+    let current: Bool
+    var selected = true
+    var range = false
+    @Environment(\.workspaceAppearance) private var appearance
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: appearance.mountRadius)
+        content
+            .background(appearance.mount(selected: selected), in: shape)
+            .overlay {
+                if current || contrast == .increased {
+                    shape.strokeBorder(.white, lineWidth: current ? 3 : 1)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if range { Color.white.frame(height: 3).padding(.horizontal, appearance.mountRadius) }
+            }
+            .contentShape(Rectangle())
+    }
+}

@@ -1081,9 +1081,10 @@ struct Workspace: View {
     private func tile(_ item: Photo, grid: WorkspaceLayout.Grid, trial: PresetTrial?, @ViewBuilder corner: () -> some View) -> some View {
         // In Try every photo counts the same, and the preset would mark nearly all of them as developed.
         let current = trial == nil && lib.current == item.id, selected = lib.selected.contains(item.id)
-        // Photos lie on the table without a card each. Selecting one puts a mount behind it.
+        let mounted = appearance != .dark && trial == nil
+        let range = trial == nil && selected && lib.selectedRange
         let text = current || selected ? Color.active : .restInk
-        let surface: Color = current ? .mount : selected ? .selected : backdrop
+        let surface: Color = mounted ? appearance.mount(selected: selected) : current ? .mount : selected ? .selected : backdrop
         let marks = gridMarks(item, grid: grid, surface: surface)
         let details = item.frameDescription(issue: lib.issue(for: item), export: lib.exporting[item.id], trying: trial != nil)
         return VStack(spacing: 0) {
@@ -1108,6 +1109,7 @@ struct Workspace: View {
                 }
             if state.grid_style != 0 {
                 HStack(spacing: 5) {
+                    if mounted && current { Image(systemName: "eye").frame(width: 20) }
                     Text(item.name).font(.fileName(Style.small)).truncationMode(.middle).lineLimit(1).help(trial == nil ? details : item.name)
                         .foregroundStyle(current || selected ? Color.ink : .quietInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1125,9 +1127,14 @@ struct Workspace: View {
             }
         }
         .padding(.horizontal, 6).padding(.top, 5)
-        .background(current || selected ? surface : .clear)
+        .background {
+            if mounted || range {
+                Color.clear.modifier(PhotoMount(current: current, selected: selected, range: range))
+            } else if current || selected { surface }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(details)
+        .accessibilityValue(current ? "On screen" : "")
         .accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityAction {

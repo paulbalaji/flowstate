@@ -161,13 +161,14 @@ struct ControlLook: Equatable {
 struct FlatButtonBody<Label: View>: View {
     let look: ControlLook
     var primary = false
+    var primaryFill: Color = .activeFill
     var height: CGFloat = 24
     @ViewBuilder let label: Label
 
     var body: some View {
         // The box stays when the button cannot be used, so a pair keeps its balance.
         let fill: Color = !look.enabled ? .controlPressed
-            : primary ? (look.pressed ? .quietInk : look.hovering ? .active : .activeFill)
+            : primary ? (look.pressed ? .quietInk : look.hovering ? .active : primaryFill)
             : look.pressed ? .controlPressed : look.hovering ? .controlHover : look.active ? .selected : .control
         label
             .foregroundStyle(!look.enabled ? Color.disabledInk : primary ? .well : look.active ? .active : .ink)

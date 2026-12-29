@@ -54,8 +54,10 @@ final class Library {
     private(set) var visible = VisiblePhotos()
     // Selecting the same photo again is still a choice made during import.
     @ObservationIgnored private var selectionRevision = 0
+    private(set) var selectedRange = false
     var selected = Set<Photo.ID>() {
         willSet {
+            selectedRange = false
             selectionRevision += 1
             if newValue != selected { finishTyping() }
         }
@@ -847,6 +849,7 @@ final class Library {
     var importCards = Set<URL>()
     /// The photos of the last export that have no file yet.
     private(set) var exporting = [Photo.ID: ExportMark]()
+    private(set) var exportOutcomes = [Photo.ID: ExportOutcome]()
     /// The photos of the last import that would make a stack or join one. Gone with the next action, not when
     /// something in the background updates the grid.
     private(set) var burstOffer: (photos: [Photo.ID], earlier: [Photo.ID], label: String)?
@@ -1458,7 +1461,9 @@ final class Library {
         switch plan.action {
         case SG_SELECT_IGNORE: return
         case SG_SELECT_ONLY: selected = [id]
-        case SG_SELECT_RANGE: selected = Set(visible[plan.lower..<plan.upper].lazy.map(\.id))
+        case SG_SELECT_RANGE:
+            selected = Set(visible[plan.lower..<plan.upper].lazy.map(\.id))
+            selectedRange = selected.count > 1
         case SG_SELECT_ADD: selected.insert(id)
         case SG_SELECT_REMOVE:
             selected.remove(id)
@@ -2242,6 +2247,7 @@ final class Library {
         catalogue.finishAdding()
         worker = Imaging(previews: catalogue.previews, memory: viewer.memory)
         exporting = [:]
+        exportOutcomes = [:]
         if incoming != nil {
             // Keep edited provisional rows for recovery, just as on a crash.
             let discard = photos.indices.filter { photos[$0].needsDetails && !photos[$0].hasPendingEdits && photos[$0].id != draft?.id }
@@ -2767,6 +2773,7 @@ final class Library {
         let groups: [(reason: String, items: [DeliveryReport.Missing])]
         let details: [String]
         let retry: DeliveryBatch?
+        let outcomes: [Photo.ID: ExportOutcome]
     }
     var exportDraft: ExportDraft?
     var exportAsked = false
@@ -2882,15 +2889,18 @@ final class Library {
         defer {
             if generation == jobGeneration {
                 exportBatch = nil
+                exportOutcomes = [:]
                 exporting = exporting.mapValues { _ in .unfinished }
             }
         }
         status = "Exporting 0 of \(batch.count)"
         unfinished = UnfinishedWork(left: batch.count, total: batch.count)
-        let results = try await viewer.export(batch, journal: journal) { [self] finished, ids, failed in
+        let results = try await viewer.export(batch, journal: journal) { [self] finished, ids, report in
             guard generation == jobGeneration else { return }
+            // Each proof represents one plan, which can have both a JPEG and a RAW.
+            if let proof = ids.first { exportOutcomes[proof] = ExportOutcome(report) }
             if !Task.isCancelled {
-                for id in ids { exporting[id] = failed.contains(id) ? .unfinished : nil }
+                for id in ids { exporting[id] = report.missing.contains { $0.source.id == id } ? .unfinished : nil }
             }
             status = "Exporting \(finished) of \(batch.count)"
             unfinished?.left = batch.count - finished
@@ -2935,7 +2945,7 @@ final class Library {
            !results.contains(where: \.retainedPrevious) {
             exportedFolder = batch.folder
             if sheet == .export {
-                viewedExport = ExportSummary(title: "Exported", batch: batch, counts: status, groups: [], details: [], retry: nil)
+                viewedExport = ExportSummary(title: "Exported", batch: batch, counts: status, groups: [], details: [], retry: nil, outcomes: exportOutcomes)
             }
             return
         }
@@ -2950,7 +2960,7 @@ final class Library {
         else { title = lightroom.isEmpty ? "Exported" : "Exported for Lightroom" }
         let summary = ExportSummary(title: title, batch: batch, counts: status,
                                     groups: groups.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
-                                    details: details, retry: batch.retry(results))
+                                    details: details, retry: batch.retry(results), outcomes: exportOutcomes)
         if sheet == .export { viewedExport = summary } else { unreadExports.append(summary) }
     }
 

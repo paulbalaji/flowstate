@@ -12,7 +12,8 @@ struct ExportProgress: View {
         HStack(spacing: appearance.frame.divider) {
             if let batch {
                 ExportPicture(lib: lib, photos: batch.pictures, current: $current, options: batch.options,
-                              names: batch.names, remove: nil, undo: nil)
+                              names: batch.names, remove: nil, undo: nil,
+                              outcomes: lib.exportSummary?.outcomes ?? lib.exportOutcomes, finished: lib.exportSummary != nil)
                     .modifier(PanelSurface(appearance: appearance, dark: .well, neutral: true))
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -99,7 +100,7 @@ struct ExportResults: View {
                     Button("Try Again", action: lib.retryExport).disabled(lib.job != nil)
                 }
                 Button("Done") { lib.sheet = nil }.keyboardShortcut(.defaultAction)
-                    .buttonStyle(StudioButtonStyle(primary: true))
+                    .buttonStyle(StudioButtonStyle(primary: true, primaryFill: .white))
             }
         }
         .font(.system(size: Style.body)).foregroundStyle(Color.ink)

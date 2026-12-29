@@ -928,7 +928,7 @@ extension Imaging {
     // Each Imaging actor serialises its own decoder. Submit one more item
     // only when that actor has released the previous render.
     package nonisolated func export(_ batch: DeliveryBatch, journal: Catalogue.Journal? = nil,
-                                    progress: @MainActor @Sendable (Int, [Photo.ID], Set<Photo.ID>) async -> Void = { _, _, _ in }) async throws -> [DeliveryReport] {
+                                    progress: @MainActor @Sendable (Int, [Photo.ID], DeliveryReport) async -> Void = { _, _, _ in }) async throws -> [DeliveryReport] {
         await journal?.beginExport(batch.originals)
         let options = batch.options
         if memory < 16 << 30, options.format != .raw {
@@ -965,7 +965,7 @@ extension Imaging {
             while let (index, worker, report) = try await group.next() {
                 results[index] = report
                 queue.finish(written: report.written.count, skipped: report.skipped.count, failed: report.missing.count)
-                await progress(queue.progress.completed, batch.plans[index].photoIDs, Set(report.missing.map(\.source.id)))
+                await progress(queue.progress.completed, batch.plans[index].photoIDs, report)
                 submit(worker)
             }
             // The queue issues consecutive slots. After the workers drain,

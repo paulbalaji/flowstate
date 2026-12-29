@@ -11,6 +11,16 @@ struct ExportPicture: View {
     let names: [Photo.ID: String]
     let remove: (() -> Void)?
     let undo: (() -> Void)?
+    var outcomes: [Photo.ID: ExportOutcome]?
+    var finished = false
+
+    private func outcome(_ photo: Photo) -> ExportOutcome? {
+        guard let outcomes else {
+            if let issue = lib.issue(for: photo) { return .unavailable(issue) }
+            return nil
+        }
+        return outcomes[photo.id] ?? (finished ? .cancelled : .waiting)
+    }
 
     private struct Request: Equatable {
         let id: Photo.ID, digest: String, edits: Edits, format: ExportFormat, space: ExportSpace, edge: Int
@@ -35,6 +45,7 @@ struct ExportPicture: View {
                     }
                     Text(photo.name).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.quietInk)
                     Spacer(minLength: 0)
+                    if photos.count == 1, let result = outcome(photo) { ExportStatus(result: result) }
                     if let undo { Button("Undo", action: undo) }
                     if let remove, photos.count > 1 { Button("Remove from export", action: remove) }
                 }.padding(.horizontal, Style.edge).frame(height: 36).background(Color.panel)
@@ -69,15 +80,68 @@ struct ExportPicture: View {
                         ScrollView(.horizontal) {
                             LazyHStack(spacing: 0) {
                                 ForEach(photos) { item in
-                                    ExportTile(photo: item, viewer: lib.viewer, selected: item.id == photo.id) { current = item.id }
+                                    ExportTile(photo: item, viewer: lib.viewer, selected: item.id == photo.id,
+                                               result: outcome(item) ?? .waiting) { current = item.id }
                                 }
                             }
                         }
                         .onChange(of: photo.id, initial: true) { proxy.scrollTo(photo.id, anchor: .center) }
-                    }.frame(height: 86)
+                    }.frame(height: 110)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else { Text("Select photos in Library").frame(maxWidth: .infinity, maxHeight: .infinity) }
+    }
+}
+
+enum ExportOutcome: Equatable {
+    case waiting, done, failed(String), skipped(String), cancelled, unavailable(OriginalIssue)
+
+    init(_ report: DeliveryReport) {
+        if let failure = report.failed.first { self = .failed(failure) }
+        else if !report.missing.isEmpty { self = .cancelled }
+        else if let skip = report.skipped.first { self = .skipped(skip) }
+        else { self = report.written.isEmpty ? .cancelled : .done }
+    }
+
+    var title: String {
+        switch self {
+        case .unavailable(let issue): issue.badgeTitle
+        case .waiting: "Waiting"
+        case .done: "Done"
+        case .failed: "Failed"
+        case .skipped: "Skipped"
+        case .cancelled: "Cancelled"
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .unavailable(let issue): title + " · " + issue.badgeHelp
+        case .failed(let why), .skipped(let why): title + " · " + why
+        default: title
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .waiting: "clock"
+        case .done: "checkmark.circle"
+        default: "exclamationmark.triangle"
+        }
+    }
+}
+
+private struct ExportStatus: View {
+    let result: ExportOutcome
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: result.symbol).font(.system(size: 14)).frame(width: 16)
+            Text(result.title).lineLimit(1)
+        }
+        .font(.system(size: Style.body))
+        .accessibilityElement(children: .ignore).accessibilityLabel("Export status, " + result.description)
+        .help(result.description)
     }
 }
 
@@ -85,24 +149,47 @@ private struct ExportTile: View {
     let photo: Photo
     let viewer: Imaging
     let selected: Bool
+    let result: ExportOutcome
     let choose: () -> Void
+    @ViewState private var problem: String?
+
+    private var description: String {
+        [selected ? "On screen" : nil, result.description, problem].compactMap { $0 }.joined(separator: ", ")
+    }
+
     @ViewState private var image: CGImage?
 
     var body: some View {
         Button(action: choose) {
-            Rectangle().fill(selected ? Color.mount : Color.selected).frame(width: 114, height: 78)
-                .overlay {
+            VStack(spacing: 0) {
+                Color.clear.frame(width: 114, height: 78).overlay {
                     if let image { Image(decorative: image, scale: 1).resizable().scaledToFit().padding(5) }
+                    else if problem != nil { Image(systemName: "exclamationmark.triangle") }
                 }
+                HStack(spacing: 3) {
+                    ExportStatus(result: result)
+                    Spacer(minLength: 0)
+                    if selected { Image(systemName: "eye").frame(width: 20) }
+                }
+                .padding(.horizontal, 7).padding(.bottom, 4).frame(width: 114, height: 24)
+            }
+            .modifier(PhotoMount(current: selected))
         }
         .buttonStyle(BareButtonStyle()).accessibilityLabel(photo.name)
+        .accessibilityValue(description)
+        .help(photo.name + "\n" + description)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .padding(4) // Leave room for the keyboard focus ring inside the scroll view.
         .task(id: photo.edits, priority: .utility) {
             if !selected { try? await Task.sleep(for: .milliseconds(100)) }
             guard !Task.isCancelled else { return }
-            let result = try? await viewer.thumbnail(photo)
-            if !Task.isCancelled { image = result?.image }
+            problem = nil
+            do {
+                let preview = try await viewer.thumbnail(photo)
+                if !Task.isCancelled { image = preview.image }
+            } catch {
+                if !Task.isCancelled { problem = "Preview unavailable · " + error.localizedDescription }
+            }
         }
         .onDisappear { image = nil }
     }

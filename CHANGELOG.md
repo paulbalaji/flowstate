@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Import shows larger ticks below the photos and marks photos already in the project. In Export, an eye marks the photo on screen. The line under each photo shows whether its files were written, skipped or failed.
 - iPhone 18 Pro ProRAW photos start closer to the phone’s picture. Bright areas hold more detail when you raise Exposure. Photos you’ve edited and snapshots keep their colours. Auto tone, Auto white balance and the eyedropper use those colours too. When Profile says **(earlier)**, choose **Colour** to use the new starting point without losing other edits. **Reset** also uses the new starting point.
 - Saving edited Grid previews takes less time when the preview folder is full of small files.
 - When JPEG and JPEG + RAW show the same photo, switching between them keeps the preview on screen.
