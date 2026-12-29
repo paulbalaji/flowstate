@@ -116,7 +116,7 @@ package struct Edits: Codable, Hashable, Sendable {
     package var framing: CropFraming?
     package var centerX = 0.5
     package var centerY = 0.5
-    package var turns = 0
+    package internal(set) var turns = 0
     package var lens = true
     package init() {}
 
@@ -237,7 +237,7 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
     package struct Snapshot: Equatable, Codable, Identifiable, Sendable {
         package let id: UUID
         package var name: String
-        package internal(set) var edits: Edits
+        var edits: Edits
 
         package init(name: String, edits: Edits) {
             self.id = UUID()

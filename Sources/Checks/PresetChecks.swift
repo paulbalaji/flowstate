@@ -54,24 +54,11 @@ extension Checks {
                   abs(f.offsetX - axes.0 * 0.75) < 1e-6, abs(f.offsetY - axes.1 * 0.75) < 1e-6 else {
                 throw Failure("Wrong Transform axes for EXIF \(tag)")
             }
-            do {
-                let sent = try edits.lightroomSettings(width: 4000, height: 3000, orientation: tag)
-                let packet = try Preset(url: url, data: sent.xmp, source: SG_CATALOGUE,
-                                        width: 4000, height: 3000, orientation: tag)
-                var back = Edits()
-                packet.apply(to: &back, raw: true)
-                guard axes.2 > 0, sent.notes.left.isEmpty, let box = back.framing, box.angle == -2 else {
-                    throw Failure("Wrong outgoing crop for EXIF \(tag)")
-                }
-                let w = tag < 5 ? 4000.0 : 3000.0, h = tag < 5 ? 3000.0 : 4000.0
-                let x = (0.5 - (box.rect[0] + box.rect[2]) / 2) * w * 1.35
-                let y = (0.5 - (box.rect[1] + box.rect[3]) / 2) * h * 1.35
-                let angle = Double.pi / 90
-                guard abs(x * cos(angle) - y * sin(angle) - w * f.offsetX / 100) < 1,
-                      abs(x * sin(angle) + y * cos(angle) - h * f.offsetY / 100) < 1 else {
-                    throw Failure("Wrong outgoing offset for EXIF \(tag)")
-                }
-            } catch where axes.2 < 0 && error.localizedDescription.contains("mirrored") {}
+            let size = Photo.uprightSize(width: 4000, height: 3000, orientation: tag)
+            let fits = try edits.withEngineSettings(edge: 0, geometryOnly: true) {
+                sg_manual_fits(size.width, size.height, $0)
+            }
+            try expect(fits, "Extra zoom for EXIF \(tag)")
         }
     }
 

@@ -311,7 +311,7 @@ extension Checks {
             let synced = try changed.applying(to: [recipient], fromRaw: false, groups: [], previous: prior, cropOf: size)
             var expected = recipient.edits
             expected.setCrop(expected.cropFrame(photo: size).turned(to: -6))
-            try expect(synced.edits == [expected], "straightening alone keeps the other photo’s square crop")
+            try expect(synced.changes.map(\.edits) == [expected], "straightening alone keeps the other photo’s square crop")
         }
         var framed = Edits(), targetCrop = Edits()
         framed.framing = CropFraming(rect: [0.1, 0.2, 0.8, 0.9], angle: 0)

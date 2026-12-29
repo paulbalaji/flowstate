@@ -1,6 +1,6 @@
 import AppKit
 @testable import Flowstate
-import Grain
+@testable import Grain
 import SQLite3
 
 /// What becomes of a crop when something else happens to it or its photos.

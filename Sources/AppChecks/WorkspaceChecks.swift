@@ -3,7 +3,7 @@ import CryptoKit
 import CoreImage
 import Metal
 @testable import Flowstate
-import Grain
+@testable import Grain
 import GrainZig
 import SwiftUI
 import SQLite3
@@ -291,7 +291,7 @@ extension Catalogue {
                 runEditSequences(count: 1, seed: 60071) == 0
         }
         check("generated Adds, exports and project changes keep edits and never stand still") { try runOrderSequences(count: 10, seed: 1) == 0 }
-        try checkSilentOriginals(root)
+        check("a late drive reply keeps the edit notice") { try checkSilentOriginals(root); return true }
         check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
         check("a crop that could not be saved keeps Redo") { try walks.failedCropKeepsRedo() }
         check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }
@@ -1697,10 +1697,12 @@ let menuCheck = "--check-menu"
               let small = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [:]) else { throw Failure("No menu photo") }
         (jpeg, width, height) = (small, image.width, image.height)
     } else { (jpeg, width, height) = (try Data(contentsOf: sample), 1600, 1067) }
-    let photos = try (0..<(transform ? 4 : 3)).map { i in
-        let url = shoot.appending(path: "\(i).jpg"), data = jpeg + Data([UInt8(i)])
+    let photos = try (0..<(transform ? TransformCase.allCases.count + 1 : 3)).map { i in
+        let mirrored = transform && i == TransformCase.mirrored.rawValue + 1
+        let data = try (mirrored ? mirroredJPEG(jpeg) : jpeg) + Data([UInt8(i)])
+        let url = shoot.appending(path: "\(i).jpg")
         try data.write(to: url)
-        var photo = try workspacePhoto(url, bytes: data, width: width, height: height)
+        var photo = try workspacePhoto(url, bytes: data, width: width, height: height, orientation: mirrored ? 2 : 1)
         if export, i == 2 { photo.albums.insert("Finalists") }
         return photo
     }

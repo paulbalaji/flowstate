@@ -247,7 +247,7 @@ struct Broken: Error { let rule, detail: String }
             (allowed, keepsCrop) = (selected.union(together), false)
             let limit = ContinuousClock.now + .seconds(10)
             while !session.summary.can_apply, ContinuousClock.now < limit, n[1] % 4 != 0 { turn() }
-            if n[1] % 4 == 0 { lib.cancelPresentation() } else { lib.applyTrial() }
+            if n[1] % 4 == 0 { lib.cancelPresentation() } else { try applyTrialAndWait(lib) }
             if lib.presetTrial != nil, lib.error == nil { lib.cancelPresentation() }
         case .openCrop: if lib.develop, !lib.cropTool { lib.send(.crop) }
         case .shape: if lib.cropTool { keepsCrop = false; lib.crop.shape = pick([.square, .classic, .portrait, .wide, .original], n[0])! }
@@ -303,7 +303,7 @@ struct Broken: Error { let rule, detail: String }
         case .rotate:
             guard !lib.cropTool else { break }
             allowed = lib.editTargets
-            lib.change(allowed, editsOnly: true) { $0.edits.turns = Int(sg_rotate(Int32($0.edits.turns), n[0] % 2 == 0 ? 1 : -1)) }
+            lib.rotateCrop(n[0] % 2 == 0 ? 1 : -1)
         case .one: if let photo = pick(visible, n[0]) { lib.select(photo) }
         case .several:
             let ids = Set(visible.enumerated().filter { n[0] >> UInt32($0.offset) & 1 == 1 }.map(\.element.id))

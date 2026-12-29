@@ -1,6 +1,6 @@
 import CoreGraphics
 import Foundation
-import Grain
+@testable import Grain
 import GrainZig
 import ImageIO
 import SQLite3
@@ -217,13 +217,13 @@ extension Checks {
                    "Before and Reset use the new start, edited copies and existing snapshots keep the old one")
         let pasted = try edited.edits.applying(to: [plain], fromRaw: true, groups: [.profile, .exposure], previous: nil)
         let synced = try plain.edits.applying(to: [edited], fromRaw: true, groups: [.profile], previous: nil)
-        try expect(pasted.edits.first?.exposure == 1 && pasted.edits.first?.earlierProRAW == nil &&
-                   synced.edits.first?.earlierProRAW == true, "Paste keeps each phone’s starting point")
+        try expect(pasted.changes.first?.edits.exposure == 1 && pasted.changes.first?.edits.earlierProRAW == nil &&
+                   synced.changes.first?.edits.earlierProRAW == true, "Paste keeps each phone’s starting point")
         let all = Set(EditGroup.allCases)
         for (sender, targets) in [(edited, [plain, camera, phoneJPEG, bayer]), (plain, [edited])] {
             for prior in [nil, Optional(targets[0].edits)] {
                 let applied = try sender.edits.applying(to: targets, fromRaw: true, groups: all, previous: prior)
-                try expect(applied.edits.map(\.earlierProRAW) == targets.map(\.edits.earlierProRAW),
+                try expect(applied.changes.map(\.edits.earlierProRAW) == targets.map(\.edits.earlierProRAW),
                            "Previous, Check all and Auto Sync preserve the recipient’s start")
             }
         }

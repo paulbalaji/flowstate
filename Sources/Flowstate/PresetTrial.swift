@@ -157,10 +157,9 @@ import SwiftUI
             }
             // A crop fits only a photo that is known the right way up.
             guard !preset.needsOrientation(of: original) else { return Change(edits: original.edits, skip: .unread) }
-            var photo = original
-            let omitted = preset.apply(to: &photo)
-            return Change(edits: photo.edits, stamp: stamp, skip: photo.edits == original.edits ? .unchanged : nil,
-                          missing: preset.missing(on: original, omitted: omitted), omitted: omitted)
+            let result = preset.applying(to: original)
+            return Change(edits: result.edits, stamp: stamp, skip: result.edits == original.edits ? .unchanged : nil,
+                          missing: preset.missing(on: original, omitted: result.omitted), omitted: result.omitted)
         }
     }
 

@@ -106,7 +106,7 @@ extension Edits {
     // shifts from its own white balance. Neither pair transfers to the other.
     package func applying(to photos: [Photo], fromRaw: Bool, groups: Set<EditGroup>, previous: Edits?,
                           preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil, preset: Bool = false,
-                          asShot: (Photo) -> WhiteBalance? = { _ in nil }) throws -> (edits: [Edits], skipped: Int, omitted: [[String]]) {
+                          asShot: (Photo) -> WhiteBalance? = { _ in nil }) throws -> (changes: [Transfer], skipped: Int) {
         var targets = photos.map(\.edits), protected = preservingBalance
         // As Shot has no stored axes. A single slider needs the recipient's
         // other value. Never open a RAW on the main thread to find it.
@@ -156,28 +156,22 @@ extension Edits {
             prior.setCrop(prior.cropFrame(photo: size).turned(to: angle))
             return prior.framing == framing && prior.crop == crop
         }
-        if angleOnly() {
+        let levelled = angleOnly()
+        if levelled {
             for i in photos.indices {
                 guard let size = photos[i].cropSize else { continue }
                 let shown = values[i].turns % 2 == 0 ? size : CGSize(width: size.height, height: size.width)
                 let own = photos[i].edits.cropFrame(photo: shown)
                 values[i].setCrop(own.turned(to: angle))
             }
-        } else if let origin, previous.map({ $0.framing != framing }) ?? groups.contains(.crop) {
-            for i in photos.indices {
-                var item = photos[i]
-                item.edits = values[i]
-                item.adoptCrop(from: origin)
-                values[i] = item.edits
-            }
         }
-        var omitted = [[String]]()
-        for i in photos.indices {
-            let result = photos[i].edits.receiving(values[i], upright: photos[i].uprightSize)
-            values[i] = result.edits
-            omitted.append(result.omitted)
+        let copiedCrop = previous.map { $0.framing != framing } ?? groups.contains(.crop)
+        let transfers = photos.indices.map { i in
+            let target = photos[i]
+            return target.edits.receiving(values[i], upright: target.uprightSize,
+                                          cropFrom: copiedCrop && !levelled && target.cropSize != nil ? origin : nil)
         }
-        return (values, skipped, omitted)
+        return (transfers, skipped)
     }
 
     private func applying(to targets: [Edits], groups: Set<EditGroup> = [], previous: Edits? = nil) throws -> [Edits] {

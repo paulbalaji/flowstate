@@ -118,7 +118,7 @@ extension CropFrame {
     }
 
     /// The same crop on another photo. Its shape stays, also between upright and level photos.
-    fileprivate func moved(to other: CGSize) -> CropFrame {
+    func moved(to other: CGSize) -> CropFrame {
         let scale = (other.width * other.height / (photo.width * photo.height)).squareRoot()
         var next = frame
         (next.x, next.y) = (frame.x / photo.width * other.width, frame.y / photo.height * other.height)
@@ -174,14 +174,4 @@ extension Photo {
         if exifOrientation == nil { orientationRead = other.exifOrientation ?? other.orientationRead }
     }
     package mutating func forgetOrientation() { orientationRead = nil }
-
-    /// A crop from another photo or a preset is saved relative to the sides of the photo it was made for.
-    /// Keep its shape here instead of stretching it to this one's.
-    package mutating func adoptCrop(from source: CGSize) {
-        guard edits.framing != nil, let cropSize else { return }
-        func shown(_ size: CGSize) -> CGSize { TurnedSize(upright: size, turns: edits.turns).size }
-        let old = shown(source), new = shown(cropSize)
-        guard abs(old.width / old.height - new.width / new.height) > 0.005 else { return }
-        edits.setCrop(edits.cropFrame(photo: old).moved(to: new))
-    }
 }

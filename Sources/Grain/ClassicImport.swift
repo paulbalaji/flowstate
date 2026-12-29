@@ -46,20 +46,20 @@ package struct ClassicImport: Sendable {
                 photo.classicNote = .init(changes: [], adapted: [], skipped: ["All edits (mirrored orientation)"])
                 return
             }
-            try settings(item, to: &photo)
+            try settings(item, turns: turns, to: &photo)
             guard turns > 0 else { return }
-            // The preset already uses the catalogue axes. Store its
-            // displayed crop relative to the decoded original.
-            let size = Photo.uprightSize(width: Int(item.width), height: Int(item.height), orientation: Int(item.orientation))
-            let frame = photo.edits.cropFrame(photo: size)
-            photo.edits.turns = turns
-            photo.edits.setCrop(frame)
+            if photo.edits.turns != turns {
+                // Classic may store just the turn, without any Develop settings.
+                var turned = photo.edits
+                turned.turns = turns
+                photo.edits = photo.edits.receiving(turned, upright: photo.uprightSize).edits
+            }
             let note = photo.classicNote
             photo.classicNote = .init(changes: ["Rotation"] + (note?.changes ?? []),
                                       adapted: note?.adapted ?? [], skipped: note?.skipped ?? [])
         }
 
-        func settings(_ item: sg_classic_item, to photo: inout Photo) throws {
+        func settings(_ item: sg_classic_item, turns: Int, to photo: inout Photo) throws {
             guard let settings = item.settings else { return }
             let preset: Preset
             do {
@@ -76,15 +76,15 @@ package struct ClassicImport: Sendable {
             // noise reduction amount here means zero, even on a RAW.
             var candidate = photo
             candidate.edits = Edits()
-            let omitted = preset.apply(to: &candidate)
-            let (used, ignored) = preset.support(omitting: omitted)
+            let change = preset.applying(to: candidate, catalogueTurns: turns)
+            let (used, ignored) = preset.support(omitting: change.omitted)
             let skipped = Preset.labels(ignored)
             skippedFraming.formUnion(Preset.labels(ignored.filter { $0.hasPrefix("Perspective") || $0 == "Crop" }))
             guard !used.isEmpty else {
                 photo.classicNote = .init(changes: [], adapted: [], skipped: skipped)
                 return
             }
-            photo.edits = candidate.edits
+            photo.edits = change.edits
             let groups = photo.edits.modifiedGroups
             let changes = EditGroup.allCases.filter { groups.contains($0) && $0 != .profile }.map(\.title)
             let adapted = [preset.adaptedProfile, preset.transformInCrop ? "Transform as a crop" : nil].compactMap { $0 }

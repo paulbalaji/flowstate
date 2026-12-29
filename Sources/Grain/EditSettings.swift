@@ -54,10 +54,28 @@ extension Edits {
         }
     }
 
-    /// All settings transfers end here, after merging and fitting the crop.
-    /// Only the final combination on this photo can tell us whether Develop
-    /// would zoom in. An explicit reset to 100 is a change too.
-    func receiving(_ proposed: Edits, upright: CGSize) -> (edits: Edits, omitted: [String]) {
+    /// Only a finished transfer can be saved or shown in Try. Fit the incoming
+    /// crop before checking the combination. A rejected crop is already in
+    /// the recipient's coordinates and must never be fitted a second time.
+    package struct Transfer: Sendable {
+        package let edits: Edits
+        package internal(set) var omitted: [String]
+
+        fileprivate init(_ edits: Edits, _ omitted: [String]) {
+            self.edits = edits
+            self.omitted = omitted
+        }
+    }
+
+    func receiving(_ change: Edits, upright: CGSize, cropFrom source: CGSize? = nil) -> Transfer {
+        var proposed = change
+        if let source, proposed.framing != nil, upright.width > 0, upright.height > 0 {
+            let old = TurnedSize(upright: source, turns: proposed.turns).size
+            let new = TurnedSize(upright: upright, turns: proposed.turns).size
+            if abs(old.width / old.height - new.width / new.height) > 0.005 {
+                proposed.setCrop(proposed.cropFrame(photo: old).moved(to: new))
+            }
+        }
         let old = finishing ?? FinishingEdits()
         var next = proposed.finishing ?? FinishingEdits()
         var keys = [String]()
@@ -67,7 +85,7 @@ extension Edits {
         if old.offsetY != next.offsetY { keys.append("PerspectiveY") }
         let turned = turns % 2 != proposed.turns % 2
         guard !keys.isEmpty || turned && (next.rotation != 0 || next.offsetX != 0 || next.offsetY != 0),
-              !proposed.manualFits(upright) else { return (proposed, []) }
+              !proposed.manualFits(upright) else { return Transfer(proposed, []) }
         var result = proposed
         (next.rotation, next.scale, next.offsetX, next.offsetY) = (old.rotation, old.scale, old.offsetX, old.offsetY)
         result.finishing = next == FinishingEdits() ? nil : next
@@ -75,7 +93,7 @@ extension Edits {
             result.restoreCrop(self)
             keys.append("Crop")
         }
-        return (result, keys)
+        return Transfer(result, keys)
     }
 
     private func manualFits(_ upright: CGSize) -> Bool {
@@ -206,5 +224,22 @@ extension Edits {
             let slots = bytes.bindMemory(to: Value.self)
             for (index, value) in values.enumerated() where index < slots.count { slots[index] = value }
         }
+    }
+}
+
+extension Photo {
+    package func turning(_ step: Int, draft: Edits? = nil) -> Edits.Transfer {
+        let original = draft ?? edits
+        var value = original
+        value.turns = Int(sg_rotate(Int32(truncatingIfNeeded: value.turns), Int32(step)))
+        return original.receiving(value, upright: uprightSize)
+    }
+
+    package func receiving(_ snapshot: Snapshot) -> Edits.Transfer {
+        edits.receiving(snapshot.edits, upright: uprightSize)
+    }
+
+    package func receiving(_ recovered: Edits) -> Edits.Transfer {
+        edits.receiving(recovered, upright: uprightSize)
     }
 }

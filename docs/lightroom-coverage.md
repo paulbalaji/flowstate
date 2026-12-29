@@ -54,6 +54,7 @@ Not planned: merging HDR or panoramas.
 
 [preset.zig](../Zig/preset.zig) has one table with the name and range of each slider, for reading and writing. It reads XMP presets and literal legacy `.lrtemplate` tables, and never runs Lua. The arrow beside a preset lists what it changes, adapts and skips. The less obvious rules:
 
+- **Crop and rotation.** Fit a copied crop to the recipient before checking its turn, Rotate, Scale and offsets together. If the turn needs extra zoom, keep the previous crop exactly as it was.
 - **A setting that is left out keeps its value.** Zero resets it. In a catalogue the settings describe the whole photo, so a missing colour noise reduction amount there means zero.
 - **Profiles:** black and white becomes Monochrome, everything else Colour. A request for monochrome in the profile's parameters wins. At full strength Modern 01 also adds 16 to Saturation, and B&W 03 adds 40 to Contrast and takes 50 from Aqua and 15 from Blue in B&W Mix. These two were measured on exported public photos. The profile amount scales them.
 - **B&W Mix:** the `GrayMixer` numbers transfer, `AutoGrayscaleMix=True` doesn't.

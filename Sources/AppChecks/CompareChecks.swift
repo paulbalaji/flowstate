@@ -400,10 +400,10 @@ private func classicSQL(_ classic: URL, _ statement: String) throws {
     guard sqlite3_exec(db, statement, nil, nil, nil) == SQLITE_OK else { throw Failure(String(cString: sqlite3_errmsg(db))) }
 }
 
-@MainActor func classicFixture(_ base: URL, edits: String = "") throws -> URL {
+@MainActor func classicFixture(_ base: URL, count: Int = 3, edits: String = "") throws -> URL {
     let classic = base.appending(path: "Test.lrcat")
     try FileManager.default.createDirectory(at: base.appending(path: "DCIM"), withIntermediateDirectories: true)
-    _ = try writeBurst(1...3, minute: 10, in: base)
+    _ = try writeBurst(1...count, minute: 10, in: base)
     var statement = """
       CREATE TABLE Adobe_variablesTable(name,value);
       INSERT INTO Adobe_variablesTable VALUES('Adobe_DBVersion','1504001');
@@ -425,7 +425,7 @@ private func classicSQL(_ classic: URL, _ statement: String) throws {
       CREATE TABLE AgLibraryIPTC(caption);
       CREATE TABLE Adobe_AdditionalMetadata(xmp);
       """
-    for i in 1...3 {
+    for i in 1...count {
         statement += "INSERT INTO AgLibraryFile VALUES(\(i),1,'10-0\(i)','jpg');"
         statement += "INSERT INTO Adobe_images VALUES(\(i),'\(i)',\(i),NULL,0,0,NULL,'2026-04-20T05:10:00',24,16,'AB',NULL);"
     }

@@ -265,8 +265,16 @@ final class Library {
     }
 
     func rotateCrop(_ turns: Int) {
-        crop.cancelDrag()
-        cropEdits.turns = Int(sg_rotate(Int32(clamping: cropEdits.turns), Int32(turns)))
+        guard let active else { return }
+        if !cropTool && !sg_sync_selection(workspace, selected.contains(active.id)) {
+            transfer(editTargets) { $0.turning(turns) }
+            return
+        }
+        if cropTool { crop.cancelDrag() }
+        let result = active.turning(turns, draft: cropTool ? cropEdits : nil)
+        if let notice = Preset.transformNotice([result.omitted]) { status = notice }
+        else if cropTool { cropEdits = result.edits }
+        else { saveCrop(active, result.edits, to: selected, queue: false) }
     }
 
     /// The style of the glow whose sliders Develop shows.
@@ -583,10 +591,8 @@ final class Library {
         case .profile(let profile): photo.edits.chosenProfile = profile
         case .grain(let type): photo.edits.grainType = type
         case .preset(let preset):
-            let own = photo.edits
-            preset.apply(to: &photo)
-            // A crop fits only a photo that is known the right way up.
-            if photo.needsOrientation, preset.saved?.cropSize != nil { photo.edits.restoreCrop(own) }
+            guard !preset.needsOrientation(of: photo) else { return }
+            photo.edits = preset.applying(to: photo).edits
         }
         trial = photo
     }
@@ -856,6 +862,7 @@ final class Library {
         didSet {
             exportedFolder = nil
             reportedMissing = []
+            settingsNotice = nil
             statusIsAboutEdit = editing
             if !editing { otherStatus = status }
         }
@@ -947,6 +954,7 @@ final class Library {
     @ObservationIgnored var presence = OriginalPresence()
     @ObservationIgnored private var editCheck = 0
     @ObservationIgnored private var reportedMissing = Set<URL>()
+    @ObservationIgnored private var settingsNotice: String?
 
     func applyDNGUpdates(_ updates: [URL: OriginalAudit.Update]) throws -> Bool {
         guard !updates.isEmpty else { return false }
@@ -964,7 +972,10 @@ final class Library {
 
     func showOriginalIssues(_ issues: [URL: OriginalIssue], complete: Bool = true) {
         // The drive can return between the edit and the very first audit.
-        if complete, !reportedMissing.isEmpty, reportedMissing.allSatisfy({ issues[$0] != .offline }) { unsay(status) }
+        if complete, !reportedMissing.isEmpty, reportedMissing.allSatisfy({ issues[$0] != .offline }) {
+            if let settingsNotice { edited(); status = settingsNotice }
+            else { unsay(status) }
+        }
         // A drive can go offline and return during one edit, while the
         // monitor is paused. Retry provisional RAW frames even then.
         originalRevision &+= 1
@@ -1556,10 +1567,10 @@ final class Library {
                 if previous?.white == nil { previous?.white = asShot }
                 if change.white == nil { change.white = asShot }
             }
-            let (values, skipped, omitted) = try change.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
+            let (changes, skipped) = try change.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
                                                         groups: groups, previous: previous, preservingBalance: pending,
                                                         cropOf: made, preset: preset, asShot: { engineFrame($0)?.asShotWhite })
-            var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
+            var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, changes).map { (photos[$0].id, $1.edits) })
             if let source { replacements[source.id] = edits }
             if queue {
                 for slot in slots {
@@ -1571,7 +1582,7 @@ final class Library {
                     if let value = replacements[photo.id] { photo.edits = value }
                 }
             }
-            let notice = Preset.transformNotice(omitted)
+            let notice = Preset.transformNotice(changes.map(\.omitted))
             var message = notice == nil && job == nil && !searchPending && targets.count == slots.count ? confirmation : ""
             if skipped > 0 {
                 message = raw && edits.relativeBalance
@@ -1586,6 +1597,7 @@ final class Library {
                 message += (message.isEmpty ? "" : " ") + "Masks skipped because the selection includes Subject."
             }
             reportSkipped(all.count - online.count, unread: unread.count, after: message)
+            if error == nil, notice != nil { settingsNotice = status }
         } catch { self.error = error.localizedDescription }
     }
 
@@ -1978,6 +1990,15 @@ final class Library {
         select(next, extending: extend || keepsSelection(next.id))
     }
 
+    func transfer(_ targets: Set<Photo.ID>, always: [String] = [], _ receive: @escaping (Photo) -> Edits.Transfer) {
+        var omitted = [[String]]()
+        change(targets, editsOnly: true, report: { Preset.transformNotice(omitted) }) { photo in
+            let result = receive(photo)
+            photo.edits = result.edits
+            omitted.append(always + result.omitted)
+        }
+    }
+
     func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, report: (() -> String?)? = nil,
                 _ update: @escaping (inout Photo) -> Void) {
         guard canChangeSelection else { return }
@@ -1986,7 +2007,11 @@ final class Library {
         let indices = editsOnly ? all.filter { canEdit(photos[$0]) } : all
         let changed = updated(indices, update)
         saveChanges(at: indices, changed, editsOnly: editsOnly)
-        if editsOnly { reportSkipped(all.count - indices.count, after: report?() ?? "") }
+        if editsOnly {
+            let notice = report?()
+            reportSkipped(all.count - indices.count, after: notice ?? "")
+            if error == nil, notice != nil { settingsNotice = status }
+        }
     }
 
     // Keep unchanged rows out of both the write and its Undo, including mixed selections.
@@ -1998,14 +2023,18 @@ final class Library {
 
     private func checkOriginals(_ changed: [Photo]) {
         // A late answer must never rewrite a newer edit or its Undo step. Try already checked before applying.
-        guard monitor != nil, presetTrial == nil else { return }
         editCheck &+= 1
+        settingsNotice = nil
+        guard monitor != nil, presetTrial == nil else { return }
         presence.ask(Set(changed.map(\.url))) { [weak self, editCheck] missing in
             guard let self, !closed, let monitor, !missing.isEmpty else { return }
             if self.editCheck == editCheck {
                 let count = missing.count
                 self.edited()
-                status = (count == 1 ? "1 original is missing." : "\(count) originals are missing.") + " Your edits are saved."
+                let notice = settingsNotice
+                let message = (count == 1 ? "1 original is missing." : "\(count) originals are missing.") + " Your edits are saved."
+                status = [notice, message].compactMap { $0 }.joined(separator: " ")
+                settingsNotice = notice
                 reportedMissing = missing
             }
             monitor.request()
@@ -3073,7 +3102,8 @@ extension Library {
     func createCopy(edits: Edits? = nil) {
         guard canVersion, WorkspaceKeys.finishEntry(), keepTool(), let photo = active else { return }
         var copy = photo.copyVersion()
-        if let edits { copy.edits = edits }
+        let change = edits.map { photo.receiving($0) }
+        if let change { copy.edits = change.edits }
         do {
             try catalogue.save([copy])
             photos.append(copy)
@@ -3082,6 +3112,7 @@ extension Library {
             if model.find(copy.id, visible: true) != nil { select(copy) }
             let ids = try model.identities([copy.id])
             registerUndo(catalogueChange: true) { try $0.removeVersions(ids) }
+            if let change, let notice = Preset.transformNotice([change.omitted]) { status = notice }
         } catch { self.error = error.localizedDescription }
     }
 
@@ -3228,7 +3259,7 @@ extension Library {
         guard canVersion, WorkspaceKeys.finishEntry(), keepTool(), let photo = active,
               photo.snapshots?.contains(where: { $0.id == snapshot.id }) == true else { return }
         // A snapshot belongs to one version, even with Auto Sync on.
-        updateEdits([photo.id]) { $0.edits = snapshot.edits }
+        transfer([photo.id]) { $0.receiving(snapshot) }
     }
 }
 

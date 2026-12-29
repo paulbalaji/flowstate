@@ -202,6 +202,13 @@ const Request = struct {
                     if (!paired and same(get(old, key), next)) continue;
                     const prior_value = get(old, key);
                     const own = get(result, key);
+                    // A quarter turn is relative to each photo. An explicit
+                    // copy of Crop & Rotation still uses the source's turn.
+                    if (eq(key, "turns") and prior_value == .integer and next == .integer and own == .integer) {
+                        const turns = @as(i128, own.integer) + next.integer - prior_value.integer;
+                        try set(a, &result, key, .{ .integer = @intCast(@mod(turns, 4)) });
+                        continue;
+                    }
                     if ((eq(key, "white") or eq(key, "framing")) and prior_value == .object and next == .object and own == .object) {
                         var value = try mutable(a, own);
                         for (next.object.keys(), next.object.values()) |field, v| {

@@ -207,6 +207,8 @@ Open **Transform** in Develop to straighten a building. Try **Auto** first. If i
 
 When importing Lightroom presets and catalogue edits, flowstate skips Vertical, Horizontal and Aspect. It reads Rotate and offsets in the original photo’s orientation, including mirrored photos. If only the cropped area fits, a catalogue import keeps the framing as a crop. The import summary names settings that would leave empty corners. flowstate checks Rotate, Scale and offsets together with each photo’s existing edits. Presets, **Try**, **Paste**, **Previous**, **Sync** and **Auto Sync** name the settings left out to avoid zooming in. When the original is available, a catalogue turn is applied relative to the file’s orientation.
 
+With **Auto Sync** on, ⌘[ and ⌘] turn each selected photo from its own orientation, inside or outside **Crop**. If a turn would zoom in to fill the corners, the photo keeps its turn and crop. **Try** and applying the same preset directly use the same check.
+
 Press **Q** for **Heal**. Click a spot to choose a source automatically or drag to paint. Move either circle to refine the repair. Clone copies the source directly. Use **Show Spots** to find dust, **[** and **]** to resize, **H** to hide markers, and Delete to remove the selected repair. Escape stops a drag. Press Return, **Q** or Escape again to close Heal. Each repair must fit inside 1% of the photo. Copy and Sync leave Heal unchecked by default.
 
 Use **+** beside **Glow** to add Diffusion, Bloom, Halation, Motion or Streak. Combine all five if you like, click the eye to compare each one, or double-click its name to reset it. Motion and Streak also have Direction.

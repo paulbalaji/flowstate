@@ -1,6 +1,6 @@
 import CryptoKit
 import Foundation
-import Grain
+@testable import Grain
 import GrainZig
 import ImageIO
 
