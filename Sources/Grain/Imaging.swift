@@ -26,11 +26,10 @@ package struct ExportOptions: Sendable, Codable, Equatable {
     package var action: AfterExport { afterExport ?? .nothing }
     package var format = ExportFormat.jpeg
     package var includeCredit = false
-    // Nil in settings saved before 0.7.0.
-    private var lightroom: Bool?
+    private var correctedTime: Bool?
     package var includeLightroomEdits: Bool {
-        get { lightroom == true }
-        set { lightroom = newValue ? true : nil }
+        get { correctedTime == true }
+        set { correctedTime = newValue ? true : nil }
     }
     package var writesLightroomEdits: Bool { format == .raw && includeLightroomEdits }
     package var longEdge = 0

@@ -88,12 +88,12 @@ Scripts/zig.sh render -- --relink Shoot.flowstate /old/IMG_01.dng /new/Selects/I
 
 | Task | flowstate | Missing |
 |---|---|---|
-| Files | sRGB JPEG, [16-bit TIFF](../README.md#export-tiffs), unchanged RAW, or JPEG with RAW | DNG conversion, PSD |
+| Files | sRGB JPEG, [16-bit TIFF](../README.md#export-tiffs), Original RAW, or JPEG with RAW | DNG conversion, PSD |
 | Names and size | Long edge, size limit in KB, numbers, saved presets, retry of unfinished files | Width and height limits, name templates |
 | Metadata | Credit, copyright and keywords if you want. No EXIF from the source | |
 | Print [#55](https://github.com/paulbalaji/flowstate/issues/55) | TIFFs in ProPhoto RGB, Display P3 or sRGB | Output sharpening, watermarks |
 
-A RAW copy keeps all its metadata, including the location. Not planned: publishing services, proof galleries, books and print layouts.
+RAW copies keep the location. With Original RAW, **Include corrected capture time** saves the correction inside a DNG copy or in an XMP file beside another RAW copy. Not planned: publishing services, proof galleries, books and print layouts.
 
 To take a finished photo into another editor, export a 16-bit TIFF. The project keeps the individual edits. Importing Lightroom catalogues and presets still works.
 

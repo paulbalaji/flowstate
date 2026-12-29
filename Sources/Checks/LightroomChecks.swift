@@ -32,6 +32,12 @@ extension Checks {
             try first.write(to: a)
             try second.write(to: b)
             var photo = try await add(a)
+            if ext == "dng" {
+                // A project saved before flowstate recorded a separate digest for the picture.
+                var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photo)) as? [String: Any] ?? [:]
+                fields.removeValue(forKey: "dngDigest")
+                photo = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+            }
             let other = try await add(b)
             guard photo.displayCapture == photo.capture, !photo.capture.isEmpty else { throw Failure("The original \(ext) has the time “\(photo.capture)” and shows “\(photo.displayCapture)”") }
             TimeCorrection.shift(seconds: 90).apply(to: &photo)
@@ -43,12 +49,20 @@ extension Checks {
                 (options.format, options.includeLightroomEdits, options.conflict) = (format, edits, conflict)
                 return try await engine.export(engine.prepareExport([photo], catalogue: [photo], folder: out, options: options))[0]
             }
-            guard let copy = try await export(photo, edits: true, .skip).written.first else { throw Failure("No copy") }
+            guard let copy = try await export(photo, edits: true, .skip).written.first else { throw Failure("First export of \(ext) wrote no copy") }
             for back in [try await add(copy), try await add(copy, copy: make("Copied \(ext)"))] {
                 guard back.capture == photo.capture, back.displayCapture == photo.displayCapture, back.edits == back.initialEdits, back.rating == 0
                 else { throw Failure("Add of a \(ext) took \(back.capture) and \(back.displayCapture), not \(photo.displayCapture)") }
             }
-            guard ext == "NEF" else { continue }
+            if ext == "dng" {
+                var options = ExportOptions()
+                (options.format, options.conflict) = (.raw, .replace)
+                let batch = try await engine.prepareExport([photo], catalogue: [photo], folder: out, options: options)
+                guard batch.replacements == [copy.lastPathComponent], batch.replacedEdits == 0 else {
+                    throw Failure("A clock correction alone counted as Lightroom edits")
+                }
+                continue
+            }
             // A RAW never lands beside the settings of another photo, whatever the tick says.
             let xmp = out.appending(path: "IMG_0001.xmp"), pair = try [copy, xmp].map { try Data(contentsOf: $0) }
             func untouched() throws -> Bool { try [copy, xmp].map { try Data(contentsOf: $0) } == pair }
