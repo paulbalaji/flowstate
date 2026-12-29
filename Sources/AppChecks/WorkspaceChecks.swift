@@ -2766,12 +2766,15 @@ private struct LateField: View {
     let opened = other.photos.count
     try manager.moveItem(at: card, to: base.appending(path: "Card gone"))
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didUnmountNotification, object: nil, userInfo: [NSWorkspace.volumeURLUserInfoKey: card])
-    try waitFor("No checked copy to rate") { other.photos.count > 1 || other.job == nil }
-    guard other.photos.count > 1, other.photos.count < files.count + 1 else { throw Failure("Missed the first copy") }
+    // Admission appends a row before the grid indexes it. Rate the first
+    // copy as soon as it appears, while the rest are still opening.
+    try waitFor("No checked copy to rate") { other.visible.count > 1 || other.job == nil }
+    guard other.visible.count > 1, other.photos.count < files.count + 1 else { throw Failure("Missed the first copy") }
     let copiedID = other.photos[1].id
+    guard other.current == copiedID else { throw Failure("Copy left the previous shoot selected: \(stage.state)") }
     try stage.sendKey(18, "1")
     guard other.photos[1].rating == 1, other.photos[0].rating == 0 else {
-        throw Failure("The first rating during opening went to the previous shoot")
+        throw Failure("The first rating during opening missed the selected copy: \(stage.state)")
     }
     try waitFor("The import did not finish without the card") { other.job == nil }
     guard try other.catalogue.load().first(where: { $0.id == copiedID })?.rating == 1 else {
