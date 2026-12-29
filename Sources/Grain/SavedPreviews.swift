@@ -150,9 +150,12 @@ extension SavedPreviews {
         }
         guard total > limit else { return total }
         files.sort { ($0.date.tv_sec, $0.date.tv_nsec) < ($1.date.tv_sec, $1.date.tv_nsec) }
+        // Leave up to 0.1% free so a run of small Grid tiles needn't
+        // scan and sort the whole folder on every write.
+        let target = limit - limit / 1000
         for entry in files {
+            if total <= limit && total - entry.size < target { break }
             if unlinkat(entry.directory, entry.name, 0) == 0 { total -= entry.size }
-            if total <= limit { break }
         }
         return total
     }
