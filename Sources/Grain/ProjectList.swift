@@ -106,7 +106,7 @@ package struct ProjectList: Sendable {
     // A failed or interrupted move must leave the earlier entry available to the previous app.
     package var hasEarlier: Bool { saved.projects.contains { $0.file.lastPathComponent == EarlierProject.name } }
     package var records: [ProjectRecord] { saved.projects.filter { $0.file.pathExtension.lowercased() == "flowstate" } }
-    private var file: URL { folder.appending(path: "list.json") }
+    var file: URL { folder.appending(path: "list.json") }
 
     /// `recents` only counts when there is no list yet, newest first.
     package init(home: URL, recents: [URL] = []) {

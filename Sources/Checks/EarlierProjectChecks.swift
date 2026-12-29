@@ -28,7 +28,7 @@ extension Checks {
             photo.edits.exposure = Double(number) / 4
             photos.append(photo)
         }
-        for step in [nil, "copied", "published", "listed", "backedUp", "restored", "in place", "WAL"] {
+        for step in [nil, "copied", "published", "listed", "backedUp", "flush", "restored", "in place", "WAL"] {
             let home = root.appending(path: "Earlier \(step ?? "whole")"), folder = home.appending(path: "Pictures/flowstate")
             let source = home.appending(path: "Catalogue.sqlite"), kept = home.appending(path: "Kept")
             let project = folder.appending(path: "Photos.flowstate"), backup = folder.appending(path: "Photos Backup.flowstate")
@@ -75,7 +75,13 @@ extension Checks {
                                "\(label) keeps every edit and rating")
                 }
             }
-            if step == "WAL" {
+            if step == "flush" {
+                let saved = try await EarlierProject.move(list, to: folder) { _ in throw POSIXError(.EIO) }
+                try expect(manager.contentsEqual(atPath: source.path, andPath: kept.path), "a failed flush keeps the earlier file whole")
+                try expect(saved.records.map(\.id) == [entry], "a failed flush returns the saved project list")
+                try expect(start(), "the next start retries the flush")
+                try moved("a move after a failed flush")
+            } else if step == "WAL" {
                 try run(source, "PRAGMA journal_mode=WAL")
                 try Data([0]).write(to: URL(fileURLWithPath: source.path + "-shm"))
                 try expect(start() && start(), "a move with a journal finishes on restart")
