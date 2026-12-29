@@ -32,4 +32,5 @@ comptime {
 test {
     _ = @import("iphone_contrast_probe.zig");
     _ = @import("raf_stripes.zig");
+    _ = @import("xtrans.zig");
 }

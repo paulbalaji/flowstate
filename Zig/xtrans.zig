@@ -1,0 +1,211 @@
+//! Scalar X-Trans reconstruction reference. Work in units of neutral
+//! green until the last step, then return unbalanced 16-bit camera RGB.
+const std = @import("std");
+pub const Method = enum { distance, directional, relative };
+pub const Pixel = [3]u16;
+
+pub const Frame = struct {
+    raw: []const u16,
+    width: usize,
+    height: usize,
+    // Filter at (0,0) already accounts for the crop.
+    cfa: [36]u8,
+    black: u16,
+    white: u16,
+    neutral: [3]f32,
+
+    fn colour(f: Frame, x: usize, y: usize) u8 {
+        return f.cfa[6 * (y % 6) + x % 6];
+    }
+
+    fn sample(f: Frame, i: usize, c: usize) f32 {
+        const code: f32 = @floatFromInt(@as(i32, f.raw[i]) - f.black);
+        return code / f.neutral[c];
+    }
+
+    // An axis on X-Trans may have a green site one step away on
+    // one side and two steps away on the other. Interpolate by distance.
+    fn guide(f: Frame, x: usize, y: usize) f32 {
+        var sum: f32 = 0;
+        var weight: f32 = 0;
+        const floor = @as(f32, @floatFromInt(f.white - f.black)) / 512;
+        const directions = [_][2]isize{ .{ 1, 0 }, .{ 0, 1 }, .{ 1, 1 }, .{ 1, -1 } };
+        axes: for (directions) |axis| {
+            var g: [2]f32 = undefined;
+            var dist: [2]f32 = undefined;
+            for ([_]isize{ -1, 1 }, 0..) |sign, side| {
+                for (1..3) |r| {
+                    const d = sign * @as(isize, @intCast(r));
+                    const a = x +% @as(usize, @bitCast(axis[0] * d));
+                    const b = y +% @as(usize, @bitCast(axis[1] * d));
+                    if (a >= f.width or b >= f.height) continue :axes;
+                    if (f.colour(a, b) == 1) {
+                        g[side] = f.sample(b * f.width + a, 1);
+                        dist[side] = @floatFromInt(r);
+                        break;
+                    }
+                } else continue :axes;
+            }
+            const span = dist[0] + dist[1];
+            const cost = floor * span + @abs(g[0] - g[1]);
+            const w = 1 / (cost * cost);
+            sum += w * (g[0] * dist[1] + g[1] * dist[0]) / span;
+            weight += w;
+        }
+        if (weight > 0) return sum / weight;
+        return f.interpolate(x, y, 1, null, .distance, 0);
+    }
+
+    // The first pass estimates green. Interpolate either residuals or
+    // regularised ratios at neighbouring sites of the requested colour.
+    // To refine green, leave the centre out and invert the same estimate.
+    fn interpolate(f: Frame, x: usize, y: usize, channel: usize, plane: ?Rows, method: Method, centre: f32) f32 {
+        var measured: f32 = 0;
+        var green: f32 = 0;
+        var weight: f32 = 0;
+        for (y -| 3..@min(f.height, y + 4)) |b| {
+            for (x -| 3..@min(f.width, x + 4)) |a| {
+                if (f.colour(a, b) != channel) continue;
+                const dx = @max(x, a) - @min(x, a);
+                const dy = @max(y, b) - @min(y, b);
+                const d = dx * dx + dy * dy;
+                if (d == 0 or d > 10) continue;
+                const w = 1 / @as(f32, @floatFromInt(d * d));
+                measured += w * f.sample(b * f.width + a, channel);
+                if (plane) |p| green += w * p.at(f.width, a, b).*;
+                weight += w;
+            }
+        }
+        if (weight == 0) return centre;
+        if (method == .distance) return measured / weight;
+        const inverse = f.colour(x, y) == channel;
+        const base = (if (inverse) measured else green) / weight;
+        const target = (if (inverse) green else measured) / weight;
+        const detail = centre - base;
+        if (method == .directional) return target + detail;
+        // As in bayer.relativePair, avoid division near black or crossing
+        // an edge with an unsupported gain. The additive case has gain 1.
+        const lift = @as(f32, @floatFromInt(f.white - f.black)) / 64;
+        const gain = 1 + (target - base) / (lift + @abs(base) + 2 * @abs(detail));
+        return target + detail * std.math.clamp(gain, 0, 2);
+    }
+
+    fn pixel(f: Frame, x: usize, y: usize, plane: Rows, method: Method) Pixel {
+        const i = y * f.width + x;
+        const measured = f.colour(x, y);
+        const g = plane.at(f.width, x, y).*;
+        const scale = 65535 / @as(f32, @floatFromInt(f.white - f.black));
+        var rgb: Pixel = undefined;
+        for (&rgb, 0..) |*v, c| {
+            const val = if (c == measured) @as(f32, @floatFromInt(f.raw[i] -| f.black)) else if (c == 1) g * f.neutral[1] else f.interpolate(x, y, c, plane, method, g) * f.neutral[c];
+            v.* = @intFromFloat(@round(std.math.clamp(val * scale, 0, 65535)));
+        }
+        return rgb;
+    }
+
+    // Fit and Grid integrate the same reconstructed samples, not a
+    // separate RGB per 6x6 cell. Keep only a band and its dependency halo.
+    pub fn render(f: Frame, alloc: std.mem.Allocator, method: Method, step: usize, out: []Pixel) !void {
+        if (f.width < 6 or f.height < 6 or f.width > 20000 or f.height > 20000 or f.width * f.height != f.raw.len or f.white <= f.black or step == 0 or step > 128) return error.InvalidFrame;
+        for (f.neutral) |n| if (!(n >= 0.01 and n <= 100)) return error.InvalidFrame;
+        for (f.cfa) |v| if (v > 2) return error.InvalidFrame;
+        const w = (f.width + step - 1) / step;
+        if (out.len != w * ((f.height + step - 1) / step)) return error.InvalidFrame;
+        const band = (128 / step) * step;
+        const capacity = (band + 12) * f.width;
+        const scratch = try alloc.alloc(f32, capacity * @as(usize, if (method == .relative) 2 else 1));
+        defer alloc.free(scratch);
+        var start: usize = 0;
+        while (start < f.height) : (start += band) {
+            const end = @min(start + band, f.height);
+            const seed = Rows{ .data = scratch[0..capacity], .top = start -| 6 };
+            for (seed.top..@min(f.height, end + 6)) |y| {
+                for (0..f.width) |x| {
+                    seed.at(f.width, x, y).* = if (f.colour(x, y) == 1) f.sample(y * f.width + x, 1) else if (method == .distance)
+                        f.interpolate(x, y, 1, null, method, 0)
+                    else
+                        f.guide(x, y);
+                }
+            }
+            var plane = seed;
+            if (method == .relative) {
+                plane = .{ .data = scratch[capacity..], .top = start -| 3 };
+                for (plane.top..@min(f.height, end + 3)) |y| {
+                    for (0..f.width) |x| {
+                        const c = f.colour(x, y);
+                        const initial = seed.at(f.width, x, y).*;
+                        const v = plane.at(f.width, x, y);
+                        v.* = initial;
+                        if (c != 1) {
+                            const estimate = f.interpolate(x, y, c, seed, method, f.sample(y * f.width + x, c));
+                            v.* += 0.75 * (estimate - initial);
+                        }
+                    }
+                }
+            }
+            var y = start;
+            while (y < end) : (y += step) {
+                var x: usize = 0;
+                while (x < f.width) : (x += step) {
+                    const right = @min(x + step, f.width);
+                    const bottom = @min(y + step, end);
+                    var total: [3]u32 = @splat(0);
+                    for (y..bottom) |b| {
+                        for (x..right) |a| {
+                            const rgb = f.pixel(a, b, plane, method);
+                            for (&total, rgb) |*sum, v| sum.* += v;
+                        }
+                    }
+                    const area: u32 = @intCast((right - x) * (bottom - y));
+                    for (&out[y / step * w + x / step], total) |*v, sum| v.* = @intCast((sum + area / 2) / area);
+                }
+            }
+        }
+    }
+};
+
+const Rows = struct {
+    data: []f32,
+    top: usize,
+
+    fn at(rows: Rows, stride: usize, x: usize, y: usize) *f32 {
+        return &rows.data[(y - rows.top) * stride + x];
+    }
+};
+
+test "X-Trans preserves captured sites and area means across band boundaries and partial cells" {
+    const w = 37;
+    const h = 139;
+    var cfa: [36]u8 = undefined;
+    for (&cfa, 0..) |*v, i| {
+        const x = i % 6;
+        const y = i / 6;
+        const cross = (y % 3 == 2) != (x % 3 == 2);
+        v.* = if (cross) @intCast(((x + y + @as(usize, @intFromBool(y % 3 == 2))) % 2) * 2) else 1;
+    }
+    var src: [w * h]u16 = undefined;
+    for (&src, 0..) |*v, i| v.* = @intCast(i * 137 % 65536);
+    const frame = Frame{ .width = w, .height = h, .raw = &src, .black = 0, .white = 65535, .neutral = .{ 0.5, 1, 0.7 }, .cfa = cfa };
+    var rgb: [w * h]Pixel = undefined;
+    try frame.render(std.testing.allocator, .relative, 1, &rgb);
+    for (rgb, src, 0..) |v, raw, i| try std.testing.expectEqual(raw, v[frame.colour(i % w, i / w)]);
+    for ([_]usize{ 5, 18 }) |step| {
+        var small: [w * h]Pixel = undefined;
+        const width = (w + step - 1) / step;
+        const n = width * ((h + step - 1) / step);
+        try frame.render(std.testing.allocator, .relative, step, small[0..n]);
+        for (small[0..n], 0..) |v, i| {
+            const left = i % width * step;
+            const top = i / width * step;
+            var sum: [3]u32 = @splat(0);
+            var count: u32 = 0;
+            for (top..@min(h, top + step)) |y| {
+                for (left..@min(w, left + step)) |x| {
+                    for (&sum, rgb[y * w + x]) |*s, c| s.* += c;
+                    count += 1;
+                }
+            }
+            for (sum, v) |s, c| try std.testing.expectEqual((s + count / 2) / count, c);
+        }
+    }
+}
