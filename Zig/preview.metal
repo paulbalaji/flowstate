@@ -370,8 +370,10 @@ float3 mappedColour(float3 rgb, device const Tables &t, float gain, uint index) 
     device const GainMap &m = t.map;
     float2 xy = float2(index % m.stride + m.left, index / m.stride + m.top) + .5f;
     xy /= float2(m.width, m.height);
-    if (m.turn == 1) xy = float2(xy.y, 1-xy.x);
-    if (m.turn == 3) xy = float2(1-xy.y, xy.x);
+    if (m.turn & 4) xy.x = 1-xy.x;
+    if ((m.turn & 3) == 1) xy = float2(xy.y, 1-xy.x);
+    if ((m.turn & 3) == 2) xy = 1-xy;
+    if ((m.turn & 3) == 3) xy = float2(1-xy.y, xy.x);
     float l = dot(rgb, float3(m.weights[0],m.weights[1],m.weights[2])) + m.weights[4]*high(rgb);
     float3 pos = float3((1-xy.x-m.position[2])/m.position[0], (xy.y-m.position[3])/m.position[1], l*256);
     uint3 last = uint3(m.rows-1,m.columns-1,256);
@@ -2695,8 +2697,13 @@ kernel void cameraReduce(device const packed_ushort3 *src [[buffer(0)]],
     float3 offset = float3(sum) / area;
     float3 mean = clamp(float3(base) + offset, 0.f, 65535.f);
     // A half turn is applied by Develop, just as for the native frame.
-    uint index = a.turn == 1 ? p.x * size.y + size.y - 1 - p.y :
-                 a.turn == 3 ? (size.x - 1 - p.x) * size.y + p.y : p.y * size.x + p.x;
+    uint2 q = p;
+    if (a.turn == 1 || a.turn == 5) q = uint2(size.y - 1 - p.y, p.x);
+    if (a.turn == 3 || a.turn == 7) q = uint2(p.y, size.x - 1 - p.x);
+    if (a.turn == 6) q = size - 1 - p;
+    uint stride = (a.turn & 1) ? size.y : size.x;
+    if (a.turn & 4) q.x = stride - 1 - q.x;
+    uint index = q.y * stride + q.x;
     out[index] = mean;
     if (features & 1) {
         float3 diagonal = float3(squares) / area - offset * offset;

@@ -351,8 +351,7 @@ extension Imaging {
         var corrections: sg_lens_corrections?
         let image: CGImage
         if useEmbedded, let source {
-            // Keep the camera thumbnail, but verify the ARW behind it before Add succeeds.
-            if ext == "arw" { _ = try EngineFrame(bytes) }
+            if Self.raw.contains(ext) { try EngineFrame.checkHeader(bytes) }
             let jpeg = CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString
             let damaged = Failure("The JPEG is damaged or incomplete.")
             if jpeg, !bytes.suffix(2).elementsEqual([0xff, 0xd9]), !Self.hasJPEGEnd(bytes) { throw damaged }

@@ -321,6 +321,8 @@ int32_t sg_rgb_reduce(const void *context,
 
 // Pass NULL first. If false, check the model in the file header.
 bool sg_raw_import(const char *format, const uint8_t *bytes, size_t len);
+// Check the camera layout behind an embedded preview without decoding pixels.
+int32_t sg_raw_check(const uint8_t *bytes, size_t len);
 // A recognised RAW with invalid storage or an incomplete picture.
 bool sg_raw_damaged(const uint8_t *bytes, size_t len);
 bool sg_dng_digest(const uint8_t *bytes, size_t len, bool check_clock, uint8_t out[32]);

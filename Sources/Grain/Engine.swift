@@ -83,14 +83,12 @@ package final class EngineFrame: @unchecked Sendable {
         }
     }
 
-    init(_ raw: Data) throws {
-        try Task.checkCancellation()
-        var frame: OpaquePointer?, w = 0, h = 0
-        var input = sg_raw_input()
-        input.built_in = true
-        let status = raw.withUnsafeBytes { bytes in
-            sg_raw_prepare(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &input, &frame, &w, &h)
-        }
+    static func checkHeader(_ raw: Data) throws {
+        let status = raw.withUnsafeBytes { sg_raw_check($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+        try check(status, raw)
+    }
+
+    private static func check(_ status: Int32, _ raw: Data) throws {
         if status == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
         if status != 0 { try Self.checkDamage(raw) }
         if let reason = sg_raw_problem(status) { throw UnsupportedByEngine(String(cString: reason)) }
@@ -99,8 +97,22 @@ package final class EngineFrame: @unchecked Sendable {
         if status == 12 { throw Failure("High Efficiency RAW isn’t supported yet. Choose lossless compression on the camera.") }
         if status == 13 { throw Failure("This photo needs a lens correction that flowstate doesn’t support yet.") }
         if status == 5 { throw Failure("Could not develop this RAW. The file may be damaged.") }
-        guard status == 0, let frame else {
+        if status != 0 {
             Logger().error("RAW preparation failed with status \(status)")
+            throw Failure("Could not open this RAW file. Check the original and its compression setting.")
+        }
+    }
+
+    init(_ raw: Data) throws {
+        try Task.checkCancellation()
+        var frame: OpaquePointer?, w = 0, h = 0
+        var input = sg_raw_input()
+        input.built_in = true
+        let status = raw.withUnsafeBytes { bytes in
+            sg_raw_prepare(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &input, &frame, &w, &h)
+        }
+        try Self.check(status, raw)
+        guard let frame else {
             throw Failure("Could not open this RAW file. Check the original and its compression setting.")
         }
         var settings = sg_raw_settings()

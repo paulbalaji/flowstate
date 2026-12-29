@@ -36,7 +36,7 @@ const Map = extern struct {
         const data = bytes[@sizeOf(Map)..];
         if (m.width == 0 or m.height == 0 or m.rows < 2 or m.columns < 2 or
             @as(usize, m.rows) * m.columns != data.len / (4 * phone_profile.points) or data.len % (4 * phone_profile.points) != 0 or
-            (m.turn != 0 and m.turn != 1 and m.turn != 3)) return error.InvalidMap;
+            (m.turn == 2 or m.turn > 7)) return error.InvalidMap;
         for (m.position, 0..) |v, i| if (!std.math.isFinite(v) or @abs(v) > 1 or (i < 2 and v <= 0)) return error.InvalidMap;
         for (m.weights) |v| if (!std.math.isFinite(v)) return error.InvalidMap;
         const grid = try allocator.alloc(f32, data.len / 4);
