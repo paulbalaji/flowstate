@@ -1904,8 +1904,17 @@ fn softenWhite(linear: RGB, toned: RGB, warm_cast: f64) RGB {
         const offset = blue * scene.luminance(.{ 0, 0, 1 }) / scene.luminance(.{ 1, 1, 0 });
         return .{ toned[0] - offset, toned[1] - offset, toned[2] + blue };
     }
-    const spread = @max(linear[0], linear[1], linear[2]) - low;
-    const fraction = @min(1, (2 * low - 1) * @max(0, 1 - 3 * spread));
+    const peak = @max(linear[0], linear[1], linear[2]);
+    const spread = peak - low;
+    var fraction = @min(1, (2 * low - 1) * @max(0, 1 - 3 * spread));
+    // The DNG shoulder can bring several stops back into view. Above
+    // white, absolute differences grow with exposure even for noise.
+    // Fade towards relative saturation squared over the next stop.
+    if (peak > 1) {
+        const saturation = spread / peak;
+        const fade = @min(1, peak - 1, 2 * low - 1);
+        fraction = @max(fraction, fade * (1 - saturation * saturation));
+    }
     const y = scene.luminance(toned);
     var result: RGB = undefined;
     for (&result, toned) |*value, c| value.* = c + fraction * (y - c);

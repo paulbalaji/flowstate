@@ -972,12 +972,16 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .rgba = &.{},
         .pixels = output,
         .width = frame.sensorWidth(),
-        .sensor = .{ .matrix_only = if (baseline <= 0)
-            .colour
-        else if (frame.model == .dng)
-            .{ .dng = 1 - @exp2(-baseline) }
-        else
-            .{ .soften_white = calibration.warm_cast } },
+        .sensor = .{
+            .matrix_only = if (baseline <= 0)
+                .colour
+            else if (frame.model == .dng) blk: {
+                // Ease the shoulder for small exposure offsets while keeping
+                // the same limit when most of the light comes from the gain.
+                const added = 1 - @exp2(-baseline);
+                break :blk .{ .dng = added * @sqrt(added) };
+            } else .{ .soften_white = calibration.warm_cast },
+        },
         .transform = try cameraTransform(frame, edits),
         .ramp = @exp2(baseline + edits.exposure_ev),
         .treatment = .prophoto,

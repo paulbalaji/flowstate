@@ -327,7 +327,13 @@ float3 softenWhite(float3 v, float3 colour, float cast) {
         float offset = blue * .00008563272085539291f / .9999143672791446f;
         return colour + float3(-offset, -offset, blue);
     }
-    float fraction = min(1.f, (2 * lo - 1) * max(0.f, 1 - 3 * (high(v) - lo)));
+    float peak = high(v), spread = peak - lo;
+    float fraction = min(1.f, (2 * lo - 1) * max(0.f, 1 - 3 * spread));
+    if (peak > 1) {
+        float saturation = spread / peak;
+        float fade = min(1.f, min(peak - 1, 2 * lo - 1));
+        fraction = max(fraction, fade * (1 - saturation * saturation));
+    }
     return colour + fraction * (y - colour);
 }
 // Curve.Projection.node in raw_preview.zig, for noisy reductions only.

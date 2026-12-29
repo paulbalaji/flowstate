@@ -1224,3 +1224,18 @@ test "Bayer Colour restores a half-strength yellow without moving grey or Y" {
             try std.testing.expectApproxEqAbs(@as(f64, @floatFromInt(code)) / 65535, v, 1e-10);
     }
 }
+
+test "positive DNG exposure suppresses colour noise when even the weakest channel passes white" {
+    var bytes = bayerFixture();
+    var frame = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(frame.colour.storage);
+    frame.baseline = 2;
+    const xyz = @import("perspective.zig").inverse(@import("dcp_matrix.zig").prophoto).?;
+    frame.camera_profile.?.forward1 = xyz;
+    frame.camera_profile.?.forward2 = xyz;
+    @memset(frame.colour.storage, .{ 40960, 28672, 40960 });
+    var tables: develop.ProfileTables = undefined;
+    const job = try develop.profileJob(&frame, .{}, &tables, &.{}, null);
+    const rgb = try job.develop(0);
+    try std.testing.expect(@abs(rgb[0] - rgb[1]) < 0.05 * rgb[0]);
+}
