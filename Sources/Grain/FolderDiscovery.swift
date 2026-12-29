@@ -173,7 +173,7 @@ package actor FolderDiscovery {
                     skip = true
                 }
             }
-            if !possible && !skip && Imaging.offeredForImport(url) { additions.append(url) }
+            if !possible && !skip { additions.append(url) }
         }
         try Task.checkCancellation()
         previous = next

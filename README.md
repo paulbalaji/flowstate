@@ -31,7 +31,7 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 
 - **Back up your originals separately.** This is an early preview. Use **File → Back Up Project…** for your edits and collections.
 - **Export any versions you want to keep before updating.** A backup preserves your edits, but an update can change how they look. If you update from 0.4.0 or earlier, some photos can also crop differently. [What to check](CHANGELOG.md#050---2026-12-27)
-- **Check your camera and file type below.** Other Bayer and linear DNGs can also open. For Sony ARW, choose the original α7 or α7 IV.
+- **Check your camera and file type below.** Other Bayer and linear DNGs can also open. The next release adds more Sony ARWs.
 - **Check Glow at rest.** At 100%, brightness can change slightly when you let go of a slider.
 - **Use short Heal strokes on stars.** A long stroke can be visible in a dense starry sky.
 
@@ -78,7 +78,7 @@ The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 whe
 
 **Other DNGs (experimental, unreleased).** Add and Copy can open [Bayer and linear RGB DNGs](docs/raw-formats.md#dng-admission-and-evidence) even when a crop, correction or colour setting is missing or damaged. Metadata says when we haven’t checked the camera. Bright skies, colour and shadow detail can differ from the camera preview. Develop says when it had to estimate the starting image. Monochrome cameras and some compression types are still unsupported. The original α7 calibration applies to ARW only. A DNG made from that camera uses the calibration in the file.
 
-**Other Sony ARWs (planned).** Import currently offers ARWs from the original α7 and α7 IV only. We’re checking colour on other models.
+**Other Sony ARWs (experimental, unreleased).** Add and Copy can open ARWs from more Sony cameras. Develop estimates colour on these models. Check exposure before editing a whole shoot. Sunlit areas can look too bright on RX cameras and shadows too dark on some α cameras. A camera preview can appear even when the RAW format can’t be opened.
 
 ## Choose a profile in Develop
 
@@ -372,7 +372,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **Unreleased** · [Original Sony α7](https://github.com/paulbalaji/flowstate/issues/157). Check the colour on a few photos before editing a whole shoot.
+- **Unreleased** · [Original Sony α7](https://github.com/paulbalaji/flowstate/issues/157) and [more Sony ARWs](https://github.com/paulbalaji/flowstate/issues/127). Check the colour on a few photos before editing a whole shoot.
 - **[0.10.0](https://flowstate.rocks/blog/0-10-0/), latest** · 29 December 2026 · Start editing the first photo after Copy while the rest open. [Check fine detail](https://github.com/paulbalaji/flowstate/issues/140) at 100% as you drag Grain or Colour Noise on a RAW. [ProRAW photos from the iPhone 18 Pro](https://github.com/paulbalaji/flowstate/issues/149) start closer to the phone’s picture. Existing edits and snapshots keep their colours. Export shows which [drive](https://github.com/paulbalaji/flowstate/issues/144) it’s waiting for.
 - **[0.9.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.9.0)** · 29 December 2026 · [One bar](https://github.com/paulbalaji/flowstate/issues/152) for the project, Import, Library, Develop and Export. A project of your choice from the first start. JPEGs keep full colour resolution at every quality. RAWs keep up while you drag Colour under Noise Reduction.
 - **[0.8.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.1)** · Scrolling or opening Projects while photos load no longer freezes flowstate.
