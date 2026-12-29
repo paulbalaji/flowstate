@@ -28,6 +28,8 @@ Export starts from the original. [EngineFrame](../Sources/Grain/Engine.swift) ha
 
 [Heal](../Zig/spots.zig) repairs the photo after colour noise reduction and before the tone guides are measured. Follow edges reads the untouched original first. Fit, 100%, thumbnails and export therefore need no repair step of their own. [Glow](../Zig/glow.zig) comes after Highlights and Shadows and before colour, curves, detail and crop.
 
+Moving one RAW repair starts from a copy of the unmodified plane. Keep the previous codes for independent targets. Starting at the old and new positions, replay overlapping targets and follow each source back to earlier targets and each target forward to later readers. Otherwise a copied target could show a later repair to an earlier reader. Show Spots measures contrast once per edited preview. Threshold only changes how that contrast maps to grey.
+
 ### The Develop canvas
 
 [PhotoCanvas](../Sources/Flowstate/PhotoCanvas.swift) has one request in flight and replaces waiting ones with the newest edit.
@@ -90,7 +92,9 @@ Positions are fractions of the original's unrotated axes, and the record carries
 
 [BrushTool](../Sources/Flowstate/BrushTool.swift) collects points while its actor draws. Lifting the brush saves the strokes and the photo in one transaction and one Undo step. The mask JSON holds only a hash. The strokes are nodes in `brush_nodes`, each named by the SHA-256 of its parent and its bytes, and nodes without a photo stay for Undo. A stroke can hold 1 MiB, a photo 64 MiB.
 
-Points use the upright original and a radius relative to the long edge. Follow edges reads the same unedited guide while you paint and later, so a stroke always comes back the same. A guide from the edited picture would move the edge with every slider.
+Points use the upright original and a radius relative to the long edge. Plain strokes need no guide unless a saved stroke used Follow edges. Follow edges reads the same unedited guide while you paint and later, so a stroke always comes back the same. A guide from the edited picture would move the edge with every slider.
+
+While dragging a slider at Fit, keep one verified RAW and its brush coverage until the drag ends. Check the file on each new render. A change to Colour Noise, repairs or saved masks invalidates the input. A neutral mask still appears in overlays but needs no coverage to render the photo. While painting, a single brush reads the live canvas directly. Rebuild coverage only if a combined mask stores weights from that stroke.
 
 A warm preview of an opaque finished picture without repairs redraws only the painted area. Global noise, tone pyramids, Glow and grain need a full redraw, as do RAW, transparency and repairs. `Scripts/brush-timing.sh` measures input to finished frame on a generated 60 MP JPEG, after `Scripts/zig.sh test` has built the checks.
 

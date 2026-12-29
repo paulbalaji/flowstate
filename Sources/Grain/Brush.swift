@@ -91,7 +91,8 @@ package enum BrushTarget: Sendable {
 // save or a change of photo. A successful lift keeps the warm tile pool.
 package final class BrushSession {
     private let drag: OpaquePointer
-    package let guide: BrushGuide
+    private let guide: BrushGuide
+    package var edgeGuide: BrushGuide? { guide.rgba == nil ? nil : guide }
     private var target: BrushTarget
     private var parent: OpaquePointer?
     private var prepared: MaskSet?
@@ -258,14 +259,18 @@ extension Imaging {
         return try brushGuide(w, h, guided: true) { source }
     }
 
-    package func brush(_ photo: Photo, target: BrushTarget, guide: BrushGuide? = nil) async throws -> sending BrushSession {
+    package func brush(_ photo: Photo, target: BrushTarget, guide: BrushGuide? = nil, followEdges: Bool = true) async throws -> sending BrushSession {
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
+        let guided = followEdges || photo.edits.masks?.book?.guided == true
         let raw = photo.isRaw ? try await engine.brushSource(photo) : nil
         let renderer = try CanvasFrame.Renderer()
         let session: BrushSession
         let display = CIContext(mtlDevice: renderer.queue.device, options: [.cacheIntermediates: false])
         if let camera = raw {
-            session = try BrushSession(photo, guide: rawGuide(camera, digest: photo.digest, reusing: guide), target: target)
+            try checkMemory(camera.width, camera.height)
+            let source = guided ? try rawGuide(camera, digest: photo.digest, reusing: guide)
+                : BrushGuide(width: camera.width, height: camera.height, rgba: nil)
+            session = try BrushSession(photo, guide: source, target: target)
             let repaired = try camera.applying(photo.edits)
             session.draw = { edits, set, edge in
                 let image = try repaired.image(edits, edge: edge, geometryOnly: false, prepared: set)
@@ -277,7 +282,7 @@ extension Imaging {
             let source = try decodePicture(photo.url)
             let w = Int(source.extent.width), h = Int(source.extent.height)
             try checkMemory(w, h)
-            let guide = try brushGuide(w, h, guided: true) { source }
+            let guide = try brushGuide(w, h, guided: guided) { source }
             var samples = try proPhoto(source, w, h)
             try photo.edits.repairs?.apply(to: &samples, width: w, height: h, nativeEdge: max(w, h))
             let pixels = samples

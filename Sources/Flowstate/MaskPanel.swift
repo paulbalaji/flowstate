@@ -76,6 +76,7 @@ struct MaskPanel: View {
             DevelopSlider("Feather", value: $brush.feather, range: 0...100, neutral: 50).help("Change feather with Shift and [ or ]")
             DevelopSlider("Flow", value: $brush.flow, range: 1...100, neutral: 100)
             Toggle("Follow edges", isOn: $brush.follow).toggleStyle(StudioToggleStyle())
+                .onChange(of: brush.follow) { brush.prepareEdges(in: session) }
                 .frame(height: Style.row)
                 .help("Paint within an area of similar colour. Best for clear edges such as a skyline. Leave off for hair, fine leaves or soft shading.")
         }.environment(\.finishEdit, {})

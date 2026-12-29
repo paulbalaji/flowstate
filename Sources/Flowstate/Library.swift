@@ -559,6 +559,9 @@ final class Library {
     private(set) var drafting = false
     var draft: Photo? {
         didSet {
+            if oldValue?.digest != draft?.digest, draft == nil || draft?.edits.masks != nil {
+                Task { await viewer.trackBrushDrag(job == nil && !conserveMemory ? draft?.digest : nil) }
+            }
             if (oldValue == nil) != (draft == nil) { drafting = draft != nil }
             if draft == nil { heal.staged = nil }
         }

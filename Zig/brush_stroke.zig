@@ -474,7 +474,12 @@ pub export fn sg_brush_bind(set: *m.Set, book: ?*const Book, w: u32, h: u32, gui
 }
 
 pub export fn sg_brush_changed(set: *m.Set) void {
-    set.invalidate();
+    // A single brush reads the live canvas directly. Rebuild coverage
+    // only when the stroke contributes to a precomputed combination.
+    for (set.frame.layers) |layer| {
+        if (layer.plane.weights.len != 0 and uses(layer.mask.components, pending)) return set.invalidate();
+    }
+    set.markChanged();
 }
 
 test "brush limits and invalid stored paths fail without a partial edit" {

@@ -78,6 +78,14 @@ extension MaskRecord {
 
 package actor Imaging {
     private var livePicture: PicturePreview?
+    private var brushDrag: String?
+    private var brushInput: (frame: EngineFrame, record: MaskRecord, masks: MaskSet)?
+
+    package func trackBrushDrag(_ digest: String?) {
+        brushDrag = digest
+        brushInput = nil
+    }
+
     private var canvasRenderer: CanvasFrame.Renderer?
     private var lastCanvas: (source: Photo.RenderID, revision: Int, edits: Edits, frame: CanvasFrame)?
 
@@ -85,6 +93,7 @@ package actor Imaging {
     // used to recompute it on every slider change.
     package func returnToGrid() async {
         PhotoBudget.returnToGrid(self)
+        trackBrushDrag(nil)
         await engine.retainOnly(nil)
         guard !Task.isCancelled else { return }
         discardFocus()
@@ -97,12 +106,14 @@ package actor Imaging {
     // The visible canvas and detail tile own their pixels. A later pan
     // can read the native samples again after a large export.
     func releaseNativeSamples() async {
+        trackBrushDrag(nil)
         activePicture?.original = nil
         await engine.retainOnly(nil)
         context.clearCaches()
     }
 
     package func trimCaches(keeping photo: Photo?) async {
+        trackBrushDrag(nil)
         frames.withLock { cache in
             cache = cache.mapValues { frames in
                 frames.filter { $0.source.digest == photo?.digest && $0.edits == photo?.edits }
@@ -1142,6 +1153,36 @@ package actor Imaging {
         }
     }
 
+    // Bind on the untouched original, even when the display frame has
+    // already had noise reduction or repairs applied.
+    private func brushPreview(_ photo: Photo, record: MaskRecord, painted: EngineFrame?) throws -> CGImage {
+        let edits = photo.edits
+        if let reason = record.brushFailure { throw Failure(reason) }
+        if let input = brushInput, input.frame.suits(edits),
+           input.record.book === record.book, input.record == record {
+            _ = try Self.verifiedOriginal(photo)
+            return try develop(input.frame, edits: edits, edge: 2048, prepared: input.masks)
+        }
+        brushInput = nil
+        let frame: EngineFrame
+        let masks: MaskSet?
+        if let painted {
+            _ = try Self.verifiedOriginal(photo)
+            try checkMemory(painted.width, painted.height)
+            frame = painted
+            masks = try brushMasks(edits, on: painted)
+        } else {
+            let input = try EngineFrame.forExport(Self.verifiedOriginal(photo), edits: edits, imaging: self)
+            frame = try input.0.repaired(edits.repairs)
+            masks = input.1
+        }
+        let image = try develop(frame, edits: edits, edge: 2048, prepared: masks)
+        if let masks, frame.width * frame.height <= 65_000_000 {
+            brushInput = (frame, record, masks)
+        }
+        return image
+    }
+
     private func renderPreview(_ photo: Photo, edge: Int, original: Bool, geometryOnly: Bool, prepared: EngineFrame?, painted: EngineFrame?) throws -> Preview {
         try Task.checkCancellation()
         var photo = photo
@@ -1183,7 +1224,10 @@ package actor Imaging {
             let edits = photo.edits
             // A brush is rasterised on the original, including its guide.
             // Reduce after applying edits, never paint on a JPEG proxy.
-            if edits.masks?.book != nil, !geometryOnly {
+            if let record = edits.masks, record.book != nil, !geometryOnly {
+                if photo.isRaw, edge == 2048, brushDrag == photo.digest, record.needsOriginal {
+                    return try brushPreview(photo, record: record, painted: painted)
+                }
                 if let painted {
                     // As for export, verify the bytes even on a native hit.
                     _ = try Self.verifiedOriginal(photo)
