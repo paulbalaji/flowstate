@@ -938,7 +938,19 @@ extension Imaging {
                 frame = try loupe ? camera.forLoupe(edits) : camera.preview(edits)
             }
             let neutral = Self.baked(edits)
-            let rendered = try develop(frame, edits: neutral, edge: 2048)
+            let rendered: CGImage
+            // Use the same reduced RAW as Develop. Don't hold the first
+            // visible tile behind shader compilation at launch.
+            if edge == 640, edits != photo.initialEdits, frame.nativeEdge > 2048,
+               sg_metal_ready(), let device = MTLCreateSystemDefaultDevice() {
+                let picture = try PicturePreview(frame).render(neutral, edge: 0, device: device)
+                guard let image = context.createCGImage(picture, from: picture.extent, format: .RGBA8, colorSpace: Self.rgb) else {
+                    throw Failure("Could not draw the preview.")
+                }
+                rendered = image
+            } else {
+                rendered = try develop(frame, edits: neutral, edge: 2048)
+            }
             let data = try jpeg(rendered, quality: 0.94)
             // Reducing a noisy RAW first takes less than half the time and is good
             // enough for the grid. Loupe only borrows that picture while offline.
