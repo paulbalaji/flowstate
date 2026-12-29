@@ -285,28 +285,22 @@ extension Imaging {
             let damaged = Failure("The JPEG is damaged or incomplete.")
             if jpeg, !bytes.suffix(2).elementsEqual([0xff, 0xd9]), !Self.hasJPEGEnd(bytes) { throw damaged }
             try Task.checkCancellation()
-            // A separate embedded JPEG says nothing about the main scan.
-            // Otherwise ImageIO already reads that scan to make the tile.
-            var options: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageIfAbsent: !jpeg,
+            // An embedded thumbnail can survive a truncated main scan.
+            // Check the scan first so ImageIO can reuse it for the tile.
+            if jpeg {
+                _ = try Self.checkedJPEG(source, subsample: 8)
+                try Task.checkCancellation()
+            }
+            guard let tile = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: 640,
                 kCGImageSourceShouldCacheImmediately: true
-            ]
-            if let embedded = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
-                try Task.checkCancellation()
-                if jpeg { _ = try Self.checkedJPEG(source, subsample: 8) }
-                image = embedded
-            } else if jpeg {
-                try Task.checkCancellation()
-                options[kCGImageSourceCreateThumbnailFromImageAlways] = true
-                guard let scan = CGImageSourceCreateWithData(bytes as CFData, nil),
-                      let tile = CGImageSourceCreateThumbnailAtIndex(scan, 0, options as CFDictionary),
-                      CGImageSourceGetStatusAtIndex(scan, 0) == .statusComplete else { throw damaged }
-                image = tile
-            } else {
+            ] as CFDictionary) else {
+                if jpeg { throw damaged }
                 throw Failure("Cannot open the preview for \(input.lastPathComponent).")
             }
+            image = tile
             try Task.checkCancellation()
             dngDigest = Self.dngDigest(input, bytes)
             if Self.raw.contains(input.pathExtension.lowercased()) { corrections = LensCorrections.read(bytes) }

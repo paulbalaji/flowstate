@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- JPEGs appear faster in Grid when you add a folder to a project.
 - Large JPEGs and HEICs open faster at Fit on Macs with Metal. PNG and TIFF photos benefit too, except for 16-bit files without an alpha channel.
 - Before updating a project, flowstate saves a backup with **before v7** in its name. To go back to 0.9.0 or earlier, open a copy of that backup. It won’t include later edits.
 - Adjustments respond faster at Fit on an open RAW with a saved brush stroke. With all masks off, full-size renders can also skip replaying the strokes.
