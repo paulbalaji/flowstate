@@ -199,6 +199,20 @@ pub const Original = union(enum) {
                 if (preview.nativeAvailable(frame)) return preview.profileSection(frame, src.settings, pic, grid);
                 var response: raw.ProfileTables = undefined;
                 var job = try raw.profileJob(frame, src.settings, &response, pic.rows(0, pic.height), null);
+                // A spatial response needs the sensor index, even for a
+                // narrow section or the sparse noise grid. Repacking the
+                // samples first would restart the map at every section.
+                if (job.start != null) {
+                    for (0..pic.height) |j| {
+                        const y = coordinate(j, size[1], pic.origin[1], grid);
+                        for (pic.rows(j, j + 1), 0..) |*pixel, i| {
+                            const x = coordinate(i, size[0], pic.origin[0], grid);
+                            const index = frame.sensorIndex(x, y);
+                            pixel.* = try job.extended(index, try job.develop(index));
+                        }
+                    }
+                    return;
+                }
                 if (!grid and frame.rotation == .none and pic.width == size[0]) {
                     job.camera = frame.colour.storage[pic.origin[1] * pic.width ..][0..n];
                     return job.render();

@@ -777,7 +777,7 @@ fn preserve(a: std.mem.Allocator, old: Json, new: *Json, parent: []const u8, def
             // This profile belongs to the edit that just moved into history.
             continue;
         } else if (!listed(parent, "mixer grading primaries grayMixer") and
-            !listed(key, "pending focus virtualCopy stack snapshots creditKeywords copyright exif correctedCapture requiresLensWarp nefWarpChecked rendering earlier serial focalLength aperture iso shutter tint white vibrance framing glow repairs masks sensorOrientation grayMixer perspective"))
+            !listed(key, "pending focus virtualCopy stack snapshots creditKeywords copyright exif correctedCapture requiresLensWarp nefWarpChecked proRAWColour rendering earlier earlierProRAW serial focalLength aperture iso shutter tint white vibrance framing glow repairs masks sensorOrientation grayMixer perspective"))
         {
             try new.object.put(a, key, prior);
             changed = true;
@@ -1147,6 +1147,21 @@ test "Undo pairs each saved photo with its new path without scanning all targets
         \\SELECT count(*) FROM photos WHERE path='path'||rowid
         \\AND record->>'url'='url'||rowid AND record->>'future'=rowid
     , "512"));
+}
+
+test "choosing Colour clears the saved ProRAW start without removing future edits" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const saved =
+        \\{"edits":{"earlierProRAW":true,"future":42}}
+    ;
+    const current =
+        \\{"edits":{"exposure":0.3}}
+    ;
+    const expected =
+        \\{"edits":{"exposure":0.3,"future":42}}
+    ;
+    try testing.expectEqualStrings(expected, try mergeRecord(arena.allocator(), saved, current, "{}"));
 }
 
 test "records round trip in insertion order and updates keep their place" {

@@ -2,12 +2,14 @@
 
 flowstate has two profiles, Colour and Monochrome, on seven cameras. Both start from camera data in the photo or from published sensor measurements. Neither needs Adobe software. The measurements behind them are in the [long version of this page](https://github.com/paulbalaji/flowstate/blob/8a7493f32a8a9f81c59e7716b7824fdcfc8728b8/docs/camera-profiles.md).
 
+On linear ProRAW with the embedded Apple profile, the file’s map and curve replace the usual colour response. Read the map after white balance and baseline exposure, before Exposure and masks. Keep half the local variation to soften contrast. When adding light, ease each channel towards white separately so a blue sky can still brighten. A Bayer DNG has no such profile.
+
 ## Where each camera's colour comes from
 
 | Camera | Matrices | Exposure offset |
 |---|---|---|
 | Leica Q3, Ricoh GR III | A and D65 pair in the DNG | None |
-| iPhone 18 Pro | A and D65 pair per camera module in the DNG | −1/12 EV on the linear telephoto, and less of its weak yellow cast |
+| iPhone 18 Pro | A and D65 pair per camera module in the DNG | DNG baseline. Earlier edits retain the telephoto correction. |
 | Canon EOS 5D Mark IV | Measured sensor | +1/3 EV |
 | Sony α7 IV | Measured sensor, with separate forward matrices | +1/3 EV |
 | Canon EOS R6 Mark III | **Donor**: measured EOS R6 Mark II, with separate forward matrices | The stops between the sensor's normal white and the white in the file |

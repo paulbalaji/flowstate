@@ -31,6 +31,7 @@ extension Imaging {
     }
 
     static func recordBaseline(_ photo: Photo, _ raw: Data) {
+        OriginalAudit.PhoneColour.publish(photo, raw)
         if photo.exifOrientation == nil, let source = CGImageSourceCreateWithData(raw as CFData, nil) {
             photo.verifiedOrientation(Photo.orientation(source))?.publish()
         }

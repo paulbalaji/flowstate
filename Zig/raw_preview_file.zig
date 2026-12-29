@@ -9,6 +9,49 @@ const Linear = @import("sdr_profile.zig").Linear;
 const phones = @import("dcp_neutral.zig").iphone_models;
 const allocator = std.heap.page_allocator;
 
+// Only linear ProRAW carries this suffix. Store values, never slice
+// addresses. Rebuild the spline and local gains once when reopening.
+const phone_profile = @import("iphone_profile.zig");
+const Map = extern struct {
+    rows: u32,
+    columns: u32,
+    width: u32,
+    height: u32,
+    position: [4]f64,
+    weights: [5]f64,
+    tone: [phone_profile.points]f32,
+    turn: u32,
+
+    fn store(bytes: []u8, field: phone_profile.Profile, turn: @import("raw_rotation.zig").Rotation) void {
+        var m = Map{ .rows = @intCast(field.row_count), .columns = @intCast(field.column_count), .width = @intCast(field.width), .height = @intCast(field.height), .position = field.position, .weights = field.weights, .turn = @backingInt(turn), .tone = undefined };
+        for (&m.tone, field.curve.knots) |*y, knot| y.* = @floatCast(knot.y);
+        @memcpy(bytes[0..@sizeOf(Map)], std.mem.asBytes(&m));
+        @memcpy(bytes[@sizeOf(Map)..], std.mem.sliceAsBytes(field.grid));
+    }
+
+    fn restore(bytes: []const u8, cal: *@import("raw_iphone.zig").Calibration) !void {
+        if (bytes.len < @sizeOf(Map)) return error.InvalidMap;
+        var m: Map = undefined;
+        @memcpy(std.mem.asBytes(&m), bytes[0..@sizeOf(Map)]);
+        const data = bytes[@sizeOf(Map)..];
+        if (m.width == 0 or m.height == 0 or m.rows < 2 or m.columns < 2 or
+            @as(usize, m.rows) * m.columns != data.len / (4 * phone_profile.points) or data.len % (4 * phone_profile.points) != 0 or
+            (m.turn != 0 and m.turn != 1 and m.turn != 3)) return error.InvalidMap;
+        for (m.position, 0..) |v, i| if (!std.math.isFinite(v) or @abs(v) > 1 or (i < 2 and v <= 0)) return error.InvalidMap;
+        for (m.weights) |v| if (!std.math.isFinite(v)) return error.InvalidMap;
+        const grid = try allocator.alloc(f32, data.len / 4);
+        errdefer allocator.free(grid);
+        @memcpy(std.mem.sliceAsBytes(grid), data);
+        for (grid) |v| if (!(v > 0 and v <= 16)) return error.InvalidMap;
+        var points: [phone_profile.points]@import("curve.zig").Point = undefined;
+        for (&points, m.tone, 0..) |*point, y, i| point.* = .{ .x = @as(f64, @floatFromInt(i)) / (points.len - 1), .y = y };
+        const curve = try @import("dcp_curve.zig").Curve.fromPoints(allocator, &points);
+        errdefer curve.deinit(allocator);
+        cal.placement.turn = @fromBackingInt(@intCast(m.turn));
+        cal.embedded = .{ .row_count = m.rows, .column_count = m.columns, .width = m.width, .height = m.height, .position = m.position, .weights = m.weights, .curve = curve, .grid = grid, .colour_grid = try phone_profile.Profile.halfLocal(allocator, grid) };
+    }
+};
+
 const Header = extern struct {
     width: u32,
     height: u32,
@@ -88,7 +131,9 @@ const Codec = struct {
 
 pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_height: usize, buffer: ?[*]u8, size: usize) usize {
     if (!f.reduced or !f.input.built_in or f.source != null or native_width > 65535 or native_height > 65535) return 0;
-    const len = @sizeOf(Header) + 6 * f.colour.averages.len;
+    const map = if (f.model == .iphone) f.model.iphone.embedded else null;
+    const end = @sizeOf(Header) + 6 * f.colour.averages.len;
+    const len = end + if (map) |field| @sizeOf(Map) + field.grid.len * 4 else 0;
     const ptr = buffer orelse return len;
     if (size != len) return 0;
     var h = std.mem.zeroes(Header);
@@ -131,7 +176,8 @@ pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_h
         }
     }
     @memcpy(ptr[0..@sizeOf(Header)], std.mem.asBytes(&h));
-    const job = Codec{ .width = f.width, .plane = f.colour.averages, .bytes = ptr[@sizeOf(Header)..len] };
+    if (map) |field| Map.store(ptr[end..len], field, f.model.iphone.placement.turn);
+    const job = Codec{ .width = f.width, .plane = f.colour.averages, .bytes = ptr[@sizeOf(Header)..end] };
     @import("develop.zig").strips(&job, f.height, @min(32, f.height), Codec.encode);
     return len;
 }
@@ -140,7 +186,9 @@ pub export fn sg_raw_restore(ptr: [*]u8, len: usize, dims: *[4]usize) ?*raw.Prep
     if (len < @sizeOf(Header)) return null;
     var h: Header = undefined;
     @memcpy(std.mem.asBytes(&h), ptr[0..@sizeOf(Header)]);
-    if (!valid(&h) or len != @sizeOf(Header) + 6 * h.width * h.height) return null;
+    if (!valid(&h)) return null;
+    const end = @sizeOf(Header) + 6 * h.width * h.height;
+    if (len < end) return null;
     const body = std.enums.fromInt(measured.Body, h.body) orelse return null;
     const f = allocator.create(raw.Prepared) catch return null;
     f.* = .{
@@ -171,6 +219,16 @@ pub export fn sg_raw_restore(ptr: [*]u8, len: usize, dims: *[4]usize) ?*raw.Prep
         .meter = .{ .pivot_ev = h.pivot, .bright = h.bright, .dark = h.dark },
         .full_long_edge = @max(h.native_width, h.native_height),
     };
+    if (len > end) {
+        if (body != .iphone or h.mosaic != 0) {
+            allocator.destroy(f);
+            return null;
+        }
+        Map.restore(ptr[end..len], &f.model.iphone) catch {
+            allocator.destroy(f);
+            return null;
+        };
+    }
     if (!std.mem.allEqual(f64, &h.counts, 0)) {
         const curve = allocator.create(Curve) catch {
             raw.sg_raw_release(f);
@@ -183,7 +241,7 @@ pub export fn sg_raw_restore(ptr: [*]u8, len: usize, dims: *[4]usize) ?*raw.Prep
         raw.sg_raw_release(f);
         return null;
     };
-    const job = Codec{ .width = f.width, .plane = f.colour.averages, .bytes = ptr[@sizeOf(Header)..len] };
+    const job = Codec{ .width = f.width, .plane = f.colour.averages, .bytes = ptr[@sizeOf(Header)..end] };
     @import("develop.zig").strips(&job, f.height, @min(32, f.height), Codec.decode);
     dims.* = .{ f.width, f.height, h.native_width, h.native_height };
     return f;
@@ -218,4 +276,33 @@ test "a stored reduction preserves alternating saturated colours and half-turn o
     for (pixels, stored.colour.averages) |before, after| {
         for (before, after) |want, got| try t.expectApproxEqAbs(want, got, 8);
     }
+}
+
+test "stored ProRAW reductions retain the map, curve and baked quarter turn" {
+    const t = std.testing;
+    const profile = try phone_profile.testProfile(true);
+    defer profile.deinit(t.allocator);
+    var pixels: [4096]Linear = @splat(@splat(16384));
+    const identity = [9]f64{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+    const frame = raw.Prepared{
+        .model = .{ .iphone = .{ .model = phones[0], .first = identity, .second = identity, .analog = @splat(1), .sites = &.{}, .embedded = profile, .placement = .{ .turn = .left } } },
+        .input = .{ .built_in = true },
+        .reduced = true,
+        .width = 2048,
+        .height = 2,
+        .neutral = @splat(1),
+        .baseline = 0,
+        .colour = .{ .averages = &pixels },
+    };
+    const bytes = try t.allocator.alloc(u8, sg_raw_store(&frame, 4096, 4, null, 0));
+    defer t.allocator.free(bytes);
+    try t.expectEqual(bytes.len, sg_raw_store(&frame, 4096, 4, bytes.ptr, bytes.len));
+    var dims: [4]usize = undefined;
+    try t.expectEqual(null, sg_raw_restore(bytes.ptr, bytes.len - 1, &dims));
+    const stored = sg_raw_restore(bytes.ptr, bytes.len, &dims) orelse return error.InvalidFrame;
+    defer raw.sg_raw_release(stored);
+    try t.expectEqual(.left, stored.model.iphone.placement.turn);
+    const field = stored.model.iphone.embedded orelse return error.InvalidFrame;
+    try t.expectEqual(profile.curve.eval(0.321), field.curve.eval(0.321));
+    try t.expectEqualSlices(f32, profile.colour_grid, field.colour_grid);
 }

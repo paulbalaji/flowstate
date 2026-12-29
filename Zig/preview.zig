@@ -742,6 +742,35 @@ const delivery_codes = blk: {
     break :blk table;
 };
 
+// The variable-length gain map follows Tables, only on frames that own one.
+fn tableBytes(frame: ?*const raw.Prepared) usize {
+    if (frame) |f| {
+        if (f.model == .iphone) {
+            if (f.model.iphone.embedded) |field| return @sizeOf(Tables) + field.grid.len * 4;
+        }
+    }
+    return @sizeOf(Tables);
+}
+
+const GainMap = extern struct {
+    rows: u32,
+    columns: u32,
+    width: u32,
+    height: u32,
+    left: u32,
+    top: u32,
+    stride: u32,
+    turn: u32,
+    first: i32,
+    dx: i32,
+    dy: i32,
+    tuning: u32,
+    iso: u32,
+    exposure: f32,
+    position: [4]f32,
+    weights: [5]f32,
+};
+
 const Tables = extern struct {
     delivery: tone.Table,
     destination: [3]sdr.Linear,
@@ -761,6 +790,7 @@ const Tables = extern struct {
     grade: grading.Table,
     density: [2049]f32,
     spans: [16384][2]Span,
+    map: GainMap,
 };
 
 const Colour = extern struct {
@@ -815,7 +845,39 @@ pub const Preview = struct {
         if (!options.valid()) return error.InvalidSettings;
         var response: raw.ProfileTables = undefined;
         const job = try raw.profileJob(frame, options, &response, &.{}, &t.camera_matrix);
-        for (&t.source_tone, response.tone) |*v, x| v.* = @floatCast(x);
+        t.map.rows = 0;
+        if (job.start) |start| {
+            const field = start.field;
+            const p = start.placement;
+            const first, const dx, const dy = sensorSteps(frame);
+            t.map = .{
+                .rows = @intCast(field.row_count),
+                .columns = @intCast(field.column_count),
+                .width = @intCast(@max(start.width, p.width)),
+                .height = @intCast(@max(start.height, p.height)),
+                .left = @intCast(p.left),
+                .top = @intCast(p.top),
+                .stride = @intCast(start.width),
+                .turn = @backingInt(p.turn),
+                .first = first,
+                .dx = dx,
+                .dy = dy,
+                .tuning = @backingInt(field.tuning),
+                .iso = start.iso,
+                .exposure = @floatCast(job.ramp / start.baseline),
+                .position = undefined,
+                .weights = undefined,
+            };
+            for (&t.map.position, field.position) |*v, x| v.* = @floatCast(x);
+            for (&t.map.weights, field.weights) |*v, x| v.* = @floatCast(x);
+            const grid: [*]f32 = @ptrFromInt(@intFromPtr(t) + @sizeOf(Tables));
+            @memcpy(grid[0..field.grid.len], field.grid);
+            // DNG curve knots are uniformly spaced at 1/256.
+            for (field.curve.knots, 0..) |k, i| {
+                t.source_tone[i] = @floatCast(k.y);
+                t.source_tone[257 + i] = @floatCast(k.second / (6 * 256 * 256));
+            }
+        } else for (&t.source_tone, response.tone) |*v, x| v.* = @floatCast(x);
         t.noise_scale = 0;
         if (job.noise) |noise| {
             t.noise_scale = @floatCast(noise.scale);
@@ -843,6 +905,7 @@ pub const Preview = struct {
                 sensor = .{ .meter = frame.meter };
                 if (frame.reduced and frame.rotation == .half) flags |= 1 << 26;
                 try camera(t, frame, options);
+                if (t.map.rows != 0) t.map.first = @intCast(frame.sensorIndex(self.source.x, self.source.y));
             }
         } else if (options.custom_white) {
             const light = try rgb_source.lighting(.{ .exposure_ev = options.exposure_ev, .temperature = options.temperature, .tint = options.tint });
@@ -1271,7 +1334,7 @@ pub const Preview = struct {
         if (count > self.capacity) {
             // Grow once, not at every step of the same drag.
             const room = count + count / 4;
-            const metal = sg_metal_prepare(room * 12, @sizeOf(Tables), null, 0, null, &self.input, &self.output, &self.tables, null) orelse return error.Metal;
+            const metal = sg_metal_prepare(room * 12, tableBytes(self.frame), null, 0, null, &self.input, &self.output, &self.tables, null) orelse return error.Metal;
             sg_metal_release(self.metal);
             self.metal = metal;
             self.capacity = room;
@@ -1375,7 +1438,7 @@ pub fn nativeScene(pic: *d.Picture, s: d.Settings, source: ?raw.Source) !void {
     var input: [*]f32 = undefined;
     var pixels: [*]Pixel = undefined;
     var tables: *Tables = undefined;
-    const metal = sg_metal_prepare(w * h * 12, @sizeOf(Tables), if (samples) |v| v.ptr else null, if (samples) |v| v.len else 0, pic.rows(0, h).ptr, &input, &pixels, &tables, if (frame) |f| f.colour.buffer else null) orelse return error.Metal;
+    const metal = sg_metal_prepare(w * h * 12, tableBytes(frame), if (samples) |v| v.ptr else null, if (samples) |v| v.len else 0, pic.rows(0, h).ptr, &input, &pixels, &tables, if (frame) |f| f.colour.buffer else null) orelse return error.Metal;
     defer sg_metal_release(metal);
 
     var plan = Plan{ .native = true };
@@ -1447,7 +1510,7 @@ fn profileRect(frame: *const raw.Prepared, options: raw.Settings, output: []sdr.
     var pixels: [*]Pixel = undefined;
     var tables: *Tables = undefined;
     const samples = frame.colour.storage[0 .. frame.width * frame.height];
-    const metal = sg_metal_prepare(output.len * @sizeOf(sdr.Linear), @sizeOf(Tables), samples.ptr, std.mem.sliceAsBytes(samples).len, output.ptr, &input, &pixels, &tables, frame.colour.buffer) orelse return error.Metal;
+    const metal = sg_metal_prepare(output.len * @sizeOf(sdr.Linear), tableBytes(frame), samples.ptr, std.mem.sliceAsBytes(samples).len, output.ptr, &input, &pixels, &tables, frame.colour.buffer) orelse return error.Metal;
     defer sg_metal_release(metal);
     try Preview.camera(tables, frame, options);
     _, const dx, const dy = sensorSteps(frame);
@@ -1507,14 +1570,14 @@ pub export fn sg_preview_region(frame: *const raw.Prepared, rect: region.Rect) ?
     const p = sg_preview_prepare(1, 1, 1, null, &input) orelse return null;
     p.frame = frame;
     p.rect = rect;
-    p.capacity = 1;
+    p.capacity = 0;
     p.input = input;
     return p;
 }
 
 pub fn guided(frame: *const raw.Prepared, source: region.Rect, memory: []u8) ?*Preview {
     var pixels: [*]f32 = undefined;
-    const p = prepare(source.width, source.height, @max(source.width, source.height), .{}, &pixels, memory) orelse return null;
+    const p = prepare(source.width, source.height, @max(source.width, source.height), .{ .frame = frame }, &pixels, memory) orelse return null;
     p.frame = frame;
     p.source = source;
     return p;
@@ -1549,7 +1612,7 @@ pub export fn sg_preview_prepare(w: usize, h: usize, edge: usize, source: ?*cons
 fn prepare(w: usize, h: usize, edge: usize, src: Source, input: *[*]f32, memory: ?[]u8) ?*Preview {
     if (w == 0 or h == 0 or edge > std.math.maxInt(u32) or @max(w, h) > @min(edge, 16384)) return null;
     if (src.frame) |frame| {
-        if (!frame.reduced or frame.width != w or frame.height != h or frame.colour.averages.len != w * h) return null;
+        if (memory == null and (!frame.reduced or frame.width != w or frame.height != h or frame.colour.averages.len != w * h)) return null;
     }
     if (src.matrix) |matrix| {
         for (matrix) |row| if (!(@abs(row[0] + row[1] + row[2] - 1) < 1e-6)) return null;
@@ -1559,7 +1622,7 @@ fn prepare(w: usize, h: usize, edge: usize, src: Source, input: *[*]f32, memory:
     var tables: *Tables = undefined;
     const samples: ?[*]sdr.Linear = if (memory) |bytes| @ptrCast(@alignCast(bytes.ptr)) else if (src.frame) |frame| frame.colour.averages.ptr else null;
     const shared = if (memory) |bytes| bytes.len else w * h * 12;
-    const metal = sg_metal_prepare(w * h * 12, @sizeOf(Tables), samples, shared, null, input, &output, &tables, null) orelse {
+    const metal = sg_metal_prepare(w * h * 12, tableBytes(src.frame), samples, shared, null, input, &output, &tables, null) orelse {
         allocator.destroy(p);
         return null;
     };
@@ -2509,4 +2572,52 @@ test "native Texture preserves the overlap through a wrap and a short last band"
         const tolerance: f32 = if (s.masks == null) 0.00001 else 0.00015;
         for (plane, expected) |x, y| try std.testing.expectApproxEqAbs(y, x, tolerance);
     }
+}
+
+test "ProRAW gain follows sensor coordinates through Metal, masks and saved rotations" {
+    if (!sg_metal_available()) return error.SkipZigTest;
+    const t = std.testing;
+    const w = 12;
+    const h = 8;
+    const samples = try allocator.alloc([3]u16, w * h);
+    defer allocator.free(samples);
+    const output = try allocator.alloc(sdr.Linear, w * h);
+    defer allocator.free(output);
+    for (samples, 0..) |*rgb, i| rgb.* = .{ @intCast(12000 + i * 200), @intCast(i * 500), 33000 };
+    const field = try @import("iphone_profile.zig").testProfile(true);
+    defer field.deinit(t.allocator);
+    for (@constCast(field.colour_grid), 0..) |*v, i| v.* = 0.5 + @as(f32, @floatFromInt(i / 257)) / 192;
+    const identity = [9]f64{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+    var frame = raw.Prepared{
+        .model = .{ .iphone = .{ .model = @import("dcp_neutral.zig").iphone_models[0], .analog = @splat(1), .first = identity, .second = identity, .sites = &.{}, .embedded = field } },
+        .colour = .{ .storage = samples },
+        .width = w,
+        .height = h,
+        .neutral = @splat(1),
+        .baseline = 0.25,
+    };
+    const m = @import("masks.zig");
+    var mask = try m.Set.init(&.{.{ .components = &.{.{ .shape = .{ .linear = .{ .start = .{ 0, 0 }, .end = .{ 0, 1 } } } }}, .edits = .{ .exposure = -1 } }});
+    defer mask.deinit();
+    for (std.enums.values(@TypeOf(field.tuning))) |tuning| for (std.enums.values(@TypeOf(frame.rotation))) |rotation| {
+        frame.model.iphone.embedded.?.tuning = tuning;
+        frame.rotation = rotation;
+        var small: ?*raw.Prepared = null;
+        try t.expectEqual(0, raw.sg_raw_reduce(&frame, w / 2, h / 2, &small));
+        defer raw.sg_raw_release(small);
+        var input: [*]f32 = undefined;
+        const canvas = sg_preview_prepare(w / 2, h / 2, w, &.{ .frame = small }, &input) orelse return error.Metal;
+        defer sg_preview_release(canvas);
+        for ([_]raw.Settings{ .{}, .{ .earlier_colour = true }, .{ .exposure_ev = 1.5, .develop = &.{ .masks = &mask } } }) |options| {
+            var expected: [w * h]sdr.Linear = undefined;
+            try t.expectEqual(0, raw.sg_raw_profile_linear(&frame, 1, &expected, expected.len * 3, &options));
+            try profileNative(&frame, options, output);
+            for (expected, output) |a, b| for (a, b) |x, y| try t.expectApproxEqAbs(x, y, 0.00003);
+            var pixels: [w * h / 4]Pixel = undefined;
+            try t.expectEqual(0, raw.sg_raw_profile(small.?, 1, &pixels, w / 2, h / 2, &options));
+            var seconds: f64 = 0;
+            const drawn = sg_preview_render(canvas, &options, &seconds) orelse return error.Metal;
+            for (pixels, drawn[0..pixels.len]) |a, b| for (a, b) |x, y| try t.expect(@max(x, y) - @min(x, y) <= 2);
+        }
+    };
 }

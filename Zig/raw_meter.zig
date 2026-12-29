@@ -59,6 +59,13 @@ pub export fn sg_raw_meter_area(source: ?*const raw.Prepared, settings: ?*const 
         allocator.destroy(dst);
         return 5;
     };
+    if (dst.model == .iphone) {
+        const p = &dst.model.iphone.placement;
+        p.width = src.width;
+        p.height = src.height;
+        p.left = if (src.rotation == .half) src.width - x - w else x;
+        p.top = if (src.rotation == .half) src.height - y - h else y;
+    }
     // The picture of a reversed frame is turned after it is drawn.
     for (0..h) |row| {
         const from = if (src.rotation == .half) (src.height - y - h + row) * src.width + src.width - x - w else (y + row) * src.width + x;

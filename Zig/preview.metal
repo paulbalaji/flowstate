@@ -9,6 +9,12 @@ struct Span {
     uint first, last;
     packed_float2 left[3], right[3];
 };
+struct GainMap {
+    uint rows, columns, width, height, left, top, stride, turn;
+    int first, dx, dy;
+    uint tuning, iso;
+    float exposure, position[4], weights[5];
+};
 struct Tables {
     float delivery[4097];
     RGB destination[3], cameraMatrix[3], neutral;
@@ -17,6 +23,7 @@ struct Tables {
     RGB bands[361], grey[361], grade[1025];
     float density[2049];
     Span spans[16384][2];
+    GainMap map;
 };
 struct Colour {
     uint width;
@@ -343,8 +350,73 @@ float cameraTone(device const Tables &t, float pos, float gain) {
     uint i = min(4095u, uint(pos));
     return mix(noiseNode(t, i, gain), noiseNode(t, i + 1, gain), pos - float(i));
 }
-float3 camera(float3 codes, device const Tables &t, float gain) {
-    float3 scene = transform(t.cameraMatrix, codes) * gain;
+float phoneTone(device const Tables &t, float v) {
+    float x = v * 256;
+    uint i = min(255u, uint(x));
+    float b = x - i, a = 1 - b;
+    return a * t.sourceTone[i] + b * t.sourceTone[i+1] +
+        (a*a*a-a) * t.sourceTone[257+i] + (b*b*b-b) * t.sourceTone[258+i];
+}
+
+// As in iphone_import.zig. Map and curve both belong to the photo.
+float3 mappedColour(float3 rgb, device const Tables &t, float gain, uint index) {
+    device const GainMap &m = t.map;
+    float2 xy = float2(index % m.stride + m.left, index / m.stride + m.top) + .5f;
+    xy /= float2(m.width, m.height);
+    if (m.turn == 1) xy = float2(xy.y, 1-xy.x);
+    if (m.turn == 3) xy = float2(1-xy.y, xy.x);
+    float l = dot(rgb, float3(m.weights[0],m.weights[1],m.weights[2])) + m.weights[4]*high(rgb);
+    float3 pos = float3((1-xy.x-m.position[2])/m.position[0], (xy.y-m.position[3])/m.position[1], l*256);
+    uint3 last = uint3(m.rows-1,m.columns-1,256);
+    pos = clamp(pos, 0.f, float3(last));
+    uint3 cell = min(uint3(pos), last-1);
+    float3 f = pos - float3(cell);
+    device const float *grid = reinterpret_cast<device const float *>(&t + 1) + (cell.x*m.columns+cell.y)*257 + cell.z;
+    uint row = 257*m.columns;
+    float top = mix(mix(grid[0],grid[1],f.z),mix(grid[257],grid[258],f.z),f.y);
+    float bottom = mix(mix(grid[row],grid[row+1],f.z),mix(grid[row+257],grid[row+258],f.z),f.y);
+    float3 light = max(rgb * mix(top,bottom,f.x),0.f);
+    float exposure = m.exposure * gain;
+    float3 v = light*exposure / sqrt(1 + max(0.f,exposure*exposure-1)*saturate(light)*saturate(light));
+    float3 straight = (v-.005f)/.995f;
+    v = select(saturate(straight-.002f*saturate((straight-.96f)/.04f)), v*v/.0199f, v<.01f);
+    float a = low(v), b = high(v);
+    float dark = phoneTone(t,a), bright = phoneTone(t,b);
+    float3 base = a == b ? float3(dark) : select(dark + (bright-dark)*((v-a)/(b-a)),float3(bright),v==b);
+    if (!m.tuning || m.iso>=800) return base;
+    float3 lab = labPoint(base);
+    float y = 116*lab.y-16;
+    float weight = (1-smoothstep(400.f,800.f,float(m.iso))) * smoothstep(15.f,40.f,y);
+    if (!weight) return base;
+    float c = length(float2(500*(lab.x-lab.y),200*(lab.y-lab.z)));
+    float colour = weight*smoothstep(12.f,42.f,c);
+    float extra = m.tuning == 2 ? weight*smoothstep(8.f,24.f,c)*(.065f+.7f*smoothstep(35.f,68.f,c)) : 0;
+    float3 direct = float3(phoneTone(t,v.r),phoneTone(t,v.g),phoneTone(t,v.b));
+    float3 curved = mix(base,direct,.375f*colour);
+    float3 gap = 1-curved/high(base);
+    float3 result = curved/(1+.125f*colour*gap);
+    if (y<=35 && !extra) return result;
+    float3 deeper = labPoint(result);
+    if (extra>0) {
+        float3 rich = labPoint(curved/(1+(.125f*colour+extra)*gap));
+        deeper = rich + (deeper.y-rich.y);
+    }
+    deeper -= (1.5f/116)*weight*smoothstep(35.f,60.f,y)*(1-smoothstep(85.f,100.f,y));
+    float3 out = fromLab(deeper);
+    return low(result)==high(result) ? float3(out.b) : saturate(out);
+}
+
+float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
+    float3 capture = transform(t.cameraMatrix, codes);
+    float3 scene = capture * gain;
+    if (t.map.rows) {
+        float3 value = mappedColour(capture,t,gain,index);
+        if (low(value)<1 && high(value)>0) return value;
+        scene *= t.map.exposure;
+        if (low(value)==1 && low(scene)>1) return low(scene);
+        if (high(value)==0 && high(scene)<0) return high(scene);
+        return value;
+    }
     float3 src = codes / 65535.f;
     float middle = max(min(src.r, src.g), min(max(src.r, src.g), src.b));
     if (middle > 15.f / 16) {
@@ -467,8 +539,8 @@ struct NativeProfile {
     int first, dx, dy, start;
     uint gridWidth, gridHeight;
 };
-float3 nativeColour(float3 codes, device const Tables &t, float gain) {
-    float3 v = camera(codes, t, gain);
+float3 nativeColour(float3 codes, device const Tables &t, float gain, uint index) {
+    float3 v = camera(codes, t, gain, index);
     // Integer camera codes can miss the neutral axis by a rounding unit.
     float3 white = t.neutral;
     if (high(white) == 1 && low(white) != 1) {
@@ -487,10 +559,11 @@ kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device
                           uint2 pos [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
     uint2 q = pos;
     if (p.gridWidth) q = ((pos | 1u) * uint2(p.gridWidth, p.gridHeight)) / 64 + (pos & 1u);
-    float3 codes = float3(src[p.first + int(q.x) * p.dx + int(q.y) * p.dy]);
+    uint index = p.first + int(q.x) * p.dx + int(q.y) * p.dy;
+    float3 codes = float3(src[index]);
     float gain = 1;
     if (features & 1) gain = localGain(localChanges(masks, pos + uint2(0, uint(p.start) / size.x), 1u << Exposure));
-    dst[p.start + pos.x + pos.y * size.x] = nativeColour(codes, t, gain);
+    dst[p.start + pos.x + pos.y * size.x] = nativeColour(codes, t, gain, index);
 }
 
 float localLimit(float delta, float space) {
@@ -558,10 +631,10 @@ kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]]
     Changes edits = {};
     const uint sliders = (features & (1u << 17) ? (1u << Highlights) - 1 : 0) | (features & (1u << 18) ? 1u << Hue | 1u << Saturation : 0);
     if (sliders) edits = localChanges(masks, pos, sliders);
-    if (features & (1u << 25))
-        v = nativeColour(v, t, localGain(edits));
-    else if (features & 2)
-        v = camera(v, t, localGain(edits));
+    if (features & 2) {
+        uint index = t.map.rows ? t.map.first + int(pos.x)*t.map.dx + int(pos.y)*t.map.dy : 0;
+        v = (features & (1u << 25)) ? nativeColour(v,t,localGain(edits),index) : camera(v,t,localGain(edits),index);
+    }
     else if (features & (1u << 29))
         v = transform(t.cameraMatrix, v);
     else if (p.exposure <= 1)
