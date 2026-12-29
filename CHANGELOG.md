@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Open more Bayer and linear DNGs. Metadata shows which cameras we haven’t checked.
 - Develop tells you when it estimated colour or exposure, including when a DNG correction was unreadable.
 
+### Changed
+
+- Full-size RAW exports can finish sooner and use less memory, especially on Macs with 8 GB.
+
 ### Fixed
 
 - A damaged or incomplete RAW no longer makes a supported camera appear unsupported.

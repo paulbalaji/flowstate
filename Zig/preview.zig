@@ -1549,27 +1549,34 @@ pub fn deliverNative(pic: *d.Picture, rect: region.Rect, output: [*]Pixel) !void
     var pixels: [*]Pixel = undefined;
     var tables: *Tables = undefined;
     const bytes = std.mem.sliceAsBytes(pic.pixels);
-    const metal = sg_metal_prepare(rect.width * @min(rect.height, 512) * 12, @sizeOf(Tables), bytes.ptr, bytes.len, null, &input, &pixels, &tables, null) orelse return error.Metal;
+    // Lend the destination pages until the last command finishes. Only
+    // unaligned callers need a separate strip and a copy after each wait.
+    const direct = @intFromPtr(output) % std.heap.pageSize() == 0;
+    const strip: usize = 512;
+    const size = if (direct) rect.width * rect.height * @sizeOf(Pixel) else rect.width * @min(rect.height, strip) * 12;
+    const destination: ?[*]sdr.Linear = if (direct) @ptrCast(@alignCast(output)) else null;
+    const metal = sg_metal_prepare(size, @sizeOf(Tables), bytes.ptr, bytes.len, destination, &input, &pixels, &tables, null) orelse return error.Metal;
     defer sg_metal_release(metal);
     tables.delivery = delivery_codes;
     var plan = Plan{};
     const start = (rect.y - pic.origin[1]) * pic.width + rect.x - pic.origin[0];
     var row: usize = 0;
-    while (row < rect.height) : (row += 512) {
+    while (row < rect.height) : (row += strip) {
         if (pic.cancelled) |ask| if (ask()) return error.Cancelled;
-        const rows = @min(rect.height - row, 512);
+        const rows = @min(rect.height - row, strip);
         plan.count = 0;
         plan.add("deliver", 0, rect.width, rows, .{ 0, 1, 0, 0 }, Effects{
             .width = @intCast(rect.width),
             .height = @intCast(rows),
-            .start = @intCast(start + row * pic.width),
+            .start = @intCast(if (direct) start else start + row * pic.width),
             .stride = @intCast(pic.width),
         });
+        if (direct) plan.passes[0].origin[1] = @intCast(row);
         var seconds: f64 = 0;
         for (0..2) |_| {
             if (sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) break;
         } else return error.Metal;
-        @memcpy(output[row * rect.width ..][0 .. rows * rect.width], pixels[0 .. rows * rect.width]);
+        if (!direct) @memcpy(output[row * rect.width ..][0 .. rows * rect.width], pixels[0 .. rows * rect.width]);
     }
 }
 
