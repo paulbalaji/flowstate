@@ -254,16 +254,17 @@ pub const Ifd = struct {
     }
 
     // Preview and mask counts can vary independently of the sensor layout.
-    pub fn subIfds(self: Ifd) ![]const u8 {
+    pub fn subIfdOffsets(self: Ifd) ![]const u8 {
         const entry = self.find(330) orelse return error.MissingTag;
         const count = word(entry[4..], self.order);
         if (count == 0) return error.InvalidDirectory;
         // TIFF Technical Notes (1995), SubIFDs: IFD and LONG are both 32-bit offsets.
-        const offsets = if (short(entry[2..], self.order) == 13)
-            try self.read(330, 13, count)
-        else
-            try self.read(330, 4, count);
-        for (0..count) |i| {
+        return if (short(entry[2..], self.order) == 13) self.read(330, 13, count) else self.read(330, 4, count);
+    }
+
+    pub fn subIfds(self: Ifd) ![]const u8 {
+        const offsets = try self.subIfdOffsets();
+        for (0..offsets.len / 4) |i| {
             if (self.overlaps(word(offsets[4 * i ..], self.order), 6)) return error.InvalidOffset;
         }
         return offsets;
