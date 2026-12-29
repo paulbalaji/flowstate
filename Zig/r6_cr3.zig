@@ -21,7 +21,12 @@ pub fn read(data: []const u8) !Frame {
 
 pub fn fromContainer(boxes: container.Container) !Frame {
     const camera = identity.read(boxes);
-    const planes = try crx.parse(boxes);
+    // CMP1 already established the coding and tile layout. A broken
+    // component length inside that sample is damage to a known picture.
+    const planes = crx.parse(boxes) catch |err| switch (err) {
+        error.InvalidQuantiser => return err,
+        else => return error.DamagedFile,
+    };
     const measured = if (camera.calibrated) calibration(camera.levels, camera.neutral, std.mem.bytesAsSlice(u16, boxes.color)) catch null else null;
     var cal = measured orelse return .{
         .general = boxes.layout,

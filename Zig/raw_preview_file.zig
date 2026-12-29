@@ -192,13 +192,13 @@ pub export fn sg_raw_restore(ptr: [*]u8, len: usize, dims: *[4]usize) ?*raw.Prep
     const end = @sizeOf(Header) + 6 * h.width * h.height;
     if (len < end) return null;
     const body = std.enums.fromInt(measured.Body, h.body) orelse return null;
-    if (body == .cr3 or measured.cameras.get(body).since > 1) return null;
+    if (body == .canon_general or measured.cameras.get(body).since > 1) return null;
     const f = allocator.create(raw.Prepared) catch return null;
     f.* = .{
         .model = switch (body) {
             .q3 => .q3,
             .gr3 => .gr3,
-            .cr3 => unreachable,
+            .canon_general => unreachable,
             .zr => .zr,
             .a7iv => .{ .a7iv = .compressed },
             .canon5d4 => .{ .canon5d4 = .{ .high_pedestal = false, .orientation = 1, .shadows = .{} } },

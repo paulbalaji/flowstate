@@ -161,16 +161,20 @@ fn track(movie: *Bytes, id: u32, file: Bytes, lower: *usize) !Track {
     try padding(&table);
     const sizes = try box(&table, "stsz");
     // A single sample can have either a constant size or one table entry.
-    if (sizes.len < 12 or be32(sizes) != 0 or be32(sizes[8..]) != 1) return invalid;
+    if (sizes.len < 12 or be32(sizes) != 0) return invalid;
+    if (be32(sizes[8..]) == 0) return error.DamagedFile;
+    if (be32(sizes[8..]) != 1) return invalid;
     const fixed = be32(sizes[4..]);
+    if (sizes.len == 12 and fixed == 0) return error.DamagedFile;
     if (sizes.len != (if (fixed == 0) @as(usize, 16) else 12)) return invalid;
     const size = if (fixed == 0) be32(sizes[12..]) else fixed;
     try padding(&table);
     const offsets = try box(&table, "co64");
+    if (offsets.len >= 8 and be32(offsets[4..]) == 0) return error.DamagedFile;
     if (table.len != 0 or offsets.len != 16 or be64(offsets) != 1) return invalid;
     const offset = be64(offsets[8..]);
-    if (offset < lower.* or offset > file.len or size == 0) return invalid;
-    const sample = try slice(file, @intCast(offset), size);
+    if (offset < lower.* or offset > file.len or size == 0) return error.DamagedFile;
+    const sample = slice(file, @intCast(offset), size) catch return error.DamagedFile;
     lower.* = @as(usize, @intCast(offset)) + size;
     return .{ .entry = entry, .sample = sample };
 }
@@ -212,7 +216,7 @@ fn complete(file: Bytes) bool {
         const large = be32(rest) == 1;
         if (large and rest.len < 16) return false;
         const size: u64 = if (large) be64(rest[8..]) else be32(rest);
-        if (size < 8) return true; // Not a size. The parser declines it.
+        if (size < @as(u64, if (large) 16 else 8)) return false;
         if (size > rest.len) return false;
         rest = rest[@intCast(size)..];
     }
@@ -296,7 +300,8 @@ fn sensorTrack(p: Bytes) !u32 {
             id = be32(row[12..]);
         }
     }
-    if (rows.len != 0 or id == 0 or id > 3) return invalid;
+    if (id == 0 or id > 3) return error.DamagedFile;
+    if (rows.len != 0) return invalid;
     return id;
 }
 
@@ -305,6 +310,7 @@ pub fn parse(file: Bytes) !Container {
     if (!complete(file)) return error.DamagedFile;
     var rest = file;
     _ = try box(&rest, "ftyp");
+    if (rest.len == 0) return error.DamagedFile;
     var movie = try box(&rest, "moov");
     while (rest.len >= 8 and std.mem.eql(u8, rest[4..8], "uuid")) {
         const item = try box(&rest, "uuid");
@@ -328,6 +334,11 @@ pub fn parse(file: Bytes) !Container {
     const cmt2 = child(canon, "CMT2") catch &.{};
     const cmt3 = child(canon, "CMT3") catch &.{};
 
+    for ([_]u16{ 40962, 40963 }) |tag| {
+        if (field(cmt2, tag, 3, 1) catch null) |value| {
+            if (le16(value) == 0) return error.DamagedFile;
+        }
+    }
     _ = try box(&movie, "mvhd");
     var picture: ?Track = null;
     for (1..4) |id| {
@@ -337,7 +348,8 @@ pub fn parse(file: Bytes) !Container {
     var tables = [3]Bytes{ "", "", "" };
     if (movie.len != 0) tables = makers(try track(&movie, 4, file, &lower)) catch tables;
     if (be32(pointers[8..]) == 4 and movie.len != 0) _ = try track(&movie, 5, file, &lower);
-    if (movie.len != 0 or lower > media_end) return invalid;
+    if (lower > media_end) return error.DamagedFile;
+    if (movie.len != 0) return invalid;
     const raw = picture orelse return invalid;
     if (raw.entry.len < 82 or be32(raw.entry[78..]) != 0x10001) return invalid;
     const details = raw.entry[82..];
@@ -345,6 +357,7 @@ pub fn parse(file: Bytes) !Container {
     if (cmp1.len != 52) return invalid;
     const w = be32(cmp1[8..]);
     const h = be32(cmp1[12..]);
+    if (w == 0 or h == 0 or be32(cmp1[16..]) == 0 or be32(cmp1[20..]) == 0) return error.DamagedFile;
     const layout = try area(child(details, "CDI1") catch &.{}, cmt3, w, h);
     const tiles: u32 = if (be32(cmp1[16..]) == w) 1 else 2;
     if (w % (tiles * 2) != 0) return invalid;

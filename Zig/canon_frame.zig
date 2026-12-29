@@ -144,3 +144,48 @@ test "5D Mark IV crop starts at sensor (148, 54) and excludes the active margins
 test "5D Mark IV orientation 8 turns the cropped image anticlockwise" {
     try checkCrop(8, .{ 206, 222, 205, 221, 204, 220 });
 }
+
+pub fn primary(allocator: std.mem.Allocator, input: cr2.General) ![]u16 {
+    const scan = try allocator.alloc(u16, input.stride * input.rows);
+    errdefer allocator.free(scan);
+    try input.mosaic.?.decodeScan(scan);
+    if (input.count == 0) return scan;
+    const raw = try allocator.alloc(u16, scan.len);
+    render.unslice(scan, raw, input.stride, input.regular, input.count);
+    allocator.free(scan);
+    return raw;
+}
+
+pub fn general(allocator: std.mem.Allocator, input: cr2.General, pixels: []Camera) !?raw_noise.Model {
+    const mosaic = input.mosaic orelse {
+        const full = if (pixels.len == input.stride * input.rows) pixels else try allocator.alloc(Camera, input.stride * input.rows);
+        defer if (full.ptr != pixels.ptr) allocator.free(full);
+        try @import("cr2_reduced.zig").cameraPixels(input, full);
+        if (full.ptr != pixels.ptr) {
+            for (0..input.h) |y| @memcpy(pixels[y * input.w ..][0..input.w], full[(input.y + y) * input.stride + input.x ..][0..input.w]);
+        }
+        return null;
+    };
+    const raw = try primary(allocator, input);
+    defer allocator.free(raw);
+    const white: u16 = if (mosaic.bits == 12) 4095 else 16383;
+    const black = @import("r6_mosaic.zig").estimateBlack(raw, input.stride, input.y, @min(24, input.x));
+    if (black >= white) return error.InvalidBlack;
+    // SensorInfo may begin on the second row of an RGGB pair. Keep an
+    // even origin for interpolation and remove the margin afterwards.
+    const dx = input.x & 1;
+    const dy = input.row_margin;
+    const w = input.w + 2 * dx;
+    const h = input.h + 2 * dy;
+    const active = raw[0 .. w * h];
+    for (0..h) |y| {
+        @memmove(active[y * w ..][0..w], raw[(input.y - dy + y) * input.stride + input.x - dx ..][0..w]);
+    }
+    const rgb = if (pixels.len == active.len) pixels else try allocator.alloc(Camera, active.len);
+    defer if (rgb.ptr != pixels.ptr) allocator.free(rgb);
+    try @import("bayer.zig").rggb(active, w, h, rgb, input.neutral, black, white);
+    if (rgb.ptr != pixels.ptr) {
+        for (0..input.h) |y| @memcpy(pixels[y * input.w ..][0..input.w], rgb[(dy + y) * w + dx ..][0..input.w]);
+    }
+    return if (input.iso >= raw_noise.minimum_measured_iso) raw_noise.measure(active, rgb, w, black, white) else null;
+}

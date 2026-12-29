@@ -10,6 +10,10 @@ All seven cameras below have had a calibration since first support. No reader cu
 
 For a camera previously using the file or the general pair, set `since` on its first colour record to the new rendering version. Keep the earlier transform and file exposure on the frame. Only the transform and the extra exposure change at render time, so copies can share sensor pixels. Existing photos and snapshots retain the earlier start. **After update** lists the affected cameras. Choosing **Colour** on one copy opts it in. Reset, Copy and Sync leave that choice alone. The separate ProRAW update above has its own reset rule.
 
+## Other Canon CR2 stills
+
+The primary lossless JPEG can carry two or four interleaved components at 12 or 14 bits. Prediction follows the JPEG rows before the vertical slices are placed on the sensor. SensorInfo gives the crop. The sensor pattern selects the first red row before interpolation. As Shot comes from recognised ColorData records, with equal gains if absent. The covered columns supply black for the mosaic. Reduced 15-bit colour samples have their own chroma and gain reconstruction. The 5D Mark IV keeps its calibration. Other files use the [all-sensors pair](../Zig/camera_profiles.zig) with zero exposure offset.
+
 ## Other Canon CR3 stills
 
 The main sensor track must have a bounded, decodable 14-bit RGGB layout. The crop comes from IAD1, then SensorInfo, then the whole sensor. Unknown extra boxes are skipped within their parent. As Shot and levels come from ColorData. Without them the reader uses equal gains, a masked black estimate where available and the full code range. Missing orientation leaves the image unrotated. Invalid optional lens corrections are omitted. Without a measured profile it uses the [all-sensors pair](../Zig/camera_profiles.zig) and zero exposure offset. This can shift red towards raspberry. The R6 Mark III full-size calibration stays separate.

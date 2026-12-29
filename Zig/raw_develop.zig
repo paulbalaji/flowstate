@@ -58,7 +58,7 @@ const Model = union(measured.Body) {
     iphone: @import("raw_iphone.zig").Calibration,
     a7iv: enum { compressed, lossless },
     zr,
-    cr3,
+    canon_general,
 };
 pub const Prepared = struct {
     model: Model,
@@ -248,7 +248,31 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         };
         // Lifted high-pedestal Monochrome also reads the masked sensor.
         if (!source.high_pedestal or options.detail or options.imported) return 0;
-    } else |_| if (@import("r6_mosaic.zig").Five.read(data)) |five| {
+    } else |_| if (cr2.general(data)) |input| {
+        if (options.imported or options.detail) return 8;
+        const w, const h = input.rotation.size(input.w, input.h);
+        frame.* = .{
+            .model = .canon_general,
+            .camera_profile = measured.all_sensors,
+            .estimated_start = true,
+            .iso = input.iso,
+            .rotation = input.rotation,
+            .width = w,
+            .height = h,
+            .neutral = input.neutral,
+            .baseline = 0,
+        };
+        frame.colour.storage = allocator.alloc(Camera, w * h) catch return 5;
+        frame.noise = canon.general(allocator, input, frame.colour.storage) catch |err| {
+            if (err == error.UnsupportedJpeg and input.mosaic == null) return 16;
+            return cameraFailure(err, 5);
+        };
+        return 0;
+    } else |cr2_err| if (cr2_err == error.ReducedColour) {
+        return 16;
+    } else if (cr2_err == error.MultipleExposure) {
+        return 11;
+    } else if (@import("r6_mosaic.zig").Five.read(data)) |five| {
         if (options.imported or options.detail) return 8;
         const w, const h = five.rotation.size(cr2.width, cr2.height);
         // The converted white and exposure are already in the DNG.
@@ -274,7 +298,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         const cal = file.cal;
         const general = file.general != null;
         frame.* = .{
-            .model = if (general) .cr3 else .{ .r6 = .{ .cal = cal, .geometry = file.geometry } },
+            .model = if (general) .canon_general else .{ .r6 = .{ .cal = cal, .geometry = file.geometry } },
             .camera_profile = if (general) measured.all_sensors else null,
             .estimated_start = general,
             .iso = cal.levels.iso,
@@ -1119,7 +1143,7 @@ fn readProfile(frame: *const Prepared, data: []const u8) !Profile {
     const p = try @import("dcp.zig").parse(data);
     const model = measured.cameras.get(frame.model).model;
     const supported = switch (frame.model) {
-        .cr3 => false,
+        .canon_general => false,
         .r6 => |meta| std.ascii.eqlIgnoreCase(p.model, model) and sdr.supportsLook(p.name) and std.mem.eql(u8, p.calibration_signature, meta.cal.signature),
         .canon5d4, .zr => std.ascii.eqlIgnoreCase(p.model, model) and sdr.supportsLook(p.name),
         .q3 => sdr.q3ProfileV2(p),
@@ -1248,7 +1272,7 @@ fn render(frame: *const Prepared, job: sdr.Render, plus: bool, gain: f64) c_int 
         return sdr.finishHe(job.rgba, job.width, frame.he_iso, frame.input.imported);
     if (job.treatment != .monochrome or status != 0) return status;
     switch (frame.model) {
-        .cr3 => {},
+        .canon_general => {},
         .r6, .canon5d4 => unreachable,
         .gr3 => return sdr.finishGr3Mono(job.rgba, job.width, frame.iso, plus),
         .zr => return sdr.finishZrMono(job.rgba, job.width, frame.iso),
@@ -1538,7 +1562,7 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
         .q3_detail_pass = q3_import or (frame.model == .q3 and frame.input.detail),
         .q3_weights = if (q3_import) @import("q3_detail.zig").sensorWeights(transform.forward, transform.neutral) catch null else null,
         .sensor = switch (frame.model) {
-            .cr3 => .{ .matrix_only = .colour },
+            .canon_general => .{ .matrix_only = .colour },
             .r6 => .{ .r6 = patch },
             .canon5d4 => .{ .canon5d4 = if (!imported and selected != null) patch else null },
             .q3 => .{ .q3 = patch },
@@ -1930,7 +1954,7 @@ test "RAW dense exposure and white sweeps preserve lightness and neutral ramps a
             .q3 => "LEICA Q3",
             .gr3 => "RICOH GR III",
             .a7iv => "Sony ILCE-7M4",
-            .cr3 => unreachable,
+            .canon_general => unreachable,
             .zr => "Nikon ZR",
             .iphone => |calibration| calibration.model,
         };
@@ -2013,7 +2037,7 @@ test "Monochrome gives an even patch the same grey in the preview and at full si
             .q3 => "LEICA Q3",
             .gr3 => "RICOH GR III",
             .a7iv => "Sony ILCE-7M4",
-            .cr3 => unreachable,
+            .canon_general => unreachable,
             .zr => "Nikon ZR",
             .iphone => |calibration| calibration.model,
         }, if (model == .q3) "Adobe Standard v2" else "Adobe Standard");
@@ -2381,7 +2405,7 @@ test "RAW slider edges render at both sizes and keep a warm ProRAW capture indep
             .q3 => "LEICA Q3",
             .gr3 => "RICOH GR III",
             .a7iv => "Sony ILCE-7M4",
-            .cr3 => unreachable,
+            .canon_general => unreachable,
             .zr => "Nikon ZR",
             .iphone => wb.iphone_models[0],
         };
@@ -2795,7 +2819,7 @@ test "only Q3 previews average noisy colours in linear light after the point cur
             .q3 => "LEICA Q3",
             .gr3 => "RICOH GR III",
             .a7iv => "Sony ILCE-7M4",
-            .cr3 => unreachable,
+            .canon_general => unreachable,
             .zr => "Nikon ZR",
             .iphone => |cal| cal.model,
         }, if (model == .q3) "Adobe Standard v2" else "Adobe Standard");
