@@ -9,7 +9,7 @@ const warp = @import("nikon_warp.zig");
 const quantize = @import("warp_probe.zig").quantize;
 const Camera = [3]u16;
 
-const Codec = union(enum) { info, packed14, packed12, predictive: []const u8 };
+const Codec = union(enum) { info, packed14, packed12, small, predictive: []const u8 };
 
 pub const Metadata = struct {
     codec: Codec = .info,
@@ -186,6 +186,7 @@ fn older(data: []const u8) !Metadata {
             if (precision != 12 or !std.mem.startsWith(u8, record, "DX")) return error.UnsupportedNef;
             break :blk .{ .predictive = record };
         },
+        8 => if (precision == 12 and maker.find(0x96) == null) .small else return error.UnsupportedNef,
         13, 14 => return error.HighEfficiency,
         10 => if (precision == 14 and maker.find(0x96) == null) .packed14 else return error.UnsupportedNef,
         6 => if (precision == 12 and maker.find(0x96) == null) .packed12 else return error.UnsupportedNef,
@@ -198,7 +199,8 @@ fn older(data: []const u8) !Metadata {
         else => return error.UnsupportedNef,
     };
     const area = try olderArea(maker, root, w, h);
-    var size = outputSize(maker, area);
+    // Mode 8 already contains the final raster, not a sensor crop.
+    var size = if (codec == .small) [2]usize{ w, h } else outputSize(maker, area);
     if (bggr) {
         // Two columns per row at the same physical distance.
         const x = try raw.read(282, 5, 1);
@@ -319,9 +321,38 @@ pub fn decodeStrip(input: Metadata, payload: []const u8, raw: []u16) !void {
             if (!std.mem.startsWith(u8, record, "0100F0")) return error.UnsupportedNef;
             try frame.predictOrdered(payload, record[4..50], area.w, raw, input.white, .little);
         },
+        .small => return error.UnsupportedNef, // No mosaic.
         .packed14 => try frame.packedRows(14, true, payload, area.w, raw),
         .packed12 => try frame.packedRows(12, input.raw.find(0xc7d5) != null, payload, area.w, raw),
         .predictive => |record| try frame.predictOrdered(payload, record, area.w, raw, input.white, input.records.order),
+    }
+}
+
+fn chroma(a: u48, b: u48) f64 {
+    return @as(f64, @floatFromInt((a & 4095) + (b & 4095))) * 0.5 - 2048;
+}
+
+fn smallFrame(payload: []const u8, width: usize, pixels: []Camera, neutral: [3]f64) !void {
+    // Nikon RAW Size S stores two lumas and a shared Cb, Cr pair in
+    // little-endian 12-bit codes. Interpolate only within the current row.
+    if (width == 0 or width % 2 != 0 or pixels.len % width != 0 or payload.len < pixels.len * 3) return error.InvalidStrip;
+    for (0..pixels.len / 2) |i| {
+        const pair = std.mem.readInt(u48, payload[6 * i ..][0..6], .little);
+        const next = if ((i + 1) % (width / 2) == 0) pair else std.mem.readInt(u48, payload[6 * (i + 1) ..][0..6], .little);
+        inline for (0..2) |j| {
+            const y: f64 = @floatFromInt((pair >> (12 * j)) & 4095);
+            const right = if (j == 0) pair else next;
+            // The two chroma channels are unreliable above nominal white.
+            const cb = if (y > 2047) 0 else chroma(pair >> 24, right >> 24);
+            const cr = if (y > 2047) 0 else chroma(pair >> 36, right >> 36);
+            // Approximate inverse of the in-camera tone curve. Remove
+            // capture gains so the shared transform applies them once.
+            const rgb = [3]f64{ y + 2.33 * cr, y - 0.57 * cb - 1.19 * cr, y + 2.94 * cb };
+            for (&pixels[2 * i + j], rgb, neutral) |*dst, code, white| {
+                const level = std.math.clamp(code / 2047, 0, 1);
+                dst.* = @intFromFloat(level * level * white * 65535 + 0.5);
+            }
+        }
     }
 }
 
@@ -329,6 +360,12 @@ pub fn generalFrame(allocator: std.mem.Allocator, input: Metadata, noise: *?@imp
     const n = @import("raw_noise.zig");
     const area = input.area;
     const payload = try strip(input);
+    if (input.codec == .small) {
+        const pixels = try allocator.alloc(Camera, area.w * area.h);
+        errdefer allocator.free(pixels);
+        try smallFrame(payload, area.w, pixels, input.neutral);
+        return pixels;
+    }
     const raw = try allocator.alloc(u16, area.w * area.h);
     defer allocator.free(raw);
     try decodeStrip(input, payload, raw);
@@ -486,4 +523,22 @@ test "ZR controls require matched levels, gains and active even-power shading" {
     try std.testing.expect((try metadata(layout)).vignette == null);
     info[30] = 49;
     try std.testing.expect((try metadata(layout)).estimated);
+}
+
+test "NEF small pairs share chroma across columns only and undo capture gains once" {
+    var samples: [8]Camera = undefined;
+    var encoded: [24]u8 = undefined;
+    for ([_]u16{ 2048, 2148, 2048, 2048 }, 0..) |cr, i| {
+        const pair: u48 = 1024 | (1024 << 12) | (2048 << 24) | (@as(u48, cr) << 36);
+        std.mem.writeInt(u48, encoded[i * 6 ..][0..6], pair, .little);
+    }
+    const white = [3]f64{ 0.5, 1, 0.75 };
+    try smallFrame(&encoded, 4, &samples, white);
+    try std.testing.expectEqual(samples[0], samples[4]);
+    try std.testing.expectEqual(samples[2], samples[3]);
+    try std.testing.expect(samples[0][0] < samples[1][0] and samples[1][0] < samples[2][0]);
+    try std.testing.expect(samples[0][1] > samples[2][1]);
+    try std.testing.expectEqual(samples[0][2], samples[2][2]);
+    try std.testing.expectApproxEqAbs(@as(f64, @floatFromInt(samples[0][1])), @as(f64, @floatFromInt(samples[0][0])) * 2, 1);
+    try std.testing.expectError(error.InvalidStrip, smallFrame(encoded[0..23], 4, &samples, white));
 }

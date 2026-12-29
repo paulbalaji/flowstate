@@ -8,11 +8,13 @@ An NEF can open without a camera profile. Read packed samples directly, reconstr
 
 | NEF data | Decision |
 | --- | --- |
-| Cannot locate one bounded Bayer plane, distinguish packing or decode every sample | Refuse. A missing predictor or curve can change every pixel. |
+| Cannot locate one bounded Bayer or RAW Size S raster, distinguish packing or decode every sample | Refuse. A missing predictor or curve can change every pixel. |
 | Missing or invalid crop, output size, orientation, black level, gains or optional corrections | Show an estimated start. Use the full image, no rotation, zero black, unit gains or no correction for the affected setting. |
 | Extra bytes after all declared samples or unrelated preview tags | Ignore. Keep offset, count and allocation checks. |
 
 The older DX compression record stores its four predictors and a direct 567-entry curve in the original MakerNote. BGGR swaps red and blue around reconstruction. A 2:1 horizontal to vertical resolution ratio calls for twice as many output rows to preserve detail and show square pixels.
+
+[RAW Size S](https://www.rawdigger.com/howtouse/nikon-small-raw-internals) (mode 8) stores two brightness samples with shared colour, despite the Bayer tag. Interpolate colour within each row. Invert the estimated square-law response at nominal white 2047 and remove capture gains before applying As Shot. The original mosaic and its highlight range are unavailable.
 
 ## When a camera gains its first tuning
 
