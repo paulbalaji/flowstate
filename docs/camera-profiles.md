@@ -34,6 +34,8 @@ The [original α7 below ISO 100](https://helpguide.sony.net/gbmig/44840601/v1/en
 
 Other ARWs keep the recorded white balance. Interpreting the file matrix as sRGB left strong colours too pale. Use the average of the four measured Sony sensors at A and D65. Average XYZ-to-camera matrices to estimate the light and white-balanced forward matrices to convert colour to D50. Keep the full red correction under both lights to keep bright oranges from turning pink. No extra exposure offset.
 
+Estimated colour can make bright foliage look fluorescent even inside sRGB. After tone, mix half the excess green into red and a quarter into blue. Fade the adjustment out towards grey and in shadow. It leaves warm highlights alone, so a sunset keeps its gold.
+
 The exposure offset is `g·x / (1 + (g − 1)·x)`, with `g` as 2 to the power of the offset. It lifts by `g` near black and keeps white at white. A plain multiplier clipped more sky on the α7 IV.
 
 ### Sources and licences

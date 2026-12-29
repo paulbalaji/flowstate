@@ -775,6 +775,7 @@ const Tables = extern struct {
     camera_matrix: [3]sdr.Linear,
     neutral: sdr.Linear,
     red: [2]f32,
+    soften_green: u32,
     warm_cast: f32,
     dng_shoulder: f32,
     dng_weight: f32,
@@ -891,6 +892,7 @@ pub const Preview = struct {
             t.dng_weight = @floatCast(shoulder.weight);
         }
         for (&t.red, job.red) |*v, c| v.* = @floatCast(c);
+        t.soften_green = @intFromBool(job.soften_green);
         t.warm_cast = switch (job.sensor.matrix_only) {
             .soften_white => |cast| @floatCast(cast),
             else => -1,
@@ -1863,12 +1865,14 @@ test "Metal previews and thumbnails integrate the same grain for the whole photo
 test "reduced RAW keeps fractional camera colours and reverses the crop across profile and exposure changes" {
     const profiles = @import("camera_profiles.zig");
     const sony = profiles.cameras.get(.arw).sony.?;
+    try checkReducedColour(.{ .arw = .{ .red = profiles.arw_red } }, profiles.arw);
     try checkReducedColour(.{ .a7iv = .compressed }, profiles.a7iv);
     try checkReducedColour(.{ .arw = .{ .red = sony.red } }, sony.matrices);
 }
 
 fn checkReducedColour(model: @FieldType(raw.Prepared, "model"), profile: @import("dcp.zig").Profile) !void {
     const pixels = [_][3]f32{
+        .{ 6500, 22000, 6400 },
         .{ 7000, 4063, 1638 },
         @splat(0),
         .{ 335, 690, 432 },
@@ -1882,6 +1886,7 @@ fn checkReducedColour(model: @FieldType(raw.Prepared, "model"), profile: @import
     defer allocator.free(samples);
     const frame = raw.Prepared{
         .model = model,
+        .estimated_profile = model == .arw and profile.forward1 != null,
         .camera_profile = profile,
         .colour = .{ .averages = samples },
         .width = w,

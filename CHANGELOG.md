@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Bright leaves look less fluorescent in RAW photos with estimated colour.
 - ProRAW photos from the iPhone 18 Pro start closer to the phone’s picture. Bright areas keep more detail when you raise Exposure. Edited photos and snapshots keep their colours. Auto tone, Auto white balance and the eyedropper use those colours too. If Profile says **(earlier)**, choose **Colour** for the new starting point with your edits, or **Reset** to start again.
 - After **Copy** checks the files, Grid selects the first new photo as it opens. Start editing while the rest open. Import keeps multiple selections, selections you make during import and the photos shown in Export.
 - With **Second copy**, flowstate can write to the second drive while checking the first. It still reads back every file on both drives.

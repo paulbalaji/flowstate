@@ -1075,6 +1075,9 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .treatment = .prophoto,
         .response = response,
     };
+    if (frame.estimated_profile and (frame.tuning == null or edits.earlier_camera)) {
+        if (frame.camera_profile) |p| job.soften_green = frame.model != .arw or p.forward1 != null;
+    }
     if (frame.model == .arw) {
         // Only the original α7 needs a weaker correction in daylight.
         const strength = if (frame.estimated_profile) 1 else 0.5 + 0.5 * job.transform.share;
@@ -2610,6 +2613,22 @@ test "R6 specular headroom lifts grey and keeps bright steps distinct" {
     try std.testing.expect(image[0][1] > original[0][1]);
     try std.testing.expect(image[1][1] < image[2][1]);
     try std.testing.expectEqual(original[2], image[2]);
+}
+
+test "estimated colour softens bright green without changing warm highlights" {
+    var samples = [_]Camera{ .{ 6500, 22000, 6400 }, .{ 16000, 22000, 6400 } };
+    var frame = testFrame(.{ .arw = .{ .red = measured.arw_red } }, &samples, samples.len);
+    frame.camera_profile = measured.arw;
+    frame.neutral = .{ 0.5, 1, 0.625 };
+    var tables: ProfileTables = undefined;
+    const plain = try profileJob(&frame, .{}, &tables, &.{}, null);
+    const leaf = try plain.develop(0);
+    const gold = try plain.develop(1);
+    frame.estimated_profile = true;
+    const estimated = try profileJob(&frame, .{}, &tables, &.{}, null);
+    const green = try estimated.develop(0);
+    try std.testing.expect(green[1] == leaf[1] and green[0] > leaf[0] and green[2] > leaf[2]);
+    try std.testing.expectEqual(gold, try estimated.develop(1));
 }
 
 test "estimated ARW orange keeps green above blue and grey stays neutral" {

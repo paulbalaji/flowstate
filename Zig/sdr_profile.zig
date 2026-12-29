@@ -251,6 +251,7 @@ pub const Render = struct {
     black: f64 = 0,
     pooled_black: f64 = 0,
     red: [2]f64 = @splat(0),
+    soften_green: bool = false,
     response: *const profile.Response,
 
     treatment: Treatment = .srgb,
@@ -430,7 +431,8 @@ pub const Render = struct {
                 break :blk normal;
             },
         };
-        const balanced = gamut.working(holdHue(light, result));
+        var balanced = gamut.working(holdHue(light, result));
+        if (self.soften_green) softenGreen(&balanced);
         return if (self.averages.len != 0) balanced else balanceRounding(self.camera[i], self.transform.neutral, balanced);
     }
 
@@ -1779,6 +1781,18 @@ const to_srgb = [3][3]f64{
 };
 
 const quantize = @import("warp_probe.zig").quantize;
+
+// Bright leaves can look fluorescent even inside the display gamut.
+// Ease the excess green towards yellow after tone, leaving gold alone.
+fn softenGreen(rgb: *RGB) void {
+    const r, const g, const b = rgb.*;
+    const excess = g - @max(r, b);
+    if (excess <= 0 or g <= 0.25) return;
+    const smooth = @import("colour.zig").smooth;
+    const amount = excess * smooth(8 * excess / g) * smooth(2 * g - 0.5);
+    rgb[0] += 0.5 * amount;
+    rgb[2] += 0.25 * amount;
+}
 
 // The second matrix adds a multiple of R-G to green and blue. Fade
 // smoothly into the base matrix towards magenta and yellow. Using a
