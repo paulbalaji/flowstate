@@ -105,17 +105,204 @@ fn ascii(exif: tiff.Ifd, tag: u16) ?[*:0]const u8 {
     return bytes[0 .. count - 1 :0].ptr;
 }
 
-fn cameraExif(bytes: []const u8) !tiff.Ifd {
-    if (bytes.len >= 12 and std.mem.eql(u8, bytes[4..12], "ftypcrx ")) {
-        const boxes = try @import("r6_container.zig").parse(bytes);
-        return tiff.Ifd.root(boxes.cmt2);
+const Camera = struct {
+    root: tiff.Ifd,
+    exif: tiff.Ifd,
+
+    fn read(file: []const u8) !Camera {
+        if (file.len >= 12 and std.mem.eql(u8, file[4..12], "ftypcrx ")) {
+            const boxes = try @import("r6_container.zig").parse(file);
+            return .{ .root = try tiff.Ifd.root(boxes.cmt1), .exif = try tiff.Ifd.root(boxes.cmt2) };
+        }
+        const data = if (std.mem.startsWith(u8, file, "FUJIFILMCCD-RAW ")) try rafExif(file) else file;
+        const root = try tiff.Ifd.root(data);
+        const offset = tiff.word(try root.read(34665, 4, 1), root.order);
+        return .{ .root = root, .exif = try tiff.Ifd.init(data, root.order, offset) };
     }
-    const root = try tiff.Ifd.root(bytes);
-    return tiff.Ifd.init(bytes, root.order, tiff.word(try root.read(34665, 4, 1), root.order));
+
+    // RAF keeps its primary EXIF in the first APP1 segment of its JPEG.
+    // Bound every TIFF pointer by APP1, not by the length of the RAW.
+    fn rafExif(file: []const u8) ![]const u8 {
+        if (file.len < 108) return error.InvalidHeader;
+        var end: usize = 108;
+        for ([_]usize{ 84, 92, 100 }) |p| {
+            const offset = tiff.word(file[p..], .big);
+            const length = tiff.word(file[p + 4 ..], .big);
+            if (offset < end or length == 0) return error.InvalidOffset;
+            _ = try tiff.region(file, offset, length);
+            end = @as(usize, offset) + length;
+        }
+        const jpeg = try tiff.region(file, tiff.word(file[84..], .big), tiff.word(file[88..], .big));
+        if (jpeg.len < 12 or !std.mem.startsWith(u8, jpeg, "\xff\xd8\xff\xe1") or
+            !std.mem.eql(u8, jpeg[6..12], "Exif\x00\x00")) return error.InvalidHeader;
+        const limit = 4 + @as(usize, tiff.short(jpeg[4..], .big));
+        if (limit < 12 or limit > jpeg.len) return error.InvalidOffset;
+        return jpeg[12..limit];
+    }
+};
+
+pub export fn sg_capture_ranges(data: ?[*]const u8, len: usize, original: ?[*]const u8, original_len: usize, offsets: ?*[8]Field) usize {
+    if (original_len != 19) return 0;
+    const source = (original orelse return 0)[0..19];
+    if (parse(source) == null) return 0;
+    const file = (data orelse return 0)[0..len];
+    const camera = Camera.read(file) catch return 0;
+    const date = ascii(camera.exif, 0x9003) orelse return 0;
+    if (!std.mem.eql(u8, std.mem.span(date), source)) return 0;
+    var fields = ClockFields{ .offsets = offsets orelse return 0, .original = source, .file = file };
+    fields.collect(camera.root) catch return 0;
+    if (camera.exif.data.ptr != camera.root.data.ptr) fields.collect(camera.exif) catch return 0;
+    std.mem.sort(Field, fields.offsets[0..fields.count], {}, Field.earlier);
+    return fields.count;
 }
 
+const Field = extern struct {
+    offset: usize,
+    old: Timestamp,
+
+    fn earlier(_: void, a: Field, b: Field) bool {
+        return a.offset < b.offset;
+    }
+};
+
+// The caller reads exactly len bytes back from the unpublished file and
+// checks EOF. Prove every other byte, including the terminators, survived.
+pub export fn sg_capture_verified(source: ?[*]const u8, copy: ?[*]const u8, len: usize, fields: ?[*]const Field, count: usize, target: ?[*]const u8, target_len: usize) bool {
+    if (count == 0 or count > 8 or target_len != 19) return false;
+    const original = (source orelse return false)[0..len];
+    const result = (copy orelse return false)[0..len];
+    const time = (target orelse return false)[0..19];
+    if (parse(time) == null) return false;
+    var start: usize = 0;
+    for ((fields orelse return false)[0..count]) |field| {
+        const p = field.offset;
+        if (p < start or p > len or len - p < 20) return false;
+        if (!std.mem.eql(u8, original[start..p], result[start..p]) or
+            !std.mem.eql(u8, original[p..][0..19], &field.old) or
+            !std.mem.eql(u8, result[p..][0..19], time)) return false;
+        start = p + 19;
+    }
+    if (!std.mem.eql(u8, original[start..], result[start..])) return false;
+    const date = sg_capture_raw_time(result.ptr, len).original orelse return false;
+    return std.mem.eql(u8, std.mem.span(date), time);
+}
+
+// Each offset belongs to one ASCII value. A second reference to those bytes,
+// even as another date, makes the file unsafe to patch.
+const ClockFields = struct {
+    offsets: *[8]Field,
+    count: usize = 0,
+    original: []const u8,
+    file: []const u8,
+
+    fn check(self: ClockFields, bytes: []const u8) !void {
+        const start = @intFromPtr(bytes.ptr) - @intFromPtr(self.file.ptr);
+        for (self.offsets[0..self.count]) |field| {
+            if (start < field.offset + 20 and start + bytes.len > field.offset) return error.Overlap;
+        }
+    }
+
+    fn collect(self: *ClockFields, root: tiff.Ifd) !void {
+        const data = root.data;
+        const order = root.order;
+        var dirs: [32]tiff.Ifd = undefined;
+        dirs[0] = root;
+        var used: usize = 1;
+        var i: usize = 0;
+        while (i < used) : (i += 1) {
+            const dir = dirs[i];
+            for (dirs[0..i]) |prior| if (prior.offset == dir.offset) return error.Cycle;
+            for ([_]u16{ 306, 0x9003, 0x9004 }) |tag| {
+                if (dir.find(tag) == null) continue;
+                const date = try dir.read(tag, 2, 20);
+                if (date[19] != 0) return error.InvalidDate;
+                // A later conversion or modification is not a camera clock.
+                if (!std.mem.eql(u8, date[0..19], self.original)) continue;
+                if (self.count == self.offsets.len) return error.TooManyDates;
+                try self.check(date);
+                self.offsets[self.count] = .{ .offset = @intFromPtr(date.ptr) - @intFromPtr(self.file.ptr), .old = date[0..19].* };
+                self.count += 1;
+            }
+            for ([_]u16{ 330, 34665, 34853, 40965 }) |tag| {
+                const row = dir.find(tag) orelse continue;
+                const count = tiff.word(row[4..], order);
+                if (count == 0 or (tag != 330 and count != 1) or count > dirs.len - used) return error.InvalidDirectory;
+                const offsets = try dir.read(tag, 4, count);
+                for (0..count) |j| {
+                    const p = tiff.word(offsets[4 * j ..], order);
+                    dirs[used] = if (tag == 34853) try tiff.Ifd.gps(data, order, p) else try tiff.Ifd.init(data, order, p);
+                    used += 1;
+                }
+            }
+            const next = tiff.word(data[dir.offset + 2 + dir.rows.len * 12 ..], order);
+            if (next != 0) {
+                if (used == dirs.len) return error.InvalidDirectory;
+                dirs[used] = try tiff.Ifd.init(data, order, next);
+                used += 1;
+            }
+        }
+
+        // Inspect all referenced spans after finding the last clock, including
+        // thumbnails, opaque maker notes, strips and tiles in sibling IFDs.
+        for (dirs[0..used]) |dir| {
+            try self.check(data[dir.offset..][0 .. 6 + dir.rows.len * 12]);
+            for (dir.rows) |*row| {
+                const tag = tiff.short(row, order);
+                const width: usize = switch (tiff.short(row[2..], order)) {
+                    1, 2, 6, 7 => 1,
+                    3, 8 => 2,
+                    4, 9, 11 => 4,
+                    5, 10, 12 => 8,
+                    else => return error.InvalidType,
+                };
+                const size = width * tiff.word(row[4..], order);
+                if (size <= 4) continue;
+                const span = try tiff.region(data, tiff.word(row[8..], order), size);
+                if ((tag == 306 or tag == 0x9003 or tag == 0x9004) and std.mem.eql(u8, span[0..19], self.original)) continue;
+                try self.check(span);
+            }
+            for ([_][2]u16{ .{ 273, 279 }, .{ 324, 325 }, .{ 513, 514 } }) |tags| {
+                if (dir.find(tags[0]) == null and dir.find(tags[1]) == null) continue;
+                const starts = try Numbers.read(dir, tags[0]);
+                const lengths = try Numbers.read(dir, tags[1]);
+                if (starts.count != lengths.count) return error.InvalidDirectory;
+                for (0..starts.count) |j| {
+                    const start = starts.at(j);
+                    const len = lengths.at(j);
+                    if (start == 0 and len == 0) continue; // unused NEF preview
+                    if (len == 0) return error.InvalidDirectory;
+                    try self.check(try tiff.region(data, start, len));
+                }
+            }
+        }
+    }
+
+    const Numbers = struct {
+        data: []const u8,
+        count: usize,
+        order: std.lang.Endian,
+
+        fn read(dir: tiff.Ifd, tag: u16) !Numbers {
+            const row = dir.find(tag) orelse return error.MissingTag;
+            const count = tiff.word(row[4..], dir.order);
+            if (count == 0 or count > 65536) return error.InvalidDirectory;
+            const data = switch (tiff.short(row[2..], dir.order)) {
+                3 => try dir.read(tag, 3, count),
+                4 => try dir.read(tag, 4, count),
+                else => return error.InvalidType,
+            };
+            return .{ .data = data, .count = count, .order = dir.order };
+        }
+
+        fn at(self: Numbers, i: usize) usize {
+            if (self.data.len == self.count * 2) return tiff.short(self.data[2 * i ..], self.order);
+            return tiff.word(self.data[4 * i ..], self.order);
+        }
+    };
+};
+
 pub export fn sg_capture_raw_time(data: ?[*]const u8, len: usize) RawTime {
-    const exif = cameraExif((data orelse return .{})[0..len]) catch return .{};
+    const exif = (Camera.read((data orelse return .{})[0..len]) catch return .{}).exif;
     return .{
         .original = ascii(exif, 0x9003),
         .digitised = ascii(exif, 0x9004),
@@ -300,4 +487,51 @@ test "aligned shifts preserve elapsed seconds and reset to the original" {
     try std.testing.expectEqual(Action.restore, sg_capture_adjust(a, 19, b, 19, true, 0).action);
     try std.testing.expectEqual(Action.skip, sg_capture_adjust(a, 19, a, 19, true, 0).action);
     try std.testing.expectEqual(Action.skip, sg_capture_adjust(a, 19, b, 19, false, 0).action);
+}
+
+test "RAW copy changes matching clocks only, preserving the modification date and picture" {
+    const camera = "2024:02:29 23:59:59";
+    const source = "II*\x00\x08\x00\x00\x00" ++
+        "\x04\x00" ++
+        "\x11\x01\x04\x00\x01\x00\x00\x00\x98\x00\x00\x00" ++
+        "\x17\x01\x04\x00\x01\x00\x00\x00\x14\x00\x00\x00" ++
+        "\x32\x01\x02\x00\x14\x00\x00\x00\x5c\x00\x00\x00" ++
+        "\x69\x87\x04\x00\x01\x00\x00\x00\x3e\x00\x00\x00" ++
+        "\x00\x00\x00\x00" ++
+        "\x02\x00" ++
+        "\x03\x90\x02\x00\x14\x00\x00\x00\x70\x00\x00\x00" ++
+        "\x04\x90\x02\x00\x14\x00\x00\x00\x84\x00\x00\x00" ++
+        "\x00\x00\x00\x00" ++
+        "2024:03:02 04:05:06\x00" ++ camera ++ "\x00" ++ camera ++ "\x00" ++ camera ++ "\x00";
+    var offsets: [8]Field = undefined;
+    const count = sg_capture_ranges(source, source.len, camera, camera.len, &offsets);
+    try std.testing.expectEqual(2, count);
+    try std.testing.expectEqual(112, offsets[0].offset);
+    try std.testing.expectEqual(132, offsets[1].offset);
+    try std.testing.expectEqualStrings(camera, &offsets[0].old);
+    var copy = source.*;
+    for (offsets[0..count]) |field| @memcpy(copy[field.offset..][0..19], "2024:03:01 00:00:00");
+    try std.testing.expectEqualStrings("2024:03:01 00:00:00", std.mem.span(sg_capture_raw_time(&copy, copy.len).original.?));
+    const target = "2024:03:01 00:00:00";
+    try std.testing.expect(sg_capture_verified(source, &copy, copy.len, &offsets, count, target, target.len));
+    for ([_]usize{ 0, 93, 112, 132, 152, copy.len - 1 }) |i| {
+        copy[i] ^= 1;
+        try std.testing.expect(!sg_capture_verified(source, &copy, copy.len, &offsets, count, target, target.len));
+        copy[i] ^= 1;
+    }
+    try std.testing.expectEqual(0, sg_capture_ranges(&copy, copy.len, camera, camera.len, &offsets));
+    for (0..source.len) |end| try std.testing.expectEqual(0, sg_capture_ranges(source, end, camera, camera.len, &offsets));
+    for ([_]struct { usize, u8 }{
+        .{ 18, 112 }, // strip points to a date
+        .{ 72, 152 }, // date points to a strip
+        .{ 84, 112 }, // two tags share the same bytes
+        .{ 58, 8 }, // cyclic directory
+        .{ 54, 8 }, // EXIF aliases IFD0
+        .{ 66, 7 }, // undefined instead of ASCII
+        .{ 131, 1 }, // missing terminator
+    }) |fault| {
+        var bad = source.*;
+        bad[fault[0]] = fault[1];
+        try std.testing.expectEqual(0, sg_capture_ranges(&bad, bad.len, camera, camera.len, &offsets));
+    }
 }

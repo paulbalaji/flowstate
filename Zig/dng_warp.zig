@@ -211,13 +211,21 @@ pub const Ifd = struct {
     }
 
     pub fn init(data: []const u8, order: Endian, offset: usize) !Ifd {
+        return checkedDirectory(data, order, offset, false);
+    }
+
+    pub fn gps(data: []const u8, order: Endian, offset: usize) !Ifd {
+        return checkedDirectory(data, order, offset, true);
+    }
+
+    fn checkedDirectory(data: []const u8, order: Endian, offset: usize, allow_version: bool) !Ifd {
         const rows = try entries(data, order, offset);
         // Camera and rewritten directories can be unsorted. A repeated
         // tag is ambiguous even if its first occurrence was out of order.
         var highest: u16 = 0;
         for (rows, 0..) |*row, i| {
             const tag = short(row, order);
-            if (tag == 0) return error.InvalidDirectory;
+            if (tag == 0 and !allow_version) return error.InvalidDirectory;
             if (tag <= highest) {
                 for (rows[0..i]) |*prior| if (short(prior, order) == tag) return error.InvalidDirectory;
             } else highest = tag;
