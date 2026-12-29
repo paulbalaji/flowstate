@@ -590,9 +590,7 @@ final class Library {
         switch choice {
         case .profile(let profile): photo.edits.chosenProfile = profile
         case .grain(let type): photo.edits.grainType = type
-        case .preset(let preset):
-            guard !preset.needsOrientation(of: photo) else { return }
-            photo.edits = preset.applying(to: photo).edits
+        case .preset(let preset): photo.edits = preset.applying(to: photo).edits
         }
         trial = photo
     }

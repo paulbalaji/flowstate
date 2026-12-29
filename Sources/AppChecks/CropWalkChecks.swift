@@ -197,6 +197,8 @@ import SQLite3
             close(end)
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + 20) { letGo() }
+        lib.change([photos[0].id], editsOnly: true) { $0.edits.contrast = 1.3 }
+        turn()
         try crop(lib)
         lib.beginSettings(.copySettings)
         lib.confirmSettings([.crop, .exposure])
@@ -216,7 +218,10 @@ import SQLite3
         _ = lib.savePreset(name: "Bright", folder: "Studio", groups: [.crop, .contrast], replacing: nil)
         lib.select(slow)
         if let preset = lib.personal.presets.first { lib.preview(.preset(preset)) }
-        guard let shown = lib.previewEdits(for: lib.photos[1]), shown.framing == nil else { throw Failure("A preset shows its crop on a photo it would skip") }
+        guard let shown = lib.previewEdits(for: lib.photos[1]), shown.contrast == 1.3 else {
+            throw Failure("A missing orientation hid the preset’s Contrast preview")
+        }
+        guard shown.framing == nil else { throw Failure("A preset shows its crop on a photo it would skip") }
         lib.endPreview()
         lib.status = "Ready"
         lib.paste()

@@ -419,18 +419,19 @@ package struct Preset: Identifiable, Sendable {
     func applying(to photo: Photo, catalogueTurns: Int) -> Edits.Transfer {
         applying(to: photo.edits, raw: photo.isRaw, upright: sourceSize ?? photo.uprightSize,
                  orientation: sourceOrientation ?? photo.exifOrientation ?? photo.orientationRead ?? 1,
-                 catalogueTurns: catalogueTurns)
+                 catalogueTurns: catalogueTurns, omitCrop: needsOrientation(of: photo))
     }
 
     func apply(to edits: inout Edits, raw: Bool = false, size: CGSize? = nil) {
         edits = applying(to: edits, raw: raw, upright: sourceSize ?? size ?? .zero, orientation: sourceOrientation ?? 1).edits
     }
 
-    private func applying(to original: Edits, raw: Bool, upright: CGSize, orientation: Int, catalogueTurns: Int = 0) -> Edits.Transfer {
+    private func applying(to original: Edits, raw: Bool, upright: CGSize, orientation: Int,
+                          catalogueTurns: Int = 0, omitCrop: Bool = false) -> Edits.Transfer {
         var edits = original
         let size = TurnedSize(upright: upright, turns: original.turns, orientation: orientation)
         let manual = translated(size)
-        merge(into: &edits, raw: raw, manual: manual ?? [:])
+        merge(into: &edits, raw: raw, manual: manual ?? [:], omitCrop: omitCrop)
         // The catalogue describes the picture after its turn. Store the
         // frame relative to the file before checking the finished edits.
         if catalogueTurns != 0 {
@@ -440,9 +441,11 @@ package struct Preset: Identifiable, Sendable {
         }
         let file = TurnedSize(upright: upright, turns: catalogueTurns).size
         if saved == nil, edits.finishing == FinishingEdits() { edits.finishing = nil }
-        var result = original.receiving(edits, upright: file, cropFrom: saved?.cropSize)
+        var result = original.receiving(edits, upright: file, cropFrom: omitCrop ? nil : saved?.cropSize)
+        if omitCrop { result.omitted.append("Crop") }
+        if saved != nil { return result }
         if manual == nil { result.omitted = supported.filter(Self.manual.contains); return result }
-        guard saved == nil, !result.omitted.isEmpty, (5...8).contains(orientation) else { return result }
+        guard !result.omitted.isEmpty, (5...8).contains(orientation) else { return result }
         // Report the slider in the incoming file even when EXIF swapped the axes.
         result.omitted = result.omitted.map { key in
             switch key {
@@ -454,9 +457,12 @@ package struct Preset: Identifiable, Sendable {
         return result
     }
 
-    private func merge(into edits: inout Edits, raw: Bool, manual: [String: Double]) {
+    private func merge(into edits: inout Edits, raw: Bool, manual: [String: Double], omitCrop: Bool) {
         if let saved {
-            let groups = saved.applicable(raw: raw)
+            // Hover can show the other settings while the drive is silent.
+            // Don't fit either the incoming crop or the one already there.
+            var groups = saved.applicable(raw: raw)
+            if omitCrop { groups.remove(.crop) }
             edits.apply(saved.edits, groups: groups.subtracting([.masks]))
             if groups.contains(.masks), let masks = saved.edits.masks {
                 edits.masks = MaskSet.add(masks, to: edits.masks) ?? edits.masks
