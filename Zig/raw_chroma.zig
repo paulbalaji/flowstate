@@ -426,7 +426,8 @@ pub const Calibration = struct {
             .width = @intCast(w),
             .height = @intCast(h),
             .strength = strength,
-            .has_signed = @intFromBool(cal.shadows.len != 0),
+            .shadow_cols = if (cal.shadows.len != 0) @intCast(shadow.extent(w)) else 0,
+            .shadow_rows = @intCast(shadow.extent(h)),
             .tolerance = 16 * (1.5 - settings.chroma_detail / 100) * (0.75 + settings.chroma / 100),
             .radius = 1 + settings.smoothness / 50 + extra + @as(f32, if (cal.high) 1 else 0),
             // Two at the default Smoothness. One would leave single cells of
@@ -709,7 +710,11 @@ pub const Filter = extern struct {
     shot: [3]f32,
     read: [3]f32,
     rate: [3]f32,
-    has_signed: u32,
+    // The signed table covers the original sensor even for a section.
+    shadow_cols: u32,
+    shadow_rows: u32,
+    left: u32 = 0,
+    top: u32 = 0,
 };
 
 test "Metal meters the input before colour noise and lends the filtered plane" {

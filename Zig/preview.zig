@@ -1384,7 +1384,12 @@ pub const Preview = struct {
         var pixels = input;
         if (frame.chroma_calibration) |*cal| {
             const s = d.Settings{ .chroma = noise[0], .chroma_detail = noise[1], .smoothness = noise[2] };
-            if (cal.parameters(cols, rows, &s)) |filter| {
+            if (cal.parameters(size[0], size[1], &s)) |whole| {
+                var filter = whole;
+                filter.width = @intCast(cols);
+                filter.height = @intCast(rows);
+                filter.left = @intCast(left);
+                filter.top = @intCast(top);
                 pixels = try pages.buffer(allocator, [3]u16, input.len);
                 errdefer pages.discard(allocator, pixels);
                 var buffer: ?*CameraBuffer = null;
@@ -2613,6 +2618,62 @@ test "ProRAW gain follows sensor coordinates through Metal, masks and saved rota
             var seconds: f64 = 0;
             const drawn = sg_preview_render(canvas, &options, &seconds) orelse return error.Metal;
             for (pixels, drawn[0..pixels.len]) |a, b| for (a, b) |x, y| try t.expect(@max(x, y) - @min(x, y) <= 2);
+        }
+    }
+}
+
+test "live colour noise uses the same sensor neighbourhood and guide as the whole photo" {
+    const w = 387;
+    const h = 309;
+    const samples = try allocator.alloc([3]u16, w * h);
+    defer allocator.free(samples);
+    for (samples, 0..) |*pixel, i| {
+        const green: u16 = @intCast(500 + i * 37 % 900);
+        pixel.* = .{ green, green, green / 2 };
+    }
+    const white = [3]f64{ 0.5, 1, 0.625 };
+    const model = @import("raw_noise.zig").Model{ .a = @splat(0.01), .b = @splat(0.0004) };
+    const shadow = @import("raw_shadows.zig");
+    const cols = comptime shadow.extent(w);
+    var cells: [cols * shadow.extent(h)]shadow.Cell = undefined;
+    for (&cells, 0..) |*cell, i| {
+        cell.* = if (i % cols < 11 or i / cols < 8) .{ 300, 600, 375, 0.4 } else .{ 900, 400, 100, 0.4 };
+    }
+    for ([_]u32{ 800, 51200 }) |iso| {
+        var cal = chroma.Calibration.init(model, .{ 0.42, 0.84, -0.08 }, white, iso).?;
+        if (iso == 51200) try shadow.finish(allocator, .{ .cells = &cells, .cols = cols }, &cal, w, h);
+        defer allocator.free(cal.shadows);
+        const frame = raw.Prepared{
+            .model = .{ .a7iv = .compressed },
+            .camera_profile = @import("camera_profiles.zig").a7iv,
+            .colour = .{ .storage = samples },
+            .chroma_calibration = cal,
+            .width = h,
+            .height = w,
+            .rotation = .right,
+            .neutral = white,
+            .iso = iso,
+            .baseline = 0,
+        };
+        const full = sg_preview_region(&frame, .{ .width = h, .height = w }) orelse return unavailable();
+        defer sg_preview_release(full);
+        full.noise = .{ 37, 50, 50 };
+        var seconds: f64 = undefined;
+        const expected = sg_preview_render(full, &.{}, &seconds) orelse return error.Metal;
+        // The halo starts halfway through a signed cell. Include the
+        // partial cells at the sensor edge in the second view.
+        for ([_]region.Rect{
+            .{ .x = 82, .y = 203, .width = 54, .height = 41 },
+            .{ .x = 0, .y = w - 53, .width = 47, .height = 53 },
+        }) |rect| {
+            const tile = sg_preview_region(&frame, rect) orelse return error.Metal;
+            defer sg_preview_release(tile);
+            tile.noise = full.noise;
+            const actual = sg_preview_render(tile, &.{}, &seconds) orelse return error.Metal;
+            for (actual[0 .. rect.width * rect.height], 0..) |pixel, i| {
+                const ref = expected[(rect.y + i / rect.width) * h + rect.x + i % rect.width];
+                for (pixel, ref) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
+            }
         }
     }
 }

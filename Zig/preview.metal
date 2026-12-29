@@ -2314,7 +2314,7 @@ struct Filter {
     uint width, height;
     float strength, tolerance, radius, margin;
     packed_float3 weights, neutral, gain, shot, read, rate;
-    uint hasSigned;
+    uint shadowCols, shadowRows, left, top;
 };
 
 inline float total(float3 v) { return (v.x + v.y) + v.z; }
@@ -2494,9 +2494,9 @@ inline ushort3 restored(device const packed_ushort3 *src, device const RGB *cell
     float amount = min(1.f, (1 + f.tolerance * sum) / max(1.f, total(delta * delta)));
     float strength = f.strength * amount * amount;
     float3 colour = value + delta * strength;
-    if (f.hasSigned) {
-        uint2 shape = (grid + 1) / 2;
-        float2 xy = max(0.f, (float2(p) + .5f) / 16 - .5f);
+    if (f.shadowCols) {
+        uint2 shape(f.shadowCols, f.shadowRows);
+        float2 xy = max(0.f, (float2(p + uint2(f.left, f.top)) + .5f) / 16 - .5f);
         uint2 a = uint2(xy), b = min(a + 1, shape - 1);
         float2 offset = fract(xy);
         // Three 64-entry float2 clipping curves precede the float4 cells.
