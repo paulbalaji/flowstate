@@ -76,7 +76,7 @@ struct WorkspaceLight: View {
                 Color.clear.overlay {
                     if let image = id == nil ? Self.landscape : light {
                         Image(decorative: image, scale: 1).resizable().interpolation(.high)
-                            .saturation(shell ? 0.85 : 2).opacity(shell ? 0.09 : 0.68)
+                            .opacity(shell ? 0.09 : 0.68)
                     }
                 }
                 .padding(.horizontal, shell ? 0 : appearance.frame.edge)
@@ -133,11 +133,8 @@ struct PanelSurface: ViewModifier {
             .background {
                 if appearance == .dark || neutral { dark }
                 else if shell { Color.clear }
-                else if appearance == .glow, let edge, !solid, !strong {
-                    let points = direction(edge)
-                    LinearGradient(colors: [frame.background, frame.background, frame.background.opacity(0.86)],
-                                   startPoint: points.0, endPoint: points.1)
-                } else {
+                else if appearance == .glow && !strong { frame.background }
+                else {
                     Color.panel.opacity(overPhoto && !solid && !strong && appearance == .islands ? frame.surface : 1)
                 }
             }
@@ -148,22 +145,25 @@ struct PanelSurface: ViewModifier {
                     shape.strokeBorder(.white.opacity(strong || shell ? 0.65 : frame.outline), lineWidth: 1)
                         .allowsHitTesting(false)
                 }
+            }
+            .overlay {
                 if appearance == .glow, let edge {
-                    let points = direction(edge)
-                    shape.strokeBorder(LinearGradient(stops: [.init(color: .clear, location: 0.94),
-                                                              .init(color: .white.opacity(0.5), location: 1)],
-                                                       startPoint: points.0, endPoint: points.1), lineWidth: 2)
+                    let vertical = edge == .leading || edge == .trailing
+                    Color.white.opacity(0.42)
+                        .frame(width: vertical ? 2 : nil, height: vertical ? nil : 2)
+                        .padding(vertical ? .vertical : .horizontal, frame.radius)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: facing(edge))
                         .allowsHitTesting(false)
                 }
             }
     }
 
-    private func direction(_ edge: Edge) -> (UnitPoint, UnitPoint) {
+    private func facing(_ edge: Edge) -> Alignment {
         switch edge {
-        case .leading: (.leading, .trailing)
-        case .trailing: (.trailing, .leading)
-        case .top: (.top, .bottom)
-        case .bottom: (.bottom, .top)
+        case .leading: .trailing
+        case .trailing: .leading
+        case .top: .bottom
+        case .bottom: .top
         }
     }
 }

@@ -63,7 +63,7 @@ struct FrameView: View {
     /// Set while the Heal tool is open.
     var heal: Library?
     var sampling: ((CGPoint) -> Void)?
-    var navigator: CGRect = .zero
+    var navigator: Binding<CGRect>?
     var underPanels: Photo?
     var visibleRegion: Binding<CGRect> = .constant(.zero)
     var zoom = 0
@@ -115,7 +115,7 @@ private struct DevelopPhoto: View {
     let main: Bool
     let scrubbing: Bool
     let previewing: Bool
-    let navigator: CGRect
+    let navigator: Binding<CGRect>?
     let underPanels: Photo?
     let visibleRegion: Binding<CGRect>
     let zoom: Int
@@ -230,8 +230,8 @@ private struct DevelopPhoto: View {
                             }
                         }
                         .overlay(alignment: .topLeading) {
-                            if !navigator.isEmpty {
-                                let box = navigator.applying(CGAffineTransform(scaleX: visible.width, y: visible.height))
+                            if let region = navigator?.wrappedValue, !region.isEmpty {
+                                let box = region.applying(CGAffineTransform(scaleX: visible.width, y: visible.height))
                                 Rectangle().strokeBorder(.black.opacity(0.7), lineWidth: 2)
                                     .overlay { Rectangle().strokeBorder(.white, lineWidth: 1) }
                                     .frame(width: box.width, height: box.height)

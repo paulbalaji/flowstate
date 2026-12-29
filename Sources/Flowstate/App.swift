@@ -567,16 +567,16 @@ struct Workspace: View {
                             if appearance != .dark && !(overPhoto && appearance == .islands) {
                                 RoundedRectangle(cornerRadius: frame.radius, style: .continuous)
                                     .fill(backdrop)
-                                    .padding(.horizontal, overPhoto ? 0 : frame.gap - layout.gap)
-                                    .padding(.bottom, state.toolbar && !overPhoto ? frame.gap : 0)
+                                    .padding(.horizontal, frame.gap - layout.gap)
+                                    .padding(.bottom, state.toolbar ? frame.gap : 0)
                             }
                         }
                         .overlay {
                             if appearance == .shell {
                                 RoundedRectangle(cornerRadius: frame.radius, style: .continuous)
                                     .strokeBorder(.white.opacity(0.65), lineWidth: 1)
-                                    .padding(.horizontal, overPhoto ? 0 : frame.gap - layout.gap)
-                                    .padding(.bottom, state.toolbar && !overPhoto ? frame.gap : 0)
+                                    .padding(.horizontal, frame.gap - layout.gap)
+                                    .padding(.bottom, state.toolbar ? frame.gap : 0)
                                     .allowsHitTesting(false)
                             }
                         }
@@ -640,7 +640,7 @@ struct Workspace: View {
                     DraftContent {
                         FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
                                   originalRevision: lib.revision(for: photo), before: lib.before, stepping: lib.stepping && !lib.develop, scrubbing: lib.drafting,
-                                  preview: lib.previewEdits(for: photo), navigator: overPhoto ? visibleRegion : .zero)
+                                  preview: lib.previewEdits(for: photo), navigator: overPhoto ? $visibleRegion : nil)
                     }
                         .frame(maxWidth: .infinity).frame(height: layout.navigator)
                         .onTapGesture { lib.send(.space) }
@@ -933,10 +933,9 @@ struct Workspace: View {
                         }
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: overPhoto && appearance != .islands ? appearance.frame.radius : 0, style: .continuous)
-                    .inset(by: overPhoto && appearance == .islands ? -max(stageSize.width, stageSize.height) : 0))
-                .padding(.horizontal, state.full || overPhoto ? 0 : appearance.frame.photoInset.width)
-                .padding(.vertical, state.full || overPhoto ? 0 : appearance.frame.photoInset.height)
+                // The same native viewport keeps the same detail tiles in every appearance.
+                .padding(.horizontal, state.full ? 0 : appearance.frame.photoInset.width)
+                .padding(.vertical, state.full ? 0 : (overPhoto ? WorkspaceAppearance.dark : appearance).frame.photoInset.height)
                 .contentShape(Rectangle())
                 .contextMenu { backgroundMenu }
             } else {
