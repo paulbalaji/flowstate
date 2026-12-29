@@ -3,7 +3,6 @@
 const std = @import("std");
 const render = @import("render.zig");
 const Bounds = render.Bounds;
-const Rotation = @import("raw_rotation.zig").Rotation;
 const V = @Vector(2, f64);
 const Edges = @Vector(4, f64); // left, top, right, bottom from the frame's centre
 
@@ -69,40 +68,6 @@ pub export fn sg_crop_fixed(ratio: f64, center_x: f64, center_y: f64, w: f64, h:
     var crop = photo;
     _ = render.sg_render_crop(&photo, ratio, center_x, center_y, &crop);
     return .{ .x = crop.x + crop.width / 2, .y = h - crop.y - crop.height / 2, .width = crop.width, .height = crop.height, .degrees = 0 };
-}
-
-/// The crop as Lightroom stores it, opposite corners of the frame along the
-/// sides of the file. Undoes sg_render_framing.
-pub fn toSensor(s: *@import("develop.zig").Settings, width: usize, height: usize, file: Rotation) !void {
-    if (width == 0 or height == 0) return error.InvalidCrop;
-    const w: f64 = @floatFromInt(width);
-    const h: f64 = @floatFromInt(height);
-    const upright: V = if (file == .left or file == .right) .{ h, w } else .{ w, h };
-    var box = Bounds{ .left = s.crop[0], .top = s.crop[1], .right = s.crop[2], .bottom = s.crop[3] };
-    if (s.crop_ratio > 0) {
-        // A fixed shape is placed on the photo after the user's turns.
-        const shown: V = if (s.turns % 2 == 0) upright else .{ upright[1], upright[0] };
-        const turns: i32 = @intCast(s.turns % 4);
-        box = sg_crop_store(sg_crop_fixed(s.crop_ratio, s.centre_x, s.centre_y, shown[0], shown[1]), shown[0], shown[1], turns);
-    } else if (s.sensor_orientation != 0) {
-        const r = render.sg_render_framed_region(box, upright[0], upright[1], s.sensor_orientation);
-        box = .{ .left = r.x / upright[0], .top = r.y / upright[1], .right = (r.x + r.width) / upright[0], .bottom = (r.y + r.height) / upright[1] };
-    }
-    for (0..(4 - @as(usize, @backingInt(file))) % 4) |_| box = quarter(box);
-
-    const middle = V{ box.left + box.right, box.top + box.bottom } / @as(V, @splat(2));
-    const half = V{ (box.right - box.left) * w, (box.bottom - box.top) * h } / @as(V, @splat(2));
-    const turn = Turn.init(-s.straighten);
-    const corner = V{ half[0] * turn.c + half[1] * turn.s, half[1] * turn.c - half[0] * turn.s } / V{ w, h };
-    const low = @max(middle - corner, V{ 0, 0 });
-    const high = @min(middle + corner, V{ 1, 1 });
-    const stored = Bounds{ .left = low[0], .top = low[1], .right = high[0], .bottom = high[1] };
-    var again: Bounds = undefined;
-    // Refuse a frame that would come back more than half a pixel away.
-    if (render.sg_render_framing(&stored, s.straighten, @intCast(width), @intCast(height), 1, &again) != 0 or
-        @abs(again.left - box.left) * w > 0.5 or @abs(again.right - box.right) * w > 0.5 or
-        @abs(again.top - box.top) * h > 0.5 or @abs(again.bottom - box.bottom) * h > 0.5) return error.InvalidCrop;
-    s.crop = .{ stored.left, stored.top, stored.right, stored.bottom };
 }
 
 pub export fn sg_crop_grip(width: f64, height: f64, dx: f64, dy: f64) u32 {
