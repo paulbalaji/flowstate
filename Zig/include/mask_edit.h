@@ -128,8 +128,10 @@ int32_t sg_masks_change(const struct sg_masks *set, const sg_mask_change *change
 // mask ID, and leave the target's other masks and settings alone. Any set may
 // be NULL for no masks. Shapes keep their place on the picture you see, whichever
 // way up the files are. Status 3 means that one is from a newer version.
+// Removing the last swatch and choosing Off have identical saved records.
+// skipped_limit reports an incompatible limit once per recipient.
 int32_t sg_masks_sync(const struct sg_masks *target, const struct sg_masks *before,
-                      const struct sg_masks *after, struct sg_masks **out);
+                      const struct sg_masks *after, bool removing_last, bool *skipped_limit, struct sg_masks **out);
 
 // Add a preset's masks after the target's own (NULL for none). One that is
 // already there unchanged is not added again. They keep their place on the

@@ -12,7 +12,7 @@ import SwiftUI
     /// Show masks without saving them.
     func stage(masks: MaskRecord?)
     /// Save what is shown, as one Undo step.
-    func saveStagedMasks()
+    func saveStagedMasks(removingLastSample: Bool)
     func discardStagedMasks()
     /// The whole photo without edits, the right way up.
     func uneditedPicture(of photo: Photo) async -> CGSize?
@@ -132,7 +132,7 @@ final class MaskSession {
     func removeSample(_ index: Int) {
         guard let mask = selectedIndex, var next = selected?.limit, next.picks.indices.contains(index) else { return }
         next.picks.remove(at: index)
-        send(.limit(mask: mask, next.picks.isEmpty ? nil : next))
+        send(.limit(mask: mask, next.picks.isEmpty ? nil : next), removingLastSample: next.picks.isEmpty)
         if next.picks.isEmpty { stopPicking() }
     }
 
@@ -315,7 +315,7 @@ final class MaskSession {
 
     func saveStroke(_ photo: Photo, mask: Int, part: Int) {
         host?.stage(masks: photo.edits.masks)
-        host?.saveStagedMasks()
+        host?.saveStagedMasks(removingLastSample: false)
         choose(mask, part)
     }
 
@@ -331,10 +331,10 @@ final class MaskSession {
     }
 
     /// One change and one Undo step.
-    func send(_ change: MaskChange) {
+    func send(_ change: MaskChange, removingLastSample: Bool = false) {
         guard !dragging else { return }
         if stage(change) {
-            host?.saveStagedMasks()
+            host?.saveStagedMasks(removingLastSample: removingLastSample)
             if brush.armed { resumeBrush() }
         }
     }
@@ -365,7 +365,7 @@ final class MaskSession {
 
     func finishSlider() {
         sliding = false
-        host?.saveStagedMasks()
+        host?.saveStagedMasks(removingLastSample: false)
     }
 
     /// A gradient or stroke still being drawn is not the slider's to discard.
@@ -401,7 +401,7 @@ final class MaskSession {
                 host?.stage(masks: result.record)
                 choose(result.mask, result.part)
                 (shaped, quiet) = (true, false)
-                host?.saveStagedMasks()
+                host?.saveStagedMasks(removingLastSample: false)
             } catch {
                 if !Task.isCancelled, self?.photo?.id == source.id { self?.host?.status = error.localizedDescription }
             }
@@ -561,7 +561,7 @@ final class MaskSession {
         // A click without a drag draws nothing. The tool stays ready.
         guard drag.moved, drag.target != nil || drag.drawn != nil else { return }
         pending = nil
-        host?.saveStagedMasks()
+        host?.saveStagedMasks(removingLastSample: false)
     }
 
     /// True when there was something to call off.
@@ -594,13 +594,13 @@ extension Library: MaskHost {
         before = false
     }
 
-    func saveStagedMasks() {
+    func saveStagedMasks(removingLastSample: Bool = false) {
         guard let change = stagedMasks else { return }
         discardStagedMasks()
         guard let active, change.id == active.id else { return }
         var edits = active.edits
         edits.masks = MaskSet.merging(edits.masks, from: change.before, to: change.after)
-        saveGesture(active, edits)
+        saveGesture(active, edits, removingLastSample: removingLastSample)
     }
 
     func discardStagedMasks() {

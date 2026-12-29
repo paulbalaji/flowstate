@@ -213,6 +213,8 @@ In Develop, **Previous** (⌥⌘V) applies the previous photo’s settings to th
 
 With Auto Sync on, each photo keeps its own mask parts. Adding a part puts it last on each matching mask. **Subtract** takes it out of that photo’s selection and **Intersect** keeps only the overlap. Moving or deleting a part affects just that part. Older imports numbered masks from the start of each preset, so they sync only while the masks still match.
 
+Auto Sync changes **From**, **To** or **Width** only on masks using the same kind of limit. Adding a colour adds that sample wherever there’s room. Removing one takes out the same colour, leaving at least one sample on the other photos. Choose **Off** to remove the limit on all matching masks. The status bar tells you how many photos skipped a limit.
+
 **Match Total Exposures** (⌥⇧⌘M) evens out a sequence using shutter speed, aperture and ISO. It skips photos with missing data or whose Exposure would pass ±5, and cannot account for changing light. One Undo restores the whole batch.
 
 ### Choose grain

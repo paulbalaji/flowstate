@@ -338,7 +338,7 @@ fn same(a: Allocator, x: anytype, y: @TypeOf(x)) !bool {
     return std.mem.eql(u8, left, right);
 }
 
-pub export fn sg_masks_sync(target: ?*const m.Set, before: ?*const m.Set, after: ?*const m.Set, out: ?*?*m.Set) c_int {
+pub export fn sg_masks_sync(target: ?*const m.Set, before: ?*const m.Set, after: ?*const m.Set, removing_last: bool, skipped_limit: ?*bool, out: ?*?*m.Set) c_int {
     const slot = out orelse return 1;
     slot.* = null;
     for ([_]?*const m.Set{ target, before, after }) |set| if (set) |s| if (s.locked) return 3;
@@ -351,7 +351,9 @@ pub export fn sg_masks_sync(target: ?*const m.Set, before: ?*const m.Set, after:
     const orientation = if (list.items.len > 0) target.?.orientation else if (after) |s| s.orientation else 1;
     const old = if (before) |s| placed(a, s, orientation) catch return 4 else none;
     const new = if (after) |s| placed(a, s, orientation) catch return 4 else none;
-    merge(a, &list, old, new) catch return 4;
+    var skipped = false;
+    merge(a, &list, old, new, removing_last, &skipped) catch return 4;
+    if (skipped_limit) |value| value.* = skipped;
     // Unchanged masks still borrow the recipient's strings and parts. Keep
     // the original JSON so formatting alone cannot cause a write or Undo.
     if (target) |s| {
@@ -396,50 +398,51 @@ fn mergeParts(a: Allocator, target: []const m.Component, before: []const m.Compo
     return parts.items;
 }
 
-// Only a change of mode can replace the whole limit. A slider or a set of
-// samples has meaning only within the mode in which it was edited.
-const LimitChange = union(enum) {
-    mode: ?m.Range,
-    brightness: struct { low: ?f32, high: ?f32 },
-    colour: struct { width: ?f32, samples: ?struct { count: u32, picks: [5][3]f32 } },
-
-    fn between(before: ?m.Range, after: ?m.Range) LimitChange {
-        const next = after orelse return .{ .mode = null };
-        const prev = before orelse return .{ .mode = next };
-        if ((prev.count == 0) != (next.count == 0)) return .{ .mode = next };
-        if (next.count == 0) return .{ .brightness = .{
-            .low = if (prev.low != next.low) next.low else null,
-            .high = if (prev.high != next.high) next.high else null,
-        } };
-        return .{ .colour = .{
-            .width = if (prev.width != next.width) next.width else null,
-            .samples = if (prev.count != next.count or !std.meta.eql(prev.picks, next.picks)) .{ .count = next.count, .picks = next.picks } else null,
-        } };
+// Off and removing the last swatch both leave no limit on the sender.
+// Only Off is a mode switch. A removal must leave the recipient a colour.
+fn removeSample(own: *m.Range, sample: [3]f32) bool {
+    if (own.count <= 1) return false;
+    for (own.picks[0..own.count], 0..) |pick, i| {
+        if (!std.meta.eql(pick, sample)) continue;
+        own.count -= 1;
+        std.mem.copyForwards([3]f32, own.picks[i..own.count], own.picks[i + 1 .. own.count + 1]);
+        own.picks[own.count] = @splat(0);
+        return true;
     }
+    return false;
+}
 
-    fn apply(change: LimitChange, target: *?m.Range) void {
-        switch (change) {
-            .mode => |mode| target.* = mode,
-            .brightness => |ends| {
-                const own = if (target.*) |*value| value else return;
-                if (own.count != 0) return;
-                if (ends.low) |low| own.low = @min(low, ends.high orelse own.high);
-                if (ends.high) |high| own.high = @max(high, own.low);
-            },
-            .colour => |colour| {
-                const own = if (target.*) |*value| value else return;
-                if (own.count == 0) return;
-                if (colour.width) |width| own.width = width;
-                if (colour.samples) |samples| {
-                    own.count = samples.count;
-                    own.picks = samples.picks;
-                }
-            },
-        }
+// False means this control didn't apply here, even if other edits did.
+fn syncLimit(before: ?m.Range, after: ?m.Range, target: *?m.Range, removing_last: bool) bool {
+    if (removing_last and before != null and before.?.count == 1 and after == null) {
+        return if (target.*) |*own| removeSample(own, before.?.picks[0]) else false;
     }
-};
+    if (before == null or after == null or (before.?.count == 0) != (after.?.count == 0)) {
+        target.* = after;
+        return true;
+    }
+    const prev = before.?;
+    const next = after.?;
+    const own = if (target.*) |*value| value else return false;
+    if ((own.count == 0) != (next.count == 0)) return false;
+    if (next.count == 0) {
+        if (prev.low != next.low) own.low = @min(next.low, if (prev.high != next.high) next.high else own.high);
+        if (prev.high != next.high) own.high = @max(next.high, own.low);
+        return true;
+    }
+    if (prev.width != next.width) own.width = next.width;
+    if (next.count == prev.count + 1) {
+        own.add(next.picks[prev.count]) catch return false;
+    } else if (prev.count == next.count + 1) {
+        // Swatches keep their order on the sender, but can be anywhere here.
+        var i: usize = 0;
+        while (i < next.count and std.meta.eql(prev.picks[i], next.picks[i])) i += 1;
+        return removeSample(own, prev.picks[i]);
+    }
+    return true;
+}
 
-fn merge(a: Allocator, list: *std.ArrayList(m.Mask), old: []const m.Mask, new: []const m.Mask) !void {
+fn merge(a: Allocator, list: *std.ArrayList(m.Mask), old: []const m.Mask, new: []const m.Mask, removing_last: bool, skipped: *bool) !void {
     for (old) |mask| if (find(m.Mask, new, mask.id) == null) {
         if (find(m.Mask, list.items, mask.id)) |i| {
             if (try matches(a, mask, list.items[i])) _ = list.orderedRemove(i);
@@ -448,21 +451,23 @@ fn merge(a: Allocator, list: *std.ArrayList(m.Mask), old: []const m.Mask, new: [
     for (new) |mask| {
         const prior = if (find(m.Mask, old, mask.id)) |i| old[i] else null;
         if (prior) |p| if (try same(a, p, mask)) continue;
+        const limit_changed = prior != null and !std.meta.eql(prior.?.limit, mask.limit);
         const at = find(m.Mask, list.items, mask.id) orelse {
+            if (limit_changed) skipped.* = true;
             // A change to an existing mask must not bring back one removed here.
             if (prior == null) try list.append(a, mask);
             continue;
         };
         const mine = &list.items[at];
         const was = prior orelse continue;
-        if (mine.unsupported != null or !try matches(a, was, mine.*)) continue;
+        if (mine.unsupported != null or !try matches(a, was, mine.*)) {
+            if (limit_changed) skipped.* = true;
+            continue;
+        }
         inline for (.{ "enabled", "invert", "amount" }) |field| {
             if (@field(was, field) != @field(mask, field)) @field(mine, field) = @field(mask, field);
         }
-        if (!std.meta.eql(was.limit, mask.limit)) {
-            const change = LimitChange.between(was.limit, mask.limit);
-            change.apply(&mine.limit);
-        }
+        if (limit_changed and !syncLimit(was.limit, mask.limit, &mine.limit, removing_last)) skipped.* = true;
         if (!std.mem.eql(u8, was.name, mask.name)) mine.name = mask.name;
         inline for (@typeInfo(m.Edits).@"struct".field_names) |field| {
             if (@field(was.edits, field) != @field(mask.edits, field)) @field(mine.edits, field) = @field(mask.edits, field);
@@ -810,7 +815,7 @@ test "locked masks move and delete without losing a byte, newer records refuse e
     try expectEqual(3, record.sg_masks_read(future, future.len, &newer));
     defer record.sg_masks_release(newer);
     try expectEqual(3, sg_masks_change(newer, &.{ .action = .new, .gradient = &slope }, &next, null, null));
-    try expectEqual(3, sg_masks_sync(newer, null, s.set, &next));
+    try expectEqual(3, sg_masks_sync(newer, null, s.set, false, null, &next));
     try expectEqual(null, next);
 }
 
@@ -835,13 +840,13 @@ test "Auto Sync carries only what changed and leaves the other photo's masks alo
     try after.send(.{ .action = .slide, .slider = 0, .value = -2 });
     try after.send(.{ .action = .new, .gradient = &oval });
     var result: ?*m.Set = null;
-    try expectEqual(0, sg_masks_sync(other.set, base.set, after.set, &result));
+    try expectEqual(0, sg_masks_sync(other.set, base.set, after.set, false, null, &result));
     defer record.sg_masks_release(result);
     try expectEqual(3, sg_masks_count(result));
     try expectEqual([2]f64{ -2, 40 }, .{ sg_masks_value(result, 0, 0), sg_masks_value(result, 0, 1) });
     try expect(result.?.masks[0].components[0].shape == .radial);
     var gone: ?*m.Set = null;
-    try expectEqual(0, sg_masks_sync(result, after.set, null, &gone));
+    try expectEqual(0, sg_masks_sync(result, after.set, null, false, null, &gone));
     defer record.sg_masks_release(gone);
     try expectEqual(1, sg_masks_count(gone));
     try std.testing.expectEqualStrings(other.set.?.masks[1].id, gone.?.masks[0].id);
@@ -860,7 +865,7 @@ test "Auto Sync appends to a mask without losing the other photo's own part" {
     try expectEqual(0, record.sg_masks_read(base.json().ptr, base.json().len, &after.set));
     try after.send(.{ .action = .append, .gradient = &slope });
     var result: ?*m.Set = null;
-    try expectEqual(0, sg_masks_sync(other.set, base.set, after.set, &result));
+    try expectEqual(0, sg_masks_sync(other.set, base.set, after.set, false, null, &result));
     defer record.sg_masks_release(result);
     const parts = result.?.masks[0].components;
     try expectEqual(3, parts.len);
@@ -915,7 +920,7 @@ test "Auto Sync moves a mask to the same place on a photo stored another way up"
     try after.send(.{ .action = .new, .gradient = &oval });
     try after.send(.{ .action = .slide, .mask = 1, .slider = 0, .value = 1 });
     var result: ?*m.Set = null;
-    try expectEqual(0, sg_masks_sync(target, base.set, after.set, &result));
+    try expectEqual(0, sg_masks_sync(target, base.set, after.set, false, null, &result));
     defer record.sg_masks_release(result);
     try expectEqual(6, result.?.orientation);
     try expectEqual(3, sg_masks_count(result));
@@ -943,7 +948,7 @@ test "a preset's masks join the photo's own, once" {
     // Already saved projects keep their positional IDs. Only a matching
     // pre-edit correction is safe to remove.
     var kept: ?*m.Set = null;
-    try expectEqual(0, sg_masks_sync(mine, theirs, null, &kept));
+    try expectEqual(0, sg_masks_sync(mine, theirs, null, false, null, &kept));
     defer record.sg_masks_release(kept);
     try expectEqual(1, sg_masks_count(kept));
     try std.testing.expectEqualStrings("Mine", kept.?.masks[0].name);
@@ -1091,7 +1096,7 @@ test "limited mask round trips, changing From alone leaves the other photo's To 
     try expectEqual(0, record.sg_masks_read(base.json().ptr, base.json().len, &after.set));
     try after.send(.{ .action = .limit, .limited = true, .limit = .{ .low = 35, .high = 85 } });
     var result: ?*m.Set = null;
-    try expectEqual(0, sg_masks_sync(other.set, base.set, after.set, &result));
+    try expectEqual(0, sg_masks_sync(other.set, base.set, after.set, false, null, &result));
     defer record.sg_masks_release(result);
     try expectEqual(m.Range{ .low = 35, .high = 65 }, result.?.masks[0].limit.?);
     try base.refuse(2, .{ .action = .limit, .limited = true, .limit = .{ .count = 6 } });
@@ -1116,7 +1121,7 @@ test "Auto Sync changing From alone keeps a colour selection on another photo" {
     try expectEqual(0, record.sg_masks_read(base.json().ptr, base.json().len, &after.set));
     try after.send(.{ .action = .limit, .limited = true, .limit = .{ .low = 40, .high = 77 } });
     var result: ?*m.Set = null;
-    try expectEqual(0, sg_masks_sync(other.set, base.set, after.set, &result));
+    try expectEqual(0, sg_masks_sync(other.set, base.set, after.set, false, null, &result));
     defer record.sg_masks_release(result);
     try expectEqual(colour, result.?.masks[0].limit.?);
 }
@@ -1156,11 +1161,11 @@ test "Auto Sync respects the recipient's limit kind and only changes the selecte
         var own = try m.Set.init(&.{.{ .id = "sky", .components = &.{}, .limit = case.own }});
         defer own.deinit();
         var result: ?*m.Set = null;
-        try expectEqual(0, sg_masks_sync(&own, &before, &after, &result));
+        try expectEqual(0, sg_masks_sync(&own, &before, &after, false, null, &result));
         defer record.sg_masks_release(result);
         try expectEqual(case.want, result.?.masks[0].limit);
         var missing: ?*m.Set = null;
-        try expectEqual(0, sg_masks_sync(null, &before, &after, &missing));
+        try expectEqual(0, sg_masks_sync(null, &before, &after, false, null, &missing));
         defer record.sg_masks_release(missing);
         try expectEqual(0, sg_masks_count(missing));
     }
@@ -1179,6 +1184,6 @@ test "Auto Sync leaves a skipped photo's exact saved mask untouched" {
     defer after.deinit();
     var result = Session{};
     defer record.sg_masks_release(result.set);
-    try expectEqual(0, sg_masks_sync(own.set, &before, &after, &result.set));
+    try expectEqual(0, sg_masks_sync(own.set, &before, &after, false, null, &result.set));
     try std.testing.expectEqualStrings(bytes, result.json());
 }

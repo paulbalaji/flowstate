@@ -258,19 +258,29 @@ package final class MaskSet {
     }
 
     /// What Auto Sync leaves on another photo. When the two can't be combined, its own masks stay.
-    static func sync(_ target: MaskRecord?, from before: MaskRecord?, to after: MaskRecord?) -> MaskRecord? {
+    static func sync(_ target: MaskRecord?, from before: MaskRecord?, to after: MaskRecord?,
+                     removingLastSample: Bool, skippedLimits: inout Int) -> MaskRecord? {
         guard after?.hasSubject != true, before?.hasSubject != true else { return target }
-        return merging(target, from: before, to: after)
+        var skipped = false
+        let result = merging(target, from: before, to: after, removingLastSample: removingLastSample, skipped: &skipped)
+        if skipped { skippedLimits += 1 }
+        return result
     }
 
     // A gesture edits the photo it started on. Keep other changes that
     // arrived in the meantime, including a Subject on this same original.
     package static func merging(_ target: MaskRecord?, from before: MaskRecord?, to after: MaskRecord?) -> MaskRecord? {
-        if target == before { return after }
+        var skipped = false
+        return merging(target, from: before, to: after, removingLastSample: false, skipped: &skipped)
+    }
+
+    private static func merging(_ target: MaskRecord?, from before: MaskRecord?, to after: MaskRecord?,
+                                removingLastSample: Bool, skipped: inout Bool) -> MaskRecord? {
+        if target == before && !removingLastSample { return after }
         do {
             let mine = try target.map(MaskSet.init), old = try before.map(MaskSet.init), new = try after.map(MaskSet.init)
             var next: OpaquePointer?
-            guard sg_masks_sync(mine?.handle, old?.handle, new?.handle, &next) == 0, let next else {
+            guard sg_masks_sync(mine?.handle, old?.handle, new?.handle, removingLastSample, &skipped, &next) == 0, let next else {
                 return target
             }
             return try MaskSet(next, newer: false).saved(target, after)
