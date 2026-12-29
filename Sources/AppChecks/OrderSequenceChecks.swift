@@ -14,8 +14,6 @@ enum OrderStep: CaseIterable {
     case wait, wait2, wait3, wait4, close
 }
 
-private struct Broken: Error { let rule, detail: String }
-
 @MainActor private final class OrderRun {
     struct Look: Equatable { let rating: Int, flag: Flag, albums: Set<String>, exposure: Double, contrast: Double }
     let root: URL, project: URL, other: URL, output: URL, copies: URL, preset: Preset
@@ -27,7 +25,6 @@ private struct Broken: Error { let rule, detail: String }
     var drawing = [Task<Void, Never>]()
     var asleep: URL?, stopped = false
     var log = [String]()
-    static var added = 0, exported = 0
 
     init(_ root: URL, jpeg: Data, preset: Preset) throws {
         self.root = root
@@ -266,8 +263,6 @@ private struct Broken: Error { let rule, detail: String }
         if !stopped, lib.photos.contains(where: \.needsDetails) { throw Broken(rule: "a photo stays unfinished", detail: lib.status) }
         while undo.canRedo, lib.error == nil { undo.redo(); turn() }
         if let error = lib.error { throw Broken(rule: "Redo fails", detail: error) }
-        Self.added += lib.photos.count { !$0.needsDetails && Int($0.url.deletingPathExtension().lastPathComponent) ?? 0 > 2 }
-        Self.exported += try FileManager.default.contentsOfDirectory(atPath: output.path).count
         let end = looks()
         var count = 0
         while undo.canUndo, count < 300 { undo.undo(); turn(); count += 1; if let error = lib.error { throw Broken(rule: "Undo fails", detail: error) } }
@@ -311,50 +306,8 @@ private struct Broken: Error { let rule, detail: String }
         } catch let broken as Broken { return broken }
         return nil
     }
-    // Steps as a find prints them, COUNT times.
-    if let file = ProcessInfo.processInfo.environment["REPLAY"] {
-        let steps = try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n").compactMap { line -> (OrderStep, [UInt32])? in
-            let words = line.split(whereSeparator: { " [],".contains($0) })
-            guard let kind = OrderStep.allCases.first(where: { "\($0)" == words[0] }) else { return nil }
-            return (kind, words.dropFirst().compactMap { UInt32($0) })
-        }
-        var failed = 0
-        for _ in 0..<max(1, count) { if let found = try run(steps) { failed += 1; print("\(found.rule) · \(found.detail)") } }
-        print("\(steps.count) steps, \(failed) of \(max(1, count)) failed")
-        return failed
-    }
-    let start = ContinuousClock.now
-    var rules = [String: Int]()
-    for seed in first..<first + UInt64(count) {
-        if seed > first, (seed - first) % 100 == 0 { print("\(seed - first) so far, \(rules.values.reduce(0, +)) failed") }
-        var random = seed &* 0x9E3779B97F4A7C15
-        func pick() -> UInt32 {
-            random = random &* 6364136223846793005 &+ 1442695040888963407
-            return UInt32(truncatingIfNeeded: random >> 32)
-        }
-        var steps = (0..<length).map { _ in (OrderStep.allCases[Int(pick()) % OrderStep.allCases.count], [pick(), pick()]) }
-        guard var found = try run(steps) else { continue }
-        rules[found.rule, default: 0] += 1
-        guard rules[found.rule] == 1 else { continue }
-        // Timing decides here, so a shorter one has to fail in one of three tries.
-        var size = steps.count / 2
-        while size > 0 {
-            var i = 0
-            while i + size <= steps.count {
-                var fewer = steps
-                fewer.removeSubrange(i..<i + size)
-                var again: Broken?
-                for _ in 0..<3 where again == nil { if let next = try run(fewer), next.rule == found.rule { again = next } }
-                if let again { (steps, found) = (fewer, again) } else { i += size }
-            }
-            size /= 2
-        }
-        var repeats = 0
-        for _ in 0..<5 { if try run(steps)?.rule == found.rule { repeats += 1 } }
-        print("FOUND seed \(seed) · \(found.rule) · \(found.detail) · again \(repeats) of 5")
-        for (kind, n) in steps { print("  \(kind) \(n)") }
-        fflush(stdout)
-    }
-    print("\(count) orders of \(length) steps in \(start.duration(to: .now)), \(rules.values.reduce(0, +)) failed, rules \(rules), \(OrderRun.added) photos added, \(OrderRun.exported) exported")
-    return rules.count
+    // Timing matters for background work. Allow three tries when shortening an example.
+    return try generated(count, first, width: 2, attempts: 3, make: { pick in
+        (0..<length).map { _ in (OrderStep.allCases[Int(pick()) % OrderStep.allCases.count], [pick(), pick()]) }
+    }, run: run)
 }

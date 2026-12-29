@@ -33,16 +33,14 @@ private let phrases: [[[EditStep]]] = [
     [[.scope], [.flag, .collection, .rate, .renameCollection], [.next, .undo], [.scope]],
 ]
 
-private struct Broken: Error { let rule, detail: String }
+struct Broken: Error { let rule, detail: String }
 
 @MainActor private final class EditRun {
     let root: URL, folder: URL, presets: [Preset]
     var lib: Library
     let undo = UndoManager()
     var states = [[Data]](), at = 0
-    var log = [String]()
     var collection = "Set"
-    var silent = 0
 
     static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
@@ -337,15 +335,15 @@ private struct Broken: Error { let rule, detail: String }
         case .undo, .undo2, .redo, .reopen, .refuse: break
         }
         turn()
-        if lib.cropTool, lib.cropEdits != lib.active?.edits, [.shape, .angle, .turnCrop, .swapCrop].contains(kind) { Self.useful[kind, default: 0] += 1 }
         // What a photo's own crop leaves behind when another photo or tool takes over.
         if pending != nil { allowed.formUnion(together) }
 
         refusalShown = lib.error != nil
-        heard = lib.error
         if let error = lib.error {
             guard refused else { throw Broken(rule: "an unexpected message", detail: "\(kind): \(error)") }
             lib.cancelPresentation()
+            // Closing the message keeps a refused gesture for Try Again. A crop is saved again below.
+            if lib.canRetryGesture, pending == nil { lib.discardGesture() }
             if lib.presetTrial != nil { lib.cancelPresentation() }
             if lib.sheet != nil { lib.sheet = nil }
             turn()
@@ -370,7 +368,6 @@ private struct Broken: Error { let rule, detail: String }
             let moved = try Self.moved(old.edits, new.edits)
             for photo in lib.photos where photo.id != current && together.contains(photo.id) {
                 guard let mine = before.first(where: { $0.id == photo.id }) else { continue }
-                if mine.edits != photo.edits { Self.synced += 1 }
                 let owned = try Self.flat(mine.edits)
                 for path in try Self.moved(mine.edits, photo.edits).subtracting(moved) {
                     let head = path.split(separator: "/").prefix(2).joined(separator: "/")
@@ -392,7 +389,6 @@ private struct Broken: Error { let rule, detail: String }
     }
 
     func step(_ kind: EditStep, _ n: [UInt32], refusing: UInt32?) throws {
-        log.append("\(kind)")
         switch kind {
         case .undo, .undo2, .redo:
             if let refusing { try self.refusing(refusing) { try travel(redo: kind == .redo, refused: true) } } else { try travel(redo: kind == .redo) }
@@ -428,7 +424,6 @@ private struct Broken: Error { let rule, detail: String }
                 states.removeSubrange((at + 1)...)
                 states.append(now)
                 at += 1
-                Self.useful[kind, default: 0] += 1
             }
         }
         let shown = try state(), stored = try saved()
@@ -448,7 +443,7 @@ private struct Broken: Error { let rule, detail: String }
 
     private func travel(redo: Bool, refused: Bool = false) throws {
         guard redo ? undo.canRedo : undo.canUndo else { return }
-        let open = lib.cropTool, was = try state()
+        let frame = lib.cropTool ? lib.cropEdits : nil, was = try state()
         if redo { undo.redo() } else { undo.undo() }
         turn()
         let word = redo ? "Redo" : "Undo"
@@ -460,10 +455,9 @@ private struct Broken: Error { let rule, detail: String }
             return
         }
         let now = try state()
-        if Self.replays, extra < 12 { print("    \(redo ? "Redo" : "Undo") \(now == was ? "does nothing" : "changes photos"), more: \(undo.canUndo) \(undo.canRedo)") }
         if now == was {
             // Within an open crop a step moves only the frame.
-            if !open { silent += 1 }
+            if frame == (lib.cropTool ? lib.cropEdits : nil) { throw Broken(rule: "\(word) does nothing", detail: "unchanged photos") }
             return
         }
         let next = at + (redo ? 1 : -1)
@@ -476,12 +470,7 @@ private struct Broken: Error { let rule, detail: String }
         guard extra < 8 else { throw Broken(rule: "\(word) goes somewhere new", detail: difference(states[max(0, min(next, states.count - 1))], now)) }
     }
     private var extra = 0
-    /// How often each step changed photos. One that never does tests nothing.
-    static var useful = [EditStep: Int](), synced = 0
     private var refusalShown = false
-    static let replays = ProcessInfo.processInfo.environment["REPLAY"] != nil
-    /// The last message, for a replay.
-    private(set) var heard: String?
     private var owed: (photo: Photo.ID, crop: Edits)?
 
     func finishTools() throws {
@@ -501,13 +490,10 @@ private struct Broken: Error { let rule, detail: String }
         try finishTools()
         let end = try state(), first = states[0]
         extra = 0
-        var idle = 0, count = 0
-        while undo.canUndo, idle < 20 {
-            let before = try state()
-            try travel(redo: false)
-            idle = try state() == before ? idle + 1 : 0
-        }
-        if idle > 0 { throw Broken(rule: "Undo does nothing", detail: "Left of the start: " + difference(first, try state())) }
+        var count = 0
+        while undo.canUndo, count < 300 { try travel(redo: false); count += 1 }
+        guard !undo.canUndo else { throw Broken(rule: "Undo never ends", detail: "300 steps") }
+        count = 0
         let start = try state()
         guard start == first else { throw Broken(rule: "Undo to the start is not the start", detail: difference(first, start)) }
         guard try saved() == first else { throw Broken(rule: "Undo to the start is not saved", detail: difference(first, try saved())) }
@@ -518,26 +504,22 @@ private struct Broken: Error { let rule, detail: String }
     }
 }
 
-@MainActor private func editSequence(_ steps: [(EditStep, [UInt32])], in root: URL, jpegs: [Data], presets: [Preset]) throws -> (Broken?, Int) {
+@MainActor private func editSequence(_ steps: [(EditStep, [UInt32])], in root: URL, jpegs: [Data], presets: [Preset]) throws -> Broken? {
     let place = root.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: place) }
     let run = try EditRun(place, jpegs: jpegs, presets: presets)
+    defer { run.undo.removeAllActions() }
     do {
         var refusing: UInt32?
         for (kind, n) in steps {
             if kind == .refuse { refusing = n[0]; continue }
             try run.step(kind, n, refusing: refusing)
-            if EditRun.replays { print("  \(kind): \(run.heard ?? run.lib.status)") }
             refusing = nil
         }
         try run.finishTools()
         try run.everything()
-    } catch let broken as Broken {
-        run.undo.removeAllActions()
-        return (broken, run.silent)
-    }
-    run.undo.removeAllActions()
-    return (nil, run.silent)
+    } catch let broken as Broken { return broken }
+    return nil
 }
 
 @MainActor func runEditSequences(count: Int, seed first: UInt64, length: Int = 30) throws -> Int {
@@ -565,34 +547,43 @@ private struct Broken: Error { let rule, detail: String }
     }
     let presets = Preset.discover(in: files).presets
     guard presets.count == 3 else { throw Failure("Missing presets") }
-    // Steps as a find prints them.
-    if let file = ProcessInfo.processInfo.environment["REPLAY"] {
-        let steps = try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n").compactMap { line -> (EditStep, [UInt32])? in
-            let words = line.split(whereSeparator: { " [],".contains($0) })
-            guard let kind = EditStep.allCases.first(where: { "\($0)" == words[0] }) else { return nil }
-            return (kind, words.dropFirst().compactMap { UInt32($0) })
-        }
-        let (found, _) = try editSequence(steps, in: root, jpegs: jpegs, presets: presets)
-        print(found.map { "\($0.rule) · \($0.detail)" } ?? "\(steps.count) steps hold")
-        return found == nil ? 0 : 1
-    }
-    let start = ContinuousClock.now
-    var rules = [String: Int](), done = 0, silent = 0
-    for seed in first..<first + UInt64(count) {
-        if seed > first, (seed - first) % 100 == 0 { print("\(seed - first) so far, \(rules.values.reduce(0, +)) failed") }
-        var random = seed &* 0x9E3779B97F4A7C15
-        func pick() -> UInt32 {
-            random = random &* 6364136223846793005 &+ 1442695040888963407
-            return UInt32(truncatingIfNeeded: random >> 32)
-        }
+    return try generated(count, first, width: 4, make: { pick in
         var steps = [(EditStep, [UInt32])]()
         while steps.count < length {
             let phrase = pick() % 4 == 0 ? [EditStep.allCases] : phrases[Int(pick()) % phrases.count]
             for group in phrase { steps.append((group[Int(pick()) % group.count], [pick(), pick(), pick(), pick()])) }
         }
-        let (found, idle) = try editSequence(steps, in: root, jpegs: jpegs, presets: presets)
-        (done, silent) = (done + 1, silent + idle)
-        guard var found else { continue }
+        return steps
+    }, run: { try editSequence($0, in: root, jpegs: jpegs, presets: presets) })
+}
+
+// Replay a printed example or cut the first failure of each kind to its reproducible steps.
+@MainActor func generated<Step: CaseIterable>(_ count: Int, _ first: UInt64, width: Int, attempts: Int = 1,
+    make: (() -> UInt32) -> [(Step, [UInt32])], run: ([(Step, [UInt32])]) throws -> Broken?) throws -> Int {
+    if let file = ProcessInfo.processInfo.environment["REPLAY"] {
+        let steps = try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n").compactMap { line -> (Step, [UInt32])? in
+            let words = line.split(whereSeparator: { " [],".contains($0) })
+            guard let name = words.first, let kind = Step.allCases.first(where: { "\($0)" == name }) else { return nil }
+            let values = words.dropFirst().compactMap { UInt32($0) }
+            guard values.count == width else { throw Failure("Incomplete step: \(line)") }
+            return (kind, values)
+        }
+        guard !steps.isEmpty else { throw Failure("No steps to replay") }
+        var failed = 0
+        for _ in 0..<max(1, count) {
+            if let found = try run(steps) { failed += 1; print("\(found.rule) · \(found.detail)") }
+        }
+        print("\(steps.count) steps, \(failed) of \(max(1, count)) failed")
+        return failed
+    }
+    var rules = [String: Int]()
+    for seed in first..<first + UInt64(count) {
+        var random = seed &* 0x9E3779B97F4A7C15
+        var steps = make {
+            random = random &* 6364136223846793005 &+ 1442695040888963407
+            return UInt32(truncatingIfNeeded: random >> 32)
+        }
+        guard var found = try run(steps) else { continue }
         rules[found.rule, default: 0] += 1
         guard rules[found.rule] == 1 else { continue }
         var size = steps.count / 2
@@ -601,15 +592,17 @@ private struct Broken: Error { let rule, detail: String }
             while i + size <= steps.count {
                 var fewer = steps
                 fewer.removeSubrange(i..<i + size)
-                if let again = try editSequence(fewer, in: root, jpegs: jpegs, presets: presets).0, again.rule == found.rule { (steps, found) = (fewer, again) } else { i += size }
+                var again: Broken?
+                for _ in 0..<attempts where again == nil {
+                    if let next = try run(fewer), next.rule == found.rule { again = next }
+                }
+                if let again { (steps, found) = (fewer, again) } else { i += size }
             }
             size /= 2
         }
         print("FOUND seed \(seed) · \(found.rule) · \(found.detail)")
         for (kind, n) in steps { print("  \(kind) \(n)") }
-        fflush(stdout)
     }
-    print("\(done) sequences of \(length) steps in \(start.duration(to: .now)), \(rules.values.reduce(0, +)) failed, rules \(rules), \(silent) Undo steps that changed nothing")
-    print("Changes per step: \(EditStep.allCases.map { "\($0) \(EditRun.useful[$0] ?? 0)" }.joined(separator: ", ")). Auto Sync reached \(EditRun.synced) other photos")
+    print("\(count) \(Step.self) sequences, \(rules.values.reduce(0, +)) failed, rules \(rules)")
     return rules.count
 }
