@@ -513,7 +513,7 @@ package actor EngineQueue {
 
     // Keep full-size work on the original's queue. The visible canvas
     // can still answer a new drag from its reduced frame.
-    func fit(_ photo: Photo, keep: Bool, imaging: Imaging, picture: CIImage?) throws -> CGImage? {
+    func fit(_ photo: Photo, keep: Bool, imaging: Imaging, picture: CIImage?, grid: Bool = false) async throws -> CGImage? {
         try Task.checkCancellation()
         if let match = fits.last(where: { $0.digest == photo.digest && $0.edits == photo.edits }) {
             return match.image
@@ -521,7 +521,12 @@ package actor EngineQueue {
         guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
         let image: CGImage
         if photo.isRaw {
-            let frame = try native(photo, keep: keep)
+            let frame: EngineFrame
+            if grid, decoded(photo.digest) == nil, let opened = try await openForGrid(photo, imaging) {
+                frame = opened
+            } else {
+                frame = try native(photo, keep: keep)
+            }
             guard let refined = try rawFit(photo, frame, imaging) else { return nil }
             image = refined
         } else {
@@ -601,7 +606,19 @@ package actor EngineQueue {
         return try imaging.gridImage(fit)
     }
 
+    // A saved reduction can still need the full RAW for a noisy photo.
+    // Share the same two reads across early and late refinements. Each
+    // already holds its own place in the photo budget.
     private var unpacking = 0
+
+    private func openForGrid(_ photo: Photo, _ imaging: Imaging) async throws -> EngineFrame? {
+        guard imaging.memory >= 24 << 30, !underPressure, unpacking < 2 else { return nil }
+        unpacking += 1
+        defer { unpacking -= 1 }
+        let source = try await Self.openForZoom(photo)
+        try await yieldToScreen()
+        return source
+    }
 
     // A tile can already own a slot when the canvas asks for the engine.
     // Yield the actor, including between an overlapping read and its reduction.
@@ -629,13 +646,8 @@ package actor EngineQueue {
                 var plain = photo.edits
                 plain.repairs = nil
                 let source: EngineFrame
-                // Once Grid has settled, let two admitted reads run alongside
-                // the current reduction. Keep the first tiles and Develop first.
-                if held == nil, (imaging?.memory ?? 0) >= 24 << 30, !underPressure, unpacking < 2 {
-                    unpacking += 1
-                    defer { unpacking -= 1 }
-                    source = try await Self.openForZoom(photo)
-                    try await yieldToScreen()
+                if held == nil, let imaging, let opened = try await openForGrid(photo, imaging) {
+                    source = opened
                     // The canvas may have prepared the same RAW during the read.
                     if self.frame(photo.digest, colour: plain.rawColour) != nil { return (.ready, source) }
                 } else if imaging == nil, let held {
@@ -813,7 +825,7 @@ extension Imaging {
         let release = await startPhoto(photo, .grid, bytesPerPixel: 48)
         defer { release() }
         try Task.checkCancellation()
-        let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo))
+        let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo), grid: true)
         try Task.checkCancellation()
         // `needsFit` goes by the ISO alone until the original is open. Many cameras need nothing finer at that ISO.
         guard image != nil || !isAway(photo) else { return nil }
