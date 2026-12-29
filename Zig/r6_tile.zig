@@ -8,32 +8,53 @@ const frame = "\xff\xd8\xff\xc3\x00\x0e\x10\x01\x00\x00\x80\x02\x00\x11\x00\x01\
 const scan = "\xff\xda\x00\x0a\x02\x00\x00\x01\x10\x01\x00\x00";
 
 pub fn decode(jpeg: []const u8, pixels: []u16) !void {
-    return decodeMosaic(jpeg, 256, 256, false, pixels);
+    return decodeTile(jpeg, 256, 256, .checked, pixels);
 }
 
 pub fn decodeMosaic(jpeg: []const u8, width: usize, height: usize, allow_escape: bool, pixels: []u16) !void {
+    return decodeTile(jpeg, width, height, if (allow_escape) .modern else .legacy, pixels);
+}
+
+const Layout = enum { checked, legacy, modern };
+
+fn decodeTile(jpeg: []const u8, width: usize, height: usize, layout: Layout, pixels: []u16) !void {
+    // SOF3 is lossless. There is no quantisation step. Some writers
+    // repeat the second component's ID in its unused table selector.
     if (jpeg.len < frame.len or !std.mem.startsWith(u8, jpeg, frame[0..7]) or
-        !std.mem.eql(u8, jpeg[11..frame.len], frame[11..])) return error.UnsupportedJpeg;
+        !std.mem.eql(u8, jpeg[11..17], frame[11..17]) or
+        (jpeg[17] != 0 and (layout == .checked or jpeg[17] != 1))) return error.UnsupportedJpeg;
     if (std.mem.readInt(u16, jpeg[7..9], .big) != height or
         @as(usize, std.mem.readInt(u16, jpeg[9..11], .big)) * 2 != width) return error.InvalidDimensions;
     var rest = jpeg[frame.len..];
     var dc: [2][]const u8 = undefined;
+    // One DHT segment can define several tables. The sixteen code
+    // counts give each table's own length within that segment.
+    var segment: []const u8 = &.{};
     for (&dc, 0..) |*table, id| {
-        if (rest.len < 5 or !std.mem.startsWith(u8, rest, "\xff\xc4") or rest[4] != id)
-            return error.UnsupportedJpeg;
-        // DHT length includes the two length bytes, table ID, sixteen
-        // code counts and one byte per category. A flat component
-        // can use just the initial 15-bit difference and subsequent zeros.
-        const len: usize = std.mem.readInt(u16, rest[2..4], .big);
-        if (len < 20 or len > 36 or rest.len < len + 2) return error.InvalidTable;
-        table.* = rest[5 .. len + 2];
-        // DNG 1.0 used incompatible category 16 semantics (DNG 1.7.1 p. 123).
-        if (!allow_escape and std.mem.findScalar(u8, table.*[16..], 16) != null) return error.UnsupportedTable;
-        rest = rest[len + 2 ..];
+        if (segment.len == 0) {
+            if (rest.len < 4 or !std.mem.startsWith(u8, rest, "\xff\xc4")) return error.UnsupportedJpeg;
+            const len: usize = std.mem.readInt(u16, rest[2..4], .big);
+            if (len < 20 or len > 70 or rest.len < len + 2) return error.InvalidTable;
+            segment = rest[4 .. len + 2];
+            rest = rest[len + 2 ..];
+        }
+        if (segment.len < 18 or segment[0] != id) return error.InvalidTable;
+        var end: usize = 17;
+        for (segment[1..17]) |count| end += count;
+        if (end > segment.len or end > 34) return error.InvalidTable;
+        table.* = segment[1..end];
+        segment = segment[end..];
+        if (layout == .checked and segment.len != 0) return error.InvalidTable;
+        if (layout == .checked and std.mem.findScalar(u8, table.*[16..], 16) != null) return error.UnsupportedTable;
     }
+    if (segment.len != 0) return error.InvalidTable;
     if (rest.len <= scan.len + 2 or !std.mem.startsWith(u8, rest, scan) or
         !std.mem.endsWith(u8, rest, "\xff\xd9")) return error.UnsupportedJpeg;
-    try lossless.decodeScan16(if (allow_escape) .uniform else .ones, dc, rest[scan.len .. rest.len - 2], width, height, pixels);
+    try lossless.decodeScan16(switch (layout) {
+        .modern => .uniform,
+        .legacy => .legacy,
+        .checked => .ones,
+    }, dc, rest[scan.len .. rest.len - 2], width, height, pixels);
 }
 
 // Synthetic sparse tables. Both use 0 for zero. The first uses 10 for
@@ -99,4 +120,14 @@ test "R6 camera scan accepts a 15-bit code and a single final pad bit" {
     try std.testing.expectEqual([2]u16{ 1, 32768 }, pair);
     try std.testing.expectError(error.InvalidPadding, lossless.decodeScan16(.ones, dc, "\xd0\x00\x00\x00", 2, 1, &pair));
     try std.testing.expectError(error.Truncated, lossless.decodeScan16(.ones, dc, "\xd0\x00\x00", 2, 1, &pair));
+}
+
+test "DNG lossless tiles may put both DC tables in one bounded segment" {
+    const joined = frame[0..17] ++ "\x01\xff\xc4\x00\x32" ++ first[4..] ++ second[4..] ++ scan ++ tile[header.len..];
+    var pixels: [256 * 256]u16 = undefined;
+    try decodeMosaic(joined, 256, 256, false, &pixels);
+    try std.testing.expectEqualSlices(u16, &.{ 1, 2, 1, 3, 1, 3 }, pixels[0..6]);
+    var malformed = joined.*;
+    malformed[21] -= 1;
+    try std.testing.expectError(error.InvalidTable, decodeMosaic(&malformed, 256, 256, false, &pixels));
 }

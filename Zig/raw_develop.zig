@@ -60,7 +60,12 @@ const Model = union(measured.Body) {
     zr,
     dng: enum { bayer, linear },
 };
+pub export fn sg_raw_estimated(frame: *const Prepared) bool {
+    return frame.estimated_start;
+}
+
 pub const Prepared = struct {
+    estimated_start: bool = false,
     model: Model,
     camera_profile: ?Profile = null,
     input: Input = .{},

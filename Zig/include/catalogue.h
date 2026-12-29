@@ -130,7 +130,6 @@ int32_t sg_catalogue_update_dng(sg_catalogue *catalogue, const char *key, const 
 int32_t sg_catalogue_record_export(sg_catalogue *catalogue, const char *key, const char *photo, const char *edits,
                                   const char *settings, int64_t rendering, const uint8_t digest[32], const struct sg_brush_book *book);
 void sg_picture(const uint8_t grey[32400], uint8_t result[724]);
-bool sg_picture_bright(const uint8_t photo[400]);
 bool sg_picture_matches(const uint8_t query[724], const uint8_t photo[400]);
 sg_catalogue_rows *sg_catalogue_exports(sg_catalogue *catalogue, const char *hex, const uint8_t query[724]);
 int64_t sg_catalogue_revision(sg_catalogue *catalogue);

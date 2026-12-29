@@ -10,6 +10,9 @@ const optics = @import("iphone_mosaic.zig");
 const warp = @import("warp_probe.zig");
 const Map = @import("dng_gain_map.zig").Map;
 const Camera = [3]u16;
+const Profile = @import("dcp.zig").Profile;
+const wb = @import("dcp_neutral.zig");
+const Calibration = struct { Profile, [3]f64 };
 const allocator = std.heap.page_allocator;
 
 // Only the file-driven DNG frame keeps the original rotation here.
@@ -128,33 +131,69 @@ const Geometry = struct {
     cols: usize,
     rows: usize,
 
-    fn read(raw: Ifd) !Geometry {
+    estimated: *bool,
+
+    fn read(raw: Ifd, estimated: *bool) !Geometry {
         const width = try value(raw, 256, null);
         const height = try value(raw, 257, null);
         if (width < 2 or height < 2 or width > 65535 or height > 65535 or width * height > 100_000_000) return error.InvalidDimensions;
-        const top, const left, const bottom, const right = if (raw.find(50829) != null)
-            try integers(raw, 50829, 4)
-        else
-            [4]usize{ 0, 0, height, width };
-        if (bottom > height or right > width or bottom <= top + 1 or right <= left + 1) return error.InvalidActiveArea;
+        var area = [4]usize{ 0, 0, height, width };
+        if (raw.find(50829) != null) {
+            const rect = integers(raw, 50829, 4) catch [4]usize{ 0, 0, 0, 0 };
+            const top, const left, const bottom, const right = rect;
+            if (bottom <= height and right <= width and bottom > top + 1 and right > left + 1)
+                area = rect
+            else
+                estimated.* = true;
+        }
+        const top, const left, const bottom, const right = area;
         const w = right - left;
         const h = bottom - top;
+        var g = Geometry{ .width = width, .height = height, .top = top, .left = left, .w = w, .h = h, .x = 0, .y = 0, .cols = w, .rows = h, .estimated = estimated };
+        if (raw.find(50718) != null and !(raw.unit(50718, &.{ 1, 1 }) catch false)) estimated.* = true;
+        g.defaultCrop(raw) catch {
+            estimated.* = true;
+        };
+        if (raw.find(51125) != null) g.userCrop(raw) catch {
+            estimated.* = true;
+        };
+        return g;
+    }
+
+    fn defaultCrop(g: *Geometry, raw: Ifd) !void {
         const x, const y = if (raw.find(50719) != null) try integers(raw, 50719, 2) else [2]usize{ 0, 0 };
-        const cols, const rows = if (raw.find(50720) != null) try integers(raw, 50720, 2) else [2]usize{ w, h };
-        if (cols == 0 or rows == 0 or x + cols > w or y + rows > h or
-            (raw.find(50718) != null and !try raw.unit(50718, &.{ 1, 1 })) or
-            (raw.find(51125) != null and !std.mem.eql(usize, &try integers(raw, 51125, 4), &.{ 0, 0, 1, 1 }))) return error.UnsupportedCrop;
-        return .{ .width = width, .height = height, .top = top, .left = left, .w = w, .h = h, .x = x, .y = y, .cols = cols, .rows = rows };
+        const cols, const rows = if (raw.find(50720) != null) try integers(raw, 50720, 2) else [2]usize{ g.w, g.h };
+        if (cols == 0 or rows == 0 or x + cols > g.w or y + rows > g.h) return error.UnsupportedCrop;
+        g.x = x;
+        g.y = y;
+        g.cols = cols;
+        g.rows = rows;
+    }
+
+    // DefaultUserCrop is relative to the default image, in sensor order.
+    fn userCrop(g: *Geometry, raw: Ifd) !void {
+        const bounds = try ratios(raw, 51125, 4);
+        var rect: [4]usize = undefined;
+        for (bounds, &rect, 0..) |v, *edge, i| {
+            if (v > 1) return error.UnsupportedCrop;
+            edge.* = @intFromFloat(@round(v * @as(f64, @floatFromInt(if (i % 2 == 0) g.rows else g.cols))));
+        }
+        const top, const left, const bottom, const right = rect;
+        if (bottom <= top or right <= left) return error.UnsupportedCrop;
+        g.x += left;
+        g.y += top;
+        g.cols = right - left;
+        g.rows = bottom - top;
     }
 };
 
-fn profile(root: Ifd) !@import("dcp.zig").Profile {
+fn profile(root: Ifd) !Profile {
     if (root.find(52529) != null or root.find(52531) != null) return error.UnsupportedThirdIlluminant;
     const dual = root.find(50722) != null;
     if (!dual and (root.find(50779) != null or root.find(50724) != null)) return error.MissingSecondColourMatrix;
     const light1 = if (dual) dng.short(try root.read(50778, 3, 1), root.order) else null;
     const light2 = if (dual) dng.short(try root.read(50779, 3, 1), root.order) else null;
-    var result = @import("dcp.zig").Profile{
+    var result = Profile{
         .model = "DNG",
         .illuminant1 = light1,
         .illuminant2 = light2,
@@ -169,7 +208,6 @@ fn profile(root: Ifd) !@import("dcp.zig").Profile {
     const analog: [3]f64 = if (root.find(50727) != null) try ratios(root, 50727, 3) else @splat(1);
     for (analog) |v| if (!(v > 0)) return error.UnsupportedCalibration;
     const matching = std.mem.eql(u8, try text(root, 50931), try text(root, 50932));
-    const wb = @import("dcp_neutral.zig");
     var pair: [2][9]f64 = @splat(@import("perspective.zig").identity);
     for (&pair, [_]u16{ 50723, 50724 }) |*m, tag| {
         if (matching and root.find(tag) != null) m.* = try dng.colourMatrix(root, tag);
@@ -182,6 +220,55 @@ fn profile(root: Ifd) !@import("dcp.zig").Profile {
     return result;
 }
 
+fn checkWhite(p: Profile, white: [3]f64) ![3]f64 {
+    const peak = @max(white[0], white[1], white[2]);
+    if (!(peak > 0)) return error.InvalidNeutral;
+    var neutral = white;
+    for (&neutral) |*v| {
+        v.* /= peak;
+        if (!(v.* >= 0.001 and v.* <= 1)) return error.InvalidNeutral;
+    }
+    _ = try wb.asShot(p, neutral);
+    _ = try develop.profileTransform(p, neutral, .{});
+    return neutral;
+}
+
+fn asShot(root: Ifd, p: Profile) ![3]f64 {
+    if (root.find(50729) != null) {
+        if (root.find(50728) != null) return error.InvalidNeutral;
+        return checkWhite(p, try wb.neutralFromXY(p, try ratios(root, 50729, 2)));
+    }
+    return checkWhite(p, try ratios(root, 50728, 3));
+}
+
+fn calibration(root: Ifd, linear: bool, estimated: *bool) !Calibration {
+    // Prefer the complete file calibration, then a usable single light.
+    // A broken pair must not discard a good matrix or the capture white.
+    const daylight = [2]f64{ 0.3127, 0.3290 };
+    var fallback: ?Calibration = null;
+    for ([_]u16{ 0, 50721, 50722 }) |tag| {
+        const p = if (tag == 0) profile(root) catch continue else Profile{
+            .model = "DNG",
+            .matrix1 = dng.colourMatrix(root, tag) catch continue,
+        };
+        if (tag != 0) estimated.* = true;
+        if (asShot(root, p)) |white| return .{ p, white } else |_| {}
+        if (fallback == null) {
+            const white = wb.neutralFromXY(p, daylight) catch continue;
+            fallback = .{ p, checkWhite(p, white) catch continue };
+        }
+    }
+    estimated.* = true;
+    if (fallback) |pair| return pair;
+    // Already demosaiced channels may be display RGB. Use linear sRGB
+    // primaries there and the measured sensor mean for a Bayer mosaic.
+    const p = if (linear) Profile{
+        .model = "Linear RGB",
+        .matrix1 = .{ 3.2404542, -1.5371385, -0.4985314, -0.9692660, 1.8760108, 0.0415560, 0.0556434, -0.2040259, 1.0572252 },
+    } else @import("camera_profiles.zig").all_sensors;
+    return .{ p, asShot(root, p) catch try checkWhite(p, try wb.neutralFromXY(p, daylight)) };
+}
+
 fn exposure(root: Ifd, tag: u16) !f64 {
     if (root.find(tag) == null) return 0;
     const bytes = try root.read(tag, 10, 1);
@@ -192,6 +279,68 @@ fn exposure(root: Ifd, tag: u16) !f64 {
     if (@abs(ev) > 16) return error.InvalidExposure;
     return ev;
 }
+
+// TIFF specifies the start of each strip. An unusual byte count can
+// also fit unpacked words, or a writer using the opposite bit order.
+// Compare differences at equal CFA sites (or equal RGB channels) with
+// the differences across half an image. Flat or noisy data cannot vote.
+const Packing = enum {
+    msb,
+    lsb,
+    little,
+    big,
+
+    fn sample(self: Packing, bytes: []const u8, pitch: usize, bits: usize, i: usize) u16 {
+        if (self == .little or self == .big) return dng.short(bytes[2 * i ..], if (self == .little) .little else .big);
+        const bit = (i % pitch) * bits;
+        const start = (i / pitch) * ((pitch * bits + 7) / 8) + bit / 8;
+        const end = ((bit % 8) + bits + 7) / 8;
+        var v: u32 = 0;
+        for (0..end) |j| v = (v << 8) | bytes[start + if (self == .msb) j else end - 1 - j];
+        const shift = if (self == .msb) end * 8 - bit % 8 - bits else bit % 8;
+        return @intCast((v >> @intCast(shift)) & ((@as(u32, 1) << @intCast(bits)) - 1));
+    }
+
+    fn score(self: Packing, bytes: []const u8, pitch: usize, bits: usize, step: usize, count: usize) u64 {
+        if ((self == .little or self == .big) and bytes.len < count * 2) return std.math.maxInt(u64);
+        const far = pitch / (2 * step) * step;
+        if (far < step * 2) return std.math.maxInt(u64);
+        var near_sum: u64 = 0;
+        var far_sum: u64 = 0;
+        var i: usize = 0;
+        while (i < count) : (i += (count / 4096) | 1) {
+            const x = i % pitch;
+            const a = self.sample(bytes, pitch, bits, i);
+            const b = self.sample(bytes, pitch, bits, if (x < far) i + step else i - step);
+            const c = self.sample(bytes, pitch, bits, if (x < far) i + far else i - far);
+            if (@max(a, b, c) >= @as(usize, 1) << @intCast(bits)) return std.math.maxInt(u64);
+            near_sum += @max(a, b) - @min(a, b);
+            far_sum += @max(a, c) - @min(a, c);
+        }
+        if (near_sum * 2 >= far_sum) return std.math.maxInt(u64);
+        return near_sum;
+    }
+
+    fn resolve(bytes: []const u8, pitch: usize, bits: usize, step: usize, out: []u16) !void {
+        var best: Packing = .msb;
+        var first: u64 = std.math.maxInt(u64);
+        var second = first;
+        for ([_]Packing{ .msb, .lsb, .little, .big }) |kind| {
+            if (bits == 16 and (kind == .msb or kind == .lsb)) continue;
+            const difference = kind.score(bytes, pitch, bits, step, out.len);
+            if (difference < first) {
+                second = first;
+                first = difference;
+                best = kind;
+            } else second = @min(second, difference);
+        }
+        if (first >= second / 2) return error.AmbiguousPacking;
+        for (out, 0..) |*v, i| {
+            v.* = best.sample(bytes, pitch, bits, i);
+            if (v.* >= @as(usize, 1) << @intCast(bits)) return error.InvalidSample;
+        }
+    }
+};
 
 fn strip(bytes: []const u8, pitch: usize, bits: usize, compression: usize, order: std.lang.Endian, out: []u16) !void {
     if (compression == 7) {
@@ -235,7 +384,7 @@ fn strip(bytes: []const u8, pitch: usize, bits: usize, compression: usize, order
     if (compression != 1) return error.UnsupportedCompression;
     // A final uncompressed strip may include sector padding.
     const size = (pitch * bits + 7) / 8 * (out.len / pitch);
-    if (bytes.len != size and bytes.len != std.mem.alignForward(usize, size, 512)) return error.InvalidStrip;
+    if (bytes.len < size) return error.InvalidStrip;
     if (bits == 16) {
         for (out, 0..) |*v, i| v.* = dng.short(bytes[i * 2 ..], order);
     } else {
@@ -311,10 +460,18 @@ fn unpack(raw: Ifd, g: Geometry, bits: usize, channels: usize, samples: []u16) !
         const y = i / cols * h;
         const rows = @min(h, g.height - y);
         const pitch = g.width * channels;
-        if (!partial) {
-            try block(bytes, w, rows, channels, bits, compression, raw.order, allow_escape, samples[y * pitch ..][0 .. rows * pitch]);
-        } else {
-            try block(bytes, w, h, channels, bits, compression, raw.order, allow_escape, scratch);
+        const dst = if (partial) scratch else samples[y * pitch ..][0 .. rows * pitch];
+        const lines = if (partial) h else rows;
+        const size = (w * channels * bits + 7) / 8 * lines;
+        if (compression == 1 and bytes.len > size) {
+            g.estimated.* = true;
+            if (bits > 8 and (bytes.len != std.mem.alignForward(usize, size, 512) or
+                (bits < 16 and bytes.len == dst.len * 2)))
+            {
+                try Packing.resolve(bytes, w * channels, bits, if (channels == 1) 2 else 3, dst);
+            } else try strip(bytes, w * channels, bits, compression, raw.order, dst);
+        } else try block(bytes, w, lines, channels, bits, compression, raw.order, allow_escape, dst);
+        if (partial) {
             const n = @min(w, g.width - x) * channels;
             for (0..rows) |r| @memcpy(samples[(y + r) * pitch + x * channels ..][0..n], scratch[r * w * channels ..][0..n]);
         }
@@ -331,7 +488,11 @@ fn polynomial(data: []const u8, pixels: []Camera, g: Geometry) !void {
     if (top >= bottom or left >= right or bottom > g.h or right > g.w or count == 0 or first + count > 3 or
         dx == 0 or dy == 0 or degree > 8 or data.len != 44 + degree * 8) return error.InvalidPolynomial;
     var coeff: [9]f64 = undefined;
-    for (0..degree + 1) |i| coeff[i] = try real(data[36 + 8 * i ..]);
+    for (0..degree + 1) |i| {
+        coeff[i] = try real(data[36 + 8 * i ..]);
+        // Bound Horner's sum on [0, 1] before changing any samples.
+        if (@abs(coeff[i]) > std.math.floatMax(f64) / 10) return error.InvalidPolynomial;
+    }
     var y = top;
     while (y < bottom) : (y += dy) {
         var x = left;
@@ -372,19 +533,16 @@ fn rgbFrame(raw: Ifd, g: Geometry) ![]Camera {
     if (bits < 8 or bits > 16 or bits != depths[1] or bits != depths[2]) return error.UnsupportedBitDepth;
     if (raw.find(339) != null and !try raw.matches(339, &.{ 1, 1, 1 })) return error.UnsupportedSampleFormat;
     const limit = @as(usize, 1) << @intCast(bits);
-    const table = try linearisation(raw, limit);
-    const white: [3]usize = if (raw.find(50717) != null) try integers(raw, 50717, 3) else @splat(limit - 1);
-    for (white) |w| if (w > 65535 or (table == null and w >= limit)) return error.InvalidWhiteLevel;
-    const black = try Black(3).read(raw, g, white);
+    const table = linearisation(raw, limit) catch blk: {
+        g.estimated.* = true;
+        break :blk null;
+    };
+    const black = try Black(3).levelsFor(raw, g, if (table == null) limit - 1 else 65535, limit - 1);
     defer black.deinit();
     const camera = try allocator.alloc(Camera, g.width * g.height);
     defer allocator.free(camera);
     try unpack(raw, g, bits, 3, @ptrCast(camera));
-    var first = try Opcodes.init(raw, 51008);
-    while (try first.next()) |op| switch (op.id) {
-        9 => try op.gain(@ptrCast(camera.ptr), g.width, g.height, 3),
-        else => return error.UnsupportedOpcodeList1,
-    };
+    try rgbCorrections(raw, 51008, g, camera);
     const active = camera[0 .. g.w * g.h];
     for (0..g.h) |y| {
         const src = camera[(y + g.top) * g.width + g.left ..][0..g.w];
@@ -393,12 +551,7 @@ fn rgbFrame(raw: Ifd, g: Geometry) ![]Camera {
             active[y * g.w + x][c] = black.linear(x, y, c, v);
         };
     }
-    var second = try Opcodes.init(raw, 51009);
-    while (try second.next()) |op| switch (op.id) {
-        8 => try polynomial(op.data, active, g),
-        9 => try op.gain(@ptrCast(active.ptr), g.w, g.h, 3),
-        else => return error.UnsupportedOpcodeList2,
-    };
+    try rgbCorrections(raw, 51009, g, active);
     return crop(raw, g, active);
 }
 
@@ -434,6 +587,22 @@ fn Black(comptime planes: usize) type {
             return result;
         }
 
+        fn levelsFor(raw: Ifd, g: Geometry, ceiling: usize, fallback: usize) !Self {
+            var white = integers(raw, 50717, planes) catch @as([planes]usize, @splat(0));
+            for (&white) |*v| {
+                if (v.* == 0 or v.* > ceiling) {
+                    g.estimated.* = true;
+                    v.* = fallback;
+                }
+            }
+            return read(raw, g, white) catch |err| {
+                try skipCorrection(g, err);
+                var result = Self{};
+                for (&result.span, white) |*span, w| span.* = @floatFromInt(w);
+                return result;
+            };
+        }
+
         fn read(raw: Ifd, g: Geometry, white: [planes]usize) !Self {
             var self = Self{};
             errdefer self.deinit();
@@ -453,8 +622,14 @@ fn Black(comptime planes: usize) type {
                     }
                 };
             }
-            self.columns = try deltas(raw, 50715, g.w);
-            self.rows = try deltas(raw, 50716, g.h);
+            self.columns = deltas(raw, 50715, g.w) catch |err| blk: {
+                try skipCorrection(g, err);
+                break :blk &.{};
+            };
+            self.rows = deltas(raw, 50716, g.h) catch |err| blk: {
+                try skipCorrection(g, err);
+                break :blk &.{};
+            };
             // Combine only peaks that can occur together at the same site.
             const x = maxima(self.columns);
             const y = maxima(self.rows);
@@ -524,6 +699,13 @@ const Opcodes = struct {
     remaining: usize,
     bytes: []const u8,
 
+    fn open(raw: Ifd, tag: u16, g: Geometry) Opcodes {
+        return init(raw, tag) catch {
+            g.estimated.* = true;
+            return .{ .remaining = 0, .bytes = &.{} };
+        };
+    }
+
     fn init(raw: Ifd, tag: u16) !Opcodes {
         const row = raw.find(tag) orelse return .{ .remaining = 0, .bytes = &.{} };
         const bytes = try raw.read(tag, 7, dng.word(row[4..], raw.order));
@@ -548,7 +730,15 @@ const Opcodes = struct {
             if (try self.gainMap(w, h, channels)) |map| map.apply(pixels, w, h, channels);
         }
     };
-    fn next(self: *Opcodes) !?Op {
+    fn next(self: *Opcodes, g: Geometry) ?Op {
+        return self.read(g) catch {
+            // A damaged length means we cannot locate the following record.
+            g.estimated.* = true;
+            return null;
+        };
+    }
+
+    fn read(self: *Opcodes, g: Geometry) !?Op {
         while (self.remaining > 0) {
             const b = self.bytes;
             if (b.len < 16) return error.InvalidOpcode;
@@ -560,7 +750,10 @@ const Opcodes = struct {
             const optional = flags & 1 != 0;
             const supported = flags & ~@as(u32, 3) == 0 and dng.word(b[4..], .big) <= 0x01070100;
             if (optional and (id != 9 or !supported)) continue;
-            if (!supported) return error.UnsupportedOpcode;
+            if (!supported) {
+                g.estimated.* = true;
+                continue;
+            }
             return .{ .id = id, .data = data, .optional = optional };
         }
         if (self.bytes.len != 0) return error.InvalidOpcode;
@@ -591,6 +784,17 @@ fn badPixels(data: []const u8, g: Geometry, red: usize, samples: []u16) !void {
         if (y >= bottom or x >= right or bottom > g.height or right > g.width) return error.InvalidOpcode;
         for (y..bottom) |row| @memset(bad[row * g.width + x .. row * g.width + right], true);
     }
+
+    // A phase with no source pixels cannot be repaired. Check before
+    // writing anything so a damaged list can be skipped as a whole.
+    var present: [4]bool = @splat(false);
+    for (g.top..g.top + g.h) |y| {
+        for (g.left..g.left + g.w) |x| {
+            if (!bad[y * g.width + x]) present[2 * (y & 1) + (x & 1)] = true;
+        }
+        if (std.mem.allEqual(bool, &present, true)) break;
+    }
+    if (!std.mem.allEqual(bool, &present, true)) return error.InvalidSample;
 
     // Fill rows between good samples of the same phase. If a whole row
     // or column is missing, use the other axis. Never borrow masked pixels.
@@ -629,26 +833,44 @@ fn badPixels(data: []const u8, g: Geometry, red: usize, samples: []u16) !void {
     }
 }
 
-fn beforeLinear(raw: Ifd, g: Geometry, red: usize, samples: []u16) !void {
-    var list = try Opcodes.init(raw, 51008);
-    while (try list.next()) |op| switch (op.id) {
+// Keep each valid correction, even if an earlier record was unusable.
+fn skipCorrection(g: Geometry, err: anyerror) error{OutOfMemory}!void {
+    if (err == error.OutOfMemory) return error.OutOfMemory;
+    g.estimated.* = true;
+}
+
+fn rgbCorrections(raw: Ifd, tag: u16, g: Geometry, pixels: []Camera) !void {
+    const first = tag == 51008;
+    var list = Opcodes.open(raw, tag, g);
+    while (list.next(g)) |op| switch (op.id) {
+        8 => if (!first) {
+            polynomial(op.data, pixels, g) catch |err| try skipCorrection(g, err);
+        } else {
+            g.estimated.* = true;
+        },
+        9 => op.gain(@ptrCast(pixels.ptr), if (first) g.width else g.w, if (first) g.height else g.h, 3) catch |err| try skipCorrection(g, err),
+        else => g.estimated.* = true,
+    };
+}
+
+fn mosaicCorrection(op: Opcodes.Op, g: Geometry, red: usize, samples: []u16, first: bool) !void {
+    switch (op.id) {
         5 => try badPixels(op.data, g, red, samples),
         9 => try op.gain(samples.ptr, g.width, g.height, 1),
         4 => {
             const stored = red ^ ((g.top & 1) * 2 + (g.left & 1));
-            if (op.data.len != 8 or dng.word(op.data, .big) != 0 or dng.word(op.data[4..], .big) != stored or stored == 1 or stored == 2)
+            if (op.data.len != 8 or dng.word(op.data, .big) != 0 or dng.word(op.data[4..], .big) != stored)
                 return error.UnsupportedDefectPattern;
             // Masked columns may contain long runs of zeros unrelated to
             // defective sites. They cannot provide interpolation neighbours.
-            if ((g.top ^ g.left) & 1 != 0) return error.UnsupportedDefectPattern;
             const active = try allocator.alloc(u16, g.w * g.h);
             defer allocator.free(active);
             for (0..g.h) |y| @memcpy(active[y * g.w ..][0..g.w], samples[(y + g.top) * g.width + g.left ..][0..g.w]);
-            try @import("q3_render.zig").repairDefects(allocator, active, g.w);
+            try @import("q3_render.zig").repairBayer(allocator, active, g.w, red);
             for (0..g.h) |y| @memcpy(samples[(y + g.top) * g.width + g.left ..][0..g.w], active[y * g.w ..][0..g.w]);
         },
         3 => {
-            if (op.data.len != 56) return error.InvalidOpcode;
+            if (!first or op.data.len != 56) return error.InvalidOpcode;
             var k: [5]f64 = undefined;
             for (&k, 0..) |*v, i| v.* = try real(op.data[8 * i ..]);
             const w: f64 = @floatFromInt(g.width);
@@ -658,40 +880,60 @@ fn beforeLinear(raw: Ifd, g: Geometry, red: usize, samples: []u16) !void {
             if (!(cx >= 0 and cx <= w and cy >= 0 and cy <= h)) return error.InvalidOpcode;
             const dx = @max(cx, w - cx);
             const dy = @max(cy, h - cy);
-            for (samples, 0..) |*v, i| {
+            const corrected = try allocator.alloc(u16, samples.len);
+            defer allocator.free(corrected);
+            for (samples, 0..) |v, i| {
                 const x = @as(f64, @floatFromInt(i % g.width)) - cx;
                 const y = @as(f64, @floatFromInt(i / g.width)) - cy;
                 const t = (x * x + y * y) / (dx * dx + dy * dy);
                 const gain = 1 + t * (k[0] + t * (k[1] + t * (k[2] + t * (k[3] + t * k[4]))));
                 if (!(gain > 0 and gain <= 32)) return error.InvalidOpcode;
-                v.* = warp.quantize(gain * @as(f64, @floatFromInt(v.*)));
+                corrected[i] = warp.quantize(gain * @as(f64, @floatFromInt(v)));
             }
+            @memcpy(samples, corrected);
         },
-        else => return error.UnsupportedOpcodeList1,
-    };
+        else => return error.UnsupportedOpcode,
+    }
+}
+
+fn mosaicCorrections(raw: Ifd, tag: u16, g: Geometry, red: usize, samples: []u16) !void {
+    var area = g;
+    if (tag == 51009) {
+        area.top = 0;
+        area.left = 0;
+        area.width = g.w;
+        area.height = g.h;
+    }
+    var list = Opcodes.open(raw, tag, g);
+    while (list.next(g)) |op| mosaicCorrection(op, area, red, samples, tag == 51008) catch |err| try skipCorrection(g, err);
 }
 
 // The lens panel reads metadata without decoding a second frame.
 // Use the same opcode iterator, map validation and deferred warp as crop.
 pub fn corrections(root: Ifd) !@import("lens_corrections.zig").Set {
     const raw = try rawDirectory(root);
-    const g = try Geometry.read(raw);
+    var estimated = false;
+    const g = try Geometry.read(raw, &estimated);
     var applied = @import("lens_corrections.zig").Set{};
     for ([_]u16{ 51008, 51009, 51022 }) |tag| {
         const w = if (tag == 51008) g.width else g.w;
         const h = if (tag == 51008) g.height else g.h;
         const planes = if (tag == 51022) 3 else try value(raw, 277, 1);
-        var list = try Opcodes.init(raw, tag);
-        while (try list.next()) |op| switch (op.id) {
+        var list = Opcodes.open(raw, tag, g);
+        while (list.next(g)) |op| switch (op.id) {
             1 => {
-                _ = try Rectilinear.init(&.{}, g, op.data);
+                if (tag != 51022) continue;
+                _ = Rectilinear.init(&.{}, g, op.data) catch continue;
                 applied.distortion = true;
                 applied.chromatic = dng.word(op.data, .big) == 3;
                 break;
             },
-            14 => applied.distortion = true,
-            3 => applied.vignetting = true,
-            9 => if (try op.gainMap(w, h, planes) != null) {
+            3, 14 => {
+                if (tag != 51022 and !(op.id == 3 and tag == 51008 and planes == 1)) continue;
+                optics.radial(op.id, op.data, w, h, null) catch continue;
+                if (op.id == 3) applied.vignetting = true else applied.distortion = true;
+            },
+            9 => if ((op.gainMap(w, h, planes) catch null) != null) {
                 applied.vignetting = true;
             },
             else => {},
@@ -701,28 +943,38 @@ pub fn corrections(root: Ifd) !@import("lens_corrections.zig").Set {
 }
 
 fn crop(raw: Ifd, g: Geometry, camera: []Camera) ![]Camera {
-    var list = try Opcodes.init(raw, 51022);
-    const job = optics.Job{ .pixels = camera, .allocator = allocator };
+    var list = Opcodes.open(raw, 51022, g);
     var projection: ?Rectilinear = null;
-    while (try list.next()) |op| {
+    while (list.next(g)) |op| {
         if (projection != null) {
-            if (op.optional) continue; // The projection is deferred until crop.
-            return error.UnsupportedOpcodeOrder;
+            if (!op.optional) g.estimated.* = true;
+            continue;
         }
         switch (op.id) {
-            1 => projection = try Rectilinear.init(camera, g, op.data),
-            3, 14 => try optics.radial(op.id, op.data, g.w, g.h, job),
-            9 => try op.gain(@ptrCast(camera.ptr), g.w, g.h, 3),
-            else => return error.UnsupportedOpcodeList3,
+            1 => projection = Rectilinear.init(camera, g, op.data) catch {
+                g.estimated.* = true;
+                continue;
+            },
+            3, 14 => {
+                // A radial polynomial can fail at the last corner.
+                const corrected = try allocator.dupe(Camera, camera);
+                defer allocator.free(corrected);
+                optics.radial(op.id, op.data, g.w, g.h, .{ .pixels = corrected, .allocator = allocator }) catch |err| {
+                    try skipCorrection(g, err);
+                    continue;
+                };
+                @memcpy(camera, corrected);
+            },
+            9 => op.gain(@ptrCast(camera.ptr), g.w, g.h, 3) catch |err| try skipCorrection(g, err),
+            else => g.estimated.* = true,
         }
     }
     const out = try allocator.alloc(Camera, g.cols * g.rows);
     errdefer allocator.free(out);
     if (projection) |*p| {
-        try warp.correct(allocator, out, g.cols, p, Rectilinear.project, warp.clipped);
-    } else {
-        for (0..g.rows) |y| @memcpy(out[y * g.cols ..][0..g.cols], camera[(y + g.y) * g.w + g.x ..][0..g.cols]);
+        if (warp.correct(allocator, out, g.cols, p, Rectilinear.project, warp.clipped)) |_| return out else |err| try skipCorrection(g, err);
     }
+    for (0..g.rows) |y| @memcpy(out[y * g.cols ..][0..g.cols], camera[(y + g.y) * g.w + g.x ..][0..g.cols]);
     return out;
 }
 
@@ -742,19 +994,19 @@ fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64) ![]Camera {
     if (try value(raw, 339, 1) != 1) return error.UnsupportedSampleFormat;
     if ((red & 1 != 0 and g.w % 2 != 0) or (red & 2 != 0 and g.h % 2 != 0)) return error.UnsupportedOddPhase;
     const max = (@as(usize, 1) << @intCast(bits)) - 1;
-    const table = try linearisation(raw, max + 1);
-    const white = try value(raw, 50717, max);
-    if (white > 65535 or (table == null and white > max)) return error.InvalidWhiteLevel;
-    const black = try Black(1).read(raw, g, .{white});
+    const table = linearisation(raw, max + 1) catch blk: {
+        g.estimated.* = true;
+        break :blk null;
+    };
+    const black = try Black(1).levelsFor(raw, g, if (table == null) max else 65535, max);
     defer black.deinit();
-    var second = try Opcodes.init(raw, 51009);
     const camera = try allocator.alloc(Camera, g.w * g.h);
     defer allocator.free(camera);
     {
         const samples = try allocator.alloc(u16, g.width * g.height);
         defer allocator.free(samples);
         try unpack(raw, g, bits, 1, samples);
-        try beforeLinear(raw, g, red, samples);
+        try mosaicCorrections(raw, 51008, g, red, samples);
         const active = samples[0..camera.len];
         for (0..g.h) |y| {
             const row = samples[(g.top + y) * g.width + g.left ..][0..g.w];
@@ -765,18 +1017,7 @@ fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64) ![]Camera {
                 active[y * g.w + x] = black.linear(x, y, 0, v);
             }
         }
-        while (try second.next()) |op| switch (op.id) {
-            5 => {
-                var area = g;
-                area.top = 0;
-                area.left = 0;
-                area.width = g.w;
-                area.height = g.h;
-                try badPixels(op.data, area, red, active);
-            },
-            9 => try op.gain(active.ptr, g.w, g.h, 1),
-            else => return error.UnsupportedOpcodeList2,
-        };
+        try mosaicCorrections(raw, 51009, g, red, active);
         reflect(u16, active, g.w, red);
         try @import("bayer.zig").rggb(active, g.w, g.h, camera, neutral, 0, 65535);
     }
@@ -784,12 +1025,31 @@ fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64) ![]Camera {
     return crop(raw, g, camera);
 }
 
+fn noiseModel(raw: Ifd, pixels: []const Camera, g: Geometry) ?noise.Model {
+    const measured = noise.estimateCamera(pixels, g.cols);
+    const recorded = (noise.fromDng(raw) catch {
+        g.estimated.* = true;
+        return measured;
+    }) orelse return measured;
+    // The read floor alone should not exceed the estimated total
+    // variance at white on every channel. That would make real colour
+    // look like noise even in the brightest part of the picture.
+    if (measured) |estimate| {
+        const peak = estimate.variance(@splat(1));
+        for (recorded.b, peak) |floor, total| {
+            if (floor <= total) return recorded;
+        }
+        g.estimated.* = true;
+        return estimate;
+    }
+    return recorded;
+}
+
 /// Parse the complete frame before handing ownership to the shared pipeline.
 pub fn prepare(root: Ifd) !develop.Prepared {
     if (root.find(50706) == null) return error.MissingDngVersion;
     const raw = try rawDirectory(root);
     if (raw.offset != root.offset and try checkedCamera(raw)) return error.CheckedCamera;
-    if (root.find(274) == null) return error.MissingOrientation;
     if (raw.find(256) == null) return error.MissingWidth;
     if (raw.find(257) == null) return error.MissingHeight;
     if (raw.find(258) == null) return error.MissingBitsPerSample;
@@ -809,36 +1069,32 @@ pub fn prepare(root: Ifd) !develop.Prepared {
     if (try value(raw, 317, 1) != 1) return error.UnsupportedPredictor;
     if (try value(raw, 50975, 1) != 1 or raw.find(50974) != null) return error.UnsupportedInterleave;
 
-    const g = try Geometry.read(raw);
-    if (raw.find(274) != null and try value(raw, 274, null) != try value(root, 274, null)) return error.ConflictingOrientation;
-    const rotation = try @import("raw_rotation.zig").Rotation.fromRoot(root);
+    var estimated = false;
+    const g = try Geometry.read(raw, &estimated);
+    const Rotation = @import("raw_rotation.zig").Rotation;
+    const rotation = Rotation.fromRoot(root) catch blk: {
+        estimated = true;
+        break :blk Rotation.none;
+    };
+    if (raw.offset != root.offset and raw.find(274) != null and
+        (value(raw, 274, null) catch 0) != rotation.tag()) estimated = true;
     const width, const height = rotation.size(g.cols, g.rows);
-    if (root.find(50721) == null) return error.MissingColourMatrix;
-    if (root.find(50722) != null and root.find(50778) == null) return error.MissingFirstIlluminant;
-    if (root.find(50722) != null and root.find(50779) == null) return error.MissingSecondIlluminant;
-    if (root.find(50728) == null and root.find(50729) == null) return error.MissingAsShotNeutral;
-    const p = try profile(root);
-    var neutral = if (root.find(50729) != null) blk: {
-        if (root.find(50728) != null) return error.InvalidNeutral;
-        break :blk try @import("dcp_neutral.zig").neutralFromXY(p, try ratios(root, 50729, 2));
-    } else try ratios(root, 50728, 3);
-    const peak = @max(neutral[0], neutral[1], neutral[2]);
-    if (peak <= 0) return error.InvalidNeutral;
-    for (&neutral) |*v| {
-        v.* /= peak;
-        if (!(v.* >= 0.001 and v.* <= 1)) return error.InvalidNeutral;
-    }
+    const p, const neutral = try calibration(root, linear, &estimated);
     // We use the camera profile in IFD 0. Its offset is relative to
     // the file baseline, including when the latter defaults to zero.
-    const baseline = try exposure(root, 50730) + try exposure(root, 51109);
-    if (@abs(baseline) > 16) return error.InvalidExposure;
-    const model = noise.fromDng(raw) catch return error.InvalidNoiseProfile;
-    _ = try @import("dcp_neutral.zig").asShot(p, neutral);
-    _ = try develop.profileTransform(p, neutral, .{});
+    var baseline: f64 = 0;
+    for ([_]u16{ 50730, 51109 }) |tag| {
+        const offset = exposure(root, tag) catch {
+            estimated = true;
+            continue;
+        };
+        if (@abs(baseline + offset) <= 16) baseline += offset else estimated = true;
+    }
     const pixels = if (linear) try rgbFrame(raw, g) else try cameraFrame(raw, g, red, neutral);
-    errdefer allocator.free(pixels);
+    const model = noiseModel(raw, pixels, g);
     return .{
         .model = .{ .dng = if (linear) .linear else .bayer },
+        .estimated_start = estimated,
         .camera_profile = p,
         .neutral = neutral,
         .baseline = baseline,
@@ -847,7 +1103,7 @@ pub fn prepare(root: Ifd) !develop.Prepared {
         .height = height,
         .colour = .{ .storage = pixels },
         .iso = dng.sensitivity(root) catch 0,
-        .noise = model orelse noise.estimateCamera(pixels, g.cols),
+        .noise = model,
     };
 }
 
@@ -926,7 +1182,9 @@ test "Bayer DNG normalises per-site pedestals at the active origin before an odd
     try std.testing.expectEqual(0, develop.sg_raw_profile(frame, 1, &expected, 3, 4, &.{ .exposure_ev = -1 }));
     try std.testing.expectEqualSlices([4]u16, &expected, &actual);
     bytes[468] = 0;
-    try std.testing.expectError(error.InvalidExposure, prepare(try Ifd.root(&bytes)));
+    const partial = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(partial.colour.storage);
+    try std.testing.expect(partial.estimated_start and partial.baseline == 0.5);
     bytes[468] = 2;
     std.mem.writeInt(u16, bytes[54..56], 34892, .little);
     try std.testing.expectError(error.MonochromeCamera, prepare(try Ifd.root(&bytes)));
@@ -936,7 +1194,8 @@ test "Bayer DNG normalises per-site pedestals at the active origin before an odd
 }
 
 test "bad points and rectangles exclude masked borders and each other without discarding real zeros" {
-    const g = Geometry{ .width = 12, .height = 10, .left = 1, .top = 1, .w = 10, .h = 8, .x = 0, .y = 0, .cols = 10, .rows = 8 };
+    var estimated = false;
+    const g = Geometry{ .estimated = &estimated, .width = 12, .height = 10, .left = 1, .top = 1, .w = 10, .h = 8, .x = 0, .y = 0, .cols = 10, .rows = 8 };
     var raw: [120]u16 = @splat(65535);
     for (1..9) |y| for (1..11) |x| {
         raw[y * 12 + x] = @intCast(100 * (y % 2) + 50 * ((x + 1) % 2) + x - 1);
@@ -1028,7 +1287,10 @@ test "linear tiles honour edge padding and per-plane corrections and reject dama
     try std.testing.expectError(error.InvalidDimensions, prepare(try Ifd.root(&bytes)));
     std.mem.writeInt(u32, bytes[18..22], 3, .little);
     bytes[404] = 0;
-    try std.testing.expectError(error.InvalidRatio, prepare(try Ifd.root(&bytes)));
+    const daylight = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(daylight.colour.storage);
+    try std.testing.expect(daylight.estimated_start);
+    try std.testing.expectEqualSlices(Camera, frame.colour.storage, daylight.colour.storage);
 }
 
 test "repeated RGB triplets and signed deltas scale by the highest actual black per plane" {
@@ -1057,7 +1319,10 @@ test "repeated RGB triplets and signed deltas scale by the highest actual black 
         warp.quantize(98.0 * 65535 / 232.0),
     }, pixel);
     bytes[540] = 0;
-    try std.testing.expectError(error.InvalidRatio, prepare(try Ifd.root(&bytes)));
+    const partial = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(partial.colour.storage);
+    try std.testing.expect(partial.estimated_start);
+    try std.testing.expectEqual(warp.quantize(102.0 * 65535 / 232.0), partial.colour.storage[0][0]);
 }
 
 test "Bayer saturates past a short linearisation table" {
@@ -1081,11 +1346,13 @@ test "a short linearisation table saturates before subtraction and an empty tabl
         if (i == 0) 0 else warp.quantize(48.0 * 65535 / 239.0), 8224, 16448,
     }, pixel);
     bytes[10 + 14 * 12 + 4] = 0;
-    try std.testing.expectError(error.InvalidLinearisationTable, prepare(try Ifd.root(&bytes)));
+    const identity = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(identity.colour.storage);
+    try std.testing.expect(identity.estimated_start);
+    try std.testing.expectEqual(Camera{ 0, 12850, 25700 }, identity.colour.storage[0]);
 }
 
 test "xy, analogue balance and non-diagonal calibration agree on D50 and a green patch" {
-    const wb = @import("dcp_neutral.zig");
     const pcs = [3]f64{ 0.3457 / 0.3585, 1, 0.2958 / 0.3585 };
     var bytes = linearFixture();
     dng.field(&bytes, 10 + 12 * 12, .little, 50729, 5, 2, 400);
@@ -1117,12 +1384,13 @@ test "xy, analogue balance and non-diagonal calibration agree on D50 and a green
     defer allocator.free(frame.colour.storage);
     for ([_]f64{ 1, 0.5, 0.5 }, frame.neutral) |reference, v| try std.testing.expectApproxEqAbs(reference, v, 1e-12);
     appendField(&bytes, 50728, 5, 3, 584);
-    try std.testing.expectError(error.InvalidNeutral, prepare(try Ifd.root(&bytes)));
+    const conflict = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(conflict.colour.storage);
+    try std.testing.expect(conflict.estimated_start);
 }
 
 test "reversing the light and matrix pairs preserves both neutral routes" {
-    const wb = @import("dcp_neutral.zig");
-    var p = @import("dcp.zig").Profile{
+    var p = Profile{
         .model = "DNG",
         .illuminant1 = 17,
         .illuminant2 = 21,
@@ -1170,7 +1438,10 @@ test "optional gain flattens only shaded samples after black and skips an invali
     defer allocator.free(skipped.colour.storage);
     for (skipped.colour.storage, 0..) |pixel, i| try std.testing.expectEqual(@as(Camera, @splat(warp.quantize(if (i % 3 == 1) 90.0 * 65535 / 245.0 else 45.0 * 65535 / 245.0))), pixel);
     bytes[455] = 0;
-    try std.testing.expectError(error.InvalidOpcode, prepare(try Ifd.root(&bytes)));
+    const required = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(required.colour.storage);
+    try std.testing.expect(required.estimated_start);
+    try std.testing.expectEqualSlices(Camera, skipped.colour.storage, required.colour.storage);
 }
 
 test "a checked camera name in either field prevents generic decoding" {
@@ -1355,10 +1626,24 @@ test "16-bit DNG mosaic reads sparse tables and the lossless JPEG category 16 es
     const bytes = frame ++ "\xff\xc4\x00\x14\x00" ++ one ++ "\x10" ++
         "\xff\xc4\x00\x14\x01" ++ one ++ "\x00\xff\xda\x00\x0a\x02\x00\x00\x01\x10\x01\x00\x00\x0f\xff\xd9";
     var pixels: [4]u16 = undefined;
-    try std.testing.expectError(error.UnsupportedTable, block(bytes, 4, 1, 1, 16, 7, .little, false, &pixels));
+    try std.testing.expectError(error.Truncated, block(bytes, 4, 1, 1, 16, 7, .little, false, &pixels));
     try block(bytes, 4, 1, 1, 16, 7, .little, true, &pixels);
     try std.testing.expectEqualSlices(u16, &.{ 0, 32768, 32768, 32768 }, &pixels);
     try std.testing.expectError(error.InvalidDimensions, block(bytes, 2, 2, 1, 16, 7, .little, true, &pixels));
+
+    // DNG 1.0 includes the amplitude after a category 16 prefix.
+    const legacy = bytes[0 .. bytes.len - 3] ++ "\x40\x00\x8f\xff\x00\xef\xff\xd9";
+    try block(legacy, 4, 1, 1, 16, 7, .little, false, &pixels);
+    try std.testing.expectEqualSlices(u16, &.{ 1, 32768, 32769, 32768 }, &pixels);
+
+    const empty = frame[0..9] ++ "\x00\x04" ++ frame[11..] ++ "\xff\xc4\x00\x26\x00" ++ one ++ "\x00\x01" ++ one ++
+        "\x00\xff\xda\x00\x0a\x02\x00\x00\x01\x10\x01\x00\x00\x00";
+    var row: [8]u16 = undefined;
+    const fill = empty ++ "\xff\x00\xff\xd9";
+    try block(fill, 8, 1, 1, 16, 7, .little, false, &row);
+    try std.testing.expectEqualSlices(u16, &@as([8]u16, @splat(32768)), &row);
+    try std.testing.expectError(error.InvalidPadding, block(fill, 8, 1, 1, 16, 7, .little, true, &row));
+    try std.testing.expectError(error.InvalidPadding, block(empty ++ "\x00\xff\xd9", 8, 1, 1, 16, 7, .little, false, &row));
 
     // All samples are present. Some writers pad the last byte with
     // zeroes. Mixed bits or even one extra byte are still invalid.
@@ -1370,4 +1655,87 @@ test "16-bit DNG mosaic reads sparse tables and the lossless JPEG category 16 es
     try std.testing.expectError(error.InvalidPadding, block(&padded, 4, 1, 1, 16, 7, .little, true, &pixels));
     const extra = bytes[0 .. bytes.len - 3] ++ "\x00\x00\xff\xd9";
     try std.testing.expectError(error.InvalidPadding, block(extra, 4, 1, 1, 16, 7, .little, true, &pixels));
+}
+
+test "fractional user crop is relative to the default crop, before rotation" {
+    var bytes = bayerFixture();
+    appendField(&bytes, 51125, 5, 4, 480);
+    for ([_]u8{ 1, 3, 1, 4, 1, 1, 3, 4 }, 0..) |v, i| bytes[480 + i * 4] = v;
+    const frame = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(frame.colour.storage);
+    try std.testing.expectEqual([2]usize{ 2, 2 }, [2]usize{ frame.width, frame.height });
+}
+
+test "broken corrections never hide intact pixels or authorise reading outside a tile" {
+    for (0..500) |i| {
+        const bad: u32 = 0xffffffff - @as(u32, @intCast(i));
+        var bytes = linearFixture();
+        std.mem.writeInt(u32, bytes[308..312], bad, .little);
+        try std.testing.expectError(error.TruncatedBlock, prepare(try Ifd.root(&bytes)));
+        bytes = linearFixture();
+        appendField(&bytes, 50717, 4, 3, 520);
+        for (0..3) |c| bytes[520 + 4 * c] = 255;
+        // An unrelated private tag must not affect the image.
+        appendField(&bytes, 65000, 4, 2, bad);
+        const reference = try prepare(try Ifd.root(&bytes));
+        defer allocator.free(reference.colour.storage);
+        switch (i % 5) {
+            0 => appendField(&bytes, 50719, 5, 2, bad),
+            1 => appendField(&bytes, 50713, 4, 2, bad),
+            2 => appendField(&bytes, 51008, 7, 32, bad),
+            3 => dng.field(&bytes, 10 + 4 * 12, .little, 274, 4, 1, bad),
+            else => dng.field(&bytes, 10 + 14 * 12, .little, 50717, 4, 3, bad),
+        }
+        const frame = try prepare(try Ifd.root(&bytes));
+        defer allocator.free(frame.colour.storage);
+        try std.testing.expect(frame.estimated_start and !reference.estimated_start);
+        for (reference.colour.storage) |pixel| try std.testing.expectEqual(Camera{ 25700, 12850, 25700 }, pixel);
+        try std.testing.expectEqualSlices(Camera, reference.colour.storage, frame.colour.storage);
+    }
+}
+
+test "unexpected strip padding needs unambiguous same-colour neighbours" {
+    var words: [2049]u8 = @splat(0);
+    var pixels: [1024]u16 = undefined;
+    try std.testing.expectError(error.AmbiguousPacking, Packing.resolve(&words, 64, 12, 2, &pixels));
+    for ([_]std.lang.Endian{ .big, .little }) |order| {
+        for (0..pixels.len) |i| {
+            const code: u16 = @intCast(200 + 47 * (i % 64) + (i / 64) * 3);
+            if (order == .big) std.mem.writeInt(u16, words[2 * i ..][0..2], code, .big) else std.mem.writeInt(u16, words[2 * i ..][0..2], code, .little);
+        }
+        try Packing.resolve(&words, 64, 12, 2, &pixels);
+        for (pixels, 0..) |v, i| try std.testing.expectEqual(200 + 47 * (i % 64) + (i / 64) * 3, v);
+    }
+    for (0..512) |i| {
+        const code: u16 = @intCast(100 + 61 * (i % 32) + 7 * (i / 32));
+        words[3 * i] = @intCast(code >> 4);
+        words[3 * i + 1] = @truncate((code << 4) | ((code + 13) >> 8));
+        words[3 * i + 2] = @truncate(code + 13);
+    }
+    try Packing.resolve(words[0..1548], 64, 12, 2, &pixels);
+    for (pixels, 0..) |v, i| try std.testing.expectEqual(100 + 61 * (i / 2 % 32) + 7 * (i / 64) + 13 * (i % 2), v);
+}
+
+test "an implausible read-noise floor must not turn a clean orange patch green" {
+    var bytes: [1024 + 64 * 64 * 3]u8 = @splat(0);
+    @memcpy(bytes[0..640], &linearFixture());
+    for ([_][4]u32{
+        .{ 256, 4, 1, 64 },   .{ 257, 4, 1, 64 },          .{ 322, 4, 1, 64 },    .{ 323, 4, 1, 64 },
+        .{ 324, 4, 1, 1024 }, .{ 325, 4, 1, 64 * 64 * 3 }, .{ 50717, 3, 3, 530 },
+    }, [_]usize{ 0, 1, 6, 7, 8, 9, 13 }) |field, i| {
+        dng.field(&bytes, 10 + 12 * i, .little, @intCast(field[0]), @intCast(field[1]), field[2], field[3]);
+    }
+    @memcpy(bytes[530..536], "\xff\x00\xff\x00\xff\x00");
+    appendField(&bytes, 51041, 12, 2, 544);
+    std.mem.writeInt(u64, bytes[544..552], @bitCast(@as(f64, 0.01)), .little);
+    std.mem.writeInt(u64, bytes[552..560], @bitCast(@as(f64, 0.002)), .little);
+    for (0..64 * 64) |i| {
+        const t: u8 = @intCast((i / 2 + i / 128) % 2);
+        @memcpy(bytes[1024 + 3 * i ..][0..3], &[_]u8{ 80 + t, 52 + t, 14 + t });
+    }
+    const frame = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(frame.colour.storage);
+    try std.testing.expect(frame.estimated_start);
+    const measured = noise.estimateCamera(frame.colour.storage, 64).?;
+    try std.testing.expectEqual(measured, frame.noise.?);
 }

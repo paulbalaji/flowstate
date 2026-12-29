@@ -45,7 +45,7 @@ fn buildTable(comptime max_bits: u4, comptime precision: u5, data: []const u8, l
 }
 
 // Keep the next prefix in the high bits, zero-padded only for the
-// final lookup. A complete symbol (prefix plus amplitude) fits in 30 bits.
+// final lookup. A complete symbol (prefix plus amplitude) fits in 31 bits.
 pub const Scan = struct {
     rest: []const u8,
     buffer: u64 = 0,
@@ -77,8 +77,10 @@ pub const Scan = struct {
 
     pub inline fn difference(self: *Scan, comptime stuffed: bool, comptime max_bits: u4, comptime amplitude: u5, lut: *const [1 << max_bits]Code) !i32 {
         try self.fill(stuffed, @as(u6, max_bits) + amplitude);
-        const code = lut[self.buffer >> (0 -% @as(u6, max_bits))];
+        var code = lut[self.buffer >> (0 -% @as(u6, max_bits))];
         if (code.total == 0) return error.InvalidCode;
+        // DNG 1.0 stores sixteen amplitude bits even for category 16.
+        if (amplitude == 16 and code.category == 16) code.total += 16;
         if (code.total > self.available) return error.Truncated;
         const tail: u32 = @truncate(self.buffer >> (0 -% @as(u6, code.total)));
         self.buffer <<= code.total;
@@ -127,7 +129,7 @@ pub fn decodeScan14(
     return decodeScan(max_bits, 14, components, 1, .ones, .{dc}, entropy, width, height, pixels);
 }
 
-pub const Padding = enum { ones, uniform };
+pub const Padding = enum { ones, uniform, legacy };
 
 // Two independent, sparse DC tables in component order. The largest
 // observed code has 15 bits, and the first prediction is 32768.
@@ -194,7 +196,11 @@ fn horizontal(comptime layout: Layout, comptime max_bits: u4, comptime precision
         var x: usize = 0;
         while (x < width) : (x += components) {
             inline for (0..components) |c| {
-                const value = prior[c] + try reader.difference(layout == .jpeg, max_bits, @min(precision, 15), &lut[c % tables]);
+                const delta = if (precision == 16 and padding == .legacy)
+                    try reader.difference(true, max_bits, 16, &lut[c % tables])
+                else
+                    try reader.difference(layout == .jpeg, max_bits, @min(precision, 15), &lut[c % tables]);
+                const value = prior[c] + delta;
                 if (precision == 16) {
                     prior[c] = @truncate(@as(u32, @bitCast(value)));
                 } else {
@@ -205,6 +211,11 @@ fn horizontal(comptime layout: Layout, comptime max_bits: u4, comptime precision
             pixels[base + x ..][0..components].* = prior;
         }
     }
+    // Some DNG 1.0 scans end on a byte boundary and still emit a
+    // stuffed all-ones fill byte. Never accept a second byte.
+    if (padding == .legacy and
+        ((reader.rest.len == 0 and reader.available == 8 and reader.buffer == 0xff00000000000000) or
+            (reader.available == 0 and std.mem.eql(u8, reader.rest, "\xff\x00")))) return;
     // Some DNG writers zero-fill the last byte. Only after every
     // difference has decoded, accept fewer than eight uniform fill bits.
     if (padding == .uniform and reader.rest.len == 0 and reader.available <= 7 and reader.buffer == 0) return;

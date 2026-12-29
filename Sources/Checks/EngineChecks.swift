@@ -39,8 +39,14 @@ extension Checks {
         try expect(added.uncheckedDNG && opened.width == 768 && opened.height == 512 &&
                    opened.edits.exposure == 0.5 && output.written.count == 1,
                    "Add, Copy, preset, Sync and TIFF export use the DNG’s own calibration")
-        try syntheticDNG(model: "Synthetic", at: input, calibrated: false)
-        let unsupported = "This DNG is missing the camera’s colour information."
+        let estimated = folder.appending(path: "estimated.dng")
+        try syntheticDNG(model: "Synthetic", at: estimated, omitting: 50721)
+        let recovered = try await engine.ingest(estimated)
+        try await checkRawCanvas(recovered, viewer: engine)
+        try expect(engine.engine.frame(recovered.digest)?.estimatedColour == true,
+                   "Develop marks a missing colour matrix as estimated")
+        try syntheticDNG(model: "Synthetic", at: input, omitting: 33422)
+        let unsupported = "This DNG has no colour filter pattern."
         do {
             _ = try await engine.ingest(input)
             throw Failure("Accepted an unsupported RAW layout")

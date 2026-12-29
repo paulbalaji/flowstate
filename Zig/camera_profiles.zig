@@ -3,6 +3,15 @@
 // Regenerate with Scripts/camera_matrices.py. See docs/camera-profiles.md.
 const Profile = @import("dcp.zig").Profile;
 
+// Mean XYZ-to-camera pair across the 12 sensors in camera_matrices.py.
+pub const all_sensors = Profile{
+    .matrix1 = .{ 0.84878901, -0.18168294, -0.04328118, -0.56109606, 1.46828932, 0.41587506, -0.11577281, 0.23822130, 0.88324864 },
+    .matrix2 = .{ 0.58047530, -0.06501002, -0.06675683, -0.53353144, 1.23577491, 0.25062221, -0.17977227, 0.28380694, 0.61110271 },
+    .model = "All sensors",
+    .illuminant1 = 17,
+    .illuminant2 = 21,
+};
+
 pub const eos5d4 = Profile{
     .matrix1 = .{ 0.73884827, -0.04733766, -0.04691949, -0.49974427, 1.38896980, 0.44938800, -0.12489853, 0.30618377, 0.85563304 },
     .matrix2 = .{ 0.50004575, 0.03217579, -0.06800088, -0.51183452, 1.20453056, 0.25974133, -0.20176320, 0.35029645, 0.57894079 },

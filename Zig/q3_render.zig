@@ -51,6 +51,10 @@ pub fn relativeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bo
 // The closest same-colour sites lie diagonally for green and two steps
 // along each axis for red and blue. Skip missing or marked neighbours.
 pub fn repairDefects(allocator: std.mem.Allocator, raw: []u16, stride: usize) !void {
+    return repairBayer(allocator, raw, stride, 0);
+}
+
+pub fn repairBayer(allocator: std.mem.Allocator, raw: []u16, stride: usize, red: usize) !void {
     const Patch = struct { index: usize, value: u16 };
     var patches: std.ArrayList(Patch) = .empty;
     defer patches.deinit(allocator);
@@ -59,7 +63,7 @@ pub fn repairDefects(allocator: std.mem.Allocator, raw: []u16, stride: usize) !v
         if (sample != 0) continue;
         const x = i % stride;
         const y = i / stride;
-        const green = (x ^ y) & 1 != 0;
+        const green = (x ^ y ^ red ^ (red >> 1)) & 1 != 0;
         const offsets: [4][2]isize = if (green)
             .{ .{ -1, -1 }, .{ 1, -1 }, .{ -1, 1 }, .{ 1, 1 } }
         else

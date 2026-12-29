@@ -193,6 +193,8 @@ package final class EngineFrame: @unchecked Sendable {
         return EngineFrame(base, handle: frame, width: width, height: height, filtered: next)
     }
 
+    package var estimatedColour: Bool { sg_raw_estimated(handle) }
+
     // What As Shot means for this photo.
     package var asShotWhite: WhiteBalance { WhiteBalance(asShot.temperature, asShot.tint) }
 
