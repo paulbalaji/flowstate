@@ -2,21 +2,24 @@
 //! another draw may change the slider or close the panel.
 const std = @import("std");
 const r = @import("mask_range.zig");
-const Canvas = @import("brush.zig").Canvas;
 const m = @import("masks.zig");
 const alloc = std.heap.c_allocator;
 
-extern fn sg_limit_render(handle: *anyopaque, filtered: *?*anyopaque, rgba: [*]const r.Pixel, threshold: u32, settings: *const r.Range, bytes: usize, columns: u32, rows: u32) bool;
+extern fn sg_limit_render(w: u32, h: u32, filtered: *?*anyopaque, rgba: [*]const r.Pixel, threshold: u32, settings: *const r.Range, bytes: usize, columns: u32, rows: u32, handle: **anyopaque, pixels: *[*]const u8, address: *u64) bool;
 extern fn sg_brush_free(handle: *anyopaque) void;
 
 pub const Plane = struct {
     range: r.Range,
-    canvas: Canvas,
+    handle: *anyopaque,
+    address: u64,
+    pixels: []const u8,
+    width: u32,
+    height: u32,
     refs: std.atomic.Value(usize) = .init(1),
 
     pub fn release(self: *Plane) void {
         if (self.refs.fetchSub(1, .acq_rel) == 1) {
-            self.canvas.deinit();
+            sg_brush_free(self.handle);
             alloc.destroy(self);
         }
     }
@@ -25,33 +28,42 @@ pub const Plane = struct {
 const Cache = struct {
     width: u32,
     height: u32,
-    filtered: ?*anyopaque = null,
     recent: [4]?*Plane = @splat(null),
 
-    fn draw(self: *Cache, guide: r.Guide, range: r.Range) !*Plane {
+    fn draw(self: *Cache, guide: r.Guide, range: r.Range, filtered: *?*anyopaque) !*Plane {
         for (self.recent) |entry| {
             const plane = entry orelse continue;
             if (std.meta.eql(plane.range, range)) return plane;
         }
         // Bound spare planes by the same 256 MiB as gradient weights.
-        const slots = std.math.clamp((128 << 20) / guide.rgba.len, 1, self.recent.len);
+        const slots = std.math.clamp((256 << 20) / guide.rgba.len, 1, self.recent.len);
         if (self.recent[slots - 1]) |old| old.release();
         self.recent[slots - 1] = null;
         const plane = try alloc.create(Plane);
         errdefer alloc.destroy(plane);
-        plane.* = .{ .canvas = try Canvas.init(self.width, self.height, null), .range = range };
-        errdefer plane.canvas.deinit();
-        const threshold = if (self.filtered == null) guide.threshold() else 0;
-        if (!sg_limit_render(plane.canvas.handle, &self.filtered, guide.rgba.ptr, threshold, &range, @sizeOf(r.Range), r.columns(self.width), r.columns(self.height))) return error.Metal;
+        var pixels: [*]const u8 = undefined;
+        var address: u64 = undefined;
+        var handle: *anyopaque = undefined;
+        const threshold = if (filtered.* == null) guide.threshold() else 0;
+        if (!sg_limit_render(self.width, self.height, filtered, guide.rgba.ptr, threshold, &range, @sizeOf(r.Range), r.columns(self.width), r.columns(self.height), &handle, &pixels, &address)) return error.Metal;
+        plane.* = .{ .width = self.width, .height = self.height, .range = range, .address = address, .handle = handle, .pixels = pixels[0..guide.rgba.len] };
         std.mem.copyBackwards(?*Plane, self.recent[1..slots], self.recent[0 .. slots - 1]);
         self.recent[0] = plane;
         return plane;
     }
 };
 
+pub export fn sg_limits_bytes(cache: ?*const Cache) usize {
+    const c = cache orelse return 0;
+    var bytes: usize = 0;
+    for (c.recent) |entry| if (entry) |plane| {
+        bytes += plane.pixels.len;
+    };
+    return bytes;
+}
+
 pub export fn sg_limits_release(cache: *Cache) void {
     for (cache.recent) |entry| if (entry) |plane| plane.release();
-    if (cache.filtered) |buffer| sg_brush_free(buffer);
     alloc.destroy(cache);
 }
 
@@ -74,9 +86,13 @@ pub export fn sg_limits_bind(set: *m.Set, slot: *?*Cache, width: u32, height: u3
     const planes = set.owner.allocator().alloc(?*Plane, set.masks.len) catch return false;
     @memset(planes, null);
     set.limits = planes;
+    // Share the filtered guide across this draw only. Subsequent edits
+    // to exposure and geometry reuse the finished byte planes.
+    var filtered: ?*anyopaque = null;
+    defer if (filtered) |buffer| sg_brush_free(buffer);
     for (set.masks, planes) |mask, *item| {
         const range = mask.limit orelse continue;
-        const plane = cache.draw(guide, range) catch return false;
+        const plane = cache.draw(guide, range, &filtered) catch return false;
         _ = plane.refs.fetchAdd(1, .monotonic);
         item.* = plane;
     }

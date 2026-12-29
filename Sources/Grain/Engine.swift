@@ -110,10 +110,10 @@ package final class EngineFrame: @unchecked Sendable {
 
     // Bind the strokes while this private decode still has its original samples.
     // Export can then replace those samples in place without keeping a second RAW.
-    static func forExport(_ raw: Data, edits: Edits, imaging: Imaging) throws -> (EngineFrame, MaskSet?) {
+    static func forExport(_ raw: Data, edits: Edits, imaging: Imaging, prepared: MaskSet? = nil) throws -> (EngineFrame, MaskSet?) {
         let frame = try EngineFrame(raw)
         try Imaging.checkMemory(frame.width, frame.height, memory: imaging.memory)
-        let masks = try imaging.brushMasks(edits, on: frame)
+        let masks = try prepared ?? imaging.brushMasks(edits, on: frame)
         let colour = edits.rawColour
         if colour.amount > 0 {
             try Task.checkCancellation()
@@ -1089,9 +1089,17 @@ extension EngineQueue {
         if let pan, pan.source != photo.renderID || pan.edits != photo.edits || pan.edits.masks?.book !== photo.edits.masks?.book {
             endPan()
         }
-        // A limited mask needs the finished picture even for a single tile.
-        // Share it across neighbouring requests, still verifying each read.
-        if let masks = photo.edits.masks, masks.needsPlane {
+        // With the original guide, native detail can read the same limit
+        // planes as Fit. A crop must not retain the entire finished image.
+        var prepared: MaskSet?
+        if photo.isRaw, let masks = photo.edits.masks, masks.limited, masks.book == nil,
+           let maskGuide, maskGuide.matches(photo) {
+            if decoded(photo.digest) != nil, try Imaging.digest(photo.url) != photo.digest {
+                endPan()
+                throw Failure.changedOriginal
+            }
+            prepared = try maskGuide.prepared(masks)
+        } else if let masks = photo.edits.masks, masks.needsPlane {
             if panning || masks.limited, let image = pan?.painted {
                 do {
                     guard try Imaging.digest(photo.url) == photo.digest else { throw Failure.changedOriginal }
@@ -1150,7 +1158,7 @@ extension EngineQueue {
         }
         let box = sg_region(x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
         var pixels = Data(count: box.width * box.height * 8)
-        let result = try photo.edits.withEngineSettings(edge: 0, raw: camera != nil) { develop in
+        let result = try photo.edits.withEngineSettings(edge: 0, raw: camera != nil, prepared: prepared) { develop in
             pixels.withUnsafeMutableBytes { buffer in
                 let target = buffer.bindMemory(to: UInt16.self).baseAddress
                 let samples = finished?.repaired?.samples ?? finished?.samples

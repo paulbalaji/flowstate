@@ -16,6 +16,7 @@ typedef struct {
 typedef struct sg_limit_cache sg_limit_cache;
 bool sg_masks_limited(const struct sg_masks *set);
 bool sg_limits_bind(struct sg_masks *set, sg_limit_cache **cache, uint32_t width, uint32_t height, const uint8_t *rgba);
+size_t sg_limits_bytes(const sg_limit_cache *cache);
 void sg_limits_release(sg_limit_cache *cache);
 bool sg_mask_pick(const sg_mask_view *, const uint8_t *rgba, sg_mask_point start, sg_mask_point end, float rgb[3]);
 

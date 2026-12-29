@@ -456,16 +456,19 @@ static id<MTLBuffer> coverage(void *handle) { return ((__bridge SGBrush *)handle
 
 // The guide belongs to one unedited source. Each finished coverage buffer
 // can be used by the Metal preview and by the CPU renderer without a copy.
-bool sg_limit_render(void *handle, void **filtered, const void *rgba, uint32_t threshold,
-                     const void *settings, size_t bytes, uint32_t columns, uint32_t rows) {
+bool sg_limit_render(uint32_t w, uint32_t h, void **filtered, const void *rgba, uint32_t threshold,
+                     const void *settings, size_t bytes, uint32_t columns, uint32_t rows,
+                     void **handle, const uint8_t **pixels, uint64_t *address) {
     @autoreleasepool {
-        SGBrush *b = (__bridge SGBrush *)handle;
+        if (!sg_metal_library()) return false;
         id<MTLBuffer> guide = (__bridge id<MTLBuffer>)*filtered;
-        uint32_t w = b->width, h = b->height;
         size_t area = (size_t)w * h;
+        SGBrush *b = [SGBrush new];
+        b->mask = [library.device newBufferWithLength:area options:MTLResourceStorageModeShared];
+        id<MTLBuffer> weights = [library.device newBufferWithLength:2 * area options:MTLResourceStorageModePrivate];
         id<MTLBuffer> fits = [library.device newBufferWithLength:16ull * columns * rows options:MTLResourceStorageModePrivate];
-        if (!fits) return false;
-        id<MTLCommandBuffer> command = [b->queue commandBuffer];
+        if (!fits || !weights || !b->mask) return false;
+        id<MTLCommandBuffer> command = [nativeQueue commandBuffer];
         id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
         if (!encoder) return false;
         uint32_t size[] = {w,h}, grid[] = {columns,rows};
@@ -484,7 +487,7 @@ bool sg_limit_render(void *handle, void **filtered, const void *rgba, uint32_t t
                 [encoder setBytes:&threshold length:sizeof(threshold) atIndex:2];
             } else {
                 [encoder setBuffer:guide offset:0 atIndex:0];
-                [encoder setBuffer:b->mask offset:0 atIndex:1];
+                [encoder setBuffer:i == 3 ? b->mask : weights offset:0 atIndex:1];
                 if (i == 1) {
                     count = MTLSizeMake(area, 1, 1);
                     group = MTLSizeMake(256, 1, 1);
@@ -502,6 +505,9 @@ bool sg_limit_render(void *handle, void **filtered, const void *rgba, uint32_t t
         [command waitUntilCompleted];
         if (command.status != MTLCommandBufferStatusCompleted) return false;
         if (!*filtered) *filtered = (__bridge_retained void *)guide;
+        *pixels = b->mask.contents;
+        *address = b->mask.gpuAddress;
+        *handle = (__bridge_retained void *)b;
         return true;
     }
 }

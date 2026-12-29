@@ -480,11 +480,13 @@ Changes localChanges(device const Selection *s, uint2 pixel, uint sliders) {
             continue;
         }
         float v;
-        if (c.kind == 7) {
+        if (c.kind == 7 || c.kind == 8) {
             device const BrushSample &brush = *reinterpret_cast<device const BrushSample *>(&c);
             uint2 q = pixel;
             if (c.values[3] > 0) q = uint2((float2(pixel) + .5f) * float2(c.values[3], c.values[4]));
-            v = float(brush.weights[q.y * brush.width + q.x]) * (1.f / 65535.f);
+            uint index = q.y * brush.width + q.x;
+            v = c.kind == 8 ? float(reinterpret_cast<device const uchar *>(brush.weights)[index]) * (1.f / 255.f)
+                            : float(brush.weights[index]) * (1.f / 65535.f);
         } else if (c.kind == 4) {
             v = weight;
             weight = parent;
@@ -2627,8 +2629,7 @@ struct Range {
     packed_float3 picks[5];
 };
 
-// Cache as the same 16-bit plane used by Brush. Changing local edits
-// or the underlying gradient needs no new comparison with the guide.
+// Keep full precision through the fit. Only the final coverage is packed.
 kernel void rangeWeights(device const uchar4 *guide [[buffer(0)]], device ushort *dst [[buffer(1)]],
                          constant Range &r [[buffer(2)]], uint i [[thread_position_in_grid]]) {
     float3 rgb = float3(guide[i].rgb);
@@ -2689,7 +2690,7 @@ kernel void rangeFit(device const uchar4 *guide [[buffer(0)]], device const usho
     fits[p.y*grid.x+p.x] = float4(slope,fraction - dot(slope,mean));
 }
 
-kernel void rangeRefine(device const uchar4 *guide [[buffer(0)]], device ushort *weights [[buffer(1)]],
+kernel void rangeRefine(device const uchar4 *guide [[buffer(0)]], device uchar *weights [[buffer(1)]],
                         device const float4 *fits [[buffer(2)]], constant uint2 &grid [[buffer(3)]],
                         uint2 p [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
     uint2 lo = p / rangeStep, hi = min(lo + 1, grid - 1);
@@ -2698,5 +2699,5 @@ kernel void rangeRefine(device const uchar4 *guide [[buffer(0)]], device ushort 
     float4 model = mix(mix(fits[a+lo.x],fits[a+hi.x],t.x),mix(fits[b+lo.x],fits[b+hi.x],t.x),t.y);
     uint i = p.y*size.x+p.x;
     float w = dot(float4(float3(guide[i].rgb),1),model);
-    weights[i] = ushort(round(saturate(w)*65535.f));
+    weights[i] = uchar(round(saturate(w)*255.f));
 }

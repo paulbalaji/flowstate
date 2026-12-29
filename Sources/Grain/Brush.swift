@@ -75,7 +75,13 @@ package final class BrushGuide: @unchecked Sendable {
         earlierProRAW = photo?.edits.earlierProRAW == true
     }
 
-    deinit { if let limits { sg_limits_release(limits) } }
+    deinit {
+        if let limits {
+            let bytes = UInt64(sg_limits_bytes(limits))
+            sg_limits_release(limits)
+            PhotoBudget.detail(from: bytes, to: 0)
+        }
+    }
 
     package func matches(_ photo: Photo) -> Bool {
         digest == photo.digest && earlierProRAW == (photo.edits.earlierProRAW == true)
@@ -90,9 +96,14 @@ package final class BrushGuide: @unchecked Sendable {
     func bind(_ set: OpaquePointer, book: BrushBook?, live: OpaquePointer? = nil) throws {
         defer { withExtendedLifetime(book) {} }
         if sg_masks_limited(set) {
-            guard let rgba, lock.withLock({ sg_limits_bind(set, &limits, UInt32(width), UInt32(height), rgba) }) else {
-                throw Failure("Could not match the mask to the original photo.")
+            let bound = lock.withLock {
+                guard let rgba else { return false }
+                let before = UInt64(sg_limits_bytes(limits))
+                let ok = sg_limits_bind(set, &limits, UInt32(width), UInt32(height), rgba)
+                PhotoBudget.detail(from: before, to: UInt64(sg_limits_bytes(limits)))
+                return ok
             }
+            guard bound else { throw Failure("Could not match the mask to the original photo.") }
         }
         guard sg_brush_bind(set, book?.handle, UInt32(width), UInt32(height), rgba, live) else {
             throw Failure("Could not draw the saved masks.")

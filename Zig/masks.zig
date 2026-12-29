@@ -341,7 +341,7 @@ pub const Layer = struct {
     mask: *const Mask,
     plane: Plane,
     scale: f32,
-    match: []const u16 = &.{},
+    match: []const u8 = &.{},
 
     fn weight(self: *const Layer, i: usize) f32 {
         return self.scale * self.coverage(i);
@@ -350,7 +350,7 @@ pub const Layer = struct {
     pub fn coverage(self: *const Layer, i: usize) f32 {
         const value = self.plane.at(i);
         const shape = if (self.mask.invert) 1 - value else value;
-        return if (self.match.len == 0) shape else shape * (@as(f32, @floatFromInt(self.match[i])) * (1.0 / 65535.0));
+        return if (self.match.len == 0) shape else shape * (@as(f32, @floatFromInt(self.match[i])) * (1.0 / 255.0));
     }
 };
 
@@ -470,11 +470,11 @@ pub const Set = struct {
     owner: std.heap.ArenaAllocator = .init(std.heap.page_allocator),
     storage: std.heap.ArenaAllocator = .init(std.heap.page_allocator),
 
-    pub fn match(self: *const Set, index: usize, grid: Grid) !*const brush.Canvas {
+    pub fn match(self: *const Set, index: usize, grid: Grid) !*const limits.Plane {
         if (index >= self.limits.len) return invalid;
         const plane = self.limits[index] orelse return invalid;
-        if (plane.canvas.width != grid.width or plane.canvas.height != grid.height) return invalid;
-        return &plane.canvas;
+        if (plane.width != grid.width or plane.height != grid.height) return invalid;
+        return plane;
     }
 
     pub fn deinit(self: *Set) void {

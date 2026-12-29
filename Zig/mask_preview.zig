@@ -4,7 +4,7 @@ const std = @import("std");
 const m = @import("masks.zig");
 const d = @import("develop.zig");
 const tone = @import("develop_tone.zig");
-const Kind = enum(u32) { header, linear, radial, begin, end, adjust, mask, brush };
+const Kind = enum(u32) { header, linear, radial, begin, end, adjust, mask, brush, limit };
 const Packet = extern struct {
     kind: Kind,
     count: u32 = 0,
@@ -77,10 +77,9 @@ pub const Commands = struct {
             // Complete the inversion before multiplying by the limit.
             if (mask.limit != null) {
                 if (index >= set.limits.len) return error.InvalidMask;
-                const match = set.limits[index] orelse return error.InvalidMask;
-                const plane = &match.canvas;
+                const plane = set.limits[index] orelse return error.InvalidMask;
                 try self.brushes.append(pages, plane.handle);
-                var limit = Packet{ .kind = .brush, .count = plane.width, .op = 2, .flags = if (mask.invert) 2 else 0 };
+                var limit = Packet{ .kind = .limit, .count = plane.width, .op = 2, .flags = if (mask.invert) 2 else 0 };
                 limit.values[1..3].* = @bitCast(plane.address);
                 if (plane.width != w or plane.height != h) {
                     limit.values[3] = @as(f32, @floatFromInt(plane.width)) / @as(f32, @floatFromInt(w));

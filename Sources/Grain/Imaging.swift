@@ -462,7 +462,8 @@ package actor Imaging {
         }
     }
 
-    init(sharingContextWith worker: Imaging) {
+    init(sharingContextWith worker: Imaging, guide: BrushGuide? = nil) {
+        activeGuide = guide
         engine = EngineQueue(previews: worker.previews)
         frames = OSAllocatedUnfairLock(initialState: [:])
         unreadable = OSAllocatedUnfairLock(initialState: [])
@@ -1255,7 +1256,7 @@ package actor Imaging {
                     let guide = record.limited && activeGuide?.matches(photo) == true ? activeGuide : nil
                     return try develop(painted, edits: edits, edge: edge, prepared: guide?.prepared(record))
                 }
-                return try exportFrame(photo, edge: edge, format: .RGBA8).image
+                return try exportFrame(photo, edge: edge, format: .RGBA8, guide: activeGuide).image
             }
             if photo.isRaw {
                 // Grid after Apply needs the same RAW adjustments as Try, even with a saved default.
@@ -1388,14 +1389,18 @@ package actor Imaging {
     }
 
     nonisolated func exportFrame(_ photo: Photo, edge: Int, format: CIFormat, outputSpace: CGColorSpace = Imaging.rgb,
-                                 includeCredit: Bool? = nil) throws -> (image: CGImage, metadata: [CFString: Any]) {
+                                 includeCredit: Bool? = nil, guide: BrushGuide? = nil) throws -> (image: CGImage, metadata: [CFString: Any]) {
         try Task.checkCancellation()
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
         if photo.isRaw {
             let ((frame, masks), metadata) = try autoreleasepool {
                 let data = try Self.verifiedOriginal(photo)
                 let metadata = includeCredit.map { photo.deliveryProperties(includeCredit: $0, raw: data) } ?? [:]
-                return (try EngineFrame.forExport(data, edits: photo.edits, imaging: self), metadata)
+                let prepared: MaskSet?
+                if let record = photo.edits.masks, record.limited, let guide, guide.matches(photo) {
+                    prepared = try guide.prepared(record)
+                } else { prepared = nil }
+                return (try EngineFrame.forExport(data, edits: photo.edits, imaging: self, prepared: prepared), metadata)
             }
             try Task.checkCancellation()
             let image = try frame.repaired(photo.edits.repairs).image(photo.edits, edge: edge, geometryOnly: false, prepared: masks)
@@ -1506,7 +1511,9 @@ extension Imaging {
     }
 
     package func nativeImage(_ photo: Photo, rect: CGRect, pan: Bool = false) async throws -> CGImage? {
-        let release = await startPhoto(photo, .screen, bytesPerPixel: 48)
+        // Detail is the visible canvas too. Keep its turn between moves
+        // so export avoids competing with the next full-frame mask draw.
+        let release = await startCanvas(photo, bytesPerPixel: 48)
         defer { release() }
         try checkDetailMemory(photo, rect: rect)
         let image = try await engine.region(photo, rect: rect, imaging: self, picture: activeOriginal(photo), panning: pan)
