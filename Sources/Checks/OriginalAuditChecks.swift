@@ -276,6 +276,21 @@ extension Checks {
         try expect(rejoined.count == 2 && reopened.count == 2 && (rejoined + reopened).allSatisfy {
             $0.digest == accepted && $0.capture == photo.capture
         }, "Locate accepts the verified DNG rewrite for both versions without changing Reset")
+        // Remove DateTimeOriginal from the fixture's four-entry EXIF directory.
+        var undated = noon
+        guard let tag = undated.range(of: Data([3, 0x90, 2, 0, 20, 0, 0, 0])) else { throw Failure("Missing EXIF date") }
+        let at = tag.lowerBound
+        undated[at - 14] = 3
+        undated.replaceSubrange(at..<at + 28, with: noon[at + 12..<at + 40])
+        try undated.write(to: target, options: .atomic)
+        let removed = try await audit.review(rejoined, verifyAll: true)
+        let acceptedDateRemoval = try db.acceptDNGUpdates(removed.updates, for: rejoined)
+        var pairOptions = ExportOptions()
+        pairOptions.format = .both
+        pairOptions.longEdge = 1024
+        let result = try await engine.deliver(pairOptions.plan([acceptedDateRemoval[0]])[0], folder: elsewhere, options: pairOptions)
+        try expect(try result.written.count == 2 && result.warnings == [photo.name + " has no capture time. Exported an unchanged copy."] &&
+                   Data(contentsOf: moved) == undated, "Export names a RAW copy missing the project's date after Check Originals")
         bytes[field.lowerBound] = 0x20
         try bytes.write(to: file, options: .atomic)
         let interrupted = try await audit.review(saved, verifyAll: true)

@@ -396,6 +396,7 @@ package struct DeliveryReport: Sendable {
         var digest = SHA256.hash(data: data)
         var expected = PreviewKey.hex(digest)
         var correcting = false
+        var missingTime = false
         if output.kind == .original {
             guard output.source.matchesAcceptedBytes(data, hash: expected) else { throw Failure.changedOriginal }
             Imaging.recordBaseline(output.source, data)
@@ -403,6 +404,9 @@ package struct DeliveryReport: Sendable {
             // then needs a write too, but repeating the same correction doesn’t.
             if let time = Photo.rawCapture(data) {
                 correcting = output.source.hasRawClock && time != output.source.displayCapture
+            } else if output.source.hasRawClock, Imaging.details(output.source.url, bytes: data)?.capture.isEmpty == true {
+                // A metadata rewrite removed the field. There is no date to overwrite.
+                missingTime = true
             } else {
                 correcting = output.source.correctedCapture != nil
             }
@@ -489,6 +493,7 @@ package struct DeliveryReport: Sendable {
         if case .kept = previous { retainedPrevious = true }
         replaced[url] = previous?.note
         if output.kind != .original { renderedFile = RenderedFile(url, stamp: published, digest: expected) }
+        if missingTime { warnings.append("\(output.name) has no capture time. Exported an unchanged copy.") }
         if correcting && !corrected { warnings.append("\(output.name) couldn’t take the corrected time. Exported an unchanged copy.") }
         written.append(url)
     }

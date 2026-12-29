@@ -99,7 +99,7 @@ Scripts/zig.sh render -- --relink Shoot.flowstate /old/IMG_01.dng /new/Selects/I
 
 From 0.11.0, RAW copies carry the corrected capture time in the EXIF date fields. Matching modification and digitisation dates move with it. Separate conversion dates, fractions of a second, time zones, GPS and embedded edits stay as recorded.
 Before publishing the copy, flowstate reads the time back and checks every other byte against the original. If verification fails it exports the original bytes and names the file in the summary.
-Locate, Import, Check Originals and Replace can recognise a RAW by restoring the imported time for the checksum, or a supported DNG by its picture checksum. Check Originals reports damage to a previously valid date. A DNG that arrived with a broken date can still pass a picture check after a metadata rewrite.
+Locate, Import, Check Originals and Replace can recognise a RAW by restoring the imported time for the checksum, or a supported DNG by its picture checksum. Check Originals reports damage to a previously valid date. If a metadata edit removes the date, the project keeps its time and Export names the unchanged RAW copy. A DNG that arrived with a broken date can still pass a picture check after a metadata rewrite.
 If Add stopped before it could check the whole file, Check Originals marks the photo as unfinished. Replace uses the same evidence as Locate to protect it.
 Replace checks every original that shares a DNG picture checksum. For other RAWs, it rules out photos with different camera settings or fractions of a second, then checks each remaining time once. Missing settings never rule out a photo.
 When two originals differ only in their clocks, both must still be in place before Replace will overwrite a copy.
