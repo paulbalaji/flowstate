@@ -1,7 +1,7 @@
 import CoreGraphics
 import CryptoKit
 import Foundation
-import Grain
+@testable import Grain
 import ImageIO
 
 extension Checks {
@@ -45,27 +45,27 @@ extension Checks {
         finished.edits.tint = -12
         for previous in [nil, Edits()] as [Edits?] {
             let batch = try negative.edits.applying(to: [finished, raw], fromRaw: true, groups: [.whiteBalance, .exposure], previous: previous)
-            try expect(batch.skipped == 1 && batch.edits[0].white == nil && batch.edits[0].warmth == 300 &&
-                       batch.edits[0].tint == -12 && batch.edits[0].exposure == 1 && batch.edits[1].white == negative.edits.white,
+            try expect(batch.skipped == 1 && batch.changes[0].edits.white == nil && batch.changes[0].edits.warmth == 300 &&
+                       batch.changes[0].edits.tint == -12 && batch.changes[0].edits.exposure == 1 && batch.changes[1].edits.white == negative.edits.white,
                        "mixed sync keeps the JPEG balance while transferring compatible edits")
             var offline = Edits()
             offline.tint = 12
             offline.exposure = 0.5
             let pending = try offline.applying(to: [negative], fromRaw: true, groups: [.whiteBalance, .exposure], previous: previous)
-            try expect(pending.skipped == 1 && pending.edits[0].white == negative.edits.white &&
-                       pending.edits[0].tint == nil && pending.edits[0].exposure == 0.5,
+            try expect(pending.skipped == 1 && pending.changes[0].edits.white == negative.edits.white &&
+                       pending.changes[0].edits.tint == nil && pending.changes[0].edits.exposure == 0.5,
                        "sync and paste leave unresolved RAW white balance on its original")
             let reverse = try finished.edits.applying(to: [negative], fromRaw: false, groups: [.whiteBalance], previous: previous)
-            try expect(reverse.skipped == 1 && reverse.edits[0].white == negative.edits.white,
+            try expect(reverse.skipped == 1 && reverse.changes[0].edits.white == negative.edits.white,
                        "mixed sync leaves the RAW balance alone")
         }
         var cooler = negative.edits
         cooler.white?.temperature = 3900
         let loaded = try negative.edits.applying(to: [raw], fromRaw: true, groups: [], previous: cooler,
                                                  asShot: { _ in WhiteBalance(4700, -20) })
-        try expect(loaded.edits[0].white == WhiteBalance(4100, -20), "Temp keeps another RAW’s As Shot tint")
+        try expect(loaded.changes[0].edits.white == WhiteBalance(4100, -20), "Temp keeps another RAW’s As Shot tint")
         let unknown = try negative.edits.applying(to: [raw], fromRaw: true, groups: [], previous: cooler)
-        try expect(unknown.skipped == 1 && unknown.edits[0] == raw.edits, "skip Temp if the other tint is unknown")
+        try expect(unknown.skipped == 1 && unknown.changes[0].edits == raw.edits, "skip Temp if the other tint is unknown")
         try expect(try await engine.prepareEngine(raw) == .failed(unsupported), "a file the engine cannot read is reported as unsupported")
         try await checkRefused(raw, reason: unsupported, engine: engine, folder: folder)
 
@@ -887,22 +887,6 @@ extension Checks {
             }
         }
         try expect(picked > 0, "\(name) eyedropper makes \(picked) areas neutral")
-        if photo.proRAWColour == true {
-            var earlier = photo
-            earlier.edits.earlierProRAW = true
-            let point = CGPoint(x: 0.2, y: 0.2)
-            do {
-                guard case .white(let white) = try await engine.meter(earlier, point: point) else {
-                    throw Failure("FAIL Colour (earlier) eyedropper")
-                }
-                earlier.edits.white = white
-                let cast = try patch(await engine.preview(earlier, edge: 2048), at: point)
-                try expect((cast.max() ?? 255) - (cast.min() ?? 0) <= 4,
-                           "Colour (earlier) eyedropper leaves a neutral patch, got \(cast)")
-            } catch where error.localizedDescription.hasPrefix("That area") {
-                print("Colour (earlier) eyedropper: \(error.localizedDescription)")
-            }
-        }
         photo.edits.turns = 0
         photo.edits.crop = .original
         for balance in [false, true] {

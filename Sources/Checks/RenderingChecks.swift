@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
-import Grain
-import GrainZig
+@testable import Grain
 import ImageIO
 import SQLite3
 
@@ -23,6 +22,112 @@ extension Checks {
         try await thirdVersionChecks(folder)
         try await laterVersionChecks(folder)
         try await updateListChecks(folder)
+        try await eighthVersionChecks(folder)
+        try await phoneUpdateChecks(folder)
+    }
+
+    private static func eighthVersionChecks(_ root: URL) async throws {
+        let manager = FileManager.default
+        for version in [6, 7] {
+            let folder = root.appending(path: "From \(version)")
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appending(path: "Project.flowstate"), source = folder.appending(path: "Print.jpg")
+            try fixture(at: source, stripes: true)
+            let original = try await Imaging(previews: folder).ingest(source)
+            var photos = [original, original.copyVersion()]
+            photos[1].edits.exposure = -1
+            var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any] ?? [:]
+            fields["url"] = folder.appending(path: "Camera.dng").absoluteString
+            for (iso, amount) in [(6400, 25), (6399, 25), (6400, 0), (12800, 1)] {
+                fields["exif"] = ["iso": iso]
+                var copy = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields)).copyVersion()
+                copy.edits = .rawDefaults
+                copy.edits.finishing?.chroma = Double(amount)
+                photos.append(copy)
+            }
+            fields["exif"] = nil
+            var unknown = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+            unknown.edits = .rawDefaults
+            photos.append(unknown)
+            try Catalogue.project(file, cache: folder, create: true).save(photos)
+            try run(file, "UPDATE photos SET rendering='{\"version\":\(version)}'")
+            let db = try Catalogue.project(file, cache: folder, rendering: 8)
+            let old = try db.load()
+            let viewer = Imaging(previews: db.previews)
+            try await viewer.keepPreview(old[1])
+            let away = folder.appending(path: "Away.jpg")
+            try manager.moveItem(at: source, to: away)
+            let updated = try db.loadUpdated()
+            try expect(db.upgrade?.slots == [1, 2, 5],
+                       "v\(version) to 8 lists darkened and high ISO copies with Colour Noise while offline, got \(db.upgrade?.slots.sorted() ?? [])")
+            try expect(zip(old, updated).allSatisfy { Imaging.key($0, "grid") != Imaging.key($1, "grid") },
+                       "use fresh preview keys even when ISO is unknown")
+            let grid = Imaging(previews: db.previews)
+            let disconnected = try await grid.thumbnail(updated[1])
+            try expect(disconnected.outdated, "keep the earlier darkened picture while its drive is away")
+            try manager.moveItem(at: away, to: source)
+            let connected = try await grid.thumbnail(updated[1])
+            try expect(!connected.outdated, "redraw the darkened picture when its drive returns")
+            await grid.tilesSaved()
+            var edited = updated[2]
+            edited.edits.finishing?.chroma = 0
+            try db.save([edited, updated[5].copyVersion()])
+            let reopened = try db.loadUpdated()
+            try expect(reopened.count == photos.count + 1 && db.upgrade?.slots == [1, 2, 5],
+                       "reopening keeps the review fixed at upgrade, excluding later copies")
+            let backups = try manager.contentsOfDirectory(atPath: folder.path).filter { $0.contains("before v") }
+            try expect(backups.count == 1 && reopened.allSatisfy { $0.renderingVersion == 8 && $0.rendering?.earlier?.version == version },
+                       "one backup and one step from v\(version) to 8")
+            let bytes = try Data(contentsOf: file)
+            do {
+                _ = try Catalogue.project(file, cache: folder, rendering: version)
+                throw Failure("An older build opened the project")
+            } catch {
+                try expect(error.localizedDescription == "Made with a newer version of flowstate. Update to open it." &&
+                           (try Data(contentsOf: file)) == bytes, "v\(version) refuses v8 without changing it")
+            }
+        }
+    }
+
+    private static func phoneUpdateChecks(_ root: URL) async throws {
+        let folder = root.appending(path: "Phone")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let source = folder.appending(path: "Seed.jpg")
+        try fixture(at: source, stripes: true)
+        let seed = try await Imaging(previews: folder).ingest(source)
+        var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(seed)) as? [String: Any] ?? [:]
+        fields["url"] = folder.appending(path: "Offline.dng").absoluteString
+        fields["camera"] = "iPhone 18 Pro"
+        var phone = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        phone.edits = .rawDefaults
+        phone.edits.exposure = 0.7
+        var crop = phone.copyVersion()
+        crop.edits = .rawDefaults
+        crop.edits.crop = .square
+        var saved = phone.copyVersion()
+        saved.edits = .rawDefaults
+        saved.snapshots = [.init(name: "Print", edits: phone.edits)]
+        let photos = [phone, crop, saved, phone.copyVersion(), crop.copyVersion()]
+        for version in [6, 7] {
+            let file = folder.appending(path: "Phone \(version).flowstate")
+            try Catalogue.project(file, cache: folder, create: true).save(photos)
+            try run(file, "UPDATE photos SET rendering='{\"version\":\(version)}'")
+            if version == 7 {
+                try run(file, """
+                    UPDATE photos SET record=json_set(record,'$.proRAWColour',json('true'));
+                    UPDATE photos SET record=json_set(record,'$.edits.earlierProRAW',json('true')) WHERE rowid IN (1,2);
+                    UPDATE photos SET record=json_set(record,'$.snapshots[0].edits.earlierProRAW',json('true')) WHERE rowid=3;
+                    """)
+            }
+            let db = try Catalogue.project(file, cache: folder, rendering: 8)
+            let updated = try db.loadUpdated()
+            let expected = version == 6 ? Set(photos.indices) : [0, 1, 2]
+            try expect(db.upgrade?.slots == expected, "v\(version) lists offline ProRAW edits, crops and snapshots using the old Colour")
+            try expect(updated.map(\.edits) == photos.map(\.edits) && updated.map(\.snapshots) == photos.map(\.snapshots),
+                       "ProRAW keeps every edit and snapshot")
+            try expect(try text(file, "SELECT count(*) FROM photos WHERE record LIKE '%earlierProRAW%' OR record LIKE '%proRAWColour%'") == "0",
+                       "the ProRAW marker is gone from the saved project")
+        }
     }
 
     // What each update changes, compared with earlier exports. docs/zig.md has the method.
@@ -67,7 +172,7 @@ extension Checks {
         add(1, jpeg, "a turn", false) { $0.turns = 1 }
         add(1, jpeg, "a square crop", false) { $0.crop = .square }
         add(1, jpeg, "a crop", false) { $0.framing = inset }
-        add(1, jpeg, "a lower Exposure", false) { $0.exposure = -0.7 }
+        add(1, jpeg, "a lower Exposure", true) { $0.exposure = -0.7 }
         add(1, jpeg, "Contrast", true) { $0.contrast = 1.3 }
         add(1, jpeg, "Tint", true) { $0.tint = 20 }
         add(1, jpeg, "a straightened crop", true) { $0.framing = CropFraming(rect: [0.15, 0.15, 0.8, 0.8], angle: 5) }
@@ -78,7 +183,7 @@ extension Checks {
         add(2, raw, "no edits", true)
         add(2, jpeg, "no edits", false)
         for (name, listed) in [("Standard", false), ("Monochrome", false), ("Vivid", true), ("Soft", true)] { add(2, jpeg, name, listed, profile: name) { $0.basic = BasicEdits() } }
-        add(2, jpeg, "a lower Exposure", false) { $0.exposure = -0.7 }
+        add(2, jpeg, "a lower Exposure", true) { $0.exposure = -0.7 }
         add(2, jpeg, "a higher Exposure", true) { $0.exposure = 0.7 }
         add(2, jpeg, "Contrast", false) { $0.contrast = 1.3 }
         add(2, jpeg, "Vibrance", true) { $0.vibrance = -0.4 }
@@ -126,16 +231,30 @@ extension Checks {
         add(5, both, "Exposure and a crop", false) { $0.exposure = 1; $0.framing = inset }
         for exposure in [-2, 2] {
             add(5, raw, "mask Exposure \(exposure)", true, mask(#""exposure":\#(exposure)"#))
-            add(5, jpeg, "mask Exposure \(exposure)", false, mask(#""exposure":\#(exposure)"#))
+            add(5, jpeg, "mask Exposure \(exposure)", exposure < 0, mask(#""exposure":\#(exposure)"#))
         }
         add(5, both, "mask Contrast", false, mask(#""contrast":60"#))
         // 0.7.0 to 0.9.0
         add(6, both, "other camera", false)
-        add(6, raw, "phone", true)
-        add(6, raw, "phone with edits", false) { $0.exposure = 1 }
-        add(6, jpeg, "phone", false)
-        add(6, raw, "phone Bayer", false)
-        add(6, raw, "phone unknown", false)
+        add(7, jpeg, "lower Exposure", true) { $0.exposure = -0.7 }
+        add(7, raw, "lower Exposure", false) { $0.exposure = -0.7 }
+        add(7, jpeg, "lower mask Exposure", true, mask(#""exposure":-0.7"#))
+        add(7, raw, "lower mask Exposure", false, mask(#""exposure":-0.7"#))
+        add(7, both, "higher mask Exposure", false, mask(#""exposure":0.7"#))
+        add(7, both, "higher Exposure", false) { $0.exposure = 0.7 }
+        // The same gradient at +2 EV and half Amount cancels −1 EV.
+        // At 49% the remaining −0.02 EV still changes the picture.
+        for amount in [50, 49] {
+            add(7, jpeg, "matching masks at \(amount)%", amount == 49) { edits in
+                let shape = #"{"linear":{"start":[0.125,0.25],"end":[0.75,0.875]}}"#
+                edits.masks = MaskRecord(json: #"""
+                {"version":1,"masks":[
+                    {"id":"sky","edits":{"exposure":-1},"components":[{"id":"a","shape":\#(shape)}]},
+                    {"id":"copy","amount":\#(amount),"edits":{"exposure":2},"components":[{"id":"b","shape":\#(shape)}]}
+                ]}
+                """#)
+            }
+        }
         let folder = root.appending(path: "Update list"), source = folder.appending(path: "listed.jpg")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         try fixture(at: source, stripes: false)
@@ -143,31 +262,21 @@ extension Checks {
         var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(finished)) as? [String: Any] ?? [:]
         fields["url"] = folder.appending(path: "listed.dng").absoluteString
         let camera = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
-        fields["camera"] = "iPhone 18 Pro"
-        let unknown = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
-        fields["proRAWColour"] = false
-        let bayer = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
-        fields["proRAWColour"] = true
-        let phone = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
-        fields["proRAWColour"] = nil
-        fields["url"] = source.absoluteString
-        let phoneJPEG = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
         // 0.7.0 to 0.9.0. Replay sampled the filtered, repaired RAW.
         let guided = try paintedMask(finished, follow: true)
         let unguided = try paintedMask(finished, follow: false)
         let disabled = try MaskSet.apply(.enable(mask: 0), to: guided).record
         let repair = try repairFixture(#"{"version":1,"orientation":1,"spots":[{"id":"a","mode":"clone","target":[0.2,0.3],"source":[0.5,0.6],"size":0.02}]}"#)
         let invisible = try repairFixture(#"{"version":1,"orientation":1,"spots":[{"id":"a","mode":"clone","target":[0.2,0.3],"source":[0.5,0.6],"size":0.02,"opacity":0}]}"#)
-        add(6, both, "Follow Edges with Heal at zero opacity", false) { $0.masks = guided; $0.repairs = invisible }
-        add(6, both, "Follow Edges alone", false) { $0.masks = guided }
+        // paintedMask lowers Exposure, so version 8 also lists active JPEG brushes.
         add(6, both, "disabled Follow Edges with Heal", false) { $0.repairs = repair; $0.masks = disabled }
-        add(6, both, "plain brush with noise reduction", false) { finish([\.chroma: 70])(&$0); $0.masks = unguided }
-        add(6, raw, "phone with Follow Edges and Heal", true) { $0.repairs = repair; $0.masks = guided }
-        add(6, raw, "phone Bayer Follow Edges", true) { $0.repairs = repair; $0.masks = guided }
         for kind in both {
-            add(6, [kind], "Follow Edges with noise reduction", kind) { finish([\.chroma: 70])(&$0); $0.masks = guided }
-            add(6, [kind], "Follow Edges with Heal", kind) { $0.repairs = repair; $0.masks = guided }
+            add(6, [kind], "Follow Edges with Heal at zero opacity", !kind) { $0.masks = guided; $0.repairs = invisible }
+            add(6, [kind], "Follow Edges alone", !kind) { $0.masks = guided }
+            add(6, [kind], "plain brush with noise reduction", !kind) { finish([\.chroma: 70])(&$0); $0.masks = unguided }
         }
+        add(6, both, "Follow Edges with noise reduction", true) { finish([\.chroma: 70])(&$0); $0.masks = guided }
+        add(6, both, "Follow Edges with Heal", true) { $0.repairs = repair; $0.masks = guided }
         for version in 1..<Rendering.current {
             for kind in both where !examples.contains(where: { $0.version == version && $0.raw == kind }) {
                 throw Failure("Decide which \(kind ? "RAW photos" : "JPEGs") version \(version + 1) changes. Add them to Rendering.updates and an example here.")
@@ -175,13 +284,9 @@ extension Checks {
         }
 
         let photos = examples.enumerated().map { index, example in
-            let apple = example.name.hasPrefix("phone")
-            var photo = example.raw ? (apple ? phone : camera) : (apple ? phoneJPEG : finished)
-            if example.name.hasPrefix("phone Bayer") { photo = bayer }
-            if example.name == "phone unknown" { photo = unknown }
+            var photo = example.raw ? camera : finished
             photo.virtualCopy = "\(index)"
-            photo.edits = apple ? photo.initialEdits : Edits()
-            if apple { photo.snapshots = [.init(name: "As shot", edits: photo.edits)] }
+            photo.edits = Edits()
             example.change(&photo.edits)
             return photo
         }
@@ -197,59 +302,6 @@ extension Checks {
             "\n  \($1.raw ? "RAW" : "JPEG") from version \($1.version) with \($1.name) is \($1.listed ? "missing" : "listed")"
         }
         try expect(wrong.isEmpty, "After update lists the photos whose picture changes, from every version\(wrong.joined())")
-        let phones = updated.filter { $0.proRAWColour == true }
-        let unchanged = updated.filter { $0.proRAWColour == false }
-        try expect(unchanged.count == 2 && unchanged.allSatisfy {
-            $0.edits.earlierProRAW == nil && $0.snapshots?.first?.edits.earlierProRAW == nil
-        }, "Bayer keeps its one starting point, even when Follow Edges changes")
-        guard var deferred = updated.first(where: \.pendingPhoneColour) else { throw Failure("Missing offline phone") }
-        deferred.edits.exposure = 1
-        deferred.resolveColour(true)
-        try expect(deferred.changedPhoneColour && deferred.edits.earlierProRAW == nil &&
-                   deferred.snapshots?.first?.edits.earlierProRAW == true, "Verified colour uses the edits at upgrade")
-        guard phones.count == 3 else { throw Failure("Missing phone records") }
-        let plain = phones[0], edited = phones[1]
-        try expect(phones[2].edits.earlierProRAW == true && phones[2].rendering?.earlier?.version == 6,
-                   "Follow Edges and ProRAW share one update and keep the earlier Colour response")
-        try expect(plain.edits == plain.initialEdits && edited.edits.earlierProRAW == true &&
-                   edited.copyVersion().edits == edited.edits && edited.initialEdits == plain.edits &&
-                   plain.snapshots?.first?.edits.earlierProRAW == true,
-                   "Before and Reset use the new start, edited copies and existing snapshots keep the old one")
-        let pasted = try edited.edits.applying(to: [plain], fromRaw: true, groups: [.profile, .exposure], previous: nil)
-        let synced = try plain.edits.applying(to: [edited], fromRaw: true, groups: [.profile], previous: nil)
-        try expect(pasted.edits.first?.exposure == 1 && pasted.edits.first?.earlierProRAW == nil &&
-                   synced.edits.first?.earlierProRAW == true, "Paste keeps each phone’s starting point")
-        let all = Set(EditGroup.allCases)
-        for (sender, targets) in [(edited, [plain, camera, phoneJPEG, bayer]), (plain, [edited])] {
-            for prior in [nil, Optional(targets[0].edits)] {
-                let applied = try sender.edits.applying(to: targets, fromRaw: true, groups: all, previous: prior)
-                try expect(applied.edits.map(\.earlierProRAW) == targets.map(\.edits.earlierProRAW),
-                           "Previous, Check all and Auto Sync preserve the recipient’s start")
-            }
-        }
-        let xml = """
-        <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-          <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:Highlights2012="-25" c:Shadows2012="15"/>
-        </r:RDF>
-        """
-        let preset = try Preset(url: folder.appending(path: "Light.xmp"), data: Data(xml.utf8), source: SG_XMP)
-        for original in phones {
-            var after = original
-            preset.apply(to: &after)
-            try expect(after.edits.earlierProRAW == original.edits.earlierProRAW &&
-                       after.edits.basic?.highlights == -25 && after.edits.basic?.shadows == 15,
-                       "Lightroom presets adjust Highlights and Shadows on the phone’s saved starting point")
-        }
-        try db.dismissUpgrade()
-        let reopened = try db.loadUpdated()
-        try expect(db.upgrade == nil && reopened.map(\.edits) == updated.map(\.edits), "ProRAW upgrades once")
-        do {
-            _ = try Catalogue.project(file, cache: folder, rendering: 6)
-            throw Failure("Version 6 opened an upgraded project")
-        } catch {
-            try expect(error.localizedDescription == "Made with a newer version of flowstate. Update to open it.",
-                       "0.9.0 refuses the upgraded project")
-        }
     }
 
     // Stands in for the next two updates. Every picture is saved by the app itself, and then the drive is lost.

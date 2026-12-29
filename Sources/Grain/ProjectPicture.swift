@@ -147,10 +147,7 @@ extension Imaging {
             }
             // Until the grid has shown an edit, the photo before it stands in.
             let unedited = files([Self.key(photo, "grid"), Self.key(photo, "embedded")])
-            var edited = photo.edits == photo.initialEdits ? [] : (try? gridKey(photo)).map { files([$0]) } ?? []
-            if let prior = photo.beforeProRAWColour, let key = try? gridKey(prior), let url = file(key) {
-                edited.append(url)
-            }
+            let edited = photo.edits == photo.initialEdits ? [] : (try? gridKey(photo)).map { files([$0]) } ?? []
             return (edited, unedited)
         }
         func thumbnail(_ slot: Int) -> Bool {

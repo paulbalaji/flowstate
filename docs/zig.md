@@ -59,7 +59,11 @@ A covered window can finish a frame before Metal can show it. Fit and Navigator 
 
 Two differences aren't listed: JPEGs decode up to 2 levels differently since 0.4.0, and the project doesn't record transparency.
 
-Version 7 keeps the earlier Colour response on edited ProRAW photos and their saved snapshots. A verified older reduction can rule out Bayer for the Colour change. A linear reduction without a map needs the original, so After update waits for the next verified read and uses the edits saved at upgrade. The choice follows the edits through Undo and virtual copies. It isn’t a setting that Paste or Sync can send. Metering, mask guides and previews start from the response saved with the edit, even when they strip out the adjustments. Before and Reset start fresh. The version alone invalidates saved pictures and reductions. Linear ProRAW reductions now carry the curve, map and any quarter turn already applied to the pixels.
+Version 8 uses one Colour profile for ProRAW. The upgrade reads the version 7 marker on edits and snapshots once for the review, then drops it. Before version 7 the project couldn’t distinguish Bayer from ProRAW, so the review includes both. All adjustments stay unchanged.
+
+Version 8 lists finished pictures with negative Exposure in Basic or across masks with the same selection. Matching masks that cancel out are skipped even when the drive is offline. Earlier versions darkened bright skies by the same factor as shadows.
+
+The review lists RAW photos with Colour Noise on and a saved ISO of 6,400 or higher. This was the lowest ISO in the sample where more than one pixel in 1,000 changed by more than 4 of 255 levels. The estimate can miss changes at lower or unknown ISO. Every preview and reduction therefore uses the new version when redrawn. The list and backup need no original.
 
 ### Saved previews
 
@@ -91,7 +95,7 @@ A mask record is one JSON value for saving, Copy, Sync and Undo. This one darken
 - IDs are unique among siblings and survive moves and edits. A duplicate gets a new one. The first component always starts the selection. A group holds components and no further groups.
 - Add is a union, subtract multiplies by the complement, intersect multiplies. Inverting a linear gradient swaps its ends, as in Lightroom, so the slow part of the falloff changes sides. Everything else inverts to the complement.
 - Masks add their weighted amounts before each stage. `Edits.strength` in [masks.zig](../Zig/masks.zig) converts local Sharpness, Clarity and Dehaze to the global scale first. The factors come from Lightroom sweeps.
-- On RAW photos the Exposure of all masks joins Basic Exposure before white recovery and the camera curve. Recovery still weighs the original sensor values. A finished picture keeps its white point.
+- On RAW photos the Exposure of all masks joins Basic Exposure before white recovery and the camera curve. Recovery still weighs the original sensor values. On finished pictures Basic and masks use the same highlight protection, first for Basic and then for the combined mask amounts.
 - Raising Whites in a mask brightens all tones alike and rolls off at white. Classic gave 1.18 times the light at +25 and 1.37 at +50. Larger amounts are extrapolated.
 - A record from a newer version is locked: keep its bytes and don't edit. If an edit fails, the caller keeps the previous record.
 - An imported mask with one unsupported field is left out whole, with its name and reason, because half a mask is a different edit. Negative Sharpness and local Hue are unsupported.

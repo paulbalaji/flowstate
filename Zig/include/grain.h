@@ -115,7 +115,6 @@ typedef struct {
     double tint;
     bool monochrome;
     bool custom_white;
-    bool earlier_colour; // Keep the starting point of existing ProRAW edits.
     const sg_develop_settings *develop; // NULL for no further edits
     // Asked between Develop stages on the calling thread. NULL never cancels.
     // True makes the render return 9. Discard its output.
@@ -165,6 +164,11 @@ typedef struct {
 } sg_preset_details;
 typedef struct { const char *key; double value; bool adapted; } sg_preset_slider;
 int32_t sg_preset_translate(sg_preset_source source, const uint8_t *bytes, size_t len, sg_preset **out);
+// Convert manual framing once the destination shape is known.
+bool sg_manual_fits(double width, double height, const sg_develop_settings *settings);
+bool sg_exif_mirrored(int64_t tag);
+bool sg_preset_axes(double width, double height, int64_t orientation, double *rotation, double *scale, double *x, double *y);
+bool sg_preset_inset(const sg_preset *preset, double width, double height, int64_t orientation, sg_crop_frame *frame);
 sg_preset_details sg_preset_info(const sg_preset *preset);
 const sg_preset_slider *sg_preset_control(const sg_preset *preset, size_t index);
 const char *sg_preset_requested(const sg_preset *preset, size_t index);
@@ -185,14 +189,9 @@ const char *sg_preset_unavailable_profile(const sg_preset *preset);
 // zero is an explicit reset. Omitted settings retain their default values.
 const char *sg_preset_key(const sg_preset *preset, bool applied, size_t index);
 void sg_preset_release(sg_preset *preset);
-// A photo's edits as Lightroom XMP, released with sg_bytes_free. Null when they
-// cannot be written. Width and height are the sensor's, orientation the
-// original's EXIF tag. The report names what stays behind, or what changed.
-uint8_t *sg_lightroom_xmp(const sg_raw_settings *raw, const char *camera, size_t width, size_t height, uint16_t orientation,
-                          void *context, void (*report)(void *context, bool changed, const char *text), size_t *length);
 // Borrowed packet (size zero if absent), then an owned copy with embedded XMP.
 const uint8_t *sg_dng_packet(const uint8_t *bytes, size_t len, size_t *size);
-uint8_t *sg_dng_embed(const uint8_t *bytes, size_t len, const uint8_t *xml, size_t n, uint16_t orientation, size_t *size);
+uint8_t *sg_dng_embed(const uint8_t *bytes, size_t len, const uint8_t *xml, size_t n, size_t *size);
 
 // Upright opaque ProPhoto RGBA16. Supply output dimensions from
 // sg_develop_size and space for width * height * 4 codes. Exposure and
@@ -202,9 +201,6 @@ enum { SG_COLOUR = 1, SG_MONOCHROME = 2 };
 int32_t sg_raw_profile(const sg_raw_frame *frame, int32_t selection,
                        uint16_t *rgba, size_t width, size_t height,
                        const sg_raw_settings *settings);
-// 1 for a usable Apple map, 0 for an unchanged file, -1 when undecided.
-int32_t sg_proraw_colour(const uint8_t *bytes, size_t len);
-int32_t sg_stored_proraw_colour(const sg_raw_frame *frame);
 // Check potential candidates again with the decoded frame.
 bool sg_raw_needs_fit(const sg_raw_frame *frame, double iso);
 // Same render before delivery with dimension-preserving settings.
@@ -320,7 +316,7 @@ int32_t sg_rgb_reduce(const void *context,
 
 // A file from a supported camera whose picture is cut short.
 bool sg_raw_damaged(const uint8_t *bytes, size_t len);
-bool sg_dng_digest(const uint8_t *bytes, size_t len, uint16_t orientation, uint8_t out[32]);
+bool sg_dng_digest(const uint8_t *bytes, size_t len, uint8_t out[32]);
 
 bool sg_r6_dimensions(const uint8_t *bytes, size_t len, size_t *width, size_t *height);
 const char *sg_iphone_profile_model(const uint8_t *bytes, size_t len);

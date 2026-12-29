@@ -6,14 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**Back up each project before updating.** This update saves one dated **before v8** backup beside the project. Older versions can open a copy of that backup. It won’t include later edits.
+
 ### Added
 
 - In **Settings** or **View → Appearance**, choose **Islands** for separate panels, **Shell** for one continuous frame or **Glow** for edges lit by the photo. In all four appearances, the Navigator outlines the part you see when you zoom in to develop a photo. **Dark** stays the default.
 
 ### Changed
 
-- Full-size RAW exports can finish sooner and use less memory, especially on Macs with 8 GB.
+- When importing presets or catalogue edits, flowstate skips Transform settings that would move the wrong edge or leave empty corners. Presets check the photo after rotation and name up to three photos for each setting left out, with a count of any others. Existing edits keep their framing.
+- With Colour Noise on, skin and cloth have fewer coloured patches in RAW photos taken at very high ISO. Black hair and clothing look less purple. Faint colours no longer change abruptly just above ISO 1600. At 100%, the colour stays in place as you drag the slider.
+- Lowering Exposure in Basic or a mask deepens mid-tones and keeps more colour in bright skies on JPEG, HEIC, PNG and TIFF photos.
+- **After update** immediately lists photos and virtual copies that may look slightly different, even when their drive is away. For RAW photos with Colour Noise on, it uses ISO 6,400 as a guide.
+- iPhone ProRAW photos edited before 0.10.0 now use the new Colour profile and will look different. Your adjustments and snapshots stay as you set them. Open a copy of the backup with your previous version of flowstate to see the old colours.
+- Full-size RAW exports can finish sooner and use less memory.
 - In Library and Export, a white outline marks the current photo. Import shows larger ticks and a stack for photos already in the project. The current photo has a thin grey outline when left out and a white outline when ticked. Export marks the current proof with an eye, shows each result and puts a skip symbol over skipped photos.
+
+### Removed
+
+- **Include edits for Lightroom** in Export. 0.10.0 is the last version that writes these edits. Copies you exported earlier stay as they are. With Original RAW, you can now tick **Include corrected capture time**. It’s off by default, even in earlier presets. To take a finished photo into any editor, export a 16-bit TIFF.
+
+### Fixed
+
+- Lightroom catalogue imports now follow the orientation of turned and mirrored photos, including their crops and offsets. They keep turns made in Classic when the original is available and crops that reach the edge of the photo.
+- Saved presets, Lightroom presets and copied settings now keep each photo’s framing when a change to Rotate, Scale or offsets would zoom in to fill the corners. Scale below 100 now works when all four corners of the crop fit.
+- **Try** keeps the existing crop when it skips a turn. With **Auto Sync**, turning a selection inside or outside Crop turns each photo by the same amount or tells you which settings were left out. A missing original no longer hides that notice.
 
 ## [0.10.0] - 2026-12-29
 

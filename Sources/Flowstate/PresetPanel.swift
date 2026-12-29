@@ -270,7 +270,8 @@ extension Library {
             apply(saved.edits, raw: saved.raw, to: ids, groups: saved.groups, cropSize: saved.cropSize, preset: true,
                   confirmation: saved.edits.masks?.maskWarning ?? "")
         } else {
-            change(ids, editsOnly: true) { preset.apply(to: &$0) }
+            let always = preset.unsupported.filter { $0.hasPrefix("Perspective") }
+            transfer(ids, always: always) { preset.applying(to: $0) }
         }
     }
 

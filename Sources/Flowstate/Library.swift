@@ -267,8 +267,16 @@ final class Library {
     }
 
     func rotateCrop(_ turns: Int) {
-        crop.cancelDrag()
-        cropEdits.turns = Int(sg_rotate(Int32(clamping: cropEdits.turns), Int32(turns)))
+        guard let active else { return }
+        if !cropTool && !sg_sync_selection(workspace, selected.contains(active.id)) {
+            transfer(editTargets) { $0.turning(turns) }
+            return
+        }
+        if cropTool { crop.cancelDrag() }
+        let result = active.turning(turns, draft: cropTool ? cropEdits : nil)
+        if let notice = Preset.transformNotice([(active.name, result.omitted)]) { status = notice }
+        else if cropTool { cropEdits = result.edits }
+        else { saveCrop(active, result.edits, to: selected, queue: false) }
     }
 
     /// The style of the glow whose sliders Develop shows.
@@ -340,7 +348,7 @@ final class Library {
 
     private func cropped(_ photo: Photo, with pending: Edits) -> Edits? {
         var updated = photo.edits
-        updated.apply(pending, groups: [.crop])
+        updated.restoreCrop(pending)
         return updated == photo.edits ? nil : updated
     }
 
@@ -407,7 +415,7 @@ final class Library {
             item.edits = withoutPanel(heldPanel, item.edits)
         }
         guard cropTool, photo.id == current else { return item }
-        if let pendingCrop { item.edits.apply(pendingCrop.edits, groups: [.crop]) }
+        if let pendingCrop { item.edits.restoreCrop(pendingCrop.edits) }
         if showFullFrame { item.edits.showWholePhoto() }
         return item
     }
@@ -509,7 +517,7 @@ final class Library {
         let unread = session.items.indices.filter { session.plan[$0].skip == .unread && !session.excluded.contains(session.items[$0].id) }
         if !unread.isEmpty { readOrientation(of: unread.map { session.items[$0] }) }
         reportSkipped(session.count(.offline, .unreadable), unread: unread.count,
-                      after: "Applied \(preset.name) to \(photoCountLabel(changes.count)).")
+                      after: session.transformNotice ?? "Applied \(preset.name) to \(photoCountLabel(changes.count)).")
         appliedTrial = session
         endTrial()
         Task { [weak self] in
@@ -582,13 +590,9 @@ final class Library {
         guard develop, !before, !toolOpen, !presenting, draft == nil, keyboard.drag == nil, heldPanel == nil,
               var photo = active, canEdit(photo) else { return }
         switch choice {
-        case .profile(let profile): photo.edits.chosenProfile = profile
+        case .profile(let profile): photo.edits.profile = profile
         case .grain(let type): photo.edits.grainType = type
-        case .preset(let preset):
-            let own = photo.edits
-            preset.apply(to: &photo)
-            // A crop fits only a photo that is known the right way up.
-            if photo.needsOrientation, preset.saved?.cropSize != nil { photo.edits.apply(own, groups: [.crop]) }
+        case .preset(let preset): photo.edits = preset.applying(to: photo).edits
         }
         trial = photo
     }
@@ -859,6 +863,7 @@ final class Library {
         didSet {
             exportedFolder = nil
             reportedMissing = []
+            settingsNotice = nil
             statusIsAboutEdit = editing
             if !editing { otherStatus = status }
         }
@@ -950,6 +955,7 @@ final class Library {
     @ObservationIgnored var presence = OriginalPresence()
     @ObservationIgnored private var editCheck = 0
     @ObservationIgnored private var reportedMissing = Set<URL>()
+    @ObservationIgnored private var settingsNotice: String?
 
     func applyDNGUpdates(_ updates: [URL: OriginalAudit.Update]) throws -> Bool {
         guard !updates.isEmpty else { return false }
@@ -967,7 +973,10 @@ final class Library {
 
     func showOriginalIssues(_ issues: [URL: OriginalIssue], complete: Bool = true) {
         // The drive can return between the edit and the very first audit.
-        if complete, !reportedMissing.isEmpty, reportedMissing.allSatisfy({ issues[$0] != .offline }) { unsay(status) }
+        if complete, !reportedMissing.isEmpty, reportedMissing.allSatisfy({ issues[$0] != .offline }) {
+            if let settingsNotice { edited(); status = settingsNotice }
+            else { unsay(status) }
+        }
         // A drive can go offline and return during one edit, while the
         // monitor is paused. Retry provisional RAW frames even then.
         originalRevision &+= 1
@@ -1561,10 +1570,11 @@ final class Library {
                 if previous?.white == nil { previous?.white = asShot }
                 if change.white == nil { change.white = asShot }
             }
-            let (values, skipped) = try change.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
+            let (changes, skipped) = try change.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
                                                         groups: groups, previous: previous, preservingBalance: pending,
                                                         cropOf: made, preset: preset, asShot: { engineFrame($0)?.asShotWhite })
-            var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
+            let notice = Preset.transformNotice(zip(recipients, changes).map { (photos[$0].name, $1.omitted) })
+            var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, changes).map { (photos[$0].id, $1.edits) })
             if let source { replacements[source.id] = edits }
             if queue {
                 for slot in slots {
@@ -1576,12 +1586,13 @@ final class Library {
                     if let value = replacements[photo.id] { photo.edits = value }
                 }
             }
-            var message = job == nil && !searchPending && targets.count == slots.count ? confirmation : ""
+            var message = notice == nil && job == nil && !searchPending && targets.count == slots.count ? confirmation : ""
             if skipped > 0 {
                 message = raw && edits.relativeBalance
                     ? "White Balance skipped for \(photoCountLabel(skipped)). Connect the original and copy again."
                     : "White Balance skipped for \(photoCountLabel(skipped))."
             }
+            if let notice { message += (message.isEmpty ? "" : " ") + notice }
             let skipMasks = if let source {
                 source.edits.masks != edits.masks && (source.edits.masks?.hasSubject == true || edits.masks?.hasSubject == true)
             } else { !preset && groups.contains(.masks) && edits.masks?.hasSubject == true }
@@ -1589,25 +1600,11 @@ final class Library {
                 message += (message.isEmpty ? "" : " ") + "Masks skipped because the selection includes Subject."
             }
             reportSkipped(all.count - online.count, unread: unread.count, after: message)
+            if error == nil, notice != nil { settingsNotice = status }
         } catch { self.error = error.localizedDescription }
     }
 
     @ObservationIgnored private(set) lazy var orientations = OrientationReader { [weak self] in self?.take($0) }
-
-    func applyPhoneColour(_ update: OriginalAudit.PhoneColour) throws {
-        let slots = photos.indices.filter { photos[$0].digest == update.digest && photos[$0].pendingPhoneColour }
-        guard !slots.isEmpty else { return }
-        let changes = updated(slots) { $0.resolveColour(update.available) }
-        try catalogue.save(changes)
-        for (slot, photo) in zip(slots, changes) {
-            photos[slot] = photo
-            if photo.changedPhoneColour {
-                model.updated.insert(slot)
-                upgrade?.include(photo, at: slot)
-            }
-        }
-        index(changed: slots)
-    }
 
     func applyOrientation(_ update: OriginalAudit.Orientation) throws {
         var slots = unorientedCopies[update.url] ?? []
@@ -1981,14 +1978,28 @@ final class Library {
         select(next, extending: extend || keepsSelection(next.id))
     }
 
-    func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, _ update: @escaping (inout Photo) -> Void) {
+    func transfer(_ targets: Set<Photo.ID>, always: [String] = [], _ receive: @escaping (Photo) -> Edits.Transfer) {
+        var omitted = [(String, [String])]()
+        change(targets, editsOnly: true, report: { Preset.transformNotice(omitted) }) { photo in
+            let result = receive(photo)
+            photo.edits = result.edits
+            omitted.append((photo.name, always + result.omitted))
+        }
+    }
+
+    func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, report: (() -> String?)? = nil,
+                _ update: @escaping (inout Photo) -> Void) {
         guard canChangeSelection else { return }
         let ids = targets ?? selected
         let all = model.positions(ids)
         let indices = editsOnly ? all.filter { canEdit(photos[$0]) } : all
         let changed = updated(indices, update)
-        if editsOnly { reportSkipped(all.count - indices.count) }
         saveChanges(at: indices, changed, editsOnly: editsOnly)
+        if editsOnly {
+            let notice = report?()
+            reportSkipped(all.count - indices.count, after: notice ?? "")
+            if error == nil, notice != nil { settingsNotice = status }
+        }
     }
 
     // Keep unchanged rows out of both the write and its Undo, including mixed selections.
@@ -2000,14 +2011,18 @@ final class Library {
 
     private func checkOriginals(_ changed: [Photo]) {
         // A late answer must never rewrite a newer edit or its Undo step. Try already checked before applying.
-        guard monitor != nil, presetTrial == nil else { return }
         editCheck &+= 1
+        settingsNotice = nil
+        guard monitor != nil, presetTrial == nil else { return }
         presence.ask(Set(changed.map(\.url))) { [weak self, editCheck] missing in
             guard let self, !closed, let monitor, !missing.isEmpty else { return }
             if self.editCheck == editCheck {
                 let count = missing.count
                 self.edited()
-                status = (count == 1 ? "1 original is missing." : "\(count) originals are missing.") + " Your edits are saved."
+                let notice = settingsNotice
+                let message = (count == 1 ? "1 original is missing." : "\(count) originals are missing.") + " Your edits are saved."
+                status = [notice, message].compactMap { $0 }.joined(separator: " ")
+                settingsNotice = notice
                 reportedMissing = missing
             }
             monitor.request()
@@ -2039,9 +2054,7 @@ final class Library {
             for (i, p) in zip(indices, changed) {
                 if p.id == current, heal.drag != nil || heal.staged != nil {
                     // The pin under the mouse belongs to the framing and the repairs it was picked up in.
-                    var geometry = p.edits
-                    geometry.apply(photos[i].edits, groups: [.crop, .transform, .rotation, .distortion, .profile, .heal])
-                    if geometry != p.edits { heal.cancelDrag() }
+                    if !p.edits.sameRepairGeometry(as: photos[i].edits) { heal.cancelDrag() }
                 }
                 // The new save wins, including Undo, even on a photo that is no longer visible.
                 if photos[i].edits != p.edits { supersedeWaitingEdit(on: p.id) }
@@ -2051,7 +2064,7 @@ final class Library {
                     // Never reapply a stale guide over that change.
                     if pendingCrop != nil {
                         var priorCrop = p.edits
-                        priorCrop.apply(photos[i].edits, groups: [.crop])
+                        priorCrop.restoreCrop(photos[i].edits)
                         if priorCrop != p.edits { pendingCrop = nil }
                     }
                     model.remember(photos[i].edits, at: i)
@@ -2932,8 +2945,7 @@ final class Library {
         let stopped = missing.count { $0.reason == nil }
         let groups = Dictionary(grouping: missing) { $0.reason ?? "Cancelled before export finished." }
         let warnings = results.flatMap(\.recordFailures)
-        let lightroom = LightroomNotes.summary(results.flatMap(\.lightroom))
-        var details = warnings + lightroom + skipped
+        var details = warnings + skipped
         let count = batch.options.format == .both ? (written == 1 ? "1 file" : "\(written) files") : photoCountLabel(written)
         status = "\(count) exported"
         if !skipped.isEmpty { status += "  ·  \(skipped.count) skipped" }
@@ -2961,7 +2973,7 @@ final class Library {
                 else if Task.isCancelled { details.append("Exported · " + url.lastPathComponent) }
             }
         }
-        if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, lightroom.isEmpty, !handoffFailed, written > 0,
+        if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, !handoffFailed, written > 0,
            !results.contains(where: \.retainedPrevious) {
             exportedFolder = batch.folder
             if sheet == .export {
@@ -2977,7 +2989,7 @@ final class Library {
             status = skipped.count == 1 ? "1 photo skipped" : "\(skipped.count) files skipped"
         } else if !skipped.isEmpty { title = "Some files skipped" }
         else if !warnings.isEmpty { title = "Exported with warnings" }
-        else { title = lightroom.isEmpty ? "Exported" : "Exported for Lightroom" }
+        else { title = "Exported" }
         let summary = ExportSummary(title: title, batch: batch, counts: status,
                                     groups: groups.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
                                     details: details, retry: batch.retry(results), outcomes: exportOutcomes)
@@ -3082,7 +3094,8 @@ extension Library {
     func createCopy(edits: Edits? = nil) {
         guard canVersion, WorkspaceKeys.finishEntry(), keepTool(), let photo = active else { return }
         var copy = photo.copyVersion()
-        if let edits { copy.edits = edits }
+        let change = edits.map { photo.receiving($0) }
+        if let change { copy.edits = change.edits }
         do {
             try catalogue.save([copy])
             photos.append(copy)
@@ -3091,6 +3104,7 @@ extension Library {
             if model.find(copy.id, visible: true) != nil { select(copy) }
             let ids = try model.identities([copy.id])
             registerUndo(catalogueChange: true) { try $0.removeVersions(ids) }
+            if let change, let notice = Preset.transformNotice([(copy.name, change.omitted)]) { status = notice }
         } catch { self.error = error.localizedDescription }
     }
 
@@ -3237,7 +3251,7 @@ extension Library {
         guard canVersion, WorkspaceKeys.finishEntry(), keepTool(), let photo = active,
               photo.snapshots?.contains(where: { $0.id == snapshot.id }) == true else { return }
         // A snapshot belongs to one version, even with Auto Sync on.
-        updateEdits([photo.id]) { $0.edits = snapshot.edits }
+        transfer([photo.id]) { $0.receiving(snapshot) }
     }
 }
 
