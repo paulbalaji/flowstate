@@ -37,7 +37,7 @@ struct CompareView: View {
                         .frame(width: width, height: height)
                         .overlay {
                             if i == session.state.active {
-                                Rectangle().strokeBorder(Color.active, lineWidth: 1).allowsHitTesting(false)
+                                PhotoRim(photo: photo.id, width: 1)
                             }
                         }
                         .position(x: (CGFloat(i % columns) + 0.5) * width,

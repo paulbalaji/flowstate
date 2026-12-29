@@ -67,6 +67,7 @@ struct BelowTopBar<Content: View>: View {
     var empty = false
     @ViewBuilder let content: (_ onBar: Bool) -> Content
     @FocusState private var onBar: Bool
+    @ViewState private var rim = RimLight()
     @Environment(\.workspaceAppearance) private var appearance
 
     var body: some View {
@@ -80,8 +81,9 @@ struct BelowTopBar<Content: View>: View {
             }.ignoresSafeArea(edges: .top)
         }
         .backgroundPreferenceValue(PanelSource.self) { source in
-            WorkspaceLight(projects: projects, appearance: appearance, source: source).id(appearance)
+            WorkspaceLight(projects: projects, appearance: appearance, source: source, rim: rim).id(appearance)
         }
+        .environment(rim)
     }
 }
 

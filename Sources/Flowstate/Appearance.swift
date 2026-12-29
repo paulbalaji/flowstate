@@ -104,6 +104,7 @@ struct WorkspaceLight: View {
     let projects: Projects
     let appearance: WorkspaceAppearance
     let source: PanelSource
+    let rim: RimLight
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
     @ViewState private var light: CGImage?
@@ -145,7 +146,7 @@ struct WorkspaceLight: View {
                         }
                     }
                     .task(id: sample) {
-                        if picture == nil { light = nil; return }
+                        if picture == nil { light = nil; rim.sample = nil; return }
                         let image: CGImage?
                         if case .card(let url, _) = picture, let card {
                             image = await card.previews.thumbnail(url, leading: url == card.files.first)
@@ -155,7 +156,11 @@ struct WorkspaceLight: View {
                         } else { image = nil }
                         guard !Task.isCancelled else { return }
                         let result = await Self.sample(image, size: sample.size, stage: stage, shell: shell)
-                        if !Task.isCancelled { light = result }
+                        guard !Task.isCancelled else { return }
+                        light = result?.panel
+                        if let proof, let edge = result?.edge {
+                            rim.sample = (proof.id, appearance, edge)
+                        } else { rim.sample = nil }
                     }
                 }
                 .clipped()
@@ -168,7 +173,7 @@ struct WorkspaceLight: View {
 
     /// Pan by moving the finished still. Neither the zoom origin nor the current
     /// adjustment is part of its key.
-    @concurrent private static func sample(_ image: CGImage?, size: CGSize, stage: CGRect, shell: Bool) async -> CGImage? {
+    @concurrent private static func sample(_ image: CGImage?, size: CGSize, stage: CGRect, shell: Bool) async -> (panel: CGImage, edge: CGImage)? {
         let width = Int(size.width.rounded()), height = Int(size.height.rounded())
         guard let image, width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: 64, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
@@ -186,7 +191,12 @@ struct WorkspaceLight: View {
         output.draw(blurred, in: CGRect(x: 0, y: 0, width: width, height: height))
         sg_panel_light(data.assumingMemoryBound(to: UInt8.self), UInt(width), UInt(height), shell,
                        Float(stage.minX), Float(stage.minY), Float(stage.maxX), Float(stage.maxY))
-        return output.makeImage()
+        // The current mount borrows the same soft picture. A scroll only moves it.
+        guard let panel = output.makeImage(), let pixels = context.data else { return nil }
+        context.draw(blurred, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
+        sg_photo_rim(pixels.assumingMemoryBound(to: UInt8.self), UInt(context.width * context.height), shell)
+        guard let edge = context.makeImage() else { return nil }
+        return (panel, edge)
     }
 }
 
@@ -258,9 +268,46 @@ extension WorkspaceAppearance {
     }
 }
 
+@MainActor @Observable final class RimLight {
+    var sample: (photo: Photo.ID, appearance: WorkspaceAppearance, image: CGImage)?
+}
+
+struct PhotoRim: View {
+    let photo: Photo.ID
+    var width: CGFloat = 3
+    @Environment(RimLight.self) private var light: RimLight?
+    @Environment(\.workspaceAppearance) private var appearance
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: appearance.mountRadius)
+        ZStack {
+            if contrast == .increased {
+                shape.strokeBorder(.white, lineWidth: width)
+            } else if !solid, let sample = light?.sample, sample.photo == photo, sample.appearance == appearance {
+                let colour = Image(decorative: sample.image, scale: 1).resizable()
+                if appearance == .glow {
+                    colour.mask {
+                        shape.strokeBorder(lineWidth: 5).opacity(0.06)
+                        shape.strokeBorder(lineWidth: 4).opacity(0.09)
+                        shape.strokeBorder(lineWidth: width)
+                    }
+                } else {
+                    colour.mask(shape.strokeBorder(lineWidth: width)).opacity(0.90)
+                    shape.strokeBorder(.white.opacity(0.55), lineWidth: 0.5)
+                }
+            } else {
+                shape.strokeBorder(Color(white: 0.72), lineWidth: width)
+            }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 struct PhotoMount: ViewModifier {
     static let underline = Color(white: 187 / 255)
-    let current: Bool
+    let current: Photo.ID?
     var selected = true
     var range = false
     @Environment(\.workspaceAppearance) private var appearance
@@ -271,12 +318,11 @@ struct PhotoMount: ViewModifier {
         content
             .background(appearance.mount(selected: selected), in: shape)
             .overlay {
-                if current || contrast == .increased {
-                    shape.strokeBorder(.white, lineWidth: current ? 3 : 1)
-                }
+                if let current { PhotoRim(photo: current) }
+                else if contrast == .increased { shape.strokeBorder(.white, lineWidth: 1) }
             }
             .overlay(alignment: .bottom) {
-                if range { Self.underline.frame(height: 1).padding(.horizontal, appearance.mountRadius) }
+                if range && current == nil { Self.underline.frame(height: 1).padding(.horizontal, appearance.mountRadius) }
             }
             .contentShape(Rectangle())
     }

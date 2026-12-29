@@ -29,6 +29,7 @@ double sg_canvas_white(sg_workspace state, int32_t preference);
 // One RGBA8 sRGB still, one pixel per point. Stage bounds are in the same coordinates.
 void sg_panel_light(uint8_t *rgba, uintptr_t width, uintptr_t height, bool shell,
                     float left, float top, float right, float bottom);
+void sg_photo_rim(uint8_t *rgba, uintptr_t count, bool shell);
 int32_t sg_next_rating(int32_t rating, int32_t step);
 int32_t sg_rotate(int32_t turns, int32_t step);
 intptr_t sg_neighbor(intptr_t index, intptr_t count, intptr_t delta);

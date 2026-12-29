@@ -189,7 +189,7 @@ private struct ExportTile: View {
                 }
                 .padding(.horizontal, 6).padding(.bottom, 4).frame(width: 110, height: 24)
             }
-            .modifier(PhotoMount(current: selected))
+            .modifier(PhotoMount(current: selected ? photo.id : nil))
         }
         .buttonStyle(BareButtonStyle()).accessibilityLabel(photo.name)
         .accessibilityValue(description)
