@@ -207,6 +207,19 @@ extension Checks {
         add(7, raw, "lower mask Exposure", false, mask(#""exposure":-0.7"#))
         add(7, both, "higher mask Exposure", false, mask(#""exposure":0.7"#))
         add(7, both, "higher Exposure", false) { $0.exposure = 0.7 }
+        // The same gradient at +2 EV and half Amount cancels −1 EV.
+        // At 49% the remaining −0.02 EV still changes the picture.
+        for amount in [50, 49] {
+            add(7, jpeg, "matching masks at \(amount)%", amount == 49) { edits in
+                let shape = #"{"linear":{"start":[0.125,0.25],"end":[0.75,0.875]}}"#
+                edits.masks = MaskRecord(json: #"""
+                {"version":1,"masks":[
+                    {"id":"sky","edits":{"exposure":-1},"components":[{"id":"a","shape":\#(shape)}]},
+                    {"id":"copy","amount":\#(amount),"edits":{"exposure":2},"components":[{"id":"b","shape":\#(shape)}]}
+                ]}
+                """#)
+            }
+        }
         let folder = root.appending(path: "Update list"), source = folder.appending(path: "listed.jpg")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         try fixture(at: source, stripes: false)
