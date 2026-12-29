@@ -55,7 +55,7 @@ int32_t sg_catalogue_open(const char *path, bool create, int64_t newest,
 // needs recovery, a newer schema or a write-ahead log, so nothing on its drive changes.
 // Returns -2 for a newer project, -1 for other failures.
 int32_t sg_catalogue_read(const char *path, int64_t newest, sg_catalogue **out);
-bool sg_catalogue_retire(const char *path);
+bool sg_catalogue_consolidate(const char *path);
 bool sg_catalogue_untouched(const char *path);
 // While held, every write to this open catalogue fails, whoever asks. Reading goes on.
 int32_t sg_catalogue_hold(sg_catalogue *catalogue, bool held);

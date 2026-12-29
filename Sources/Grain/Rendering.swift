@@ -32,7 +32,13 @@ package struct Rendering: Codable, Hashable, Sendable {
         // 5, in 0.5.0. Transform and Distortion left empty edges before.
         { photo, _ in photo.showsAnotherPart },
         // 6, in 0.7.0. Mask Exposure comes before highlight recovery, in both directions.
-        { photo, _ in photo.isRaw && photo.edits.masks?.changesExposure == true }
+        { photo, _ in photo.isRaw && photo.edits.masks?.changesExposure == true },
+        // 7, in 0.10.0. Follow Edges used to replay on filtered or repaired pixels.
+        { photo, _ in
+            guard photo.isRaw, photo.edits.rawColour.amount > 0 || photo.edits.repairs != nil,
+                  let record = photo.edits.masks, let book = record.book, let set = try? MaskSet(record) else { return false }
+            return withExtendedLifetime((book, set)) { sg_brush_changes_edges(book.handle, set.handle) }
+        }
     ]
 
     /// Whether a photo looks different after its update to a version.
@@ -61,6 +67,16 @@ package struct Rendering: Codable, Hashable, Sendable {
 }
 
 extension Photo {
+    // A displayed picture belongs to a particular copy, file and rendering
+    // version. Unedited camera samples can still be shared by digest.
+    package struct RenderID: Hashable, Sendable {
+        let photo: Photo.ID
+        let digest: String
+        let version: Int
+    }
+
+    package var renderID: RenderID { RenderID(photo: id, digest: digest, version: renderingVersion) }
+
     /// Edits other than turns, a level crop or a lower Exposure.
     fileprivate var hasMoreThanCrop: Bool {
         var rest = self
@@ -91,6 +107,10 @@ extension Photo {
         edits.warmth = 0
         edits.tint = nil
     }
+
+    // raw2 corrected blue lamps. raw3 corrects JPEG XL. Projects record
+    // the camera but not the compression, so refresh this phone's RAWs once.
+    package var rawDecoder: String { camera == "iPhone 18 Pro" ? "raw3" : "raw2" }
 
     package var renderingVersion: Int { max(1, rendering?.version ?? 1) }
 

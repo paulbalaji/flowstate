@@ -44,15 +44,18 @@ import SwiftUI
 
     func changes(from other: Drawing) throws -> CGRect? {
         guard width == other.width, height == other.height else { throw Failure("A mark changes the size of the cell") }
-        return box { i in (0..<3).contains { abs(Int(pixels[i + $0]) - Int(other.pixels[i + $0])) > 12 } }
+        return pixels.withUnsafeBufferPointer { a in other.pixels.withUnsafeBufferPointer { b in
+            box { i in abs(Int(a[i]) - Int(b[i])) > 12 || abs(Int(a[i + 1]) - Int(b[i + 1])) > 12 || abs(Int(a[i + 2]) - Int(b[i + 2])) > 12 }
+        } }
+    }
+
+    private static let linear = (0...255).map { code -> Double in
+        let value = Double(code) / 255
+        return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
     }
 
     func luminance(_ i: Int) -> Double {
-        let parts = (0..<3).map { k -> Double in
-            let value = Double(pixels[i + k]) / 255
-            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+        0.2126 * Self.linear[Int(pixels[i])] + 0.7152 * Self.linear[Int(pixels[i + 1])] + 0.0722 * Self.linear[Int(pixels[i + 2])]
     }
 
     /// The contrast of the strongest ink that passes against what lies in the corner of its plate.

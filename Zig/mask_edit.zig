@@ -354,23 +354,55 @@ pub export fn sg_masks_sync(target: ?*const m.Set, before: ?*const m.Set, after:
     return finish(a, list.items, orientation, slot);
 }
 
+fn matches(a: Allocator, before: anytype, target: @TypeOf(before)) !bool {
+    return !@import("mask_xmp.zig").positional(before.id) or try same(a, before, target);
+}
+
+// Append to the recipient's selection. Subtract and Intersect then act on
+// everything selected there, just as if the part had been drawn there.
+fn mergeParts(a: Allocator, target: []const m.Component, before: []const m.Component, after: []const m.Component) ![]const m.Component {
+    var parts: std.ArrayList(m.Component) = .empty;
+    for (target) |part| {
+        var local = part;
+        if (find(m.Component, before, part.id)) |i| {
+            const old = before[i];
+            if (try matches(a, old, part)) {
+                const j = find(m.Component, after, part.id) orelse continue;
+                const next = after[j];
+                // Deleting the first part promotes the next one on each
+                // photo independently. Only an explicit mode change travels.
+                if (j != 0 and old.combine != next.combine) local.combine = next.combine;
+                if (old.invert != next.invert) local.invert = next.invert;
+                if (!try same(a, old.shape, next.shape)) local.shape = next.shape;
+            }
+        }
+        try parts.append(a, local);
+    }
+    for (after) |part| {
+        if (find(m.Component, before, part.id) == null and find(m.Component, target, part.id) == null)
+            try parts.append(a, part);
+    }
+    if (parts.items.len > 0 and (target.len == 0 or !std.mem.eql(u8, parts.items[0].id, target[0].id))) settle(parts.items);
+    return parts.items;
+}
+
 fn merge(a: Allocator, list: *std.ArrayList(m.Mask), old: []const m.Mask, new: []const m.Mask) !void {
     for (old) |mask| if (find(m.Mask, new, mask.id) == null) {
-        if (find(m.Mask, list.items, mask.id)) |i| _ = list.orderedRemove(i);
+        if (find(m.Mask, list.items, mask.id)) |i| {
+            if (try matches(a, mask, list.items[i])) _ = list.orderedRemove(i);
+        }
     };
     for (new) |mask| {
         const prior = if (find(m.Mask, old, mask.id)) |i| old[i] else null;
         if (prior) |p| if (try same(a, p, mask)) continue;
         const at = find(m.Mask, list.items, mask.id) orelse {
-            try list.append(a, mask);
+            // A change to an existing mask must not bring back one removed here.
+            if (prior == null) try list.append(a, mask);
             continue;
         };
         const mine = &list.items[at];
-        const was = prior orelse {
-            mine.* = mask;
-            continue;
-        };
-        if (mine.unsupported != null) continue;
+        const was = prior orelse continue;
+        if (mine.unsupported != null or !try matches(a, was, mine.*)) continue;
         inline for (.{ "enabled", "invert", "amount" }) |field| {
             if (@field(was, field) != @field(mask, field)) @field(mine, field) = @field(mask, field);
         }
@@ -378,8 +410,10 @@ fn merge(a: Allocator, list: *std.ArrayList(m.Mask), old: []const m.Mask, new: [
         inline for (@typeInfo(m.Edits).@"struct".field_names) |field| {
             if (@field(was.edits, field) != @field(mask.edits, field)) @field(mine.edits, field) = @field(mask.edits, field);
         }
-        // Parts only make sense together, so a changed selection travels whole.
-        if (!try same(a, was.components, mask.components)) mine.components = mask.components;
+        if (!try same(a, was.components, mask.components)) {
+            mine.components = try mergeParts(a, mine.components, was.components, mask.components);
+            if (mine.components.len == 0) _ = list.orderedRemove(at);
+        }
     }
 }
 
@@ -401,7 +435,7 @@ pub export fn sg_masks_add(target: ?*const m.Set, added: ?*const m.Set, out: ?*?
     for (placed(a, new, orientation) catch return 4, new.masks) |mask, original| {
         if ((contains(a, mine, mask) catch return 4) or (contains(a, there, original) catch return 4)) continue;
         var fresh = mask;
-        // Presets without IDs all count from the same number, so a taken one gets another.
+        // A different correction can already own this ID on the recipient.
         if (find(m.Mask, list.items, mask.id) != null) fresh.id = newID(a) catch return 4;
         list.append(a, fresh) catch return 4;
     }
@@ -462,9 +496,15 @@ pub export fn sg_masks_stored(set: ?*const m.Set, orientation: u32, out: ?*?*m.S
 
 /// A mask that is there unchanged, whatever its ID. That belongs to the photo.
 fn contains(a: Allocator, masks: []const m.Mask, mask: m.Mask) !bool {
+    const parts = try a.dupe(m.Component, mask.components);
     var fresh = mask;
+    fresh.components = parts;
     for (masks) |old| {
+        if (parts.len != old.components.len) continue;
         fresh.id = old.id;
+        // Applying the same preset again also works across the change
+        // from positional to content-based IDs.
+        for (parts, old.components) |*part, other| part.id = other.id;
         if (try same(a, old, fresh)) return true;
     }
     return false;
@@ -750,6 +790,51 @@ test "Auto Sync carries only what changed and leaves the other photo's masks alo
     try std.testing.expectEqualStrings(other.set.?.masks[1].id, gone.?.masks[0].id);
 }
 
+test "Auto Sync appends to a mask without losing the other photo's own part" {
+    var base = Session{};
+    defer record.sg_masks_release(base.set);
+    try base.send(.{ .action = .new, .gradient = &slope });
+    var other = Session{};
+    defer record.sg_masks_release(other.set);
+    try expectEqual(0, record.sg_masks_read(base.json().ptr, base.json().len, &other.set));
+    try other.send(.{ .action = .append, .gradient = &oval });
+    var after = Session{};
+    defer record.sg_masks_release(after.set);
+    try expectEqual(0, record.sg_masks_read(base.json().ptr, base.json().len, &after.set));
+    try after.send(.{ .action = .append, .gradient = &slope });
+    var result: ?*m.Set = null;
+    try expectEqual(0, sg_masks_sync(other.set, base.set, after.set, &result));
+    defer record.sg_masks_release(result);
+    const parts = result.?.masks[0].components;
+    try expectEqual(3, parts.len);
+    try std.testing.expectEqualStrings(other.set.?.masks[0].components[1].id, parts[1].id);
+    try std.testing.expectEqualStrings(after.set.?.masks[0].components[1].id, parts[2].id);
+}
+
+test "Auto Sync edits mask parts by ID in the recipient's own order" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const shared = m.Component{ .id = "base", .shape = try shape(.{ .action = .new, .gradient = &slope }) };
+    const own = m.Component{ .id = "own", .shape = try shape(.{ .action = .append, .gradient = &oval }) };
+    for (0..3) |mode| {
+        var extra = shared;
+        extra.id = "new";
+        extra.combine = try operation(@intCast(mode));
+        const added = try mergeParts(a, &.{ shared, own }, &.{shared}, &.{ shared, extra });
+        try expect(try same(a, added, &[_]m.Component{ shared, own, extra }));
+        var changed = extra;
+        changed.shape = own.shape;
+        const moved = try mergeParts(a, added, &.{ shared, extra }, &.{ shared, changed });
+        try expect(try same(a, moved, &[_]m.Component{ shared, own, changed }));
+        extra.invert = true;
+        const inverted = try mergeParts(a, moved, &.{ shared, added[2] }, &.{ shared, extra });
+        try expect(inverted[2].invert and inverted[2].shape == .radial);
+        const deleted = try mergeParts(a, inverted, &.{ shared, extra }, &.{shared});
+        try expect(try same(a, deleted, &[_]m.Component{ shared, own }));
+    }
+}
+
 test "Auto Sync moves a mask to the same place on a photo stored another way up" {
     var base = Session{};
     defer record.sg_masks_release(base.set);
@@ -798,6 +883,13 @@ test "a preset's masks join the photo's own, once" {
     defer record.sg_masks_release(mine);
     const theirs = try read("{\"version\":1,\"orientation\":1,\"masks\":[{\"id\":\"import-0\",\"name\":\"Theirs\"," ++ tail);
     defer record.sg_masks_release(theirs);
+    // Already saved projects keep their positional IDs. Only a matching
+    // pre-edit correction is safe to remove.
+    var kept: ?*m.Set = null;
+    try expectEqual(0, sg_masks_sync(mine, theirs, null, &kept));
+    defer record.sg_masks_release(kept);
+    try expectEqual(1, sg_masks_count(kept));
+    try std.testing.expectEqualStrings("Mine", kept.?.masks[0].name);
     var first: ?*m.Set = null;
     try expectEqual(0, sg_masks_add(mine, theirs, &first));
     defer record.sg_masks_release(first);

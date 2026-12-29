@@ -80,7 +80,7 @@ package actor Imaging {
     private var livePicture: PicturePreview?
     private var canvasRenderer: CanvasFrame.Renderer?
     private var canvasDrawn: ContinuousClock.Instant?
-    private var lastCanvas: (id: Photo.ID, digest: String, revision: Int, edits: Edits, frame: CanvasFrame)?
+    private var lastCanvas: (source: Photo.RenderID, revision: Int, edits: Edits, frame: CanvasFrame)?
 
     // Grid can reuse the finished Fit texture without keeping the buffers
     // used to recompute it on every slider change.
@@ -109,7 +109,7 @@ package actor Imaging {
                 frames.filter { $0.source.digest == photo?.digest && $0.edits == photo?.edits }
             }
         }
-        if lastCanvas?.id != photo?.id { lastCanvas = nil }
+        if lastCanvas?.source != photo?.renderID { lastCanvas = nil }
         if activePicture?.digest != photo?.digest { activePicture = nil }
         activePreview = nil
         listing = nil
@@ -142,8 +142,9 @@ package actor Imaging {
         // Not on this actor, which also starts every tile.
         let opened = photo.isRaw || native ? nil : try await openPicture(photo)
         try Task.checkCancellation()
-        if let lastCanvas, lastCanvas.id == photo.id, lastCanvas.digest == photo.digest,
+        if let lastCanvas, lastCanvas.source == photo.renderID,
            lastCanvas.revision == revision, lastCanvas.edits == photo.edits { return lastCanvas.frame }
+        let painted = native && photo.isRaw ? await engine.paintedSource(photo) : nil
         let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
         canvasRenderer = renderer
         let frame = try autoreleasepool {
@@ -182,12 +183,12 @@ package actor Imaging {
             }
             // Saved proxies and transparent pixels need their
             // export stages. Never retry a failed live edit with different pixels.
-            let picture = try load(photo, edge: 2048)
+            let picture = try load(photo, edge: 2048, original: false, geometryOnly: false, painted: painted)
             return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
                                    source: picture.source, nativeSize: native || livePicture != nil ? nativeSize(photo) : nil)
         }
         canvasDrawn = .now
-        lastCanvas = (photo.id, photo.digest, revision, photo.edits, frame)
+        lastCanvas = (photo.renderID, revision, photo.edits, frame)
         return frame
     }
 
@@ -416,7 +417,7 @@ package actor Imaging {
         // A RAW drawn before is drawn again rather than showing the camera's picture.
         if photo.isRaw, !hasEngineFrame(photo),
            try photo.edits != photo.initialEdits || !Self.exists(file(Self.key(photo, "embedded"))) ||
-               Self.exists(beforeLamps(Self.engineKey(photo))),
+               Self.exists(previousRAWFile(Self.engineKey(photo))),
            !showsProfile(photo) {
             tile = try await engine.prepareThumbnail(photo, refiningWith: refine ? self : nil)
         }
@@ -472,11 +473,12 @@ package actor Imaging {
     }
 
     package static func key(_ photo: Photo, _ picture: String) -> PreviewKey {
-        // raw2 keeps the light of blue and violet lamps. Pictures saved as raw can
-        // show it black. Take the next name whenever the pixels of a RAW change.
-        // Embedded pictures come from the camera, and earlier versions are not redrawn.
-        let decoder = photo.isRaw ? (picture != "embedded" && photo.renderingVersion >= 4 ? "raw2" : "raw")
-            : (picture == "embedded" ? "image" : "linear")
+        let decoder: String
+        if photo.isRaw {
+            decoder = picture == "embedded" || photo.renderingVersion < 4 ? "raw" : photo.rawDecoder
+        } else {
+            decoder = picture == "embedded" ? "image" : "linear"
+        }
         return PreviewKey(digest: photo.digest, version: photo.renderingVersion, decoder: decoder, picture: picture)
     }
 
@@ -487,8 +489,12 @@ package actor Imaging {
 
     static func exists(_ url: URL?) -> Bool { url.map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
 
-    nonisolated func beforeLamps(_ key: PreviewKey?) -> URL? {
-        guard let key, key.decoder == "raw2" else { return nil }
+    nonisolated func previousRAWFile(_ key: PreviewKey?) -> URL? {
+        guard let key, key.decoder == "raw2" || key.decoder == "raw3" else { return nil }
+        if key.decoder == "raw3" {
+            let prior = file(PreviewKey(digest: key.digest, version: key.version, decoder: "raw2", picture: key.picture))
+            if Self.exists(prior) { return prior }
+        }
         return file(PreviewKey(digest: key.digest, version: key.version, decoder: "raw", picture: key.picture))
     }
 
@@ -502,7 +508,7 @@ package actor Imaging {
     nonisolated func savedFile(_ key: PreviewKey?, of photo: Photo) -> URL? {
         guard let key else { return nil }
         let url = file(key)
-        guard !Self.exists(url), let earlier = beforeLamps(key), Self.exists(earlier), cannotDraw(photo) else { return url }
+        guard !Self.exists(url), let earlier = previousRAWFile(key), Self.exists(earlier), cannotDraw(photo) else { return url }
         return earlier
     }
 
@@ -526,7 +532,7 @@ package actor Imaging {
         photo.edits == photo.initialEdits ? Self.key(photo, "grid") : try finishedKey(photo, grid: true)
     }
 
-    func savePreview(_ image: CGImage, for photo: Photo, to url: URL) throws {
+    package func savePreview(_ image: CGImage, for photo: Photo, to url: URL) throws {
         try saved.write(jpeg(image, quality: 0.94), to: url)
         // Losing a thumbnail must never fail an import or lose a usable preview.
         _ = try? saveThumbnail(image, for: photo)
@@ -541,10 +547,10 @@ package actor Imaging {
     }
 
     // Only renew older thumbnails when the photographer opens the picture.
-    // A RAW picture from before the lamp change never takes the new name. The grid
+    // A picture from an earlier RAW decoder never takes the new name. The grid
     // draws a new one, except for a noisy photo's Loupe preview.
     package func renewThumbnail(_ photo: Photo) async throws {
-        if photo.isRaw, !photo.needsDetails, try Self.exists(beforeLamps(loupeKey(photo))) { try await saveLoupe(photo) }
+        if photo.isRaw, !photo.needsDetails, try Self.exists(previousRAWFile(loupeKey(photo))) { try await saveLoupe(photo) }
         guard !photo.needsDetails, !photo.pendingBalance, let grid = try file(gridKey(photo)),
               !FileManager.default.fileExists(atPath: grid.path),
               let url = try file(loupeKey(photo)), let image = Self.read(url, edge: 2048) else { return }
@@ -688,7 +694,7 @@ package actor Imaging {
         return CGImageSourceCreateWithData(data as CFData, nil)
     }
 
-    static func read(_ url: URL, edge: Int) -> CGImage? {
+    package static func read(_ url: URL, edge: Int) -> CGImage? {
         guard let data = try? Data(contentsOf: url), let source = previewSource(data) else { return nil }
         return thumbnail(source, edge: edge)
     }
@@ -1126,8 +1132,12 @@ package actor Imaging {
     }
 
     package func load(_ photo: Photo, edge: Int, original: Bool = false, geometryOnly: Bool = false) throws -> Preview {
+        try load(photo, edge: edge, original: original, geometryOnly: geometryOnly, painted: nil)
+    }
+
+    private func load(_ photo: Photo, edge: Int, original: Bool, geometryOnly: Bool, painted: EngineFrame?) throws -> Preview {
         do {
-            let result = try renderPreview(photo, edge: edge, original: original, geometryOnly: geometryOnly)
+            let result = try renderPreview(photo, edge: edge, original: original, geometryOnly: geometryOnly, painted: painted)
             unreadable.withLock { _ = $0.remove(photo.id) }
             return result
         } catch {
@@ -1158,7 +1168,7 @@ package actor Imaging {
         }
     }
 
-    private func renderPreview(_ photo: Photo, edge: Int, original: Bool, geometryOnly: Bool) throws -> Preview {
+    private func renderPreview(_ photo: Photo, edge: Int, original: Bool, geometryOnly: Bool, painted: EngineFrame?) throws -> Preview {
         try Task.checkCancellation()
         var photo = photo
         if original { photo.edits = photo.initialEdits }
@@ -1200,6 +1210,11 @@ package actor Imaging {
             // A brush is rasterised on the original, including its guide.
             // Reduce after applying edits, never paint on a JPEG proxy.
             if edits.masks?.book != nil, !geometryOnly {
+                if let painted {
+                    // As for export, verify the bytes even on a native hit.
+                    _ = try Self.verifiedOriginal(photo)
+                    return try develop(painted, edits: edits, edge: edge)
+                }
                 return try exportFrame(photo, edge: edge, format: .RGBA8).image
             }
             if photo.isRaw {
@@ -1336,12 +1351,15 @@ package actor Imaging {
         try Task.checkCancellation()
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
         if photo.isRaw {
-            let (frame, metadata) = try autoreleasepool {
+            let ((frame, masks), metadata) = try autoreleasepool {
                 let data = try Self.verifiedOriginal(photo)
                 let metadata = includeCredit.map { photo.deliveryProperties(includeCredit: $0, raw: data) } ?? [:]
-                return (try EngineFrame(data, exporting: photo.edits.rawColour), metadata)
+                return (try EngineFrame.forExport(data, edits: photo.edits, imaging: self), metadata)
             }
-            return (try develop(frame.repaired(photo.edits.repairs), edits: photo.edits, edge: edge, format: format, outputSpace: outputSpace), metadata)
+            try Task.checkCancellation()
+            let image = try frame.repaired(photo.edits.repairs).image(photo.edits, edge: edge, geometryOnly: false, prepared: masks)
+            try Task.checkCancellation()
+            return (try context.convert(image, format: format, space: outputSpace), metadata)
         }
         let original = try photo.askStamp()
         guard try Self.digest(photo.url) == photo.digest, let stamp = original else {

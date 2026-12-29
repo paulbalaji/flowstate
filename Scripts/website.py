@@ -87,7 +87,7 @@ class Pictures(HTMLParser):
         elif tag == "input":
             self.input += 1
             if "checked" in values:
-                self.version = ("one", "two", "three")[self.input - 1]
+                self.version = ("one", "two", "three", "four")[self.input - 1]
         elif tag == "picture":
             self.skip = values.get("class", self.version) != self.version
         elif tag == "img" and not self.skip and self.section != "list":
@@ -251,6 +251,9 @@ def problems(pages):
     blog = next(page for page in pages if page.path == "/blog/")
     for page in pages:
         found = parsed[page.path]
+        # <p data-gap="What is missing"> marks something nobody can write yet, so the page can't go out without it.
+        for gap in re.findall(r'\bdata-gap(?:="([^"]*)")?', page.text):
+            yield f"{page.path} still has a gap: {gap or 'nobody said what is missing'}"
         for name in ("title", "description", "main"):
             if not getattr(page, name):
                 yield f"{page.path} has no {name}"

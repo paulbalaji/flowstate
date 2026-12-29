@@ -81,11 +81,11 @@ struct HealCanvas: View {
     let region: CGRect
     let pan: (CGPoint) -> Void
     @ViewState private var guide: HealGuide.Source?
-    @ViewState private var overlay: CGImage?
-
+    @ViewState private var overlay: (picture: Picture, image: CGImage)?
     @ViewState private var detection: (picture: Picture, guide: HealGuide)?
 
     private struct Picture: Equatable {
+        let source: Photo.RenderID
         let edits: Edits
         let revision: Int
     }
@@ -97,13 +97,13 @@ struct HealCanvas: View {
 
     var body: some View {
         let tool = lib.heal
-        let picture = tool.showSpots ? Picture(edits: photo.edits, revision: lib.revision(for: photo)) : nil
-        let display = detection.flatMap { $0.picture == picture ? Display(picture: $0.picture, threshold: tool.threshold) : nil }
+        let picture = tool.showSpots ? Picture(source: photo.renderID, edits: photo.edits, revision: lib.revision(for: photo)) : nil
+        let display = picture.map { Display(picture: $0, threshold: tool.threshold) }
         ZStack {
-            if tool.showSpots, let overlay {
+            if let overlay, overlay.picture == picture {
                 GeometryReader { area in
                     let whole = CGSize(width: area.size.width / region.width, height: area.size.height / region.height)
-                    Image(decorative: overlay, scale: 1).resizable()
+                    Image(decorative: overlay.image, scale: 1).resizable()
                         .frame(width: whole.width, height: whole.height)
                         .offset(x: -region.minX * whole.width, y: -region.minY * whole.height)
                 }.clipped()
@@ -132,27 +132,31 @@ struct HealCanvas: View {
                 guide = next
             } catch { if !Task.isCancelled { lib.status = error.localizedDescription } }
         }
-        .task(id: picture) {
-            detection = nil
-            guard let picture else { overlay = nil; return }
-            do {
-                let image = try await lib.viewer.preview(photo, edge: 2048)
-                try Task.checkCancellation()
-                let next = try await Task.detached {
-                    try HealGuide(image, width: image.width, height: image.height)
-                }.value
-                try Task.checkCancellation()
-                detection = (picture, next)
-            } catch { if !Task.isCancelled { lib.status = error.localizedDescription } }
-        }
+        // Threshold can retry a failed preview. Successful changes reuse
+        // the contrast map until the picture itself changes.
         .task(id: display) {
-            guard let display, let detection else { return }
+            guard !Task.isCancelled else { return }
+            guard let display else { detection = nil; overlay = nil; return }
             do {
                 try Task.checkCancellation()
+                if detection?.picture != display.picture {
+                    detection = nil
+                    overlay = nil
+                    let image = try await lib.viewer.preview(photo, edge: 2048)
+                    try Task.checkCancellation()
+                    let guide = try await Task.detached {
+                        try HealGuide(image, width: image.width, height: image.height)
+                    }.value
+                    try Task.checkCancellation()
+                    detection = (display.picture, guide)
+                }
+                guard let detection else { return }
                 let next = try await Task.detached { try detection.guide.spots(threshold: display.threshold) }.value
                 try Task.checkCancellation()
-                overlay = next
-            } catch { if !Task.isCancelled { lib.status = error.localizedDescription } }
+                overlay = (display.picture, next)
+            } catch {
+                if !Task.isCancelled { overlay = nil; lib.status = error.localizedDescription }
+            }
         }
     }
 }

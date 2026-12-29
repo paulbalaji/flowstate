@@ -8,11 +8,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Before updating a project, flowstate saves a backup with **before v7** in its name. To go back to 0.9.0 or earlier, open a copy of that backup. It won’t include later edits.
+- Adjustments respond faster at Fit on an open RAW with a saved brush stroke. With all masks off, full-size renders can also skip replaying the strokes.
+- Exporting a full-size JPEG from an edited JPEG uses less memory.
 - On Macs with less than 16 GB of memory, the Colour slider in Noise Reduction responds faster after opening a RAW.
 - In Heal, dragging Threshold with Show Spots on updates the overlay faster.
 - Large RAW photos with light edits export faster. Develop stays more responsive while they export.
+
+### Fixed
+
+- If a drive stops answering, Grid, Develop and Export can still open photos on other drives. Projects marks a preview that doesn’t yet show your edits.
+- Paste, Sync, Auto Sync, presets and every other edit no longer freeze the window while a slow drive is asked for the originals. If any originals turn out to be missing, flowstate keeps your edits and gives one count across drives. Undo clears the message. In Try, Apply checks only the originals you included. Esc leaves without applying.
+- With Follow edges on, a RAW brush stroke stays where you painted it when you let go and export. Choose **After update** to review earlier strokes that can look different with colour noise reduction or Heal.
+- If Show Spots cannot load a preview, the old spots disappear. Moving Threshold tries again.
+- Loading a nearby thumbnail or checking another photo’s white balance keeps the open RAW available at 100%, even offline. Dragging a slider on another photo no longer shows the previous photo’s detail.
+
+## [0.9.0] - 2026-12-29
+
+### Changed
+
 - Start with **New Project…** or drop photos, a folder or a card on Projects. Choose where to save the project. Your originals stay in place.
-- Earlier photos you added without naming a project are in **Photos.flowstate** in `~/Pictures/flowstate`, with **Photos Backup.flowstate** beside it. If the name is taken, look for **Photos 2**. If flowstate can’t write to Pictures, both files go in your home folder.
+- Earlier photos you added without naming a project are in **Photos.flowstate** in `~/Pictures/flowstate`, with **Photos Backup.flowstate** beside it. You’ll see a message if the move takes a moment. If the name is taken, look for **Photos 2**. If flowstate can’t write to Pictures, both files go in your home folder.
 - You can go back to 0.7.0, 0.8.0 or 0.8.1: it opens **Photos** with your latest edits, so leave the backup alone.
 - Click the project name or press ⇧⌘O to see all projects. Rest the pointer on one to see more of its photos. The largest stays put. Nothing moves with Reduce Motion or Low Power Mode on.
 - Switch between Import, Library, Develop and Export in one bar. Import and Export keep unfinished choices. Drag the space between the buttons to move the window. F5 no longer hides the bar.
@@ -25,8 +41,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- If a drive stops answering, Grid, Develop and Export can still open photos on other drives. Projects marks a preview that doesn’t yet show your edits.
-- Paste, Sync, Auto Sync, presets and every other edit no longer freeze the window while a slow drive is asked for the originals. If any originals turn out to be missing, flowstate keeps your edits and gives one count across drives. Undo clears the message. In Try, Apply checks only the originals you included. Esc leaves without applying.
+- iPhone 18 Pro RAWs saved with JPEG XL no longer turn nearly black after import or in exports as they did in 0.8.1. flowstate redraws previews for all RAWs from this phone once.
+- If you restore an earlier project while flowstate is moving it, the restored file stays safe.
+- If the project can’t be saved, flowstate asks before quitting without saving. Try Again saves the latest change on the photos you edited, even after switching collections.
+- In Develop, ⌘[ and ⌘] turn all selected photos with Auto Sync on, even when Crop is closed.
+- Auto Sync keeps Tint when you change Temp and keeps Temp when you change Tint. Changing just the crop angle or frame keeps the other setting. Copy All leaves each photo’s own lens correction in place.
+- The status line shows how many photos skipped White Balance even when a mask warning is present.
+- Auto Sync keeps the other photos’ own mask parts. Deleting an imported mask no longer removes a different mask from another preset.
 - Opening Export while Add is still reading a photo no longer says the original changed.
 - Flags keep the same colour across thumbnail sizes, even if the preview takes time to load. At 100%, the flag follows the part of the photo behind it. Grid, the filmstrip and filters remember Command and Shift clicks even when the Mac is busy. If a filter hides every selected photo, Export no longer picks a different one.
 - Transparent areas stay white in JPEG exports larger than 4,096 pixels. If the keywords don’t fit in IPTC, the JPEG keeps them in XMP.
@@ -462,7 +483,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.8.1...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/paulbalaji/flowstate/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/paulbalaji/flowstate/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/paulbalaji/flowstate/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/paulbalaji/flowstate/compare/v0.6.0...v0.7.0

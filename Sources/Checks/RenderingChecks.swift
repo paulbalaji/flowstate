@@ -24,7 +24,7 @@ extension Checks {
         try await updateListChecks(folder)
     }
 
-    // What each update changes, compared with exports from 0.1.0 to 0.6.0. docs/zig.md has the method.
+    // What each update changes, compared with earlier exports. docs/zig.md has the method.
     // Every version needs a RAW and a JPEG here, so raising it means deciding which photos change.
     private static func updateListChecks(_ root: URL) async throws {
         struct Example {
@@ -128,12 +128,6 @@ extension Checks {
             add(5, jpeg, "mask Exposure \(exposure)", false, mask(#""exposure":\#(exposure)"#))
         }
         add(5, both, "mask Contrast", false, mask(#""contrast":60"#))
-        for version in 1..<Rendering.current {
-            for kind in both where !examples.contains(where: { $0.version == version && $0.raw == kind }) {
-                throw Failure("Decide which \(kind ? "RAW photos" : "JPEGs") version \(version + 1) changes. Add them to Rendering.updates and an example here.")
-            }
-        }
-
         let folder = root.appending(path: "Update list"), source = folder.appending(path: "listed.jpg")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         try fixture(at: source, stripes: false)
@@ -141,6 +135,24 @@ extension Checks {
         var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(finished)) as? [String: Any] ?? [:]
         fields["url"] = folder.appending(path: "listed.dng").absoluteString
         let camera = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        // 0.7.0 to 0.9.0. Replay sampled the filtered, repaired RAW.
+        let guided = try paintedMask(finished, follow: true)
+        let plain = try paintedMask(finished, follow: false)
+        let disabled = try MaskSet.apply(.enable(mask: 0), to: guided).record
+        let repair = try repairFixture(#"{"version":1,"orientation":1,"spots":[{"id":"a","mode":"clone","target":[0.2,0.3],"source":[0.5,0.6],"size":0.02}]}"#)
+        add(6, both, "Follow Edges alone", false) { $0.masks = guided }
+        add(6, both, "disabled Follow Edges with Heal", false) { $0.repairs = repair; $0.masks = disabled }
+        add(6, both, "plain brush with noise reduction", false) { finish([\.chroma: 70])(&$0); $0.masks = plain }
+        for kind in both {
+            add(6, [kind], "Follow Edges with noise reduction", kind) { finish([\.chroma: 70])(&$0); $0.masks = guided }
+            add(6, [kind], "Follow Edges with Heal", kind) { $0.repairs = repair; $0.masks = guided }
+        }
+        for version in 1..<Rendering.current {
+            for kind in both where !examples.contains(where: { $0.version == version && $0.raw == kind }) {
+                throw Failure("Decide which \(kind ? "RAW photos" : "JPEGs") version \(version + 1) changes. Add them to Rendering.updates and an example here.")
+            }
+        }
+
         let photos = examples.enumerated().map { index, example in
             var photo = example.raw ? camera : finished
             photo.virtualCopy = "\(index)"

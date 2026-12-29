@@ -407,9 +407,13 @@ struct OpeningProject: View {
             if let picture { Image(decorative: picture, scale: 2).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: 560) }
             HStack {
                 ProgressView().controlSize(.small)
-                Text("Opening \(projects.loading ?? "project")…").foregroundStyle(Color.ink).lineLimit(1).truncationMode(.middle)
-                Spacer()
-                Button("Stop", action: projects.stopOpening).buttonStyle(StudioButtonStyle())
+                if projects.moving {
+                    Text("Moving your project and making a backup…").foregroundStyle(Color.ink)
+                } else {
+                    Text("Opening \(projects.loading ?? "project")…").foregroundStyle(Color.ink).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button("Stop", action: projects.stopOpening).buttonStyle(StudioButtonStyle())
+                }
             }.frame(maxWidth: 560)
         }
         .font(.system(size: Style.body)).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.panel)

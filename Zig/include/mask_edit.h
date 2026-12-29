@@ -87,6 +87,7 @@ uint8_t *sg_brush_pack(const sg_brush_book *, size_t *len);
 int32_t sg_brush_unpack(const struct sg_masks *, const uint8_t *, size_t len, sg_brush_book **out);
 void sg_brush_release(sg_brush_book *);
 bool sg_brush_guided(const sg_brush_book *);
+bool sg_brush_changes_edges(const sg_brush_book *, const struct sg_masks *);
 // Borrowed from the book until it is released.
 sg_brush_node *sg_brush_parent(const struct sg_masks *, const sg_brush_book *, size_t mask, size_t part);
 sg_brush_drag *sg_brush_open(uint32_t w, uint32_t h, const uint8_t *rgba, sg_brush_node *parent);
