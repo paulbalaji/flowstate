@@ -225,7 +225,7 @@ pub const Ifd = struct {
         return .{ .data = data, .order = order, .rows = rows, .offset = offset };
     }
 
-    fn overlaps(self: Ifd, start: usize, length: usize) bool {
+    pub fn overlaps(self: Ifd, start: usize, length: usize) bool {
         return start < self.offset + 6 + 12 * self.rows.len and start + length > self.offset;
     }
 

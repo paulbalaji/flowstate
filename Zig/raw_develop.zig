@@ -380,7 +380,10 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             if (root.find(50706) == null) return 1;
             if (options.imported or options.detail or options.srgb or options.lens) return 8;
             if (@import("raw_support.zig").sg_raw_damaged(data.ptr, data.len)) return 5;
-            frame.* = @import("dng_reader.zig").prepare(root) catch |reason| return @import("raw_support.zig").dngStatus(reason);
+            const reader = @import("dng_reader.zig");
+            const status = @import("raw_support.zig").dngStatus;
+            if (reader.checkedCamera(root) catch return 5) return status(error.CheckedCamera);
+            frame.* = reader.prepare(root) catch |reason| return status(reason);
             return 0;
         };
         const rotation = @import("raw_rotation.zig").Rotation.fromTag(grid.orientation) catch return 1;

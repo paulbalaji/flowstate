@@ -21,7 +21,7 @@ extension Checks {
         let output = try await deliver(opened, engine: engine, folder: folder, format: .tiff)
         try expect(opened.width == 768 && opened.height == 512 && output.written.count == 1,
                    "a DNG with its own matrix imports and exports without a camera table")
-        try syntheticDNG(model: "RICOH GR III", at: input, calibrated: false)
+        try syntheticDNG(model: "Synthetic", at: input, calibrated: false)
         let unsupported = "This DNG has no camera colour matrix."
         do {
             _ = try await engine.ingest(input)

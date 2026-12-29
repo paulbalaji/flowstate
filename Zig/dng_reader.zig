@@ -57,6 +57,23 @@ fn text(ifd: Ifd, tag: u16) ![]const u8 {
     return ifd.read(tag, 2, dng.word(row[4..], ifd.order));
 }
 
+// Never use a less restrictive reader to retry a failed checked camera.
+// Converters may retain either Model or UniqueCameraModel, with padding.
+pub fn checkedCamera(ifd: Ifd) !bool {
+    for ([_]u16{ 272, 50708 }) |tag| {
+        const name = std.mem.trim(u8, std.mem.sliceTo(try text(ifd, tag), 0), " \t");
+        for ([_][]const u8{
+            "LEICA Q3",             "Q3",             "RICOH GR III",          "GR III",          "NIKON ZR",      "ZR",
+            "ILCE-7M4",             "Sony ILCE-7M4",  "Sony a7 IV",
+            "Sony α7 IV",
+            "Canon EOS 5D Mark IV", "EOS 5D Mark IV", "Canon EOS R6 Mark III", "EOS R6 Mark III", "iPhone 18 Pro", "Apple iPhone 18 Pro",
+        }) |body| if (std.ascii.eqlIgnoreCase(name, body)) return true;
+        const phone = if (std.ascii.startsWithIgnoreCase(name, "Apple ")) name[6..] else name;
+        if (std.ascii.startsWithIgnoreCase(phone, "iPhone19,2") or std.ascii.startsWithIgnoreCase(phone, "iPhone 18 Pro ")) return true;
+    }
+    return false;
+}
+
 fn rawDirectory(root: Ifd) !Ifd {
     if ((try root.read(50706, 1, 4))[0] != 1 or (root.find(50707) != null and
         dng.word(try root.read(50707, 1, 4), .big) > 0x01070100)) return error.UnsupportedDngVersion;
@@ -270,6 +287,7 @@ fn unpack(raw: Ifd, g: Geometry, bits: usize, channels: usize, samples: []u16) !
     defer allocator.free(scratch);
     for (0..count) |i| {
         const bytes = dng.region(raw.data, offsets.at(i), sizes.at(i)) catch return error.TruncatedBlock;
+        if (raw.overlaps(offsets.at(i), bytes.len)) return error.InvalidOffset;
         const x = i % cols * w;
         const y = i / cols * h;
         const rows = @min(h, g.height - y);
@@ -721,6 +739,7 @@ fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64) ![]Camera {
 pub fn prepare(root: Ifd) !develop.Prepared {
     if (root.find(50706) == null) return error.MissingDngVersion;
     const raw = try rawDirectory(root);
+    if (raw.offset != root.offset and try checkedCamera(raw)) return error.CheckedCamera;
     if (root.find(274) == null) return error.MissingOrientation;
     if (raw.find(256) == null) return error.MissingWidth;
     if (raw.find(257) == null) return error.MissingHeight;
@@ -1088,4 +1107,51 @@ test "optional gain flattens only shaded samples after black and skips an invali
     for (skipped.colour.storage, 0..) |pixel, i| try std.testing.expectEqual(@as(Camera, @splat(warp.quantize(if (i % 3 == 1) 90.0 * 65535 / 245.0 else 45.0 * 65535 / 245.0))), pixel);
     bytes[455] = 0;
     try std.testing.expectError(error.InvalidOpcode, prepare(try Ifd.root(&bytes)));
+}
+
+test "a checked camera name in either field prevents generic decoding" {
+    for ([_][]const u8{ "Leica Q3", "RICOH GR III       ", "NIKON ZR", "ILCE-7M4", "Canon EOS R6 Mark III", "Canon EOS 5D Mark IV", "iPhone 18 Pro", "Apple iPhone19,2 back camera" }) |model| {
+        for ([_]u16{ 272, 50708 }) |tag| {
+            var bytes = linearFixture();
+            appendField(&bytes, tag, 2, @intCast(model.len + 1), 512);
+            @memcpy(bytes[512..][0..model.len], model);
+            var slot: ?*develop.Prepared = null;
+            defer develop.sg_raw_release(slot);
+            var w: usize = 0;
+            var h: usize = 0;
+            try std.testing.expect(develop.sg_raw_prepare(&bytes, bytes.len, null, &slot, &w, &h) != 0);
+            try std.testing.expect(slot == null);
+        }
+    }
+}
+
+test "a tile inside the directory is not pixel data" {
+    var bytes = linearFixture();
+    std.mem.writeInt(u32, bytes[308..312], 10, .little);
+    try std.testing.expectError(error.InvalidOffset, prepare(try Ifd.root(&bytes)));
+}
+
+test "ten thousand small DNG mutations either refuse or return a complete image" {
+    var rng = std.Random.DefaultPrng.init(127);
+    const r = rng.random();
+    for (0..10_000) |i| {
+        var mosaic = bayerFixture();
+        var rgb = linearFixture();
+        const bytes: []u8 = if (i % 2 == 0) &mosaic else &rgb;
+        for (0..1 + r.uintLessThan(usize, 3)) |_| {
+            const index = r.uintLessThan(usize, bytes.len);
+            bytes[index] ^= r.int(u8) | 1;
+        }
+        const len = if (i % 5 == 0) r.uintLessThan(usize, bytes.len) else bytes.len;
+        var slot: ?*develop.Prepared = null;
+        var w: usize = 0;
+        var h: usize = 0;
+        const status = develop.sg_raw_prepare(bytes.ptr, len, null, &slot, &w, &h);
+        defer develop.sg_raw_release(slot);
+        if (status == 0) {
+            const frame = slot orelse return error.MissingFrame;
+            try std.testing.expect(w > 0 and h > 0);
+            try std.testing.expectEqual(w * h, frame.colour.storage.len);
+        } else try std.testing.expect(slot == null);
+    }
 }

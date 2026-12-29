@@ -28,6 +28,10 @@ pub export fn sg_camera_preview(bytes: [*]const u8, len: usize, start: *usize) i
 // Keep the status and its explanation together. Only the status crosses
 // the boundary at preparation time, so parallel imports need no shared state.
 const dng_problems = [_]struct { reason: anyerror, message: [:0]const u8 }{
+    .{ .reason = error.CheckedCamera, .message = "This DNG doesn’t match a supported layout for its camera." },
+    .{ .reason = error.InvalidOpcode, .message = "This DNG contains an invalid image correction." },
+    .{ .reason = error.UnsupportedDefectPattern, .message = "This DNG needs an unsupported correction for faulty pixels." },
+    .{ .reason = error.UnsupportedBlackPattern, .message = "This DNG uses an unsupported pattern of black levels." },
     .{ .reason = error.MissingRawImage, .message = "This DNG has no full-size image." },
     .{ .reason = error.MultipleRawImages, .message = "This DNG has more than one full-size image." },
     .{ .reason = error.MissingOrientation, .message = "This DNG has no orientation." },
@@ -73,7 +77,7 @@ pub fn dngStatus(reason: anyerror) c_int {
     for (dng_problems, 0..) |problem, i| if (reason == problem.reason) return @intCast(i + 15);
     return switch (reason) {
         error.UnsupportedOpcode, error.UnsupportedOpcodeList1, error.UnsupportedOpcodeList2, error.UnsupportedOpcodeList3, error.UnsupportedTangentialWarp => 13,
-        error.UnsupportedCalibration, error.UnsupportedLight, error.UnsupportedThirdIlluminant, error.UnsupportedWhiteXY, error.UnsupportedBlackPattern, error.UnsupportedBlackDelta, error.UnsupportedDngVersion, error.UnsupportedInterleave, error.UnsupportedBitDepth, error.UnsupportedPlanarLayout, error.UnsupportedFillOrder, error.UnsupportedPredictor, error.UnsupportedSampleFormat, error.UnsupportedTileLayout => 1,
+        error.UnsupportedCalibration, error.UnsupportedLight, error.UnsupportedDngVersion, error.UnsupportedInterleave, error.UnsupportedBitDepth, error.UnsupportedPlanarLayout, error.UnsupportedFillOrder, error.UnsupportedPredictor, error.UnsupportedSampleFormat, error.UnsupportedTileLayout => 1,
         else => 5,
     };
 }
