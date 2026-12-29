@@ -17,20 +17,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - ProRAW photos from the iPhone 18 Pro start closer to the phone’s picture. Bright areas keep more detail when you raise Exposure. Edited photos and snapshots keep their colours. Auto tone, Auto white balance and the eyedropper use those colours too. If Profile says **(earlier)**, choose **Colour** for the new starting point with your edits, or **Reset** to start again.
 - After **Copy** checks the files, Grid selects the first new photo as it opens. Start editing while the rest open. Import keeps multiple selections, selections you make during import and the photos shown in Export.
 - With **Second copy**, flowstate can write to the second drive while checking the first. It still reads back every file on both drives.
-- **Add** shows and checks the first photo while reading the dates of the rest. Earlier shots join the end of Grid until you sort by **Capture time** again or switch collections. On the internal drive, Add reads new photos faster when you’ve already imported some of the selection.
+- **Add** shows and checks the first photo while reading the dates of the rest. Earlier shots join the end of Grid until you sort by **Capture time** again or switch collections. On Macs with at least 16 GB of memory, Add can read several photos at once from the internal drive even when some are already in the project.
 - On Macs with at least 24 GB of memory, **Copy** can open two checked RAWs at once from the internal drive. While you drag a slider, it waits for both to finish before opening another.
-- JPEGs and HEICs appear sooner in Grid. Other photos can appear while one loads slowly. Switching between JPEG and JPEG + RAW keeps the preview on screen when both show the same photo.
-- Large JPEGs and HEICs open faster at Fit on Macs with Metal. So do PNGs and TIFFs, except for 16-bit files without an alpha channel.
-- Grid uses less processor time after a batch edit and finishes high ISO photos sooner. Macs with at least 24 GB of memory can work on more of them at once. Saving edited previews takes less time when the preview folder holds many small files.
-- In Loupe at 100%, you can check focus sooner as you step through photos, even on a RAW without a saved preview.
+- Grid fills sooner with JPEGs and HEICs, but peak memory rises. Other photos can appear while one loads slowly. Switching between JPEG and JPEG + RAW keeps the preview on screen when both show the same photo.
+- Large JPEGs open faster at Fit. Macs with Metal can also use the graphics chip for HEICs, PNGs and TIFFs, except for 16-bit files without an alpha channel.
+- After a batch exposure change, Grid finishes high ISO RAWs sooner and uses less processor time, but peak memory rises. Macs with at least 24 GB of memory can work on several at once. When the preview folder fills up, Grid makes room for several small previews together.
+- In Loupe at 100%, flowstate checks the original while it opens the camera’s preview.
 - At 100% or 200% on a lightly edited RAW, you can judge Grain and Colour Noise as you drag. Noise Reduction also keeps fine detail at 200% once the area is ready.
 - At both zoom levels, linear and radial gradients keep fine detail as you adjust Exposure, colour, Texture or Sharpness, unless another edit needs the whole photo. With Brush or Subject, you see an enlarged preview until you release the slider.
-- Dragging sliders at 100% or 200% uses less memory when you move quickly between RAWs. On Macs with less than 16 GB, Colour under Noise Reduction responds faster after opening a RAW.
-- Brush starts faster with Follow edges off. On a RAW, the picture updates sooner when you paint over a gradient or move a Heal pin clear of other repairs. In Heal, Show Spots updates faster as you drag Threshold.
-- Adjustments respond faster at Fit on an open RAW with a saved brush stroke. With masks off, flowstate can skip the strokes when it draws the full photo.
-- Bayer RAWs export faster. Large RAWs with light edits take less time to export and Develop stays more responsive during export.
-- Export a RAW and its virtual copies together as JPEGs or TIFFs to save time. Consecutive copies can share one read of the RAW if Colour under Noise Reduction matches and none has brush strokes.
-- Exporting a full-size JPEG from an edited JPEG uses less memory.
+- At 100% or 200%, dragging a slider takes priority over loading the filmstrip. On Macs with under 16 GB of memory, the first change to Colour under Noise Reduction can reuse the RAW you just opened.
+- With Follow edges off, the first Brush stroke appears sooner. Painting over a gradient keeps the parts of the mask that haven’t changed. When you move a Heal pin on a RAW, flowstate can reuse repairs clear of that pin and its source. Show Spots reuses the same preview as you drag Threshold.
+- At Fit, an open RAW can reuse a saved brush stroke as you adjust the photo. With masks off, flowstate can skip the strokes when it draws the full photo.
+- Large RAWs with light edits and no masks can use the graphics chip during export. Develop can update the picture while an export is running.
+- When you export a RAW and its virtual copies together as JPEGs or TIFFs, consecutive copies can share one read of the RAW if Colour under Noise Reduction matches and none has brush strokes.
+- When you export an edited JPEG at full size, flowstate can reuse the memory that holds the original picture.
 
 ### Fixed
 
@@ -45,7 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - With Follow edges on, a RAW brush stroke stays where you painted it when you let go and export. Choose **After update** to review earlier strokes that can look different with colour noise reduction or Heal.
 - If Show Spots can’t load a preview, the old spots disappear. Moving Threshold tries again.
 - Loading a nearby thumbnail or checking another photo’s white balance keeps the open RAW available at 100%, even offline. Dragging a slider on another photo no longer shows the previous photo’s detail.
-- Develop stays responsive while Grid opens RAWs on a slow drive. The edited photo appears sooner when you return to Grid. Grid, import and export keep working while you drag a slider or paint a mask.
+- Develop stays responsive while Grid opens RAWs on a slow drive. Returning to Grid ends the pause between slider movements. Grid, import and export keep working while you drag a slider or paint a mask.
 - Crop uses the Auto Sync switch when you save. Changing collections or clicking **Try Again** keeps the photos you chose.
 - Repeating a rating or flag, or leaving Crop by marking a photo, no longer adds an empty Undo step.
 - Apertures in photo information, filters and statistics now read ƒ/1.8 instead of ƒ/1.79986. Apertures below ƒ/1 keep up to two decimal places.

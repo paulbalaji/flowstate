@@ -229,7 +229,7 @@ In Export, use ← and → to check the photos and Tab to reach the settings. **
 
 Export checks every folder in the project to protect your originals. It waits for a sleeping drive even if you haven’t selected any photos on it.
 
-In 0.10.0, export a RAW and its virtual copies together to save time. Consecutive JPEG or TIFF exports can share one read of the RAW if Colour under Noise Reduction matches and none has brush strokes.
+In 0.10.0, when you export a RAW and its virtual copies together as JPEGs or TIFFs, consecutive copies can share one read of the RAW if Colour under Noise Reduction matches and none has brush strokes.
 
 From 0.8.0, export can work on up to three photos at once, depending on the size of the originals and available memory. Replacements run one at a time.
 
