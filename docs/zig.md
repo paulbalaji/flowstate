@@ -63,7 +63,7 @@ Version 8 uses one Colour profile for ProRAW. The upgrade reads the version 7 ma
 
 Version 8 lists finished pictures with negative Exposure in Basic or across masks with the same selection. Matching masks that cancel out are skipped even when the drive is offline. Earlier versions darkened bright skies by the same factor as shadows.
 
-For RAW photos with Colour Noise on, ISO 6,400 is the first sensitivity in the sample to cross the review threshold above. The review skips unknown ISO. Using the saved ISO makes the list available offline but can miss changes. Every preview and reduction therefore uses the new version when redrawn. The list and backup need no original.
+The review lists RAW photos with Colour Noise on and a saved ISO of 6,400 or higher. This was the lowest ISO in the sample where more than one pixel in 1,000 changed by more than 4 of 255 levels. The estimate can miss changes at lower or unknown ISO. Every preview and reduction therefore uses the new version when redrawn. The list and backup need no original.
 
 ### Saved previews
 

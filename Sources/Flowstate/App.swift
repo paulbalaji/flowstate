@@ -412,9 +412,6 @@ struct Workspace: View {
                             }
                             if change.count > 0 {
                                 Text("Until you close this project, **After update** lists photos that may look slightly different.")
-                                if change.changedRAW["iPhone 18 Pro"] != nil {
-                                    Text("iPhone ProRAW photos edited before 0.10.0 now use the new Colour profile and will look different.")
-                                }
                             }
                             if change.previous < 5 {
                                 Text("Photos with Distortion or Transform may crop in slightly to fill the frame. Check their edges.")

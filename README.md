@@ -67,7 +67,7 @@ In our [0.3.0 comparisons](https://github.com/paulbalaji/flowstate/blob/v0.3.0/R
 
 </details>
 
-iPhone 18 Pro RAWs saved with JPEG XL no longer turn nearly black as they did in 0.8.1. flowstate redraws previews for all RAWs from this phone once. While the original is offline, flowstate keeps a saved preview of your edits. For an unedited photo, it uses the camera thumbnail if available.
+iPhone 18 Pro RAWs saved with JPEG XL no longer turn nearly black as they did in 0.8.1. flowstate redraws previews for all RAWs from this phone once. While the original is offline, flowstate can show a saved preview of your edits. If the saved ProRAW preview still uses the previous Colour profile, you may see only an approximation until you reconnect the original. For an unedited photo, it uses the camera thumbnail if available.
 
 In 0.10.0, unedited iPhone 18 Pro ProRAW photos use the phone’s tone curve and half its local brightness adjustment. In the next release the same profile applies to earlier edits and snapshots. Their colours will change, but your adjustments stay as you set them.
 
@@ -281,7 +281,7 @@ If the update is interrupted, flowstate reuses the backup only if the project st
 
 **After update** also lists iPhone ProRAW photos that used the previous Colour profile, including those with a snapshot that used it. Projects from before 0.10.0 can include Bayer DNGs in this list because they didn’t record the difference. To see the old colours, open a copy of the backup in your previous version of flowstate.
 
-**Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the project or quit flowstate. Offline and unsupported RAW photos keep any saved previews with a warning. For an offline JPEG with brush strokes, Loupe can also show the smaller saved picture from Grid. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
+**Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the project or quit flowstate. For offline and unsupported RAW photos, flowstate shows a saved preview with a warning when it can. If an iPhone ProRAW preview still uses the previous Colour profile, you may see only an approximation until the original is back. For an offline JPEG with brush strokes, Loupe can also show the smaller saved picture from Grid. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
 
 flowstate reopens your last project. If it can’t, you’ll see Projects instead. Click its name at the top left or press ⇧⌘O to see every project as one picture of up to nine of its photos. They are spread over the days of the shoot, and photos that look nearly the same appear once. Picks come first, then photos with the most stars, and rejects stay out. Click a project to open it, use the arrow keys and Return, or type the start of any word in its name. Rest the pointer on a project to see its file path. After you open it in 0.9.0, more of its photos take turns in the picture unless Reduce Motion or Low Power Mode is on. Esc takes you back. During import, export or backup, you can look at the list from Library or Develop but can’t switch projects. Leave the progress or results view in Export before opening Projects.
 
