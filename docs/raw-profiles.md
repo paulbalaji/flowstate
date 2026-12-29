@@ -17,6 +17,12 @@ Check samples first. A profile can hide a decoder fault.
 - **Sony α7 IV.** Directional interpolation, because the relative one lost badly at ISO 12800. The app corrects lateral colour, but neither distortion nor shading. The optical centre is half the size of the converted DNG, not of the visible area. The knots follow [RawTherapee's convention](https://github.com/RawTherapee/RawTherapee/blob/19241791/rtengine/lensmetadata.cc#L235-L264).
 - **iPhone 18 Pro.** ProRAW is already balanced, so its neutral is (1, 1, 1) and the light has to come from `AnalogBalance`. Colour skips the ProRAW profile gain map and curve. A Bayer DNG's `OpcodeList3` gain map is separate and runs after demosaicing, before rotation.
 
+## Other Sony ARWs
+
+- Check the strip length and compression together. An uncompressed file can keep a valid packet curve. Never apply it to the linear samples. For a widescreen EXIF crop, check both the 3:2 margins and the right packet padding.
+- Lossless tiles use their own [TIFF offsets and lengths](https://www.itu.int/itudoc/itu-t/com16/tiff-fx/docs/tiff6.pdf) (TIFF 6.0, pp. 66 to 68). Full-size tiles hold Bayer groups. Reduced tiles hold balanced YCbCr with separate luma predictors and [lossless JPEG differences](https://www.w3.org/Graphics/JPEG/itu-t81.pdf) (T.81, pp. 136 to 138). Remove the capture gains before the common white balance step.
+- Compression 32766 uses a separate wavelet stream per tile. Rebuild the two greens before red and blue, then linearise the codes. The transfer curve is an estimate. Format references are [Lightcraft on ARW6](https://github.com/storytold/Lightcraft/blob/89af844400c6eb80bef837164cd4c161feb5b7b2/docs/arw6-compression.md) and [flashraw on Sony formats](https://github.com/ybouane/flashraw/blob/db36861970123ab3528a3e84fab3439ba04a98f1/docs/formats/sony.md), both Apache 2.0. No camera tables are required to choose a decoder.
+
 ## Render the offline comparison
 
 You need a matching Adobe camera profile (`.dcp`) from your own Lightroom. Supply Adobe Color or Adobe Monochrome as XMP. Use a new destination for the 16-bit ProPhoto TIFF.

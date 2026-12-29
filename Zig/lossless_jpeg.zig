@@ -4,21 +4,21 @@ const pages = @import("pages.zig");
 
 pub const Code = struct {
     total: u5 = 0,
-    category: u4 = 0,
+    category: u5 = 0,
 
     pub fn init(bits: usize, category: u8) Code {
-        return .{ .total = @intCast(bits + category), .category = @intCast(category) };
+        return .{ .total = @intCast(if (category == 16) bits else bits + category), .category = @intCast(category) };
     }
 };
 
 // The 14-bit cameras use every category. Converted 16-bit DNGs have
 // sparse tables and no category 16 escape. Bound code lengths per layout.
-pub fn table(comptime max_bits: u4, comptime precision: u5, data: []const u8, lut: *[1 << max_bits]Code) !void {
+pub fn table(comptime max_bits: u4, comptime max_category: u5, data: []const u8, lut: *[1 << max_bits]Code) !void {
     if (data.len < 17) return error.InvalidTable;
     @memset(lut, .{});
     var cursor: usize = 0;
     var symbol: usize = 16;
-    var seen: [@min(precision + 1, 16)]bool = @splat(false);
+    var seen: [max_category + 1]bool = @splat(false);
     for (data[0..16], 1..) |count, bits| {
         if (count == 0) continue;
         if (bits > max_bits) return error.UnsupportedTable;
@@ -34,7 +34,7 @@ pub fn table(comptime max_bits: u4, comptime precision: u5, data: []const u8, lu
         }
     }
     if (symbol != data.len) return error.InvalidTable;
-    if (precision >= 15 and (!seen[15] or cursor == lut.len)) return error.InvalidTable;
+    if (max_category >= 15 and (!seen[15] or cursor == lut.len)) return error.InvalidTable;
 }
 
 // Keep the next prefix in the high bits, zero-padded only for the
@@ -76,6 +76,8 @@ pub const Scan = struct {
         const tail: u32 = @truncate(self.buffer >> (0 -% @as(u6, code.total)));
         self.buffer <<= code.total;
         self.available -= code.total;
+        // T.81 H.1.2.2, category 16 has no appended amplitude.
+        if (amplitude == 16 and code.category == 16) return -32768;
         const mask = (@as(u32, 1) << code.category) - 1;
         const bits: i32 = @intCast(tail & mask);
         return if (bits <= mask / 2) bits - @as(i32, @intCast(mask)) else bits;
@@ -126,7 +128,7 @@ pub fn decodeScan(
     if (height == 0 or width == 0 or width % components != 0 or
         pixels.len % width != 0 or pixels.len / width != height) return error.InvalidDimensions;
     var lut: [tables][1 << max_bits]Code = undefined;
-    for (dc, &lut) |data, *codes| try table(max_bits, precision, data, codes);
+    for (dc, &lut) |data, *codes| try table(max_bits, @min(precision, 15), data, codes);
     return horizontal(.jpeg, max_bits, precision, components, tables, &lut, entropy, width, pixels);
 }
 

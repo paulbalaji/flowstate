@@ -13,13 +13,16 @@ const Packet = packed struct(u128) {
 
 const Levels = [2048]u16;
 
-fn levels(curve: [4]u16) !Levels {
+pub fn validateCurve(curve: [4]u16) !void {
     var previous: u16 = 0;
     for (curve) |word| {
         if (word <= previous or word >= 1 << 14 or word & 3 != 0) return error.InvalidCurve;
         previous = word;
     }
+}
 
+fn levels(curve: [4]u16) !Levels {
+    try validateCurve(curve);
     // The four knees in tag 0x7010 use quarter-steps on the 12-bit
     // input axis. Each knee doubles the slope. Expand the even input
     // codes only, retaining values above sensor white for the caller.

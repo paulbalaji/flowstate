@@ -34,6 +34,8 @@ pub fn decode(input: *const arw.Input, raw: []u16) !void {
     const pitch, const rows = input.rawSize();
     if (raw.len != pitch * rows) return error.InvalidDimensions;
     switch (input.layout) {
+        .reduced => return error.ExpectedMosaic,
+        .wavelet => try @import("arw6.zig").decode(input.payload, pitch, raw),
         .uncompressed => try compressed.uncompressed(input.payload, raw),
         .compressed => |curve| try compressed.decode(input.payload, curve, raw),
         .lossless => |*tiles| try lossless.decode(input.payload, tiles, pitch, raw),
@@ -47,6 +49,11 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: *const arw.Input, mode: 
     const width, const height = input.visibleSize();
     const pixels = try allocator.alloc(Camera, width * height);
     errdefer allocator.free(pixels);
+    if (input.layout == .reduced) {
+        try @import("sony_reduced.zig").decode(input, pixels);
+        if (measured) |m| m.* = @import("raw_noise.zig").estimateCamera(pixels, width);
+        return pixels;
+    }
     const raw = retained orelse try allocator.alloc(u16, stride * rows);
     defer if (retained == null) allocator.free(raw);
     if (raw.len != stride * rows) return error.InvalidDimensions;
@@ -79,10 +86,9 @@ pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const dir = std.Io.Dir.cwd();
     const allocator = std.heap.page_allocator;
-    const bytes = try dir.readFileAlloc(io, args[1], allocator, .limited(128 << 20));
+    const bytes = try dir.readFileAlloc(io, args[1], allocator, .limited(256 << 20));
     defer allocator.free(bytes);
     const input = try arw.parse(bytes);
-    const tiled = input.layout == .lossless;
     const stride, const rows = input.rawSize();
     const width, const height = input.visibleSize();
     const pixels = try cameraFrame(allocator, &input, if (mono) .signed else if (relative) .relative else .directional, null, null);
@@ -101,8 +107,13 @@ pub fn main(init: std.process.Init) !void {
         .white = input.white_level,
         .neutral = input.neutral,
         .iso = input.iso,
-        .decoder = if (tiled) @as([]const u8, "flowstate-sony-ljpeg") else if (input.layout == .uncompressed) "flowstate-sony-uncompressed" else "flowstate-arw2",
-        .demosaic = if (mono) @as([]const u8, "a7iv-mono-noise") else if (relative) "a7iv-relative" else "a7iv-directional",
+        .decoder = @as([]const u8, switch (input.layout) {
+            .lossless, .reduced => "flowstate-sony-ljpeg",
+            .uncompressed => "flowstate-sony-uncompressed",
+            .compressed => "flowstate-arw2",
+            .wavelet => "flowstate-arw6",
+        }),
+        .demosaic = if (input.layout == .reduced) @as([]const u8, "none") else if (mono) @as([]const u8, "a7iv-mono-noise") else if (relative) "a7iv-relative" else "a7iv-directional",
     }, .{});
     try output.write(io, dir, args[2], pixels, meta);
 }

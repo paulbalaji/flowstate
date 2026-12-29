@@ -49,6 +49,8 @@ flowstate opens supported RAW files at any ISO, including when the ISO is missin
 | Ricoh GR III | 100 to 51200 | Original DNG. Excludes the GR IIIx | Landscape or portrait |
 | iPhone 18 Pro | 20, 25 and 80 in ProRAW with lossless JPEG, 1250 in ProRAW with JPEG XL, 800 to 12500 in Bayer DNG | ProRAW DNG with lossless JPEG or JPEG XL compression, or Bayer DNG with lossless JPEG compression | Landscape or portrait |
 
+Other Sony ARWs can open when the file supplies the sensor layout and colour data. These include uncompressed and compressed strips, lossless L, M and S files and newer Compressed and Compressed (HQ) files. Check the colour and crop before editing a whole shoot. Pixel Shift frames stay separate.
+
 On the Leica Q3 and Ricoh GR III, colour noise reduction changes more gradually as Auto ISO rises. At high ISO, shadows can change as you drag a slider. When you let go, Fit updates to show more of the detail you’ll see in the export. Colour and noise can differ from Lightroom.
 
 <details>

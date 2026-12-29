@@ -52,6 +52,8 @@ pub fn directory(root: Ifd, scratch: *[16384]u8) !Ifd {
             0x7310, 0x7313, 0x7800, 0x7820, 0x7822, 0x787f => {},
             else => continue,
         }
+        // A single SHORT white level lives in the entry itself.
+        if (tiff.short(row, .little) == 0x787f and tiff.word(row[4..], .little) == 1) continue;
         const absolute = tiff.word(row[8..], .little);
         if (absolute < start or absolute - start >= data.len) return error.InvalidOffset;
         std.mem.writeInt(u32, scratch[18 + 12 * i ..][0..4], absolute - start + 12, .little);

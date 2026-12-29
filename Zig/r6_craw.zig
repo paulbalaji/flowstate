@@ -202,7 +202,7 @@ fn dequantise(band: []i32, w: usize, grid: []const i32, step: usize, diagonal: b
 
 // Horizontal lifting advances one site at a time. For vertical lifting
 // process a whole row together, keeping both neighbours contiguous.
-inline fn lift(low: []const i32, high: []const i32, out: []i32, n: usize, span: usize) void {
+pub inline fn lift(low: []const i32, high: []const i32, out: []i32, n: usize, span: usize) void {
     for (0..(n + 1) / 2) |i| {
         const a = high[(i -| 1) * span ..][0..span];
         const b = high[@min(i, n / 2 - 1) * span ..][0..span];
