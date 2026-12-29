@@ -920,8 +920,11 @@ package actor ImportBatch {
                           flush: @Sendable (Int32) throws -> Void = Imaging.flush, afterWrite: () -> Void = {}) async throws -> Original? {
         if let unavailable { throw Failure(unavailable) }
         if let expected = known[PathKey(url.path)] {
-            guard digest == expected else {
-                throw Failure("The original at this path has changed. Existing edits were preserved.")
+            if digest != expected {
+                guard let photo = originals[expected]?.first(where: { $0.id == PathKey(url.path) }),
+                      try await source.recognises(url, as: photo, digest: digest) else {
+                    throw Failure("The original at this path has changed. Existing edits were preserved.")
+                }
             }
             if destination == nil { return nil }
         }

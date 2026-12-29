@@ -1094,7 +1094,10 @@ extension EngineQueue {
             if panning, let image = pan?.painted {
                 do {
                     let digest = try await PhotoBudget.reading(photo.url) { try Imaging.digest(photo.url) }
-                    guard digest == photo.digest else { throw Failure.changedOriginal }
+                    if digest != photo.digest {
+                        guard let stamp = try await photo.askStamp(),
+                              try await stamp.recognises(photo.url, as: photo, digest: digest) else { throw Failure.changedOriginal }
+                    }
                 } catch {
                     endPan()
                     throw error

@@ -53,7 +53,13 @@ package enum ImportedPhotos {
                 names[(stem + "." + photo.url.pathExtension).lowercased(), default: []].append(photo)
             }
         }
-        func named(_ file: URL) -> [Photo] { names[file.lastPathComponent.lowercased()] ?? [] }
+        func named(_ file: URL) -> [Photo] {
+            let stem = file.deletingPathExtension().lastPathComponent
+            return Imaging.unnumbered(stem).flatMap { name in
+                let matches = names[(name + "." + file.pathExtension).lowercased()] ?? []
+                return name == stem ? matches : matches.filter { $0.rawClock != nil }
+            }
+        }
         var failures = [String]()
         let families = try ImportBatch.families(files, failures: &failures).map { family in
             (photos: family.filter { $0.pathExtension.lowercased() != "xmp" }, sidecars: family.filter { $0.pathExtension.lowercased() == "xmp" })
@@ -74,9 +80,16 @@ package enum ImportedPhotos {
             if let same = candidates.first(where: { $0.url.path == file.path }) { return same }
             guard telling.contains(file.pathExtension.lowercased()), let stamp = try? FileStamp(file), !stamp.placeholder else { return nil }
             let same = candidates.filter { !$0.capture.isEmpty && (try? FileStamp($0.url))?.size == stamp.size }
-            guard !same.isEmpty, let properties = autoreleasepool(invoking: { Photo.properties(at: file) }) else { return nil }
-            let shot = Imaging.details(file, properties: properties, digest: "", photographer: "", correctable: false, width: 0, height: 0)
-            return same.first { $0.capture == shot.capture && $0.camera == shot.camera && ($0.exif == nil || $0.exif?.serial == shot.exif?.serial) }
+            guard !same.isEmpty else { return nil }
+            if let properties = autoreleasepool(invoking: { Photo.properties(at: file) }) {
+                let shot = Imaging.details(file, properties: properties, digest: "", photographer: "", correctable: false, width: 0, height: 0)
+                let named = names[file.lastPathComponent.lowercased()] ?? []
+                if let known = same.first(where: {
+                    $0.capture == shot.capture && $0.camera == shot.camera && ($0.exif == nil || $0.exif?.serial == shot.exif?.serial)
+                        && named.contains($0)
+                }) { return known }
+            }
+            return try? stamp.matchingClock(file, among: same)
         }
         var found = [URL: Copy]()
         for (i, family) in families.enumerated() {

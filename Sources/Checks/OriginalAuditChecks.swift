@@ -122,6 +122,17 @@ extension Checks {
         let changed = try await audit.review(saved, verifyAll: true)
         try expect(changed.issues.isEmpty && changed.updates.isEmpty && saved.allSatisfy { $0.digest == photo.digest },
                    "a different camera clock preserves the original checksum and both versions")
+        let elsewhere = folder.appending(path: "Moved")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        let moved = elsewhere.appending(path: photo.name)
+        try bytes.write(to: moved)
+        let known = try await ImportedPhotos.find([moved], in: saved, audit: audit, onCard: { _ in false }) { _, _ in }
+        try expect(known[moved]?.url == file, "Already in recognises a corrected RAW by its original checksum")
+        try FileManager.default.removeItem(at: file)
+        let matches = try await FolderRecovery.scan([photo], candidates: [moved], catalogue: saved)
+        let moves = try await VerifiedMove.verify([(photo, moved)])
+        try expect(matches.first?.candidates == [moved] && matches.first?.canReconnect == true && moves.count == 1, "Locate finds the photo after a clock change")
+        try FileManager.default.moveItem(at: moved, to: file)
         bytes[field.lowerBound] = 0x20
         try bytes.write(to: file, options: .atomic)
         let interrupted = try await audit.review(saved, verifyAll: true)
