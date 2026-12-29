@@ -466,9 +466,12 @@ const Preset = struct {
         // Every setting of an untouched photo names a style. Zero is no glow.
         if (self.edits.glow.entries[0].amount == 0) self.edits.glow = .{};
         if (catalogue) {
-            if (!bad_crop and crop_fields == 4) {
+            // Classic leaves out edges at the full frame defaults in Settings.
+            const marked = is(root.value("HasCrop"), "true");
+            const left, const top, const right, const bottom = self.edits.crop;
+            if (!bad_crop and (crop_fields == 4 or (marked and crop_fields > 0)) and left < right and top < bottom) {
                 self.info.crop = true;
-            } else if (bad_crop or crop_fields != 0 or self.edits.straighten != 0 or is(root.value("HasCrop"), "true")) {
+            } else if (bad_crop or crop_fields != 0 or self.edits.straighten != 0 or marked) {
                 try self.record("Crop", false);
             }
         }
@@ -985,6 +988,27 @@ test "Lightroom keeps the four corners after Rotate, Scale, offsets and a tilted
                 }
             }
         }
+    }
+}
+
+test "Classic default edges require HasCrop and a valid edge" {
+    const start_crop = "s={{ProcessVersion=\"15.4\", Exposure2012=1, ";
+    const Case = struct { fields: Str, crop: ?[4]f64 };
+    for ([_]Case{
+        .{ .fields = "HasCrop=true, CropLeft=0.2, CropRight=0.8, CropBottom=0.9", .crop = .{ 0.2, 0, 0.8, 0.9 } },
+        .{ .fields = "HasCrop=true, CropTop=0.1", .crop = .{ 0, 0.1, 1, 1 } },
+        .{ .fields = "HasCrop=true", .crop = null },
+        .{ .fields = "CropLeft=0.2", .crop = null },
+        .{ .fields = "HasCrop=true, CropLeft=0.2, CropRight=2", .crop = null },
+        .{ .fields = "HasCrop=true, CropLeft=0.8, CropRight=0.2", .crop = null },
+    }) |case| {
+        var buf: [256]u8 = undefined;
+        const input = try std.fmt.bufPrint(&buf, start_crop ++ "{s}}}", .{case.fields});
+        var handle: ?*Preset = null;
+        try std.testing.expectEqual(0, sg_preset_translate(.catalogue, input.ptr, input.len, &handle));
+        defer sg_preset_release(handle);
+        try std.testing.expectEqual(case.crop != null, handle.?.info.crop);
+        if (case.crop) |expected| try std.testing.expectEqual(expected, handle.?.edits.crop);
     }
 }
 

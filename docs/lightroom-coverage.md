@@ -69,6 +69,7 @@ flowstate's own presets are files in `~/Library/Application Support/flowstate/Pr
 
 **File → Import Lightroom Catalogue…** reads a private copy of the catalogue with its write-ahead log. Only the layout of Classic 16.1 has been checked. An unknown layout, a catalogue that changes meanwhile or a damaged log frame that hides a commit stops the import.
 
+- If Classic marks a crop with `HasCrop` and records at least one edge, the other edges default to the outside of the photo. Invalid crops are listed as skipped.
 - Only settings of process version 15.4 are read. Photos with another version keep their edits in Lightroom.
 - Online originals match by file identity. The last entry in the catalogue wins. A file whose size or capture time contradicts the catalogue stays out. One second and whole time zones are allowed.
 - A virtual copy needs a direct link to its original.

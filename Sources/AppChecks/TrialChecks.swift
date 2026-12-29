@@ -1007,7 +1007,11 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
                 let axis = state == .turned ? "Y" : "X"
                 let transform = state.tilted || state == .turned ? ", PerspectiveRotate=-4.2, PerspectiveScale=116, Perspective\(axis)=-5.4" : ""
                 // Binary fractions keep the comparison exact through the catalogue's sensor conversion.
-                let frame = state.cropped ? ", CropLeft=0.1875, CropTop=0.25, CropRight=0.8125, CropBottom=0.75" : ""
+                let frame = switch state {
+                case .cropped: ", HasCrop=true, CropLeft=0.1875, CropRight=0.8125, CropBottom=0.75"
+                case .tiltedCrop: ", HasCrop=true, CropLeft=0.1875, CropTop=0.25, CropRight=0.8125"
+                default: ""
+                }
                 sql += """
                   UPDATE Adobe_images SET orientation='\(orientation)' WHERE id_local=\(id);
                   INSERT INTO Adobe_imageDevelopSettings VALUES
@@ -1078,7 +1082,8 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
             case .scale, .catalogue:
                 expected.exposure = 1
                 if route == .catalogue && state.cropped {
-                    expected.framing = CropFraming(rect: [0.1875, 0.25, 0.8125, 0.75], angle: 0, sensorOrientation: 1)
+                    let box = state == .cropped ? [0.1875, 0, 0.8125, 0.75] : [0.1875, 0.25, 0.8125, 1]
+                    expected.framing = CropFraming(rect: box, angle: 0, sensorOrientation: 1)
                 }
             default:
                 expected.exposure = 1
