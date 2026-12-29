@@ -70,6 +70,8 @@ pub const Prepared = struct {
     tuning: ?*const measured.Calibration = null,
     // File exposure may be explicitly zero. Only the reader knows.
     estimated_start: bool = false,
+    // A later tuning can replace a provisional matrix, never missing file corrections.
+    estimated_profile: bool = false,
     input: Input = .{},
     colour: Plane = .{},
     raw: []const u8 = &.{},
@@ -352,6 +354,8 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         } else null;
         const sony = @import("sony_frame.zig");
         frame.* = .{
+            .estimated_start = input.estimated,
+            .estimated_profile = input.estimated_profile,
             .camera_profile = if (input.profile) |p| p.matrices else null,
             .model = if (input.profile) |p| .{ .arw = .{ .red = p.red } } else .{ .a7iv = if (input.layout == .lossless) .lossless else .compressed },
             .rotation = input.rotation,
@@ -546,7 +550,7 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize) c_int {
 }
 
 pub export fn sg_raw_estimated(frame: *const Prepared, earlier: bool) bool {
-    return frame.estimated_start and (frame.tuning == null or earlier);
+    return frame.estimated_start or (frame.estimated_profile and (frame.tuning == null or earlier));
 }
 
 pub export fn sg_raw_camera(frame: *const Prepared) [*:0]const u8 {
@@ -2584,10 +2588,10 @@ test "adding a camera tuning leaves earlier Colour and Monochrome pixels intact"
     const tuning = measured.Calibration{ .since = 8, .matrices = measured.a7iv, .exposure_ev = 1.0 / 3.0 };
     for ([_]Profile{ measured.all_sensors, measured.eos5d4 }) |start| {
         frame.camera_profile = start;
-        frame.estimated_start = false;
+        frame.estimated_profile = false;
         try t.expect(!sg_raw_estimated(&frame, true));
-        frame.estimated_start = std.mem.eql(u8, start.model, measured.all_sensors.model);
-        try t.expectEqual(frame.estimated_start, sg_raw_estimated(&frame, true));
+        frame.estimated_profile = std.mem.eql(u8, start.model, measured.all_sensors.model);
+        try t.expectEqual(frame.estimated_profile, sg_raw_estimated(&frame, true));
         for ([_]c_int{ 1, 2 }) |selection| {
             frame.tuning = null;
             var before: [2]Pixel = undefined;

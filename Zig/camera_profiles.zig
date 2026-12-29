@@ -51,9 +51,6 @@ pub const Sony = struct {
         return @log2(@as(f64, @floatFromInt(iso)) / @as(f64, @floatFromInt(self.base_iso)));
     }
 };
-pub const sony = @import("std").StaticStringMap(Sony).initComptime(.{
-    .{ "ILCE-7", Sony{ .matrices = a7_donor, .base_iso = 100, .red = .{ 0.05, -0.15 } } },
-});
 
 const r6_donor = Profile{
     .matrix1 = .{ 0.89500216, -0.16303166, -0.06710031, -0.53453320, 1.43403302, 0.43014360, -0.11411165, 0.24680695, 0.91331264 },
@@ -78,6 +75,7 @@ pub const Calibration = struct {
     model: []const u8 = "",
     format: []const u8 = "",
     converted_dng: bool = false,
+    sony: ?Sony = null,
     // Rendering version of the first tuning. The original seven never
     // had a general start. A later addition keeps both choices.
     since: u16 = 1,
@@ -102,7 +100,13 @@ pub const telephoto = Calibration{ .exposure_ev = -1.0 / 12.0, .warm_cast = 0.5 
 // manufacturer coefficients are distributed. All other pairs use the
 // Apache-2.0 measurements and CC BY 4.0 observer credited above.
 pub const cameras = @import("std").EnumArray(Body, Calibration).init(.{
-    .arw = .{ .model = "ILCE-7", .format = "ARW", .fit_iso = 6400, .noise_curve = true },
+    .arw = .{
+        .model = "ILCE-7",
+        .format = "ARW",
+        .fit_iso = 6400,
+        .noise_curve = true,
+        .sony = .{ .matrices = a7_donor, .base_iso = 100, .red = .{ 0.05, -0.15 } },
+    },
     .dng = .{ .noise_curve = true, .estimate_floor = false },
     .q3 = .{
         .model = "Leica Q3",

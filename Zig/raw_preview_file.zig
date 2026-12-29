@@ -131,7 +131,7 @@ const Codec = struct {
 
 pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_height: usize, buffer: ?[*]u8, size: usize) usize {
     // The header stores only one pair of matrices.
-    if (f.tuning != null or f.estimated_start) return 0;
+    if (f.tuning != null or raw.sg_raw_estimated(f, false)) return 0;
     // This header cannot represent arbitrary illuminants or camera calibration.
     if (f.model == .dng) return 0;
     if (!f.reduced or !f.input.built_in or f.source != null or native_width > 65535 or native_height > 65535) return 0;

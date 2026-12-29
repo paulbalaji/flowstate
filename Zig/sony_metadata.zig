@@ -52,6 +52,8 @@ pub fn directory(root: Ifd, scratch: *[16384]u8) !Ifd {
             0x7310, 0x7313, 0x7800, 0x7820, 0x7822, 0x787f => {},
             else => continue,
         }
+        // A single SHORT white level lives in the entry itself.
+        if (tiff.short(row, .little) == 0x787f and tiff.word(row[4..], .little) == 1) continue;
         const absolute = tiff.word(row[8..], .little);
         if (absolute < start or absolute - start >= data.len) return error.InvalidOffset;
         std.mem.writeInt(u32, scratch[18 + 12 * i ..][0..4], absolute - start + 12, .little);
@@ -129,12 +131,17 @@ pub fn profile(dir: Ifd, model: []const u8) !profiles.Sony {
         if (sum <= 0) return error.InvalidMatrix;
         for (values) |*v| v.* /= sum;
     }
+    const tungsten = try gains(dir, 0x7822);
+    const daylight = try gains(dir, 0x7820);
+    if (profiles.find(model, "ARW")) |record| {
+        if (record.sony) |tuned| {
+            if (@abs(wb.determinant(colour[0..3].*, colour[3..6].*, colour[6..9].*)) < 1e-10) return error.InvalidMatrix;
+            return tuned;
+        }
+    }
     // Provisional target space for 0x7800. No illuminant is specified.
     const rgb: Matrix = @bitCast(@import("gamut.zig").srgb);
     const balanced = matrix.product(matrix.inverse(colour) orelse return error.InvalidMatrix, matrix.product(rgb, @import("dcp_matrix.zig").prophoto));
-    const tungsten = try gains(dir, 0x7822);
-    const daylight = try gains(dir, 0x7820);
-    if (profiles.sony.get(model)) |tuned| return tuned;
     return .{ .matrices = .{
         .matrix1 = try calibration(balanced, tungsten, .{ 1.09850, 1, 0.35585 }),
         .matrix2 = try calibration(balanced, daylight, .{ 0.95047, 1, 1.08883 }),

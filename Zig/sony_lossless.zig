@@ -5,6 +5,8 @@ const lossless = @import("lossless_jpeg.zig");
 pub const width = 7168;
 pub const height = 5120;
 const side = 512;
+pub const max_tiles = 80_000_000 / (side * side);
+pub const Tiles = [max_tiles]u32;
 
 // SOF3, 14 bits, 256x256 groups, four unit-sampled components sharing DC 0.
 // The 31-byte Huffman table follows. SOS selects predictor 1 with no shift.
@@ -14,19 +16,24 @@ const scan = "\xff\xda\x00\x0e\x04\x01\x00\x02\x00\x03\x00\x04\x00\x01\x00\x00";
 const scan_start = frame.len + 31;
 const entropy_start = scan_start + scan.len;
 
-fn decodeTile(pitch: usize, data: []const u8, scratch: []u16, out: []u16) !void {
+pub fn jpegBytes(data: []const u8) ![]const u8 {
     // Sony includes up to 15 fill bytes after EOI in each TIFF byte count.
     var end = data.len;
     while (end != 0 and data[end - 1] == 0xff) {
         end -= 1;
         if (data.len - end > 15) return error.InvalidPadding;
     }
-    if (data.len % 16 != 0 or end <= entropy_start + 2 or
+    if (data.len % 16 != 0 or end < 2 or !std.mem.eql(u8, data[end - 2 .. end], "\xff\xd9")) return error.UnsupportedJpeg;
+    return data[0 .. end - 2];
+}
+
+fn decodeTile(pitch: usize, bytes: []const u8, scratch: []u16, out: []u16) !void {
+    const data = try jpegBytes(bytes);
+    if (data.len <= entropy_start or
         !std.mem.startsWith(u8, data, frame) or
-        !std.mem.eql(u8, data[scan_start..entropy_start], scan) or
-        !std.mem.eql(u8, data[end - 2 .. end], "\xff\xd9")) return error.UnsupportedJpeg;
+        !std.mem.eql(u8, data[scan_start..entropy_start], scan)) return error.UnsupportedJpeg;
     const dc = data[frame.len..][0..31];
-    try lossless.decodeScan14(10, 4, dc, data[entropy_start .. end - 2], side * 2, side / 2, scratch);
+    try lossless.decodeScan14(10, 4, dc, data[entropy_start..], side * 2, side / 2, scratch);
 
     for (0..side / 2) |y| {
         const row = scratch[y * 2 * side ..][0 .. 2 * side];
@@ -46,7 +53,7 @@ fn tileOrigin(index: usize, pitch: usize, rows: usize) usize {
     return (index % rows) * side * pitch + (index / rows) * side;
 }
 
-pub fn decode(payload: []const u8, tiles: *const [140]u32, pitch: usize, out: []u16) !void {
+pub fn decode(payload: []const u8, tiles: *const Tiles, pitch: usize, out: []u16) !void {
     if (pitch == 0 or pitch % side != 0 or out.len % pitch != 0 or (out.len / pitch) % side != 0) return error.InvalidDimensions;
     const rows = out.len / pitch / side;
     const count = rows * (pitch / side);
