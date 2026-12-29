@@ -3159,7 +3159,7 @@ private struct LateField: View {
     let mounts = AsyncStream<[URL]>.makeStream()
     defer { mounts.continuation.finish() }
     let browser = ImportBrowser(folder: Binding(get: { start }, set: { chosen = $0 }), title: title,
-                                importing: true, foundCard: source ? { _ in } : nil, mounted: {
+                                importKeyboard: WorkspaceKeys.Focus(), foundCard: source ? { _ in } : nil, mounted: {
         for await list in mounts.stream { return list }
         return []
     })

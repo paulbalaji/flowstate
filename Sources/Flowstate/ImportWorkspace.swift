@@ -245,7 +245,7 @@ struct ImportWorkspace: View {
             }.padding(.horizontal, Style.edge)
             if draft.changing {
                 ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory }, set: { draft.picked = $0 }),
-                              title: "Folders", importing: true, selected: destination != nil)
+                              title: "Folders", importKeyboard: lib.keyboard, selected: destination != nil)
                     .frame(height: 212)
             }
             Toggle("Create photographer subfolder", isOn: Binding(
@@ -366,7 +366,7 @@ struct ImportWorkspace: View {
             HStack(spacing: 1) {
                 VStack(spacing: 0) {
                     ImportBrowser(folder: Binding(get: { draft.source }, set: { select([$0]) }), title: "Source",
-                                  importing: true, selected: !draft.reviewing && !draft.roots.isEmpty, other: chooseFiles, foundCard: useCard,
+                                  importKeyboard: lib.keyboard, selected: !draft.reviewing && !draft.roots.isEmpty, other: chooseFiles, foundCard: useCard,
                                   recent: lib.recentSources, sources: lib.importCards)
                     Button("Lightroom catalogue…") { projects.chooseClassic() }
                         .buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).padding(.bottom, Style.edge)

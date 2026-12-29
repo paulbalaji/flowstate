@@ -14,7 +14,8 @@ struct ImportBrowser: View {
     @Binding var folder: URL
     let title: String
     // Locate also needs a way to confirm the initial directory.
-    var importing = false
+    var importKeyboard: WorkspaceKeys.Focus?
+    private var importing: Bool { importKeyboard != nil }
     var selected = true
     var other: (() -> Void)?
     var foundCard: ((URL) -> Void)?
@@ -40,7 +41,6 @@ struct ImportBrowser: View {
     @ViewState private var loading: Task<Void, Never>?
     @ViewState private var revision = 0
     @FocusState private var editingPath: Bool
-    @Environment(Library.self) private var lib
     @ViewState private var enteringPath: WorkspaceKeys.Typing?
 
     private let notifications = NSWorkspace.shared.notificationCenter
@@ -50,8 +50,8 @@ struct ImportBrowser: View {
             HStack(spacing: 3) {
                 SectionTitle(title)
                 Spacer(minLength: 2)
-                if importing {
-                    tool("Go to folder", "folder") { enteringPath = WorkspaceKeys.Typing(lib.keyboard) }
+                if let importKeyboard {
+                    tool("Go to folder", "folder") { enteringPath = WorkspaceKeys.Typing(importKeyboard) }
                 }
                 tool("Back", "chevron.left") {
                     if let last = history.last { browse(last, .back) }
@@ -63,8 +63,8 @@ struct ImportBrowser: View {
             if !importing { currentFolder }
             else if enteringPath != nil {
                 pathEntry
-            } else if selected, foundCard != nil {
-                Button { enteringPath = WorkspaceKeys.Typing(lib.keyboard) } label: {
+            } else if let importKeyboard, selected, foundCard != nil {
+                Button { enteringPath = WorkspaceKeys.Typing(importKeyboard) } label: {
                     Text(folder.folderLabel).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
