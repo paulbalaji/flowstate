@@ -33,7 +33,7 @@ pub export fn sg_raw_damaged(bytes: ?[*]const u8, len: usize) bool {
     inline for (.{ r6.inspect, gr3.parse, iphone.parse, @import("iphone_mosaic.zig").parse, @import("arw2_input.zig").parse }) |parse| {
         if (parse(data)) |_| {} else |err| if (err == error.DamagedFile) return true;
     }
-    return @import("dng_reader.zig").damagedStorage(data) catch |err| err == error.InvalidOffset;
+    return @import("dng_reader.zig").damagedStorage(data) catch |err| return err == error.InvalidOffset;
 }
 
 /// Byte range of a full-size camera JPEG that ImageIO would miss or resize.
