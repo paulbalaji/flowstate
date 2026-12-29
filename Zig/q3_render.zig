@@ -187,7 +187,7 @@ pub export fn sg_q3_render(bytes: [*]const u8, len: usize, output: [*]RGB, w: us
 
     warpRows(frame, output, w, h, geometry, 0, h, false) catch return 6;
     for (output[0 .. w * h]) |*pixel| pixel.* = develop(pixel.*, &matrix);
-    if (projection.reversed()) std.mem.reverse(RGB, output[0 .. w * h]);
+    projection.remaining().apply(RGB, output[0 .. w * h], w) catch return 5;
     return 0;
 }
 

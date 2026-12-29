@@ -6,6 +6,7 @@ const profile = @import("profile_render.zig");
 const Profile = @import("dcp.zig").Profile;
 const sdr = @import("sdr_profile.zig");
 const dng = @import("dng_warp.zig");
+const Rotation = @import("raw_rotation.zig").Rotation;
 const gr3 = @import("gr3_dng.zig");
 const ricoh = @import("gr3_frame.zig");
 const Transform = @import("profile_probe.zig").Transform;
@@ -80,7 +81,7 @@ pub const Prepared = struct {
     iso: u32 = 0,
     black: u16 = 0,
     white: u16 = 0,
-    rotation: @import("raw_rotation.zig").Rotation = .none,
+    rotation: Rotation = .none,
     reduced: bool = false,
     source: ?*const Prepared = null,
     meter: tone.Meter = .{},
@@ -110,12 +111,7 @@ pub const Prepared = struct {
     }
 
     pub fn sensorIndex(self: *const Prepared, x: usize, y: usize) usize {
-        return switch (self.rotation) {
-            .none => y * self.width + x,
-            .half => (self.height - y - 1) * self.width + self.width - x - 1,
-            .left => x * self.height + self.height - 1 - y,
-            .right => (self.width - x - 1) * self.height + y,
-        };
+        return self.rotation.inverse().index(x, y, self.width, self.height);
     }
 
     fn linearPhone(self: *const Prepared) bool {
@@ -235,7 +231,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input, sensor: ?*signed.G
             .height = h,
             .neutral = input.neutral,
             .baseline = if (input.reduced != null) 0.20 else 0.35,
-            .rotation = if (input.orientation == 3 or input.orientation == 6) .half else .none,
+            .rotation = (Rotation.fromTag(input.orientation) catch unreachable).afterPortrait(),
             .iso = input.iso,
             .noise = source.noise,
             .colour = .{ .storage = source.pixels },
@@ -253,7 +249,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input, sensor: ?*signed.G
             .model = .{ .canon5d4 = .{ .orientation = file.rotation.tag(), .high_pedestal = false, .shadows = .{} } },
             .width = w,
             .height = h,
-            .rotation = if (file.rotation == .half or file.rotation == .right) .half else .none,
+            .rotation = file.rotation.afterPortrait(),
             .neutral = file.neutral,
             .iso = file.iso,
             .noise = file.noise,
@@ -282,7 +278,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input, sensor: ?*signed.G
             .height = h,
             .neutral = input.neutral,
             .baseline = input.baseline,
-            .rotation = if (input.reverse()) .half else .none,
+            .rotation = (Rotation.fromTag(input.orientation) catch unreachable).afterPortrait(),
             .iso = gr3.importIso(data) catch 0,
             .noise = input.noise,
             .black = input.black,
@@ -391,11 +387,11 @@ fn decode(data: []const u8, frame: *Prepared, options: Input, sensor: ?*signed.G
             if (options.imported or options.detail or options.srgb or options.lens) return 8;
             const reader = @import("dng_reader.zig");
             const status = @import("raw_support.zig").dngStatus;
-            if (reader.checkedCamera(root) catch return 5) return status(error.CheckedCamera);
+            if (reader.checkedCamera(root) catch return 5) return status(reader.checkedProblem(root));
             frame.* = reader.prepare(root) catch |reason| return status(reason);
             return 0;
         };
-        const rotation = @import("raw_rotation.zig").Rotation.fromTag(grid.orientation) catch return 1;
+        const rotation = Rotation.fromTag(grid.orientation) catch return 1;
         const w, const h = rotation.size(grid.crop[2], grid.crop[3]);
         const cal = dng.q3Calibration(data) catch return 3;
         const iso = dng.q3ImportIso(data) catch 0;
@@ -868,7 +864,7 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
         allocator.destroy(dst);
         return 5;
     };
-    if (src.linearPhone() and (src.rotation == .right or src.rotation == .left)) dst.model.iphone.placement.turn = src.rotation;
+    if (src.linearPhone() and src.rotation != .none and src.rotation != .half) dst.model.iphone.placement.turn = src.rotation;
     dst.cache = null;
     dst.cube = if (reference) preview.Cube.create() catch {
         dst.cube = null;
@@ -1387,15 +1383,7 @@ pub export fn sg_raw_render(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len
 }
 
 fn orient(frame: *const Prepared, output: []Linear) !void {
-    switch (frame.rotation) {
-        .none => {},
-        .half => std.mem.reverse(Linear, output),
-        .left, .right => {
-            const copy = try allocator.dupe(Linear, output);
-            defer allocator.free(copy);
-            frame.rotation.turn(Linear, copy, output, frame.sensorWidth());
-        },
-    }
+    try frame.rotation.apply(Linear, output, frame.sensorWidth());
 }
 
 const Destination = struct {
@@ -1739,7 +1727,7 @@ test "RAW reduction shares fractional footprints and preserves full-size calibra
     }
     // Reduce portrait frames in display coordinates. Rotating the
     // fractional footprints must give the same corners as a full export.
-    for ([_]@import("raw_rotation.zig").Rotation{ .right, .left }, [_][2]Linear{
+    for ([_]Rotation{ .right, .left }, [_][2]Linear{
         .{ .{ 1, 18, 19 }, .{ 5, 2, 7 } },
         .{ .{ 5, 2, 7 }, .{ 1, 18, 19 } },
     }) |rotation, corners| {
@@ -2889,7 +2877,9 @@ test "Metal colour reduction preserves native area means and calibrated noise ac
     if (!gpu.sg_metal_available()) return error.SkipZigTest;
     const t = std.testing;
     var gen = std.Random.DefaultPrng.init(337);
-    for ([_]usize{ 19, 73, 131, 264 }, [_]u32{ 400, 1600, 0, 25600 }, 0..) |w, iso, turn| {
+    for (std.enums.values(Rotation), 0..) |rotation, i_turn| {
+        const w = ([_]usize{ 19, 73, 131, 264 })[i_turn % 4];
+        const iso = ([_]u32{ 400, 1600, 0, 25600 })[i_turn % 4];
         const h = w * 2;
         const pixels = try allocator.alloc(Camera, w * h);
         defer allocator.free(pixels);
@@ -2899,7 +2889,7 @@ test "Metal colour reduction preserves native area means and calibrated noise ac
         }
         var src = testFrame(.q3, pixels, w);
         src.camera_profile = measured.eos5d4;
-        src.rotation = @fromBackingInt(@intCast(turn));
+        src.rotation = rotation;
         src.iso = iso;
         src.noise = raw_noise.measured(.q3, iso) orelse .{ .a = @splat(0.0004), .b = @splat(1e-7) };
         src.input.built_in = true;
@@ -3169,7 +3159,7 @@ test "a repair fixes the same upright spot on every camera rotation, in the orig
     defer std.testing.allocator.free(codes);
     const saved = try std.testing.allocator.alloc(Camera, w * h);
     defer std.testing.allocator.free(saved);
-    inline for (.{ .none, .half, .left, .right }) |rotation| {
+    for (std.enums.values(Rotation)) |rotation| {
         const src = Prepared{
             .model = .gr3,
             .camera_profile = measured.eos5d4,

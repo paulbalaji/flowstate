@@ -32,6 +32,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Lightroom catalogue imports now follow the orientation of turned and mirrored photos, including their crops and offsets. They keep turns made in Classic when the original is available and crops that reach the edge of the photo.
 - Saved presets, Lightroom presets and copied settings now keep each photo’s framing when a change to Rotate, Scale or offsets would zoom in to fill the corners. Scale below 100 now works when all four corners of the crop fit.
 - **Try** keeps the existing crop when it skips a turn. With **Auto Sync**, turning a selection inside or outside Crop turns each photo by the same amount or tells you which settings were left out. A missing original no longer hides that notice.
+- Mirrored RAW photos keep their orientation in Develop and export. DNGs that need a different pixel scale are refused.
+- Apply supported DNG lens corrections even when the file marks them as optional. A missing white level alone no longer triggers a colour warning.
 - Add checks the Sony RAW itself before counting a photo with a readable preview.
 - Files with interleaved DNG columns or an ambiguous Sony row width are refused before they can show a scrambled picture.
 - Keep black corners out of Sony photos with shorter lens correction tables and retain DNG lens corrections that need a little more room at the edges.

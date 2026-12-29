@@ -69,8 +69,8 @@ fn crop(active: []const Camera, stride: usize, out: []Camera, area: dng.Crop, po
 
 pub fn cameraFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation: Interpolation, noise: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid) ![]Camera {
     const camera = try activeFrame(allocator, input, interpolation, noise, shadows);
-    // Both portrait tags share the orientation 8 sampling grid and Bayer
-    // phase. The caller reverses orientation 6 after all strip filters.
+    // Portrait tags share the orientation 8 grid and Bayer phase.
+    // Finish the turn or reflection after the strip filters.
     if (input.portrait()) {
         defer allocator.free(camera);
         const upright = try allocator.alloc(Camera, input.crop.w * input.crop.h);

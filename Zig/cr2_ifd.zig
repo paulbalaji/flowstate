@@ -28,9 +28,9 @@ pub const Input = struct {
     reduced: ?reduced_raw.Reduced = null,
 
     // The detail filters use the sensor grid or its counterclockwise turn.
-    // Orientations 3 and 6 need a final half-turn after filtering.
+    // Apply the remaining turn or reflection after filtering.
     pub fn grid(self: Input) u16 {
-        return if (self.orientation == 8 or self.orientation == 6) 8 else 1;
+        return if (self.orientation >= 5) 8 else 1;
     }
 
     pub fn dimensions(self: Input) [2]usize {
@@ -182,7 +182,7 @@ pub fn parse(data: []const u8) !Input {
     if (!try root.matches(256, &.{width}) or !try root.matches(257, &.{height}) or
         !std.mem.eql(u8, try root.read(271, 2, 6), "Canon\x00") or
         !std.mem.eql(u8, try root.read(272, 2, 21), "Canon EOS 5D Mark IV\x00") or
-        (orientation != 1 and orientation != 3 and orientation != 6 and orientation != 8)) return error.UnsupportedCr2;
+        (orientation < 1 or orientation > 8)) return error.UnsupportedCr2;
 
     const preview_start: usize = try long(preview, 273);
     const pixels = tiff.region(data, preview_start, try long(preview, 279)) catch return error.DamagedFile;
