@@ -299,7 +299,7 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
         if (selection) [encoder setBuffer:selection offset:0 atIndex:6];
         else {
             // A full Selection header, even for kernels that only read its flags.
-            const uint32_t empty[5 + 17] = {0};
+            const uint32_t empty[5 + 17 + 2] = {0};
             [encoder setBytes:empty length:sizeof(empty) atIndex:6];
         }
         [encoder setBuffer:picture->buffers[2] offset:0 atIndex:4];
