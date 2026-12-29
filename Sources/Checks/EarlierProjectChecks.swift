@@ -23,7 +23,7 @@ extension Checks {
             photo.edits.exposure = Double(number) / 4
             photos.append(photo)
         }
-        for step in [nil, "copied", "published", "listed", "backedUp", "restored"] {
+        for step in [nil, "copied", "published", "listed", "backedUp", "restored", "in place", "WAL"] {
             let home = root.appending(path: "Earlier \(step ?? "whole")"), folder = home.appending(path: "Pictures/flowstate")
             let source = home.appending(path: "Catalogue.sqlite"), kept = home.appending(path: "Kept")
             let project = folder.appending(path: "Photos.flowstate"), backup = folder.appending(path: "Photos Backup.flowstate")
@@ -58,21 +58,37 @@ extension Checks {
                                "\(label) keeps every edit and rating")
                 }
             }
-            if step == "restored" {
+            if step == "WAL" {
+                try run(source, "PRAGMA journal_mode=WAL")
+                try Data([0]).write(to: URL(fileURLWithPath: source.path + "-shm"))
+                try expect(start() && start(), "a move with a journal finishes on restart")
+                try moved("moving a project with a journal")
+            } else if step == "restored" || step == "in place" {
+                let inPlace = step == "in place"
+                if inPlace { try Data([0]).write(to: URL(fileURLWithPath: source.path + "-shm")) }
                 let incoming = home.appending(path: "Restoring")
                 try Catalogue.fixture(at: home).save([photos[0]])
                 try manager.moveItem(at: home.appending(path: "Shoot.flowstate"), to: incoming)
                 try run(incoming, "PRAGMA application_id=0")
                 let bytes = try Data(contentsOf: incoming)
+                let prior = ProjectIdentity(at: source)
                 let replaced: @Sendable (EarlierProject.Step) -> Void = { step in
-                    if step == .backedUp { _ = rename(incoming.path, source.path) }
+                    if inPlace {
+                        // Rewrite the same inode while SQLite has released its lock.
+                        guard step == .unlocked, let file = try? FileHandle(forWritingTo: source) else { return }
+                        try? file.write(contentsOf: bytes)
+                        try? file.truncate(atOffset: UInt64(bytes.count))
+                        try? file.close()
+                    } else if step == .backedUp { _ = rename(incoming.path, source.path) }
                 }
                 do {
                     try await EarlierProject.$reached.withValue(replaced) {
                         _ = try await EarlierProject.move(list, to: folder)
                     }
                 } catch { try expect(error.localizedDescription.contains("file changed"), "the move noticed a restore") }
-                try expect(!manager.fileExists(atPath: incoming.path), "the restored catalogue arrived during the move")
+                if inPlace {
+                    try expect(prior != nil && ProjectIdentity(at: source) == prior, "the restore kept the same file")
+                } else { try expect(!manager.fileExists(atPath: incoming.path), "the restored catalogue arrived during the move") }
                 try expect((try? Data(contentsOf: source)) == bytes, "moving an earlier project preserves a newly restored catalogue")
             } else if let step {
                 try expect(start(until: step) && manager.contentsEqual(atPath: source.path, andPath: kept.path), "a move killed when \(step) leaves the earlier file whole")

@@ -296,6 +296,20 @@ extension Checks {
     static func syncChecks(_ photo: Photo) throws {
         try isolatedControls()
         try groupChecks(photo)
+        let size = photo.uprightSize, whole = CropFrame(photo: size)
+        var recipient = photo
+        recipient.edits = Edits()
+        recipient.edits.setCrop(whole.shaped(1))
+        for frame in [whole, whole.shaped(1.25)] {
+            var prior = Edits()
+            prior.setCrop(frame)
+            var changed = prior
+            changed.setCrop(prior.cropFrame(photo: size).turned(to: -6))
+            let synced = try changed.applying(to: [recipient], fromRaw: false, groups: [], previous: prior, cropOf: size)
+            var expected = recipient.edits
+            expected.setCrop(expected.cropFrame(photo: size).turned(to: -6))
+            try expect(synced.edits == [expected], "straightening alone keeps the other photo’s square crop")
+        }
         var framed = Edits(), targetCrop = Edits()
         framed.framing = CropFraming(rect: [0.1, 0.2, 0.8, 0.9], angle: 0)
         targetCrop.sync(from: Edits(), to: framed)

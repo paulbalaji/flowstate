@@ -145,17 +145,23 @@ extension Edits {
                 skipped += 1
             }
         }
-        // Straightening an existing frame alone uses each recipient's own
-        // crop, even when that photo still shows the whole original.
-        if let old = previous?.framing, let framing, old.rect == framing.rect, old.angle != framing.angle {
+        // Turning can shrink a frame to fit, or expand it back to the whole photo.
+        // Compare with the turn alone before treating that as a new frame.
+        let angle = framing?.angle ?? 0
+        func angleOnly() -> Bool {
+            guard var prior = previous, prior.turns == turns, (prior.framing?.angle ?? 0) != angle else { return false }
+            if prior.framing?.rect == framing?.rect { return true }
+            guard let origin else { return false }
+            let size = turns % 2 == 0 ? origin : CGSize(width: origin.height, height: origin.width)
+            prior.setCrop(prior.cropFrame(photo: size).turned(to: angle))
+            return prior.framing == framing && prior.crop == crop
+        }
+        if angleOnly() {
             for i in photos.indices {
                 guard let size = photos[i].cropSize else { continue }
                 let shown = values[i].turns % 2 == 0 ? size : CGSize(width: size.height, height: size.width)
                 let own = photos[i].edits.cropFrame(photo: shown)
-                let turned = own.turned(to: framing.angle)
-                if photos[i].edits.framing == nil || turned.centre != own.centre || turned.size != own.size {
-                    values[i].setCrop(turned)
-                }
+                values[i].setCrop(own.turned(to: angle))
             }
         } else if let origin, previous.map({ $0.framing != framing }) ?? groups.contains(.crop) {
             for i in photos.indices {

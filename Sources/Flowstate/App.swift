@@ -729,8 +729,12 @@ struct Workspace: View {
             if let offer = lib.burstOffer, lib.canStack {
                 Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
-            if let warning = lib.active?.edits.masks?.maskWarning { Text(warning) }
-            else if lib.exportProgress == nil, lib.status != "Ready", !lib.checkingOriginals || lib.job != nil { Text(lib.status).lineLimit(1).help(lib.status) }
+            if lib.exportProgress == nil, lib.status != "Ready" {
+                Text(lib.status).lineLimit(1).help(lib.status).layoutPriority(1)
+            }
+            if let warning = lib.active?.edits.masks?.maskWarning, warning != lib.status {
+                Text(warning).help(warning)
+            }
             if let folder = lib.exportedFolder {
                 Button("Show in Finder") { Finder.show(folder) }
             }

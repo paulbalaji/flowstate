@@ -12,6 +12,7 @@ import SQLite3
 
 @MainActor func checkQuitSave(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
+    try retryNumber(root.appending(path: "Typing"))
     var failures = [String]()
     for fault in ["read-only", "moved", "locked", "normal"] {
         for tool in ["crop", "slider", "mask", "number"] {
@@ -112,4 +113,30 @@ import SQLite3
     guard try request() == .terminateNow, question == nil else { throw Failure("Cannot quit after reconnecting") }
     let saved = try lib.catalogue.load()[0].edits
     guard tool == "mask" ? saved.masks != nil : saved == expected else { throw Failure("Quit lost the edit") }
+}
+
+@MainActor private func retryNumber(_ root: URL) throws {
+    let lib = try localLibrary(root, count: 3)
+    lib.change([lib.photos[1].id]) { $0.albums.insert("Other") }
+    lib.selected = [lib.photos[0].id, lib.photos[2].id]
+    lib.autoSync = true
+    let stage = try Stage(lib), window = stage.window
+    defer { stage.close() }
+    try waitFor("No Exposure") { stage.spoken.frame("Exposure").width > 0 }
+    let frame = window.convertFromScreen(stage.spoken.frame("Exposure"))
+    try window.click(CGPoint(x: frame.maxX - 18, y: frame.midY))
+    try waitFor("No number field") { window.firstResponder is NSTextView }
+    try stage.key(19, "2")
+    let folder = lib.catalogue.file.deletingLastPathComponent()
+    guard chmod(folder.path, 0o555) == 0 else { throw Failure("Cannot change permissions") }
+    defer { chmod(folder.path, 0o755) }
+    try stage.click("Other")
+    try waitFor("No retry after switching collections") {
+        lib.current == lib.photos[1].id && stage.spoken.frame("Try Again").width > 0
+    }
+    guard chmod(folder.path, 0o755) == 0 else { throw Failure("Cannot restore permissions") }
+    try stage.click("Try Again")
+    guard lib.error == nil, try lib.catalogue.load().map(\.edits.exposure) == [2, 0, 2] else {
+        throw Failure(lib.error ?? "Try Again didn’t save Exposure on the original selection")
+    }
 }
