@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - flowstate reports unsupported JPEG XL bit depths in iPhone RAWs instead of showing the wrong brightness.
 - If moving an earlier project is interrupted, trying again keeps projects you removed off the list and leaves other copies alone.
 - When an iPhone 18 Pro RAW is offline, flowstate can show the camera thumbnail instead of a black preview from 0.8.1, including on Projects.
+- Auto Sync keeps turns and straightening on the photos you selected, even if you switch collections or need to click **Try Again**.
 
 ## [0.9.0] - 2026-12-29
 

@@ -69,8 +69,8 @@ final class Library {
                 draft = nil
                 // A filter or rating can take the photo away. Its crop is saved once the list has settled.
                 if let oldValue, let pendingCrop, undo?.isUndoing != true, undo?.isRedoing != true,
-                   let slot = model.find(oldValue), let edits = cropped(photos[slot], with: pendingCrop) {
-                    waitingEdits[oldValue] = edits
+                   let slot = model.find(oldValue), let edits = cropped(photos[slot], with: pendingCrop.edits) {
+                    saveCrop(photos[slot], edits, to: pendingCrop.targets, queue: true)
                     DispatchQueue.main.async { [weak self] in
                         if self?.error == nil { self?.retryGesture() }
                     }
@@ -211,10 +211,15 @@ final class Library {
 
     // A tonal slider can be dragged while Crop is open. Keep its transient
     // preview separate and merge just the framing into the latest edits.
-    private var pendingCrop: Edits? { didSet { if pendingCrop == nil, oldValue != nil { forgetCropSteps() } } }
+    // A collection can hide any part of the selection before the crop is saved.
+    struct PendingCrop {
+        let edits: Edits
+        let targets: Set<Photo.ID>
+    }
+    private var pendingCrop: PendingCrop? { didSet { if pendingCrop == nil, oldValue != nil { forgetCropSteps() } } }
     @ObservationIgnored private(set) lazy var crop = CropSession(library: self)
     var cropEdits: Edits {
-        get { pendingCrop ?? active?.edits ?? Edits() }
+        get { pendingCrop?.edits ?? active?.edits ?? Edits() }
         set {
             guard cropTool, current != nil, newValue != cropEdits else { return }
             stepCrop(to: newValue)
@@ -227,8 +232,10 @@ final class Library {
 
     private func stepCrop(to edits: Edits) {
         let prior = cropEdits, steps = cropSteps
-        if let current { supersedeWaitingEdit(on: current) }
-        pendingCrop = edits
+        guard let current else { return }
+        supersedeWaitingEdit(on: current)
+        let targets = pendingCrop?.targets ?? (sg_sync_selection(workspace, selected.contains(current)) ? selected : [current])
+        pendingCrop = PendingCrop(edits: edits, targets: targets)
         before = false
         guard !leaving else { return }
         let alone = startUndoStep()
@@ -307,8 +314,8 @@ final class Library {
         guard let pending = pendingCrop, let active else { return true }
         // The steps go before the saved crop takes their place in Undo.
         pendingCrop = nil
-        guard let updated = cropped(active, with: pending) else { return true }
-        commitGesture(active, updated)
+        guard let updated = cropped(active, with: pending.edits) else { return true }
+        saveCrop(active, updated, to: pending.targets, queue: false)
         if error == nil { return true }
         pendingCrop = pending
         return false
@@ -327,6 +334,16 @@ final class Library {
         var updated = photo.edits
         updated.apply(pending, groups: [.crop])
         return updated == photo.edits ? nil : updated
+    }
+
+    private func saveCrop(_ photo: Photo, _ edits: Edits, to targets: Set<Photo.ID>, queue: Bool) {
+        if targets.count > 1 && !isGone(photo) {
+            apply(edits, raw: photo.isRaw, to: targets, from: photo, queue: queue)
+        } else if queue {
+            waitingEdits[photo.id] = edits
+        } else {
+            change([photo.id], editsOnly: !isGone(photo)) { $0.edits = edits }
+        }
     }
 
     func finishAdjustment(on id: Photo.ID) {
@@ -381,7 +398,7 @@ final class Library {
             item.edits = withoutPanel(heldPanel, item.edits)
         }
         guard cropTool, photo.id == current else { return item }
-        if let pendingCrop { item.edits.apply(pendingCrop, groups: [.crop]) }
+        if let pendingCrop { item.edits.apply(pendingCrop.edits, groups: [.crop]) }
         if showFullFrame { item.edits.showWholePhoto() }
         return item
     }
@@ -573,7 +590,7 @@ final class Library {
     struct SliderDrag {
         let id = UUID()
         let before: Bool
-        let crop: Edits?
+        let crop: PendingCrop?
         let repair: sg_repair, threshold: Double
         let brush: (size: Double, feather: Double, flow: Double)
         var cancelled = false
@@ -1469,9 +1486,10 @@ final class Library {
     }
 
     func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [],
-               from source: Photo? = nil, asShot: WhiteBalance? = nil, copying: Photo? = nil, cropSize: CGSize? = nil, preset: Bool = false, confirmation: String = "") {
+               from source: Photo? = nil, asShot: WhiteBalance? = nil, copying: Photo? = nil, cropSize: CGSize? = nil, preset: Bool = false, confirmation: String = "",
+               queue: Bool = false) {
         if let source, !canEdit(source) { reportSkipped(1); return }
-        guard canChangeSelection else { return }
+        guard queue || canChangeSelection else { return }
         let all = model.positions(targets), online = all.filter { canEdit(photos[$0]) }
         // A crop has to fit each photo, so both have to be known the right way up.
         let origin = source ?? copying, made = cropSize ?? origin?.cropSize
@@ -1497,8 +1515,15 @@ final class Library {
                                                         cropOf: made, preset: preset, asShot: { engineFrame($0)?.asShotWhite })
             var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
             if let source { replacements[source.id] = edits }
-            updateEdits(Set(replacements.keys)) { photo in
-                if let value = replacements[photo.id] { photo.edits = value }
+            if queue {
+                for slot in slots {
+                    let photo = photos[slot]
+                    if let value = replacements[photo.id], value != photo.edits { waitingEdits[photo.id] = value }
+                }
+            } else {
+                updateEdits(Set(replacements.keys)) { photo in
+                    if let value = replacements[photo.id] { photo.edits = value }
+                }
             }
             var message = job == nil && !searchPending && targets.count == slots.count ? confirmation : ""
             if skipped > 0 {
