@@ -237,12 +237,12 @@ extension Checks {
         let folder = volume.appending(path: "Café day", directoryHint: .isDirectory)
         try files.createDirectory(at: folder, withIntermediateDirectories: false)
         let copy = folder.appending(path: "Card.jpg")
-        try Imaging.copyVerified(photo.url, to: copy, expected: photo.digest)
+        try await Imaging.copyVerified(photo.url, to: copy, expected: photo.digest)
         try expect(try Data(contentsOf: copy) == Data(contentsOf: photo.url), "\(format) copies the complete original")
         let empty = folder.appending(path: "Empty.jpg")
         try Data().write(to: empty)
         do {
-            try Imaging.copyVerified(photo.url, to: format == "Case-sensitive APFS" ? empty : folder.appending(path: "EMPTY.JPG"), expected: photo.digest)
+            try await Imaging.copyVerified(photo.url, to: format == "Case-sensitive APFS" ? empty : folder.appending(path: "EMPTY.JPG"), expected: photo.digest)
             throw Failure("An existing empty file was overwritten")
         } catch POSIXError.EEXIST {}
         try expect(try Data(contentsOf: empty).isEmpty, "\(format) respects an existing empty file")

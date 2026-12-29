@@ -8,6 +8,8 @@ import ImageIO
 package struct ProjectPicture: Sendable {
     /// What it shows. The same photos with the same edits give the same key.
     package let key: String
+    package static func outdated(_ key: String) -> Bool { key.hasPrefix("old-") }
+
     /// Nil if the picture from before shows the same.
     package let jpeg: Data?
     /// Other photos for the same frames.
@@ -205,7 +207,9 @@ extension Imaging {
         guard let best = arranged.min(by: { $0.1.cost < $1.1.cost }), best.1.cost.isFinite else { return nil }
         let thumbnails = best.0.map { found[$0]! }
         let names = thumbnails.map(\.name).joined(separator: "\n")
-        let key = String(PreviewKey.hex(SHA256.hash(data: Data(names.utf8))).prefix(32))
+        // The files can be identical before and after an edit. The wall must still update the warning.
+        let outdated = best.0.contains { !all[$0].edited && photos[$0].edits != photos[$0].initialEdits }
+        let key = (outdated ? "old-" : "") + PreviewKey.hex(SHA256.hash(data: Data(names.utf8))).prefix(32)
         // Asks only whether their thumbnails are there. The first few without one make way for others.
         func extras() throws -> [(photo: Photo, file: URL)] {
             var slots = [Int](repeating: 0, count: Int(SG_MOSAIC_EXTRAS))
@@ -215,7 +219,7 @@ extension Imaging {
                 guard count >= 0 else { throw Failure("Not enough memory.") }
                 let extras = slots.prefix(count).compactMap { slot in
                     let (edited, unedited) = files(slot)
-                    let file = (edited + unedited).first(where: Self.exists)
+                    let file = (photos[slot].edits == photos[slot].initialEdits ? unedited : edited).first(where: Self.exists)
                     if file == nil { rest[slot].hidden = true }
                     return file.map { (photos[slot], $0) }
                 }

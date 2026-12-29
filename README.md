@@ -86,7 +86,7 @@ In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos 
 - New RAW photos start with **Noise Reduction → Colour** at 25 and no sharpening. Reset restores these defaults. Existing photos keep their settings.
 - Lens corrections are automatic. You can still adjust distortion and vignetting manually.
 - Copy, Sync and Paste carry the profile.
-- When the original is offline, Loupe, Compare and Develop can show the preview saved by Add. Grid can show saved pictures of edited photos. Grid and the filmstrip mark camera previews until your RAW colours are ready.
+- When the original is offline, Loupe, Compare and Develop can show the preview saved by Add. Grid can show saved pictures of edited photos. **Preview out of date** on Projects means the saved picture doesn’t yet show your edits. Grid and the filmstrip mark camera previews until your RAW colours are ready.
 
 ## Export TIFFs
 
@@ -299,7 +299,9 @@ Browse by folder under **Folders** in the Library, even when a drive is offline.
 
 You can keep editing and exporting a supported DNG after another app saves metadata. flowstate checks that the picture, colour, crop and orientation still match. It keeps your edits, virtual copies and any changes to the capture time, and rebuilds previews from the RAW. It ignores edits saved by Lightroom. For photos added before this update, let flowstate verify the unchanged original first.
 
-Browse offline photos from saved previews. Reconnect the original to edit or export. When only an older preview is left, it is marked **Preview out of date**. The **Unavailable** filter shows files that are missing, changed or unreadable. Right-click one and choose **Locate Original…**, or select several and choose **File → Find Originals…**. The search compares file contents, so names can change. If Add stops, photos you rated or edited show **Import unfinished**. Reconnect the drive to finish adding them. If you moved a photo before Add finished reading it, confirm the match by name, size and capture time. Without a capture time, the file’s modification time must match. Your edits stay attached.
+If a drive takes a few seconds to answer, Export, Add, Locate Original and Try tell you which drive they’re waiting for. They carry on when it answers. You can still work on photos on other drives.
+
+Browse offline photos from saved previews. If a drive goes away during an edit, the project keeps the edit. Reconnect the original to see the result, edit again or export. When only an older preview is left, it is marked **Preview out of date**. The **Unavailable** filter shows files that are missing, changed or unreadable. Right-click one and choose **Locate Original…**, or select several and choose **File → Find Originals…**. The search compares file contents, so names can change. If Add stops, photos you rated or edited show **Import unfinished**. Reconnect the drive to finish adding them. If you moved a photo before Add finished reading it, confirm the match by name, size and capture time. Without a capture time, the file’s modification time must match. Your edits stay attached.
 
 Add doesn’t apply Lightroom edits from XMP files or from XMP saved inside a RAW. That goes for copies that flowstate exported for Lightroom too. Only their corrected capture time comes back. If flowstate cannot verify that the picture is unchanged after another app updates its metadata, export stops for that photo. Restore the original from a backup, or import the changed file under a new name. To keep your flowstate edits, select the old photo, copy the settings you want with ⇧⌘C, then select the new photo and paste with ⇧⌘V.
 
@@ -313,7 +315,7 @@ Even with Auto Sync on, only the active photo previews the change. Copy, export 
 
 From 0.6.0, select photos in Library and click **Try**. In Develop, select more than one photo and click **Try** beside a preset. The Grid shows just those photos. Rest the pointer on a preset or use ↑ and ↓ to see it on all of them, then click it or press Return to keep it in view. **Current** shows your saved edits. A RAW can take a few seconds the first time a preset changes its exposure or colour. From 0.7.0, Try opens the rows you can see in full first. Within those rows it favours the photo under the pointer and the current photo. Until then the photo stays dimmed, with a progress mark. On Macs with at least 24 GB of memory, Try can show the first RAW sooner in a selection of RAWs. From 0.7.0, if a mask changes Exposure, you may see **Quick preview** while the highlights update from the original RAW. If you are in Compare, press G first.
 
-Click a photo to leave it out and click again to include it. **Apply** or ⌘Return saves the rest together, and one ⌘Z takes it all back. Esc leaves without saving anything. Offline photos are skipped, as are photos that change while you look. So is a photo that can’t be shown with a preset, until you open Try again. Each one says why. Only the top photo of a closed stack gets the preset, so open the stack first to include the others. Masks in a preset are added to the ones a photo already has.
+Click a photo to leave it out and click again to include it. **Apply** or ⌘Return checks the originals of the included photos and saves their edits together, and one ⌘Z takes it all back. Esc leaves without saving anything. Offline photos are skipped, as are photos that change while you look. So is a photo that can’t be shown with a preset, until you open Try again. Each one says why. Only the top photo of a closed stack gets the preset, so open the stack first to include the others. Masks in a preset are added to the ones a photo already has.
 
 ## Save your own presets
 

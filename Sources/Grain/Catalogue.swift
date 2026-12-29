@@ -863,8 +863,8 @@ package final class Catalogue {
     }
 
     @discardableResult
-    package func relink(_ photo: Photo, to file: URL) throws -> [Photo] {
-        try commitRelinks(VerifiedMove.verify([(photo, file)])).families[photo.url]!
+    nonisolated(nonsending) package func relink(_ photo: Photo, to file: URL) async throws -> [Photo] {
+        try await commitRelinks(VerifiedMove.verify([(photo, file)])).families[photo.url]!
     }
 
     @MainActor package func relinkInWorkspace(_ matches: [FolderMatch]) async throws -> [URL: [Photo]] {
@@ -910,17 +910,17 @@ package final class Catalogue {
                                             requireDirect: Bool) async throws -> [VerifiedMove] {
         try relocation?.checkDestination()
         if relocation?.matches.isEmpty == true { return [] }
-        return try VerifiedMove.verify(requests, requireDirect: requireDirect)
+        return try await VerifiedMove.verify(requests, requireDirect: requireDirect)
     }
 
     @concurrent private static func checkFiles(_ moves: [VerifiedMove], relocation: FolderRelocation?) async throws {
         try relocation?.checkDestination()
-        for move in moves { try move.checkUnchanged() }
+        for move in moves { try await move.checkUnchanged() }
     }
 
-    package func commitRelinks(_ moves: [VerifiedMove]) throws -> RelinkResult {
+    nonisolated(nonsending) package func commitRelinks(_ moves: [VerifiedMove]) async throws -> RelinkResult {
         let records = try relinkRecords(moves, relocation: nil)
-        for move in moves { try move.checkUnchanged() }
+        for move in moves { try await move.checkUnchanged() }
         return try writeRelinks(moves, records: records, relocation: nil)
     }
 

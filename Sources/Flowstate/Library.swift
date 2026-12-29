@@ -337,12 +337,12 @@ final class Library {
 
     private func saveCrop(_ photo: Photo, _ edits: Edits, to targets: Set<Photo.ID>, queue: Bool) {
         // Like a slider release, use Auto Sync when the gesture is committed. Retries keep the resulting edits.
-        if targets.count > 1 && sg_sync_selection(workspace, targets.contains(photo.id)) && !isGone(photo) {
+        if targets.count > 1 && sg_sync_selection(workspace, targets.contains(photo.id)) && issue(for: photo) != .offline {
             apply(edits, raw: photo.isRaw, to: targets, from: photo, queue: queue)
         } else if queue {
             waitingEdits[photo.id] = edits
         } else {
-            change([photo.id], editsOnly: !isGone(photo)) { $0.edits = edits }
+            change([photo.id], editsOnly: issue(for: photo) != .offline) { $0.edits = edits }
         }
     }
 
@@ -388,7 +388,7 @@ final class Library {
     }
 
     private func commitGesture(_ photo: Photo, _ edits: Edits) {
-        if isGone(photo) { change([photo.id]) { $0.edits = edits } }
+        if issue(for: photo) == .offline { change([photo.id]) { $0.edits = edits } }
         else { commit(photo, edits, gesture: true) }
     }
 
@@ -455,14 +455,32 @@ final class Library {
 
     func applyTrial() {
         guard let session = presetTrial, session.summary.can_apply, let preset = session.pinned,
-              pointerChoice == nil, error == nil, job == nil, !searchPending else { return }
+              pointerChoice == nil, error == nil, job == nil, !searchPending, !session.checking else { return }
+        // A drive that says nothing leaves Try open, and Esc still closes it.
+        let positions = session.positions
+        session.checking = true
+        Task { [weak self] in
+            let stamps = await session.currentStamps(at: positions)
+            session.checking = false
+            guard let self, !closed, presetTrial === session, session.pinned?.reading == preset.reading,
+                  session.positions == positions else { return }
+            // The key press is long over. Its Undo step must not join whatever comes next.
+            let previous = ownUndoStep
+            ownUndoStep = true
+            defer { ownUndoStep = previous }
+            applyTrial(session, preset, stamps)
+        }
+    }
+
+    private func applyTrial(_ session: PresetTrial, _ preset: Preset, _ stamps: [FileStamp?]) {
+        guard session.summary.can_apply, pointerChoice == nil, error == nil, job == nil, !searchPending else { return }
         var slots = [Int](), changes = [Photo](), outdated = Set<Photo.ID>()
-        for index in session.positions {
+        for (index, stamp) in zip(session.positions, stamps) {
             let shown = session.items[index], change = session.plan[index]
             // The original can change or go away while the monitor waits for Try to close.
             guard selected.contains(shown.id), model.find(shown.id, visible: true) != nil, let slot = model.find(shown.id),
                   photos[slot].edits == shown.edits, photos[slot].digest == shown.digest, photos[slot].url == shown.url,
-                  issue(for: shown) == nil, canEdit(photos[slot]), shown.localStamp == change.stamp else {
+                  issue(for: shown) == nil, canEdit(photos[slot]), stamp == change.stamp else {
                 outdated.insert(shown.id)
                 continue
             }
@@ -825,9 +843,12 @@ final class Library {
     /// The photos of the last import that would make a stack or join one. Gone with the next action, not when
     /// something in the background updates the grid.
     private(set) var burstOffer: (photos: [Photo.ID], earlier: [Photo.ID], label: String)?
+    private var driveWait = DriveWait()
+    var progressMessage: String { job == nil ? status : driveWait.message ?? status }
     var status = "Ready" {
         didSet {
             exportedFolder = nil
+            reportedMissing = []
             statusIsAboutEdit = editing
             if !editing { otherStatus = status }
         }
@@ -897,12 +918,12 @@ final class Library {
 
     var originalOffline: Bool { active.flatMap(issue(for:)) == .offline }
 
-    private func canEdit(_ photo: Photo) -> Bool { viewer.canEdit(photo, issue: issue(for: photo)) && !isGone(photo) }
+    /// Goes by the last check. A drive can take for ever to answer.
+    private func canEdit(_ photo: Photo) -> Bool { viewer.canEdit(photo, issue: issue(for: photo)) && issue(for: photo) != .offline }
 
-    private func isGone(_ photo: Photo) -> Bool {
-        // A drive can go away while an open dialogue or slider pauses the monitor.
-        issue(for: photo) == .offline || monitor != nil && !FileManager.default.fileExists(atPath: photo.url.path)
-    }
+    @ObservationIgnored var presence = OriginalPresence()
+    @ObservationIgnored private var editCheck = 0
+    @ObservationIgnored private var reportedMissing = Set<URL>()
 
     func applyDNGUpdates(_ updates: [URL: OriginalAudit.Update]) throws -> Bool {
         guard !updates.isEmpty else { return false }
@@ -918,7 +939,9 @@ final class Library {
         return changed
     }
 
-    func showOriginalIssues(_ issues: [URL: OriginalIssue]) {
+    func showOriginalIssues(_ issues: [URL: OriginalIssue], complete: Bool = true) {
+        // The drive can return between the edit and the very first audit.
+        if complete, !reportedMissing.isEmpty, reportedMissing.allSatisfy({ issues[$0] != .offline }) { unsay(status) }
         // A drive can go offline and return during one edit, while the
         // monitor is paused. Retry provisional RAW frames even then.
         originalRevision &+= 1
@@ -1944,6 +1967,22 @@ final class Library {
         return (changed.map(\.0), changed.map(\.1))
     }
 
+    private func checkOriginals(_ changed: [Photo]) {
+        // A late answer must never rewrite a newer edit or its Undo step. Try already checked before applying.
+        guard monitor != nil, presetTrial == nil else { return }
+        editCheck &+= 1
+        presence.ask(Set(changed.map(\.url))) { [weak self, editCheck] missing in
+            guard let self, !closed, let monitor, !missing.isEmpty else { return }
+            if self.editCheck == editCheck {
+                let count = missing.count
+                self.edited()
+                status = (count == 1 ? "1 original is missing." : "\(count) originals are missing.") + " Your edits are saved."
+                reportedMissing = missing
+            }
+            monitor.request()
+        }
+    }
+
     private func saveChanges(at indices: [Int], _ changed: [Photo], editsOnly: Bool = false) {
         do {
             var changed = changed
@@ -1993,7 +2032,11 @@ final class Library {
             photos = next
             if healing, let selected = heal.selected, selected >= active?.edits.repairs?.count ?? 0 { heal.selected = nil }
             // Edits do not change the search index, sort order or membership.
-            if editsOnly { visible = VisiblePhotos(next, slots: visible.slots); return }
+            if editsOnly {
+                visible = VisiblePhotos(next, slots: visible.slots)
+                if undo?.isUndoing != true, undo?.isRedoing != true { checkOriginals(changed) }
+                return
+            }
             if case .album(let title) = scope, !photos.contains(where: { $0.albums.contains(title) }) { scope = .all }
             index(changed: indices)
         } catch {
@@ -2064,6 +2107,7 @@ final class Library {
                 do {
                     if catalogueChange, let reason = library.catalogueWait { throw Failure(reason) }
                     try action(library)
+                    library.editCheck &+= 1
                 } catch { library.error = error.localizedDescription }
                 guard library.error != nil, let undo = library.undo else {
                     // Unless the step had something to say itself.
@@ -2124,7 +2168,8 @@ final class Library {
         jobWait = wait
         unfinished = work
         let generation = jobGeneration
-        job = Task {
+        driveWait = DriveWait()
+        job = Task { [driveWait] in
             defer {
                 if generation == jobGeneration {
                     let wasExporting = exportProgress != nil
@@ -2141,7 +2186,8 @@ final class Library {
             }
             do {
                 try Task.checkCancellation()
-                do { try await operation() } catch { await finally(); throw error }
+                do { try await PhotoBudget.$waitingForDrive.withValue(driveWait.update) { try await operation() } }
+                catch { await finally(); throw error }
                 await finally()
             } catch {
                 guard generation == jobGeneration else { return }
@@ -2374,9 +2420,10 @@ final class Library {
                         continue
                     }
                     let details = try await viewer.admitReference(pending)
+                    let currentStamp: FileStamp? = if pending.pendingStamp == nil { try await EngineQueue.stamp(pending) } else { stamp }
                     try Task.checkCancellation()
                     guard let i = model.find(pending.id), photos[i].digest == pending.digest, photos[i].pendingStamp == pending.pendingStamp,
-                          pending.pendingStamp != nil || (try? FileStamp(file)) == stamp else {
+                          currentStamp == stamp else {
                         throw Failure("The photo changed during import.")
                     }
                     var slots = [i]
@@ -2441,7 +2488,7 @@ final class Library {
                         let photo = self.photos[i], worker = self.worker, viewer = self.viewer
                         group.addTask {
                             defer { release() }
-                            try? await worker.previewReader().saveAdmittedLoupe(photo)
+                            try? await release.hold { try await worker.previewReader().saveAdmittedLoupe(photo) }
                             viewer.discardLoupe(photo)
                         }
                     }

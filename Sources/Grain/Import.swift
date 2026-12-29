@@ -75,6 +75,7 @@ extension Imaging {
         var hash = SHA256()
         while let data = try handle.read(upToCount: 1 << 20), !data.isEmpty {
             try Task.checkCancellation()
+            try PhotoBudget.progress(data.count)
             hash.update(data: data)
         }
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
@@ -121,18 +122,15 @@ extension Imaging {
     }
 
     @discardableResult
-    package static func copyVerified(_ source: URL, to destination: URL, expected: String, in handle: FileHandle? = nil,
+    nonisolated(nonsending) package static func copyVerified(_ source: URL, to destination: URL, expected: String, in handle: FileHandle? = nil,
                                      flush: (Int32) throws -> Void = Imaging.flush,
                                      copy: ((FileHandle) throws -> Void)? = nil,
-                                     beforePublish: () throws -> Void = {}) throws -> FileStamp {
+                                     beforePublish: () async throws -> Void = {}) async throws -> FileStamp {
         try Task.checkCancellation()
         let folder = destination.deletingLastPathComponent()
         let parent = try handle ?? FolderDiscovery.openLocal(folder, directory: true)
         defer { withExtendedLifetime(parent) {} }
         let directory = parent.fileDescriptor
-        let input = try FolderDiscovery.openLocal(source)
-        defer { try? input.close() }
-        _ = try FileStamp(descriptor: input.fileDescriptor)
         let temporary = folder.appending(component: ".flowstate-\(UUID().uuidString).partial")
         let fd = openat(directory, temporary.lastPathComponent, O_CREAT | O_EXCL | O_RDWR | O_EXLOCK | O_NONBLOCK | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
@@ -143,17 +141,31 @@ extension Imaging {
             try? file.close()
         }
         if let copy { try copy(file) }
-        else if fcopyfile(input.fileDescriptor, fd, nil, UInt32(COPYFILE_DATA)) != 0 {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        else {
+            // Stop can unlink the staging name immediately. Keep a separate
+            // descriptor alive for the system call. Only this task publishes.
+            let duplicate = dup(fd)
+            guard duplicate >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            let output = FileHandle(fileDescriptor: duplicate, closeOnDealloc: true)
+            try await PhotoBudget.reading(source) {
+                defer { try? output.close() }
+                let input = try FolderDiscovery.openLocal(source)
+                defer { try? input.close() }
+                _ = try FileStamp(descriptor: input.fileDescriptor)
+                guard fcopyfile(input.fileDescriptor, output.fileDescriptor, nil, UInt32(COPYFILE_DATA)) == 0 else {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+            }
         }
         try flush(fd)
         let verified = try FileStamp(descriptor: fd)
         try file.seek(toOffset: 0)
         guard try digest(file) == expected else { throw Failure("Source changed. Copy discarded.") }
+        // Finish any cancellable source checks before committing the copy.
+        try await beforePublish()
         let changed = Failure("The destination changed during import.")
         guard let ready = try verified.refreshed(temporary, digest: expected, file: file) else { throw changed }
         try Task.checkCancellation()
-        try beforePublish()
         try publishExclusive(temporary.lastPathComponent, to: destination.lastPathComponent, in: directory)
         published = true
         try flush(directory)
@@ -175,24 +187,34 @@ extension Imaging {
         return (0..<min(memory >= 16 << 30 ? 4 : 1, listed.count)).map { _ in Imaging(sharingContextWith: self) }
     }
 
+    private func cancelReferenceWait(_ digest: String, _ id: UUID) {
+        readingReferences[digest]?.removeValue(forKey: id)?.resume()
+    }
+
     // Add and Grid can ask for the same provisional photo together.
     // Wait for that photo only, without reserving a second place.
     package func prepareReference(_ photo: Photo, using reader: Imaging? = nil, priority: PhotoBudget.Work = .importing) async {
         guard let pending = photo.pending, let stamp = pending.stamp else { return }
-        while !Task.isCancelled, readingReferences[photo.digest] != nil {
-            await withCheckedContinuation { readingReferences[photo.digest]?.append($0) }
+        let digest = photo.digest
+        while !Task.isCancelled, readingReferences[digest] != nil {
+            let id = UUID()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { readingReferences[digest]?[id] = $0 }
+            } onCancel: {
+                Task { await self.cancelReferenceWait(digest, id) }
+            }
         }
         guard additions[photo.digest] == nil, !Task.isCancelled else { return }
-        readingReferences[photo.digest] = []
+        readingReferences[digest] = [:]
         defer {
-            for waiter in readingReferences.removeValue(forKey: photo.digest) ?? [] { waiter.resume() }
+            readingReferences.removeValue(forKey: digest)?.values.forEach { $0.resume() }
         }
         let release = await startPhoto(photo, priority)
         defer { release() }
         guard additions[photo.digest] == nil, !Task.isCancelled else { return }
         // A slow drive must not occupy the viewer or another tile's reader.
         let worker = reader ?? Imaging(sharingContextWith: self)
-        let result = await worker.readReference(photo.url, stamp: stamp, credit: pending.credit)
+        let result = await release.hold { await worker.readReference(photo.url, stamp: stamp, credit: pending.credit) }
         if !Task.isCancelled, additions[photo.digest] == nil { additions[photo.digest] = result }
     }
 
@@ -201,7 +223,7 @@ extension Imaging {
             await prepareReference(photo, priority: priority)
             try Task.checkCancellation()
             if let result = additions[photo.digest] {
-                guard !stamp.placeholder, try await Self.currentStamp(photo.url) == stamp else {
+                guard !stamp.placeholder, try await FileStamp.read(photo.url) == stamp else {
                     throw Failure("The original changed during import.")
                 }
                 return try result.get()
@@ -209,16 +231,12 @@ extension Imaging {
         }
         let release = await startPhoto(photo, priority)
         defer { release() }
-        return try reference(photo)
+        return try await release.hold { try await reference(photo) }
     }
 
-    @concurrent private static func currentStamp(_ url: URL) async throws -> FileStamp? {
-        try FileStamp(url)
-    }
-
-    package func reference(_ photo: Photo) throws -> Photo {
+    package func reference(_ photo: Photo) async throws -> Photo {
         guard let pending = photo.pending else { return photo }
-        guard let stamp = try FileStamp(photo.url), !stamp.placeholder,
+        guard let stamp = try await FileStamp.read(photo.url), !stamp.placeholder,
               stamp == pending.stamp || (pending.stamp == nil && photo.pendingMatch(photo.url, stamp)) else {
             throw Failure("The original changed during import.")
         }
@@ -226,31 +244,30 @@ extension Imaging {
             return try result.get()
         }
         try Task.checkCancellation()
-        let result = readReference(photo.url, stamp: stamp, credit: pending.credit)
+        let result = await readReference(photo.url, stamp: stamp, credit: pending.credit)
         if !Task.isCancelled, pending.stamp != nil { additions[photo.digest] = result }
         return try result.get()
     }
 
-    private func readReference(_ url: URL, stamp: FileStamp, credit: String) -> Result<Photo, Error> {
-        Result {
-            try autoreleasepool {
-                guard stamp.size <= memory / 4 else { throw Failure("The original is too large to open on this Mac.") }
-                try Task.checkCancellation()
+    private func readReference(_ url: URL, stamp: FileStamp, credit: String) async -> Result<Photo, Error> {
+        do {
+            guard stamp.size <= memory / 4 else { throw Failure("The original is too large to open on this Mac.") }
+            try Task.checkCancellation()
+            let bytes = try await PhotoBudget.reading(url) {
                 let handle = try FolderDiscovery.openLocal(url)
                 defer { try? handle.close() }
                 guard try FileStamp(descriptor: handle.fileDescriptor) == stamp else {
                     throw Failure("The original changed during import.")
                 }
-                let bytes = try Self.readFile(handle, limit: Int(stamp.size))
-                guard bytes.count == stamp.size, try FileStamp(url) == stamp else {
-                    throw Failure("The original changed during import.")
-                }
-                let hash = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
-                let details = try readSource(url, digest: hash, photographer: credit, bytes: bytes)
-                guard try FileStamp(url) == stamp else { throw Failure("The original changed during import.") }
-                return details
+                return try Self.readFile(handle, limit: Int(stamp.size))
             }
-        }
+            guard bytes.count == stamp.size, try await FileStamp.read(url) == stamp else {
+                throw Failure("The original changed during import.")
+            }
+            let details = try autoreleasepool { try readSource(url, bytes: bytes, photographer: credit, embedded: true) }
+            guard try await FileStamp.read(url) == stamp else { throw Failure("The original changed during import.") }
+            return .success(details)
+        } catch { return .failure(error) }
     }
 
     package func finishAdding(_ abandoned: [Photo]? = nil) {
@@ -258,17 +275,24 @@ extension Imaging {
         for photo in abandoned { additions[photo.digest] = nil }
     }
 
-    package func ingest(_ input: URL, copyTo folder: URL? = nil, photographer: String = "") throws -> Photo {
-        let hash = try Self.digest(input)
+    package func ingest(_ input: URL, copyTo folder: URL? = nil, photographer: String = "") async throws -> Photo {
         let url = folder?.appending(path: input.lastPathComponent) ?? input
-        if folder != nil { try Self.copyVerified(input, to: url, expected: hash) }
-        return try read(url, digest: hash, photographer: photographer)
+        if folder != nil {
+            let hash = try await PhotoBudget.reading(input) { try Self.digest(input) }
+            try await Self.copyVerified(input, to: url, expected: hash)
+            return try await read(url, digest: hash, photographer: photographer)
+        }
+        return try await read(input, digest: nil, photographer: photographer)
     }
 
-    func read(_ input: URL, digest: String, photographer: String) throws -> Photo {
-        // A batch may reuse the same executor thread for many files. Drain ImageIO’s temporary objects before starting the next original.
-        try autoreleasepool {
-            try readSource(input, digest: digest, photographer: photographer)
+    func read(_ input: URL, digest: String?, photographer: String) async throws -> Photo {
+        let raw = Self.raw.contains(input.pathExtension.lowercased())
+        let limit = raw ? Self.originalLimit : Int(memory / 4)
+        let bytes = try await PhotoBudget.reading(input, .bytes(limit)) {
+            try Self.readCameraFile(raw ? input : input.resolvingSymlinksInPath(), limit: limit)
+        }
+        return try autoreleasepool {
+            try readSource(input, bytes: bytes, photographer: photographer, expected: digest, embedded: false)
         }
     }
 
@@ -291,19 +315,17 @@ extension Imaging {
         return data.range(of: Data([0xff, 0xd9]), in: scan.upperBound..<data.endIndex) != nil
     }
 
-    private func readSource(_ input: URL, digest: String, photographer: String, bytes: Data? = nil) throws -> Photo {
+    private func readSource(_ input: URL, bytes: Data, photographer: String, expected: String? = nil, embedded: Bool) throws -> Photo {
         try Task.checkCancellation()
-        let imageSource = if let bytes { CGImageSourceCreateWithData(bytes as CFData, Self.referenceOptions(input)) }
-                          else { CGImageSourceCreateWithURL(input as CFURL, nil) }
-        guard let source = imageSource,
+        let digest = PreviewKey.hex(SHA256.hash(data: bytes))
+        if let expected, digest != expected { throw Failure("Original changed during import.") }
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, Self.referenceOptions(input)),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
             throw Failure("Invalid or unsupported image.")
         }
-        var dngDigest: String?
         var corrections: sg_lens_corrections?
-        var cameraFile: Data?
         let image: CGImage
-        if let bytes {
+        if embedded {
             let jpeg = CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString
             let damaged = Failure("The JPEG is damaged or incomplete.")
             if jpeg, !bytes.suffix(2).elementsEqual([0xff, 0xd9]), !Self.hasJPEGEnd(bytes) { throw damaged }
@@ -325,33 +347,23 @@ extension Imaging {
             }
             image = tile
             try Task.checkCancellation()
-            dngDigest = Self.dngDigest(input, bytes)
-            if Self.raw.contains(input.pathExtension.lowercased()) { corrections = LensCorrections.read(bytes) }
+        } else if Self.raw.contains(input.pathExtension.lowercased()) {
+            image = try cameraPreview(bytes, edits: .rawDefaults)
         } else {
-            if Self.raw.contains(input.pathExtension.lowercased()) {
-                let data = try Self.readCameraFile(input, limit: Self.originalLimit)
-                guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest else {
-                    throw Failure("Original changed during import.")
-                }
-                dngDigest = Self.dngDigest(input, data)
-                corrections = LensCorrections.read(data)
-                cameraFile = data
-                image = try cameraPreview(data, edits: .rawDefaults)
-            } else {
-                image = try savedPicture(input)
-            }
+            image = try savedPicture(reducedPicture(decodedPicture(input, data: bytes, readOrientation: false).image, edge: 2048))
         }
+        if Self.raw.contains(input.pathExtension.lowercased()) { corrections = LensCorrections.read(bytes) }
         var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer, correctable: corrections?.adjustable == true,
                                  width: image.width, height: image.height)
-        photo.dngDigest = dngDigest
-        if let data = bytes ?? cameraFile { photo.proRAWColour = photo.phoneColour(data) }
-        if photo.isRaw, let data = bytes ?? cameraFile, let corrected = LightroomCopy.correctedTime(photo, data) {
-            photo.takeCorrection(corrected, from: data)
+        photo.dngDigest = Self.dngDigest(input, bytes)
+        photo.proRAWColour = photo.phoneColour(bytes)
+        if photo.isRaw, let corrected = LightroomCopy.correctedTime(photo, bytes) {
+            photo.takeCorrection(corrected, from: bytes)
         }
         photo.picture = Picture(image)?.signature
-        let preview = bytes == nil ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
+        let preview = !embedded ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
         if let file = file(preview) {
-            if bytes == nil { try savePreview(image, for: photo, to: file) }
+            if !embedded { try savePreview(image, for: photo, to: file) }
             else { try jpeg(image, quality: 0.94).write(to: file, options: .atomic) }
         }
         // Ingest has already verified the original and any destination copy.
@@ -448,34 +460,34 @@ package actor ImportBatch {
     /// What the project has of a family in other folders, or nothing if the family has to be copied. Nobody wants the
     /// same photos again because the card comes back and goes to another folder. This reads both files, as an earlier
     /// check says nothing about the original now.
-    private func elsewhere(_ family: Int) -> [URL: Held] {
+    private func elsewhere(_ family: Int) async -> [URL: Held] {
         if let known = owned[family] { return known }
         var found = [URL: Held]()
-        if families.indices.contains(family), wanted.isDisjoint(with: families[family]) { found = find(families[family]) ?? [:] }
+        if families.indices.contains(family), wanted.isDisjoint(with: families[family]) { found = await find(families[family]) ?? [:] }
         owned[family] = found
         hold(found)
         return found
     }
 
-    private func find(_ files: [URL]) -> [URL: Held]? {
+    private func find(_ files: [URL]) async -> [URL: Held]? {
         guard let destination else { return nil }
         let inside = destination.standardizedFileURL.pathComponents
         var found = [URL: Held]()
         for file in files where file.pathExtension.lowercased() != "xmp" {
-            guard let source = try? FileStamp(file), let hash = try? digest(file, stamp: source) else { return nil }
+            guard let source = try? await FileStamp.read(file), let hash = try? await digest(file, stamp: source) else { return nil }
             for photo in originals[hash] ?? [] where found[file] == nil {
                 let url = photo.url
                 guard !url.standardizedFileURL.pathComponents.starts(with: inside),
                       CardImport.removable(containing: url.deletingLastPathComponent()) == nil,
                       let stamp = try? FileStamp(url), !stamp.placeholder, stamp.identity != source.identity,
-                      (try? digest(url, stamp: stamp)) == hash else { continue }
+                      (try? await digest(url, stamp: stamp)) == hash else { continue }
                 found[file] = Held(place: url, stamp: stamp, hash: hash, copy: ImportedPhotos.Copy(photo, of: file))
             }
             guard found[file] != nil else { return nil }
         }
         guard let sidecars = ImportedPhotos.sidecars(files.filter { $0.pathExtension.lowercased() == "xmp" }, beside: found.values.map(\.place)) else { return nil }
         for (file, place) in sidecars {
-            guard let stamp = try? FileStamp(place), let hash = try? digest(place, stamp: stamp) else { return nil }
+            guard let stamp = try? FileStamp(place), let hash = try? await digest(place, stamp: stamp) else { return nil }
             found[file] = Held(place: place, stamp: stamp, hash: hash, copy: nil)
         }
         return found
@@ -503,7 +515,7 @@ package actor ImportBatch {
     /// Which drives get a shot. One that lacks any of its files gets them all, so that RAW, JPEG and XMP stay together.
     private func lacking(_ family: Int, second: ImportBatch?) async -> (first: Bool, second: Bool) {
         if let known = needs[family] { return known }
-        let copies = elsewhere(family).values
+        let copies = await elsewhere(family).values
         var result = (first: copies.isEmpty, second: copies.isEmpty)
         if let second {
             for copy in copies {
@@ -521,7 +533,7 @@ package actor ImportBatch {
     private func holds(_ stamp: FileStamp) -> Bool { destination.flatMap { try? checkFolder($0) } == stamp.identity.device }
 
     /// Whether this drive has the file too, in a folder with the same name as the one that has the first copy.
-    private func has(_ copy: Held) -> Bool {
+    private func has(_ copy: Held) async -> Bool {
         guard let destination, let device = try? checkFolder(destination) else { return false }
         let place = copy.place.deletingLastPathComponent(), names = place.pathComponents.dropFirst().suffix(4)
         var base = destination.standardizedFileURL
@@ -532,7 +544,7 @@ package actor ImportBatch {
                 let folder = names[start...].reduce(base) { $0.appending(component: $1, directoryHint: .isDirectory) }
                 let url = folder.appending(component: copy.place.lastPathComponent)
                 guard folder.path != place.path, let stamp = try? FileStamp(url), stamp.size == copy.stamp.size, stamp.identity.device == device,
-                      (try? digest(url, stamp: stamp)) == copy.hash else { continue }
+                      (try? await digest(url, stamp: stamp)) == copy.hash else { continue }
                 held[url] = (stamp, copy.hash)
                 return true
             }
@@ -601,19 +613,21 @@ package actor ImportBatch {
         }
     }
 
-    package func referenceStamp(_ photo: Photo) -> FileStamp? {
+    package func referenceStamp(_ photo: Photo) async -> FileStamp? {
         if let stamp = photo.pendingStamp { return stamp }
-        guard let stamp = try? FileStamp(photo.url), photo.pendingMatch(photo.url, stamp) else { return nil }
-        return stamp
+        return try? await PhotoBudget.reading(photo.url) {
+            guard let stamp = try? FileStamp(photo.url), photo.pendingMatch(photo.url, stamp) else { return nil }
+            return stamp
+        }
     }
 
-    package func list(_ urls: [URL]) throws -> [Photo] {
+    package func list(_ urls: [URL]) async throws -> [Photo] {
         let credit = photographer.trimmingCharacters(in: .whitespacesAndNewlines)
         var seen = Set<Photo.ID>()
         var result = [Photo]()
         for url in urls where known[PathKey(url.path)] == nil && seen.insert(PathKey(url.path)).inserted {
             try Task.checkCancellation()
-            guard let stamp = try? FileStamp(url), !stamp.placeholder else { continue }
+            guard let stamp = try? await FileStamp.read(url), !stamp.placeholder else { continue }
             var photo = Photo(url: url, digest: UUID().uuidString, width: 1, height: 1,
                               camera: "", lens: "", capture: "", settings: "", correctable: false)
             photo.edits = photo.initialEdits
@@ -628,10 +642,12 @@ package actor ImportBatch {
 
     // A change during this read invalidates only the matching evidence.
     // The normal reference check still reports the file by name.
-    package func captureTime(for photo: Photo) -> String? {
-        guard let stamp = photo.pendingStamp, (try? FileStamp(photo.url)) == stamp else { return nil }
-        let capture = autoreleasepool { Photo.captureTime(at: photo.url) }
-        return (try? FileStamp(photo.url)) == stamp ? capture : nil
+    package func captureTime(for photo: Photo) async -> String? {
+        try? await PhotoBudget.reading(photo.url, .date(photo.pendingStamp)) {
+            guard let stamp = photo.pendingStamp, (try? FileStamp(photo.url)) == stamp else { return nil }
+            let capture = Photo.captureTime(at: photo.url)
+            return (try? FileStamp(photo.url)) == stamp ? capture : nil
+        }
     }
 
     package struct File: Sendable {
@@ -698,9 +714,9 @@ package actor ImportBatch {
 
     private var hashes = [FileStamp: String]()
 
-    private func digest(_ url: URL, stamp: FileStamp) throws -> String {
+    private func digest(_ url: URL, stamp: FileStamp) async throws -> String {
         if let hash = hashes[stamp] { return hash }
-        let hash = try stamp.verifiedDigest(url)
+        let hash = try await stamp.originalDigest(url)
         hashes[stamp] = hash
         return hash
     }
@@ -722,7 +738,7 @@ package actor ImportBatch {
         // Index each numbered copy once. A retry of a whole shoot must
         // not walk all earlier numbers for every file on the card.
         var copies = [String: [String: Set<String>]]()
-        func index(_ base: String) throws -> [String: Set<String>]? {
+        func index(_ base: String, isolation: isolated ImportBatch) async throws -> [String: Set<String>]? {
             guard let stems = earlier[base] else { return nil }
             if let known = copies[base] { return known }
             var result = [String: Set<String>]()
@@ -730,7 +746,7 @@ package actor ImportBatch {
                 for name in existing[stem] ?? [] where Imaging.extensions.contains((name as NSString).pathExtension.lowercased()) {
                     try Task.checkCancellation()
                     let target = folder.appending(component: name)
-                    guard let stamp = try? FileStamp(target), let hash = try? digest(target, stamp: stamp) else { continue }
+                    guard let stamp = try? FileStamp(target), let hash = try? await digest(target, stamp: stamp) else { continue }
                     result[hash, default: []].insert(stem)
                 }
             }
@@ -739,12 +755,12 @@ package actor ImportBatch {
         }
         // Reuse partial families only if an original matches and no
         // other selected member conflicts, including the sidecar.
-        func reuse(_ files: [URL], stem: String) throws -> String? {
-            guard let indexed = try index(stem) else { return nil }
+        func reuse(_ files: [URL], stem: String, isolation: isolated ImportBatch) async throws -> String? {
+            guard let indexed = try await index(stem, isolation: isolation) else { return nil }
             var candidates = Set<String>()
             for file in files where file.pathExtension.lowercased() != "xmp" {
-                guard let stamp = try FileStamp(file),
-                      let matches = indexed[try digest(file, stamp: stamp)] else { continue }
+                guard let stamp = try await FileStamp.read(file),
+                      let matches = indexed[try await digest(file, stamp: stamp)] else { continue }
                 candidates.formUnion(matches)
             }
             for candidate in candidates.sorted() {
@@ -754,9 +770,9 @@ package actor ImportBatch {
                 for file in files {
                     guard let name = names.first(where: { key(($0 as NSString).pathExtension) == key(file.pathExtension) }) else { continue }
                     let target = folder.appending(component: name)
-                    guard let src = try FileStamp(file), let dst = try FileStamp(target),
+                    guard let src = try await FileStamp.read(file), let dst = try FileStamp(target),
                           src.identity != dst.identity, src.size == dst.size,
-                          try digest(file, stamp: src) == digest(target, stamp: dst) else {
+                          try await digest(file, stamp: src) == digest(target, stamp: dst) else {
                         conflict = true
                         break
                     }
@@ -778,7 +794,7 @@ package actor ImportBatch {
                 checked += 1
                 await progress(checked, total)
             }
-            if let name = try? reuse(groups[i], stem: key(stems[i])) { stems[i] = name }
+            if let name = try? await reuse(groups[i], stem: key(stems[i]), isolation: self) { stems[i] = name }
             else { fresh.append(i) }
         }
         let inputs = fresh.map { fields.put(key(stems[$0])) }
@@ -839,10 +855,10 @@ package actor ImportBatch {
     // Hash the card once for both destinations. A bad drive must not stop
     // the other one, and a second copy never gets its own catalogue entry.
     package func copy(_ file: File, second: ImportBatch?) async throws -> (item: Original?, failures: [String]) {
-        guard let stamp = try FileStamp(file.url) else { throw Failure("The original is unavailable.") }
-        let digest = try self.digest(file.url, stamp: stamp)
+        guard let stamp = try await FileStamp.read(file.url) else { throw Failure("The original is unavailable.") }
+        let digest = try await self.digest(file.url, stamp: stamp)
         let needed = await lacking(file.family, second: second)
-        if !needed.first { leftOut[file.url] = elsewhere(file.family)[file.url]?.copy }
+        if !needed.first { leftOut[file.url] = await elsewhere(file.family)[file.url]?.copy }
         var primary: Original?
         var failures = [String]()
         for drive in [needed.first ? self : nil, needed.second ? second : nil].compactMap({ $0 }) {
@@ -861,13 +877,13 @@ package actor ImportBatch {
         return (primary, failures)
     }
 
-    package func transfer(_ url: URL, flush: @Sendable (Int32) throws -> Void = Imaging.flush) throws -> Original? {
-        guard let stamp = try FileStamp(url) else { throw Failure("The original is unavailable.") }
-        return try transfer(url, source: stamp, digest: stamp.verifiedDigest(url), name: url.lastPathComponent, exact: false, flush: flush)
+    package func transfer(_ url: URL, flush: @Sendable (Int32) throws -> Void = Imaging.flush) async throws -> Original? {
+        guard let stamp = try await FileStamp.read(url) else { throw Failure("The original is unavailable.") }
+        return try await transfer(url, source: stamp, digest: stamp.originalDigest(url), name: url.lastPathComponent, exact: false, flush: flush)
     }
 
     private func transfer(_ url: URL, source: FileStamp, digest: String, name: String, exact: Bool, companions: [String] = [],
-                          flush: @Sendable (Int32) throws -> Void = Imaging.flush) throws -> Original? {
+                          flush: @Sendable (Int32) throws -> Void = Imaging.flush) async throws -> Original? {
         if let unavailable { throw Failure(unavailable) }
         if let expected = known[PathKey(url.path)] {
             guard digest == expected else {
@@ -883,7 +899,7 @@ package actor ImportBatch {
             if let files = candidates[size] {
                 for file in files {
                     guard let stamp = try FileStamp(file) else { continue }
-                    let hash = try self.digest(file, stamp: stamp)
+                    let hash = try await self.digest(file, stamp: stamp)
                     verified[hash, default: []].append((file, stamp))
                 }
                 candidates[size] = nil
@@ -891,7 +907,7 @@ package actor ImportBatch {
             let targetStamp = try FileStamp(target)
             if exact, let stamp = targetStamp,
                verified[digest]?.contains(where: { $0.url == target && $0.stamp == stamp }) != true {
-                verified[try self.digest(target, stamp: stamp), default: []].append((target, stamp))
+                verified[try await self.digest(target, stamp: stamp), default: []].append((target, stamp))
             }
             // A prior lookup may have hashed this file for another same-size original.
             // Stale matches cannot justify skipping a transfer.
@@ -915,7 +931,7 @@ package actor ImportBatch {
                 guard let checked = try match.stamp.refreshed(match.url, digest: digest, file: file) else {
                     throw Failure("The destination changed during import.")
                 }
-                guard try source.refreshed(url, digest: digest) != nil else { throw Failure("The original changed during import.") }
+                guard try await source.recheckOriginal(url, digest: digest) != nil else { throw Failure("The original changed during import.") }
                 if checked != match.stamp {
                     hashes[checked] = digest
                     if let index = verified[digest]?.firstIndex(where: { $0.url == match.url }) {
@@ -938,7 +954,8 @@ package actor ImportBatch {
             }
         }
         if destination != nil, !recovered {
-            let stamp = try Imaging.copyVerified(url, to: target, expected: digest, in: directory?.handle, flush: flush, beforePublish: {
+            let stamp = try await Imaging.copyVerified(url, to: target, expected: digest, in: directory?.handle, flush: flush, beforePublish: {
+                guard try await source.recheckOriginal(url, digest: digest) != nil else { throw Failure("The original changed during import.") }
                 // Each drive has its own receipts. A JPEG cannot vouch for a
                 // competing RAW with the same stem, even on a successful retry.
                 for ext in companions {
@@ -951,8 +968,9 @@ package actor ImportBatch {
             receipts[target] = (stamp, digest)
             if target.pathExtension.lowercased() != "xmp" { newPhotos.insert(url) }
             verified[digest, default: []].append((target, stamp))
+        } else if destination == nil {
+            guard try await source.recheckOriginal(url, digest: digest) != nil else { throw Failure("The original changed during import.") }
         }
-        guard try source.refreshed(url, digest: digest) != nil else { throw Failure("The original changed during import.") }
         guard let stamp = try (receipts[target]?.stamp ?? source).refreshed(target, digest: digest) else {
             throw Failure("The destination changed during import.")
         }
@@ -965,7 +983,7 @@ package actor ImportBatch {
     package func open(_ item: Original, publish: @MainActor @Sendable (Photo) async throws -> Bool) async throws -> Photo? {
         try Task.checkCancellation()
         let photo = try await engine.read(item.url, digest: item.digest, photographer: photographer)
-        guard let current = try item.stamp.refreshed(item.url, digest: item.digest) else {
+        guard let current = try await item.stamp.recheckOriginal(item.url, digest: item.digest) else {
             throw Failure("The file changed during import.")
         }
         if destination != nil { receipts[item.url] = (current, item.digest) }

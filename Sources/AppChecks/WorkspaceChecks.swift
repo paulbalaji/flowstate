@@ -29,6 +29,20 @@ import os
     }
 }
 
+@MainActor func result<T: Sendable>(_ name: String, _ work: @escaping @MainActor () async throws -> T) throws -> T {
+    var result: Result<T, Error>?
+    Task { do { result = .success(try await work()) } catch { result = .failure(error) } }
+    try waitFor(name) { result != nil }
+    guard let result else { throw Failure(name) }
+    return try result.get()
+}
+
+extension Catalogue {
+    @MainActor func relinkForCheck(_ photo: Photo, to file: URL) throws -> [Photo] {
+        try result("Locating the original") { try await self.relinkInWorkspace(photo, to: file) }
+    }
+}
+
 // For negative assertions, let the queued callback run before checking its effect.
 @MainActor func nextTurn(_ failure: String) throws {
     var reached = false
@@ -272,6 +286,7 @@ import os
                 runEditSequences(count: 1, seed: 60071) == 0
         }
         check("generated Adds, exports and project changes keep edits and never stand still") { try runOrderSequences(count: 10, seed: 1) == 0 }
+        try checkSilentOriginals(root)
         check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
         check("a crop that could not be saved keeps Redo") { try walks.failedCropKeepsRedo() }
         check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }
@@ -1259,8 +1274,8 @@ private enum Interruption { case cancel, abandon, move }
         guard lib.error?.contains(last.path) == true,
               let live = lib.photos.last, live.id == pending.id, live.needsDetails, live.rating == 5,
               let saved = try db.load().last, saved.id == live.id else { throw Failure("Lost an unfinished rating") }
-        _ = try VerifiedMove.verify([(saved, moved)])
-        _ = try VerifiedMove.verify([(live, moved)])
+        _ = try result("Checking the original") { try await VerifiedMove.verify([(saved, moved)]) }
+        _ = try result("Checking the original") { try await VerifiedMove.verify([(live, moved)]) }
     } else {
         rate([pending.id], 0)
         if interruption == .abandon {
@@ -4911,7 +4926,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     edit([master.id]) { TimeCorrection.shift(seconds: 60).apply(to: &$0) }
     edit([copy.id]) { $0.edits.exposure = 1 }
     library.scope = .unavailable
-    let family = try catalogue.relink(copy, to: moved)
+    let family = try catalogue.relinkForCheck(copy, to: moved)
     library.applyRelinks([missing: family])
     guard library.unavailableCount == 0, library.scope == .all, undo.canUndo, library.selected == Set(family.map(\.id)),
           library.selection.count == 2, library.selection.allSatisfy({ $0.url == moved }),
@@ -4922,17 +4937,17 @@ func checkMixedDeliveries(_ root: URL) throws {
 
     // A different row with identical bytes now occupies the master's first path.
     try data.write(to: missing)
-    library.applyRelinks([duplicate.url: try catalogue.relink(duplicate, to: missing)])
+    library.applyRelinks([duplicate.url: try catalogue.relinkForCheck(duplicate, to: missing)])
     library.ordering = .rating
     undo.undo()
     guard undo.canRedo, library.active?.edits.exposure == 0 else { throw Failure("Undo after first move") }
     try FileManager.default.moveItem(at: moved, to: final)
     let wrong = root.appending(path: "wrong.dng")
     try Data("mismatched bytes".utf8).write(to: wrong)
-    guard (try? catalogue.relink(active, to: wrong)) == nil, undo.canUndo, undo.canRedo else {
+    guard (try? catalogue.relinkForCheck(active, to: wrong)) == nil, undo.canUndo, undo.canRedo else {
         throw Failure("Failed move changed the catalogue or history")
     }
-    library.applyRelinks([moved: try catalogue.relink(active, to: final)])
+    library.applyRelinks([moved: try catalogue.relinkForCheck(active, to: final)])
 
     // Check both memory and SQLite after each operation. A stale snapshot can
     // otherwise appear to work until the next launch or recreate a missing row.
@@ -4971,8 +4986,8 @@ func checkMixedDeliveries(_ root: URL) throws {
     try FileManager.default.moveItem(at: final, to: archive)
     try Data("other".utf8).write(to: extra)
     let history = library.history(proof.id)
-    library.applyRelinks([final: try catalogue.relink(proof, to: archive),
-                          other.url: try catalogue.relink(other, to: extra)])
+    library.applyRelinks([final: try catalogue.relinkForCheck(proof, to: archive),
+                          other.url: try catalogue.relinkForCheck(other, to: extra)])
     guard let activeCopy = library.active, activeCopy.url == archive, activeCopy.virtualCopy == "proof",
           library.selected == [PathKey(archive.path), activeCopy.id, PathKey(extra.path)],
           history != nil, library.history(activeCopy.id) == history, library.history(proof.id) == nil else {
@@ -6366,13 +6381,6 @@ private func checkImportSafety() throws -> Bool {
         let url = folder.appending(path: "photo-\(index + 1).jpg")
         try manager.copyItem(at: source, to: url)
         return url
-    }
-    func result<T: Sendable>(_ name: String, _ work: @escaping @MainActor () async throws -> T) throws -> T {
-        var result: Result<T, Error>?
-        Task { do { result = .success(try await work()) } catch { result = .failure(error) } }
-        try waitFor(name) { result != nil }
-        guard let result else { throw Failure(name) }
-        return try result.get()
     }
     let catalogue = try Catalogue.fixture(at: folder.appending(path: "Catalogue"))
     let lib = try Library(catalogue: catalogue)

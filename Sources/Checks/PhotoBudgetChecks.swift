@@ -9,7 +9,7 @@ extension Checks {
         PhotoBudget.memoryPressure(true)
         defer { PhotoBudget.memoryPressure(false) }
         let finish = await viewer.startPhoto(photo, .export)
-        var screen: (@Sendable () -> Void)?
+        var screen: PhotoBudget.Turn?
         let visible = Task { screen = await viewer.startPhoto(photo, .screen) }
         let deadline = ContinuousClock.now + .seconds(2)
         while screen == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
@@ -32,6 +32,239 @@ extension Checks {
         try expect(!started && returned, "a queued export waits for the screen and leaves promptly on cancellation")
     }
 
+    /// Stop the file call itself. Keep every blocked thread until the healthy project has finished.
+    @MainActor static func silentReadChecks() async throws {
+        let fm = FileManager.default, folder = fm.temporaryDirectory.appending(path: UUID().uuidString)
+        let drive = URL(filePath: "/tmp/" + UUID().uuidString, directoryHint: .isDirectory)
+        for dir in [folder, drive] { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
+        defer { for dir in [folder, drive] { try? fm.removeItem(at: dir) } }
+        func viewer() throws -> Imaging {
+            let previews = folder.appending(path: UUID().uuidString)
+            try fm.createDirectory(at: previews, withIntermediateDirectories: false)
+            return Imaging(previews: previews, memory: 8 << 30)
+        }
+        let jpg = drive.appending(path: "slow.jpg"), dng = drive.appending(path: "slow.dng")
+        try fixture(at: jpg, stripes: true)
+        try noisyDNG.write(to: dng)
+        let source = try viewer(), photo = try await source.ingest(jpg)
+        let dates = try await ImportBatch(engine: source, destination: nil, photographer: "", library: [])
+        let pending = try await dates.list([jpg])[0]
+        let moved = drive.appending(path: "found.jpg")
+        try fm.copyItem(at: jpg, to: moved)
+        let db = try Catalogue.fixture(at: folder.appending(path: "Locate"))
+        try db.save([photo])
+        let previews = ImportPreviews()
+        var healthy = [Photo]()
+        for index in 1...3 {
+            let file = folder.appending(path: "healthy\(index).jpg")
+            try fixture(at: file, stripes: false, width: 480 + index * 20)
+            healthy.append(try await source.ingest(file))
+        }
+        guard Photo.drive(jpg) != Photo.drive(healthy[0].url) else { throw Failure("Only one drive") }
+
+        func finishes(_ name: String, _ work: @escaping @MainActor () async throws -> Void) async throws {
+            var done = false
+            let task = Task { defer { done = true }; try await work() }
+            // Count turns so suspending the whole test process doesn't exhaust the deadline.
+            for _ in 0..<350 where !done { try await Task.sleep(for: .milliseconds(5)) }
+            guard done else { task.cancel(); throw Failure("A silent drive holds up \(name)") }
+            try await task.value
+        }
+        func export(_ engine: Imaging, _ item: Photo) async throws -> Bool {
+            let output = folder.appending(path: UUID().uuidString)
+            try fm.createDirectory(at: output, withIntermediateDirectories: true)
+            let batch = try await engine.prepareExport([item], catalogue: [item], folder: output, options: ExportOptions())
+            return try await engine.export(batch).first?.written.count == 1
+        }
+        PhotoBudget.memoryPressure(true)
+        defer { PhotoBudget.memoryPressure(false) }
+        // Four callers, including one who leaves. The system read stays alive.
+        let silent = DispatchSemaphore(value: 0)
+        let hits = OSAllocatedUnfairLock(initialState: 0)
+        PhotoBudget.asking = { if $0 == jpg { hits.withLock { $0 += 1 }; silent.wait() } }
+        defer { PhotoBudget.asking = { _ in }; for _ in 0..<4 { silent.signal() } }
+        let joined = (0..<4).map { _ in
+            Task { try await source.withPhoto(photo, .screen) { try await EngineQueue.stamp(photo) } }
+        }
+        try await finishes("joining") {
+            while await PhotoBudget.subscribers(jpg) != 4 { try await Task.sleep(for: .milliseconds(1)) }
+        }
+        joined[0].cancel()
+        try await finishes("leaving") {
+            do { _ = try await joined[0].value; throw Failure("A cancelled read arrived") } catch is CancellationError {}
+        }
+        await PhotoBudget.simulateSilence(.seconds(8))
+        guard PhotoBudget.counts == (0, 0, 0, 0) else { throw Failure("A waiting stamp kept the screen") }
+        silent.signal()
+        for task in joined.dropFirst() {
+            guard try await task.value == pending.pendingStamp else { throw Failure("Lost a shared reply") }
+        }
+        guard hits.withLock({ $0 }) == 1 else { throw Failure("Opened one sleeping file twice") }
+
+        // A waiting batch cannot barge past work that started while the drive was asleep.
+        let held = DispatchSemaphore(value: 0)
+        defer { held.signal() }
+        PhotoBudget.asking = { if $0 == jpg { held.wait() } }
+        let resume = Task {
+            try await source.withPhoto(photo, .export) {
+                _ = try await EngineQueue.stamp(photo)
+                guard PhotoBudget.counts.running == 1, PhotoBudget.counts.reserved > 0 else {
+                    throw Failure("A reply drew without a reservation")
+                }
+            }
+        }
+        try await finishes("reading the stamp") {
+            while await PhotoBudget.subscribers(jpg) == 0 { try await Task.sleep(for: .milliseconds(1)) }
+        }
+        await PhotoBudget.simulateSilence(.seconds(8))
+        let release = await source.startPhoto(healthy[0], .export)
+        held.signal()
+        try await finishes("requeueing the stamp") {
+            while PhotoBudget.counts.waiting != 1 { try await Task.sleep(for: .milliseconds(1)) }
+        }
+        release()
+        try await resume.value
+        PhotoBudget.asking = { _ in }
+        print("PASS four callers share one read, Stop detaches one, a late reply queues again")
+
+        let files = (0..<20).map { drive.appending(path: "image\($0).jpg") }
+        var items = [Photo](), cameras = [Photo]()
+        for (index, file) in files.enumerated() {
+            try fixture(at: file, stripes: false, width: 120 + index, height: 100)
+            items.append(try await source.ingest(file))
+            if index < 10 {
+                let file = drive.appending(path: "raw\(index).dng")
+                try fm.linkItem(at: dng, to: file)
+                cameras.append(try await source.ingest(file))
+            }
+        }
+        let listed = try await dates.list(files)
+        for kind in ["JPEG", "RAW", "Develop", "100%", "Export", "Dates", "Import", "Try", "Locate"] {
+            let old = try viewer(), next = try viewer(), gate = DispatchSemaphore(value: 0)
+            let asked = OSAllocatedUnfairLock(initialState: [URL: Int]())
+            let stop = ["JPEG", "RAW", "Develop", "100%", "Export"].contains(kind) ? 2 : 1
+            PhotoBudget.asking = { url in
+                guard Photo.drive(url) == Photo.drive(jpg) else { return }
+                if asked.withLock({ $0[url, default: 0] += 1; return $0[url] == stop }) { gate.wait() }
+            }
+            var tasks = [Task<Void, Error>]()
+            defer {
+                PhotoBudget.asking = { _ in }
+                tasks.forEach { $0.cancel() }
+                for _ in 0..<11 { gate.signal() }
+            }
+            for count in 1...10 {
+                let item = items[count - 1], camera = cameras[count - 1], entry = listed[count - 1]
+                tasks.append(Task {
+                    switch kind {
+                    case "JPEG": _ = try await old.thumbnail(item)
+                    case "RAW": _ = try await old.thumbnail(camera)
+                    case "Develop": _ = try await old.canvas(item, revision: 0)
+                    case "100%": _ = try await old.nativeImage(item, rect: CGRect(x: 0, y: 0, width: 80, height: 80))
+                    case "Export": _ = try await export(old, item)
+                    case "Dates": _ = await dates.captureTime(for: entry)
+                    case "Import": _ = await previews.thumbnail(item.url)
+                    case "Try": _ = try await EngineQueue.stamp(item)
+                    default: _ = try await db.relinkInWorkspace(photo, to: item.url)
+                    }
+                })
+                try await finishes("\(kind) starting \(count)") {
+                    while asked.withLock({ $0.values.filter { $0 == stop }.count }) < count {
+                        try await Task.sleep(for: .milliseconds(1))
+                    }
+                }
+                await PhotoBudget.simulateSilence(.seconds(8))
+                guard let index = [1, 3, 10].firstIndex(of: count) else { continue }
+                guard await PhotoBudget.outstanding(jpg) == count, PhotoBudget.counts == (0, 0, 0, 0) else {
+                    throw Failure("A sleeping \(kind) still has a place")
+                }
+                if count == 10 {
+                    let queued = Task { try await EngineQueue.stamp(photo) }
+                    try await finishes("queueing") {
+                        while await PhotoBudget.subscribers(jpg) == 0 { try await Task.sleep(for: .milliseconds(1)) }
+                    }
+                    guard await PhotoBudget.outstanding(jpg) == 10 else { throw Failure("Too many system reads") }
+                    queued.cancel()
+                    try await finishes("leaving queue") { _ = await queued.result }
+                }
+                let fresh = healthy[index]
+                try await finishes("\(kind) × \(count)") {
+                    _ = try await old.thumbnail(fresh)
+                    guard try await old.canvas(fresh, revision: count).image().width == fresh.width,
+                          try await export(next, fresh) else { throw Failure("Wrong frame or missing export") }
+                }
+                print("PASS silent \(kind) × \(count), Grid Develop Export")
+            }
+            tasks.forEach { $0.cancel() }
+            try await finishes("\(kind) cancellation") { [tasks] in for task in tasks { _ = await task.result } }
+            for _ in 0..<10 { gate.signal() }
+            try await finishes("returned \(kind)") {
+                while await PhotoBudget.outstanding(jpg) != 0 || PhotoBudget.counts != (0, 0, 0, 0) {
+                    try await Task.sleep(for: .milliseconds(1))
+                }
+            }
+        }
+
+        // Exercise the same timer as a sleeping drive without sleeping in CI.
+        // A slow answer, an eight-second wake and repeated gaps between chunks.
+        for delay in [Duration.milliseconds(500), .seconds(8), .milliseconds(1500)] {
+            for kind in ["Fit", "Grid", "100%", "Locate", "Copy", "Export"] {
+                let v = try viewer()
+                let calls = OSAllocatedUnfairLock(initialState: 0)
+                @Sendable func advance(_ gap: Duration) {
+                    let done = DispatchSemaphore(value: 0)
+                    Task { await PhotoBudget.simulateSilence(gap); done.signal() }
+                    done.wait()
+                }
+                let gaps = OSAllocatedUnfairLock(initialState: 0)
+                PhotoBudget.asking = { _ in
+                    let first = calls.withLock { $0 += 1; return $0 == 1 }
+                    if delay == .seconds(8) && first || delay == .milliseconds(500) { advance(delay) }
+                }
+                if delay == .milliseconds(1500) {
+                    // Scale 100 MB to one fixture chunk. At 20 MB/s a chunk
+                    // makes progress for five seconds, then the drive stalls.
+                    PhotoBudget.transferred = { _ in
+                        for _ in 0..<10 { advance(.milliseconds(500)) }
+                        advance(delay)
+                        gaps.withLock { $0 += 1 }
+                    }
+                }
+                defer { PhotoBudget.asking = { _ in }; PhotoBudget.transferred = nil }
+                let ok: Bool
+                switch kind {
+                case "Fit": ok = try await v.canvas(photo, revision: 0).image().width == photo.width
+                case "Grid": ok = try await v.thumbnail(photo).source == .rendered
+                case "100%": ok = try await v.nativeImage(photo, rect: CGRect(x: 0, y: 0, width: 80, height: 80)) != nil
+                case "Locate":
+                    try fm.removeItem(at: jpg)
+                    defer { try? fm.copyItem(at: moved, to: jpg) }
+                    let project = try Catalogue.fixture(at: folder.appending(path: UUID().uuidString))
+                    try project.save([photo])
+                    ok = try await project.relinkInWorkspace(photo, to: moved).first?.url == moved
+                case "Copy":
+                    let folders = (0..<2).map { _ in folder.appending(path: UUID().uuidString) }
+                    for dir in folders { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
+                    let first = try await ImportBatch(engine: v, destination: folders[0], photographer: "", library: [])
+                    let second = try await ImportBatch(engine: v, destination: folders[1], photographer: "", library: [])
+                    let plan = try await first.plan([jpg], second: second)
+                    guard let file = plan.items.first else { throw Failure("No copy planned") }
+                    let copy = try await first.copy(file, second: second)
+                    ok = copy.item != nil && copy.failures.isEmpty && folders.allSatisfy {
+                        fm.contentsEqual(atPath: jpg.path, andPath: $0.appending(path: jpg.lastPathComponent).path)
+                    }
+                default:
+                    let out = folder.appending(path: UUID().uuidString)
+                    try fm.createDirectory(at: out, withIntermediateDirectories: true)
+                    let batch = try await v.prepareExport(items, catalogue: items, folder: out, options: ExportOptions())
+                    ok = try await v.export(batch).flatMap(\.written).count == 20
+                }
+                if delay == .milliseconds(1500), gaps.withLock({ $0 }) == 0 { throw Failure("No data read for \(kind)") }
+                try expect(ok && calls.withLock({ $0 }) > 0, "\(kind) completes after \(delay)")
+            }
+        }
+    }
+
     /// Cancelling a task takes its lock and then the budget's. Waking one inside the budget's lock takes them the other way
     /// round, and 0.8.0 could freeze for good. Both happen here at the same moment, 600 times.
     @MainActor static func photoBudgetCancellationChecks(_ viewer: Imaging, photo: Photo) async throws {
@@ -51,11 +284,20 @@ extension Checks {
         }
         for _ in 0..<600 {
             let finish = await viewer.startPhoto(photo, .screen)
+            // Leaving a photo during its read wakes the queue as well, from inside the cancellation.
+            let read = Task.detached {
+                try? await viewer.withPhoto(photo, .screen) {
+                    try await PhotoBudget.reading(photo.url) { _ = usleep(300) }
+                }
+            }
             let queued = (0..<16).map { _ in Task.detached { await viewer.startPhoto(photo, .grid)() } }
             try await Task.sleep(for: .microseconds(150))
             let cancellation = Task.detached { for task in queued { task.cancel() } }
+            let leaving = Task.detached { read.cancel() }
             finish()
             await cancellation.value
+            await leaving.value
+            await read.value
             for task in queued { await task.value }
             silent.withLock { $0 = 0 }
         }

@@ -173,7 +173,7 @@ extension Library {
             do {
                 let (issues, updates) = try await audit.review(photos, verifyAll: verifyAll) { [weak self] early in
                     guard !Task.isCancelled, let library = self?.library, library.canUpdateOriginals else { return }
-                    library.showOriginalIssues(library.originalIssues.merging(early) { _, new in new })
+                    library.showOriginalIssues(library.originalIssues.merging(early) { _, new in new }, complete: false)
                 }
                 guard !Task.isCancelled, let self, let library = self.library else { return }
                 receipts.removeAll()

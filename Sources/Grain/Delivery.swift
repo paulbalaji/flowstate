@@ -320,7 +320,7 @@ package struct DeliveryReport: Sendable {
     }
 
     fileprivate mutating func finish(_ data: inout Data, picture: Data?, at url: URL, output: Delivery.Output, options: ExportOptions,
-                                        parent: DestinationDirectory, release: inout (@Sendable () -> Void)?,
+                                        parent: DestinationDirectory, release: inout PhotoBudget.Turn?,
                                         didPublish: (@Sendable (Int32) throws -> Void)?, journal: Catalogue.Journal?) async throws {
         guard !data.isEmpty else { throw Failure("The exported file is empty.") }
         var digest = Data(SHA256.hash(data: data))
@@ -815,7 +815,8 @@ extension Imaging {
                 report.skipped.append("\(output.name) · \(skip)")
                 continue
             }
-            var release: (@Sendable () -> Void)? = await startPhoto(output.source, .export, bytesPerPixel: Int(Self.bytesPerPixel))
+            let turn = await startPhoto(output.source, .export, bytesPerPixel: Int(Self.bytesPerPixel))
+            var release: PhotoBudget.Turn? = turn
             defer { release?() }
             await journal?.started(output.name)
             do {
@@ -836,7 +837,7 @@ extension Imaging {
                         continue
                     }
                 }
-                var (data, picture) = try await render(output, options: options, original: original)
+                var (data, picture) = try await turn.hold { try await render(output, options: options, original: original) }
                 guard !location.disconnected else { throw POSIXError(.ENODEV) }
                 try await report.finish(&data, picture: picture, at: destination, output: output, options: options,
                                         parent: parent, release: &release, didPublish: item.didPublish, journal: journal)
@@ -852,28 +853,28 @@ extension Imaging {
         return report
     }
 
-    package func exportPreview(_ photo: Photo, options: ExportOptions) throws -> CGImage {
+    package func exportPreview(_ photo: Photo, options: ExportOptions) async throws -> CGImage {
         try Task.checkCancellation()
         // Add lists a photo with a temporary digest until it reads the original.
-        let photo = photo.needsDetails ? try reference(photo).restoringChanges(from: photo) : photo
+        let photo = photo.needsDetails ? try await reference(photo).restoringChanges(from: photo) : photo
         if options.format == .raw {
             guard photo.isRaw else { throw Failure("No RAW selected for this photo.") }
-            return try preview(photo, edge: 2048, original: true)
+            return try await preview(photo, edge: 2048, original: true)
         }
-        return try exportPicture(photo, options: options, includeCredit: nil).image
+        return try await exportPicture(photo, options: options, includeCredit: nil).image
     }
 
     private func exportPicture(_ photo: Photo, options: ExportOptions, includeCredit: Bool?,
-                               shared: (Data, EngineFrame)? = nil) throws -> (image: CGImage, metadata: [CFString: Any]) {
+                               shared: (Data, EngineFrame)? = nil) async throws -> (image: CGImage, metadata: [CFString: Any]) {
         guard let working = Self.proPhotoSpace() else { throw Failure("Cannot read the image.") }
-        return try autoreleasepool {
+        do {
             let source: CGImage, metadata: [CFString: Any]
             if let (data, frame) = shared {
                 let image = try frame.repaired(photo.edits.repairs).image(photo.edits, edge: options.longEdge, geometryOnly: false)
                 source = try context.convert(image, format: .RGBA16, space: working)
                 metadata = photo.deliveryProperties(includeCredit: options.includeCredit, raw: data)
             } else {
-                (source, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16,
+                (source, metadata) = try await exportFrame(photo, edge: options.longEdge, format: .RGBA16,
                                                      outputSpace: working, includeCredit: includeCredit)
             }
             return (try Self.exportRGB(source, tiff: options.format == .tiff ? options.space : nil), metadata)
@@ -882,10 +883,10 @@ extension Imaging {
 
     private func render(_ output: Delivery.Output, options: ExportOptions, original: ExportOriginal?) async throws -> (Data, Data?) {
         let photo = output.source
-        if output.kind == .original { return (try Data(contentsOf: photo.url), nil) }
+        if output.kind == .original { return (try await PhotoBudget.reading(photo.url) { try Data(contentsOf: photo.url) }, nil) }
         let shared = try await original?.open(photo, imaging: self)
+        let (image, metadata) = try await exportPicture(photo, options: options, includeCredit: options.includeCredit, shared: shared)
         return try autoreleasepool {
-            let (image, metadata) = try exportPicture(photo, options: options, includeCredit: options.includeCredit, shared: shared)
             try Task.checkCancellation()
             if output.kind == .jpeg {
                 var tags = metadata
@@ -909,16 +910,16 @@ extension Imaging {
 private actor ExportOriginal {
     private var saved: (stamp: FileStamp, data: Data, frame: EngineFrame)?
 
-    func open(_ photo: Photo, imaging: Imaging) throws -> (Data, EngineFrame) {
+    func open(_ photo: Photo, imaging: Imaging) async throws -> (Data, EngineFrame) {
         try Task.checkCancellation()
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
-        let stamp = try FileStamp(photo.url)
+        let stamp = try await FileStamp.read(photo.url)
         if let saved, saved.stamp == stamp, !saved.stamp.coarseTimes {
             return (saved.data, saved.frame)
         }
-        let data = try Imaging.verifiedOriginal(photo)
+        let data = try await Imaging.verifiedOriginal(photo)
         let frame = try saved?.frame ?? EngineFrame.forExport(data, edits: photo.edits, imaging: imaging).0
-        if let stamp, try FileStamp(photo.url) == stamp { saved = (stamp, data, frame) }
+        if let stamp, try await FileStamp.read(photo.url) == stamp { saved = (stamp, data, frame) }
         return (data, frame)
     }
 }
@@ -927,7 +928,7 @@ extension Imaging {
     // Each Imaging actor serialises its own decoder. Submit one more item
     // only when that actor has released the previous render.
     package nonisolated func export(_ batch: DeliveryBatch, journal: Catalogue.Journal? = nil,
-                                    progress: @MainActor @Sendable (Int, [Photo.ID], Set<Photo.ID>) -> Void = { _, _, _ in }) async throws -> [DeliveryReport] {
+                                    progress: @MainActor @Sendable (Int, [Photo.ID], Set<Photo.ID>) async -> Void = { _, _, _ in }) async throws -> [DeliveryReport] {
         await journal?.beginExport(batch.originals)
         let options = batch.options
         if memory < 16 << 30, options.format != .raw {

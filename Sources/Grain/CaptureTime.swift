@@ -104,7 +104,11 @@ extension Photo {
         guard time.withUTF8({ sg_capture_valid($0.baseAddress, $0.count) }) else { return nil }
         var result = [kCGImagePropertyExifDateTimeOriginal: time]
         let source: [CFString: Any]
-        if let raw {
+        if let raw, !isRaw {
+            guard let image = CGImageSourceCreateWithData(raw as CFData, nil),
+                  let tags = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any] else { return result }
+            source = tags[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
+        } else if let raw {
             source = Self.rawTime(raw)
         } else {
             source = Self.properties(at: url)?[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]

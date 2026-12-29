@@ -487,10 +487,24 @@ package actor EngineQueue {
 
     // A slider change cancels the old tile, but still needs the same
     // original. Let the zoom own its read until the photo changes.
-    func prepareOriginal(_ photo: Photo) throws {
+    func prepareOriginal(_ photo: Photo) async throws {
         try Task.checkCancellation()
-        _ = try native(photo)
+        _ = try native(photo, data: try await unread(photo))
     }
+
+    /// Asks the drive apart from this actor, so that one that says nothing leaves it to the other photos.
+    func open(_ photo: Photo, read: Bool) async throws -> (stamp: FileStamp, data: Data?)? {
+        guard let stamp = try await Self.stamp(photo) else { return nil }
+        return (stamp, read ? try await Self.read(photo) : nil)
+    }
+
+    private func unread(_ photo: Photo) async throws -> Data? {
+        photo.isRaw && decoded(photo.digest) == nil ? try await open(photo, read: true)?.data : nil
+    }
+
+    @concurrent package static func stamp(_ photo: Photo) async throws -> FileStamp? { try await photo.askStamp() }
+
+    @concurrent private static func read(_ photo: Photo) async throws -> Data { try await Imaging.verifiedOriginal(photo) }
 
     // Lend a matching native frame to one Fit draw. Never replace the
     // current photo or retain a second original for the brush.
@@ -501,8 +515,8 @@ package actor EngineQueue {
 
     // A brush may outlive the view. Check the file even on a hit, and let
     // the session retain the frame without changing the current zoom or pan.
-    func brushSource(_ photo: Photo) throws -> EngineFrame {
-        let data = try Imaging.verifiedOriginal(photo)
+    func brushSource(_ photo: Photo) async throws -> EngineFrame {
+        let data = try await Self.read(photo)
         if let original, original.digest == photo.digest { return original.frame }
         return try EngineFrame(data)
     }
@@ -512,14 +526,14 @@ package actor EngineQueue {
     package func prepareZoom(_ photo: Photo) async {
         guard !underPressure, original == nil, !Task.isCancelled,
               let size = frame(photo.digest)?.originalSize, size.width * size.height <= 65_000_000,
-              let frame = try? await Self.openOriginal(photo, applyingEdits: true),
+              let frame = try? await Self.openOriginal(photo, data: Self.read(photo), applyingEdits: true),
               !Task.isCancelled, !underPressure, original == nil else { return }
         original = Original(digest: photo.digest, frame: frame)
     }
 
-    @concurrent private static func openOriginal(_ photo: Photo, applyingEdits: Bool) async throws -> EngineFrame {
+    @concurrent private static func openOriginal(_ photo: Photo, data: Data, applyingEdits: Bool) async throws -> EngineFrame {
         try Task.checkCancellation()
-        let frame = try EngineFrame(Imaging.verifiedOriginal(photo))
+        let frame = try EngineFrame(data)
         try Task.checkCancellation()
         return applyingEdits ? try frame.applying(photo.edits) : frame
     }
@@ -529,7 +543,7 @@ package actor EngineQueue {
         return nil
     }
 
-    private func native(_ photo: Photo, keep: Bool = true) throws -> EngineFrame {
+    private func native(_ photo: Photo, keep: Bool = true, data: Data? = nil) throws -> EngineFrame {
         if keep { retainOnly(photo.digest) }
         let frame: EngineFrame
         if let source = decoded(photo.digest) {
@@ -540,7 +554,8 @@ package actor EngineQueue {
             if keep { endPan() }
             frame = try source.applying(photo.edits)
         } else {
-            frame = try EngineFrame(Imaging.verifiedOriginal(photo)).applying(photo.edits)
+            guard let data else { throw Failure.changedOriginal }
+            frame = try EngineFrame(data).applying(photo.edits)
         }
         try Task.checkCancellation()
         if keep, frame.width * frame.height <= 65_000_000 { original = Original(digest: photo.digest, frame: frame) }
@@ -554,7 +569,7 @@ package actor EngineQueue {
         if let match = fits.last(where: { $0.source == photo.renderID && $0.edits == photo.edits }) {
             return match.image
         }
-        guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
+        guard photo.isRaw || photo.needsCropFit, let stamp = try await Self.stamp(photo) else { return nil }
         let image: CGImage
         if photo.isRaw {
             let frame: EngineFrame
@@ -565,21 +580,21 @@ package actor EngineQueue {
                     frame = try await openForGrid(photo, imaging, refine: true)
                 }
             } else {
-                frame = try native(photo, keep: keep)
+                let data = decoded(photo.digest) == nil ? try await Self.read(photo) : nil
+                frame = try native(photo, keep: keep, data: data)
             }
             let result = grid ? try await gridFit(photo, frame, imaging) : try rawFit(photo, frame, imaging)
             guard let refined = result else { return nil }
             image = refined
         } else {
-            guard photo.needsCropFit else { return nil }
             if keep { retainOnly(photo.digest) }
             guard let space = Imaging.proPhotoSpace() else { throw Failure("Could not read the image.") }
             let crop: CGImage
             if let picture {
                 crop = try imaging.develop(picture, edits: photo.edits, edge: 2048, nativeEdge: 0, format: .RGBA16, outputSpace: space)
-                guard try FileStamp(photo.url) == stamp else { throw Failure.changedOriginal }
+                guard try await photo.askStamp() == stamp else { throw Failure.changedOriginal }
             } else {
-                crop = try imaging.exportFrame(photo, edge: 2048, format: .RGBA16, outputSpace: space).image
+                crop = try await imaging.exportFrame(photo, edge: 2048, format: .RGBA16, outputSpace: space).image
             }
             image = try photo.mayHaveAlpha
                 ? Imaging.onWhite(imaging.context.convert(crop, format: .RGBA8, space: Imaging.rgb)) : crop
@@ -659,26 +674,27 @@ package actor EngineQueue {
 
     // A cold filmstrip read must not occupy the actor serving a zoomed drag.
     // Only the reduced frame comes back, leaving the open original in place.
-    @concurrent private static func tile(_ photo: Photo) async throws -> EngineFrame {
+    @concurrent private static func tile(_ photo: Photo, data: Data) async throws -> EngineFrame {
         try Task.checkCancellation()
-        let source = try EngineFrame(Imaging.verifiedOriginal(photo))
+        let source = try EngineFrame(data)
         try Task.checkCancellation()
         var plain = photo.edits
         plain.repairs = nil
         return try source.preview(plain)
     }
 
-    // PhotoBudget bounds the whole Grid. Keep the first reads serial
+    // PhotoBudget bounds the whole Grid. Keep the first decodes serial
     // while the shader library starts and on smaller Macs.
     private var unpacking = 0
 
     private func openForGrid(_ photo: Photo, _ imaging: Imaging, refine: Bool) async throws -> EngineFrame {
+        let data = try await Self.read(photo)
         while unpacking > 0 && (!refine || imaging.memory < 24 << 30 || underPressure) {
             try await Task.sleep(for: .milliseconds(16))
         }
         unpacking += 1
         defer { unpacking -= 1 }
-        return try await Self.openOriginal(photo, applyingEdits: refine)
+        return try await Self.openOriginal(photo, data: data, applyingEdits: refine)
     }
 
     // An immediate thumbnail and Fit both skip refinement. Only Fit may
@@ -689,7 +705,7 @@ package actor EngineQueue {
         try Task.checkCancellation()
         if frame(photo) != nil { return (.ready, nil) }
         if unsupported(photo.digest), let reason = failure(photo.digest) { return (.failed(reason), nil) }
-        guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return (.offline, nil) }
+        guard let stamp = try await Self.stamp(photo) else { return (.offline, nil) }
         do {
             let full: EngineFrame?
             let frame: EngineFrame
@@ -702,9 +718,11 @@ package actor EngineQueue {
                 if retain == .native { retainOnly(photo.digest) }
             } else if retain == .none, !refine, held == nil, original != nil, !underPressure, unpacking == 0 {
                 full = nil
+                let data = try await Self.read(photo)
+                if self.frame(photo) != nil { return (.ready, nil) }
                 unpacking += 1
                 defer { unpacking -= 1 }
-                frame = try await Self.tile(photo)
+                frame = try await Self.tile(photo, data: data)
                 try Task.checkCancellation()
                 if self.frame(photo) != nil { return (.ready, nil) }
                 reductions.save(frame, for: photo, stamp: stamp)
@@ -719,13 +737,15 @@ package actor EngineQueue {
                     // The canvas may have prepared the same RAW during the read.
                     if self.frame(photo.digest, colour: plain.rawColour) != nil { return (.ready, refine ? source : nil) }
                 } else if retain != .native {
-                    source = try EngineFrame(Imaging.verifiedOriginal(photo))
+                    let data = try await Self.read(photo)
+                    if self.frame(photo) != nil { return (.ready, nil) }
+                    source = try EngineFrame(data)
                     if retain == .fit, !underPressure, source.width * source.height <= 65_000_000 {
                         try Task.checkCancellation()
                         original = Original(digest: photo.digest, frame: source, fitOnly: true)
                     }
                 } else {
-                    source = try native(photo, keep: retain == .native)
+                    source = try native(photo, data: await Self.read(photo))
                 }
                 full = refine ? source : nil
                 frame = try source.preview(plain)
@@ -807,21 +827,26 @@ extension Imaging {
     // The saved picture to draw from. A noisy photo may only have the grid's so far.
     package nonisolated func engineProxy(_ photo: Photo) -> URL? {
         guard let key = try? Self.engineKey(photo), !Self.exists(file(key)),
-              let quick = quickProxy(photo), Self.exists(quick) else { return loupeProxy(photo) }
+              let quick = quickProxy(photo), Self.exists(quick) else { return try? file(Self.engineKey(photo)) }
         return quick
     }
 
-    private nonisolated func loupeProxy(_ photo: Photo) -> URL? { try? savedFile(Self.engineKey(photo), of: photo) }
+    package nonisolated func availableProxy(_ photo: Photo) async -> URL? {
+        if let proxy = engineProxy(photo), Self.exists(proxy) { return proxy }
+        return await loupeProxy(photo)
+    }
+
+    private nonisolated func loupeProxy(_ photo: Photo) async -> URL? { try? await savedFile(Self.engineKey(photo), of: photo) }
 
     private nonisolated func quickProxy(_ photo: Photo) -> URL? {
         (try? Self.engineKey(photo)).flatMap { file(Self.key(photo, "quick_" + $0.picture)) }
     }
 
     package nonisolated func prepareEngine(_ photo: Photo) async throws -> EngineState {
-        let release = await startPhoto(photo, .screen)
-        defer { release() }
-        try Task.checkCancellation()
-        return try await engine.prepare(photo, memory: memory)
+        try await withPhoto(photo, .screen) {
+            try Task.checkCancellation()
+            return try await engine.prepare(photo, memory: memory)
+        }
     }
 
     package nonisolated func hasEngineFrame(_ photo: Photo) -> Bool { engine.frame(photo) != nil }
@@ -877,26 +902,26 @@ extension Imaging {
     }
 
     package func settledCanvas(_ photo: Photo, over base: CanvasFrame, main: Bool) async throws -> CanvasFrame? {
-        let release = await startPhoto(photo, .screen, bytesPerPixel: 48)
-        defer { release() }
-        guard base.source == .rendered, let image = try await engine.fit(photo, keep: main, imaging: self, picture: activeOriginal(photo)) else { return nil }
-        try Task.checkCancellation()
-        return try CanvasFrame(renderer: base.renderer, context: context, image: CIImage(cgImage: image),
-                               nativeSize: base.nativeSize)
+        try await withPhoto(photo, .screen, bytesPerPixel: 48) {
+            guard base.source == .rendered, let image = try await engine.fit(photo, keep: main, imaging: self, picture: activeOriginal(photo)) else { return nil }
+            try Task.checkCancellation()
+            return try CanvasFrame(renderer: base.renderer, context: context, image: CIImage(cgImage: image),
+                                   nativeSize: base.nativeSize)
+        }
     }
 
     /// The finished picture for the grid. Nil if the original is away.
     package func settledThumbnail(_ photo: Photo, after quick: Preview) async throws -> Preview? {
-        let release = await startPhoto(photo, .grid, bytesPerPixel: 48)
-        defer { release() }
-        try Task.checkCancellation()
-        let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo), grid: true)
-        try Task.checkCancellation()
-        // `needsFit` goes by the ISO alone until the original is open. Many cameras need nothing finer at that ISO.
-        guard image != nil || !isAway(photo) else { return nil }
-        let preview = settle(try image.map { Preview(try gridImage($0)) } ?? quick, for: photo)
-        keepTile(preview, for: photo)
-        return preview
+        try await withPhoto(photo, .grid, bytesPerPixel: 48) {
+            try Task.checkCancellation()
+            let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo), grid: true)
+            try Task.checkCancellation()
+            // `needsFit` goes by the ISO alone until the original is open. Many cameras need nothing finer at that ISO.
+            if image == nil, await originalIsAway(photo) { return nil }
+            let preview = settle(try image.map { Preview(try gridImage($0)) } ?? quick, for: photo)
+            keepTile(preview, for: photo)
+            return preview
+        }
     }
 
     nonisolated func gridImage(_ image: CGImage) throws -> CGImage {
@@ -980,8 +1005,8 @@ extension Imaging {
     }
 
     // A batch edit may reach the grid before a photo has opened in Develop.
-    func engineProxyPreview(_ photo: Photo, edge: Int, geometryOnly: Bool, prepared reduction: EngineFrame?) throws -> CGImage? {
-        guard let own = loupeProxy(photo), let ready = engineProxy(photo) else { return nil }
+    func engineProxyPreview(_ photo: Photo, edge: Int, geometryOnly: Bool, prepared reduction: EngineFrame?) async throws -> CGImage? {
+        guard let own = await loupeProxy(photo), let ready = await availableProxy(photo) else { return nil }
         let edits = photo.edits, loupe = edge == 2048
         let proxyEdge = edits.needsDetail ? 2048 : edge
         func saved(_ data: Data) -> CGImage? {
@@ -998,8 +1023,8 @@ extension Imaging {
                 let needsWhite = edge == 640 && edits.white != nil
                 guard photo.rendering?.earlier != nil || needsWhite || edits.exposure != 0 || (edits.basic?.whites ?? 0) != 0 ||
                       (edits.finishing?.luminance ?? 0) != 0 || (edits.finishing?.chroma ?? 0) != 0 || edits.repairs != nil,
-                      let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
-                let camera = try EngineFrame(Self.verifiedOriginal(photo))
+                      let stamp = try? await photo.askStamp(), !stamp.placeholder else { return nil }
+                let camera = try EngineFrame(await Self.verifiedOriginal(photo))
                 frame = try loupe ? camera.forLoupe(edits) : camera.preview(edits)
             }
             let neutral = Self.baked(edits)
@@ -1053,8 +1078,9 @@ extension Imaging {
 extension EngineQueue {
     // Serial with decode, separate from the preview actor. New pointer
     // samples can keep moving the last drawable while a region is in flight.
-    func region(_ photo: Photo, rect: CGRect, imaging: Imaging, picture: CIImage?, panning: Bool) throws -> CGImage? {
+    func region(_ photo: Photo, rect: CGRect, imaging: Imaging, picture: CIImage?, panning: Bool) async throws -> CGImage? {
         try Task.checkCancellation()
+        let data = photo.edits.masks?.book == nil ? try await unread(photo) : nil
         retainOnly(photo.digest)
         if let pan, pan.source != photo.renderID || pan.edits != photo.edits || pan.edits.masks?.book !== photo.edits.masks?.book {
             endPan()
@@ -1064,7 +1090,8 @@ extension EngineQueue {
         if photo.edits.masks?.book != nil {
             if panning, let image = pan?.painted {
                 do {
-                    guard try Imaging.digest(photo.url) == photo.digest else { throw Failure.changedOriginal }
+                    let digest = try await PhotoBudget.reading(photo.url) { try Imaging.digest(photo.url) }
+                    guard digest == photo.digest else { throw Failure.changedOriginal }
                 } catch {
                     endPan()
                     throw error
@@ -1072,7 +1099,7 @@ extension EngineQueue {
                 return image.cropping(to: rect)
             }
             endPan()
-            let image = try imaging.exportFrame(photo, edge: 0, format: .RGBA16, outputSpace: Imaging.proPhotoSpace() ?? Imaging.rgb).image
+            let image = try await imaging.exportFrame(photo, edge: 0, format: .RGBA16, outputSpace: Imaging.proPhotoSpace() ?? Imaging.rgb).image
             try Task.checkCancellation()
             if panning, !underPressure, imaging.memory >= 24 << 30, image.width * image.height <= 65_000_000 {
                 pan = Pan(photo, painted: image)
@@ -1082,20 +1109,25 @@ extension EngineQueue {
         let camera: EngineFrame?
         let size: CGSize
         if photo.isRaw {
-            let source = try native(photo)
+            let source = try native(photo, data: data)
             camera = source
             size = source.originalSize
         } else {
             camera = nil
             if finished == nil {
-                guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
-                guard try stamp.verifiedDigest(photo.url) == photo.digest else { throw Failure("Original changed since import.") }
-                let decoded = try picture ?? imaging.decodePicture(photo.url)
+                guard let stamp = try? await photo.askStamp(), !stamp.placeholder else { return nil }
+                let decoded: CIImage
+                if let picture {
+                    guard try await stamp.originalDigest(photo.url) == photo.digest else { throw Failure.changedOriginal }
+                    decoded = picture
+                } else { decoded = try await imaging.decodePicture(photo) }
                 let dimensions = decoded.extent.size
                 let samples = try PictureSamples(width: Int(dimensions.width), height: Int(dimensions.height))
                 try imaging.renderProPhoto(decoded, Int(dimensions.width), samples.pixels)
                 try Task.checkCancellation()
-                guard try stamp.refreshed(photo.url, digest: photo.digest) != nil else { throw Failure("Original changed since import.") }
+                guard try await stamp.recheckOriginal(photo.url, digest: photo.digest) != nil else { throw Failure("Original changed since import.") }
+                retainOnly(photo.digest)
+                if pan?.edits != photo.edits { endPan() }
                 finished = Finished(digest: photo.digest, size: dimensions, samples: samples)
             }
             guard let samples = finished?.samples, let dimensions = finished?.size else { return nil }

@@ -333,7 +333,7 @@ extension Checks {
         let failed = shoot.appending(path: "Failed.jpg")
         let previous = Set(try manager.contentsOfDirectory(atPath: shoot.path))
         do {
-            try Imaging.copyVerified(a, to: failed, expected: photo.digest, copy: { temp in
+            try await Imaging.copyVerified(a, to: failed, expected: photo.digest, copy: { temp in
                 try temp.write(contentsOf: bytesA.prefix(100))
                 throw CocoaError(.fileWriteOutOfSpace)
             })
@@ -343,7 +343,7 @@ extension Checks {
                    "out-of-space failure leaves no partial files")
         for failDirectory in [false, true] {
             do {
-                try Imaging.copyVerified(a, to: failed, expected: photo.digest, flush: { fd in
+                try await Imaging.copyVerified(a, to: failed, expected: photo.digest, flush: { fd in
                     var info = stat()
                     guard fstat(fd, &info) == 0 else { throw Failure("Invalid flush descriptor") }
                     let directory = info.st_mode & S_IFMT == S_IFDIR
@@ -357,7 +357,7 @@ extension Checks {
             if failDirectory { try manager.removeItem(at: failed) }
         }
         do {
-            try Imaging.copyVerified(a, to: failed, expected: photo.digest, flush: { fd in
+            try await Imaging.copyVerified(a, to: failed, expected: photo.digest, flush: { fd in
                 try Imaging.flush(fd)
                 if manager.fileExists(atPath: failed.path) { try bytesB.write(to: failed, options: .atomic) }
             })
@@ -365,7 +365,7 @@ extension Checks {
         } catch let error as Failure where error.errorDescription == "The destination changed during import." {}
         try manager.removeItem(at: failed)
         let cancelled = Task {
-            try Imaging.copyVerified(a, to: failed, expected: photo.digest, copy: { temp in
+            try await Imaging.copyVerified(a, to: failed, expected: photo.digest, copy: { temp in
                 try temp.write(contentsOf: bytesA)
                 withUnsafeCurrentTask { $0?.cancel() }
             })
@@ -379,7 +379,7 @@ extension Checks {
                    "cancelled transfer cleans up staging and leaves cards intact")
 
         try await expectError("another writer can claim the destination while a copy is staged") {
-            try Imaging.copyVerified(a, to: failed, expected: photo.digest, copy: { temporary in
+            try await Imaging.copyVerified(a, to: failed, expected: photo.digest, copy: { temporary in
                 try temporary.write(contentsOf: bytesA)
                 try bytesB.write(to: failed, options: .withoutOverwriting)
             })
@@ -392,7 +392,7 @@ extension Checks {
 
 extension ImportBatch {
     func add(_ file: URL, flush: @Sendable (Int32) throws -> Void = Imaging.flush) async throws -> Photo? {
-        guard let original = try transfer(file, flush: flush) else { return nil }
+        guard let original = try await transfer(file, flush: flush) else { return nil }
         return try await open(original) { _ in true }
     }
 }

@@ -24,6 +24,7 @@ import SwiftUI
     /// These could not be drawn. They stay out of every preset until Try is opened again.
     private(set) var failures = [Photo.ID: String]()
     private var changed = Set<Photo.ID>()
+    let driveWait = DriveWait()
     var message: String?
     private var planned: UUID?
     @ObservationIgnored private var plans = [UUID: [Change]]()
@@ -67,14 +68,50 @@ import SwiftUI
         self.viewer = viewer
         staggerRAWs = viewer.memory >= 24 << 30 && items.allSatisfy(Imaging.canReduce)
         self.issues = issues
-        stamps = Task.detached { items.map(\.localStamp) }
+        stamps = Self.stamps(of: items, wait: driveWait)
         choose(preset)
+    }
+
+    /// Apply waits for the originals. Said only if a drive takes its time.
+    var checking = false {
+        didSet {
+            slow?.cancel()
+            if message == Self.asking { message = nil }
+            guard checking else { return }
+            slow = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                self?.message = Self.asking
+            }
+        }
+    }
+    @ObservationIgnored private var slow: Task<Void, Never>?
+    private static let asking = "Checking the originals. Press Esc to leave without applying."
+
+    @ObservationIgnored private var applying: Task<[FileStamp?], Never>?
+
+    func currentStamps(at positions: [Int]) async -> [FileStamp?] {
+        let request = Self.stamps(of: positions.map { items[$0] }, wait: driveWait)
+        applying = request
+        defer { applying = nil }
+        return await request.value
+    }
+
+    private static func stamps(of items: [Photo], wait: DriveWait) -> Task<[FileStamp?], Never> {
+        Task {
+            await PhotoBudget.$waitingForDrive.withValue(wait.update) {
+                var result = [FileStamp?]()
+                for photo in items where !Task.isCancelled { result.append(try? await photo.askStamp()) }
+                return result
+            }
+        }
     }
 
     var showing: Preset? { temporary ?? pinned }
 
     func close() {
         closed = true
+        stamps.cancel()
+        applying?.cancel()
         work?.cancel()
         originals = []
     }
@@ -143,7 +180,7 @@ import SwiftUI
     func keepsEdits(_ photo: Photo) async -> Bool {
         guard let i = index[photo.id], items[i].edits == photo.edits else { return false }
         if issues[photo.url] != nil { return true }
-        return await Task.detached { photo.localStamp == nil }.value
+        return (try? await EngineQueue.stamp(photo)) == nil
     }
 
     func failed(_ id: Photo.ID, _ reason: String) {
@@ -238,7 +275,7 @@ import SwiftUI
             admit()
         }
         try Task.checkCancellation()
-        return try await work()
+        return try await PhotoBudget.$waitingForDrive.withValue(driveWait.update) { try await work() }
     }
 
     // Going back to a preset, such as after a glance at another, needs no second drawing.
@@ -295,7 +332,7 @@ struct PresetTrialBar: View {
                     .disabled(!counts.can_apply).help("Apply to the included photos (⌘Return)")
             }
             .padding(10)
-            if let message = session.message {
+            if let message = session.driveWait.message ?? session.message {
                 Text(message).foregroundStyle(Color.warning).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10).padding(.bottom, 10)
             }

@@ -29,11 +29,11 @@ extension Checks {
         let destination = nested.appending(path: pending.name)
         try files.moveItem(at: original, to: destination)
         do {
-            _ = try VerifiedMove.verify([(early, destination)])
+            _ = try await VerifiedMove.verify([(early, destination)])
             throw Failure("Accepted a moved photo before reading its capture time")
         } catch let error as Failure where error.errorDescription == "The chosen file does not match the original." {}
         try interrupted.save([pending])
-        _ = try VerifiedMove.verify([(pending, destination)])
+        _ = try await VerifiedMove.verify([(pending, destination)])
         let bytes = try Data(contentsOf: destination)
         let other = folder.appending(path: "other.jpg")
         try bytes.write(to: other)
@@ -48,7 +48,7 @@ extension Checks {
             let scan = try await FolderRecovery.scan(reopened, candidates: [bad, destination], catalogue: reopened)
             try expect(scan.first?.candidates == [destination], "pending recovery excludes wrong " + test)
             do {
-                _ = try interrupted.relink(reopened[0], to: bad)
+                _ = try await interrupted.relink(reopened[0], to: bad)
                 throw Failure("Accepted a different original")
             } catch let error as Failure where error.errorDescription == "The chosen file does not match the original." {}
         }
@@ -57,11 +57,11 @@ extension Checks {
         try bytes.write(to: original)
         let replacement = await batch.captureTime(for: early)
         try expect(replacement == nil, "a replacement cannot supply matching evidence for an unfinished edit")
-        let finished = try same.relink(reopened[0], to: original)
+        let finished = try await same.relink(reopened[0], to: original)
         try expect(try finished.first?.needsDetails == false && same.load().first?.rating == 4,
                    "confirming a restored file at the same path keeps pending edits")
         try files.removeItem(at: original)
-        let restored = try interrupted.relink(reopened[0], to: destination)
+        let restored = try await interrupted.relink(reopened[0], to: destination)
         let recovered = try interrupted.load()[0]
         try expect(recovered.digest == SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() &&
                    recovered.rating == 4 && recovered.url == destination && !recovered.needsDetails && restored.first?.digest == recovered.digest,
@@ -129,10 +129,10 @@ extension Checks {
             _ = try await db.relinkInWorkspace(safe)
         }
         try files.removeItem(at: second.url)
-        let moves = try VerifiedMove.verify(safe.map { ($0.photo, $0.candidates[0]) }, requireDirect: true)
+        let moves = try await VerifiedMove.verify(safe.map { ($0.photo, $0.candidates[0]) }, requireDirect: true)
         try Data([9]).write(to: moved, options: .atomic)
         do {
-            _ = try db.commitRelinks(moves)
+            _ = try await db.commitRelinks(moves)
             throw Failure("A file swapped after verification was linked")
         } catch let error as Failure where error.localizedDescription.contains("changed during verification") {}
         try Data([2]).write(to: moved)

@@ -164,7 +164,8 @@ extension Checks {
         let earlier = URL(fileURLWithPath: shared.path.replacingOccurrences(of: ".raw2.", with: ".raw."))
         try files.moveItem(at: shared, to: earlier)
         guard let kept = try await Imaging(previews: previews).openingPreview(copy) else { throw Failure("Lost an offline picture from 0.5.0") }
-        try expect(earlier != shared && kept.image.width == opening.image.width && viewer.engineProxy(copy) == earlier,
+        let available = await viewer.availableProxy(copy)
+        try expect(earlier != shared && kept.image.width == opening.image.width && available == earlier,
                    "an offline RAW keeps the picture that 0.5.0 saved")
         func redrawn() throws -> [String] { try files.contentsOfDirectory(atPath: previews.path).filter { $0.contains(".raw2.") } }
         for file in try redrawn() { try files.removeItem(at: previews.appending(path: file)) }
