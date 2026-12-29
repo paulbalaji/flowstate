@@ -682,7 +682,8 @@ private let drawingSize = CGSize(width: 480, height: 320)
             try waitFor("No crop frame") { lib.crop.frame != nil }
         case "Linear", "Radial":
             try stage.key(46, "m", name == "Radial" ? .shift : [])
-            try waitFor("No gradient") { lib.masks.pending != nil }
+            // The shortcut arms the tool before the photo's orientation is known.
+            try waitFor("No gradient frame") { lib.masks.pending != nil && lib.masks.frame != nil }
         default:
             if name == "Zoom" {
                 try stage.key(6, "z")
@@ -706,7 +707,9 @@ private let drawingSize = CGSize(width: 480, height: 320)
         case "Brush": try waitFor("Brush did not draw") { lib.masks.brush.overlay != nil }
         case "Crop": try waitFor("Crop did not move") { lib.holdingDrag }
         case "Zoom": try waitFor("No zoomed drag") { lib.drafting }
-        default: try waitFor("No reduced Fit during \(name)") { try lib.drafting && fit()?.width == 1024 }
+        default:
+            try waitFor("No draft during \(name)") { lib.drafting }
+            try waitFor("No reduced Fit during \(name)") { try fit()?.width == 1024 }
         }
         let draft = lib.draft
         try window.send(.leftMouseUp, at: to)
