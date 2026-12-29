@@ -825,7 +825,8 @@ class PointerWindow: NSWindow {
     func point(_ point: CGPoint) throws {
         mouse = point
         let time = ProcessInfo.processInfo.systemUptime
-        guard let host = contentView, let area = host.trackingAreas.first,
+        // We send straight to the host. Hit-test the new position as the window would before dispatch.
+        guard let host = contentView, host.hitTest(point) != nil, let area = host.trackingAreas.first,
               let enter = NSEvent.enterExitEvent(with: .mouseEntered, location: point, modifierFlags: [], timestamp: time, windowNumber: windowNumber, context: nil,
                                                  eventNumber: 0, trackingNumber: unsafeBitCast(area, to: Int.self), userData: nil),
               let move = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: time, windowNumber: windowNumber, context: nil,
