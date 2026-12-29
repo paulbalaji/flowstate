@@ -20,7 +20,7 @@
 - Export checks the hash of the original before it renders. A photo whose drive is gone can still show its saved preview.
 - A photo keeps its identity while the project is open, also when its path changes.
 
-An edit goes by the last check of the originals, is saved at once and only then asks the drives, in [OriginalPresence](../Sources/Flowstate/OriginalPresence.swift). A drive can take for ever to answer, so nothing on the main thread may ask one. A photo whose original is missing gets its earlier edits back unless something else has changed it since, and leaves the Undo step. Try asks before it applies, because there the photo must still be the file on screen.
+An edit goes by the last check of the originals, is saved at once and only then asks the drives, in [OriginalPresence](../Sources/Flowstate/OriginalPresence.swift). A drive can take for ever to answer, so nothing on the main thread may ask one. A missing original changes the message and triggers a check of availability. Taking edits back on a late reply could erase a later edit and its Undo step. Try asks before it applies, because there the photo must still be the file on screen.
 
 ## Rendering
 

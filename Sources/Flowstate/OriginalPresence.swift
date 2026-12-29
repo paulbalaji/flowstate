@@ -5,7 +5,7 @@ import os
 /// Asks drives whether originals are still there, never on the main thread. A drive that says nothing keeps one
 /// thread and holds up only its own answers. What is asked meanwhile is answered with one look at each file.
 final class OriginalPresence: Sendable {
-    typealias Answer = @MainActor @Sendable (_ asked: Set<URL>, _ missing: Set<URL>) -> Void
+    typealias Answer = @MainActor @Sendable (_ missing: Set<URL>) -> Void
     /// By drive. No entry once a drive has nothing left to say.
     private let waiting = OSAllocatedUnfairLock(initialState: [String: [(urls: Set<URL>, answer: Answer)]]())
     private let exists: @Sendable (URL) -> Bool
@@ -27,7 +27,7 @@ final class OriginalPresence: Sendable {
         while let asked = next(drive) {
             let missing = Set(asked.flatMap(\.urls)).filter { !exists($0) }
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { for step in asked { step.answer(step.urls, step.urls.intersection(missing)) } }
+                MainActor.assumeIsolated { for step in asked { step.answer(step.urls.intersection(missing)) } }
             }
         }
     }

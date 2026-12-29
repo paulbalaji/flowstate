@@ -180,15 +180,10 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
     var edits = photo.edits
     edits.exposure = 1
     undo.beginUndoGrouping()
-    lib.commit(photo, edits)
-    var confirmed = false
-    lib.presence.ask([file]) { _, _ in confirmed = true }
-    try waitFor("Nobody asked for the original") { confirmed }
-    // Try another edit before the monitor can report the missing drive.
+    // An edit lands before the monitor can report the missing drive.
     try FileManager.default.moveItem(at: drive, to: away)
-    lib.commit(photo, photo.edits)
+    lib.commit(photo, edits)
     undo.endUndoGrouping()
-    try waitFor("Edit raced the drive check") { lib.active?.edits == edits }
     lib.startMonitoring()
     try waitFor("Missing original went unnoticed") { lib.issue(for: photo) == .offline }
     undo.undo()

@@ -347,7 +347,7 @@ final class Library {
     func saveGesture(_ photo: Photo, _ edits: Edits) {
         guard edits != photo.edits else { return }
         if issue(for: photo) == .offline { change([photo.id]) { $0.edits = edits } }
-        else { commit(photo, edits, keeping: photo.id) }
+        else { commit(photo, edits) }
     }
 
     func cropPreview(_ photo: Photo, showFullFrame: Bool = false) -> Photo {
@@ -861,56 +861,10 @@ final class Library {
 
     var originalOffline: Bool { active.flatMap(issue(for:)) == .offline }
 
-    /// Goes by the last check of the originals. `confirm` asks again once the edit is saved.
+    /// Goes by the last check. A drive can take for ever to answer.
     private func canEdit(_ photo: Photo) -> Bool { viewer.canEdit(photo, issue: issue(for: photo)) && issue(for: photo) != .offline }
 
     @ObservationIgnored var presence = OriginalPresence()
-
-    /// An edit whose original hasn't been found yet.
-    private struct Unconfirmed { let question: UUID, before: Edits, after: Edits, step: PhotoModel.Inverse? }
-    /// Oldest first. If one original is missing, its photo goes back to before the first of them.
-    @ObservationIgnored private var unconfirmed = [Photo.ID: [Unconfirmed]]()
-
-    /// A drive can go away while an open dialogue or slider pauses the monitor. Asking it can take for ever, so the
-    /// edit is on screen and saved by then. A photo whose original turns out to be missing gets its earlier edits back,
-    /// unless something else has changed it since, and the message says so.
-    private func confirm(_ before: [Photo], undo step: PhotoModel.Inverse?, keeping kept: Photo.ID? = nil,
-                         report: ((_ skipped: Set<Photo.ID>) -> Void)? = nil) {
-        guard monitor != nil, error == nil else { return }
-        let asked = before.filter { $0.id != kept }, question = UUID()
-        for old in asked {
-            guard let slot = model.find(old.id) else { continue }
-            unconfirmed[old.id, default: []].append(Unconfirmed(question: question, before: old.edits, after: photos[slot].edits, step: step))
-        }
-        var skipped = Set<Photo.ID>()
-        presence.ask(Set(asked.map(\.url))) { [weak self] urls, missing in
-            guard let self else { return }
-            var slots = [Int](), earlier = [Photo](), found = false
-            for old in asked where urls.contains(old.url) {
-                // Gone if an earlier answer has already taken it back.
-                guard let open = unconfirmed[old.id], let answered = open.firstIndex(where: { $0.question == question }) else { continue }
-                let later = missing.contains(old.url) ? [] : Array(open[(answered + 1)...])
-                unconfirmed[old.id] = later.isEmpty ? nil : later
-                guard missing.contains(old.url), !closed, monitor != nil, let slot = model.find(old.id), photos[slot].url == old.url,
-                      draft?.id != old.id, open.contains(where: { $0.after == photos[slot].edits }) else { continue }
-                found = true
-                skipped.insert(old.id)
-                guard photos[slot].edits != open[0].before else { continue }
-                var photo = photos[slot]
-                photo.edits = open[0].before
-                slots.append(slot)
-                earlier.append(photo)
-                for step in open.compactMap(\.step) where model.discard([slot], from: step) { undo?.removeAllActions(withTarget: step) }
-            }
-            guard found else { return }
-            saveChanges(at: slots, earlier, editsOnly: true, undoable: false)
-            // The monitor marks them offline.
-            monitor?.request()
-            historyRevision &+= 1
-            edited()
-            if let report { report(skipped) } else { reportSkipped(skipped.count) }
-        }
-    }
 
     func applyDNGUpdates(_ updates: [URL: OriginalAudit.Update]) throws -> Bool {
         guard !updates.isEmpty else { return false }
@@ -1467,8 +1421,7 @@ final class Library {
         commit(photo, snapshot.edits)
     }
 
-    /// `keeping` has its edit saved even if its original turns out to be missing.
-    func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false, keeping kept: Photo.ID? = nil) {
+    func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false) {
         guard !reset || keepTool() else { return }
         endPreview()
         // A held pin still owns its staged position while an unrelated
@@ -1477,10 +1430,10 @@ final class Library {
         before = false
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))
         if sync && !reset {
-            apply(edits, raw: photo.isRaw, to: selected, from: photo, keeping: kept)
+            apply(edits, raw: photo.isRaw, to: selected, from: photo)
         } else {
             guard !sync || canEdit(photo) else { reportSkipped(1); return }
-            change(sync ? selected : [photo.id], editsOnly: true, keeping: kept) { item in
+            updateEdits(sync ? selected : [photo.id]) { item in
                 var result = reset ? item.initialEdits : edits
                 if item.id != photo.id { result.repairs = item.edits.repairs }
                 item.edits = result
@@ -1489,8 +1442,7 @@ final class Library {
     }
 
     func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [],
-               from source: Photo? = nil, keeping kept: Photo.ID? = nil, copying: Photo? = nil, cropSize: CGSize? = nil,
-               preset: Bool = false, confirmation: String = "") {
+               from source: Photo? = nil, copying: Photo? = nil, cropSize: CGSize? = nil, preset: Bool = false, confirmation: String = "") {
         if let source, !canEdit(source) { reportSkipped(1); return }
         guard canChangeSelection else { return }
         let all = model.positions(targets), online = all.filter { canEdit(photos[$0]) }
@@ -1513,28 +1465,22 @@ final class Library {
                                                        cropOf: made, preset: preset)
             var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
             if let source { replacements[source.id] = edits }
-            let edited = slots.filter { replacements[photos[$0].id] != nil }, before = edited.map { photos[$0] }
-            let step = saveEdits(at: edited, updated(edited) { photo in
+            saveEdits(at: slots, updated(slots) { photo in
                 if let value = replacements[photo.id] { photo.edits = value }
             })
+            var message = job == nil && !searchPending && targets.count == slots.count ? confirmation : ""
+            if skipped > 0 {
+                message = raw && edits.relativeBalance
+                    ? "White Balance skipped for \(photoCountLabel(skipped)). Connect the original and copy again."
+                    : "White Balance skipped for \(photoCountLabel(skipped))."
+            }
             let skipMasks = if let source {
                 source.edits.masks != edits.masks && (source.edits.masks?.hasSubject == true || edits.masks?.hasSubject == true)
             } else { !preset && groups.contains(.masks) && edits.masks?.hasSubject == true }
-            let offline = all.count - online.count
-            func report(_ offline: Int, _ confirmation: String) {
-                var message = confirmation
-                if skipped > 0 {
-                    message = raw && edits.relativeBalance
-                        ? "White Balance skipped for \(photoCountLabel(skipped)). Connect the original and copy again."
-                        : "White Balance skipped for \(photoCountLabel(skipped))."
-                }
-                if skipMasks && !recipients.isEmpty {
-                    message = "Masks skipped because the selection includes Subject." + (message.isEmpty ? "" : " " + message)
-                }
-                reportSkipped(offline, unread: unread.count, after: message)
+            if skipMasks && !recipients.isEmpty {
+                message = "Masks skipped because the selection includes Subject." + (message.isEmpty ? "" : " " + message)
             }
-            report(offline, job == nil && !searchPending && targets.count == slots.count ? confirmation : "")
-            confirm(before, undo: step, keeping: kept) { report(offline + $0.count, "") }
+            reportSkipped(all.count - online.count, unread: unread.count, after: message)
         } catch { self.error = error.localizedDescription }
     }
 
@@ -1720,27 +1666,23 @@ final class Library {
         case .matched: break
         }
         let unavailable = selection.filter { $0.id != source.id && !canEdit($0) }.count
-        var changed = Set<Photo.ID>(), missing = 0, outside = 0
-        func report(_ skipped: Set<Photo.ID>) {
-            var said = "Exposure · \(changed.subtracting(skipped).count) changed"
-            if missing > 0 { said += " · \(missing) missing EXIF" }
-            if outside > 0 { said += " · \(outside) outside ±5 EV" }
-            status = said
-            reportSkipped(unavailable + skipped.count, after: said)
-        }
-        change(selected.subtracting([source.id]), editsOnly: true, report: report) { photo in
+        var changed = 0, missing = 0, outside = 0
+        updateEdits(selected.subtracting([source.id])) { photo in
             switch photo.matchedExposure(to: source) {
             case .matched(let exposure):
                 if photo.edits.exposure != exposure {
                     photo.edits.exposure = exposure
-                    changed.insert(photo.id)
+                    changed += 1
                 }
             case .missingMetadata: missing += 1
             case .outOfRange: outside += 1
             }
         }
         guard error == nil else { return }
-        report([])
+        status = "Exposure · \(changed) changed"
+        if missing > 0 { status += " · \(missing) missing EXIF" }
+        if outside > 0 { status += " · \(outside) outside ±5 EV" }
+        reportSkipped(unavailable, after: status)
     }
 
     func syncImmediately() {
@@ -1911,31 +1853,36 @@ final class Library {
         select(next, extending: extend || keepsSelection(next.id))
     }
 
-    func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, keeping kept: Photo.ID? = nil,
-                report: ((_ skipped: Set<Photo.ID>) -> Void)? = nil, _ update: @escaping (inout Photo) -> Void) {
+    func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, _ update: @escaping (inout Photo) -> Void) {
         guard canChangeSelection else { return }
         let ids = targets ?? selected
         let all = model.positions(ids)
         let indices = editsOnly ? all.filter { canEdit(photos[$0]) } : all
         let changed = updated(indices, update)
         if editsOnly {
-            let before = indices.map { photos[$0] }
             reportSkipped(all.count - indices.count)
-            confirm(before, undo: saveEdits(at: indices, changed), keeping: kept, report: report)
+            saveEdits(at: indices, changed)
         } else { saveChanges(at: indices, changed) }
     }
 
-    @discardableResult private func saveEdits(at indices: [Int], _ changed: [Photo]) -> PhotoModel.Inverse? {
+    private func saveEdits(at indices: [Int], _ changed: [Photo]) {
         let edited = zip(indices, changed).filter { photos[$0].edits != $1.edits }
-        guard !edited.isEmpty else { return nil }
+        guard !edited.isEmpty else { return }
         before = false
-        return saveChanges(at: edited.map(\.0), edited.map(\.1), editsOnly: true)
+        saveChanges(at: edited.map(\.0), edited.map(\.1), editsOnly: true)
+        // A late answer must never rewrite a newer edit or its Undo step. Try already checked before applying.
+        guard error == nil, monitor != nil, presetTrial == nil else { return }
+        var count = 0
+        presence.ask(Set(edited.map { $0.1.url })) { [weak self] missing in
+            guard let self, !closed, let monitor, !missing.isEmpty else { return }
+            count += missing.count
+            status = (count == 1 ? "1 original is missing." : "\(count) originals are missing.") + " Your edits are saved."
+            monitor.request()
+        }
     }
 
-    /// Returns what Undo goes back to, for whoever may have to take some photos out of it again.
-    @discardableResult private func saveChanges(at indices: [Int], _ changed: [Photo], editsOnly: Bool = false,
-                                                undoable: Bool = true) -> PhotoModel.Inverse? {
-        guard !indices.isEmpty else { return nil }
+    private func saveChanges(at indices: [Int], _ changed: [Photo], editsOnly: Bool = false) {
+        guard !indices.isEmpty else { return }
         burstOffer = nil
         do {
             var changed = changed
@@ -1944,11 +1891,10 @@ final class Library {
                 let size = repairSize(changed[i])
                 changed[i].edits.repairs = try record.fitted(width: size.width, height: size.height)
             }
-            let inverse = !undoable ? nil : undo.map { _ in model.inverse(photos, slots: indices, replacingWith: changed, editsOnly: editsOnly) }
+            let inverse = undo.map { _ in model.inverse(photos, slots: indices, replacingWith: changed, editsOnly: editsOnly) }
             try catalogue.save(changed)
             if let inverse {
-                // Its own target, so that what is taken back later leaves no empty step.
-                let pending = editsOnly || changed.contains(where: \.needsDetails) ? inverse : nil
+                let pending = changed.contains(where: \.needsDetails) ? inverse : nil
                 if let pending { pendingUndo.add(pending) }
                 registerUndo(pending: pending) { library in
                     let (slots, records) = try library.model.resolve(inverse, in: library.photos)
@@ -1981,14 +1927,12 @@ final class Library {
             photos = next
             if healing, let selected = heal.selected, selected >= active?.edits.repairs?.count ?? 0 { heal.selected = nil }
             // Edits do not change the search index, sort order or membership.
-            if editsOnly { visible = VisiblePhotos(next, slots: visible.slots); return inverse }
+            if editsOnly { visible = VisiblePhotos(next, slots: visible.slots); return }
             if case .album(let title) = scope, !photos.contains(where: { $0.albums.contains(title) }) { scope = .all }
             index(changed: indices)
-            return inverse
         } catch {
             status = "Ready"
             self.error = "Changes weren’t saved. " + error.localizedDescription
-            return nil
         }
     }
 
