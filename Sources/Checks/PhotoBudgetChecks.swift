@@ -59,13 +59,10 @@ extension Checks {
             guard done else { task.cancel(); throw Failure("A silent drive holds up \(name)") }
             try await task.value
         }
-        for raw in [true, false] {
-            var slow = photo
-            if raw {
-                let dng = drive.appending(path: "slow.dng")
-                try noisyDNG.write(to: dng)
-                slow = try await viewer().ingest(dng)
-            }
+        let dng = drive.appending(path: "slow.dng")
+        try noisyDNG.write(to: dng)
+        let raw = try await viewer().ingest(dng)
+        for (slow, prepare) in [(raw, true), (raw, false), (photo, false)] {
             let url = slow.url, silent = DispatchSemaphore(value: 0), gone = OSAllocatedUnfairLock(initialState: false)
             let entered = OSAllocatedUnfairLock(initialState: false)
             PhotoBudget.asking = { asked in
@@ -78,8 +75,11 @@ extension Checks {
                 for _ in 0..<64 { silent.signal() }
             }
             defer { answer(); PhotoBudget.asking = { _ in } }
-            let old = try viewer(), before = PhotoBudget.counts, opened = slow
-            let left = Task { _ = try await old.canvas(opened, revision: 0) }
+            let old = try viewer(), before = PhotoBudget.counts
+            let left = Task {
+                if prepare { _ = try await old.prepareEngine(slow) }
+                else { _ = try await old.canvas(slow, revision: 0) }
+            }
             try await finishes("the start of this check") { while !entered.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(1)) } }
             guard PhotoBudget.counts.screens == before.screens + 1 else { throw Failure("The open photo has no place") }
             left.cancel()
@@ -88,7 +88,7 @@ extension Checks {
             try expect(after.screens == before.screens && after.running == before.running, "a photo left on a silent drive gives up its place at once")
             try expect(after.reserved > before.reserved && after.reserved <= before.reserved + 256 << 20, "a photo left on a silent drive still counts the file it reads")
             // More tiles from the silent drive than there are readers.
-            let tiles = (0..<8).map { _ in Task { _ = try await old.thumbnail(opened) } }
+            let tiles = (0..<8).map { _ in Task { _ = try await old.thumbnail(slow) } }
             // Another photo, in the same project and the next one.
             for project in try [old, viewer()] {
                 try await finishes("Grid") { _ = try await project.thumbnail(other) }

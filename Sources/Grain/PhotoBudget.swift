@@ -145,6 +145,16 @@ package struct PhotoBudget {
         }
     }
 
+    // A small picture can be in a large file. Its buffer is allocated after fstat, before the first read.
+    static func readingFile(bytes: UInt64) {
+        guard let id = Turn.current else { return }
+        shared.withLock { queue in
+            guard let place = queue.places[id], place.stage == .reading, bytes > place.cost else { return }
+            queue.reserved += bytes - place.cost
+            queue.places[id]?.cost = bytes
+        }
+    }
+
     /// Lets a check stop here, like a drive that no longer answers.
     package nonisolated(unsafe) static var asking: @Sendable (URL) -> Void = { _ in }
 
@@ -161,6 +171,7 @@ package struct PhotoBudget {
         try Task.checkCancellation()
         let first = stage(.working, .reading)
         let result = Result { () throws -> T in
+            try Task.checkCancellation()
             asking(url)
             return try read()
         }

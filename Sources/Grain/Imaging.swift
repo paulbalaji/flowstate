@@ -240,8 +240,8 @@ package actor Imaging {
     // A missing filmstrip thumbnail can require a full RAW decode. Keep
     // those requests serial, off the actor that serves the visible photo.
     private lazy var thumbnails = previewReader()
-    private var jpegReaders = [Imaging]()
-    private var nextReader = 0
+    private var jpegReaders = [Imaging?](repeating: nil, count: 3)
+    private var waitingForJPEG = [CheckedContinuation<Imaging, Never>]()
 
     package nonisolated func previewReader() -> Imaging {
         Imaging(previews: previews, memory: memory, saved: saved, sharing: self)
@@ -273,10 +273,7 @@ package actor Imaging {
         defer {
             if waitingThumbnails.isEmpty {
                 drawingThumbnails -= 1
-                if drawingThumbnails == 0 {
-                    jpegReaders.removeAll()
-                    nextReader = 0
-                }
+                if drawingThumbnails == 0 { jpegReaders = [nil, nil, nil] }
             } else { waitingThumbnails.removeFirst().resume() }
         }
         try Task.checkCancellation()
@@ -294,9 +291,14 @@ package actor Imaging {
         let preview: Preview
         if !photo.isRaw, ["jpg", "jpeg"].contains(photo.url.pathExtension.lowercased()) {
             // Keep the RAW queue clear while up to three JPEG decoders draw.
-            if jpegReaders.count < 3 { jpegReaders.append(previewReader()) }
-            let reader = jpegReaders[nextReader]
-            nextReader = (nextReader + 1) % 3
+            // Lend only idle readers. A cancelled task may still be inside a file read.
+            let reader: Imaging
+            if let idle = jpegReaders.popLast() { reader = idle ?? previewReader() }
+            else { reader = await withCheckedContinuation { waitingForJPEG.append($0) } }
+            defer {
+                if waitingForJPEG.isEmpty { jpegReaders.append(reader) }
+                else { waitingForJPEG.removeFirst().resume(returning: reader) }
+            }
             preview = try await release.hold { try await reader.loadThumbnail(photo, refine: refine) }
         } else {
             preview = try await release.hold { try await thumbnails.loadThumbnail(photo, refine: refine) }

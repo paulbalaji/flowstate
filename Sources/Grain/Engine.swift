@@ -823,10 +823,10 @@ extension Imaging {
     }
 
     package nonisolated func prepareEngine(_ photo: Photo) async throws -> EngineState {
-        let release = await startPhoto(photo, .screen)
-        defer { release() }
-        try Task.checkCancellation()
-        return try await engine.prepare(photo, memory: memory)
+        try await withPhoto(photo, .screen) {
+            try Task.checkCancellation()
+            return try await engine.prepare(photo, memory: memory)
+        }
     }
 
     package nonisolated func hasEngineFrame(_ photo: Photo) -> Bool { engine.frame(photo) != nil }
@@ -882,26 +882,26 @@ extension Imaging {
     }
 
     package func settledCanvas(_ photo: Photo, over base: CanvasFrame, main: Bool) async throws -> CanvasFrame? {
-        let release = await startPhoto(photo, .screen, bytesPerPixel: 48)
-        defer { release() }
-        guard base.source == .rendered, let image = try await engine.fit(photo, keep: main, imaging: self, picture: activeOriginal(photo)) else { return nil }
-        try Task.checkCancellation()
-        return try CanvasFrame(renderer: base.renderer, context: context, image: CIImage(cgImage: image),
-                               nativeSize: base.nativeSize)
+        try await withPhoto(photo, .screen, bytesPerPixel: 48) {
+            guard base.source == .rendered, let image = try await engine.fit(photo, keep: main, imaging: self, picture: activeOriginal(photo)) else { return nil }
+            try Task.checkCancellation()
+            return try CanvasFrame(renderer: base.renderer, context: context, image: CIImage(cgImage: image),
+                                   nativeSize: base.nativeSize)
+        }
     }
 
     /// The finished picture for the grid. Nil if the original is away.
     package func settledThumbnail(_ photo: Photo, after quick: Preview) async throws -> Preview? {
-        let release = await startPhoto(photo, .grid, bytesPerPixel: 48)
-        defer { release() }
-        try Task.checkCancellation()
-        let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo))
-        try Task.checkCancellation()
-        // `needsFit` goes by the ISO alone until the original is open. Many cameras need nothing finer at that ISO.
-        guard image != nil || !isAway(photo) else { return nil }
-        let preview = settle(try image.map { Preview(try gridImage($0)) } ?? quick, for: photo)
-        keepTile(preview, for: photo)
-        return preview
+        try await withPhoto(photo, .grid, bytesPerPixel: 48) {
+            try Task.checkCancellation()
+            let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo))
+            try Task.checkCancellation()
+            // `needsFit` goes by the ISO alone until the original is open. Many cameras need nothing finer at that ISO.
+            guard image != nil || !isAway(photo) else { return nil }
+            let preview = settle(try image.map { Preview(try gridImage($0)) } ?? quick, for: photo)
+            keepTile(preview, for: photo)
+            return preview
+        }
     }
 
     nonisolated func gridImage(_ image: CGImage) throws -> CGImage {
