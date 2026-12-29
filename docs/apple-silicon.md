@@ -410,6 +410,7 @@ One system call at a time per original. Requests for the same stamp or bytes sha
 After a second of silence a read with no file buffer lends its place to another photo. If the drive wakes, the photo regains its place before reading the original. A partial file keeps its memory reserved.
 Stop detaches the caller. Waiting alone never fails a read. The slow drive checks hold the system calls while another drive finishes Grid, Develop and Export.
 Below 16 GiB, a rendered export releases cached native samples. The canvas and visible tile stay on screen. A later pan can read the original again.
+At 100% on these Macs, preparation for the next slider drag takes a background preview place. It can build a full linear picture even for a small visible tile. This keeps a large export and that preparation from starting together. Drawing the current view still takes priority.
 
 Only Develop needs the unfiltered camera pixels to change colour noise reduction again. A single rendered export releases them and the file bytes before rendering.
 Consecutive JPEG or TIFF exports of the same RAW with matching Colour Noise and no brush strokes can share the filtered frame.
