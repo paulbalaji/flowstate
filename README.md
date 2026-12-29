@@ -223,6 +223,8 @@ If Amount is zero, choosing any type except Standard sets it to 25. One Undo tak
 
 In Export, use ← and → to check the photos and Tab to reach the settings. **Remove from export** deselects the photo in Library too. Press ⌘Z to bring it back before leaving Export. In a text field, ⌘Z and ⇧⌘Z only undo and redo typing.
 
+In 0.10.0, export a RAW and its virtual copies together to save time. Consecutive JPEG or TIFF exports can share one read of the RAW if Colour under Noise Reduction matches and none has brush strokes.
+
 From 0.8.0, export can work on up to three photos at once, depending on the size of the originals and available memory. Replacements run one at a time.
 
 Export reuses your last settings and folder if available. Save export settings as a preset. If a name is taken, skip the file, add a number or confirm replacement. Replace moves the previous file to the Trash or keeps a numbered copy beside the new file. A completed export offers **Show in Finder** on the status line. Open Export to check progress or stop the job. Click a failure on the status line to see the report and retry failed files. The report is available in full view too. Leaving the report dismisses it.
@@ -263,7 +265,7 @@ If the move takes a moment, flowstate shows a message while it makes the backup.
 
 If the earlier file is read-only, flowstate leaves it in place. Work in **Photos.flowstate** from then on. If the move stops partway through, open flowstate again to finish it.
 
-Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v7 …**. To go back, open the backup in your previous version of flowstate. If a project needs a newer version, update flowstate to open it.
+Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v7 …**. To go back to 0.9.0, open a copy of the **before v7** backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
 
 **Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists photos that may look different after the update, such as RAW photos with a Follow edges stroke and colour noise reduction or Heal. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
 
@@ -373,7 +375,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **0.10.0, in progress** · [iPhone RAWs](https://github.com/paulbalaji/flowstate/issues/149) start closer to the iPhone’s picture, with brighter shadows and more colour. Photos you’ve edited keep their look. [Less waiting](https://github.com/paulbalaji/flowstate/issues/140) when importing from a card, applying a preset to many RAWs in Grid or using Brush and Heal. Full detail at 100% as you drag Noise Reduction, Sharpening, Texture and Grain. The window stays responsive with a [slow or disconnected drive](https://github.com/paulbalaji/flowstate/issues/144). Light edits also export on the graphics chip. Viewing at 100% uses less memory during export.
+- **[0.10.0](https://flowstate.rocks/blog/0-10-0/), Not yet released** · [ProRAW photos from the iPhone 18 Pro](https://github.com/paulbalaji/flowstate/issues/149) start closer to the phone’s picture. Existing edits and snapshots keep their colours. [See fine detail](https://github.com/paulbalaji/flowstate/issues/140) at 100% as you drag Grain or Colour Noise on a RAW. Grid, Brush, Heal and exports with virtual copies take less time. Faster opening for large JPEGs and HEICs and an earlier start on the first photo during import are planned too.
 - **0.11.0, planned** · An optional [Glass theme](https://github.com/paulbalaji/flowstate/issues/142). Dark stays the default. There won’t be a light mode.
 - **[Later](https://flowstate.rocks/roadmap/)** · A Sky mask needs a model we can distribute. A small neural network for noise reduction needs real photos to train on. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Opening RAWs by format](https://github.com/paulbalaji/flowstate/issues/127) needs better colour on some DNGs. [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 

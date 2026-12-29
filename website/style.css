@@ -273,6 +273,7 @@ table + .fine { margin-top: 1rem }
 /* The way of a RAW through the Mac. Each chip is a frame, and the memory they share lies in between.
    It runs across the page, or down it where there is less room. Red marks what changed, light grey what macOS did. */
 .whole { grid-template-columns: minmax(0, 1fr); container-type: inline-size }
+.drag-map { padding: 0; width: min(100%, 46rem); margin-inline: auto }
 .path { padding: 0; font-size: .875rem; line-height: 1.25 }
 .path > div + div { margin-top: 2.5rem }
 .path p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1.25rem; margin: 0 0 .625rem; color: var(--bright); font-size: 1rem; font-weight: 600 }
