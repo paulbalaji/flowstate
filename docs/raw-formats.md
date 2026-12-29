@@ -30,7 +30,7 @@ Proposed label for a file outside the checked cameras: “This camera hasn't bee
 
 ## When to open a RAW
 
-Import offers DNGs by format and ARWs from the original α7 and α7 IV. Add verifies the ARW itself, since an embedded preview can survive damage to the original. A fixed-width strip may have padding smaller than one sample, pair or packet. Any more leaves the row width ambiguous. The format switches in `sg_raw_import` apply only to new photos. Relinking and opening existing photos still use all readers. A zero image dimension, an impossible storage offset or a short file means damage once the layout is recognised. Test a good file, then each broken field and a 1,024-byte prefix.
+Import offers DNGs by format and ARWs from the original α7 and α7 IV. Before counting an embedded preview, Add checks the sensor layout and data ranges in the bytes it already read. An intact preview can hide a truncated original. Unfamiliar DNGs still need the developed size. A fixed-width strip may have padding smaller than one sample, pair or packet. Any more leaves the row width ambiguous. The format switches in `sg_raw_import` apply only to new photos. Relinking and opening existing photos still use all readers. A zero image dimension, an impossible storage offset or a short file means damage once the layout is recognised. Test a good file, then each broken field and a 1,024-byte prefix.
 
 | Group | What the reader finds | What happens |
 |---|---|---|

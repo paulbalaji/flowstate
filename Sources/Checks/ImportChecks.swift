@@ -66,6 +66,19 @@ extension Checks {
             print("PASS Add refuses an ARW with only a readable preview")
         }
         try manager.removeItem(at: previewOnly)
+        // Use a checked model so Add takes the embedded preview path.
+        let damaged = root.appending(path: "preview.dng")
+        for cut in [true, false] {
+            try syntheticDNG(model: "Leica Q3", at: damaged, pattern: cut ? [0, 1, 1, 2] : [2, 2, 2, 2])
+            if cut { try Data(contentsOf: damaged).dropLast().write(to: damaged) }
+            guard let row = try await add.list([damaged]).first else { throw Failure("Missing DNG") }
+            do {
+                _ = try await engine.admitReference(row)
+                throw Failure("Add counted an unreadable DNG")
+            } catch is UnsupportedByEngine where !cut {
+            } catch let error as Failure where cut && error.localizedDescription == "This RAW file is damaged or incomplete." {}
+        }
+        try manager.removeItem(at: damaged)
         let pending = try await add.list([a])[0]
         let verified = try await engine.reference(pending)
         var edited = pending
