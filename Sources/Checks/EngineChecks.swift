@@ -485,7 +485,7 @@ extension Checks {
         }
         try files.removeItem(at: source)
         var published = [URL]()
-        try await batch.forOpening(items) { i, item in
+        try await batch.forOpening(items, pairing: { true }) { i, item in
             if i == 2 { try Data([0]).write(to: item.url, options: .atomic) }
             do {
                 _ = try await batch.open(item) { published.append($0.url); return true }

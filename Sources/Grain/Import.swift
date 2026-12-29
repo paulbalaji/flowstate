@@ -981,7 +981,8 @@ package actor ImportBatch {
 
     // Only after transfer. Leave the first photo alone, then prepare pairs
     // without letting a faster read publish ahead of its neighbour.
-    package func forOpening(_ items: [Original], visit: @MainActor @Sendable (Int, Original) async throws -> Bool) async rethrows {
+    package func forOpening(_ items: [Original], pairing: @MainActor @Sendable () -> Bool,
+                            visit: @MainActor @Sendable (Int, Original) async throws -> Bool) async rethrows {
         guard let first = items.first, try await visit(0, first) else { return }
         guard destination != nil, engine.memory >= 24 << 30, items.count > 2,
               items.dropFirst().allSatisfy({
@@ -996,6 +997,13 @@ package actor ImportBatch {
         let reader = Imaging(sharingContextWith: engine)
         var i = 1
         while i + 1 < items.count {
+            // Finish reads in flight, but leave the next photo to the
+            // single reader while the photographer is dragging.
+            if !(await pairing()) {
+                guard try await visit(i, items[i]) else { return }
+                i += 1
+                continue
+            }
             let next = items[i + 1]
             async let second = prepare(next, using: reader)
             guard try await visit(i, prepare(items[i], using: engine)),
