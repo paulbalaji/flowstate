@@ -727,7 +727,8 @@ package actor ImportBatch {
 
     private func names(_ groups: [[URL]], in folder: URL, progress: @MainActor @Sendable (Int, Int) -> Void) async throws -> [String] {
         let sensitive = (try? folder.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames) == true
-        func key(_ name: String) -> String { sensitive ? name : name.folding(options: .caseInsensitive, locale: nil) }
+        // The helpers below use their isolated batch. Capturing self as well gives Swift 6.2 two isolated parameters.
+        @Sendable func key(_ name: String) -> String { sensitive ? name : name.folding(options: .caseInsensitive, locale: nil) }
         // A disconnected destination reports its own failure during transfer.
         // Never prevent the other drive from receiving the files.
         let entries = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
@@ -742,7 +743,7 @@ package actor ImportBatch {
         // Index each numbered copy once. A retry of a whole shoot must
         // not walk all earlier numbers for every file on the card.
         var copies = [String: [String: Set<String>]]()
-        func index(_ base: String, isolation: isolated ImportBatch) async throws -> [String: Set<String>]? {
+        func index(_ base: String, on batch: isolated ImportBatch) async throws -> [String: Set<String>]? {
             guard let stems = earlier[base] else { return nil }
             if let known = copies[base] { return known }
             var result = [String: Set<String>]()
@@ -750,7 +751,7 @@ package actor ImportBatch {
                 for name in existing[stem] ?? [] where Imaging.extensions.contains((name as NSString).pathExtension.lowercased()) {
                     try Task.checkCancellation()
                     let target = folder.appending(component: name)
-                    guard let stamp = try? FileStamp(target), let hash = try? await digest(target, stamp: stamp) else { continue }
+                    guard let stamp = try? FileStamp(target), let hash = try? await batch.digest(target, stamp: stamp) else { continue }
                     result[hash, default: []].insert(stem)
                 }
             }
@@ -759,12 +760,12 @@ package actor ImportBatch {
         }
         // Reuse partial families only if an original matches and no
         // other selected member conflicts, including the sidecar.
-        func reuse(_ files: [URL], stem: String, isolation: isolated ImportBatch) async throws -> String? {
-            guard let indexed = try await index(stem, isolation: isolation) else { return nil }
+        func reuse(_ files: [URL], stem: String, on batch: isolated ImportBatch) async throws -> String? {
+            guard let indexed = try await index(stem, on: batch) else { return nil }
             var candidates = Set<String>()
             for file in files where file.pathExtension.lowercased() != "xmp" {
                 guard let stamp = try await FileStamp.read(file),
-                      let matches = indexed[try await digest(file, stamp: stamp)] else { continue }
+                      let matches = indexed[try await batch.digest(file, stamp: stamp)] else { continue }
                 candidates.formUnion(matches)
             }
             for candidate in candidates.sorted() {
@@ -776,7 +777,7 @@ package actor ImportBatch {
                     let target = folder.appending(component: name)
                     guard let src = try await FileStamp.read(file), let dst = try FileStamp(target),
                           src.identity != dst.identity, src.size == dst.size,
-                          try await digest(file, stamp: src) == digest(target, stamp: dst) else {
+                          try await batch.digest(file, stamp: src) == batch.digest(target, stamp: dst) else {
                         conflict = true
                         break
                     }
@@ -798,7 +799,7 @@ package actor ImportBatch {
                 checked += 1
                 await progress(checked, total)
             }
-            if let name = try? await reuse(groups[i], stem: key(stems[i]), isolation: self) { stems[i] = name }
+            if let name = try? await reuse(groups[i], stem: key(stems[i]), on: self) { stems[i] = name }
             else { fresh.append(i) }
         }
         let inputs = fresh.map { fields.put(key(stems[$0])) }
