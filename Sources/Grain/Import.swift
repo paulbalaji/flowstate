@@ -124,7 +124,7 @@ extension Imaging {
     package static func copyVerified(_ source: URL, to destination: URL, expected: String, in handle: FileHandle? = nil,
                                      flush: (Int32) throws -> Void = Imaging.flush,
                                      copy: ((FileHandle) throws -> Void)? = nil,
-                                     beforePublish: () throws -> Void = {}) throws -> FileStamp {
+                                     afterWrite: () -> Void = {}, beforePublish: () throws -> Void = {}) throws -> FileStamp {
         try Task.checkCancellation()
         let folder = destination.deletingLastPathComponent()
         let parent = try handle ?? FolderDiscovery.openLocal(folder, directory: true)
@@ -146,6 +146,7 @@ extension Imaging {
         else if fcopyfile(input.fileDescriptor, fd, nil, UInt32(COPYFILE_DATA)) != 0 {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
+        afterWrite()
         try flush(fd)
         let verified = try FileStamp(descriptor: fd)
         try file.seek(toOffset: 0)
@@ -843,22 +844,43 @@ package actor ImportBatch {
             }
             if !needed.first { leftOut[file.url] = match.copy }
         }
-        var primary: Original?
-        var failures = [String]()
-        for drive in [needed.first ? self : nil, needed.second ? second : nil].compactMap({ $0 }) {
-            try Task.checkCancellation()
-            do {
-                let name = drive === self ? file.name : file.backupName ?? file.name
-                let item = try await drive.transfer(file.url, source: stamp, digest: digest, name: name, exact: file.exact, companions: file.companions)
-                if drive === self, let item, queued.insert(item.stamp.identity).inserted { primary = item }
-            } catch is CancellationError { throw CancellationError() }
-            catch {
-                let path = drive.destination?.path ?? ""
-                let label = drive === self ? "Destination" : "Second copy"
-                failures.append("\(file.url.path) · \(label) \(path) · \(error.localizedDescription)")
+        return try await withThrowingTaskGroup(of: String?.self) { group in
+            var primary: Original?
+            var failures = [String]()
+            var backup = needed.second ? second : nil
+            func startBackup() {
+                guard let drive = backup else { return }
+                backup = nil
+                group.addTask { try await drive.transferFile(file, stamp, digest, second: true).failure }
             }
+            if needed.first {
+                // One reader on the card. Start the second copy while the
+                // first drive flushes and reads back its own file.
+                let result = try transferFile(file, stamp, digest, second: false, afterWrite: startBackup)
+                if let item = result.item, queued.insert(item.stamp.identity).inserted { primary = item }
+                if let failure = result.failure { failures.append(failure) }
+            }
+            // An existing first copy or an early failure skips the write.
+            startBackup()
+            for try await failure in group {
+                if let failure { failures.append(failure) }
+            }
+            return (primary, failures)
         }
-        return (primary, failures)
+    }
+
+    private func transferFile(_ file: File, _ stamp: FileStamp, _ digest: String, second: Bool,
+                              afterWrite: () -> Void = {}) throws -> (item: Original?, failure: String?) {
+        try Task.checkCancellation()
+        do {
+            let name = second ? file.backupName ?? file.name : file.name
+            let item = try transfer(file.url, source: stamp, digest: digest, name: name, exact: file.exact, companions: file.companions, afterWrite: afterWrite)
+            return (item, nil)
+        } catch is CancellationError { throw CancellationError() }
+        catch {
+            let label = second ? "Second copy" : "Destination"
+            return (nil, "\(file.url.path) · \(label) \(destination?.path ?? "") · \(error.localizedDescription)")
+        }
     }
 
     package func transfer(_ url: URL, flush: @Sendable (Int32) throws -> Void = Imaging.flush) throws -> Original? {
@@ -867,7 +889,7 @@ package actor ImportBatch {
     }
 
     private func transfer(_ url: URL, source: FileStamp, digest: String, name: String, exact: Bool, companions: [String] = [],
-                          flush: @Sendable (Int32) throws -> Void = Imaging.flush) throws -> Original? {
+                          flush: @Sendable (Int32) throws -> Void = Imaging.flush, afterWrite: () -> Void = {}) throws -> Original? {
         if let unavailable { throw Failure(unavailable) }
         if let expected = known[PathKey(url.path)] {
             guard digest == expected else {
@@ -938,7 +960,7 @@ package actor ImportBatch {
             }
         }
         if destination != nil, !recovered {
-            let stamp = try Imaging.copyVerified(url, to: target, expected: digest, in: directory?.handle, flush: flush, beforePublish: {
+            let stamp = try Imaging.copyVerified(url, to: target, expected: digest, in: directory?.handle, flush: flush, afterWrite: afterWrite, beforePublish: {
                 // Each drive has its own receipts. A JPEG cannot vouch for a
                 // competing RAW with the same stem, even on a successful retry.
                 for ext in companions {
