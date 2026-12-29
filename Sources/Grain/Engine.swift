@@ -531,7 +531,8 @@ package actor EngineQueue {
             } else {
                 frame = try native(photo, keep: keep)
             }
-            guard let refined = try rawFit(photo, frame, imaging) else { return nil }
+            let result = grid ? try await gridFit(photo, frame, imaging) : try rawFit(photo, frame, imaging)
+            guard let refined = result else { return nil }
             image = refined
         } else {
             guard photo.needsCropFit else { return nil }
@@ -553,7 +554,14 @@ package actor EngineQueue {
         return image
     }
 
-    private func rawFit(_ photo: Photo, _ frame: EngineFrame, _ imaging: Imaging) throws -> CGImage? {
+    // Grid already owns a photo reservation. Its immutable camera frame
+    // can finish while the queue prepares the next photo or answers a drag.
+    @concurrent private nonisolated func gridFit(_ photo: Photo, _ frame: EngineFrame, _ imaging: Imaging) async throws -> CGImage? {
+        try Task.checkCancellation()
+        return try rawFit(photo, frame, imaging)
+    }
+
+    private nonisolated func rawFit(_ photo: Photo, _ frame: EngineFrame, _ imaging: Imaging) throws -> CGImage? {
         guard frame.needsFit || photo.needsCropFit else { return nil }
         try Imaging.checkMemory(frame.width, frame.height, memory: imaging.memory)
         let masks = try imaging.brushMasks(photo.edits, frame.width, frame.height) {
@@ -606,7 +614,7 @@ package actor EngineQueue {
         try await yieldToScreen()
         guard let original = try await reduce(photo, keep: false, grid: imaging, refine: refine).original,
               photo.edits != photo.initialEdits, !photo.pendingBalance, photo.edits.masks?.book == nil,
-              let fit = try rawFit(photo, original, imaging) else { return nil }
+              let fit = try await gridFit(photo, original, imaging) else { return nil }
         return try imaging.gridImage(fit)
     }
 

@@ -226,10 +226,9 @@ package actor Imaging {
         self.init(previews: previews, memory: memory, saved: SavedPreviews(folder: previews, alone: alone), sharing: nil)
     }
 
-    // A missing filmstrip thumbnail can require a full RAW decode. Keep
-    // those requests serial, off the actor that serves the visible photo.
+    // Keep the first tiles serial while the Metal library starts.
     private lazy var thumbnails = previewReader()
-    private var jpegReaders = [Imaging]()
+    private var tileReaders = [Imaging]()
     private var nextReader = 0
 
     package nonisolated func previewReader() -> Imaging {
@@ -260,7 +259,7 @@ package actor Imaging {
             if waitingThumbnails.isEmpty {
                 drawingThumbnails -= 1
                 if drawingThumbnails == 0 {
-                    jpegReaders.removeAll()
+                    tileReaders.removeAll()
                     nextReader = 0
                 }
             } else { waitingThumbnails.removeFirst().resume() }
@@ -273,10 +272,13 @@ package actor Imaging {
         try Task.checkCancellation()
         let refine = settle.map { $0 <= .now } ?? false
         let preview: Preview
-        if !photo.isRaw, ["jpg", "jpeg"].contains(photo.url.pathExtension.lowercased()) {
-            // Keep the RAW queue clear while up to three JPEG decoders draw.
-            if jpegReaders.count < 3 { jpegReaders.append(previewReader()) }
-            let reader = jpegReaders[nextReader]
+        // Once the first tiles have had their turn, overlap RAW proxy
+        // encoding and resizing using the same readers as JPEGs.
+        let parallel = photo.isRaw ? refine && memory >= 24 << 30 && sg_metal_ready()
+                                   : ["jpg", "jpeg"].contains(photo.url.pathExtension.lowercased())
+        if parallel {
+            if tileReaders.count < 3 { tileReaders.append(previewReader()) }
+            let reader = tileReaders[nextReader]
             nextReader = (nextReader + 1) % 3
             preview = try await reader.loadThumbnail(photo, refine: refine)
         } else {
