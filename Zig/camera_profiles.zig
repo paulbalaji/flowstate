@@ -19,6 +19,12 @@ pub const a7iv = Profile{
     .illuminant2 = 21,
 };
 
+// With the camera's balanced matrix, match the spread of colours in
+// the camera JPEGs across daylight, indoor and studio photographs.
+pub const sony_chroma = @import("std").StaticStringMap(f64).initComptime(.{
+    .{ "ILCE-7", 1.5 },
+});
+
 // Provisional donors only. No claim that the sensors are identical.
 const r6_donor = Profile{
     .matrix1 = .{ 0.89500216, -0.16303166, -0.06710031, -0.53453320, 1.43403302, 0.43014360, -0.11411165, 0.24680695, 0.91331264 },
@@ -60,7 +66,7 @@ pub const cameras = @import("std").EnumArray(Body, Calibration).init(.{
     .iphone = .{}, // Apple linear DNG, per module
     .canon5d4 = .{ .noise_curve = true, .matrices = eos5d4, .exposure_ev = 1.0 / 3.0 }, // EOS 5D Mark IV
     .r6 = .{ .noise_curve = true, .matrices = r6_donor }, // EOS R6 Mark II
-    .arw = .{ .noise_curve = true, .exposure_ev = 1.0 / 3.0 }, // File calibration
+    .arw = .{ .noise_curve = true }, // File calibration
     .a7iv = .{ .noise_curve = true, .matrices = a7iv, .exposure_ev = 1.0 / 3.0 }, // ILCE-7M4
     .zr = .{ .matrices = zr_donor, .exposure_ev = 1.0 / 6.0 }, // Z f
 });

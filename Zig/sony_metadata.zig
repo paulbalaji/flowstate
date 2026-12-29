@@ -117,7 +117,7 @@ fn calibration(balanced: Matrix, neutral: [3]f64, white: [3]f64) !Matrix {
     return result;
 }
 
-pub fn profile(dir: Ifd) !@import("dcp.zig").Profile {
+pub fn profile(dir: Ifd, model: []const u8) !@import("dcp.zig").Profile {
     const bytes = try dir.read(0x7800, 8, 9);
     var colour: Matrix = undefined;
     for (&colour, 0..) |*v, i| v.* = @floatFromInt(std.mem.readInt(i16, bytes[2 * i ..][0..2], .little));
@@ -126,6 +126,16 @@ pub fn profile(dir: Ifd) !@import("dcp.zig").Profile {
         const sum = values[0] + values[1] + values[2];
         if (sum <= 0) return error.InvalidMatrix;
         for (values) |*v| v.* /= sum;
+    }
+    if (@import("camera_profiles.zig").sony_chroma.get(model)) |strength| {
+        // Scale differences from luminance, keeping white and the grey axis.
+        for (0..3) |i| {
+            const y = 0.2225 * colour[i] + 0.7169 * colour[3 + i] + 0.0606 * colour[6 + i];
+            for (0..3) |row| {
+                const c = &colour[3 * row + i];
+                c.* = y + strength * (c.* - y);
+            }
+        }
     }
     // Provisional target space for 0x7800. No illuminant is specified.
     const rgb: Matrix = @bitCast(@import("gamut.zig").srgb);

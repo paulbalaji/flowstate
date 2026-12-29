@@ -44,7 +44,10 @@ fn lateralCrop(allocator: std.mem.Allocator, input: *const arw.Input, mode: rend
     const h = area[3] + 2 * border;
     // A disabled or unknown correction leaves the sensor crop intact.
     const tables = input.lateralCA() catch @as([2][16]i16, @splat(@splat(0)));
-    const planes = [3]radial.Polynomial{ lateral(tables[0]), .{ 1, 0, 0, 0 }, lateral(tables[1]) };
+    var planes = [3]radial.Polynomial{ lateral(tables[0]), .{ 1, 0, 0, 0 }, lateral(tables[1]) };
+    if (distortion.embedded(input)) |common| {
+        planes = .{ distortion.compose(common, planes[0]), common, distortion.compose(common, planes[2]) };
+    }
     const frame = try render.cameraFrame(allocator, input, mode, retained, noise);
     defer allocator.free(frame);
     const camera = try allocator.alloc([3]u16, w * h);

@@ -246,8 +246,10 @@ fn applies(data: []const u8) Set {
         return .{ .distortion = !input.skipped_lens, .chromatic = !input.skipped_lens, .vignetting = input.vignette != null };
     } else |_| {}
     if (@import("arw2_input.zig").parse(data)) |input| {
-        _ = input.lateralCA() catch return .{};
-        return .{ .chromatic = true };
+        var set = Set{ .distortion = @import("sony_distortion.zig").embedded(&input) != null };
+        _ = input.lateralCA() catch return set;
+        set.chromatic = true;
+        return set;
     } else |_| {}
     return .{};
 }

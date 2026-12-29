@@ -3,6 +3,7 @@ const std = @import("std");
 const Rotation = @import("raw_rotation.zig").Rotation;
 const tiff = @import("dng_warp.zig");
 const Ifd = tiff.Ifd;
+const sr2 = @import("sony_metadata.zig");
 
 pub const sensor_width = 7040;
 pub const sensor_height = 4688;
@@ -118,6 +119,12 @@ pub const Input = struct {
             .lossless => try lensMatches(exif, "FE 24-105mm F4 G OSS\x00"),
         };
         if (!matched or !try self.raw.matches(0x7036, &.{17})) return error.UnsupportedArw;
+        return self.distortionTable();
+    }
+
+    pub fn distortionTable(self: *const Input) ![16]i16 {
+        const setting = tiff.short(try self.raw.read(0x7036, 3, 1), .little);
+        if (setting != 1 and setting != 17) return error.UnsupportedArw;
         const words = try self.raw.read(0x7037, 8, 17);
         if (tiff.short(words, .little) != 16) return error.UnsupportedArw;
         var knots: [16]i16 = undefined;
@@ -246,7 +253,7 @@ pub fn parse(bytes: []const u8) !Input {
 
     var scratch: [16384]u8 = undefined;
     const inline_levels = raw.find(0x7310) != null or raw.find(0x7313) != null or raw.find(50717) != null;
-    const metadata = if (inline_levels) raw else try @import("sony_metadata.zig").directory(root, &scratch);
+    const metadata = if (inline_levels) raw else try sr2.directory(root, &scratch);
     const level: u16 = if (inline_levels) blk: {
         const value = tiff.short(try raw.read(50717, 3, 1), .little);
         if (value != (if (bits == 12) @as(u16, white12) else white)) return error.UnsupportedArw;
@@ -270,8 +277,9 @@ pub fn parse(bytes: []const u8) !Input {
         const bottom = tiff.word(bounds[4..], .little);
         if (right < 4 or right > w or bottom > h or right % 2 != 0 or bottom % 2 != 0 or w - right >= 512 or h - bottom >= 512) return error.UnsupportedArw;
         visible = .{ right - 4, bottom };
-    } else if (inline_levels) {
-        visible[0] = @min(w, visible[0] + 4);
+    } else {
+        if (inline_levels) visible[0] += 4;
+        visible[0] = @min(w, visible[0]);
     }
     if (area[0] + area[2] > visible[0] or area[1] + area[3] > visible[1]) return error.UnsupportedArw;
     // Another camera can use any other strip. Here it must be complete.
@@ -297,8 +305,26 @@ pub fn parse(bytes: []const u8) !Input {
     };
     // The measured profile is optional. All other bodies supply their own.
     const camera = model[0 .. model.len - 1];
-    const profile = if (std.mem.eql(u8, camera, "ILCE-7M4")) null else try @import("sony_metadata.zig").profile(if (inline_levels) try @import("sony_metadata.zig").directory(root, &scratch) else metadata);
-    return .{ .root = root, .raw = raw, .payload = payload, .profile = profile, .layout = layout, .white_level = level, .area = area, .size = .{ w, h }, .visible = visible, .model = camera, .pedestal = pedestal, .rotation = rotation, .neutral = try asShot(metadata), .iso = tiff.sensitivity(root) catch 0 };
+    const profile = if (std.mem.eql(u8, camera, "ILCE-7M4")) null else blk: {
+        const calibration = if (inline_levels) try sr2.directory(root, &scratch) else metadata;
+        break :blk try sr2.profile(calibration, camera);
+    };
+    return .{
+        .root = root,
+        .raw = raw,
+        .payload = payload,
+        .profile = profile,
+        .layout = layout,
+        .white_level = level,
+        .area = area,
+        .size = .{ w, h },
+        .visible = visible,
+        .model = camera,
+        .pedestal = pedestal,
+        .rotation = rotation,
+        .neutral = try asShot(metadata),
+        .iso = tiff.sensitivity(root) catch 0,
+    };
 }
 
 // ImageIO selects the small preview in the first directory. The third
