@@ -19,7 +19,9 @@ Check samples first. A profile can hide a decoder fault.
 
 ## Other Sony ARWs
 
-- Check the strip length and compression together. An uncompressed file can keep a valid packet curve. Never apply it to the linear samples. For a widescreen EXIF crop, check both the 3:2 margins and the right packet padding.
+- Check strip bounds, dimensions and compression together. Ignore surplus bytes after a complete fixed-size strip. Only the packet reader uses the packet curve. For a widescreen EXIF crop, check both the 3:2 margins and the right packet padding.
+- Older 12-bit strips use little-endian pairs or differences down each column, including eight hidden rows. Both use the same 14-bit scale as the file levels. See [flashraw’s Sony format notes](https://github.com/ybouane/flashraw/blob/db36861970123ab3528a3e84fab3439ba04a98f1/docs/formats/sony.md) (MIT or Apache 2.0).
+- Keep pixel placement and data bounds mandatory. If camera metadata fails, use the available sensor area, upright orientation, nominal levels, daylight balance or the shared sensor matrices as needed. Flag the estimate in Develop and skip the disk preview cache so the warning survives reopening.
 - Lossless tiles use their own [TIFF offsets and lengths](https://www.itu.int/itudoc/itu-t/com16/tiff-fx/docs/tiff6.pdf) (TIFF 6.0, pp. 66 to 68). Full-size tiles hold Bayer groups. Reduced tiles hold balanced YCbCr with separate luma predictors and [lossless JPEG differences](https://www.w3.org/Graphics/JPEG/itu-t81.pdf) (T.81, pp. 136 to 138). Remove the capture gains before the common white balance step.
 - Compression 32766 uses a separate wavelet stream per tile. Rebuild the two greens before red and blue, then linearise the codes. The transfer curve is an estimate. Format references are [Lightcraft on ARW6](https://github.com/storytold/Lightcraft/blob/89af844400c6eb80bef837164cd4c161feb5b7b2/docs/arw6-compression.md) and [flashraw on Sony formats](https://github.com/ybouane/flashraw/blob/db36861970123ab3528a3e84fab3439ba04a98f1/docs/formats/sony.md), both Apache 2.0. No camera tables are required to choose a decoder.
 
@@ -147,7 +149,7 @@ Of 198 controlled 0 EV exports from 99 public photos (both Canons, α7 IV and ZR
 
 - High-ISO imports miss the colour target on the Q3 and α7 IV. Stronger smoothing hid real edges on all six Q3 files. Check black subtraction and clipping on neutral first.
 - All α7 IV tuning at ISO 12800 used one lossless photo. A discarded fit passed at 0 and +1 EV in Monochrome only.
-- Cropped CR3 files, multiple exposures and APS-C ARWs don't open.
+- Cropped CR3 files and multiple exposures don't open.
 - [raw_rescue.py](../Scripts/raw_rescue.py) writes diagnostic mosaics only. [ZR](../Zig/dng_warp.zig) rejects the DNG version tag. [5D Mark IV](../Zig/r6_mosaic.zig) needs a tiled subimage. The script writes strips in the main image.
 - Bayer files from the iPhone, JPEG XL files and the front camera have no colour comparison.
 

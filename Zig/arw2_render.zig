@@ -36,6 +36,8 @@ pub fn decode(input: *const arw.Input, raw: []u16) !void {
     switch (input.layout) {
         .reduced => return error.ExpectedMosaic,
         .wavelet => try @import("arw6.zig").decode(input.payload, pitch, raw),
+        .columns => try compressed.columns(input.payload, pitch, raw),
+        .pairs => try compressed.pairs(input.payload, raw),
         .uncompressed => try compressed.uncompressed(input.payload, raw),
         .compressed => |curve| try compressed.decode(input.payload, curve, raw),
         .lossless => |*tiles| try lossless.decode(input.payload, tiles, pitch, raw),
@@ -109,6 +111,8 @@ pub fn main(init: std.process.Init) !void {
         .iso = input.iso,
         .decoder = @as([]const u8, switch (input.layout) {
             .lossless, .reduced => "flowstate-sony-ljpeg",
+            .columns => "flowstate-arw1",
+            .pairs => "flowstate-sony-packed",
             .uncompressed => "flowstate-sony-uncompressed",
             .compressed => "flowstate-arw2",
             .wavelet => "flowstate-arw6",

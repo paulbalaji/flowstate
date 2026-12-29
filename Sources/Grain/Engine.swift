@@ -44,6 +44,7 @@ extension Edits {
 // that uses it, including on eviction, cancellation and project close.
 package final class EngineFrame: @unchecked Sendable {
     let handle: OpaquePointer
+    package var estimatedStart: Bool { sg_raw_estimated(handle) }
     let width, height: Int
     package let originalSize: CGSize
     var nativeEdge: Int { Int(max(originalSize.width, originalSize.height)) }

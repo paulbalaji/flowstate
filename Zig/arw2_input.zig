@@ -22,6 +22,8 @@ const aps_crop = [4]u32{ 44, 30, 4608, 3072 };
 const Layout = union(enum) {
     reduced: lossless.Tiles,
     wavelet,
+    columns,
+    pairs,
     uncompressed,
     compressed: [4]u16,
     lossless: lossless.Tiles,
@@ -42,6 +44,7 @@ pub const Input = struct {
     visible: [2]usize = .{ active_width, sensor_height },
     area: [4]u32 = crop,
     profile: ?@import("dcp.zig").Profile = null,
+    estimated: bool = false,
     pedestal: u16 = black[0],
     rotation: Rotation = .none,
 
@@ -55,7 +58,7 @@ pub const Input = struct {
 
     // Only the offline comparison has a fixed, measured lens geometry.
     pub fn reference(self: *const Input) bool {
-        return self.profile == null and std.mem.eql(u32, &self.area, &crop) and
+        return !self.estimated and self.profile == null and std.mem.eql(u32, &self.area, &crop) and
             self.visible[0] == active_width and self.visible[1] == sensor_height and self.pedestal == black[0];
     }
 
@@ -68,7 +71,7 @@ pub const Input = struct {
 
     pub fn supportsDetail(self: *const Input) bool {
         const measured = switch (self.layout) {
-            .reduced, .wavelet => false,
+            .reduced, .wavelet, .columns, .pairs => false,
             .uncompressed => self.iso == 100 or self.iso == 250,
             .compressed => self.iso == (if (self.white_level == white12) @as(u16, 100) else 250),
             .lossless => self.iso == 100,
@@ -117,7 +120,7 @@ pub const Input = struct {
     pub fn distortion(self: *const Input) ![16]i16 {
         const exif = try Ifd.init(self.root.data, .little, try long(self.root, 34665));
         const matched = switch (self.layout) {
-            .reduced, .wavelet, .uncompressed => false,
+            .reduced, .wavelet, .uncompressed, .columns, .pairs => false,
             .compressed => try lensMatches(exif, "FE 50mm F2.5 G\x00"),
             .lossless => try lensMatches(exif, "FE 24-105mm F4 G OSS\x00"),
         };
@@ -221,7 +224,7 @@ fn sensorCrop(root: Ifd, raw: Ifd, w: u32, h: u32) ![4]u32 {
             width / 3 * 2
         else
             height;
-        if (full > h or w - width < h - full or w - width - (h - full) >= 32) return error.UnsupportedArw;
+        if (full > h or w - width < h - full or w - width - (h - full) > 32) return error.UnsupportedArw;
         const margin = (h - height) / 2;
         break :blk [4]u32{ (h - full) / 2, margin, width, height };
     };
@@ -229,6 +232,44 @@ fn sensorCrop(root: Ifd, raw: Ifd, w: u32, h: u32) ![4]u32 {
     if (width < 16 or height < 16 or width > w or height > h or x > w - width or y > h - height or
         (x | y | width | height) & 1 != 0) return error.UnsupportedArw;
     return area;
+}
+
+fn cameraName(root: Ifd) ![]const u8 {
+    const name = root.find(272) orelse return error.MissingTag;
+    const model = try root.read(272, 2, tiff.word(name[4..], .little));
+    if (model.len < 2 or model[model.len - 1] != 0) return error.UnsupportedArw;
+    return model[0 .. model.len - 1];
+}
+
+fn captureWhite(metadata: Ifd, inline_levels: bool, bits: u16) !u16 {
+    if (inline_levels) {
+        const value = tiff.short(try metadata.read(50717, 3, 1), .little);
+        if (value != (if (bits == 12) @as(u16, white12) else white)) return error.InvalidLevel;
+        return value;
+    }
+    const count = metadata.find(0x787f) orelse return error.MissingTag;
+    const n = tiff.word(count[4..], .little);
+    if (n != 1 and n != 3) return error.InvalidLevel;
+    const levels = try metadata.read(0x787f, 3, n);
+    const value = tiff.short(levels, .little);
+    if (value <= 4095 or value > white or (n == 3 and (tiff.short(levels[2..], .little) != value or tiff.short(levels[4..], .little) != value))) return error.InvalidLevel;
+    return value;
+}
+
+fn captureBlack(metadata: Ifd) !u16 {
+    const blacks = try metadata.read(0x7310, 3, 4);
+    const pedestal = tiff.short(blacks, .little);
+    if (pedestal > 4095) return error.InvalidLevel;
+    for (1..4) |i| if (tiff.short(blacks[2 * i ..], .little) != pedestal) return error.InvalidLevel;
+    return pedestal;
+}
+
+fn sensorBounds(raw: Ifd, w: u32, h: u32, reduced: bool) ![2]usize {
+    const bounds = try raw.read(0x7038, 4, 2);
+    const right = tiff.word(bounds, .little);
+    const bottom = tiff.word(bounds[4..], .little);
+    if (right < 20 or right > w or bottom < 16 or bottom > h or right % 2 != 0 or bottom % 2 != 0 or w - right >= 512 or h - bottom >= 512) return error.InvalidBounds;
+    return .{ if (reduced) right else right - 4, bottom };
 }
 
 pub fn parse(bytes: []const u8) !Input {
@@ -246,15 +287,18 @@ pub fn parse(bytes: []const u8) !Input {
     root.data = bytes[0..@min(start, bytes.len)];
     raw.data = root.data;
 
-    const rotation = Rotation.fromRoot(root) catch return error.UnsupportedArw;
-    if (raw.find(274) != null and try Rotation.fromRoot(raw) != rotation) return error.UnsupportedArw;
-    if (try long(root, 254) != 1) return error.UnsupportedArw;
+    var estimated = false;
+    const rotation = Rotation.fromRoot(root) catch blk: {
+        estimated = true;
+        break :blk Rotation.fromRoot(raw) catch .none;
+    };
     const maker = root.find(271) orelse return error.MissingTag;
     const make = try root.read(271, 2, tiff.word(maker[4..], .little));
     if (!std.mem.eql(u8, make, "SONY\x00") and !std.mem.eql(u8, make, "SONY \x00")) return error.UnsupportedArw;
-    const name = root.find(272) orelse return error.MissingTag;
-    const model = try root.read(272, 2, tiff.word(name[4..], .little));
-    if (model.len < 2 or model[model.len - 1] != 0) return error.UnsupportedArw;
+    const camera = cameraName(root) catch blk: {
+        estimated = true;
+        break :blk "";
+    };
     const tiled = try raw.matches(259, &.{7});
     const reduced = tiled and try raw.matches(262, &.{6});
     const bits = if (reduced) blk: {
@@ -269,47 +313,43 @@ pub fn parse(bytes: []const u8) !Input {
     if (!reduced and bits != 14 and bits != 12 and !(bits == 8 and try raw.matches(259, &.{32767}))) return error.UnsupportedArw;
     const w: u32 = tiff.short(try raw.read(256, 3, 1), .little);
     const h: u32 = tiff.short(try raw.read(257, 3, 1), .little);
-    if (w < 32 or w % 32 != 0 or h < 16 or h % 2 != 0 or @as(usize, w) * h > 80_000_000 or
+    if (w < 32 or w % 2 != 0 or h < 16 or h % 2 != 0 or @as(usize, w) * h > 80_000_000 or
         try long(raw, 254) != 0 or tiff.short(try raw.read(278, 3, 1), .little) != h or
         !try raw.matches(284, &.{1}) or !try raw.matches(33421, &.{ 2, 2 })) return error.UnsupportedArw;
 
     var scratch: [16384]u8 = undefined;
     const inline_levels = raw.find(0x7310) != null or raw.find(0x7313) != null or raw.find(50717) != null;
-    const metadata = if (inline_levels) raw else try sr2.directory(root, &scratch);
-    const level: u16 = if (reduced) blk: {
-        if (!inline_levels or raw.find(50717) != null) return error.UnsupportedArw;
-        break :blk white;
-    } else if (inline_levels) blk: {
-        const value = tiff.short(try raw.read(50717, 3, 1), .little);
-        if (value != (if (bits == 12) @as(u16, white12) else white)) return error.UnsupportedArw;
-        break :blk value;
-    } else blk: {
-        const levels = try metadata.read(0x787f, 3, if (bits == 8) 1 else 3);
-        const value = tiff.short(levels, .little);
-        if (value > white or (levels.len == 6 and (tiff.short(levels[2..], .little) != value or tiff.short(levels[4..], .little) != value))) return error.UnsupportedArw;
-        break :blk value;
+    const measured = @import("camera_profiles.zig");
+    const calibrated = std.mem.eql(u8, camera, measured.sony_measured);
+    const private = if (!inline_levels or !calibrated) sr2.directory(root, &scratch) catch null else null;
+    const metadata = if (inline_levels) raw else private orelse raw;
+    const level: u16 = if (reduced) white else captureWhite(metadata, inline_levels, bits) catch blk: {
+        estimated = true;
+        break :blk if (bits == 12) white12 else white;
     };
-    const blacks = try metadata.read(0x7310, 3, 4);
-    const pedestal = tiff.short(blacks, .little);
-    if (pedestal >= level or pedestal > 4095) return error.UnsupportedArw;
-    for (1..4) |i| if (tiff.short(blacks[2 * i ..], .little) != pedestal) return error.UnsupportedArw;
-    const area = try sensorCrop(root, raw, w, h);
-    // Lossless tiles pad both axes. The sensor bounds include four guard columns.
-    var visible = [2]usize{ area[2] + 2 * area[0], h };
+    const pedestal = captureBlack(metadata) catch blk: {
+        estimated = true;
+        break :blk black[0];
+    };
+    var area = sensorCrop(root, raw, w, h) catch blk: {
+        estimated = true;
+        break :blk [4]u32{ 0, 0, w, h };
+    };
+    var visible = [2]usize{ @min(w, area[2] + 2 * area[0] + @as(u32, if (inline_levels) 4 else 0)), h };
     if (tiled) {
         if (!reduced and bits != 14) return error.UnsupportedArw;
-        const bounds = try raw.read(0x7038, 4, 2);
-        const right = tiff.word(bounds, .little);
-        const bottom = tiff.word(bounds[4..], .little);
-        if (right < 4 or right > w or bottom > h or right % 2 != 0 or bottom % 2 != 0 or w - right >= 512 or h - bottom >= 512) return error.UnsupportedArw;
-        visible = .{ if (reduced) right else right - 4, bottom };
-    } else {
-        if (inline_levels) visible[0] += 4;
-        visible[0] = @min(w, visible[0]);
+        visible = sensorBounds(raw, w, h, reduced) catch blk: {
+            estimated = true;
+            break :blk .{ w, h };
+        };
+        if (area[0] + area[2] > visible[0] or area[1] + area[3] > visible[1]) {
+            estimated = true;
+            area = .{ 0, 0, @intCast(visible[0]), @intCast(visible[1]) };
+        }
     }
-    if (area[0] + area[2] > visible[0] or area[1] + area[3] > visible[1]) return error.UnsupportedArw;
-    // Another camera can use any other strip. Here it must be complete.
-    const payload = tiff.region(bytes, start, length) catch return error.DamagedFile;
+
+    // Check the declared region, including padding, before slicing a fixed-size strip.
+    var payload = tiff.region(bytes, start, length) catch return error.DamagedFile;
     const layout: Layout = if (tiled) blk: {
         const tiles = try tileStarts(raw, start, length, w, h);
         break :blk if (reduced) .{ .reduced = tiles } else .{ .lossless = tiles };
@@ -319,30 +359,46 @@ pub fn parse(bytes: []const u8) !Input {
             322...325 => return error.UnsupportedArw,
             else => {},
         };
-        const words = try raw.read(0x7010, 3, 4);
-        var curve: [4]u16 = undefined;
-        for (&curve, 0..) |*v, i| v.* = tiff.short(words[i * 2 ..], .little);
         if (try raw.matches(259, &.{32766})) {
-            if (bits != 14 or !try raw.matches(0x7000, &.{6}) or !std.mem.allEqual(u16, &curve, 0)) return error.UnsupportedArw;
+            if (bits != 14 or !try raw.matches(0x7000, &.{6})) return error.UnsupportedArw;
             break :blk .wavelet;
         }
         if (try raw.matches(259, &.{1})) {
-            if (length != 2 * samples or !try raw.matches(0x7000, &.{0})) return error.UnsupportedArw;
-            // Some uncompressed files retain the compressed-mode curve.
-            // Validate it, but the stored samples are already linear.
-            if (!std.mem.allEqual(u16, &curve, 0)) @import("arw2_decode.zig").validateCurve(curve) catch return error.UnsupportedArw;
+            if (!try raw.matches(0x7000, &.{0})) return error.UnsupportedArw;
+            if (length < 2 * samples) return error.DamagedFile;
+            payload = payload[0 .. 2 * samples];
             break :blk .uncompressed;
         }
-        if (length != samples or !try raw.matches(259, &.{32767}) or !try raw.matches(0x7000, &.{2}))
-            return error.UnsupportedArw;
+        if (!try raw.matches(259, &.{32767})) return error.UnsupportedArw;
+        if (bits == 12 and try raw.matches(0x7000, &.{3})) break :blk .columns;
+        if (bits == 12 and try raw.matches(0x7000, &.{1})) {
+            if (length < samples / 2 * 3) return error.DamagedFile;
+            payload = payload[0 .. samples / 2 * 3];
+            break :blk .pairs;
+        }
+        if (w % 32 != 0 or !try raw.matches(0x7000, &.{2})) return error.UnsupportedArw;
+        if (length < samples) return error.DamagedFile;
+        payload = payload[0..samples];
+        const words = try raw.read(0x7010, 3, 4);
+        var curve: [4]u16 = undefined;
+        for (&curve, 0..) |*v, i| v.* = tiff.short(words[i * 2 ..], .little);
         break :blk .{ .compressed = curve };
     };
-    // The measured profile is optional. All other bodies supply their own.
-    const camera = model[0 .. model.len - 1];
-    const profile = if (std.mem.eql(u8, camera, @import("camera_profiles.zig").sony_measured)) null else blk: {
-        const calibration = if (inline_levels) try sr2.directory(root, &scratch) else metadata;
-        break :blk try sr2.profile(calibration, camera);
+    const wb = @import("dcp_neutral.zig");
+    var profile: ?@import("dcp.zig").Profile = if (calibrated) null else sr2.profile(private orelse raw, camera) catch blk: {
+        estimated = true;
+        break :blk measured.all_sensors;
     };
+    const neutral = asShot(metadata) catch blk: {
+        estimated = true;
+        break :blk try wb.custom(profile orelse measured.a7iv, .{ 6504, 0 }, @splat(1), @splat(1));
+    };
+    if (profile) |p| {
+        _ = wb.adaptedForward(p, neutral) catch {
+            estimated = true;
+            profile = measured.all_sensors;
+        };
+    }
     return .{
         .root = root,
         .raw = raw,
@@ -356,7 +412,8 @@ pub fn parse(bytes: []const u8) !Input {
         .model = camera,
         .pedestal = pedestal,
         .rotation = rotation,
-        .neutral = try asShot(metadata),
+        .neutral = neutral,
+        .estimated = estimated,
         .iso = tiff.sensitivity(root) catch 0,
     };
 }
@@ -456,11 +513,11 @@ test "ARW2 borrows one full strip and reads unsorted curve, white balance and IS
     try std.testing.expect(input.payload.ptr == data[header.len..].ptr);
     try std.testing.expectEqual(strip_size, input.payload.len);
     data[366] = 12;
-    try std.testing.expectError(error.UnsupportedArw, parse(data));
+    try std.testing.expect((try parse(data)).estimated);
     tiff.field(data, 346, .little, 50717, 3, 1, white12);
     try std.testing.expectEqual(white12, (try parse(data)).white_level);
     data[366] = 14;
-    try std.testing.expectError(error.UnsupportedArw, parse(data));
+    try std.testing.expect((try parse(data)).estimated);
     @memcpy(data[0..header.len], &header);
     try std.testing.expectEqual([4]u16{ 4000, 8200, 12000, 15000 }, input.layout.compressed);
     try std.testing.expectEqual([3]f64{ 0.5, 1, 0.25 }, input.neutral);
@@ -477,8 +534,13 @@ test "ARW2 borrows one full strip and reads unsorted curve, white balance and IS
     }
     @memcpy(data[0..header.len], &header);
 
-    // Header, model, CFA, dimensions, compression, levels and crop.
-    for ([_]usize{ 0, 18, 54, 62, 88, 102, 138, 150, 162, 174, 186, 198, 210, 222, 234, 246, 282, 294, 354, 366, 384, 400, 412 }) |i| {
+    // An unusable optional value is different from an unreadable layout.
+    for ([_]usize{ 54, 102, 354, 384, 400, 412 }) |i| {
+        data[i] ^= 1;
+        try std.testing.expect((try parse(data)).estimated);
+        data[i] ^= 1;
+    }
+    for ([_]usize{ 0, 62, 88, 138, 150, 162, 174, 186, 198, 210, 222, 234, 246, 282, 294, 366 }) |i| {
         data[i] ^= 1;
         if (parse(data)) |_| return error.ExpectedRejection else |_| {}
         data[i] ^= 1;
@@ -494,14 +556,53 @@ test "ARW2 borrows one full strip and reads unsorted curve, white balance and IS
     try std.testing.expectError(error.InvalidDirectory, parse(data));
     @memcpy(data[0..header.len], &header);
     data[312] = 3;
-    try std.testing.expectError(error.InvalidDirectory, parse(data));
+    try std.testing.expect((try parse(data)).estimated);
     @memcpy(data[0..header.len], &header);
     tiff.field(data, 250, .little, 0x7010, 3, 4, header.len);
     try std.testing.expectError(error.InvalidOffset, parse(data));
     for ([_][2]u16{ .{ 392, 0 }, .{ 394, 1023 }, .{ 398, 0xffff }, .{ 398, 512 } }) |pair| {
         @memcpy(data[0..header.len], &header);
         std.mem.writeInt(u16, data[pair[0]..][0..2], pair[1], .little);
-        try std.testing.expectError(error.InvalidNeutral, parse(data));
+        try std.testing.expect((try parse(data)).estimated);
+    }
+}
+
+test "Sony readable strips survive missing optional metadata and complete trailing padding" {
+    const header = fixture();
+    const data = try std.testing.allocator.alloc(u8, header.len + strip_size + 12);
+    defer std.testing.allocator.free(data);
+    for ([_]usize{ 46, 298, 310, 322, 346, 34 }) |offset| {
+        @memcpy(data[0..header.len], &header);
+        tiff.field(data, offset, .little, 60000, 3, 1, 0);
+        const input = try parse(data);
+        try std.testing.expect(input.estimated);
+        try std.testing.expectEqual(strip_size, input.payload.len);
+        try std.testing.expect(input.layout == .compressed);
+    }
+    @memcpy(data[0..header.len], &header);
+    tiff.field(data, 286, .little, 279, 4, 1, strip_size + 12);
+    try std.testing.expectEqual(strip_size, (try parse(data)).payload.len);
+    try std.testing.expectError(error.DamagedFile, parse(data[0 .. data.len - 1]));
+}
+
+test "Sony readable 12-bit strips distinguish packed pairs from column differences" {
+    var data: [416 + 48 * 16]u8 = @splat(0);
+    data[0..416].* = fixture();
+    for ([_]u16{ 1, 3 }) |mode| {
+        const width: u16 = if (mode == 1) 32 else 40;
+        const length: u32 = if (mode == 1) 48 * 16 else 360;
+        tiff.field(&data, 142, .little, 256, 3, 1, width);
+        tiff.field(&data, 154, .little, 257, 3, 1, 16);
+        tiff.field(&data, 238, .little, 0x7000, 3, 1, mode);
+        tiff.field(&data, 274, .little, 278, 3, 1, 16);
+        tiff.field(&data, 286, .little, 279, 4, 1, length);
+        tiff.field(&data, 346, .little, 50717, 3, 1, white12);
+        tiff.field(&data, 358, .little, 258, 3, 1, 12);
+        @memset(data[400..408], 0);
+        std.mem.writeInt(u32, data[408..412], width, .little);
+        std.mem.writeInt(u32, data[412..416], 16, .little);
+        const input = try parse(&data);
+        try std.testing.expectEqual(length, input.payload.len);
     }
 }
 
@@ -656,7 +757,14 @@ test "Sony APS-C Bayer crop, sensor bounds and uncompressed strip must agree" {
     try std.testing.expectEqual([2]usize{ 4736, 3132 }, input.rawSize());
     try std.testing.expectEqual(aps_crop, input.defaultCrop());
     try std.testing.expectError(error.DamagedFile, parse(data[0 .. data.len - 1]));
-    for ([_]usize{ 150, 162, 174, 246, 282, 376, 400, 404, 408, 412 }) |i| {
+    data[376] = 1;
+    try std.testing.expect(!(try parse(data)).estimated);
+    for ([_]usize{ 400, 404, 408, 412 }) |i| {
+        data[i] ^= 1;
+        try std.testing.expect((try parse(data)).estimated);
+        data[i] ^= 1;
+    }
+    for ([_]usize{ 150, 162, 174, 246, 282 }) |i| {
         data[i] ^= 1;
         try std.testing.expectError(error.UnsupportedArw, parse(data));
         data[i] ^= 1;

@@ -57,6 +57,69 @@ fn unpack(data: *const [32]u8, lut: *const Levels, out: *[32]u16) !void {
     }
 }
 
+// Mode 1 stores two little-endian 12-bit samples in three bytes. Keep
+// the same left-aligned scale as the packet decoder and the file levels.
+pub fn pairs(payload: []const u8, out: []u16) !void {
+    if (out.len % 2 != 0 or payload.len != out.len / 2 * 3) return error.InvalidDimensions;
+    for (0..out.len / 2) |i| {
+        const pair = std.mem.readInt(u24, payload[i * 3 ..][0..3], .little);
+        out[2 * i] = @as(u16, @truncate(pair & 4095)) << 2;
+        out[2 * i + 1] = @as(u16, @intCast(pair >> 12)) << 2;
+    }
+}
+
+// Mode 3 has one predictor for the entire frame. A leading 11 or 10
+// gives one or two bits. 011 means unchanged, 010 means three bits.
+// With a 00 prefix each further zero adds a bit to the magnitude.
+fn difference(bits: *@import("r6_crx.zig").Stream) !i32 {
+    const count: u5 = switch (try bits.take(2)) {
+        3 => 1,
+        2 => 2,
+        1 => if (try bits.take(1) == 1) return 0 else 3,
+        else => blk: {
+            const zeros = @clz(bits.peek());
+            if (zeros > 8) return error.InvalidSample;
+            _ = try bits.take(@intCast(zeros + 1));
+            break :blk @intCast(4 + zeros);
+        },
+    };
+    const v: i32 = @intCast(try bits.take(count));
+    const limit = @as(i32, 1) << count;
+    return if (v < limit >> 1) v + 1 - limit else v;
+}
+
+pub fn columns(payload: []const u8, width: usize, out: []u16) !void {
+    if (width == 0 or out.len % width != 0 or (out.len / width) % 2 != 0) return error.InvalidDimensions;
+    const height = out.len / width;
+    var bits = @import("r6_crx.zig").Stream{ .bytes = payload };
+    var value: i32 = 0;
+    for (0..width) |column| {
+        for (0..2) |parity| {
+            var y = parity;
+            // Eight hidden rows also contribute to the next column.
+            while (y < height + 8) : (y += 2) {
+                value += try difference(&bits);
+                if (value < 0 or value > 4095) return error.InvalidSample;
+                if (y < height) out[y * width + width - column - 1] = @intCast(value << 2);
+            }
+        }
+    }
+}
+
+test "Sony 12-bit pairs and column predictors keep the 14-bit scale" {
+    var pixels: [4]u16 = undefined;
+    try pairs(&.{ 0x23, 0x61, 0x45, 0, 0xf0, 0xff }, &pixels);
+    try std.testing.expectEqual([4]u16{ 0x123 * 4, 0x456 * 4, 0, 16380 }, pixels);
+    try std.testing.expectError(error.InvalidDimensions, pairs(&.{ 0, 0 }, &pixels));
+    // 111 is +1. Two columns, each with one visible and four hidden
+    // samples on either side of the parity switch.
+    const codes: [8]u8 = @splat(0xff);
+    try columns(&codes, 2, &pixels);
+    try std.testing.expectEqual([4]u16{ 44, 4, 64, 24 }, pixels);
+    try std.testing.expectError(error.Truncated, columns(codes[0..7], 2, &pixels));
+    try std.testing.expectError(error.InvalidSample, columns(&.{0xc0}, 2, &pixels));
+}
+
 pub fn uncompressed(payload: []const u8, out: []u16) !void {
     if (payload.len % 2 != 0 or payload.len / 2 != out.len) return error.InvalidDimensions;
     for (out, 0..) |*v, i| {

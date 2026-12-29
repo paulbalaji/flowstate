@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Open more Sony ARWs, including full-size lossless files from the α7CR, reduced M and S files and the two compressed modes from the α7R VI. Colour is provisional.
+- Open more Sony ARWs, including older 12-bit files, full-size lossless files from the α7CR, reduced M and S files and the two compressed modes from the α7R VI. Colour is provisional. Develop tells you when it estimates missing camera settings.
 
 - Open and edit compressed ARWs from the original Sony α7 (ILCE-7), including APS-C crops. Colour is provisional.
 

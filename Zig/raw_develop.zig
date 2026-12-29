@@ -63,6 +63,7 @@ const Model = union(measured.Body) {
 pub const Prepared = struct {
     model: Model,
     camera_profile: ?Profile = null,
+    estimated_start: bool = false,
     input: Input = .{},
     colour: Plane = .{},
     raw: []const u8 = &.{},
@@ -339,6 +340,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         const sony = @import("sony_frame.zig");
         frame.* = .{
             .camera_profile = input.profile,
+            .estimated_start = input.estimated,
             .model = if (input.profile != null) .arw else .{ .a7iv = if (input.layout == .lossless) .lossless else .compressed },
             .rotation = input.rotation,
             .width = input.rotation.size(input.area[2], input.area[3])[0],
@@ -506,6 +508,10 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize) c_int {
     h.* = frame.height;
     out.* = frame;
     return 0;
+}
+
+pub export fn sg_raw_estimated(frame: *const Prepared) bool {
+    return frame.estimated_start;
 }
 
 pub export fn sg_raw_camera(frame: *const Prepared) [*:0]const u8 {

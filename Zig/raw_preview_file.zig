@@ -87,7 +87,7 @@ const Codec = struct {
 };
 
 pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_height: usize, buffer: ?[*]u8, size: usize) usize {
-    if (!f.reduced or !f.input.built_in or f.source != null or native_width > 65535 or native_height > 65535) return 0;
+    if (f.estimated_start or !f.reduced or !f.input.built_in or f.source != null or native_width > 65535 or native_height > 65535) return 0;
     const len = @sizeOf(Header) + 6 * f.colour.averages.len;
     const ptr = buffer orelse return len;
     if (size != len) return 0;
