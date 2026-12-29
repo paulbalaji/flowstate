@@ -34,6 +34,8 @@ Moving one RAW repair starts from a copy of the unmodified plane. Keep the previ
 
 [PhotoCanvas](../Sources/Flowstate/PhotoCanvas.swift) has one request in flight and replaces waiting ones with the newest edit.
 
+For JPEG, HEIC, PNG and TIFF, Core Image converts overlapping bands to 16-bit ProPhoto RGB. [Metal](../Zig/preview.metal) averages the same grid of linear-light samples as `sg_rgb_reduce` directly into the 2048 px Fit frame. Zig still reduces 16-bit pictures without an alpha channel because Core Image can repeat rows when several bands are in flight. It also handles pictures above 16384 px on either axis and Macs without Metal.
+
 - **During a drag at Fit** it draws a copy of the whole photo with a long edge of 2048 px on the [GPU](../Zig/preview.zig).
 - **At rest** a crop gets its pixels from the original, reduced to 2048 px by the export stage. The 2048 px copy alone left a crop of 10% with 205 px and as little as an eighth of its edge strength. A larger copy for drags would need 8192 px for a 25% crop of a Leica Q3 photo, and the live preview takes at most 4096.
 - **A noisy RAW** is also drawn from the full frame at rest, because averaging the samples before the curve shifts dark colours. `sg_raw_needs_fit` holds the ISO per camera from which either profile differed by more than one 8-bit code on average.
@@ -62,6 +64,10 @@ Version 7 keeps the earlier Colour response on edited ProRAW photos and their sa
 `PreviewKey` names a preview by the hash of the original, the rendering version, the kind of source and the edits. Edits at their defaults don't count, so **add a new group of settings to `PreviewKey.defaults`**. The grid saves a quicker picture of a noisy RAW as `quick_`, because the exact one takes up to ten times as long.
 
 All projects share the folder, and one of them may be on a drive that is offline. [SavedPreviews](../Sources/Grain/SavedPreviews.swift) therefore deletes a file only if the same picture exists under a newer name, or if this session drew it, an edit replaced it and no virtual copy shows it. It skips this cleanup while another flowstate runs.
+
+Add, Grid and the canvas share a pending read by its temporary ID. Each caller checks the file stamp again before using the result. Separate readers let other tiles start within the shared memory and worker limits.
+
+Add checks a JPEG’s main image at one eighth size before asking ImageIO for the 640 px thumbnail. An embedded thumbnail can survive a damaged main image. Checking first lets ImageIO reuse the decoded scan.
 
 Grid saves a finished 640 px JPEG at quality 0.94 when edits settle. Quick pictures and offline stand-ins never replace it.
 Incomplete masks have no saved key, so missing brush strokes in one project cannot affect a healthy copy. A saved JPEG needs an end marker.
