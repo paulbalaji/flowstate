@@ -108,6 +108,10 @@ extension Photo {
         edits.tint = nil
     }
 
+    // raw2 corrected blue lamps. raw3 corrects JPEG XL. Projects record
+    // the camera but not the compression, so refresh this phone's RAWs once.
+    package var rawDecoder: String { camera == "iPhone 18 Pro" ? "raw3" : "raw2" }
+
     package var renderingVersion: Int { max(1, rendering?.version ?? 1) }
 
     package mutating func updateRendering(to version: Int, previousProfile: String? = nil) {

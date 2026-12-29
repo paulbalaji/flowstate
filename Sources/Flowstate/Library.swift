@@ -68,9 +68,12 @@ final class Library {
                 if masking { masks.close() }
                 draft = nil
                 // A filter or rating can take the photo away. Its crop is saved once the list has settled.
-                if let oldValue, let pendingCrop, undo?.isUndoing != true, undo?.isRedoing != true {
-                    leftCrops.append((pendingCrop, oldValue))
-                    DispatchQueue.main.async { [weak self] in self?.saveLeftCrops() }
+                if let oldValue, let pendingCrop, undo?.isUndoing != true, undo?.isRedoing != true,
+                   let slot = model.find(oldValue), let edits = cropped(photos[slot], with: pendingCrop) {
+                    waitingEdits[oldValue] = edits
+                    DispatchQueue.main.async { [weak self] in
+                        if self?.error == nil { self?.retryGesture() }
+                    }
                 }
                 crop.cancelDrag()
                 pendingCrop = nil
@@ -224,6 +227,7 @@ final class Library {
 
     private func stepCrop(to edits: Edits) {
         let prior = cropEdits, steps = cropSteps
+        if let current { supersedeWaitingEdit(on: current) }
         pendingCrop = edits
         before = false
         guard !leaving else { return }
@@ -300,39 +304,29 @@ final class Library {
         crop.release()
         crop.finish()
         leaving = false
-        guard let pending = pendingCrop, let current else { return true }
+        guard let pending = pendingCrop, let active else { return true }
         // The steps go before the saved crop takes their place in Undo.
         pendingCrop = nil
-        if save(pending, to: current) { return true }
+        guard let updated = cropped(active, with: pending) else { return true }
+        commitGesture(active, updated)
+        if error == nil { return true }
         pendingCrop = pending
         return false
     }
 
-    /// Crops of photos that were left a moment ago.
-    @ObservationIgnored private var leftCrops = [(edits: Edits, photo: Photo.ID)]()
-
-    @discardableResult
-    private func saveLeftCrops() -> Bool {
-        while !leftCrops.isEmpty {
-            let crop = leftCrops.removeFirst()
-            guard save(crop.edits, to: crop.photo) else { return false }
-        }
-        return true
-    }
-
     /// Before leaving the project or quitting.
     func keepEverything() -> Bool {
-        let left = saveLeftCrops()
-        return keepTool() && left
+        if canRetryGesture { retryGesture() }
+        // A number counts even if another app has the key window.
+        if let entry = keyboard.entry, entry.currentEditor() != nil, entry.window?.makeFirstResponder(nil) != true { return false }
+        guard !canRetryGesture else { return false }
+        return keepTool()
     }
 
-    private func save(_ pending: Edits, to id: Photo.ID) -> Bool {
-        guard let photo = photos.first(where: { $0.id == id }) else { return true }
+    private func cropped(_ photo: Photo, with pending: Edits) -> Edits? {
         var updated = photo.edits
         updated.apply(pending, groups: [.crop])
-        guard updated != photo.edits else { return true }
-        saveGesture(photo, updated)
-        return error == nil
+        return updated == photo.edits ? nil : updated
     }
 
     func finishAdjustment(on id: Photo.ID) {
@@ -346,8 +340,39 @@ final class Library {
     // disappear before release, even while a draft pauses the monitor.
     func saveGesture(_ photo: Photo, _ edits: Edits) {
         guard edits != photo.edits else { return }
+        savingGesture = true
+        defer { savingGesture = false }
+        commitGesture(photo, edits)
+    }
+
+    // Keep the actual edits for each photo, including Auto Sync recipients.
+    // A retry must not depend on the current collection, selection or tool.
+    @ObservationIgnored private var savingGesture = false
+    private var waitingEdits = [Photo.ID: Edits]()
+    var canRetryGesture: Bool { !waitingEdits.isEmpty }
+
+    private func supersedeWaitingEdit(on id: Photo.ID) {
+        guard !waitingEdits.isEmpty, waitingEdits.removeValue(forKey: id) != nil else { return }
+        if waitingEdits.isEmpty { error = nil }
+    }
+
+    func retryGesture() {
+        guard canRetryGesture else { return }
+        let slots = model.positions(Set(waitingEdits.keys))
+        guard slots.count == waitingEdits.count else {
+            error = "A photo is no longer in this project."
+            return
+        }
+        error = nil
+        let changed = updated(slots) { photo in
+            if let edits = waitingEdits[photo.id] { photo.edits = edits }
+        }
+        saveChanges(at: slots, changed, editsOnly: true)
+    }
+
+    private func commitGesture(_ photo: Photo, _ edits: Edits) {
         if isGone(photo) { change([photo.id]) { $0.edits = edits } }
-        else { commit(photo, edits) }
+        else { commit(photo, edits, gesture: true) }
     }
 
     func cropPreview(_ photo: Photo, showFullFrame: Bool = false) -> Photo {
@@ -664,8 +689,15 @@ final class Library {
     }
     @ObservationIgnored private var returnTo: Sheet?
 
+    func discardGesture() {
+        waitingEdits.removeAll()
+        cancelPresentation()
+    }
+
     func cancelPresentation() {
         if error != nil {
+            // Clicking outside the message or pressing Escape isn't consent to lose an edit.
+            guard !canRetryGesture else { return }
             error = nil
             // UndoManager has finished moving each failed group to the other stack.
             while undo?.redoActionName == "Retry Undo" { undo?.redo() }
@@ -1407,7 +1439,7 @@ final class Library {
         commit(photo, snapshot.edits)
     }
 
-    func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false) {
+    func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false, gesture: Bool = false) {
         guard !reset || keepTool() else { return }
         endPreview()
         // A held pin still owns its staged position while an unrelated
@@ -1416,7 +1448,10 @@ final class Library {
         before = false
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))
         if sync && !reset {
-            apply(edits, raw: photo.isRaw, to: selected, from: photo)
+            // A slider can start or finish exactly at As Shot. Compare
+            // the values it displayed, but keep As Shot on the active photo.
+            let resolve = gesture && photo.edits.white != edits.white && (photo.edits.white == nil || edits.white == nil)
+            apply(edits, raw: photo.isRaw, to: selected, from: photo, asShot: resolve ? engineFrame(photo)?.asShotWhite : nil)
         } else {
             guard !sync || canEdit(photo) else { reportSkipped(1); return }
             updateEdits(sync ? selected : [photo.id]) { item in
@@ -1428,7 +1463,7 @@ final class Library {
     }
 
     func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [],
-               from source: Photo? = nil, copying: Photo? = nil, cropSize: CGSize? = nil, preset: Bool = false, confirmation: String = "") {
+               from source: Photo? = nil, asShot: WhiteBalance? = nil, copying: Photo? = nil, cropSize: CGSize? = nil, preset: Bool = false, confirmation: String = "") {
         if let source, !canEdit(source) { reportSkipped(1); return }
         guard canChangeSelection else { return }
         let all = model.positions(targets), online = all.filter { canEdit(photos[$0]) }
@@ -1446,9 +1481,14 @@ final class Library {
             // A drive may have reconnected while Sync was open. Keep the
             // white balances the dialogue promised to leave alone.
             let pending = sheet == .syncSettings ? sheetPendingBalance : []
-            let (values, skipped) = try edits.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
-                                                       groups: groups, previous: source?.edits, preservingBalance: pending,
-                                                       cropOf: made, preset: preset)
+            var previous = source?.edits, change = edits
+            if let asShot {
+                if previous?.white == nil { previous?.white = asShot }
+                if change.white == nil { change.white = asShot }
+            }
+            let (values, skipped) = try change.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
+                                                        groups: groups, previous: previous, preservingBalance: pending,
+                                                        cropOf: made, preset: preset, asShot: { engineFrame($0)?.asShotWhite })
             var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
             if let source { replacements[source.id] = edits }
             updateEdits(Set(replacements.keys)) { photo in
@@ -1464,7 +1504,7 @@ final class Library {
                 source.edits.masks != edits.masks && (source.edits.masks?.hasSubject == true || edits.masks?.hasSubject == true)
             } else { !preset && groups.contains(.masks) && edits.masks?.hasSubject == true }
             if skipMasks && !recipients.isEmpty {
-                message = "Masks skipped because the selection includes Subject." + (message.isEmpty ? "" : " " + message)
+                message += (message.isEmpty ? "" : " ") + "Masks skipped because the selection includes Subject."
             }
             reportSkipped(all.count - online.count, unread: unread.count, after: message)
         } catch { self.error = error.localizedDescription }
@@ -1711,10 +1751,14 @@ final class Library {
         copied != nil && current != nil && (!originalOffline || (sg_mark_selection(workspace) && hasRecipients))
     }
 
+    var editTargets: Set<Photo.ID> {
+        guard let current else { return [] }
+        return sg_sync_selection(workspace, selected.contains(current)) ? selected : markTargets
+    }
+
     func paste() {
-        guard !presenting, WorkspaceKeys.finishEntry(), canPaste, keepTool(), draft == nil, let copied, let current else { return }
-        let batch = sg_mark_selection(workspace) || sg_sync_selection(workspace, selected.contains(current))
-        let targets = batch ? selected : [current]
+        guard !presenting, WorkspaceKeys.finishEntry(), canPaste, keepTool(), draft == nil, let copied, current != nil else { return }
+        let targets = editTargets
         apply(copied.source.edits, raw: copied.source.isRaw, to: targets, groups: copied.groups, copying: copied.source,
               confirmation: "Pasted settings to \(photoCountLabel(targets.count))")
     }
@@ -1887,6 +1931,8 @@ final class Library {
                     geometry.apply(photos[i].edits, groups: [.crop, .transform, .rotation, .distortion, .profile, .heal])
                     if geometry != p.edits { heal.cancelDrag() }
                 }
+                // The new save wins, including Undo, even on a photo that is no longer visible.
+                if photos[i].edits != p.edits { supersedeWaitingEdit(on: p.id) }
                 if photos[i].edits != p.edits, p.id == current {
                     endPreview()
                     // Undo, Reset or Paste may replace the underlying crop.
@@ -1909,6 +1955,9 @@ final class Library {
             index(changed: indices)
         } catch {
             status = "Ready"
+            if savingGesture {
+                for photo in changed { waitingEdits[photo.id] = photo.edits }
+            }
             self.error = "Changes weren’t saved. " + error.localizedDescription
         }
     }

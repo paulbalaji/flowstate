@@ -56,6 +56,10 @@ class IPhoneTests(unittest.TestCase):
             codes[-1, -1, -1] = 1024
             with self.assertRaises(ValueError):
                 iphone_dng.read("input.DNG", folder)
+            raw.compression = 52546
+            output.unlink()
+            iphone_dng.read("input.DNG", folder)
+            self.assertEqual(output.read_bytes(), lut[codes.clip(max=1023)].tobytes())
 
     def test_controlled_recipe_does_not_accept_import_or_camera_overrides(self):
         base = dict(auto_black=True, fitted_tone=True, prophoto_reference=Path("ref.tif"))

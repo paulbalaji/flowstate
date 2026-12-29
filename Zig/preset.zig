@@ -788,6 +788,30 @@ test "inset channel knots hold the ends without bending the straight segment" {
     try std.testing.expectEqual(@as(f32, 1), rgb[8]);
 }
 
+test "Auto Sync deletion keeps an unrelated gradient from another preset without sync IDs" {
+    const prefix = start ++ "c:Exposure2012=\"1\"><c:MaskGroupBasedCorrections><r:Seq>" ++
+        "<r:li c:What=\"Correction\" c:LocalExposure2012=\"0.5\" c:CorrectionName=\"";
+    const suffix = "</r:Seq></c:CorrectionMasks></r:li></r:Seq></c:MaskGroupBasedCorrections>" ++ end;
+    const xml = prefix ++ "Sky\"><c:CorrectionMasks><r:Seq>" ++
+        "<r:li c:What=\"Mask/Gradient\" c:FullX=\"0\" c:FullY=\"0\" c:ZeroX=\"0\" c:ZeroY=\"1\"/>" ++ suffix;
+    const sky = try fixture(xml);
+    defer sg_preset_release(sky);
+    const again = try fixture(xml);
+    defer sg_preset_release(again);
+    try std.testing.expectEqualStrings(sky.edits.masks.?.masks[0].id, again.edits.masks.?.masks[0].id);
+    const side = try fixture(prefix ++ "Side\"><c:CorrectionMasks><r:Seq>" ++
+        "<r:li c:What=\"Mask/Gradient\" c:FullX=\"0\" c:FullY=\"0\" c:ZeroX=\"1\" c:ZeroY=\"0\"/>" ++ suffix);
+    defer sg_preset_release(side);
+    const edit = @import("mask_edit.zig");
+    try std.testing.expect(edit.sg_masks_active(sky.edits.masks));
+    try std.testing.expect(edit.sg_masks_active(side.edits.masks));
+    var result: ?*@import("masks.zig").Set = null;
+    try std.testing.expectEqual(0, edit.sg_masks_sync(side.edits.masks, sky.edits.masks, null, &result));
+    defer @import("mask_record.zig").sg_masks_release(result);
+    try std.testing.expectEqual(1, edit.sg_masks_count(result));
+    try std.testing.expectEqualStrings("Side", result.?.masks[0].name);
+}
+
 test "preset keeps a mixed mask intact without applying its supported half" {
     const ramp = "<r:li c:What=\"Mask/Gradient\" c:FullX=\"0\" c:FullY=\"0\" c:ZeroX=\"1\" c:ZeroY=\"0\"/>";
     const input = start ++ "c:Exposure2012=\"1\"><c:MaskGroupBasedCorrections><r:Seq>" ++
