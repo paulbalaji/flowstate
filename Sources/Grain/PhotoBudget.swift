@@ -53,7 +53,7 @@ package struct PhotoBudget {
     private var running = [Work: Int]()
     private var reserved: UInt64 = 0
     private var pressure = false
-    private var screens = 0
+    private var screens = Set<UUID>()
     private var places = [UUID: Place]()
 
     fileprivate struct Place {
@@ -65,7 +65,7 @@ package struct PhotoBudget {
 
     // For checks.
     package static var counts: (screens: Int, running: Int, waiting: Int, reserved: UInt64) {
-        shared.withLock { ($0.screens, $0.running.values.reduce(0, +), $0.waiting.count, $0.reserved) }
+        shared.withLock { ($0.screens.count, $0.running.values.reduce(0, +), $0.waiting.count, $0.reserved) }
     }
 
     // The gap between draws holds no pixels. Only the last draw can
@@ -131,7 +131,7 @@ package struct PhotoBudget {
         // Between draws give the oldest eligible job a turn each second.
         // Never interrupt a job or bypass the memory and worker limits.
         if pause == nil { nextStart = nil }
-        guard screens == 0, !waiting.isEmpty else { return [] }
+        guard screens.isEmpty, !waiting.isEmpty else { return [] }
         if pause != nil {
             if nextStart == nil { waitForNextStart() }
             guard let nextStart, nextStart <= .now() else { return [] }
@@ -149,7 +149,7 @@ package struct PhotoBudget {
             let next = waiting[index]
             // Leave room for the canvas and caches. A large original can
             // always run alone, subject to the decoder's own size check.
-            if count > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + next.bytes > next.limit { break }
+            if reserved > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + next.bytes > next.limit { break }
             take(next.id, Place(work: next.work, limit: next.limit, cost: next.bytes))
             count += 1
             ready.append(waiting.remove(at: index))
@@ -161,13 +161,13 @@ package struct PhotoBudget {
         return ready
     }
 
-    private mutating func count(_ place: Place, _ change: Int) {
-        if place.work == .screen { screens += change } else { running[place.work, default: 0] += change }
-    }
-
     private mutating func take(_ id: UUID, _ place: Place) {
+        if place.work == .screen {
+            screens.insert(id)
+            // A stalled screen read can return with its buffer still reserved.
+            if places[id] != nil { return }
+        } else { running[place.work, default: 0] += 1 }
         places[id] = place
-        count(place, 1)
         reserved += place.cost
     }
 
@@ -181,9 +181,16 @@ package struct PhotoBudget {
         fileprivate func pause(finishing: Bool = false) -> Place? {
             guard let id else { return nil }
             return update {
-                guard finishing || $0.places[id]?.holdsBytes != true,
-                      let place = $0.places.removeValue(forKey: id) else { return nil }
-                $0.count(place, -1)
+                guard let place = $0.places[id] else { return nil }
+                if place.work == .screen {
+                    // Stop holding up other drives, but keep charging for bytes already read.
+                    $0.screens.remove(id)
+                    if !finishing, place.holdsBytes { return place }
+                } else {
+                    guard finishing || !place.holdsBytes else { return nil }
+                    $0.running[place.work, default: 0] -= 1
+                }
+                $0.places[id] = nil
                 $0.reserved -= place.cost
                 return place
             }

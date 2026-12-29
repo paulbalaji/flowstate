@@ -85,8 +85,9 @@ The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 whe
 In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos start in Colour. Press V to switch between the two. Older black and white edits open in Monochrome and other edits open in Colour.
 
 - A RAW photo can take a few seconds to open. If a saved preview matches your profile and RAW settings, you can see slider changes on it while you wait. At 100%, the preview stays enlarged until fine detail is ready. Temp and Tint wait unless you have already set them.
+- **Auto** white balance measures the whole photo, even after you crop, straighten or turn it.
 - The eyedropper (W) sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing.
-- **Auto** exposure aims for a mid-tone average and holds back when highlights would clip. It changes only Exposure, while Lightroom’s Auto also moves other sliders.
+- **Auto** exposure measures the area inside the crop. It aims for a mid-tone average and holds back when highlights would clip. It changes only Exposure, while Lightroom’s Auto also moves other sliders.
 - **Lens Corrections** says which corrections the file carries and which are applied.
 - RAW photos use As Shot or your own Temp in Kelvin and Tint. For JPEG, HEIC, PNG and TIFF photos, 6500 and 0 mean As Shot.
 - JPEG and [TIFF](#export-tiffs) export use the same profile with your edits, at full size.
@@ -240,13 +241,13 @@ If Amount is zero, choosing any type except Standard sets it to 25. One Undo tak
 
 In Export, use ← and → to check the photos and Tab to reach the settings. **Remove from export** deselects the photo in Library too. Press ⌘Z to bring it back before leaving Export. In a text field, ⌘Z and ⇧⌘Z only undo and redo typing.
 
-Export checks every folder in the project to protect your originals. It waits for a sleeping drive even if you haven’t selected any photos on it.
+A stalled read in Develop lets exports from other drives continue when memory allows. Export can write new files while another drive sleeps. A matching filename can still make it wait. Before replacing a file, flowstate checks every project folder to protect your originals.
 
 In 0.10.0, when you export a RAW and its virtual copies together as JPEGs or TIFFs, consecutive copies saved as new files can share one read of the RAW if Colour under Noise Reduction matches and none has brush strokes.
 
 From 0.8.0, export can work on up to three photos at once, depending on the size of the originals and available memory. Replacements run one at a time.
 
-Export reuses your last settings and folder if available. Save export settings as a preset. If a name is taken, skip the file, add a number or confirm replacement. Replace skips a moved or linked original if its contents still match the project. For other files, Replace moves the previous file to the Trash or keeps a numbered copy beside the new file. A completed export offers **Show in Finder** on the status line. Open Export to check progress or stop the job. Click a failure on the status line to see the report and retry failed files. The report is available in full view too. Leaving the report dismisses it.
+Export reuses your last settings and folder if available. Save export settings as a preset. If a name is taken, skip the file, add a number or confirm replacement. Replace checks linked originals again before replacing a file, even if the target folder moved after confirmation. For other files, Replace moves the previous file to the Trash or keeps a numbered copy beside the new file. A completed export offers **Show in Finder** on the status line. Open Export to check progress or stop the job. Click a failure on the status line to see the report and retry failed files. The report is available in full view too. Leaving the report dismisses it.
 
 Under Metadata, click Credit to set the photographer, copyright and keywords for a selection. JPEGs and TIFFs include them by default if a selected photo has a credit or copyright.
 
@@ -289,7 +290,7 @@ Before updating an older project, flowstate saves a dated backup beside it, such
 
 In the next release, projects from 0.9.0 and 0.10.0 will update in one step, with one **before v8** backup. **After update** lists darkened JPEG, HEIC, PNG and TIFF photos and RAW photos with Colour Noise on at ISO 6,400 or higher. This estimate can include photos that barely change and miss others, especially when ISO is unknown. The list is ready even if the drive is away. Each virtual copy counts separately.
 
-If the update is interrupted, flowstate reuses the backup only if the project still matches it. The notice returns until you dismiss it. The review follows moved originals and keeps the remaining photos if you remove one. **Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists photos that may look different after the update, such as RAW photos with a Follow edges stroke and colour noise reduction or Heal. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
+If the update is interrupted, flowstate reuses the backup only if the project still matches it. The notice returns until you dismiss it. If the notice itself is damaged, the project opens without it. The review follows moved originals and keeps the remaining photos if you remove one. **Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists photos that may look different after the update, such as RAW photos with a Follow edges stroke and colour noise reduction or Heal. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
 
 **After update** also lists iPhone ProRAW photos that used the previous Colour profile, including those with a snapshot that used it. Projects from before 0.10.0 can include Bayer DNGs in this list because they didn’t record the difference. To see the old colours, open a copy of the backup in your previous version of flowstate.
 

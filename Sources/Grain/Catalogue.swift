@@ -677,8 +677,8 @@ package final class Catalogue {
         } else {
             guard let rows = sg_catalogue_update_notice(db) else { throw failure() }
             defer { sg_catalogue_rows_close(rows) }
-            if let data = try next(rows) {
-                upgrade = Upgrade(try JSONDecoder().decode(UpdateNotice.self, from: data), photos: photos)
+            if let data = try next(rows), let notice = try? JSONDecoder().decode(UpdateNotice.self, from: data) {
+                upgrade = Upgrade(notice, photos: photos)
             }
         }
         closeInBackground = true
@@ -1138,7 +1138,7 @@ extension Catalogue {
             try await originals.checking(keys.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }, replacing: replacing)
         }
 
-        func isOriginal(_ url: URL, replacing: Bool = false) async throws -> Bool {
+        func isOriginal(_ url: URL, replacing: FileStamp.Identity? = nil) async throws -> Bool {
             let folder = url.deletingLastPathComponent()
             while true {
                 guard !closed else { throw CancellationError() }
@@ -1147,8 +1147,9 @@ extension Catalogue {
                 let cached = originals?.folder == folder
                 if cached, revision == current, let originals {
                     let name = url.lastPathComponent, key = OriginalFiles.fold(name)
-                    if !replacing, originals.deferred[key] == nil { return originals.names.contains(key) }
-                    let checked = replacing ? try await originals.refreshed() : try await originals.reserving([name])
+                    if replacing == nil, originals.deferred[key] == nil { return originals.names.contains(key) }
+                    let checked = if let replacing { try await originals.refreshed(protecting: replacing) }
+                    else { try await originals.reserving([name]) }
                     guard !closed else { throw CancellationError() }
                     guard try await catalogue.saves.perform({ try $0.revision() }) == current else { continue }
                     self.originals = checked
@@ -1164,7 +1165,7 @@ extension Catalogue {
                 // originals when catalogue keys change.
                 if !cached || snapshot != keys {
                     let base = originals.flatMap { $0.folder == folder ? $0 : nil } ?? OriginalFiles(in: folder)
-                    originals = try await Self.inspect(snapshot, using: base, replacing: replacing)
+                    originals = try await Self.inspect(snapshot, using: base, replacing: replacing != nil)
                     keys = snapshot
                 }
                 revision = current

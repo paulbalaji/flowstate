@@ -17,12 +17,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- RAW copies carry the time you corrected in **Adjust Capture Time…**. Your originals don’t change. If flowstate can’t change the time, Export names the copies it left unchanged.
+- **Auto** white balance reads the whole photo, even after you crop or straighten it. Existing edits keep their Temp and Tint.
 - When importing presets or catalogue edits, flowstate skips Transform settings that would move the wrong edge or leave empty corners. Presets check the photo after rotation and name up to three photos for each setting left out, with a count of any others. Existing edits keep their framing.
 - With Colour Noise on, skin and cloth have fewer coloured patches in RAW photos taken at very high ISO. Black hair and clothing look less purple. Faint colours no longer change abruptly just above ISO 1600. At 100%, the colour stays in place as you drag the slider.
 - Lowering Exposure in Basic or a mask deepens mid-tones and keeps more colour in bright skies on JPEG, HEIC, PNG and TIFF photos.
 - **After update** immediately lists photos and virtual copies that may look slightly different, even when their drive is away. For RAW photos with Colour Noise on, it uses ISO 6,400 as a guide.
 - iPhone ProRAW photos edited before 0.10.0 now use the new Colour profile and will look different. Your adjustments and snapshots stay as you set them. Open a copy of the backup with your previous version of flowstate to see the old colours.
+- RAW copies carry the time you corrected in **Adjust Capture Time…**. Your originals don’t change. If flowstate can’t change the time, Export names the copies it left unchanged.
 - **From**, **To** and **Width** respond faster while you drag a mask limit on a large photo.
 - You can keep editing and undo changes while the project saves. After half a second, **Saving…** shows how many changes are waiting. Editing pauses at eight changes or three seconds, whichever comes first. You can still browse and zoom. If saving fails, your changes stay on screen. Choose **Try Again** after reconnecting the drive or making space.
 - Full-size RAW exports can use less memory while you edit at Fit. At 100% on a 60 MP photo, exporting can use more memory on Macs with 8 GB.
@@ -33,10 +34,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Export can save new files while another drive in the same project sleeps. You can cancel while flowstate checks the destination or waits to protect an original before replacing a file.
+- **Replace** protects a linked original if its target folder moves after you confirm the export.
+- Projects with a damaged **After update** notice open without the notice.
+- A stalled read in Develop no longer holds up an export from another drive when there is enough memory for both.
 - Lightroom catalogue imports now follow the orientation of turned and mirrored photos, including their crops and offsets. They keep turns made in Classic when the original is available and crops that reach the edge of the photo.
 - Saved presets, Lightroom presets and copied settings now keep each photo’s framing when a change to Rotate, Scale or offsets would zoom in to fill the corners. Scale below 100 now works when all four corners of the crop fit.
 - **Try** keeps the existing crop when it skips a turn. With **Auto Sync**, turning a selection inside or outside Crop turns each photo by the same amount or tells you which settings were left out. A missing original no longer hides that notice.
+- Export can save new files while another drive in the same project sleeps. You can cancel while flowstate checks the destination or waits to protect an original before replacing a file.
 - Add checks the Sony RAW itself before counting a photo with a readable preview.
 - Files with interleaved DNG columns or an ambiguous Sony row width are refused before they can show a scrambled picture.
 - Keep black corners out of Sony photos with shorter lens correction tables and retain DNG lens corrections that need a little more room at the edges.

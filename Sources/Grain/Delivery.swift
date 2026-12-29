@@ -165,12 +165,16 @@ struct OriginalFiles: Sendable {
             return !local(path) || !local(folder.path)
         }
 
-        func protected(_ names: [String], in parent: URL, destination folder: URL, identity: FileStamp.Identity) -> [String] {
+        func protected(_ names: [String], in parent: URL, destination folder: URL, identity: FileStamp.Identity,
+                       protecting opened: FileStamp.Identity?) throws -> [String] {
             let uncertain = stamp.map { ambiguous(parent.path, device: $0.identity.device, folder: folder, identity: identity) } ?? false
             var reserved = destination || uncertain ? names.map(fold) : []
             guard !links.isEmpty else { return reserved }
             for name in names where links.contains(fold(name)) {
-                let target = parent.appending(path: name, directoryHint: .notDirectory).resolvingSymlinksInPath()
+                // A directory in a link's target can move without changing this folder.
+                let link = parent.appending(path: name, directoryHint: .notDirectory)
+                if let opened, try FileStamp(link)?.identity == opened { throw Failure("Original photo protected.") }
+                let target = link.resolvingSymlinksInPath()
                 let path = target.deletingLastPathComponent().path
                 var info = stat()
                 if fold(path) == fold(folder.path) || stat(path, &info) != 0 || FileStamp(info).identity == identity ||
@@ -218,11 +222,11 @@ struct OriginalFiles: Sendable {
 
     // A directory or file can become a link after confirmation, even across
     // volumes. Before an overwrite, include every path deferred at planning.
-    @concurrent func refreshed() async throws -> OriginalFiles {
-        try await inspected(Array(grouped.keys), replacing: true)
+    @concurrent func refreshed(protecting opened: FileStamp.Identity) async throws -> OriginalFiles {
+        try await inspected(Array(grouped.keys), replacing: true, protecting: opened)
     }
 
-    private func inspected(_ paths: [PathKey], replacing: Bool) async throws -> OriginalFiles {
+    private func inspected(_ paths: [PathKey], replacing: Bool, protecting opened: FileStamp.Identity? = nil) async throws -> OriginalFiles {
         guard !paths.isEmpty else { return self }
         let identity = try await PhotoBudget.reading(folder) {
             var info = stat()
@@ -245,7 +249,9 @@ struct OriginalFiles: Sendable {
                         let checked: Folder
                         if let saved = folders[key], saved.unchanged(key.value) { checked = saved }
                         else { checked = try Folder(key.value, destination: folder, identity: identity, replacing: replacing) }
-                        return (key, checked, checked.protected(grouped[key] ?? [], in: parent, destination: folder, identity: identity))
+                        let names = try checked.protected(grouped[key] ?? [], in: parent, destination: folder,
+                                                          identity: identity, protecting: opened)
+                        return (key, checked, names)
                     }
                 }
             }
@@ -286,9 +292,10 @@ private func replace(_ url: URL, confirmed: FileStamp, previousDigest: String,
     defer { try? previous.close() }
     var prior = confirmed
     func checkConfirmed(requireDigest: Bool = false) async throws {
+        let opened = try FileStamp(descriptor: previous.fileDescriptor).identity
         let protected: Bool
-        if let journal { protected = try await journal.isOriginal(url, replacing: true) }
-        else { protected = try await originals.refreshed().names.contains(OriginalFiles.fold(url.lastPathComponent)) }
+        if let journal { protected = try await journal.isOriginal(url, replacing: opened) }
+        else { protected = try await originals.refreshed(protecting: opened).names.contains(OriginalFiles.fold(url.lastPathComponent)) }
         if protected { throw Failure("Original photo protected.") }
         var info = stat()
         try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
