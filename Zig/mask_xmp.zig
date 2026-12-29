@@ -34,13 +34,27 @@ fn flag(node: *const Node, key: Str, default: bool) !bool {
     return unsupported;
 }
 
-fn id(a: Allocator, value: Str, index: usize, siblings: anytype) !Str {
-    if (value.len != 0 and value.len <= 128 and !std.mem.startsWith(u8, value, "import-")) {
+// Older imports numbered each preset from zero. A position alone cannot
+// identify the same correction or part on two different photos.
+pub fn positional(value: Str) bool {
+    return std.mem.startsWith(u8, value, "import-");
+}
+
+fn id(a: Allocator, node: *const Node, key: Str, siblings: anytype) !Str {
+    const value = node.value(key);
+    if (value.len != 0 and value.len <= 128 and !positional(value)) {
         for (siblings) |item| {
             if (is(item.id, value)) break;
         } else return a.dupe(u8, value);
     }
-    return std.fmt.allocPrint(a, "import-{d}", .{index});
+    // The same correction gets the same ID wherever it appears in the list.
+    // Even identical copies within one list must still be separately editable.
+    var digest = syncID(try std.json.Stringify.valueAlloc(a, Saved{ .node = node }, .{}));
+    while (true) : (digest = syncID(&digest)) {
+        for (siblings) |item| {
+            if (is(item.id, &digest)) break;
+        } else return a.dupe(u8, &digest);
+    }
 }
 
 // A compact ordered tree preserves repeated keys and nested list items
@@ -64,7 +78,7 @@ fn component(a: Allocator, node: *const Node, siblings: []const m.Component, rea
     if (!linear and !is(kind, "Mask/CircularGradient")) return unsupported;
     if (!try flag(node, "MaskActive", true)) return unsupported;
     var c = m.Component{
-        .id = try id(a, node.value("MaskSyncID"), siblings.len, siblings),
+        .id = try id(a, node, "MaskSyncID", siblings),
         .name = try a.dupe(u8, node.value("MaskName")),
         .invert = try flag(node, "MaskInverted", false),
         .shape = undefined,
@@ -151,7 +165,7 @@ pub fn read(a: Allocator, root: *const Node, n: *const Node) !*m.Set {
     var item = list.first;
     while (item) |p| : (item = p.next) {
         const node = p.child("rdf:Description") orelse p;
-        const key = try id(a, node.value("CorrectionSyncID"), masks.items.len, masks.items);
+        const key = try id(a, node, "CorrectionSyncID", masks.items);
         const label = node.value("CorrectionName");
         const name = if (label.len > 0) try a.dupe(u8, label) else try std.fmt.allocPrint(a, "Mask {d}", .{masks.items.len + 1});
         const empty = m.Mask{ .id = key, .name = name, .components = &.{} };
@@ -174,6 +188,13 @@ pub fn read(a: Allocator, root: *const Node, n: *const Node) !*m.Set {
 }
 
 const Writer = @import("lightroom_xmp.zig").Writer;
+
+fn exportedID(a: Allocator, item: anytype) ![32]u8 {
+    if (positional(item.id)) return syncID(try std.json.Stringify.valueAlloc(a, item, .{}));
+    if (item.id.len == 32 and std.mem.indexOfNone(u8, item.id, "0123456789ABCDEFabcdef") == null)
+        return item.id[0..32].*;
+    return syncID(item.id);
+}
 
 fn syncID(value: Str) [32]u8 {
     var hash: [16]u8 = undefined;
@@ -258,7 +279,7 @@ pub fn write(out: *Writer, set: *const m.Set, upright: [2]usize, orientation: u8
         try out.number("CorrectionAmount", mask.amount / 100, 6);
         try out.switched("CorrectionActive", mask.enabled);
         try out.text("CorrectionName", mask.name);
-        try out.text("CorrectionSyncID", &syncID(mask.id));
+        try out.text("CorrectionSyncID", &try exportedID(out.a, mask));
         inline for (sliders) |slider| try out.number(slider[0], @field(mask.edits, slider[1]) / slider[2], 6);
         try out.print("><crs:CorrectionMasks><rdf:Seq>", .{});
         // Turn radii into corners before the sides change places.
@@ -283,7 +304,7 @@ pub fn write(out: *Writer, set: *const m.Set, upright: [2]usize, orientation: u8
             try out.text("MaskName", if (part.name.len != 0) part.name else if (linear) "Linear Gradient" else "Radial Gradient");
             try out.number("MaskBlendMode", if (takes) 1 else 0, 0);
             try out.switched("MaskInverted", part.invert != flip);
-            try out.text("MaskSyncID", &syncID(part.id));
+            try out.text("MaskSyncID", &try exportedID(out.a, part));
             try out.number("MaskValue", 1, 0);
             try shape(out, part, aspect);
             try out.print("/>", .{});

@@ -67,7 +67,7 @@ The tests with real photos are in [test_reference_render.py](../Scripts/test_ref
 ## What to know when you compare
 
 - Compare Canon's inclusive R6 Mark III crop. LibRaw 0.22.1's visible rectangle omitted the last row and column.
-- For linear JPEG XL tiles read ImageIO's data provider directly. Drawing converts colours before you can recover the ten-bit indices and linearise once.
+- For linear JPEG XL tiles read ImageIO's RGB16 data provider directly. Each word holds a ten-bit index. Drawing converts colours and shifting loses low bits. Use the last table entry for overflow before subtracting black and scaling to white ([DNG 1.7.1](https://helpx.adobe.com/content/dam/help/en/photoshop/pdf/DNG_Spec_1_7_1_0.pdf#page=99), pp. 27 and 99).
 - Lightroom's colour noise reduction leaves a pattern of two pixels in rows and columns. Sample all four phases equally. An even step can reverse a result. The pattern follows the sensor, so it turns with a portrait photo.
 - Its shadows depend on distant parts of the picture. Brightening only the outer area darkened protected shadows by 1.5 L*.
 - Its ProPhoto exports use few codes near black: 0, 32, 64, 95, 126. That isn't a different black level.

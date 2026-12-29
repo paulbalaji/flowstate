@@ -1,9 +1,10 @@
 """Draw the measured times of a release into its post, for Scripts/website.py.
 
-docs/release-times/VERSION.json holds every time in milliseconds and memory in MB, 0.8.0 beside the version before it.
-The post has a pair of comments for each part: boasts, each chart by its name, frames, processor, memory and table. For
-new numbers, change the file and run Scripts/website.py. To replace the frames, paste the times of one run. In "work", say why
-a job needs more than before.
+docs/release-times/VERSION.json holds every time in milliseconds and every size in MB, a release beside the version before
+it. The post has a pair of comments for each part: boasts, each chart by its name, frames, each measure in "work" by its name
+and table. For new numbers, change the file and run Scripts/website.py. To replace the frames, paste the times of one run. In
+"work", a row can leave out a measure, and has to say why a job needs more memory than before. Boasts name a row by its id, or
+one of its measures in "work" as id.measure. "settings" lists numbers in the post that nobody measured, such as a quality.
 
 Before you name a row, open the script that measured it. Write what else is inside the number into "includes", such as a
 pause, another job or something prepared in advance, as a sentence for the reader. It is printed beside the row. Leave it
@@ -82,13 +83,13 @@ def bars(data, chart, rows, amount=False):
 
 
 def charts(data):
-    """Each bar chart by its name, with its rows and whether it shows amounts. The two of "work" share their jobs."""
+    """Each bar chart by its name, with its rows and whether it shows amounts. Those of "work" share their jobs."""
     rows = {row["id"]: row for group in data["table"] for row in group["rows"]}
     for name, chart in data["charts"].items():
         yield name, chart, [rows[row] for row in chart["rows"]], False
     work = data["work"]
-    for name in ("processor", "memory"):
-        yield name, work[name], [{"name": row["name"], "ms": row[name], "includes": row.get("includes")} | ({"why": row["why"]} if name == "memory" and "why" in row else {}) for row in work["rows"]], True
+    for name in (name for name in work if name != "rows"):
+        yield name, work[name], [{"name": row["name"], "ms": row[name], "includes": row.get("includes")} | ({"why": row["why"]} if name == "memory" and "why" in row else {}) for row in work["rows"] if name in row], True
 
 
 def finished(run):
@@ -131,9 +132,15 @@ def figure(name, said, drawn, how):
 
 
 def boasts(data, chosen, rows):
-    items = "\n".join(f'          <li><strong>{change(*rows[name]["ms"])}</strong> {escape(words)}<span>{show(rows[name]["ms"][0], unit(rows[name]))} down to {show(rows[name]["ms"][1], unit(rows[name]))}</span></li>'
-                      for name, words in chosen.items())
-    return f"        <ul>\n{items}\n        </ul>\n"
+    items = []
+    for name, words in chosen.items():
+        job, _, measure = name.partition(".")
+        if measure:
+            pair, shown = next(row for row in data["work"]["rows"] if row.get("id") == job)[measure], data["work"][measure]["unit"]
+        else:
+            pair, shown = rows[name]["ms"], unit(rows[name])
+        items.append(f'          <li><strong>{change(*pair, bool(measure))}</strong> {escape(words)}<span>{show(pair[0], shown)} down to {show(pair[1], shown)}</span></li>')
+    return "        <ul>\n" + "\n".join(items) + "\n        </ul>\n"
 
 
 def note(row):
@@ -151,6 +158,8 @@ def table(data, groups, _):
         rows = "\n".join(f'            <tr><th scope="row">{escape(row["name"])}{note(row)}</th>{"".join(f"<td>{show(ms, unit(row))}</td>" for ms in row["ms"])}<td>{change(*row["ms"])}</td></tr>'
                          for row in shown)
         bodies.append(f'          <tbody>\n            <tr><th scope="rowgroup" colspan="4">{escape(group["name"])}</th></tr>\n{rows}\n          </tbody>')
+    if not bodies:
+        return ""
     body = "\n".join(bodies)
     return f'        <table>\n          <thead><tr><td></td>{head}<th scope="col">Change</th></tr></thead>\n{body}\n        </table>\n'
 
@@ -162,7 +171,9 @@ def load(version):
 
 def parts(data):
     rows = {row["id"]: row for group in data["table"] for row in group["rows"]}
-    found = {"boasts": boasts(data, data["boasts"], rows), "frames": frames(data, data["frames"], rows), "table": table(data, data["table"], rows)}
+    found = {part.__name__: part(data, data[part.__name__], rows) for part in (boasts, frames, table) if part.__name__ in data}
+    if not found.get("table"):
+        found.pop("table", None)  # The charts already show every row.
     return found | {name: bars(data, chart, rows, amount) for name, chart, rows, amount in charts(data)}
 
 
@@ -190,7 +201,8 @@ def problems(version, main):
         yield f"{name} still has preliminary numbers. Replace them before the release, then set preliminary to false"
     # Measure the drawn bars again, apart from the code that drew them.
     drawn = [(chart["how"], sorted(ms for row in rows for ms in row["ms"])) for _, chart, rows, _ in charts(data)]
-    drawn.append((data["frames"]["how"], sorted(finished(run)[-1] for run in data["frames"]["ms"])))
+    if "frames" in data:
+        drawn.append((data["frames"]["how"], sorted(finished(run)[-1] for run in data["frames"]["ms"])))
     for how, wanted in drawn:
         block = next((part[0] for part in PART.finditer(main) if escape(how) in part[0]), "")
         labels = re.findall(r'<svg class="(?:old|new)" width="([\d.]+)%">.*?</svg><span>([\d.,]+)\s(ms|s|MB)</span>', block)
@@ -205,8 +217,8 @@ def problems(version, main):
         if "includes" not in row:
             yield f"{name} doesn’t say what “{row['name']}” includes. Look into the script that measured it"
     for row in data["work"]["rows"]:
-        if row["memory"][1] > row["memory"][0] and change(*row["memory"]) != "level" and not row.get("why"):
+        if "memory" in row and row["memory"][1] > row["memory"][0] and change(*row["memory"]) != "level" and not row.get("why"):
             yield f"{name} doesn’t say why “{row['name']}” needs more memory"
     for loose in LOOSE.findall(re.sub("<[^>]+>", " ", PART.sub("", main))):
-        if loose not in ALLOWED:
+        if loose not in ALLOWED | set(data.get("settings", [])):
             yield f"The post for {version} says “{loose}” outside the numbers from {name}, so it would stay behind when they change"

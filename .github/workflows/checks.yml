@@ -98,7 +98,11 @@ jobs:
   engine:
     needs: site
     if: contains(fromJSON(needs.site.outputs.jobs), 'engine')
-    runs-on: macos-15
+    # The ProRAW tile test exercises the system ImageIO decoder.
+    strategy:
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6

@@ -59,6 +59,13 @@ extension Checks {
             try expect(reverse.skipped == 1 && reverse.edits[0].white == negative.edits.white,
                        "mixed sync leaves the RAW balance alone")
         }
+        var cooler = negative.edits
+        cooler.white?.temperature = 3900
+        let loaded = try negative.edits.applying(to: [raw], fromRaw: true, groups: [], previous: cooler,
+                                                 asShot: { _ in WhiteBalance(4700, -20) })
+        try expect(loaded.edits[0].white == WhiteBalance(4100, -20), "Temp keeps another RAW’s As Shot tint")
+        let unknown = try negative.edits.applying(to: [raw], fromRaw: true, groups: [], previous: cooler)
+        try expect(unknown.skipped == 1 && unknown.edits[0] == raw.edits, "skip Temp if the other tint is unknown")
         try expect(try await engine.prepareEngine(raw) == .failed(unsupported), "a file the engine cannot read is reported as unsupported")
         try await checkRefused(raw, reason: unsupported, engine: engine, folder: folder)
 
@@ -585,6 +592,33 @@ extension Checks {
 
     }
 
+    static func checkRAWWhites(_ photo: Photo, engine: Imaging, folder root: URL) async throws {
+        let folder = root.appending(path: "Whites")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let reference = Imaging(previews: folder)
+        func reduced(_ picture: Photo, _ file: String) async throws -> CGImage {
+            let developed = try await engine.preview(picture, edge: 2048)
+            let saved = folder.appending(path: file)
+            try await reference.savePreview(developed, for: picture, to: saved)
+            // Read the large JPEG directly. A preview request prefers the separate
+            // thumbnail, which was reduced before JPEG encoding.
+            guard let image = Imaging.read(saved, edge: 640) else { throw Failure("Missing Whites reference") }
+            return image
+        }
+        var brighter = photo
+        brighter.edits.basic = BasicEdits()
+        brighter.edits.basic?.whites = 30
+        let name = photo.camera.trimmingCharacters(in: .whitespaces)
+        let plain = try await reduced(photo, "plain.jpg")
+        let expected = try await reduced(brighter, "whites.jpg")
+        try expect(try difference(plain, expected).size > 0.01, "\(name) Whites change the reduced RAW")
+        let grid = try await engine.thumbnail(brighter)
+        await engine.tilesSaved()
+        let off = try difference(grid.image, expected).size
+        try expect(grid.source == .rendered && off < 0.01, "\(name) thumbnails use RAW Whites, \(off) of 255 off")
+    }
+
     /// Scripts/real_files.py compares the numbers of one photo with the last release instead of a limit.
     static let realFile = CommandLine.arguments.dropFirst().first == "--real-file"
 
@@ -617,19 +651,20 @@ extension Checks {
         let asked = ContinuousClock.now
         let prepared = try await viewer.thumbnail(added)
         print("Timing \(url.lastPathComponent): first thumbnail in \(asked.duration(to: .now))")
-        // Pictures from 0.5.0 can show blue lamps black. Stand in the camera's
-        // picture for them and expect a new one, not the old one.
-        let drawn = try FileManager.default.contentsOfDirectory(atPath: previews.path).filter { $0.contains(".raw2.") }
+        // Stand in the camera picture for an earlier decoder's saved pictures.
+        let current = ".\(added.rawDecoder)."
+        let previous = added.rawDecoder == "raw3" ? ".raw2." : ".raw."
+        let drawn = try FileManager.default.contentsOfDirectory(atPath: previews.path).filter { $0.contains(current) }
         // The grid leaves no Loupe preview of a noisy RAW, but 0.5.0 did.
         for file in Set(drawn + [viewer.engineProxy(added)?.lastPathComponent].compactMap { $0 }) {
-            let old = previews.appending(path: file.replacingOccurrences(of: ".raw2.", with: ".raw."))
+            let old = previews.appending(path: file.replacingOccurrences(of: current, with: previous))
             try? FileManager.default.removeItem(at: previews.appending(path: file))
             try? FileManager.default.removeItem(at: old)
             try await viewer.writeRenderedJPEG(early.image, to: old, options: ExportOptions())
         }
         let again = try await Imaging(previews: previews).thumbnail(added)
         try expect(try !drawn.isEmpty && again.source == .rendered && bytes(again.image) == bytes(prepared.image),
-                   "\(added.name) draws a new thumbnail in place of the one from 0.5.0")
+                   "\(added.name) draws a new thumbnail in place of the earlier one")
         var photo = try await engine.ingest(url)
         let name = photo.camera.trimmingCharacters(in: .whitespaces)
         let initial = try await bytes(engine.preview(photo, edge: 640))
@@ -665,21 +700,7 @@ extension Checks {
         let opened = started.duration(to: clock.now)
         // A noisy photo's file is reduced after developing, so this comparison doesn't fit it.
         if !engine.needsFit(photo) {
-            // Shrink the RAW render through the same JPEG encoding as a saved preview.
-            // Applying finished-picture Whites to the neutral thumbnail gives different pixels.
-            var brighter = photo
-            brighter.edits.basic = BasicEdits()
-            brighter.edits.basic?.whites = 30
-            let developed = try await engine.preview(brighter, edge: 2048)
-            let reference = Imaging(previews: folder)
-            guard let saved = reference.engineProxy(photo) else { throw Failure("Missing preview name") }
-            var options = ExportOptions()
-            options.quality = 0.94
-            try await reference.writeRenderedJPEG(developed, to: saved, options: options)
-            let grid = try await engine.preview(brighter, edge: 640)
-            let expected = try await reference.preview(photo, edge: 640)
-            // The two images can hold the same pixels in a different channel order.
-            try expect(try difference(grid, expected).size < 0.01, "\(name) thumbnails use RAW Whites")
+            try await checkRAWWhites(photo, engine: engine, folder: folder)
         }
         func time(_ change: (inout Edits) -> Void) async throws -> String {
             var times = [Duration]()

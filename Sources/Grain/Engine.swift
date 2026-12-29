@@ -940,7 +940,7 @@ extension Imaging {
         guard let key = try? Self.engineKey(photo), let unedited = try? Self.engineKey(before), key != unedited else { return }
         // Add shows a photo before it saves the unedited picture, and Stop can prevent
         // that. Undo on a lost drive needs it, so until then nothing goes.
-        let safe = Self.exists(engineProxy(before)) || Self.exists(beforeLamps(unedited))
+        let safe = Self.exists(engineProxy(before)) || Self.exists(previousRAWFile(unedited))
         saved.show(file, for: photo, new: new, replacing: safe)
     }
 

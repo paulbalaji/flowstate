@@ -41,12 +41,14 @@ Look at both files in `website/screenshots/` before you commit. Check for missin
 
 ```sh
 (cd website/screenshots
-for scene in develop library; do
+for scene in import library develop export; do
     sips -s format avif -s formatOptions 55 "$scene.jpg" --out "$scene.avif" >/dev/null
     sips -s format avif -s formatOptions 55 --resampleWidth 1320 "$scene.jpg" --out "$scene-1320.avif" >/dev/null
     sips -s format jpeg -s formatOptions 75 --resampleWidth 1320 "$scene.jpg" --out "$scene-1320.jpg" >/dev/null
 done)
 ```
+
+The home page and the post for 0.9.0 also show `import.jpg` and `export.jpg`, the same workspace at 1512 × 945 points. Take 3024 × 1888 at (0, 0) and resize it to 2640 × 1648.
 
 ## Website photographs
 
@@ -127,6 +129,16 @@ These come from full window captures at 2640 × 1660, with a narrower one at 164
 | `try-preset` | Try with fifteen samples, the made-up preset Evening Warmth and Fifty Mountain left out | 2640 × 1420 at (0, 0), resized to 2160 wide. Phone 910 × 1000 at (730, 0) of the narrow capture |
 | `import-photographers` | Import on Copy with ten samples, four made-up photographers and Ann Lee ticked. The samples on the card and her photo in the project have the same made-up camera serial number | 1380 × 552 at (1256, 94). Phone 836 × 552 at (1800, 94). Leave out the source path and the free space, which are those of the Mac |
 
+These come from full window captures of 0.9.0 with the window’s own buttons, at 3024 × 1890, 2560 × 1600, 2640 × 1660 and 1640 × 1000. All of them use the twelve samples.
+
+| File | Workspace | Crop |
+|---|---|---|
+| `export`, `import` | Export with six photos and the default settings. Import on Add with twelve photos | None. 2160 wide. Phone `export-tall` 1080 × 1000 at (560, 0) of the narrow capture |
+| `export-row` | The same Export | 3024 × 1260 at (0, 0) |
+| `wall` | Nine projects, named after the samples | None. 2160 wide. Phone 1090 × 680 at (0, 0) of the narrow capture |
+| `wall-two` | Two projects | 1700 × 926 at (0, 64) of the 2560 capture |
+| `top-081`, `top-090` | Library in 0.8.1 and 0.9.0, both 1320 points wide. For 0.8.1, give the capture tool a titled window called flowstate and draw the view around its content | 2640 × 330 at (0, 0). Phone 1080 × 330 at (1560, 0) |
+
 The files ending in `-sketch.svg` are drawings. Say so under any picture of something that isn’t in the app yet.
 
 ### Pictures on the roadmap and releases pages
@@ -141,7 +153,7 @@ Give each new `website/NAME/index.html` a `<title>`, `<meta name="description" c
 
 CI runs `python3 Scripts/website.py --check`, which names what is wrong with a page. It can't check facts. Lead with what the photographer can do, explain why and give the limits. Check every claim against the app, the changelog or a test, and leave out what you can’t back. Say about Lightroom only what [the coverage list](lightroom-coverage.md) or our own measurements show.
 
-Inside `<main>`, use the layout that fits the text: `steps` for things done in order, `prose` for reasons and limits, `beside` for one point next to a picture (`beside small` if the picture is under 1,000 pixels wide), `facts` only for a list of equal things, `strip` for the same photo in several versions and `shortcuts` for keys. Leave out any part a page doesn’t need. A page that would say less than half of [Heal](../website/features/heal/index.html) belongs on the page next to it.
+Inside `<main>`, use the layout that fits the text: `steps` for things done in order, `prose` for reasons and limits, `beside` for one point next to a picture (`beside small` if the picture is under 1,000 pixels wide), `facts` only for a list of equal things, `strip` for the same photo in several versions and `shortcuts` for keys. Leave out any part a page doesn’t need. Put `data-gap="what is missing"` on a paragraph you can’t finish yet. The check fails until it’s gone. A page that would say less than half of [Heal](../website/features/heal/index.html) belongs on the page next to it.
 
 A page for a feature or a plan goes in `website/features/NAME/` and keeps that address when the feature ships. Put the state on top: **Since 0.5.0** or **Planned for 0.6.0**. A planned page says what is decided and what is open, with a sketch at most.
 

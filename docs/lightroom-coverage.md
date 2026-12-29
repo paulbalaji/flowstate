@@ -40,11 +40,11 @@ Not planned: a map, face groups, search by description.
 | Colour [#32](https://github.com/paulbalaji/flowstate/issues/32) | Colour Mixer, B&W Mix, grading, calibration, curves | Point Color |
 | Crop and Transform [#34](https://github.com/paulbalaji/flowstate/issues/34) | Free and fixed aspects, angle up to 45°, Auto and guides | Typed aspects, other grid overlays |
 | Lenses [#34](https://github.com/paulbalaji/flowstate/issues/34) | The corrections in the file, manual distortion and vignetting | Adobe lens profiles, defringe |
-| Detail [#33](https://github.com/paulbalaji/flowstate/issues/33) | Sharpening, two kinds of noise reduction, four grains, vignette | AI noise reduction, super resolution |
-| Masks [#52](https://github.com/paulbalaji/flowstate/issues/52) | Linear, radial, Brush, Subject | Sky, people, colour and brightness ranges |
-| Repairs [#22](https://github.com/paulbalaji/flowstate/issues/22) | Heal and Clone, each repair up to 1% of the photo | Removing objects [#134](https://github.com/paulbalaji/flowstate/issues/134) |
+| Detail [#33](https://github.com/paulbalaji/flowstate/issues/33) | Sharpening, two kinds of noise reduction, four grains, vignette | Noise reduction with a neural network (waiting for training photos), super resolution |
+| Masks [#52](https://github.com/paulbalaji/flowstate/issues/52) | Linear, radial, Brush, Subject | Sky (waiting for a model we can distribute), people, colour and brightness ranges |
+| Repairs [#22](https://github.com/paulbalaji/flowstate/issues/22) | Heal and Clone, each repair up to 1% of the photo | Removing objects [#134](https://github.com/paulbalaji/flowstate/issues/134), on hold |
 | Glow [#37](https://github.com/paulbalaji/flowstate/issues/37) | Up to five per photo, one of each style | |
-| Batches | Copy, Sync, Auto Sync, Previous, Match Total Exposures | Matching brightness across a shoot [#135](https://github.com/paulbalaji/flowstate/issues/135) |
+| Batches | Copy, Sync, Auto Sync, Previous, Match Total Exposures | Matching brightness as the light changes [#135](https://github.com/paulbalaji/flowstate/issues/135), no longer planned |
 | Versions | Virtual copies, snapshots, history for the session | History after closing |
 | Other apps [#58](https://github.com/paulbalaji/flowstate/issues/58) | Finished JPEGs open in JPEGmini Pro | A TIFF there and back |
 
