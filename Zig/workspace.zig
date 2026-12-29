@@ -261,7 +261,7 @@ export fn sg_neighbor(index: isize, count: isize, delta: isize) isize {
 test "panel light keeps amber at the edge and clear of the sliders" {
     var row: [180][4]u8 = undefined;
     @memset(&row, .{ 225, 145, 52, 255 });
-    sg_panel_light(&row[0][0], row.len, 1, false, 0, 0, 0, 1);
+    sg_panel_light(std.mem.asBytes(&row), row.len, 1, false, 0, 0, 0, 1);
     try std.testing.expect(row[0][0] > row[0][2] + 12);
     for (row[32..]) |pixel| {
         try std.testing.expectEqual(pixel[0], pixel[1]);
