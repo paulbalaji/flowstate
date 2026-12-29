@@ -135,7 +135,7 @@ import os
             return true
         }
         check("Copy keeps Export and a reselected photo on the Library selection") { try checkImportSelection(root) }
-        check("An earlier capture arriving later in Add keeps Right and a rating on the next photo") { try checkAddOrder(root) }
+        check("Add keeps ratings, flags, edits, Undo and range selection on the chosen photos") { try checkAddOrder(root) }
         check("Locate matches a rated photo after stopping a paused Add") { try checkPausedImport(root, copy: false) }
         check("Quit excludes the first copy while the next pair waits") { try checkPausedImport(root, copy: true) }
         try checkImportCulling(root)
@@ -1194,11 +1194,11 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         defer { lib.stopMonitoring() }
         lib.ingest(files, destination: nil, photographer: "")
         try waitFor("Add did not start committing photos") {
-            lib.incoming?.added.isEmpty == false || lib.job == nil
+            lib.incoming?.added.isEmpty == false && lib.photos.last?.needsDetails == true || lib.job == nil
         }
         guard let count = lib.incoming?.added.count, count > 0, count < files.count,
               lib.unfinished?.left == files.count - count, let last = lib.photos.last, last.needsDetails else {
-            throw Failure("Add lost track of the remaining files")
+            throw Failure("Add reports \(lib.unfinished?.left ?? -1) left after saving \(lib.incoming?.added.count ?? -1) of \(files.count)")
         }
         lib.mark({ $0.rating = 4 }, on: [last.id])
         // Let reads finish out of order while the catalogue owner is busy.
@@ -1318,16 +1318,72 @@ private enum Interruption { case cancel, abandon, move }
     let stage = try Stage(lib)
     defer { stage.close() }
     lib.ordering = .time
+    // Keep the originals queued until the keys and range click have reached
+    // the pending rows. Identify the result by the file bytes, even after sorting.
+    let digests = try files.map { try workspacePhoto($0, bytes: Data(contentsOf: $0)).digest }
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    lib.undo = undo
+    guard let screen = lib.active else { throw Failure("No prior photo") }
+    var release: (@Sendable () -> Void)?
+    Task { release = await lib.viewer.startPhoto(screen, .screen) }
+    try waitFor("No screen reservation") { release != nil }
+    defer { release?() }
     lib.ingest(files, destination: nil, photographer: "")
-    try waitFor("Add did not finish") { lib.job == nil }
+    try waitFor("No pending photos") { lib.visible.count == 4 || lib.job == nil }
     try stage.sendKey(124, "\u{f703}")
-    try stage.sendKey(23, "5")
-    guard try db.load().map(\.rating) == [0, 0, 5, 0], lib.visible.map(\.url) == [prior] + files else {
-        throw Failure("A later group moved the next rating to another photo")
+    func key(_ code: UInt16, _ text: String) throws {
+        undo.beginUndoGrouping()
+        defer { undo.endUndoGrouping() }
+        try stage.sendKey(code, text)
     }
+    try key(23, "5")
+    try key(35, "p")
+    try key(9, "v")
+    try key(7, "x")
+    guard lib.active?.flag == .reject, !lib.waitsForCatalogue(redo: false) else { throw Failure("Cannot undo a flag during Add") }
+    undo.undo()
+    try stage.sendKey(51, "\u{7f}")
+    guard lib.job != nil, !lib.canVersion, lib.sheet == nil, lib.active?.flag == .pick,
+          let label = stage.spoken.labels.first(where: { $0 == "3.jpg" || $0.hasPrefix("3.jpg · ") }) else {
+        throw Failure("Delete or Undo changed the pending selection: \(stage.state)")
+    }
+    try stage.click(label, modifiers: .shift)
+    let range = Set(files.suffix(2).map { PathKey($0.path) })
+    guard lib.selected == range else { throw Failure("Shift-click selected another range: \(stage.state)") }
+    release?()
+    release = nil
+    try waitFor("Add did not finish") { lib.job == nil }
+    let saved = try db.load()
+    guard saved.dropFirst().map(\.digest) == digests, saved.map(\.rating) == [0, 0, 5, 0],
+          saved.filter({ $0.flag == .pick && $0.edits.profile == .mono }).map(\.digest) == [digests[1]],
+          lib.selected == range, lib.visible.map(\.url) == [prior] + files else {
+        throw Failure("Verification moved an edit, rating, flag or selection to another photo")
+    }
+    guard let edited = stage.spoken.labels.first(where: { $0 == "2.jpg" || $0.hasPrefix("2.jpg · ") }) else {
+        throw Failure("No edited tile")
+    }
+    stage.window.passDoubleClickTime()
+    try stage.click(edited)
     lib.ordering = .time
     guard lib.visible.map(\.url) == files.reversed() + [prior], lib.active?.url == files[1] else {
         throw Failure("Sorting again lost the selected photo or the capture order")
+    }
+    let actions = try SpokenView(VStack { ProjectActions(projects: Projects(library: lib), library: lib) },
+                                 size: CGSize(width: 400, height: 700))
+    defer { actions.close() }
+    try actions.press("Remove Photo from Project…")
+    try waitFor("Remove did not ask") { stage.spoken.contains("Remove") }
+    undo.beginUndoGrouping()
+    try stage.click("Remove")
+    undo.endUndoGrouping()
+    guard try db.load().map(\.digest) == saved.filter({ $0.digest != digests[1] }).map(\.digest) else {
+        throw Failure("Removal changed the wrong photo")
+    }
+    undo.undo()
+    guard try db.load().map(\.digest) == saved.map(\.digest), lib.active?.digest == digests[1],
+          lib.active?.flag == .pick, lib.active?.edits.profile == .mono else {
+        throw Failure("Undo did not restore the selected edit")
     }
     return true
 }

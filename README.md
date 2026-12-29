@@ -142,7 +142,7 @@ Copy checks every selected original, even files flowstate cannot open. It skips 
 
 After the whole selection has finished copying, flowstate opens the first photo on its own. From 0.10.0, you can edit it while the rest open. Grid selects the first new photo when it arrives unless you already selected several photos, changed your selection, scrolled or started working elsewhere, including in Export. Macs with at least 24 GB of memory can open two RAWs at a time from the internal drive. While you drag a slider, flowstate waits for those reads to finish before starting another. Photos still appear in import order.
 
-Switching back to a folder restores **Add** unless you chose Copy for folders. From 0.10.0, you can start rating the first photo while Add reads the dates of the rest. In **Capture time**, new photos stay at the end in import order so earlier shots don’t move the one you’re looking at. Choose **Capture time** again to sort them in, or switch collections. If Add stops, photos you rated or edited keep their place. Reconnect the drive or reopen the project to finish.
+Switching back to a folder restores **Add** unless you chose Copy for folders. From 0.10.0, you can rate the first photo right away. Add checks the original while reading the dates of later photos. In **Capture time**, new photos stay at the end in import order so earlier shots don’t move the one you’re looking at. Choose **Capture time** again to sort them in, or switch collections. If Add stops, photos you rated or edited keep their place. Reconnect the drive or reopen the project to finish.
 
 ### Check focus and compare photos
 

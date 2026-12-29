@@ -37,6 +37,7 @@ package struct PhotoBudget {
     private struct Request {
         let id: UUID
         let work: Work
+        let reference: Bool
         let bytes, limit: UInt64
         let turn: CheckedContinuation<Bool, Never>
     }
@@ -103,11 +104,13 @@ package struct PhotoBudget {
 
     // Every Grid source needs a place, including a saved proxy that
     // turns out to need the original for a mask or a refinement.
-    private func nextRequest() -> Int? {
+    private func nextRequest(onlyReferences: Bool) -> Int? {
         if pause != nil {
             // Let an idle kind of work make progress without adding another
             // worker to a batch that's already competing with the canvas.
-            return waiting.firstIndex { running[$0.work, default: 0] == 0 }
+            return waiting.firstIndex {
+                (!onlyReferences || $0.reference) && running[$0.work, default: 0] == 0
+            }
         }
         let gridFull = running[.grid, default: 0] >= EngineQueue.limit
         let eligible = waiting.indices.lazy.filter { !gridFull || self.waiting[$0].work != .grid }
@@ -119,10 +122,11 @@ package struct PhotoBudget {
         // Never interrupt a job or bypass the memory and worker limits.
         if pause == nil { nextStart = nil }
         guard screens == 0, !waiting.isEmpty else { return [] }
-        if pause != nil {
-            if nextStart == nil { waitForNextStart() }
-            guard let nextStart, nextStart <= .now() else { return [] }
-        }
+        if pause != nil, nextStart == nil { waitForNextStart() }
+        // A pending original can serve both Add and the visible tile. Let one
+        // read run between frames without taking the next turn from Grid.
+        let onlyReferences = nextStart.map { $0 > .now() } ?? false
+        if onlyReferences, !waiting.contains(where: { $0.reference }) { return [] }
         var ready = [Request]()
         let mac = ProcessInfo.processInfo
         let serial = pressure || mac.isLowPowerModeEnabled || mac.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
@@ -132,7 +136,7 @@ package struct PhotoBudget {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
         }
         var count = running.values.reduce(0, +)
-        while count < slots, let index = nextRequest() {
+        while count < slots, let index = nextRequest(onlyReferences: onlyReferences) {
             let next = waiting[index]
             // Leave room for the canvas and caches. A large original can
             // always run alone, subject to the decoder's own size check.
@@ -142,7 +146,7 @@ package struct PhotoBudget {
             reserved += next.bytes
             ready.append(waiting.remove(at: index))
             if pause != nil {
-                waitForNextStart()
+                if !onlyReferences { waitForNextStart() }
                 break
             }
         }
@@ -150,7 +154,7 @@ package struct PhotoBudget {
     }
 
     // The caller defers release immediately, including on cancellation.
-    static func start(_ work: Work, bytes: UInt64, memory: UInt64) async -> @Sendable () -> Void {
+    static func start(_ work: Work, bytes: UInt64, memory: UInt64, reference: Bool = false) async -> @Sendable () -> Void {
         let limit = limit(memory), cost = min(bytes, limit)
         if work == .screen {
             shared.withLock {
@@ -163,7 +167,7 @@ package struct PhotoBudget {
                 await withCheckedContinuation { turn in
                     let queued = update { queue in
                         guard !Task.isCancelled else { return false }
-                        queue.waiting.append(Request(id: id, work: work, bytes: cost, limit: limit, turn: turn))
+                        queue.waiting.append(Request(id: id, work: work, reference: reference, bytes: cost, limit: limit, turn: turn))
                         return true
                     }
                     if !queued { turn.resume(returning: false) }
@@ -211,6 +215,6 @@ extension Imaging {
         }
         let bytes = max(64e6, pixels * Double(bytesPerPixel)) + Double(photo.pendingStamp?.size ?? 0)
         let cost = UInt64(min(12e9, max(0, bytes)))
-        return await PhotoBudget.start(work, bytes: cost, memory: memory)
+        return await PhotoBudget.start(work, bytes: cost, memory: memory, reference: work == .importing && photo.needsDetails)
     }
 }

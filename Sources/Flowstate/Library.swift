@@ -2252,7 +2252,7 @@ final class Library {
     @ObservationIgnored private(set) var incoming: (added: [URL], copied: Bool)?
 
     private func addReferences(_ files: [URL], batch: ImportBatch,
-                               follow: () -> Bool) async throws {
+                               follow: @escaping @MainActor () -> Bool) async throws {
         var queue = JobQueue(count: files.count)
         let generation = jobGeneration
         var listed = [Photo]()
@@ -2264,15 +2264,18 @@ final class Library {
             discardPending(discard)
             index(moved: !discard.isEmpty)
         }
-        // The first editable row needs only its own date. Batch the rest
-        // so a large shoot doesn't redraw Grid for every header.
-        var remaining = files[...], seen = Set<Photo.ID>()
-        do {
+        // Publish dated rows even when every reader is waiting for the screen.
+        // Tell the consumer how far we got, including known and missing paths.
+        let (progress, arrivals) = AsyncStream<Int>.makeStream()
+        let listRows: @MainActor @Sendable () async throws -> Void = { [self] in
+            defer { arrivals.finish() }
+            var remaining = files[...], seen = Set<Photo.ID>()
             while !remaining.isEmpty {
-                let group = remaining.prefix(listed.isEmpty ? 1 : 32)
+                let group = remaining.prefix(listed.isEmpty ? 1 : listed.count == 1 ? 3 : 32)
                 remaining = remaining.dropFirst(group.count)
                 let rows = try await batch.list(Array(group)).filter { seen.insert($0.id).inserted }
                 try Task.checkCancellation()
+                defer { arrivals.yield(remaining.startIndex) }
                 guard let first = rows.first else { continue }
                 guard rows.allSatisfy({ model.find($0.id) == nil }) else { throw Failure("A photo is already in the project.") }
                 try catalogue.reserveOrder(rows)
@@ -2287,37 +2290,40 @@ final class Library {
                 index()
                 if show { select(first) }
             }
-        } catch is CancellationError {
-            // Stop keeps edited rows even when the next group never appeared.
-        } catch {
-            if generation == jobGeneration { finishListing() }
-            await viewer.finishAdding(listed)
-            throw error
         }
-        guard generation == jobGeneration else { await viewer.finishAdding(listed); return }
         // Resolve one original once, then replace every provisional digest
         // in its family in the same transaction, keeping each version's edits.
         var copies = [Photo.ID: [Photo.ID]]()
-        for photo in photos.dropLast(listed.count) where photo.needsDetails && photo.virtualCopy != nil {
+        for photo in photos where photo.needsDetails && photo.virtualCopy != nil {
             copies[PathKey(photo.url.path), default: []].append(photo.id)
         }
         var changed = [Photo.ID]()
         var receipts = OriginalAudit.Receipts()
         var failures = [String]()
-        let readers = await viewer.referenceReaders(listed)
+        async let listing: Void = listRows()
         await withTaskGroup(of: Int.self) { group in
+            var updates = progress.makeAsyncIterator(), through = 0
+            var readers = [Imaging]()
             var row = 0, next = 0, ready = Set<Int>()
             while let slot = queue.next() {
+                unfinished?.left = files.count - queue.progress.completed
+                while slot >= through {
+                    guard let end = await updates.next() else { return }
+                    through = end
+                }
+                guard !Task.isCancelled else { return }
                 let file = files[slot]
                 workingFile = file.lastPathComponent
-                unfinished?.left = files.count - queue.progress.completed
                 status = "Adding \(queue.progress.completed+1) of \(files.count)  ·  \(file.lastPathComponent)"
                 // Known and missing paths have a queue slot but no new row.
                 // Only advance the read window when its own file is due.
-                if !readers.isEmpty, row < listed.count, listed[row].url == file {
-                    // Keep the first new photo as early as in a serial import.
-                    let width = row == 0 && listed.count != files.count ? 1 : readers.count
-                    while next < min(row + width, listed.count) {
+                if row < listed.count, listed[row].url == file {
+                    if row == 0 { readers = await viewer.referenceReaders(listed[row], count: files.count) }
+                    while !readers.isEmpty, next < min(row + readers.count, listed.count) {
+                        guard Imaging.canReadAhead(listed[next], from: listed[0]) else {
+                            readers.removeAll()
+                            break
+                        }
                         let index = next, reader = readers[next % readers.count], photo = listed[next]
                         group.addTask(priority: .utility) { [viewer] in
                             await viewer.prepareReference(photo, using: reader)
@@ -2325,7 +2331,7 @@ final class Library {
                         }
                         next += 1
                     }
-                    while ready.remove(row) == nil, let index = await group.next() { ready.insert(index) }
+                    while row < next, ready.remove(row) == nil, let index = await group.next() { ready.insert(index) }
                     row += 1
                 }
                 do {
@@ -2368,6 +2374,16 @@ final class Library {
                 } catch is CancellationError { break }
                 catch { queue.finish(failed: 1); failures.append("\(file.path) · \(error.localizedDescription)") }
             }
+        }
+        do { try await listing }
+        catch is CancellationError { /* Keep edited rows even if the next group never appeared. */ }
+        catch {
+            if generation == jobGeneration {
+                index(changed: changed.compactMap { model.find($0) })
+                finishListing()
+            }
+            await viewer.finishAdding(listed)
+            throw error
         }
         // An abandoned group can drain after another Add starts. Only
         // release its own provisional records in that case.

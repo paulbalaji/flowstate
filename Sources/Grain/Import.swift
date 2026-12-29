@@ -167,33 +167,46 @@ extension Imaging {
         return volume.volumeIsInternal == true && volume.volumeIsLocal == true && CardImport.removable(containing: url) == nil
     }
 
-    // Only read ahead on one internal volume. Keep removable media, mixed
-    // batches and large originals on the single reader.
-    package func referenceReaders(_ listed: [Photo]) -> [Imaging] {
-        guard listed.count > 1, let first = listed.first,
-              let device = first.pendingStamp?.identity.device,
-              listed.allSatisfy({ photo in
-                  guard let stamp = photo.pendingStamp else { return false }
-                  return stamp.identity.device == device && stamp.size <= 128 << 20
-              }),
-              Self.internalDrive(first.url) else { return [] }
-        return (0..<min(memory >= 16 << 30 ? 4 : 1, listed.count)).map { _ in Imaging(sharingContextWith: self) }
+    // Check the volume once. The read window stops at a different device
+    // or a large original, even when their rows arrive later.
+    package func referenceReaders(_ first: Photo, count: Int) -> [Imaging] {
+        guard count > 1, Self.internalDrive(first.url) else { return [] }
+        return (0..<min(memory >= 16 << 30 ? 4 : 1, count)).map { _ in Imaging(sharingContextWith: self) }
+    }
+
+    package static func canReadAhead(_ photo: Photo, from first: Photo) -> Bool {
+        guard let stamp = photo.pendingStamp else { return false }
+        return stamp.size <= 128 << 20 && stamp.identity.device == first.pendingStamp?.identity.device
     }
 
     // Grid can finish a visible reference first. A speculative result never
     // replaces it, and reference checks the stamp again at admission.
-    package func prepareReference(_ photo: Photo, using reader: Imaging, priority: PhotoBudget.Work = .importing) async {
+    package func prepareReference(_ photo: Photo, using reader: Imaging) async {
         guard additions[photo.digest] == nil, !Task.isCancelled, let pending = photo.pending, let stamp = pending.stamp else { return }
-        let release = await startPhoto(photo, priority)
+        // Grid and Add can request the same row before either owns a slot.
+        // Share the read, including its wait for the screen, by provisional digest.
+        if readingAdditions[photo.digest] != nil {
+            await withCheckedContinuation { readingAdditions[photo.digest]?.append($0) }
+            return
+        }
+        readingAdditions[photo.digest] = []
+        defer {
+            for waiter in readingAdditions.removeValue(forKey: photo.digest) ?? [] { waiter.resume() }
+        }
+        let release = await startPhoto(photo, .importing)
         defer { release() }
         guard additions[photo.digest] == nil, !Task.isCancelled else { return }
         let result = await reader.readReference(photo.url, stamp: stamp, credit: pending.credit)
         if !Task.isCancelled, additions[photo.digest] == nil { additions[photo.digest] = result }
     }
 
-    package func admitReference(_ photo: Photo, priority: PhotoBudget.Work = .importing) async throws -> Photo {
-        if additions[photo.digest] != nil { return try reference(photo) }
-        let release = await startPhoto(photo, priority)
+    package func admitReference(_ photo: Photo) async throws -> Photo {
+        if photo.pendingStamp != nil {
+            await prepareReference(photo, using: self)
+            try Task.checkCancellation()
+            if additions[photo.digest] != nil { return try reference(photo) }
+        }
+        let release = await startPhoto(photo, .importing)
         defer { release() }
         return try reference(photo)
     }
@@ -594,7 +607,7 @@ package actor ImportBatch {
         }
     }
 
-    package func referenceStamp(_ photo: Photo) -> FileStamp? {
+    @concurrent package nonisolated func referenceStamp(_ photo: Photo) async -> FileStamp? {
         if let stamp = photo.pendingStamp { return stamp }
         guard let stamp = try? FileStamp(photo.url), photo.pendingMatch(photo.url, stamp) else { return nil }
         return stamp

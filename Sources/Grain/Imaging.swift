@@ -195,6 +195,7 @@ package actor Imaging {
     private var listing: [String: [String]]?
     private nonisolated let unreadable: OSAllocatedUnfairLock<Set<Photo.ID>>
     var additions = [String: Result<Photo, Error>]()
+    var readingAdditions = [String: [CheckedContinuation<Void, Never>]]()
     private var savedPictures = [String: Data]()
 
     // Before import stored signatures, a saved preview was all we had.
@@ -241,10 +242,10 @@ package actor Imaging {
 
     package func thumbnail(_ photo: Photo, settle: ContinuousClock.Instant? = nil) async throws -> Preview {
         if photo.needsDetails {
-            await prepareReference(photo, using: thumbnails, priority: .grid)
+            await prepareReference(photo, using: thumbnails)
             try Task.checkCancellation()
         }
-        let photo = photo.needsDetails ? try await admitReference(photo, priority: .grid).restoringChanges(from: photo) : photo
+        let photo = photo.needsDetails ? try await admitReference(photo).restoringChanges(from: photo) : photo
         if let preview = try await readyThumbnail(photo) {
             keepTile(preview, for: photo, drawn: false)
             return preview
