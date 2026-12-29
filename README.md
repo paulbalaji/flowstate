@@ -181,6 +181,8 @@ On the photo or in the grid, Tab hides the side panels and Shift-Tab hides all p
 
 Use the arrow keys on a focused slider, with Shift for larger steps or Option for fine adjustments. Press Esc or ⌘Z to cancel a drag on a slider, the tone curve or a colour wheel. After a drag or a change of photo, Left and Right move between photos again. Space opens Loupe or toggles zoom, even on a focused slider.
 
+In this build, choose **View → Appearance → Islands** or use **Settings** to separate the panels in Develop. At Fit the background is one even shade. At 100% a preview continues behind the panels. The choice stays on this Mac and leaves photos and exports alone. **Dark** is the default.
+
 F shows the photo full view and F6 to F8 toggle the filmstrip, left and right panels. Option-Tab and Option-Shift-Tab hide panels from anywhere except a text field. Right-click the photo in Loupe or Develop to change the **Background Colour** from Darker Grey. VoiceOver can adjust sliders, colour wheels and tone curves. See the [full shortcut list](docs/lightroom-coverage.md#mac-shortcuts).
 
 ### Crop and straighten
@@ -378,7 +380,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 ### What comes next
 
 - **0.10.0, in progress** · [iPhone RAWs](https://github.com/paulbalaji/flowstate/issues/149) start closer to the iPhone’s picture, with brighter shadows and more colour. Photos you’ve edited keep their look. [Less waiting](https://github.com/paulbalaji/flowstate/issues/140) when importing from a card, applying a preset to many RAWs in Grid or using Brush and Heal. Full detail at 100% as you drag Noise Reduction, Sharpening, Texture and Grain. The window stays responsive with a [slow or disconnected drive](https://github.com/paulbalaji/flowstate/issues/144). Light edits also export on the graphics chip. Viewing at 100% uses less memory during export.
-- **0.11.0, planned** · An optional [Glass theme](https://github.com/paulbalaji/flowstate/issues/142). Dark stays the default. There won’t be a light mode.
+- **0.11.0, planned** · More [appearance choices](https://github.com/paulbalaji/flowstate/issues/142) across the app. Dark stays the default. There won’t be a light mode.
 - **[Later](https://flowstate.rocks/roadmap/)** · A Sky mask needs a model we can distribute. A small neural network for noise reduction needs real photos to train on. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Opening RAWs by format](https://github.com/paulbalaji/flowstate/issues/127) needs better colour on some DNGs. [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
 Tethering, HDR and panorama merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).

@@ -63,6 +63,7 @@ struct FrameView: View {
     /// Set while the Heal tool is open.
     var heal: Library?
     var sampling: ((CGPoint) -> Void)?
+    var underPanels: Photo?
     var zoom = 0
     var centre: Binding<CGPoint> = .constant(CGPoint(x: 0.5, y: 0.5))
     var toggleZoom: (() -> Void)?
@@ -93,7 +94,7 @@ struct FrameView: View {
             }
             DevelopPhoto(engine: engine, photo: picture, revision: originalRevision, clipping: clipping,
                          crop: before ? nil : crop, masks: before ? nil : masks, heal: before ? nil : heal, sampling: sampling, main: edge == 2048, scrubbing: scrubbing, previewing: preview != nil,
-                         zoom: zoom, centre: centre, toggleZoom: toggleZoom, stepping: stepping, openingIn: openingIn, plate: plate)
+                         underPanels: underPanels, zoom: zoom, centre: centre, toggleZoom: toggleZoom, stepping: stepping, openingIn: openingIn, plate: plate)
                 .id(source)
         }
     }
@@ -111,6 +112,7 @@ private struct DevelopPhoto: View {
     let main: Bool
     let scrubbing: Bool
     let previewing: Bool
+    let underPanels: Photo?
     let zoom: Int
     let centre: Binding<CGPoint>
     let toggleZoom: (() -> Void)?
@@ -204,6 +206,10 @@ private struct DevelopPhoto: View {
                     canvas(dimensions, pixels, quick: quick)
                         .frame(width: visible.width, height: visible.height)
                         .background(alignment: .topLeading) {
+                            if let underPanels, zoom > 0 {
+                                PanelPhoto(engine: engine, photo: underPanels, dimensions: dimensions, pixels: pixels, factor: factor)
+                                    .allowsHitTesting(false)
+                            }
                             if zoom > 0, let opening, !shown, failure == nil {
                                 Image(decorative: opening.image, scale: 1).resizable()
                                     .frame(width: dimensions.width * factor, height: dimensions.height * factor)
@@ -602,5 +608,34 @@ private struct FirstOpening: ViewModifier {
                     withAnimation(reduceMotion ? nil : .linear(duration: 0.2)) { shown = true }
                 }
         } else { content }
+    }
+}
+
+/// Continue the image behind the controls without developing a larger native
+/// tile on each move. The backing follows the snapped viewport, never a tool.
+private struct PanelPhoto: View {
+    let engine: Imaging
+    let photo: Photo
+    let dimensions: CGSize
+    let pixels: CGRect
+    let factor: CGFloat
+    @ViewState private var picture: CGImage?
+
+    var body: some View {
+        Color.clear
+            .overlay(alignment: .topLeading) {
+                if let picture {
+                    Image(decorative: picture, scale: 1).resizable()
+                        .frame(width: dimensions.width * factor, height: dimensions.height * factor)
+                        .offset(x: -pixels.minX * factor, y: -pixels.minY * factor)
+                }
+            }
+            .task(id: photo.edits) {
+                if let tile = engine.cachedThumbnail(photo) { picture = tile.image }
+                else {
+                    let tile = try? await engine.thumbnail(photo)
+                    if !Task.isCancelled { picture = tile?.image }
+                }
+            }
     }
 }

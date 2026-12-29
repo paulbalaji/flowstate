@@ -121,7 +121,7 @@ struct Inspector: View {
         .font(.system(size: Style.body)).controlSize(.small).buttonStyle(BareButtonStyle())
         .toggleStyle(StudioToggleStyle())
         .environment(\.inspectorLayout, layout)
-        .foregroundStyle(Color.ink).background(Color.panel)
+        .foregroundStyle(Color.ink)
         .onDisappear { lib.draft = nil }
     }
 

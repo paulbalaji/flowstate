@@ -96,6 +96,10 @@ struct TopBar: View {
     /// Where the window's buttons end. Also kept in full screen, where they come down with the menu bar.
     static let inset: CGFloat = 83
 
+    @Environment(\.workspaceAppearance) private var choice
+    private var appearance: WorkspaceAppearance {
+        !onWall && projects.library?.page == .develop && projects.library?.comparison == nil ? choice : .dark
+    }
     private var onWall: Bool { projects.showsWall }
     private var onlyPhoto: Bool {
         guard !empty, !onWall, let library = projects.library else { return false }
@@ -137,8 +141,13 @@ struct TopBar: View {
                 }
             }.allowsHitTesting(false)
         }
-        .background { WindowGrip().overlay(alignment: .bottom) { Hairline().allowsHitTesting(false) } }
-        .background(Color.panel)
+        .background {
+            WindowGrip().overlay(alignment: .bottom) {
+                if appearance == .dark { Hairline().allowsHitTesting(false) }
+            }
+        }
+        .modifier(PanelSurface(appearance: appearance))
+        .padding(.horizontal, appearance.frame.edge)
     }
 
     private var project: some View {

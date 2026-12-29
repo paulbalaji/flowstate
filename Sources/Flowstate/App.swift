@@ -78,6 +78,7 @@ struct Flowstate: App {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
     @ViewState private var projects = Projects()
+    @AppStorage("workspaceAppearance") private var appearance = WorkspaceAppearance.dark
     @AppStorage("canvasShade") private var canvasShade = Style.canvasShade
     /// The checks of the menu bar need the running app.
     static var started: ((Projects) -> Void)?
@@ -110,6 +111,7 @@ struct Flowstate: App {
         let _ = quitting.reopen = { openWindow(id: "main") }
         Window("flowstate", id: "main") {
             MainView(projects: projects, canvasShade: $canvasShade)
+            .environment(\.workspaceAppearance, appearance)
             .onOpenURL { projects.open($0) }
             .onDisappear { projects.stopOpening() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
@@ -226,7 +228,12 @@ struct Flowstate: App {
                     .disabled(projects.busy || library?.canStack != true || library?.activeStack?.partial != false ||
                               library?.activeStack?.number == 1)
             }
+            CommandGroup(after: .toolbar) {
+                AppearancePicker(choice: $appearance)
+            }
             CommandMenu("Settings") {
+                AppearancePicker(choice: $appearance)
+                Divider()
                 Button("Save Preset…") { library?.beginPreset() }
                     .keyboardShortcut(library?.develop == true ? KeyboardShortcut("n", modifiers: [.shift, .command]) : nil)
                     .disabled(projects.busy || library?.current == nil)
@@ -247,6 +254,11 @@ struct Flowstate: App {
                     .keyboardShortcut("m", modifiers: [.option, .shift, .command])
                     .disabled(projects.busy || library?.hasRecipients != true || library?.originalOffline == true)
             }
+        }
+
+        Settings {
+            AppearancePicker(choice: $appearance).pickerStyle(.radioGroup)
+                .padding(Style.margin).preferredColorScheme(.dark)
         }
 
         Window("About flowstate", id: "about") {
@@ -297,6 +309,11 @@ struct Workspace: View {
     @ViewState private var tabbing = false
     @ViewState private var undoCancels = false
     @ViewState private var stageSize = CGSize.zero
+    @Environment(\.workspaceAppearance) private var choice
+    private var appearance: WorkspaceAppearance { lib.develop && !state.full ? choice : .dark }
+    private var overPhoto: Bool {
+        appearance != .dark && state.zoom > 0 && !lib.cropTool && !lib.compare
+    }
     private var state: sg_workspace { lib.workspace }
     @ViewState private var centre = CGPoint(x: 0.5, y: 0.5)
     @ViewState private var secondary = SecondaryPreview()
@@ -526,9 +543,13 @@ struct Workspace: View {
     }
 
     private func workspace(_ layout: WorkspaceLayout, size: CGSize) -> some View {
-        VStack(spacing: 0) {
+        let frame = appearance.frame
+        return VStack(spacing: frame.gap) {
             HStack(spacing: layout.gap) {
-                if layout.left > 0 { leftPanel(layout).focusSection() }
+                if layout.left > 0 {
+                    leftPanel(layout).modifier(PanelSurface(appearance: appearance, overPhoto: overPhoto))
+                        .padding(.leading, frame.edge).focusSection().zIndex(1)
+                }
                 VStack(spacing: 0) {
                     ZStack {
                         // Under a tool, for a click beside its marks.
@@ -562,8 +583,13 @@ struct Workspace: View {
                                 GeometryReader { MaskListPanel(session: lib.masks, stage: $0.size) }
                             }
                         }
-                    if !state.full && state.toolbar { toolbar(layout).focusSection() }
-                }.frame(width: layout.canvas).background(backdrop).clipped()
+                    if !state.full && state.toolbar {
+                        toolbar(layout)
+                            .modifier(PanelSurface(appearance: appearance, overPhoto: overPhoto))
+                            .padding(.horizontal, max(0, frame.gap - layout.gap)).focusSection()
+                    }
+                }.frame(width: layout.canvas).background(backdrop)
+                    .clipShape(Rectangle().inset(by: overPhoto ? -max(size.width, size.height) : 0))
                 if state.inspector, !state.full, let photo = lib.active {
                     DraftContent {
                         Inspector(lib: lib, photo: photo)
@@ -572,14 +598,23 @@ struct Workspace: View {
                         .environment(\.targetAdjustment, { name, value, range, digits in
                             selectedAdjustment = AdjustmentTarget(name: name, value: value, scale: SliderScale(range, digits: digits))
                         })
-                        .frame(width: layout.right).background(Color.panel).clipped().focusSection()
+                        .frame(width: layout.right - frame.edge)
+                        .modifier(PanelSurface(appearance: appearance, overPhoto: overPhoto))
+                        .padding(.trailing, frame.edge).focusSection()
                 }
             }
             if !state.full {
-                status.padding(.horizontal, Style.edge).frame(height: layout.statusHeight)
-                if state.strip, lib.current != nil { filmstrip(layout) }
+                VStack(spacing: 0) {
+                    status.padding(.horizontal, Style.edge).frame(height: layout.statusHeight)
+                    if state.strip, lib.current != nil { filmstrip(layout) }
+                }
+                .modifier(PanelSurface(appearance: appearance, overPhoto: overPhoto, dark: .well))
+                .padding(.horizontal, frame.edge)
             }
         }
+        .padding(.vertical, frame.edge)
+        .background(frame.continuousBackground ? backdrop : Color.well)
+        .clipped()
     }
 
     func leftPanel(_ layout: WorkspaceLayout) -> some View {
@@ -609,7 +644,7 @@ struct Workspace: View {
                         .disabled(!lib.canPaste).help("Paste copied settings (⇧⌘V)")
                 }.buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).frame(height: 41)
             }
-        }.frame(width: layout.left).background(Color.panel).clipped()
+        }.frame(width: layout.left - appearance.frame.edge)
     }
 
     func toolbar(_ layout: WorkspaceLayout) -> some View {
@@ -670,7 +705,6 @@ struct Workspace: View {
         }
         .buttonStyle(ToolButtonStyle()).font(.system(size: Style.body)).controlSize(.small).padding(.horizontal, 6)
         .frame(height: layout.toolbarHeight)
-        .background(Color.panel)
     }
 
     private var scopeTitle: String { lib.scope.title }
@@ -766,7 +800,7 @@ struct Workspace: View {
             }.buttonStyle(ToolButtonStyle()).padding(.trailing, -7)
         }
         .buttonStyle(BareButtonStyle()).lineLimit(1).font(.system(size: 12))
-        .foregroundStyle(Color.quietInk).background(Color.well)
+        .foregroundStyle(Color.quietInk).background(appearance == .dark ? Color.well : .clear)
     }
 
     func stripCell(_ photo: Photo, number: Int, side: CGFloat) -> some View {
@@ -813,8 +847,7 @@ struct Workspace: View {
             }
             .frame(height: layout.stripCell.height)
             .padding(.top, layout.stripGap)
-            .padding(.bottom, layout.stripInset)
-            .background(Color.well)
+            .padding(.bottom, layout.stripInset - appearance.frame.edge)
             .onChange(of: lib.current, initial: true) { _, id in
                 if let index = lib.visibleIndex(id) { proxy.scrollTo(index, anchor: .center) }
             }
@@ -843,6 +876,7 @@ struct Workspace: View {
                                               masks: lib.masking ? lib.masks : nil,
                                               heal: lib.healing ? lib : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil,
+                                              underPanels: overPhoto ? photo : nil,
                                               zoom: lib.cropTool ? 0 : Int(state.zoom), centre: $centre,
                                               toggleZoom: { lib.send(.zoom) })
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -864,7 +898,8 @@ struct Workspace: View {
                         }
                     }
                 }
-                .padding(state.full ? 0 : 14)
+                .padding(.horizontal, state.full || overPhoto ? 0 : appearance.frame.photoInset.width)
+                .padding(.vertical, state.full || overPhoto ? 0 : appearance.frame.photoInset.height)
                 .contentShape(Rectangle())
                 .contextMenu { backgroundMenu }
             } else {

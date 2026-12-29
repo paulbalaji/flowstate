@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- In Develop, choose **Islands** in **Settings** or **View → Appearance** for separate panels on one even grey. At 100% the photo continues behind the controls. **Dark** stays the default.
+
 ### Changed
 
 - iPhone 18 Pro ProRAW photos start closer to the phone’s picture. Bright areas hold more detail when you raise Exposure. Photos you’ve edited and snapshots keep their colours. Auto tone, Auto white balance and the eyedropper use those colours too. When Profile says **(earlier)**, choose **Colour** to use the new starting point without losing other edits. **Reset** also uses the new starting point.
