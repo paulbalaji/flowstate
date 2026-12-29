@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Copy** selects the first new photo as soon as it opens, unless you moved on while the files were copying. You can edit it while the rest open.
 - **Add** reads new photos faster from the internal drive when the selection includes photos already in the project.
 - On Macs with at least 24 GB of memory, **Copy** opens RAWs faster once it has checked the copies on the internal drive.
 - Start with **New Project…** or drop photos, a folder or a card on Projects. Choose where to save the project. Your originals stay in place.

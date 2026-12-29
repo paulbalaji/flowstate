@@ -2438,15 +2438,17 @@ final class Library {
             var added = Set<URL>()
             var failures = plan.failures
             var first: Photo?
+            func showFirst(_ photo: Photo) {
+                guard follow(), comparison == nil, !keepingCandidate, draft == nil, !toolOpen else { return }
+                clearFilters()
+                scope = .all
+                select(photo)
+            }
             defer {
                 if generation == jobGeneration {
                     index()
                     if let first {
-                        if follow() {
-                            clearFilters()
-                            scope = .all
-                            select(first)
-                        }
+                        if reviewing { showFirst(first) }
                         startMonitoring()
                         offerBursts(Array(added), earlier: known.values.map(\.url))
                     }
@@ -2514,8 +2516,13 @@ final class Library {
                     // before the batch has reached the catalogue.
                     guard let photo, added.insert(photo.url).inserted else { return true }
                     if reviewing { reviewed.append(photo); return true }
-                    if first == nil { first = photo }
-                    if added.count == 1 || added.count % 25 == 0 { index() }
+                    if first == nil {
+                        // Follow once, before the remaining copies open. Never
+                        // take the selection back at the end of the batch.
+                        first = photo
+                        index()
+                        showFirst(photo)
+                    } else if added.count % 25 == 0 { index() }
                 } catch is CancellationError { waiting = ready.count - i; return false }
                 catch { failures.append("\(file.path) · \(error.localizedDescription)") }
                 return true
