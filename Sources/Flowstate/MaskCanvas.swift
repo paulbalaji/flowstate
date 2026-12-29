@@ -316,7 +316,6 @@ final class MaskMarksView: NSView {
     private func path(_ points: [CGPoint]) -> NSBezierPath {
         let path = NSBezierPath()
         var drawing = false
-        var sample: CGPoint?
         // Far outside the view nothing shows, and huge coordinates slow the drawing down.
         let near = bounds.insetBy(dx: -4 * bounds.width - 100, dy: -4 * bounds.height - 100)
         for point in points {

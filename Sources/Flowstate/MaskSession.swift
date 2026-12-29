@@ -107,6 +107,7 @@ final class MaskSession {
             announce("Click or drag to sample a colour. Use the arrow keys and Return.")
         } else {
             stopPicking()
+            guard self.mode != mode else { return }
             send(.limit(mask: mask, mode == .brightness ? MaskLimit() : nil))
             (shaped, quiet) = (true, false)
         }
