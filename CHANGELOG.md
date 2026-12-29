@@ -19,7 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
-- **Include edits for Lightroom** in Export. 0.10.0 is the last version that writes these edits. Copies you exported earlier stay as they are. To take a finished photo into any editor, export a 16-bit TIFF.
+- **Include edits for Lightroom** in Export. 0.10.0 is the last version that writes these edits. Copies you exported earlier stay as they are. With Original RAW, you can now tick **Include corrected capture time**. It’s off by default, even in earlier presets. To take a finished photo into any editor, export a 16-bit TIFF.
 
 ### Fixed
 

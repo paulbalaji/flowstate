@@ -13,16 +13,16 @@ package struct LightroomCopy {
             </x:xmpmeta>
             """)
         guard let root = document.rootElement(), let rdf = root.children?.first as? XMLElement else { throw Self.unreadable }
-        let written = try Self.addMetadata(photo, data, to: rdf)
-        guard photo.format == "DNG" else {
+        let dng = photo.format == "DNG"
+        guard let digest = dng ? photo.dngDigest ?? Imaging.dngDigest(photo.url, data) : photo.digest else { throw Self.unreadable }
+        let written = try Self.addMetadata(photo, data, digest: digest, to: rdf)
+        guard dng else {
             raw = data
             sidecar = Data(root.xmlString(options: [.nodeCompactEmptyElement]).utf8)
             return
         }
         // ImageIO would write the DNG again. Only the directory of its metadata changes here.
         sidecar = nil
-        guard let image = CGImageSourceCreateWithData(data as CFData, Imaging.referenceOptions(photo.url)),
-              let orientation = Photo.orientation(image), let shown = UInt16(exactly: orientation) else { throw Self.unreadable }
         let copy = try data.withUnsafeBytes { bytes in
             let original = bytes.bindMemory(to: UInt8.self).baseAddress
             var size = 0
@@ -31,7 +31,7 @@ package struct LightroomCopy {
             var xml = Data("<?xpacket begin=\"\u{FEFF}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n".utf8)
             xml += Data(root.xmlString(options: [.nodeCompactEmptyElement]).utf8) + Data("\n<?xpacket end=\"w\"?>".utf8)
             let copy = xml.withUnsafeBytes {
-                sg_dng_embed(original, bytes.count, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, shown, &size)
+                sg_dng_embed(original, bytes.count, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, &size)
             }
             guard let copy else { throw Self.unreadable }
             return Data(bytesNoCopy: copy, count: size, deallocator: .custom { pointer, count in
@@ -39,14 +39,14 @@ package struct LightroomCopy {
             })
         }
         // Blanking the old metadata must never reach into the picture.
-        guard Imaging.dngDigest(photo.url, copy) == photo.dngDigest else { throw Self.unreadable }
+        guard Imaging.dngDigest(photo.url, copy) == digest else { throw Self.unreadable }
         raw = copy
     }
 
     private static let unreadable = Failure("The metadata in this DNG can’t be updated safely.")
 
     /// Returns the names it wrote, each with its namespace.
-    private static func addMetadata(_ photo: Photo, _ original: Data, to rdf: XMLElement) throws -> Set<String> {
+    private static func addMetadata(_ photo: Photo, _ original: Data, digest: String, to rdf: XMLElement) throws -> Set<String> {
         let metadata = XMLElement(name: "rdf:Description")
         metadata.setAttributesWith(["rdf:about": ""])
         let spaces = [
@@ -70,7 +70,7 @@ package struct LightroomCopy {
             property.stringValue = value
             metadata.addChild(property)
         }
-        try add("\(writer):Original", [photo.format == "DNG" ? photo.dngDigest : photo.digest].compactMap(\.self))
+        try add("\(writer):Original", [digest])
         // Only a correction. XMP says that a time without a zone has an unknown one, so it stays out unless the camera recorded it.
         if photo.correctedCapture != nil, let time = photo.deliveryTime(raw: original) {
             func date(_ key: CFString, _ fraction: CFString, _ zone: CFString) -> [String] {
@@ -91,7 +91,6 @@ package struct LightroomCopy {
 
     /// What flowstate itself wrote: the photo it belongs to and a corrected capture time.
     private struct Own { let original, time: String? }
-    private struct Beside { let own: Own? }
 
     /// Nil for XMP from any other app.
     private static func own(_ xmp: Data) -> Own? {
@@ -120,8 +119,8 @@ package struct LightroomCopy {
     /// Whether replacing this file would take edits with it. Every other RAW keeps them in an XMP file, which stays.
     static func holdsEdits(_ url: URL) -> Bool {
         guard url.pathExtension.lowercased() == "dng", let dng = try? Data(contentsOf: url),
-              let xmp = packet(inside: dng), let (ours, nodes) = try? descriptions(in: xmp) else { return false }
-        return ours || nodes.contains { node in
+              let xmp = packet(inside: dng), let nodes = try? descriptions(in: xmp) else { return false }
+        return nodes.contains { node in
             ((node.attributes ?? []) + (node.children ?? [])).contains(where: isEdit)
         }
     }
@@ -138,20 +137,25 @@ package struct LightroomCopy {
         let folder = open(raw.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard folder >= 0 else { return nil }
         defer { close(folder) }
-        return (try? settings(for: raw.lastPathComponent, in: folder))?.own
+        guard let name = try? settings(for: raw.lastPathComponent, in: folder) else { return nil }
+        return readSettings(name, in: folder)
     }
 
     /// The XMP file that Lightroom would pair with a RAW of this name. Nil if there is none.
-    private static func settings(for raw: String, in directory: Int32) throws -> Beside? {
+    private static func settings(for raw: String, in directory: Int32) throws -> String? {
         for ext in ["xmp", "XMP"] {
             let name = (raw as NSString).deletingPathExtension + "." + ext
             guard try exists(name, in: directory) else { continue }
-            let fd = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-            guard fd >= 0 else { return Beside(own: nil) }
-            let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-            return Beside(own: (try? file.read(upToCount: 8 << 20)).flatMap(own))
+            return name
         }
         return nil
+    }
+
+    private static func readSettings(_ name: String, in directory: Int32) -> Own? {
+        let fd = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        return (try? file.read(upToCount: 8 << 20)).flatMap(own)
     }
 
     /// The corrected capture time in a copy that flowstate wrote of this photo. Times from other apps could be in another zone, so they don't count.
@@ -171,11 +175,11 @@ package struct LightroomCopy {
     /// so only the photo's own may be. An XMP file is never replaced or removed, as it can hold the only copy of its edits.
     static func obstacle(_ name: String, for photo: Photo, in directory: Int32) throws -> String? {
         guard (name as NSString).pathExtension.lowercased() != "dng", let found = try settings(for: name, in: directory) else { return nil }
-        guard let own = found.own else { return "An XMP file from another app already has this name." }
+        guard let own = readSettings(found, in: directory) else { return "An XMP file from another app already has this name." }
         return own.original == photo.digest ? nil : "An XMP file with another photo’s edits already has this name."
     }
 
-    private static func descriptions(in data: Data) throws -> (Bool, [XMLElement]) {
+    private static func descriptions(in data: Data) throws -> [XMLElement] {
         var previous = data
         while previous.last == 0 { previous.removeLast() }
         guard let xml = String(data: previous, encoding: .utf8), !xml.contains("<!DOCTYPE"), !xml.contains("<!ENTITY"),
@@ -184,12 +188,11 @@ package struct LightroomCopy {
         let rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
         let graph = root.localName == "RDF" ? root : root.elements(forLocalName: "RDF", uri: rdf).first
         guard let descriptions = graph?.elements(forLocalName: "Description", uri: rdf), !descriptions.isEmpty else { throw unreadable }
-        return (root.attribute(forName: "x:xmptk")?.stringValue == writer, descriptions)
+        return descriptions
     }
 
     private static func merge(_ data: Data, into rdf: XMLElement, except written: Set<String>) throws {
-        let (_, descriptions) = try descriptions(in: data)
-        for node in descriptions {
+        for node in try descriptions(in: data) {
             for field in (node.attributes ?? []) + (node.children ?? []) {
                 if written.contains((field.uri ?? "") + (field.localName ?? "")) { field.detach() }
             }

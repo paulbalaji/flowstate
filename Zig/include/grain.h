@@ -191,7 +191,7 @@ const char *sg_preset_key(const sg_preset *preset, bool applied, size_t index);
 void sg_preset_release(sg_preset *preset);
 // Borrowed packet (size zero if absent), then an owned copy with embedded XMP.
 const uint8_t *sg_dng_packet(const uint8_t *bytes, size_t len, size_t *size);
-uint8_t *sg_dng_embed(const uint8_t *bytes, size_t len, const uint8_t *xml, size_t n, uint16_t orientation, size_t *size);
+uint8_t *sg_dng_embed(const uint8_t *bytes, size_t len, const uint8_t *xml, size_t n, size_t *size);
 
 // Upright opaque ProPhoto RGBA16. Supply output dimensions from
 // sg_develop_size and space for width * height * 4 codes. Exposure and
@@ -316,7 +316,7 @@ int32_t sg_rgb_reduce(const void *context,
 
 // A file from a supported camera whose picture is cut short.
 bool sg_raw_damaged(const uint8_t *bytes, size_t len);
-bool sg_dng_digest(const uint8_t *bytes, size_t len, uint16_t orientation, uint8_t out[32]);
+bool sg_dng_digest(const uint8_t *bytes, size_t len, uint8_t out[32]);
 
 bool sg_r6_dimensions(const uint8_t *bytes, size_t len, size_t *width, size_t *height);
 const char *sg_iphone_profile_model(const uint8_t *bytes, size_t len);
