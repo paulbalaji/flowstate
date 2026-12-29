@@ -480,9 +480,12 @@ package actor Imaging {
 
     static func exists(_ url: URL?) -> Bool { url.map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
 
-    nonisolated func previousRAWFile(_ key: PreviewKey?) -> URL? {
+    // Earlier iPhone JPEG XL renders can be nearly black. Their presence still
+    // calls for a redraw, but only the embedded camera JPEG is safe to display.
+    nonisolated func previousRAWFile(_ key: PreviewKey?, forDisplay: Bool = false) -> URL? {
         guard let key, key.decoder == "raw2" || key.decoder == "raw3" else { return nil }
         if key.decoder == "raw3" {
+            if forDisplay { return nil }
             let prior = file(PreviewKey(digest: key.digest, version: key.version, decoder: "raw2", picture: key.picture))
             if Self.exists(prior) { return prior }
         }
@@ -499,7 +502,7 @@ package actor Imaging {
     nonisolated func savedFile(_ key: PreviewKey?, of photo: Photo) -> URL? {
         guard let key else { return nil }
         let url = file(key)
-        guard !Self.exists(url), let earlier = previousRAWFile(key), Self.exists(earlier), cannotDraw(photo) else { return url }
+        guard !Self.exists(url), let earlier = previousRAWFile(key, forDisplay: true), Self.exists(earlier), cannotDraw(photo) else { return url }
         return earlier
     }
 

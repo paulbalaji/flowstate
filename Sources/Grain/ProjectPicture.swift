@@ -141,7 +141,7 @@ extension Imaging {
                 let every = versions.flatMap { version in
                     keys.map { PreviewKey(digest: $0.digest, version: version, decoder: $0.decoder, picture: $0.picture) }
                 }
-                return every.flatMap { [file($0), previousRAWFile($0)] }.compactMap(\.self) + keys.prefix(1).compactMap(file)
+                return every.flatMap { [file($0), previousRAWFile($0, forDisplay: true)] }.compactMap(\.self) + keys.prefix(1).compactMap(file)
             }
             // Until the grid has shown an edit, the photo before it stands in.
             let unedited = files([Self.key(photo, "grid"), Self.key(photo, "embedded")])

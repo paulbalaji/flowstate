@@ -168,6 +168,7 @@ package struct PreviewKey: Hashable, Sendable {
         guard parts.count == 4, parts[0].first == "v", let found = Int(parts[0].dropFirst()), found <= version,
               found < 3 || parts[2] == "none"
         else { return nil }
+        if decoder == "raw3", parts[1] != decoder { return nil }
         if let profile, !parts[2].hasPrefix(Self.token(profile) + "_") { return nil }
         return found
     }

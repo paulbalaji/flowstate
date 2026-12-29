@@ -19,6 +19,23 @@ extension Checks {
         let batch = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: [])
         let added = try await engine.reference(batch.list([source])[0])
         try manager.removeItem(at: source)
+        // The camera JPEG is still right even if 0.8.1 drew the RAW nearly black.
+        var phone = try cameraRecord(added, camera: "iPhone 18 Pro", url: folder.appending(path: "away.dng"))
+        phone.edits = phone.initialEdits
+        let embedded = cache.appending(path: previewFile(phone, "embedded"))
+        try bytes.write(to: embedded)
+        guard let wall = try engine.projectPicture([phone]) else { throw Failure("Missing camera picture") }
+        let stale = previewFile(phone, "grid").replacingOccurrences(of: ".raw3.", with: ".raw2.")
+        try fixture(at: cache.appending(path: stale), stripes: false)
+        guard let proxy = engine.engineProxy(phone) else { throw Failure("Missing RAW preview name") }
+        try fixture(at: URL(fileURLWithPath: proxy.path.replacingOccurrences(of: ".raw3.", with: ".raw2.")), stripes: false)
+        let phoneReader = Imaging(previews: cache)
+        let tileFromPhone = try await phoneReader.thumbnail(phone)
+        let fitFromPhone = try await phoneReader.load(phone, edge: 2048)
+        let cover = try phoneReader.projectPicture([phone])
+        try expect(tileFromPhone.source == .camera && fitFromPhone.source == .offline && cover?.key == wall.key,
+                   "an offline iPhone RAW shows the camera picture in Grid, Loupe and Projects instead of the 0.8.1 rendering")
+
         let disconnected = Imaging(previews: cache)
         let grid = try await disconnected.thumbnail(added)
         let saved = try await disconnected.load(added, edge: 2048)
