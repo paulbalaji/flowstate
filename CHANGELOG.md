@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Brush starts faster with Follow edges off. On RAW photos, sliders at Fit respond faster after painting and moving a Heal pin takes less time when other repairs are separate.
+- Brush starts faster with Follow edges off. Painting over a photo with a gradient updates the picture faster. On RAW photos, sliders at Fit respond faster after painting and moving a Heal pin takes less time when other repairs are separate.
 - In Heal, dragging Threshold with Show Spots on updates the overlay faster.
 - Start with **New Project…** or drop photos, a folder or a card on Projects. Choose where to save the project. Your originals stay in place.
 - Earlier photos you added without naming a project are in **Photos.flowstate** in `~/Pictures/flowstate`, with **Photos Backup.flowstate** beside it. You’ll see a message if the move takes a moment. If the name is taken, look for **Photos 2**. If flowstate can’t write to Pictures, both files go in your home folder.
