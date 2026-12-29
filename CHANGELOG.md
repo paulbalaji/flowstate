@@ -26,9 +26,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Lightroom catalogue imports now follow the orientation of turned and mirrored photos, including their crops and offsets. They keep turns made in Classic when the original is available and crops that reach the edge of the photo.
 - Saved presets, Lightroom presets and copied settings now keep each photo’s framing when a change to Rotate, Scale or offsets would zoom in to fill the corners. Scale below 100 now works when all four corners of the crop fit.
 - **Try** keeps the existing crop when it skips a turn. With **Auto Sync**, turning a selection inside or outside Crop turns each photo by the same amount or tells you which settings were left out. A missing original no longer hides that notice.
-
-### Fixed
-
 - You can type as soon as a name or folder field opens. A quick Backspace after Return edits the mask name instead of deleting the mask.
 - An error keeps your selection and any letter you’re composing. Even if you click the message, Backspace edits the text after you dismiss it.
 - Switching photos or masks, returning to Library and opening Save Preset keep the mask name you typed on the original photo.
