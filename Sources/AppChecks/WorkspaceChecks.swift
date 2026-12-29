@@ -4312,7 +4312,8 @@ func checkMixedDeliveries(_ root: URL) throws {
     let quit = try catalogue.savedPhotos()[2].edits.framing
     drag(.move, 20, 0)
     projects.showWall()
-    guard projects.showsWall, try catalogue.savedPhotos()[2].edits.framing != quit else { throw Failure("Showing the projects lost the crop") }
+    try waitFor("Projects did not open after saving the crop") { projects.showsWall }
+    guard try catalogue.savedPhotos()[2].edits.framing != quit else { throw Failure("Showing the projects lost the crop") }
     projects.closeWall()
     try key("r")
     drag(.move, -50, 0)
@@ -4445,7 +4446,9 @@ func checkMixedDeliveries(_ root: URL) throws {
         undo.undo()
         guard lib.photos.map(\.edits) == before else { throw Failure("Undo detail reset") }
         undo.redo()
-        guard lib.photos.map(\.edits) == after else { throw Failure("Redo detail reset") }
+        guard lib.photos.map(\.edits) == after, try catalogue.savedPhotos().map(\.edits) == after else {
+            throw Failure("Redo detail reset")
+        }
     }
 }
 
