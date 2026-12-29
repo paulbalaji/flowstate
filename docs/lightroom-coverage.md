@@ -14,7 +14,7 @@ Keep Lightroom for a full catalogue migration, imported masks, removing larger o
 | Avoid duplicates | Compares whole files on copy | Files that differ only in metadata |
 | Follow moved files [#11](https://github.com/paulbalaji/flowstate/issues/11) | Locate one original, a selection or a whole tracked folder | Network drives [#4](https://github.com/paulbalaji/flowstate/issues/4) |
 | Work offline [#4](https://github.com/paulbalaji/flowstate/issues/4) | Saved previews up to 2048 px. Export needs the original | A chosen offline set |
-| Back up | A verified copy of a project, a JSON export and [edits for Lightroom](#edits-for-lightroom) | Scheduled backups, reading edits from sidecars |
+| Back up | A verified copy of a project and a JSON export | Scheduled backups, reading edits from sidecars |
 
 Not planned: tethered shooting.
 
@@ -52,7 +52,7 @@ Not planned: merging HDR or panoramas.
 
 ### Preset mapping
 
-[preset.zig](../Zig/preset.zig) has one table with the name and range of each slider, for reading and writing. It reads XMP presets and literal legacy `.lrtemplate` tables, and never runs Lua. The arrow beside a preset lists what it changes, adapts and skips. The less obvious rules:
+[preset.zig](../Zig/preset.zig) reads XMP presets and literal legacy `.lrtemplate` tables, and never runs Lua. The arrow beside a preset lists what it changes, adapts and skips. The less obvious rules:
 
 - **Crop and rotation.** Fit a copied crop to the recipient before checking its turn, Rotate, Scale and offsets together. If the turn needs extra zoom, keep the previous crop exactly as it was.
 - **A setting that is left out keeps its value.** Zero resets it. In a catalogue the settings describe the whole photo, so a missing colour noise reduction amount there means zero.
@@ -99,32 +99,7 @@ Scripts/zig.sh render -- --relink Shoot.flowstate /old/IMG_01.dng /new/Selects/I
 
 A RAW copy keeps all its metadata, including the location. Not planned: publishing services, proof galleries, books and print layouts.
 
-### Edits for Lightroom
-
-**Experimental** ([#137](https://github.com/paulbalaji/flowstate/issues/137)). Original RAW can include settings for process 15.4. A proprietary RAW gets an XMP file with the same name, a DNG carries the XMP inside. The picture data in a DNG stays where it was, and the export stops if anything but the orientation tag changed. It refuses the folder of the original and replaces nothing. Lightroom pairs an XMP file with a RAW by name alone, so a RAW without edits can't take the name of somebody else's XMP either.
-
-| What | In Lightroom |
-|---|---|
-| Sliders | Whole numbers, except Exposure to 0.01 and Radius to 0.1 |
-| Point curves | Rounded to 256 steps |
-| Colour, Monochrome | Adobe Standard, in colour or black and white. Adobe Standard v2 on the Leica Q3 |
-| Linear and radial gradients | Add and Subtract. An intersection subtracts the inverse, which changes the edge of an inverted linear gradient a little |
-| Masks with Brush, Subject, Hue or a group | Left out whole |
-| Several glows | The first in the menu's order |
-| Grain type | Standard |
-| Transform | Left out. A crop made with it stays, and the summary says to check it |
-| Heal, flags, collections, snapshots, history | Left out |
-
-Classic 16.1 opened copies from all seven cameras. Crops landed within 0.3 px at 3000 px. What we learnt:
-
-- `ConvertToGrayscale` has to be inside the look as well as outside it. Otherwise Monochrome opens in colour.
-- Classic drops the matrix of Guided Upright, and its Vertical and Horizontal moved corners up to 300 px from ours ([#148](https://github.com/paulbalaji/flowstate/issues/148)). That is why Transform is left out.
-- A look named Adobe Color without its table changes no pixel, so we write none.
-- Classic read `xmpDM:pick` as no flag, so we write none.
-
-A corrected capture time goes into `exif:DateTimeOriginal` and `photoshop:DateCreated`, with a zone only if the camera recorded one. The XMP names its original by a digest, so a time meant for another photo is ignored when the copy comes back. Edits don't come back through Add. Clearing Credit, Copyright or Keywords also removes what another app wrote in a DNG's XMP. Credit in the RAW's own data can't be removed.
-
-[LightroomChecks.swift](../Sources/Checks/LightroomChecks.swift) writes every setting at its ends and between, reads it back as a catalogue would be read and compares. Field names must match [files that Lightroom saved](../Sources/Checks/LightroomSaved.swift). Public DNGs in `.build/samples` go through at every turn. Without them that check is skipped.
+To take a finished photo into another editor, export a 16-bit TIFF. The project keeps the individual edits. Importing Lightroom catalogues and presets still works.
 
 ## Mac shortcuts
 

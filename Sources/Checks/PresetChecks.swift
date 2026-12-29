@@ -113,6 +113,31 @@ extension Checks {
                    "XMP and catalogue settings yield identical global edits and omissions")
     }
 
+    private static func catalogueGeometry(_ url: URL) throws {
+        let xml = """
+        <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+          <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:ProcessVersion="15.4"
+            c:CropLeft="0.125" c:CropTop="0.25" c:CropRight="0.625" c:CropBottom="0.75" c:Exposure2012="1.25">
+            <c:MaskGroupBasedCorrections><r:Seq><r:li c:What="Correction" c:CorrectionName="Sky" c:LocalExposure2012="-0.25">
+              <c:CorrectionMasks><r:Seq><r:li c:What="Mask/Gradient" c:ZeroX="0.5" c:ZeroY="0.6" c:FullX="0.5" c:FullY="0.1"/></r:Seq></c:CorrectionMasks>
+            </r:li></r:Seq></c:MaskGroupBasedCorrections>
+          </r:Description>
+        </r:RDF>
+        """
+        for (orientation, centre) in [(1, 2250.0), (3, 3750), (6, 2250), (8, 3750)] {
+            let sideways = orientation >= 6
+            let size = sideways ? CGSize(width: 4000, height: 6000) : CGSize(width: 6000, height: 4000)
+            let preset = try Preset(url: url, data: Data(xml.utf8), source: SG_CATALOGUE, width: 6000, height: 4000, orientation: orientation)
+            var edits = Edits()
+            preset.apply(to: &edits, raw: true)
+            let frame = edits.cropFrame(photo: size)
+            let masks = try edits.masks.map { try MaskSet($0).items(width: 600, height: 400) } ?? []
+            try expect(edits.exposure == 1.25 && masks.map(\.name) == ["Sky"] && frame.size.width == size.width / 2 &&
+                       frame.size.height == size.height / 2 && (sideways ? frame.centre.y : frame.centre.x) == centre,
+                       "catalogue XMP keeps its mask and crop with orientation \(orientation)")
+        }
+    }
+
     static func presetChecks(_ photo: Photo, engine: Imaging) async throws {
         try legacyChecks()
         try maskPresetChecks()
@@ -139,7 +164,7 @@ extension Checks {
         </x:xmpmeta>
         """
         try pairedSettings(fixture)
-        try lightroomRoundTrips(fixture, photo: photo)
+        try catalogueGeometry(fixture)
         try Data(xml.utf8).write(to: fixture)
         try Data("ignored".utf8).write(to: folder.appending(path: "notes.txt"))
         let scan = Preset.discover(in: [root, fixture])

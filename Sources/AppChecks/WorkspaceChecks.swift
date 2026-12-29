@@ -404,7 +404,7 @@ extension Catalogue {
     check("marks for photos an export did not write") { try checkExportMarks(root) }
     check("After export keeps the chosen app in settings and presets") { try checkAfterExport() }
     check("Return exports from Develop with the name on screen and keeps zoom") { try checkQuickExport(root) }
-    check("Export with edits for Lightroom keeps both files of a photo and its virtual copy, and Escape saves nothing") { try checkLightroomExport(root) }
+    check("Original RAW keeps both copies unchanged, Escape saves nothing and Replace keeps the previous file without a Trash") { try checkRawExport(root) }
 }
 
 @MainActor private func checkThirdPart(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
@@ -2845,11 +2845,10 @@ private struct LateField: View {
     return true
 }
 
-/// The tick in Export, with the mouse and the keyboard.
-@MainActor private func checkLightroomExport(_ root: URL) throws -> Bool {
+@MainActor private func checkRawExport(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
-    let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Lightroom", directoryHint: .isDirectory)
-    let folder = base.appending(path: "Copies", directoryHint: .isDirectory), tick = "Include edits for Lightroom"
+    let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "RawExport", directoryHint: .isDirectory)
+    let folder = base.appending(path: "Copies", directoryHint: .isDirectory)
     try manager.createDirectory(at: folder, withIntermediateDirectories: true)
     let first = base.appending(path: "first.jpg"), jpeg = try workspaceJPEG()
     try jpeg.write(to: first)
@@ -2861,17 +2860,11 @@ private struct LateField: View {
     var copy = raw
     copy.virtualCopy = "Second"
     copy.edits.exposure = -1
-    var film = FinishingEdits()
-    (film.grain, film.grainType, film.vertical) = (20, .coarse, 10)
-    copy.edits.finishing = film
     copy.edits.crop = .square
     let stage = try Stage(base.appending(path: "Project"), photo: first, others: [raw, copy]), lib = stage.lib
     defer { stage.close(); lib.previousExport = nil }
     lib.selected = [raw.id, copy.id]
     func names() throws -> [String] { try manager.contentsOfDirectory(atPath: folder.path).sorted() }
-    func exposure(_ name: String) throws -> String? {
-        try XMLDocument(contentsOf: folder.appending(path: name)).nodes(forXPath: "//@*[local-name()='Exposure2012']").first?.stringValue
-    }
     var options = ExportOptions()
     (options.format, options.conflict) = (.raw, .replace)
     var plan: Result<DeliveryBatch.Previous, Error>?
@@ -2883,12 +2876,11 @@ private struct LateField: View {
     lib.previousExport = try plan?.get()
     func open() throws {
         try stage.click(Page.export.rawValue)
-        try waitFor("Export does not offer the last folder: \(stage.spoken.texts)") { stage.spoken.texts.contains(folder.folderLabel) && stage.spoken.contains(tick) }
+        try waitFor("Export does not offer the last folder: \(stage.spoken.texts)") { stage.spoken.texts.contains(folder.folderLabel) }
     }
     try open()
-    try stage.click(tick)
     try stage.key(53, "\u{1b}")
-    guard lib.sheet == nil, try names().isEmpty, lib.previousExport?.options.includeLightroomEdits == false else { throw Failure("Escape saved the tick or wrote a file") }
+    guard lib.sheet == nil, try names().isEmpty else { throw Failure("Escape wrote a file") }
 
     try open()
     try waitFor("Export is not ready: \(stage.spoken.texts)") {
@@ -2897,25 +2889,11 @@ private struct LateField: View {
     try stage.click("Export 2 photos")
     try waitFor("Export did not start: \(stage.spoken.texts) \(lib.error ?? "")") { lib.sheet == nil }
     try waitFor("Export did not finish") { lib.job == nil }
-    let written = ["raw-2.CR3", "raw-2.xmp", "raw.CR3", "raw.xmp"]
-    guard try names() == written, try exposure("raw.xmp") == "1", try exposure("raw-2.xmp") == "-1",
-          lib.previousExport?.options.writesLightroomEdits == true, lib.previousExport?.options.conflict == .skip,
-          lib.exportSummary?.title == "Exported for Lightroom", lib.exportSummary?.details == ["Left out · Transform · raw-2.CR3", "Changed · Grain uses the Standard type · raw-2.CR3",
-                                         "Changed · Check the crop, which was made with Transform on · raw-2.CR3"] else {
-        throw Failure("Export wrote \(try names()), \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
-    }
-    try stage.click("Exported for Lightroom")
-    try stage.click("Done")
-    // The saved choice comes back with Export Again, which leaves what is there.
-    try Data([1]).write(to: folder.appending(path: "raw.xmp"))
-    lib.exportAgain()
-    try waitFor("Export Again did not finish") { lib.job == nil }
-    guard try names() == written, try Data(contentsOf: folder.appending(path: "raw.xmp")) == Data([1]), try Data(contentsOf: raw.url) == bytes,
-          lib.exportSummary?.title == "Nothing exported" else { throw Failure("Export Again changed files: \(lib.exportSummary?.title ?? "no summary")") }
-    try stage.click("Nothing exported")
-    try stage.click("Done")
+    guard try names() == ["raw-2.CR3", "raw.CR3"],
+          try Data(contentsOf: folder.appending(path: "raw.CR3")) == bytes,
+          try Data(contentsOf: folder.appending(path: "raw-2.CR3")) == bytes,
+          try Data(contentsOf: raw.url) == bytes else { throw Failure("Original RAW changed the files") }
 
-    // No edits go along here, so Lightroom is no part of it, even when a drive without a Trash keeps the previous file.
     let plain = base.appending(path: "Plain", directoryHint: .isDirectory)
     try manager.createDirectory(at: plain, withIntermediateDirectories: true)
     try Data([2]).write(to: plain.appending(path: "raw.CR3"))

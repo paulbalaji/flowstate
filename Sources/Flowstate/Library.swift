@@ -2950,8 +2950,7 @@ final class Library {
         let stopped = missing.count { $0.reason == nil }
         let groups = Dictionary(grouping: missing) { $0.reason ?? "Cancelled before export finished." }
         let warnings = results.flatMap(\.recordFailures)
-        let lightroom = LightroomNotes.summary(results.flatMap(\.lightroom))
-        var details = warnings + lightroom + skipped
+        var details = warnings + skipped
         let count = batch.options.format == .both ? (written == 1 ? "1 file" : "\(written) files") : photoCountLabel(written)
         status = "\(count) exported"
         if !skipped.isEmpty { status += "  ·  \(skipped.count) skipped" }
@@ -2979,7 +2978,7 @@ final class Library {
                 else if Task.isCancelled { details.append("Exported · " + url.lastPathComponent) }
             }
         }
-        if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, lightroom.isEmpty, !handoffFailed, written > 0,
+        if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, !handoffFailed, written > 0,
            !results.contains(where: \.retainedPrevious) {
             exportedFolder = batch.folder
             if sheet == .export {
@@ -2995,7 +2994,7 @@ final class Library {
             status = skipped.count == 1 ? "1 photo skipped" : "\(skipped.count) files skipped"
         } else if !skipped.isEmpty { title = "Some files skipped" }
         else if !warnings.isEmpty { title = "Exported with warnings" }
-        else { title = lightroom.isEmpty ? "Exported" : "Exported for Lightroom" }
+        else { title = "Exported" }
         let summary = ExportSummary(title: title, batch: batch, counts: status,
                                     groups: groups.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
                                     details: details, retry: batch.retry(results))
