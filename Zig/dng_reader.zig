@@ -327,23 +327,13 @@ fn rgbFrame(raw: Ifd, g: Geometry) ![]Camera {
     const bits = depths[0];
     if (bits < 8 or bits > 16 or bits != depths[1] or bits != depths[2]) return error.UnsupportedBitDepth;
     if (raw.find(339) != null and !try raw.matches(339, &.{ 1, 1, 1 })) return error.UnsupportedSampleFormat;
-    if (raw.find(50713) != null and !try raw.matches(50713, &.{ 1, 1 })) return error.UnsupportedBlackPattern;
     try raw.optionalOpcodes(51008);
     const limit = @as(usize, 1) << @intCast(bits);
     const table = if (raw.find(50712) != null) try raw.read(50712, 3, @intCast(limit)) else null;
     const white: [3]usize = if (raw.find(50717) != null) try integers(raw, 50717, 3) else @splat(limit - 1);
-    var black: [3]f64 = @splat(0);
-    if (raw.find(50714)) |row| {
-        if (dng.short(row[2..], raw.order) == 5) black = try ratios(raw, 50714, 3) else {
-            for (&black, try integers(raw, 50714, 3)) |*v, b| v.* = @floatFromInt(b);
-        }
-    }
-    var span: [3]f64 = undefined;
-    for (&span, white, black) |*v, w, b| {
-        if (w > 65535 or (table == null and w >= limit)) return error.InvalidWhiteLevel;
-        v.* = @as(f64, @floatFromInt(w)) - b;
-        if (v.* < 1) return error.InvalidBlackLevel;
-    }
+    for (white) |w| if (w > 65535 or (table == null and w >= limit)) return error.InvalidWhiteLevel;
+    const black = try Black(3).read(raw, g, white);
+    defer black.deinit();
     const camera = try allocator.alloc(Camera, g.width * g.height);
     defer allocator.free(camera);
     try unpack(raw, g, bits, 3, @ptrCast(camera));
@@ -353,7 +343,7 @@ fn rgbFrame(raw: Ifd, g: Geometry) ![]Camera {
         for (src, 0..) |p, x| for (p, 0..) |code, c| {
             if (code >= limit) return error.InvalidSample;
             const v = if (table) |lut| dng.short(lut[2 * @as(usize, code) ..], raw.order) else code;
-            active[y * g.w + x][c] = warp.quantize((@as(f64, @floatFromInt(v)) - black[c]) * 65535 / span[c]);
+            active[y * g.w + x][c] = black.linear(x, y, c, v);
         };
     }
     var second = try Opcodes.init(raw, 51009);
@@ -365,20 +355,83 @@ fn rgbFrame(raw: Ifd, g: Geometry) ![]Camera {
     return crop(raw, g, active);
 }
 
-fn blackLevels(raw: Ifd) ![4]f64 {
-    const dims = if (raw.find(50713) != null) try integers(raw, 50713, 2) else [2]usize{ 1, 1 };
-    if (dims[0] != dims[1] or (dims[0] != 1 and dims[0] != 2)) return error.UnsupportedBlackPattern;
-    const tag = raw.find(50714) orelse return @splat(0);
-    inline for (.{ 1, 4 }) |n| if (n == dims[0] * dims[1]) {
-        const rational = dng.short(tag[2..], raw.order) == 5;
-        const levels = if (rational) try ratios(raw, 50714, n) else blk: {
-            var result: [n]f64 = undefined;
-            for (&result, try integers(raw, 50714, n)) |*v, code| v.* = @floatFromInt(code);
-            break :blk result;
-        };
-        return if (n == 1) @splat(levels[0]) else levels;
+// DNG 1.7.1 p. 99. Every CFA site shares one sample plane. Linear RGB
+// has three planes. A pedestal varies locally but its plane's scale does not.
+fn Black(comptime planes: usize) type {
+    return struct {
+        const Self = @This();
+        const Levels = [planes]f64;
+        levels: [4]Levels = @splat(@splat(0)),
+        span: Levels = undefined,
+        columns: []f64 = &.{},
+        rows: []f64 = &.{},
+
+        fn deltas(raw: Ifd, tag: u16, count: usize) ![]f64 {
+            if (raw.find(tag) == null) return &.{};
+            const data = try raw.read(tag, 10, @intCast(count));
+            const values = try allocator.alloc(f64, count);
+            errdefer allocator.free(values);
+            for (values, 0..) |*v, i| {
+                const n: i32 = @bitCast(dng.word(data[8 * i ..], raw.order));
+                const d: i32 = @bitCast(dng.word(data[8 * i + 4 ..], raw.order));
+                if (d <= 0) return error.InvalidRatio;
+                v.* = @as(f64, @floatFromInt(n)) / @as(f64, @floatFromInt(d));
+            }
+            return values;
+        }
+
+        fn maxima(values: []const f64) [2]f64 {
+            if (values.len == 0) return @splat(0);
+            var result = values[0..2].*;
+            for (values, 0..) |v, i| result[i & 1] = @max(result[i & 1], v);
+            return result;
+        }
+
+        fn read(raw: Ifd, g: Geometry, white: [planes]usize) !Self {
+            var self = Self{};
+            errdefer self.deinit();
+            const dims = if (raw.find(50713) != null) try integers(raw, 50713, 2) else [2]usize{ 1, 1 };
+            for (dims) |v| if (v == 0 or v > 2) return error.UnsupportedBlackPattern;
+            if (raw.find(50714)) |tag| {
+                inline for (.{ 1, 2, 4 }) |sites| if (sites == dims[0] * dims[1]) {
+                    const n = sites * planes;
+                    const values = if (dng.short(tag[2..], raw.order) == 5) try ratios(raw, 50714, n) else blk: {
+                        var result: [n]f64 = undefined;
+                        for (&result, try integers(raw, 50714, n)) |*v, b| v.* = @floatFromInt(b);
+                        break :blk result;
+                    };
+                    for (&self.levels, 0..) |*site, i| {
+                        const index = (i / 2 % dims[0]) * dims[1] + i % dims[1];
+                        site.* = values[index * planes ..][0..planes].*;
+                    }
+                };
+            }
+            self.columns = try deltas(raw, 50715, g.w);
+            self.rows = try deltas(raw, 50716, g.h);
+            // Combine only peaks that can occur together at the same site.
+            const x = maxima(self.columns);
+            const y = maxima(self.rows);
+            for (&self.span, white, 0..) |*span, w, c| {
+                var peak = -std.math.inf(f64);
+                for (self.levels, 0..) |site, i| peak = @max(peak, site[c] + x[i & 1] + y[i / 2]);
+                span.* = @as(f64, @floatFromInt(w)) - peak;
+                if (span.* < 1) return error.InvalidBlackLevel;
+            }
+            return self;
+        }
+
+        fn deinit(self: Self) void {
+            allocator.free(self.columns);
+            allocator.free(self.rows);
+        }
+
+        fn linear(self: *const Self, x: usize, y: usize, c: usize, v: u16) u16 {
+            var level = self.levels[2 * (y & 1) + (x & 1)][c];
+            if (self.columns.len != 0) level += self.columns[x];
+            if (self.rows.len != 0) level += self.rows[y];
+            return warp.quantize((@as(f64, @floatFromInt(v)) - level) * 65535 / self.span[c]);
+        }
     };
-    unreachable;
 }
 
 fn real(bytes: []const u8) !f64 {
@@ -595,13 +648,8 @@ fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64) ![]Camera {
     const table = if (raw.find(50712) != null) try raw.read(50712, 3, @intCast(max + 1)) else null;
     const white = try value(raw, 50717, max);
     if (white > 65535 or (table == null and white > max)) return error.InvalidWhiteLevel;
-    const black = try blackLevels(raw);
-    var spans: [4]f64 = undefined;
-    for (&spans, black) |*s, b| {
-        const range = @as(f64, @floatFromInt(white)) - b;
-        if (range < 1) return error.InvalidBlackLevel;
-        s.* = range;
-    }
+    const black = try Black(1).read(raw, g, .{white});
+    defer black.deinit();
     var second = try Opcodes.init(raw, 51009);
     const camera = try allocator.alloc(Camera, g.w * g.h);
     defer allocator.free(camera);
@@ -617,10 +665,7 @@ fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64) ![]Camera {
                 // A vignette correction in List 1 can raise a valid highlight
                 // beyond the encoded range. The last table entry saturates.
                 const v = if (table) |lut| dng.short(lut[2 * @min(max, @as(usize, sample)) ..], raw.order) else sample;
-                const i = 2 * (y & 1) + (x & 1);
-                // Divide last so equal half-white sites round identically
-                // even when their black pedestals differ.
-                active[y * g.w + x] = warp.quantize((@as(f64, @floatFromInt(v)) - black[i]) * 65535 / spans[i]);
+                active[y * g.w + x] = black.linear(x, y, 0, v);
             }
         }
         while (try second.next()) |op| switch (op.id) {
@@ -666,7 +711,6 @@ pub fn prepare(root: Ifd) !develop.Prepared {
     if (try value(raw, 317, 1) != 1) return error.UnsupportedPredictor;
     if (try value(raw, 50975, 1) != 1 or raw.find(50974) != null) return error.UnsupportedInterleave;
 
-    if (raw.find(50715) != null or raw.find(50716) != null) return error.UnsupportedBlackDelta;
     const g = try Geometry.read(raw);
     if (raw.find(274) != null and try value(raw, 274, null) != try value(root, 274, null)) return error.ConflictingOrientation;
     const rotation = try @import("raw_rotation.zig").Rotation.fromRoot(root);
@@ -726,7 +770,7 @@ test "Bayer phase preserves each measured colour through reflection" {
     try std.testing.expectError(error.ExpectedBayer2x2, phase(&@as([36]u8, @splat(1))));
 }
 
-test "Bayer DNG normalises per-site pedestals at the active origin before an odd crop" {
+fn bayerFixture() [768]u8 {
     // A 6x6 active rectangle begins one row and column inside a dark
     // border. All four site types should land on the same half-white.
     var bytes: [768]u8 = @splat(0);
@@ -757,9 +801,14 @@ test "Bayer DNG normalises per-site pedestals at the active origin before an odd
     std.mem.writeInt(i32, bytes[464..468], -3, .little);
     bytes[468] = 2;
     for (0..6) |y| for (0..6) |x| {
-        const code = 2000 + black[2 * (y % 2) + (x % 2)] / 2;
+        const code = 1872 + black[2 * (y % 2) + (x % 2)];
         std.mem.writeInt(u16, bytes[640 + 2 * ((y + 1) * 8 + x + 1) ..][0..2], code, .little);
     };
+    return bytes;
+}
+
+test "Bayer DNG normalises per-site pedestals at the active origin before an odd crop" {
+    var bytes = bayerFixture();
     var slot: ?*develop.Prepared = null;
     var w: usize = 0;
     var h: usize = 0;
@@ -818,7 +867,7 @@ test "predictor 6 follows JPEG rows and floors negative odd gradients" {
     try std.testing.expectError(error.InvalidDimensions, strip(jpeg, 2, 14, 7, .little, pixels[0..4]));
 }
 
-test "linear tiles honour edge padding and per-plane corrections and reject damaged input" {
+fn linearFixture() [640]u8 {
     var bytes: [640]u8 = @splat(0);
     @memcpy(bytes[0..8], "II*\x00\x08\x00\x00\x00");
     // Two 2 by 2 tiles, with the last column entirely outside the image.
@@ -845,6 +894,16 @@ test "linear tiles honour edge padding and per-plane corrections and reject dama
     @memset(bytes[616..], 100);
     @memset(bytes[631..634], 255);
     @memset(bytes[637..640], 255);
+    return bytes;
+}
+
+fn appendField(bytes: []u8, tag: u16, kind: u16, count: u32, offset: u32) void {
+    dng.field(bytes, 10 + 12 * @as(usize, bytes[8]), .little, tag, kind, count, offset);
+    bytes[8] += 1;
+}
+
+test "linear tiles honour edge padding and per-plane corrections and reject damaged input" {
+    var bytes = linearFixture();
     const frame = try prepare(try Ifd.root(&bytes));
     defer allocator.free(frame.colour.storage);
     for (frame.colour.storage) |pixel| try std.testing.expectEqual(Camera{ 25700, 12850, 25700 }, pixel);
@@ -853,5 +912,34 @@ test "linear tiles honour edge padding and per-plane corrections and reject dama
     try std.testing.expectError(error.InvalidDimensions, prepare(try Ifd.root(&bytes)));
     std.mem.writeInt(u32, bytes[18..22], 3, .little);
     bytes[404] = 0;
+    try std.testing.expectError(error.InvalidRatio, prepare(try Ifd.root(&bytes)));
+}
+
+test "repeated RGB triplets and signed deltas scale by the highest actual black per plane" {
+    var bytes = linearFixture();
+    appendField(&bytes, 50713, 3, 2, 0x00020002);
+    appendField(&bytes, 50714, 3, 12, 512);
+    appendField(&bytes, 50715, 10, 3, 536);
+    appendField(&bytes, 50716, 10, 2, 560);
+    // Maxima in row 1, column 1. The largest deltas are in row 0, column 2.
+    for ([_]u8{ 6, 10, 14, 24 }, 0..) |level, i| {
+        for (0..3) |c| bytes[512 + 6 * i + 2 * c] = level + @as(u8, @intCast(c));
+    }
+    for ([_]i32{ 2, -2, 4, 3, -1 }, 0..) |v, i| {
+        std.mem.writeInt(i32, bytes[536 + 8 * i ..][0..4], v, .little);
+        bytes[540 + 8 * i] = 1;
+    }
+    for ([_]u8{ 11, 11, 13, 15, 21, 17 }, 0..) |b, i| {
+        const offset = [_]usize{ 616, 619, 628, 622, 625, 634 };
+        @memset(bytes[offset[i]..][0..3], 100 + b);
+    }
+    const frame = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(frame.colour.storage);
+    for (frame.colour.storage) |pixel| try std.testing.expectEqual(Camera{
+        warp.quantize(100.0 * 65535 / 234.0),
+        warp.quantize(0.5 * @as(f64, @floatFromInt(warp.quantize(99.0 * 65535 / 233.0)))),
+        warp.quantize(98.0 * 65535 / 232.0),
+    }, pixel);
+    bytes[540] = 0;
     try std.testing.expectError(error.InvalidRatio, prepare(try Ifd.root(&bytes)));
 }
