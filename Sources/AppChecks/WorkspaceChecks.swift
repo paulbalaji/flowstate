@@ -5737,6 +5737,9 @@ func checkMixedDeliveries(_ root: URL) throws {
                 undo.endUndoGrouping()
                 guard !lib.inUse(preset) else { throw Failure("A slider lights the row of an undone preset") }
                 undo.undo()
+                guard try catalogue.savedPhotos().map(\.edits) == photos.map(\.edits) else {
+                    throw Failure("Undo left changes on disk after \(name)")
+                }
             }
             try apply([photos[0].id], [1, 0, 0], "Apply to This Photo")
             try apply(lib.selected, [1, 1, 0], "Apply to 2 Photos")
