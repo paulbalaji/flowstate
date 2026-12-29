@@ -61,7 +61,7 @@ Two differences aren't listed: JPEGs decode up to 2 levels differently since 0.4
 
 Version 7 keeps the earlier Colour response on edited ProRAW photos and their saved snapshots. A verified older reduction can rule out Bayer for the Colour change. A linear reduction without a map needs the original, so After update waits for the next verified read and uses the edits saved at upgrade. The choice follows the edits through Undo and virtual copies. It isn’t a setting that Paste or Sync can send. Metering, mask guides and previews start from the response saved with the edit, even when they strip out the adjustments. Before and Reset start fresh. The version alone invalidates saved pictures and reductions. Linear ProRAW reductions now carry the curve, map and any quarter turn already applied to the pixels.
 
-Version 8 lists finished pictures with negative Exposure in Basic or an active mask. Earlier versions darkened bright skies by the same factor as shadows.
+Version 8 lists finished pictures with negative Exposure in Basic or across masks with the same selection. Matching masks that cancel out are skipped even when the drive is offline. Earlier versions darkened bright skies by the same factor as shadows.
 
 ### Saved previews
 

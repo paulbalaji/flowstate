@@ -61,9 +61,9 @@ pub export fn sg_masks_active(set: ?*const m.Set) bool {
 }
 
 pub export fn sg_masks_change_exposure(set: ?*const m.Set, lower_only: bool) bool {
-    for ((set orelse return false).masks) |mask| {
-        if (mask.active() and (mask.edits.exposure < 0 or (!lower_only and mask.edits.exposure > 0))) return true;
-    }
+    const masks = set orelse return false;
+    if (lower_only) return masks.lowersExposure();
+    for (masks.masks) |mask| if (mask.active() and mask.edits.exposure != 0) return true;
     return false;
 }
 
@@ -695,6 +695,23 @@ const Session = struct {
         return record.sg_masks_json(self.set, &len).?[0..len];
     }
 };
+
+test "exposure on matching masks counts the net reduction for finished pictures" {
+    const gradient = m.Component{ .shape = .{ .linear = .{ .start = .{ 0, 0 }, .end = .{ 1, 0 } } } };
+    const lower = m.Mask{ .components = &.{gradient}, .edits = .{ .exposure = -1 } };
+    const raise = m.Mask{ .components = &.{gradient}, .amount = 50, .edits = .{ .exposure = 2 } };
+    var masks = [_]m.Mask{ lower, raise };
+    var set = try m.Set.init(&masks);
+    defer set.deinit();
+    try std.testing.expect(!sg_masks_change_exposure(&set, true));
+    masks[1].amount = 100;
+    try std.testing.expect(!sg_masks_change_exposure(&set, true));
+    masks[1].invert = true;
+    try std.testing.expect(sg_masks_change_exposure(&set, true));
+    masks[1].invert = false;
+    masks[1].enabled = false;
+    try std.testing.expect(sg_masks_change_exposure(&set, true));
+}
 
 test "mask changes keep IDs through reorder and reshape, and copies get their own" {
     var s = Session{};

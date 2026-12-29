@@ -451,6 +451,22 @@ pub const Set = struct {
         return self;
     }
 
+    // The update list is built without opening the original. Matching
+    // selections have the same weight at every pixel, even on a lost drive.
+    pub fn lowersExposure(self: *const Set) bool {
+        for (self.masks) |mask| {
+            if (!mask.active() or mask.edits.exposure >= 0) continue;
+            var ev: f32 = 0;
+            for (self.masks) |other| {
+                if (other.active() and other.edits.exposure != 0 and mask.invert == other.invert and
+                    sameComponents(mask.components, other.components))
+                    ev += other.edits.exposure * (other.amount / 100);
+            }
+            if (ev < 0) return true;
+        }
+        return false;
+    }
+
     pub fn markChanged(self: *Set) void {
         const id = Snapshot.revision();
         for (&self.changes) |*key| if (key.* != 0) {
