@@ -16,12 +16,12 @@ pub fn read(data: [*]const u8, len: usize) !Snapshot {
     return .{ .bytes = try pages.dupe(u8, data[0..len]) };
 }
 
-pub fn checkVersion(self: Snapshot, a: std.mem.Allocator) !void {
+pub fn checkVersion(self: Snapshot, a: std.mem.Allocator, latest: u32) !void {
     var scanner = std.json.Scanner.initCompleteInput(pages, self.bytes);
     defer scanner.deinit();
     while (try scanner.next() != .end_of_document) if (scanner.stackHeight() > 32) return error.InvalidRecord;
     const header = try std.json.parseFromSliceLeaky(struct { version: u32 }, a, self.bytes, .{ .ignore_unknown_fields = true });
-    if (header.version != 1) return error.UnknownVersion;
+    if (header.version == 0 or header.version > latest) return error.UnknownVersion;
 }
 
 pub fn replace(self: *Snapshot, record: anytype) !void {

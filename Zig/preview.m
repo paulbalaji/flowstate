@@ -453,3 +453,55 @@ bool sg_brush_submit(void *handle) {
 }
 
 static id<MTLBuffer> coverage(void *handle) { return ((__bridge SGBrush *)handle)->mask; }
+
+// The guide belongs to one unedited source. Each finished coverage buffer
+// can be used by the Metal preview and by the CPU renderer without a copy.
+bool sg_limit_render(void *handle, void **filtered, const void *rgba, uint32_t threshold,
+                     const void *settings, size_t bytes, uint32_t columns, uint32_t rows) {
+    @autoreleasepool {
+        SGBrush *b = (__bridge SGBrush *)handle;
+        id<MTLBuffer> guide = (__bridge id<MTLBuffer>)*filtered;
+        uint32_t w = b->width, h = b->height;
+        size_t area = (size_t)w * h;
+        id<MTLBuffer> fits = [library.device newBufferWithLength:16ull * columns * rows options:MTLResourceStorageModePrivate];
+        if (!fits) return false;
+        id<MTLCommandBuffer> command = [b->queue commandBuffer];
+        id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
+        if (!encoder) return false;
+        uint32_t size[] = {w,h}, grid[] = {columns,rows};
+        const char *names[] = {"rangeGuide", "rangeWeights", "rangeFit", "rangeRefine"};
+        for (int i = guide ? 1 : 0; i < 4; i++) {
+            id<MTLComputePipelineState> state = pipeline(&(Pass){.name = names[i]});
+            if (!state) { [encoder endEncoding]; return false; }
+            [encoder setComputePipelineState:state];
+            MTLSize count = MTLSizeMake(w, h, 1), group = MTLSizeMake(16, 16, 1);
+            if (!i) {
+                id<MTLBuffer> source = [library.device newBufferWithBytes:rgba length:4 * area options:MTLResourceStorageModeShared];
+                guide = [library.device newBufferWithLength:4 * area options:MTLResourceStorageModePrivate];
+                if (!source || !guide) { [encoder endEncoding]; return false; }
+                [encoder setBuffer:source offset:0 atIndex:0];
+                [encoder setBuffer:guide offset:0 atIndex:1];
+                [encoder setBytes:&threshold length:sizeof(threshold) atIndex:2];
+            } else {
+                [encoder setBuffer:guide offset:0 atIndex:0];
+                [encoder setBuffer:b->mask offset:0 atIndex:1];
+                if (i == 1) {
+                    count = MTLSizeMake(area, 1, 1);
+                    group = MTLSizeMake(256, 1, 1);
+                    [encoder setBytes:settings length:bytes atIndex:2];
+                } else {
+                    if (i == 2) count = MTLSizeMake(columns, rows, 1);
+                    [encoder setBuffer:fits offset:0 atIndex:2];
+                    [encoder setBytes:i == 2 ? size : grid length:sizeof(grid) atIndex:3];
+                }
+            }
+            [encoder dispatchThreads:count threadsPerThreadgroup:group];
+        }
+        [encoder endEncoding];
+        [command commit];
+        [command waitUntilCompleted];
+        if (command.status != MTLCommandBufferStatusCompleted) return false;
+        if (!*filtered) *filtered = (__bridge_retained void *)guide;
+        return true;
+    }
+}

@@ -268,7 +268,7 @@ pub fn write(out: *Writer, set: *const m.Set, upright: [2]usize, orientation: u8
     const aspect = m.Grid.init(upright[0], upright[1], orientation).aspect;
     var open = false;
     for (set.masks) |mask| {
-        if (mask.unsupported != null or mask.edits.hue != 0 or !drawn(mask.components)) {
+        if (mask.limit != null or mask.unsupported != null or mask.edits.hue != 0 or !drawn(mask.components)) {
             try out.left("Mask “{s}”", .{mask.name});
             continue;
         }

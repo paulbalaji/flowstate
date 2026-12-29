@@ -69,12 +69,26 @@ pub const Commands = struct {
         header.values[15] = @floatCast(meter.room());
         header.values[16] = @floatCast(meter.toe());
         try self.list.append(pages, header);
-        for (set.masks) |mask| {
+        for (set.masks, 0..) |mask, index| {
             if (!mask.active()) continue;
             const start = self.list.items.len;
             try self.list.append(pages, .{ .kind = .mask });
             try self.components(set, mask.components, grid, pages);
-            var packet = Packet{ .kind = .adjust, .flags = @intFromBool(mask.invert) };
+            // Complete the inversion before multiplying by the limit.
+            if (mask.limit != null) {
+                if (index >= set.limits.len) return error.InvalidMask;
+                const match = set.limits[index] orelse return error.InvalidMask;
+                const plane = &match.canvas;
+                try self.brushes.append(pages, plane.handle);
+                var limit = Packet{ .kind = .brush, .count = plane.width, .op = 2, .flags = if (mask.invert) 2 else 0 };
+                limit.values[1..3].* = @bitCast(plane.address);
+                if (plane.width != w or plane.height != h) {
+                    limit.values[3] = @as(f32, @floatFromInt(plane.width)) / @as(f32, @floatFromInt(w));
+                    limit.values[4] = @as(f32, @floatFromInt(plane.height)) / @as(f32, @floatFromInt(h));
+                }
+                try self.list.append(pages, limit);
+            }
+            var packet = Packet{ .kind = .adjust, .flags = @intFromBool(mask.invert and mask.limit == null) };
             inline for (@typeInfo(m.Edits).@"struct".field_names, 0..) |name, i| {
                 const amount = mask.edits.strength(name) * mask.amount / 100;
                 packet.values[i] = amount;

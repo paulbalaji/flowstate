@@ -213,6 +213,11 @@ pub export fn sg_masks_overlay(ptr: ?*m.Set, index: usize, view: ?*const View, p
     defer single.deinit();
     single.orientation = set.orientation;
     single.brushes = set.brushes;
+    if (mask.limit != null) {
+        if (index >= set.limits.len) return 2;
+        single.limits = set.limits[index..][0..1];
+    }
+    defer single.limits = &.{}; // borrowed through resampling
     const layer = if (set.frame.width == v.width and set.frame.height == v.height and set.masks[index].active())
         &set.frame.layers[index]
     else blk: {
@@ -284,4 +289,17 @@ test "disabled hard gradient overlay follows a reduced rotated crop to its last 
     const area = pic.width * pic.height;
     try std.testing.expectEqual(0, sg_masks_overlay(&set, 0, &view, &plane, area));
     for (plane[0..area], data[0..area]) |weight, pixel| try std.testing.expectApproxEqAbs(pixel[0], weight, 0.0001);
+}
+
+// The guide is already upright, even for a gradient stored in file coordinates.
+pub export fn sg_mask_pick(view: *const View, rgba: [*]const [4]u8, start: P, end: P, result: *[3]f32) bool {
+    var upright = view.*;
+    upright.orientation = 1;
+    if (@max(view.width, view.height) > 65535) return false;
+    const map = Map.init(upright) catch return false;
+    const a = map.photo(start.vec(), true) orelse return false;
+    const b = map.photo(end.vec(), true) orelse return false;
+    const guide = @import("mask_range.zig").Guide.init(rgba[0 .. view.width * view.height], @intCast(view.width), @intCast(view.height)) catch return false;
+    result.* = guide.pick(@floatCast(a / map.aspect), @floatCast(b / map.aspect)) catch return false;
+    return true;
 }

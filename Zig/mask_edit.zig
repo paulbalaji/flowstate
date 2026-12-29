@@ -41,10 +41,10 @@ const Slider = extern struct { name: [*:0]const u8, group: [*:0]const u8, lower:
 const Point = handles.P;
 const Gradient = handles.Gradient;
 const View = handles.View;
-const Item = extern struct { id: Text, name: Text, kind: Text, locked: bool, enabled: bool, invert: bool, amount: f64, parts: usize };
+const Item = extern struct { id: Text, name: Text, kind: Text, locked: bool, enabled: bool, invert: bool, amount: f64, parts: usize, limit: ?*const m.Range };
 const Part = extern struct { id: Text, name: Text, combine: u32, invert: bool, editable: bool, gradient: Gradient };
-const Action = enum(u32) { new, append, reshape, combine, invert_part, delete_part, duplicate, delete, reorder, rename, enable, invert, amount, slide, reset, _ };
-const Change = extern struct { action: Action, combine: u32 = 0, mask: usize = 0, part: usize = 0, to: usize = 0, slider: usize = 0, value: f64 = 0, text: Text = .{}, gradient: ?*const Gradient = null, subject: bool = false };
+const Action = enum(u32) { new, append, reshape, combine, invert_part, delete_part, duplicate, delete, reorder, rename, enable, invert, amount, slide, reset, limit, _ };
+const Change = extern struct { action: Action, combine: u32 = 0, mask: usize = 0, part: usize = 0, to: usize = 0, slider: usize = 0, value: f64 = 0, text: Text = .{}, gradient: ?*const Gradient = null, subject: bool = false, limited: bool = false, limit: m.Range = .{} };
 
 fn maskAt(ptr: ?*const m.Set, index: usize) ?*const m.Mask {
     const set = ptr orelse return null;
@@ -67,7 +67,7 @@ pub export fn sg_masks_change_exposure(set: ?*const m.Set) bool {
 
 pub export fn sg_masks_item(set: ?*const m.Set, index: usize, out: *Item) bool {
     const mask = maskAt(set, index) orelse return false;
-    out.* = .{ .id = .of(mask.id), .name = .of(mask.name), .kind = if (mask.unsupported) |u| .of(u.kind) else .{}, .locked = mask.unsupported != null, .enabled = mask.enabled, .invert = mask.invert, .amount = mask.amount, .parts = mask.components.len };
+    out.* = .{ .id = .of(mask.id), .name = .of(mask.name), .kind = if (mask.unsupported) |u| .of(u.kind) else .{}, .locked = mask.unsupported != null, .enabled = mask.enabled, .invert = mask.invert, .amount = mask.amount, .parts = mask.components.len, .limit = if (mask.limit) |*limit| limit else null };
     return true;
 }
 
@@ -193,7 +193,7 @@ fn settle(parts: []m.Component) void {
 }
 
 fn finish(a: Allocator, masks: []const m.Mask, orientation: u8, out: *?*m.Set) c_int {
-    const bytes = std.json.Stringify.valueAlloc(a, .{ .version = @as(u32, 1), .orientation = orientation, .masks = masks }, .{}) catch return 4;
+    const bytes = std.json.Stringify.valueAlloc(a, .{ .version = record.version(masks), .orientation = orientation, .masks = masks }, .{}) catch return 4;
     // Reading it back checks every range and gives the caller an owned copy.
     return record.sg_masks_read(bytes.ptr, bytes.len, out);
 }
@@ -275,6 +275,7 @@ fn apply(a: Allocator, list: *std.ArrayList(m.Mask), c: Change) Failure![2]usize
         },
         .enable => mask.enabled = !mask.enabled,
         .invert => mask.invert = !mask.invert,
+        .limit => mask.limit = if (c.limited) c.limit else null,
         .amount => mask.amount = @floatCast(c.value),
         .slide => (sliderIn(&mask.edits, c.slider) orelse return error.Impossible).* = @floatCast(c.value),
         .reset => {
@@ -405,6 +406,22 @@ fn merge(a: Allocator, list: *std.ArrayList(m.Mask), old: []const m.Mask, new: [
         if (mine.unsupported != null or !try matches(a, was, mine.*)) continue;
         inline for (.{ "enabled", "invert", "amount" }) |field| {
             if (@field(was, field) != @field(mask, field)) @field(mine, field) = @field(mask, field);
+        }
+        if (!std.meta.eql(was.limit, mask.limit)) {
+            if (was.limit != null and mask.limit != null and mine.limit != null and
+                (was.limit.?.count == 0) == (mask.limit.?.count == 0) and (mine.limit.?.count == 0) == (mask.limit.?.count == 0))
+            {
+                const prev = was.limit.?;
+                const next = mask.limit.?;
+                const own = &mine.limit.?;
+                if (prev.low != next.low) own.low = @min(own.high, next.low);
+                if (prev.high != next.high) own.high = @max(own.low, next.high);
+                if (prev.width != next.width) own.width = next.width;
+                if (prev.count != next.count or !std.meta.eql(prev.picks, next.picks)) {
+                    own.picks = next.picks;
+                    own.count = next.count;
+                }
+            } else mine.limit = mask.limit;
         }
         if (!std.mem.eql(u8, was.name, mask.name)) mine.name = mask.name;
         inline for (@typeInfo(m.Edits).@"struct".field_names) |field| {
@@ -748,7 +765,7 @@ test "locked masks move and delete without losing a byte, newer records refuse e
     try s.send(.{ .action = .delete, .mask = 1 });
     try expectEqual(1, sg_masks_count(s.set));
 
-    const future = "{\"version\":2}";
+    const future = "{\"version\":3}";
     var newer: ?*m.Set = null;
     try expectEqual(3, record.sg_masks_read(future, future.len, &newer));
     defer record.sg_masks_release(newer);
@@ -1018,4 +1035,27 @@ test "an imported corner becomes the same oval, and editing it stores ordinary r
     try expect(!s.set.?.masks[0].components[0].shape.radial.diagonal);
     try expectEqual(0, handles.sg_masks_overlay(s.set, 0, &view, &after, after.len));
     for (before, after) |a, b| try std.testing.expectApproxEqAbs(a, b, 1e-3);
+}
+
+test "limited mask round trips, changing From alone leaves the other photo's To alone" {
+    var base = Session{};
+    defer record.sg_masks_release(base.set);
+    try base.send(.{ .action = .new, .gradient = &slope });
+    try base.send(.{ .action = .limit, .limited = true, .limit = .{ .low = 25, .high = 85 } });
+    var other = Session{};
+    defer record.sg_masks_release(other.set);
+    try expectEqual(0, record.sg_masks_read(base.json().ptr, base.json().len, &other.set));
+    try other.send(.{ .action = .limit, .limited = true, .limit = .{ .low = 25, .high = 65 } });
+    var after = Session{};
+    defer record.sg_masks_release(after.set);
+    try expectEqual(0, record.sg_masks_read(base.json().ptr, base.json().len, &after.set));
+    try after.send(.{ .action = .limit, .limited = true, .limit = .{ .low = 35, .high = 85 } });
+    var result: ?*m.Set = null;
+    try expectEqual(0, sg_masks_sync(other.set, base.set, after.set, &result));
+    defer record.sg_masks_release(result);
+    try expectEqual(m.Range{ .low = 35, .high = 65 }, result.?.masks[0].limit.?);
+    try base.refuse(2, .{ .action = .limit, .limited = true, .limit = .{ .count = 6 } });
+    try base.send(.{ .action = .limit });
+    try expect(std.mem.indexOf(u8, base.json(), "\"limit\"") == null);
+    try expect(std.mem.indexOf(u8, base.json(), "\"version\":1") != null);
 }

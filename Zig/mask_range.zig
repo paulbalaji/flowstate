@@ -75,6 +75,13 @@ pub const Range = extern struct {
     count: u32 = 0,
     picks: [5][3]f32 = @splat(@splat(0)),
 
+    pub fn validate(self: Range) !void {
+        if (!(self.low >= 0 and self.low <= self.high and self.high <= 100 and self.width >= 0 and self.width <= 100) or self.count > self.picks.len) return error.InvalidMask;
+        for (self.picks) |pick| {
+            for (pick) |c| if (!(c >= 0 and c <= 255.001)) return error.InvalidMask;
+        }
+    }
+
     pub fn add(self: *Range, sample: [3]f32) !void {
         if (self.count >= self.picks.len) return error.InvalidMask;
         for (sample) |c| if (!(c >= 0 and c <= 255.001)) return error.InvalidMask;

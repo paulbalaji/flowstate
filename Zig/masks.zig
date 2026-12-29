@@ -1,6 +1,7 @@
 //! Source-space selections. Geometry resamples the already adjusted RGB.
 //! Positions are fractions of each axis. Distances use the long edge.
 const std = @import("std");
+const limits = @import("mask_limits.zig");
 const brush = @import("brush.zig");
 const d = @import("develop.zig");
 const Point = [2]f32;
@@ -297,19 +298,35 @@ pub const Edits = struct {
     }
 };
 
+pub const Range = @import("mask_range.zig").Range;
+
 pub const Mask = struct {
     id: []const u8 = "",
     name: []const u8 = "",
     enabled: bool = true,
     invert: bool = false,
     amount: f32 = 100,
+    limit: ?Range = null,
     components: []const Component,
     feather: f32 = 0,
     edge: f32 = 0,
     unsupported: ?struct { kind: []const u8, data: []const u8 } = null,
     edits: Edits = .{},
 
+    // A record without limits must still open in the version 1 reader.
+    pub fn jsonStringify(self: Mask, writer: *std.json.Stringify) !void {
+        try writer.beginObject();
+        inline for (@typeInfo(Mask).@"struct".field_names) |name| {
+            if (!std.mem.eql(u8, name, "limit") or self.limit != null) {
+                try writer.objectField(name);
+                try writer.write(@field(self, name));
+            }
+        }
+        try writer.endObject();
+    }
+
     pub fn validate(self: Mask) !void {
+        if (self.limit) |limit| try limit.validate();
         if (!(self.amount >= 0 and self.amount <= 200) or self.feather != 0 or self.edge != 0) return invalid;
         for (self.components) |part| try part.validate();
         try self.edits.validate();
@@ -324,6 +341,7 @@ pub const Layer = struct {
     mask: *const Mask,
     plane: Plane,
     scale: f32,
+    match: []const u16 = &.{},
 
     fn weight(self: *const Layer, i: usize) f32 {
         return self.scale * self.coverage(i);
@@ -331,7 +349,8 @@ pub const Layer = struct {
 
     pub fn coverage(self: *const Layer, i: usize) f32 {
         const value = self.plane.at(i);
-        return if (self.mask.invert) 1 - value else value;
+        const shape = if (self.mask.invert) 1 - value else value;
+        return if (self.match.len == 0) shape else shape * (@as(f32, @floatFromInt(self.match[i])) * (1.0 / 65535.0));
     }
 };
 
@@ -346,7 +365,7 @@ pub const Frame = struct {
     }
 
     pub fn varies(self: Frame, comptime name: []const u8) bool {
-        for (self.layers) |*layer| if (layer.scale != 0 and !layer.plane.uniform and @field(layer.mask.edits, name) != 0) return true;
+        for (self.layers) |*layer| if (layer.scale != 0 and (layer.match.len != 0 or !layer.plane.uniform) and @field(layer.mask.edits, name) != 0) return true;
         return false;
     }
 
@@ -445,12 +464,21 @@ pub const Set = struct {
     locked: bool = false,
     // Only the map belongs to the set. Its planes live through the render.
     brushes: brush.Planes = .empty,
+    limits: []const ?*limits.Plane = &.{},
     owned_brushes: std.ArrayList(*brush.Canvas) = .empty,
     snapshot: Snapshot = .{},
     owner: std.heap.ArenaAllocator = .init(std.heap.page_allocator),
     storage: std.heap.ArenaAllocator = .init(std.heap.page_allocator),
 
+    pub fn match(self: *const Set, index: usize, grid: Grid) !*const brush.Canvas {
+        if (index >= self.limits.len) return invalid;
+        const plane = self.limits[index] orelse return invalid;
+        if (plane.canvas.width != grid.width or plane.canvas.height != grid.height) return invalid;
+        return &plane.canvas;
+    }
+
     pub fn deinit(self: *Set) void {
+        for (self.limits) |entry| if (entry) |plane| plane.release();
         for (self.owned_brushes.items) |plane| plane.deinit();
         self.snapshot.deinit();
         self.owner.deinit();
@@ -511,7 +539,7 @@ pub const Set = struct {
                 break :match null;
             };
             const same = if (old) |prior| previous.?.orientation == self.orientation and sameComponents(prior.mask.components, mask.components) else false;
-            if (previous != null and (!same or old.?.mask.active() != mask.active() or old.?.mask.invert != mask.invert or old.?.mask.amount != mask.amount or !std.meta.eql(old.?.mask.edits, mask.edits))) {
+            if (previous != null and (!same or old.?.mask.active() != mask.active() or old.?.mask.invert != mask.invert or !std.meta.eql(old.?.mask.limit, mask.limit) or old.?.mask.amount != mask.amount or !std.meta.eql(old.?.mask.edits, mask.edits))) {
                 include(&changed, mask.*);
                 if (old) |prior| include(&changed, prior.mask.*);
             }
@@ -523,6 +551,7 @@ pub const Set = struct {
             for (mask.components, selections) |part, *s| s.* = try Selection.resolve(grid, part, a, &self.brushes);
             if (selections.len > 0) selections[0].component.combine = .add;
             layer.* = .{ .mask = mask, .scale = mask.amount / 100, .plane = .{ .grid = grid, .selections = selections } };
+            if (mask.limit != null) layer.match = (try self.match(index, grid)).pixels;
             if (area <= available and !(selections.len == 1 and selections[0].coverage.len > 0)) {
                 layer.plane.weights = try a.alloc(u16, area);
                 available -= area;
