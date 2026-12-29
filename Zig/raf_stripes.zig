@@ -1,4 +1,4 @@
-//! Offline reference for the 14-bit X-Trans IS stream. Format facts:
+//! Decoder for the 14-bit X-Trans IS stream. Format facts:
 //! LightCraft 5923be31d659, docs/raf-compression.md and rafc.rs (MIT).
 //! Derive the transmission order from the file's CFA, including the slots
 //! that advance the predictor but consume no bits.
@@ -201,10 +201,10 @@ pub fn decode(data: []const u8, lossy: bool, w: usize, h: usize, cfa: [36]u8, ou
         try stripe(data[pos..][0..n], data[table + i * size ..][0..size], &map, w, i * width, out);
         pos += n;
     }
-    if (pos != data.len) return invalid;
+    // A padded strip may have bytes after its final declared stripe.
 }
 
-test "a complete stripe table must account for the entire sensor strip" {
+test "RAF stripes allow trailing padding but never read a short final stripe" {
     // Six rows of zero samples. Rice parameter starts at 8 and decays
     // independently for each of six phase/parity states.
     var cfa: [36]u8 = undefined;
@@ -247,5 +247,6 @@ test "a complete stripe table must account for the entire sensor strip" {
     var out: [768 * 6]u16 = @splat(1);
     try decode(data[0..len], false, 768, 6, cfa, &out);
     try std.testing.expect(std.mem.allEqual(u16, &out, 0));
-    try std.testing.expectError(invalid, decode(data[0 .. len + 1], false, 768, 6, cfa, &out));
+    try decode(data[0 .. len + 1], false, 768, 6, cfa, &out);
+    try std.testing.expectError(invalid, decode(data[0 .. len - 1], false, 768, 6, cfa, &out));
 }

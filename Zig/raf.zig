@@ -1,4 +1,4 @@
-//! Offline reference only. The RAF directory and TIFF strip use different
+//! The RAF directory and TIFF strip use different
 //! byte orders and offset origins. No camera name participates in either.
 const std = @import("std");
 const tiff = @import("dng_warp.zig");
@@ -28,7 +28,7 @@ pub const Container = struct {
 
     pub fn read(data: []const u8) !Container {
         if (data.len < 112 or !std.mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) return invalid;
-        const jpeg = try block(data, 84);
+        const jpeg = block(data, 84) catch &.{};
         const meta = try block(data, 92);
         const section = try block(data, 100);
         const root = try tiff.Ifd.root(section);
@@ -44,7 +44,7 @@ pub const Container = struct {
         const bits = try long(raw, 0xf003);
         if (w < 6 or h < 6 or w > 20000 or h > 20000 or w * h > 100_000_000) return invalid;
         const mode: Mode = switch (tiff.word(data[108..], .big)) {
-            0 => if (bits == 14 and bytes.len == w * h * 2) .words else if (bits == 12 and w % 2 == 0 and bytes.len == w * h / 2 * 3) .packed12 else return invalid,
+            0 => if (bits == 14 and bytes.len >= w * h * 2) .words else if (bits == 12 and w % 2 == 0 and bytes.len >= w * h / 2 * 3) .packed12 else return invalid,
             2 => if (bits == 14) .lossless else return invalid,
             3 => if (bits == 14) .lossy else return invalid,
             else => return invalid,
@@ -81,75 +81,106 @@ pub const Sensor = struct {
     neutral: [3]f64,
     iso: u32,
     rotation: Rotation,
-    raw_bias: ?f64,
     baseline: f64,
 
     pub fn read(file: Container) !Sensor {
         const meta = file.metadata;
         if (meta.len < 4) return invalid;
-        var tags: [4]?[]const u8 = @splat(null);
-        var bias: ?f64 = null;
+        var origin: ?[]const u8 = null;
+        var size: ?[]const u8 = null;
+        var pattern: ?[]const u8 = null;
         var at: usize = 4;
         for (0..tiff.word(meta, .big)) |_| {
-            if (meta.len - at < 4) return invalid;
+            // A bad tail can hide optional tags. We still need the filter
+            // pattern, and never guess where the next tag might start.
+            if (meta.len - at < 4) break;
             const tag = tiff.short(meta[at..], .big);
             const len = tiff.short(meta[at + 2 ..], .big);
-            const value = try tiff.region(meta, at + 4, len);
+            const value = tiff.region(meta, at + 4, len) catch break;
             at += 4 + @as(usize, len);
-            const index: usize = switch (tag) {
-                0x100 => 0,
-                0x110 => 1,
-                0x111 => 2,
-                0x131 => 3,
-                0x117 => {
-                    if (!std.mem.allEqual(u8, value, 0)) return error.UnsupportedZoom;
-                    continue;
+            switch (tag) {
+                0x110 => origin = if (origin == null) value else &.{},
+                0x111 => size = if (size == null) value else &.{},
+                0x131 => {
+                    if (pattern != null or len != 36) return invalid;
+                    pattern = value;
                 },
-                0x9650 => {
-                    if (bias != null or len != 4) return invalid;
-                    const denom = tiff.short(value[2..], .big);
-                    if (denom == 0) return invalid;
-                    bias = @as(f64, @floatFromInt(std.mem.readInt(i16, value[0..2], .big))) / @as(f64, @floatFromInt(denom));
-                    continue;
-                },
-                else => continue,
-            };
-            if (tags[index] != null or len != @as(usize, if (index == 3) 36 else 4)) return invalid;
-            tags[index] = value;
+                else => {},
+            }
         }
-        for (tags) |tag| if (tag == null) return invalid;
-        if (tiff.short(tags[0].?, .big) != file.height or tiff.short(tags[0].?[2..], .big) != file.width) return invalid;
-        const top: usize = tiff.short(tags[1].?, .big);
-        const left: usize = tiff.short(tags[1].?[2..], .big);
-        const h = tiff.short(tags[2].?, .big);
-        const w = tiff.short(tags[2].?[2..], .big);
-        if (w < 6 or h < 6 or left + w > file.width or top + h > file.height) return invalid;
+        const sites = pattern orelse return invalid;
         var cfa: [36]u8 = undefined;
         var counts = [3]u8{ 0, 0, 0 };
         for (&cfa, 0..) |*v, i| {
-            v.* = tags[3].?[35 - i];
+            v.* = sites[35 - i];
             if (v.* > 2) return invalid;
             counts[v.*] += 1;
         }
         if (!std.mem.eql(u8, &counts, &.{ 8, 20, 8 })) return invalid;
-        const levels = try file.raw.read(0xf00a, 4, 36);
-        const black = tiff.word(levels, .little);
         const white: u16 = if (file.mode == .packed12) 4095 else 16383;
-        if (black >= white) return invalid;
-        for (1..36) |i| if (tiff.word(levels[i * 4 ..], .little) != black) return error.NonUniformBlack;
-        const wb = try file.raw.read(0xf00e, 4, 3);
+        var sensor = Sensor{
+            .width = file.width,
+            .height = file.height,
+            .left = 0,
+            .top = 0,
+            .cfa = cfa,
+            .black = pedestal(file.raw, white),
+            .white = white,
+            .neutral = balance(file.raw),
+            .iso = 0,
+            .rotation = .none,
+            .baseline = 0,
+        };
+        sensor.crop(origin orelse &.{}, size orelse &.{});
+        sensor.settings(file.jpeg);
+        return sensor;
+    }
+
+    // The strip dimensions place the pixels. A bad crop only loses the trim.
+    fn crop(sensor: *Sensor, origin: []const u8, size: []const u8) void {
+        if (origin.len != 4 or size.len != 4) return;
+        const top: usize = tiff.short(origin, .big);
+        const left: usize = tiff.short(origin[2..], .big);
+        const h = tiff.short(size, .big);
+        const w = tiff.short(size[2..], .big);
+        if (w < 6 or h < 6 or left + w > sensor.width or top + h > sensor.height) return;
+        sensor.left = left;
+        sensor.top = top;
+        sensor.width = w;
+        sensor.height = h;
+    }
+
+    fn pedestal(raw: tiff.Ifd, white: u16) u16 {
+        const levels = raw.read(0xf00a, 4, 36) catch return 0;
+        var total: u32 = 0;
+        for (0..36) |i| {
+            const level = tiff.word(levels[i * 4 ..], .little);
+            if (level >= white) return 0;
+            total += level;
+        }
+        return @intCast((total + 18) / 36);
+    }
+
+    fn balance(raw: tiff.Ifd) [3]f64 {
+        const wb = raw.read(0xf00e, 4, 3) catch return @splat(1);
         const green: f64 = @floatFromInt(tiff.word(wb, .little));
         const red: f64 = @floatFromInt(tiff.word(wb[4..], .little));
         const blue: f64 = @floatFromInt(tiff.word(wb[8..], .little));
-        if (@min(red, green, blue) <= 0) return invalid;
-        const jpeg = file.jpeg;
-        if (jpeg.len < 12 or !std.mem.startsWith(u8, jpeg, "\xff\xd8\xff\xe1") or !std.mem.eql(u8, jpeg[6..12], "Exif\x00\x00")) return invalid;
+        if (@min(red, green, blue) <= 0) return @splat(1);
+        for ([_]f64{ green / red, green / blue }) |v| if (v < 0.01 or v > 100) return @splat(1);
+        return .{ green / red, 1, green / blue };
+    }
+
+    fn settings(sensor: *Sensor, jpeg: []const u8) void {
+        if (jpeg.len < 12 or !std.mem.startsWith(u8, jpeg, "\xff\xd8\xff\xe1") or !std.mem.eql(u8, jpeg[6..12], "Exif\x00\x00")) return;
         const length = tiff.short(jpeg[4..], .big);
-        if (length < 16 or length > jpeg.len - 4) return invalid;
-        const exif = try tiff.Ifd.root(jpeg[12..][0 .. length - 8]);
-        const offset = try long(exif, 34665);
-        const photo = try tiff.Ifd.init(exif.data, exif.order, offset);
-        return .{ .width = w, .height = h, .left = left, .top = top, .cfa = cfa, .neutral = .{ green / red, 1, green / blue }, .black = @intCast(black), .white = white, .iso = try tiff.exifSensitivity(photo), .rotation = try Rotation.fromRoot(exif), .raw_bias = bias, .baseline = exposure(photo) };
+        if (length < 16 or length > jpeg.len - 4) return;
+        const exif = tiff.Ifd.root(jpeg[12..][0 .. length - 8]) catch return;
+        sensor.rotation = Rotation.fromRoot(exif) catch .none;
+        const offset = long(exif, 34665) catch return;
+        const photo = tiff.Ifd.init(exif.data, exif.order, offset) catch return;
+        sensor.iso = tiff.exifSensitivity(photo) catch 0;
+        sensor.baseline = exposure(photo);
     }
 };
 
@@ -209,4 +240,27 @@ test "RAF development restores only the recorded dynamic range stops" {
     try expect(0.0, development(&.{ row, row }));
     row[8] = 3;
     try expect(0.0, development(&.{row}));
+}
+
+test "RAF keeps readable pixels without a usable crop, preview or colour settings" {
+    var meta = [_]u8{ 0, 0, 0, 3, 1, 16, 0, 4, 0, 0, 0, 1, 1, 17, 0, 4, 0, 6, 0, 6, 1, 49, 0, 36 } ++ [_]u8{
+        1, 0, 1, 1, 2, 1, 2, 1, 2, 0, 1, 0, 1, 0, 1, 1, 2, 1,
+        1, 2, 1, 1, 0, 1, 0, 1, 0, 2, 1, 2, 1, 2, 1, 1, 0, 1,
+    };
+    const file = Container{
+        .metadata = &meta,
+        .jpeg = &.{},
+        .raw = .{ .data = &.{}, .order = .little, .rows = &.{} },
+        .bytes = &.{},
+        .width = 6,
+        .height = 6,
+        .mode = .words,
+    };
+    const sensor = try Sensor.read(file);
+    try std.testing.expectEqual(0, sensor.left);
+    try std.testing.expectEqual(6, sensor.width);
+    try std.testing.expectEqual(0, sensor.baseline);
+    try std.testing.expectEqual([3]f64{ 1, 1, 1 }, sensor.neutral);
+    meta[24] = 3;
+    try std.testing.expectError(invalid, Sensor.read(file));
 }
