@@ -597,7 +597,7 @@ pub export fn sg_preset_transform(width: f64, height: f64, orientation: i64, deg
     degrees.* = @round(degrees.* * 10) / 10;
     scale.* = @round(scale.*);
     if (degrees.* == 0 and x.* == 0 and y.* == 0) return scale.* >= 100;
-    if (!(width > 0 and height > 0) or scale.* < 100) return false;
+    if (!(width > 0 and height > 0)) return false;
     const factor = 0.45 * @sqrt(width * width + height * height) / @min(width, height);
     x.* *= factor;
     y.* *= -factor;
@@ -606,13 +606,26 @@ pub export fn sg_preset_transform(width: f64, height: f64, orientation: i64, deg
     if (axes.reverse_x) x.* = -x.*;
     if (axes.reverse_y) y.* = -y.*;
     if (axes.mirrored()) degrees.* = -degrees.*;
-    if (@abs(x.*) > 100 or @abs(y.*) > 100) return false;
+    if (scale.* < 100 or @abs(x.*) > 100 or @abs(y.*) > 100) return false;
     return @import("geometry.zig").manualFits(.{ width, height }, .{
         .rotation = @floatCast(degrees.*),
         .scale = @floatCast(scale.*),
         .offset_x = @floatCast(x.*),
         .offset_y = @floatCast(y.*),
     });
+}
+
+pub export fn sg_preset_inset(preset: *const Preset, width: f64, height: f64, orientation: i64, frame: *@import("crop_frame.zig").Frame) bool {
+    if (@import("render.zig").Axes.fromTag(orientation) == null or !(width > 0 and height > 0)) return false;
+    const s = &preset.edits;
+    var angle: f64 = s.rotation;
+    var scale: f64 = s.scale;
+    var x: f64 = s.offset_x;
+    var y: f64 = s.offset_y;
+    // Keep the sliders editable whenever the whole frame fits.
+    if (sg_preset_transform(width, height, orientation, &angle, &scale, &x, &y)) return false;
+    frame.* = @import("crop_frame.zig").transformed(frame.*, width, height, angle, scale, x, y) orelse return false;
+    return true;
 }
 
 pub export fn sg_preset_read(bytes: ?[*]const u8, len: usize, out: ?*?*Preset) c_int {

@@ -21,14 +21,28 @@ extension Checks {
     }
 
     private static func classicAxes(_ url: URL) throws {
+        // On EXIF 7 the image shifts up, so an inset samples further down.
+        let inset = """
+        s = { ProcessVersion = "15.4", PerspectiveX = 3, CropLeft = 0.12,
+              CropTop = 0.19, CropRight = 0.8, CropBottom = 0.76, CropAngle = 0 }
+        """
+        let cropped = try Preset(url: url, data: Data(inset.utf8), source: SG_CATALOGUE,
+                                 width: 4000, height: 3000, orientation: 7)
+        var result = Edits()
+        cropped.apply(to: &result, raw: true)
+        guard let box = result.framing, (result.finishing?.offsetY ?? 0) == 0,
+              zip(box.rect, [0.24, 0.2225, 0.81, 0.9025]).allSatisfy({ abs($0 - $1) < 1e-6 }) else {
+            throw Failure("A covered inset lost the mirrored crop or applied the offset twice")
+        }
+
         let settings = """
         s = { ProcessVersion = "15.4", PerspectiveRotate = 2, PerspectiveScale = 135,
               PerspectiveX = 3, PerspectiveY = 5 }
         """
         // Sensor X goes right, Y goes up. Reflections change the sense of Rotate.
         let expected: [(Double, Double, Double)] = [
-            (3,-5,2), (-3,-5,-2), (-3,5,2), (3,5,-2),
-            (-5,3,-2), (5,3,2), (5,-3,-2), (-5,-3,2)
+            (3, -5, 2), (-3, -5, -2), (-3, 5, 2), (3, 5, -2),
+            (-5, 3, -2), (5, 3, 2), (5, -3, -2), (-5, -3, 2)
         ]
         for (index, axes) in expected.enumerated() {
             let tag = index + 1

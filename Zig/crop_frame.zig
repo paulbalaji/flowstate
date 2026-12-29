@@ -64,6 +64,21 @@ pub export fn sg_crop_store(f: Frame, w: f64, h: f64, turns: i32) Bounds {
     return box;
 }
 
+// Classic transforms the whole image before cutting out an inset. When
+// only that inset is covered, preserve its four corners as a single crop.
+pub fn transformed(frame: Frame, w: f64, h: f64, degrees: f64, scale: f64, x: f64, y: f64) ?Frame {
+    const angle = frame.degrees - degrees;
+    if (@abs(angle) > 45) return null;
+    const half = V{ w / 2, h / 2 };
+    const factor: V = @splat(100 / scale);
+    const relative = V{ frame.x, frame.y } - half - V{ w * x / 100, h * y / 100 };
+    const centre = half + Turn.init(-degrees).photo(relative) * factor;
+    const size = V{ frame.width, frame.height } * factor;
+    const reach = Turn.init(angle).reach(size / @as(V, @splat(2)));
+    if (@reduce(.Or, @abs(centre - half) + reach > half)) return null;
+    return .{ .x = centre[0], .y = centre[1], .width = size[0], .height = size[1], .degrees = angle };
+}
+
 pub export fn sg_crop_fixed(ratio: f64, center_x: f64, center_y: f64, w: f64, h: f64) Frame {
     const photo = render.Rect{ .x = 0, .y = 0, .width = w, .height = h };
     var crop = photo;

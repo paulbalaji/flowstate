@@ -108,13 +108,13 @@ A RAW copy keeps all its metadata, including the location. Not planned: publishi
 | Masks with Brush, Subject, Hue or a group | Left out whole |
 | Several glows | The first in the menu's order |
 | Grain type | Standard |
-| Transform | Left out. A crop made with it stays, and the summary says to check it |
+| Transform | Rotate, Scale, X and Y travel as a crop. Vertical, Horizontal, Aspect, Auto and Guides stay behind. Mirrored originals stop the export before it writes any files |
 | Heal, flags, collections, snapshots, history | Left out |
 
 Classic 16.1 opened copies from all seven cameras. Crops landed within 0.3 px at 3000 px. What we learnt:
 
 - `ConvertToGrayscale` has to be inside the look as well as outside it. Otherwise Monochrome opens in colour.
-- Classic drops the matrix of Guided Upright, and its Vertical and Horizontal moved corners up to 300 px from ours ([#148](https://github.com/paulbalaji/flowstate/issues/148)). That is why Transform is left out.
+- Classic drops the matrix of Guided Upright, and its Vertical and Horizontal moved corners up to 300 px from ours ([#148](https://github.com/paulbalaji/flowstate/issues/148)). These corrections stay behind. Classic measures offsets on the sensor axes. A reflection reverses the angles of both Rotate and Crop.
 - A look named Adobe Color without its table changes no pixel, so we write none.
 - Classic read `xmpDM:pick` as no flag, so we write none.
 

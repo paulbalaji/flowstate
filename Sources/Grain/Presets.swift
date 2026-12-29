@@ -35,6 +35,7 @@ package struct Preset: Identifiable, Sendable {
     private var sourceSize: CGSize?
     private var sourceOrientation: Int?
     private var framing: CropFraming?
+    private(set) var transformInCrop = false
     private let glow: GlowList?
     private let pointCurves: [Channel: PointCurve]
 
@@ -208,7 +209,10 @@ package struct Preset: Identifiable, Sendable {
 
     package func support(on photo: Photo) -> (supported: [String], unsupported: [String]) {
         guard translated(dimensions(of: photo)) == nil else { return (supported, unsupported) }
-        return (supported.filter { !Self.manual.contains($0) }, unsupported + supported.filter(Self.manual.contains))
+        let missed = supported.filter { key in
+            Self.manual.contains(key) && controls[key] != (key == "PerspectiveScale" ? 100 : 0)
+        }
+        return (supported.filter { !Self.manual.contains($0) }, unsupported + missed)
     }
 
     /// A preset's four manual settings travel together. Only the destination
@@ -305,7 +309,6 @@ package struct Preset: Identifiable, Sendable {
             if entry.adapted { adapted[key] = entry.value }
             index += 1
         }
-        controls = settings
         if width > 0, height > 0 {
             sourceOrientation = orientation
             sourceSize = Photo.uprightSize(width: width, height: height, orientation: orientation)
@@ -335,6 +338,19 @@ package struct Preset: Identifiable, Sendable {
                                              angle: edits.straighten, width: width, height: height, orientation: orientation)
             if framing != nil { used.append("Crop") } else { ignored.append("Crop") }
         }
+        if let crop = framing, let size = sourceSize, !Self.manual.isDisjoint(with: settings.keys),
+           !ignored.contains(where: { $0.hasPrefix("Perspective") }) {
+            let rect = crop.rect
+            var frame = sg_crop_open(.init(left: rect[0], top: rect[1], right: rect[2], bottom: rect[3]),
+                                     crop.angle, size.width, size.height, 0)
+            if sg_preset_inset(handle, size.width, size.height, Int64(orientation), &frame) {
+                let box = sg_crop_store(frame, size.width, size.height, 0)
+                framing = CropFraming(rect: [box.left, box.top, box.right, box.bottom], angle: frame.degrees)
+                transformInCrop = true
+                for key in Self.manual { settings[key] = nil }
+            }
+        }
+        controls = settings
         let record = MaskSet.preset(handle)
         let items = try record.map { try MaskSet($0).items(width: 3, height: 2) } ?? []
         masks = items.filter { !$0.locked }

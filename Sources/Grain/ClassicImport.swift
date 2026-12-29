@@ -64,7 +64,7 @@ package struct ClassicImport: Sendable {
             preset.apply(to: &photo)
             let groups = photo.edits.modifiedGroups
             let changes = EditGroup.allCases.filter { groups.contains($0) && $0 != .profile }.map(\.title)
-            let adapted = [preset.adaptedProfile].compactMap { $0 }
+            let adapted = [preset.adaptedProfile, preset.transformInCrop ? "Transform as a crop" : nil].compactMap { $0 }
             photo.classicNote = .init(changes: changes.isEmpty && adapted.isEmpty ? Preset.labels(used) : changes,
                                       adapted: adapted, skipped: skipped)
             if !skipped.isEmpty { partial += 1 }

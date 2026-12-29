@@ -169,6 +169,7 @@ int32_t sg_preset_translate(sg_preset_source source, const uint8_t *bytes, size_
 bool sg_manual_fits(double width, double height, const sg_develop_settings *settings);
 bool sg_exif_mirrored(int64_t tag);
 bool sg_preset_transform(double width, double height, int64_t orientation, double *rotation, double *scale, double *x, double *y);
+bool sg_preset_inset(const sg_preset *preset, double width, double height, int64_t orientation, sg_crop_frame *frame);
 sg_preset_details sg_preset_info(const sg_preset *preset);
 const sg_preset_slider *sg_preset_control(const sg_preset *preset, size_t index);
 const char *sg_preset_requested(const sg_preset *preset, size_t index);
