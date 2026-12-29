@@ -434,6 +434,36 @@ const Locations = struct {
     }
 };
 
+// DNG, NEF and ARW use the same TIFF dimensions and strip or tile
+// locations. Only inspect the sensor image, never optional corrections.
+pub fn damagedStorage(data: []const u8) !bool {
+    const root = try Ifd.root(data);
+    const raw = if (root.find(50706) != null) try rawDirectory(root) else blk: {
+        const entry = root.find(330) orelse return false;
+        if (dng.word(entry[4..], root.order) > 64) return false;
+        const offsets = try root.subIfds();
+        for (0..offsets.len / 4) |i| {
+            const child = try Ifd.init(data, root.order, dng.word(offsets[4 * i ..], root.order));
+            if (try value(child, 254, 0) == 0 and try value(child, 262, 0) == 32803) break :blk child;
+        }
+        return false;
+    };
+    for ([_]u16{ 256, 257, 278, 322, 323 }) |tag| if (try value(raw, tag, 1) == 0) return true;
+    const tiled = raw.find(324) != null;
+    const tag: u16 = if (tiled) 324 else 273;
+    const entry = raw.find(tag) orelse return false;
+    const count = dng.word(entry[4..], raw.order);
+    if (count == 0) return true;
+    if (count > 1_000_000) return false;
+    const offsets = try Locations.read(raw, tag, count);
+    const sizes = try Locations.read(raw, if (tiled) 325 else 279, count);
+    for (0..count) |i| {
+        if (sizes.at(i) == 0 or raw.overlaps(offsets.at(i), sizes.at(i))) return true;
+        _ = try dng.region(data, offsets.at(i), sizes.at(i));
+    }
+    return false;
+}
+
 fn unpack(raw: Ifd, g: Geometry, bits: usize, channels: usize, samples: []u16) !void {
     const compression = try value(raw, 259, 1);
     const tiled = raw.find(324) != null;

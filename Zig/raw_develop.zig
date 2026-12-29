@@ -2123,6 +2123,16 @@ test "R6 Mark III Monochrome keeps its hue and highlight steps in the preview" {
     try std.testing.expectEqual(0, worst);
 }
 
+fn expectDamage(data: []const u8) !void {
+    var frame: ?*Prepared = null;
+    var w: usize = 0;
+    var h: usize = 0;
+    const status = sg_raw_prepare(data.ptr, data.len, null, &frame, &w, &h);
+    defer if (frame) |f| sg_raw_release(f);
+    try std.testing.expectEqual(5, status);
+    try std.testing.expect(@import("raw_support.zig").sg_raw_damaged(data.ptr, data.len));
+}
+
 test "a damaged original from any camera is not mistaken for another layout" {
     const fixtures = @import("raw_fixtures.zig");
     const allocated = [_][]u8{ try fixtures.mosaicDng(false), try fixtures.mosaicDng(true), try fixtures.arw(), try fixtures.nef(), try fixtures.linearDng() };
@@ -2139,6 +2149,32 @@ test "a damaged original from any camera is not mistaken for another layout" {
         var h: usize = 0;
         const cut = data[0 .. data.len - 2];
         try std.testing.expectEqual(5, sg_raw_prepare(cut.ptr, cut.len, null, &slot, &w, &h));
+    }
+    // Keep a known layout with a broken location, dimension or length
+    // distinct from a layout we have never supported.
+    var canon_file = cr2_file;
+    for ([_]struct { file: []u8, fields: [3]usize }{
+        .{ .file = allocated[0], .fields = .{ 250, 190, 286 } }, // GR III DNG
+        .{ .file = allocated[2], .fields = .{ 550, 430, 574 } }, // ARW
+        .{ .file = allocated[3], .fields = .{ 1306, 1246, 1342 } }, // NEF
+        .{ .file = &canon_file, .fields = .{ 3578, 3542, 3590 } }, // CR2
+    }) |case| {
+        const data = case.file;
+        try expectDamage(data[0..1024]);
+        for (case.fields) |at| {
+            const field = data[at + 8 ..][0..4];
+            const original = field.*;
+            defer field.* = original;
+            field.* = @splat(0);
+            try expectDamage(data);
+        }
+    }
+    // A CR3 movie must fit between the file type and the picture.
+    var movie: [1024]u8 = @splat(0);
+    @memcpy(movie[0..cr3_file.len], cr3_file);
+    for ([_]u32{ 0, 4, 65536, 0xffffffff }) |length| {
+        std.mem.writeInt(u32, movie[24..28], length, .big);
+        try expectDamage(&movie);
     }
     // All bytes are there, but the picture has no end.
     for ([_][]const u8{ allocated[0], &cr2_file }) |data| {

@@ -77,6 +77,12 @@ package final class EngineFrame: @unchecked Sendable {
         return Failure("Couldn’t finish this photo. Try again.")
     }
 
+    static func checkDamage(_ raw: Data) throws {
+        if raw.withUnsafeBytes({ sg_raw_damaged($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }) {
+            throw Failure("This RAW file is damaged or incomplete.")
+        }
+    }
+
     init(_ raw: Data) throws {
         try Task.checkCancellation()
         var frame: OpaquePointer?, w = 0, h = 0
@@ -86,9 +92,7 @@ package final class EngineFrame: @unchecked Sendable {
             sg_raw_prepare(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &input, &frame, &w, &h)
         }
         if status == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
-        if status != 0, raw.withUnsafeBytes({ sg_raw_damaged($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }) {
-            throw Failure("This RAW file is damaged or incomplete.")
-        }
+        if status != 0 { try Self.checkDamage(raw) }
         if let reason = sg_raw_problem(status) { throw UnsupportedByEngine(String(cString: reason)) }
         if status == 1 { throw UnsupportedByEngine() }
         if status == 11 { throw Failure("Multiple exposures aren’t supported yet.") }

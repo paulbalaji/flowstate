@@ -328,7 +328,10 @@ extension Imaging {
         let source = CGImageSourceCreateWithData(bytes as CFData, Self.referenceOptions(input))
         let metadata = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
         let ext = input.pathExtension.lowercased()
-        guard metadata != nil || ext == "dng" else { throw Failure("Invalid or unsupported image.") }
+        guard metadata != nil || ext == "dng" else {
+            if Self.raw.contains(ext) { try EngineFrame.checkDamage(bytes) }
+            throw Failure("Invalid or unsupported image.")
+        }
         var properties = metadata ?? [:]
         // ImageIO may see only a thumbnail. Use the developed size for unfamiliar DNGs.
         let model = (properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFModel] as? String ?? ""

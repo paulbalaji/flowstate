@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A damaged or incomplete RAW no longer makes a supported camera appear unsupported.
 - RAW thumbnails stay the same when you reopen a project after changing Colour Noise.
 
 ## [0.10.0] - 2026-12-29

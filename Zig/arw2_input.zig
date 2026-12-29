@@ -217,7 +217,9 @@ fn sensorCrop(root: Ifd, raw: Ifd, w: u32, h: u32) ![4]u32 {
         // Earlier strips have equal margins and pad the right to a full packet.
         const exif = try Ifd.init(root.data, .little, try long(root, 34665));
         const width = try long(exif, 40962);
+        if (width == 0) return error.DamagedFile;
         const height = try long(exif, 40963);
+        if (height == 0) return error.DamagedFile;
         if (height > h or width > w or (h - height) % 2 != 0) return error.UnsupportedArw;
         // A widescreen JPEG reports the trimmed height. Centre it inside
         // the 3:2 capture only when the packet padding also agrees.
@@ -322,7 +324,10 @@ pub fn parse(bytes: []const u8) !Input {
     const inline_levels = raw.find(0x7310) != null or raw.find(0x7313) != null or raw.find(50717) != null;
     const measured = @import("camera_profiles.zig");
     const calibrated = std.mem.eql(u8, camera, measured.cameras.get(.a7iv).model);
-    const private = if (!inline_levels or !calibrated) sr2.directory(root, &scratch) catch null else null;
+    const private = if (!inline_levels or !calibrated) sr2.directory(root, &scratch) catch |err| switch (err) {
+        error.InvalidOffset => return error.DamagedFile,
+        else => null,
+    } else null;
     const metadata = if (inline_levels) raw else private orelse raw;
     const level: u16 = if (reduced) white else captureWhite(metadata, inline_levels, bits) catch blk: {
         estimated = true;
@@ -332,7 +337,8 @@ pub fn parse(bytes: []const u8) !Input {
         estimated = true;
         break :blk black[0];
     };
-    var area = sensorCrop(root, raw, w, h) catch blk: {
+    var area = sensorCrop(root, raw, w, h) catch |err| blk: {
+        if (err == error.DamagedFile) return error.DamagedFile;
         estimated = true;
         break :blk [4]u32{ 0, 0, w, h };
     };
@@ -586,6 +592,25 @@ test "Sony readable strips survive missing optional metadata and complete traili
     tiff.field(data, 286, .little, 279, 4, 1, strip_size + 12);
     try std.testing.expectEqual(strip_size, (try parse(data)).payload.len);
     try std.testing.expectError(error.DamagedFile, parse(data[0 .. data.len - 1]));
+}
+
+test "a broken Sony private pointer or zero EXIF width cannot become an estimated start" {
+    var header = fixture();
+    const data = try std.testing.allocator.alloc(u8, header.len + strip_size);
+    defer std.testing.allocator.free(data);
+    // Force the older private directory and EXIF crop paths.
+    tiff.field(&header, 34, .little, 272, 2, 7, 94);
+    @memcpy(header[94..101], "ILCE-7\x00");
+    tiff.field(&header, 46, .little, 50740, 1, 4, 0);
+    @memcpy(data[0..header.len], &header);
+    try std.testing.expectError(error.DamagedFile, parse(data));
+
+    tiff.field(&header, 46, .little, 274, 3, 1, 1);
+    tiff.field(&header, 322, .little, 60000, 3, 1, 0);
+    tiff.field(&header, 334, .little, 60001, 3, 1, 0);
+    tiff.field(&header, 106, .little, 40962, 4, 1, 0);
+    @memcpy(data[0..header.len], &header);
+    try std.testing.expectError(error.DamagedFile, parse(data));
 }
 
 test "Sony readable 12-bit strips distinguish packed pairs from column differences" {
