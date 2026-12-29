@@ -119,8 +119,6 @@ bool sg_metal_warm(void) {
             {"glowSource"}, {"glowGate"}, {"glowGate", 1}, {"glowGate", 2}, {"glowGate", 3}, {"glowReduce"}, {"glowExpand"},
             {"glowTrail"}, {"glowTrail", 1}, {"glowTrail", 2}, {"glowTrail", 3}, {"glowTrail", 4}, {"glowTrail", 5},
             {"glowRestore"}, {"glowRestore", 1}, {"glowAccumulate"}, {"glowAccumulate", 1}, {"glowFinish"}, {"glowFinish", 1},
-            // First drag on a RAW gradient, before any other adjustments.
-            {"colour", canvas | 3 | (1u << 17)}, {"colour", canvas | 3 | (1u << 18) | 8192},
         };
         for (size_t i = 0; i < sizeof(passes) / sizeof(*passes); ++i)
             if (!pipeline(&passes[i])) return false;
