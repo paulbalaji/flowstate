@@ -119,7 +119,7 @@ package actor Imaging {
 
     package func canvas(_ photo: Photo, revision: Int) async throws -> CanvasFrame {
         // Add assigns a temporary identity until the original has been checked.
-        let photo = photo.needsDetails ? try reference(photo).restoringChanges(from: photo) : photo
+        let photo = photo.needsDetails ? try await admitReference(photo, priority: .screen).restoringChanges(from: photo) : photo
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
         let release = await startCanvas(photo)
         defer { release() }
@@ -196,6 +196,7 @@ package actor Imaging {
     private var listing: [String: [String]]?
     private nonisolated let unreadable: OSAllocatedUnfairLock<Set<Photo.ID>>
     var additions = [String: Result<Photo, Error>]()
+    var readingReferences = [String: [CheckedContinuation<Void, Never>]]()
     private var savedPictures = [String: Data]()
 
     // Before import stored signatures, a saved preview was all we had.
@@ -241,10 +242,6 @@ package actor Imaging {
     private var drawingThumbnails = 0
 
     package func thumbnail(_ photo: Photo, settle: ContinuousClock.Instant? = nil) async throws -> Preview {
-        if photo.needsDetails {
-            await prepareReference(photo, using: thumbnails, priority: .grid)
-            try Task.checkCancellation()
-        }
         let photo = photo.needsDetails ? try await admitReference(photo, priority: .grid).restoringChanges(from: photo) : photo
         if let preview = try await readyThumbnail(photo) {
             keepTile(preview, for: photo, drawn: false)

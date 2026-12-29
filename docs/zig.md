@@ -61,6 +61,8 @@ Two differences aren't listed: JPEGs decode up to 2 levels differently since 0.4
 
 All projects share the folder, and one of them may be on a drive that is offline. [SavedPreviews](../Sources/Grain/SavedPreviews.swift) therefore deletes a file only if the same picture exists under a newer name, or if this session drew it, an edit replaced it and no virtual copy shows it. It skips this cleanup while another flowstate runs.
 
+Add, Grid and the canvas share a pending read by its temporary ID. Each caller checks the file stamp again before using the result. Separate readers let other tiles start within the shared memory and worker limits.
+
 Add checks a JPEG’s main image at one eighth size before asking ImageIO for the 640 px thumbnail. An embedded thumbnail can survive a damaged main image. Checking first lets ImageIO reuse the decoded scan.
 
 Grid saves a finished 640 px JPEG at quality 0.94 when edits settle. Quick pictures and offline stand-ins never replace it.

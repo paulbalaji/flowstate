@@ -175,22 +175,45 @@ extension Imaging {
         return (0..<min(memory >= 16 << 30 ? 4 : 1, listed.count)).map { _ in Imaging(sharingContextWith: self) }
     }
 
-    // Grid can finish a visible reference first. A speculative result never
-    // replaces it, and reference checks the stamp again at admission.
-    package func prepareReference(_ photo: Photo, using reader: Imaging, priority: PhotoBudget.Work = .importing) async {
-        guard additions[photo.digest] == nil, !Task.isCancelled, let pending = photo.pending, let stamp = pending.stamp else { return }
+    // Add and Grid can ask for the same provisional photo together.
+    // Wait for that photo only, without reserving a second place.
+    package func prepareReference(_ photo: Photo, using reader: Imaging? = nil, priority: PhotoBudget.Work = .importing) async {
+        guard let pending = photo.pending, let stamp = pending.stamp else { return }
+        while !Task.isCancelled, readingReferences[photo.digest] != nil {
+            await withCheckedContinuation { readingReferences[photo.digest]?.append($0) }
+        }
+        guard additions[photo.digest] == nil, !Task.isCancelled else { return }
+        readingReferences[photo.digest] = []
+        defer {
+            for waiter in readingReferences.removeValue(forKey: photo.digest) ?? [] { waiter.resume() }
+        }
         let release = await startPhoto(photo, priority)
         defer { release() }
         guard additions[photo.digest] == nil, !Task.isCancelled else { return }
-        let result = await reader.readReference(photo.url, stamp: stamp, credit: pending.credit)
+        // A slow drive must not occupy the viewer or another tile's reader.
+        let worker = reader ?? Imaging(sharingContextWith: self)
+        let result = await worker.readReference(photo.url, stamp: stamp, credit: pending.credit)
         if !Task.isCancelled, additions[photo.digest] == nil { additions[photo.digest] = result }
     }
 
     package func admitReference(_ photo: Photo, priority: PhotoBudget.Work = .importing) async throws -> Photo {
-        if additions[photo.digest] != nil { return try reference(photo) }
+        if let stamp = photo.pendingStamp {
+            await prepareReference(photo, priority: priority)
+            try Task.checkCancellation()
+            if let result = additions[photo.digest] {
+                guard !stamp.placeholder, try await Self.currentStamp(photo.url) == stamp else {
+                    throw Failure("The original changed during import.")
+                }
+                return try result.get()
+            }
+        }
         let release = await startPhoto(photo, priority)
         defer { release() }
         return try reference(photo)
+    }
+
+    @concurrent private static func currentStamp(_ url: URL) async throws -> FileStamp? {
+        try FileStamp(url)
     }
 
     package func reference(_ photo: Photo) throws -> Photo {
