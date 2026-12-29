@@ -189,17 +189,34 @@ actor ImportPreviews {
     func thumbnail(_ url: URL) -> CGImage? {
         guard !Task.isCancelled else { return nil }
         if let image = images.object(forKey: url as NSURL) { return image }
-        return autoreleasepool {
+        guard let image = Self.picture(url, create: CardImport.volume(containing: url) == nil) else { return nil }
+        images.setObject(image, forKey: url as NSURL, cost: image.bytesPerRow * image.height)
+        return image
+    }
+
+    // A camera thumbnail can be visible before Add has read the entire RAW.
+    // Never use it as the verified picture or to stand in for an edit.
+    @concurrent static func pending(_ photo: Photo, viewer: Imaging) async -> Imaging.Preview? {
+        guard let stamp = photo.pendingStamp, photo.isRaw, photo.edits == photo.initialEdits else { return nil }
+        let release = await viewer.startPhoto(photo, .grid)
+        defer { release() }
+        guard !Task.isCancelled, (try? FileStamp(photo.url)) == stamp,
+              let image = picture(photo.url, create: false),
+              (try? FileStamp(photo.url)) == stamp else { return nil }
+        return Imaging.Preview(image, source: .camera)
+    }
+
+    private static func picture(_ url: URL, create: Bool) -> CGImage? {
+        autoreleasepool {
             // A damaged card can claim any size. ImageIO on macOS 15 crashes from 141 TB.
             guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 1 << 40,
                   let source = CGImageSourceCreateWithURL(url as CFURL, nil),
                   let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                    kCGImageSourceCreateThumbnailFromImageIfAbsent: CardImport.volume(containing: url) == nil,
+                    kCGImageSourceCreateThumbnailFromImageIfAbsent: create,
                     kCGImageSourceCreateThumbnailWithTransform: true,
                     kCGImageSourceThumbnailMaxPixelSize: 320,
                     kCGImageSourceShouldCacheImmediately: true
                   ] as CFDictionary), !Task.isCancelled else { return nil }
-            images.setObject(image, forKey: url as NSURL, cost: image.bytesPerRow * image.height)
             return image
         }
     }

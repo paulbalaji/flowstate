@@ -421,6 +421,8 @@ The R6 Mark III reads independent full-size C-RAW bands in parallel. The 5D Mark
 From 16 GiB, Add prepares up to four new photos on one internal volume. It rechecks stamps and saves each family in order with its latest edits.
 External, mixed or removable drives and originals over 128 MiB keep one reader. Known paths do not use a reader slot.
 Read the original capture time with the file stamp before making a row editable. The first saved rating then has the evidence Locate needs even if Add stops before verification. A changed stamp or unreadable header supplies no evidence.
+Publish the first new row on its own, then groups of 32. Grid can show a stamp-checked camera thumbnail during the full RAW read. A pending edit still needs the verified original.
+In capture order, keep new identities at the end until another sort or a change of scope. Check with earlier captures arriving later and rate the next photo with the keyboard.
 Keep ImageIO's thumbnail choice because a smaller embedded JPEG can be a mask.
 
 Loupe and the editable RAW preview share one decode after Add. The preview stores the reduced camera frame before repairs, checked against the original and its timestamps.

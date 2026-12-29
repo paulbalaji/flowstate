@@ -446,7 +446,7 @@ private struct Thumbnail: View {
         // decoder has already refused the original. Keep the refusal visible.
         let broken = photo.rendering?.earlier == nil ? engine.engineFailure(photo) : nil
         let error = broken ?? failed?.reason
-        let quick = trial != nil && ready == nil && draft?.request == request ? draft?.preview : nil, shown = quick ?? current
+        let quick = (trial != nil || photo.needsDetails) && ready == nil && draft?.request == request ? draft?.preview : nil, shown = quick ?? current
         let image = error != nil && photo.isRaw ? nil : shown?.image
         // Its old look is not what the preset does.
         let waiting = trial != nil && ready == nil && quick == nil && error == nil && loading == request
@@ -468,9 +468,9 @@ private struct Thumbnail: View {
             if let marks {
                 PhotoFlag(photo: photo.id, flag: photo.flag, marks: marks, tones: image == nil ? nil : shown?.tones,
                           opacity: waiting ? 0.4 * photoOpacity : photoOpacity, dims: trial == nil, missing: image == nil && error != nil)
-                warning(marks, current: error == nil ? shown : nil, quick: quick != nil && error == nil)
+                warning(marks, current: error == nil ? shown : nil, quick: trial != nil && quick != nil && error == nil)
             }
-            if marks == nil, error == nil, current?.source == .camera {
+            if marks == nil, error == nil, shown?.source == .camera {
                 FrameView.profileBadge
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .help("Camera preview. Open in Develop to see \(photo.edits.profile.title).")
@@ -501,7 +501,14 @@ private struct Thumbnail: View {
                 // A copy that finds its picture in memory needs the saved file too. The grid notes that.
                 if let ready { result = trial == nil && (photo.isRaw || photo.edits != photo.initialEdits) ? (try? await engine.thumbnail(photo)) ?? ready : ready }
                 else if let trial { result = try await draw(trial, request: request) }
-                else { result = try await engine.thumbnail(photo, settle: .now + Self.settleDelay) }
+                else {
+                    if photo.needsDetails, let camera = await ImportPreviews.pending(photo, viewer: engine) {
+                        try Task.checkCancellation()
+                        draft = (request, camera)
+                    }
+                    defer { if draft?.request == request { draft = nil } }
+                    result = try await engine.thumbnail(photo, settle: .now + Self.settleDelay)
+                }
                 try Task.checkCancellation()
                 #if TIMING
                 if ready == nil { WindowTiming.rendered(result.image, input: input, requested: requested) }

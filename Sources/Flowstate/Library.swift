@@ -971,7 +971,7 @@ final class Library {
 
     var scope = Scope.all {
         didSet {
-            if scope != oldValue { endTrial(); burstOffer = nil }
+            if scope != oldValue { endTrial(); burstOffer = nil; model.appendNew(false) }
             if case .folder(let path) = scope {
                 folders.reveal(path)
                 folderRows = folders.rows(recursive: includeSubfolders)
@@ -1037,7 +1037,7 @@ final class Library {
     var presetFailures = [String]()
     var scanning = false
     weak var undo: UndoManager?
-    var ordering = Ordering.added { didSet { burstOffer = nil; refresh() } }
+    var ordering = Ordering.added { didSet { burstOffer = nil; model.appendNew(false); refresh() } }
     var targetCollection: String? { didSet { if targetCollection != nil { unsay(Self.targetHint) } } }
     private static let targetHint = "Right-click a collection and choose Set as Target Collection"
     var albums = [String]() {
@@ -2206,21 +2206,46 @@ final class Library {
                                follow: () -> Bool) async throws {
         var queue = JobQueue(count: files.count)
         let generation = jobGeneration
-        let listed = try await batch.list(files)
-        try Task.checkCancellation()
-        guard listed.allSatisfy({ model.find($0.id) == nil }) else { throw Failure("A photo is already in the project.") }
-        try catalogue.reserveOrder(listed)
+        var listed = [Photo]()
         defer { if generation == jobGeneration { catalogue.finishAdding() } }
-        photos.append(contentsOf: listed)
-        if let first = listed.first {
-            let show = follow()
-            if show {
-                clearFilters()
-                scope = .all
+        func finishListing() {
+            let discard = listed.compactMap { model.find($0.id) }.filter { i in
+                photos[i].needsDetails && !photos[i].hasPendingEdits && draft?.id != photos[i].id
             }
-            index()
-            if show { select(first) }
+            discardPending(discard)
+            index(moved: !discard.isEmpty)
         }
+        // The first editable row needs only its own date. Batch the rest
+        // so a large shoot doesn't redraw Grid for every header.
+        var remaining = files[...], seen = Set<Photo.ID>()
+        do {
+            while !remaining.isEmpty {
+                let group = remaining.prefix(listed.isEmpty ? 1 : 32)
+                remaining = remaining.dropFirst(group.count)
+                let rows = try await batch.list(Array(group)).filter { seen.insert($0.id).inserted }
+                try Task.checkCancellation()
+                guard let first = rows.first else { continue }
+                guard rows.allSatisfy({ model.find($0.id) == nil }) else { throw Failure("A photo is already in the project.") }
+                try catalogue.reserveOrder(rows)
+                let show = listed.isEmpty && follow()
+                if show {
+                    clearFilters()
+                    scope = .all
+                }
+                if ordering == .time { model.appendNew(true) }
+                listed.append(contentsOf: rows)
+                photos.append(contentsOf: rows)
+                index()
+                if show { select(first) }
+            }
+        } catch is CancellationError {
+            // Stop keeps edited rows even when the next group never appeared.
+        } catch {
+            if generation == jobGeneration { finishListing() }
+            await viewer.finishAdding(listed)
+            throw error
+        }
+        guard generation == jobGeneration else { await viewer.finishAdding(listed); return }
         // Resolve one original once, then replace every provisional digest
         // in its family in the same transaction, keeping each version's edits.
         var copies = [Photo.ID: [Photo.ID]]()
@@ -2305,11 +2330,7 @@ final class Library {
         await viewer.finishAdding()
         guard generation == jobGeneration else { return }
         model.update(photos, at: changed.compactMap { model.find($0) }, searchable: searchStarted, folder: folders.folder)
-        let discard = listed.compactMap { model.find($0.id) }.filter { i in
-            photos[i].needsDetails && !photos[i].hasPendingEdits && draft?.id != photos[i].id
-        }
-        discardPending(discard)
-        index(moved: !discard.isEmpty)
+        finishListing()
         var issues = originalIssues
         for file in files {
             if let i = model.find(PathKey(file.path)), photos[i].needsDetails { issues[file] = photos[i].pendingStamp == nil ? .offline : .unfinished }
@@ -2353,10 +2374,10 @@ final class Library {
         let discovery = reviewing ? monitor?.discovery : nil
         guard !reviewing || discovery != nil else { error = "Choose Library → Look for New Photos before importing."; return }
         // A photographer can keep culling while the card copies or Add lists files.
-        let revision = selectionRevision, place = scope, filters = filter
+        let revision = selectionRevision, place = scope, filters = filter, position = gridPosition ?? 0
         let canFollow = selected.count <= 1 && comparison == nil && !keepingCandidate && filters.search.isEmpty
         @MainActor func follow() -> Bool {
-            canFollow && revision == selectionRevision && scope == place && filter == filters &&
+            canFollow && revision == selectionRevision && scope == place && filter == filters && (gridPosition ?? 0) == position &&
                 !presenting && !develop && !loupe && !workspace.full && comparison == nil && !keepingCandidate &&
                 draft == nil && !toolOpen && (keyboard.view == nil || keyboard.free)
         }

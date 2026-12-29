@@ -607,14 +607,14 @@ package actor ImportBatch {
         for url in urls where known[PathKey(url.path)] == nil && seen.insert(PathKey(url.path)).inserted {
             try Task.checkCancellation()
             guard let stamp = try? FileStamp(url), !stamp.placeholder else { continue }
-            var photo = Photo(url: url, digest: UUID().uuidString, width: 1, height: 1,
-                              camera: "", lens: "", capture: "", settings: "", correctable: false)
-            photo.edits = photo.initialEdits
             // The first rating can reach disk before any preview or fingerprint.
             // Keep the original date with the stamp from the first editable row.
-            let capture = autoreleasepool { Photo.captureTime(at: url) }
-            photo.pending = Photo.Pending(stamp: stamp, credit: credit,
-                                          capture: (try? FileStamp(url)) == stamp ? capture : nil)
+            let date = autoreleasepool { Photo.captureTime(at: url) }
+            let capture = (try? FileStamp(url)) == stamp ? date : nil
+            var photo = Photo(url: url, digest: UUID().uuidString, width: 1, height: 1,
+                              camera: "", lens: "", capture: capture ?? "", settings: "", correctable: false)
+            photo.edits = photo.initialEdits
+            photo.pending = Photo.Pending(stamp: stamp, credit: credit, capture: capture)
             photo.photographer = credit
             photo.rendering = Rendering()
             result.append(photo)

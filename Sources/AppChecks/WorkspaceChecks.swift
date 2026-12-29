@@ -135,6 +135,7 @@ import os
             return true
         }
         check("Copy keeps Export and a reselected photo on the Library selection") { try checkImportSelection(root) }
+        check("An earlier capture arriving later in Add keeps Right and a rating on the next photo") { try checkAddOrder(root) }
         check("Locate matches a rated photo after stopping a paused Add") { try checkPausedImport(root, copy: false) }
         check("Quit excludes the first copy while the next pair waits") { try checkPausedImport(root, copy: true) }
         try checkImportCulling(root)
@@ -1228,7 +1229,7 @@ private enum Interruption { case cancel, abandon, move }
     let files = (1...30).map { root.appending(path: "References/frame-\($0).jpg") }
     let last = files[29], moved = root.appending(path: last.lastPathComponent)
     lib.ingest(files, destination: nil, photographer: "")
-    try waitFor("Add did not publish a photo to rate") { lib.photos.count > 1 || lib.job == nil }
+    try waitFor("Add did not publish a photo to rate") { lib.photos.last?.url == last || lib.job == nil }
     guard let pending = lib.photos.last, pending.needsDetails else { throw Failure("Expected an unfinished photo") }
     rate([first.id, pending.id], 5)
     if interruption == .move {
@@ -1296,6 +1297,31 @@ private enum Interruption { case cancel, abandon, move }
     try stage.sendKey(123, "\u{f702}")
     try waitFor("Copy did not finish after reselecting") { lib.job == nil }
     guard lib.photos.count == 4, lib.selection.map(\.url) == [file] else { throw Failure("Copy ignored a new selection of the same photo") }
+    return true
+}
+
+@MainActor private func checkAddOrder(_ root: URL) throws -> Bool {
+    let base = root.resolvingSymlinksInPath().appending(path: "Add order")
+    try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+    let files = try (1...3).map { try cardPhoto(base.appending(path: "\($0).jpg"), 4 - $0) }
+    let db = try Catalogue.fixture(at: base.appending(path: "Project"))
+    let prior = try cardPhoto(base.appending(path: "Existing.jpg"), 0)
+    try db.save([workspacePhoto(prior, bytes: Data(contentsOf: prior))])
+    let lib = try Library(catalogue: db)
+    let stage = try Stage(lib)
+    defer { stage.close() }
+    lib.ordering = .time
+    lib.ingest(files, destination: nil, photographer: "")
+    try waitFor("Add did not finish") { lib.job == nil }
+    try stage.sendKey(124, "\u{f703}")
+    try stage.sendKey(23, "5")
+    guard try db.load().map(\.rating) == [0, 0, 5, 0], lib.visible.map(\.url) == [prior] + files else {
+        throw Failure("A later group moved the next rating to another photo")
+    }
+    lib.ordering = .time
+    guard lib.visible.map(\.url) == files.reversed() + [prior], lib.active?.url == files[1] else {
+        throw Failure("Sorting again lost the selected photo or the capture order")
+    }
     return true
 }
 
