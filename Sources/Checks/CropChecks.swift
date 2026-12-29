@@ -117,9 +117,25 @@ enum CropChecks {
             CGImageDestinationAddImage(file, stored, [kCGImagePropertyOrientation: tag, kCGImageDestinationLossyCompressionQuality: 1] as CFDictionary)
             guard CGImageDestinationFinalize(file) else { throw Failure("No crop fixture.") }
             var item = try await engine.ingest(folder.appending(path: "tag-\(tag).jpg"))
+            let balance = try await engine.meter(item)
             item.edits.turns = tag % 4
             let frame = CropFrame(photo: shown(tag % 4)).shaped(1).turned(to: -8).panned(by: CGSize(width: 40, height: 30))
             item.edits.setCrop(frame)
+            var transformed = item
+            transformed.edits.finishing = transform
+            try Checks.expect(try await engine.meter(transformed) == balance,
+                              "Auto white balance ignores crop, straighten, turns and Transform with EXIF orientation \(tag)")
+            if tag == 1 {
+                var whole = item
+                whole.edits = Edits()
+                let tone = try await engine.meter(whole, whiteBalance: false)
+                try Checks.expect(try await engine.meter(item, whiteBalance: false) != tone, "Auto tone still measures the crop")
+                // A small patch of warmer greys would change Auto if it saw only this crop.
+                let patch = CropFrame(photo: photo).resized([.left, .top], by: CGSize(width: 480, height: 300), locked: false, minimum: 20)
+                    .resized([.right, .bottom], by: CGSize(width: -360, height: -260), locked: false, minimum: 20)
+                whole.edits.setCrop(patch)
+                try Checks.expect(try await engine.meter(whole) == balance, "Auto white balance ignores a warm crop")
+            }
             var options = ExportOptions()
             options.prefix = "tag-\(tag)"
             let preview = try await engine.preview(item, edge: 2048)
