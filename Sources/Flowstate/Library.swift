@@ -2496,7 +2496,7 @@ final class Library {
                 status = "Opening \(i+1) of \(ready.count)  ·  " + (folder == nil ? file.lastPathComponent : "Finished copying" + (left == 0 ? "" : ", \(photoCountLabel(left)) failed"))
             }
             opening(0)
-            await batch.forOpening(ready, pairing: { !self.holdingDrag }) { [self] i, item in
+            await batch.forOpening(ready) { [self] i, item in
                 if Task.isCancelled { waiting = ready.count - i; return false }
                 defer { opening(i + 1) }
                 let file = item.source

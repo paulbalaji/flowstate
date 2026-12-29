@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Copy** selects the first new photo as soon as it opens in Grid. You can edit it while the rest open. Import keeps a selection of several photos, any selection you make while it runs and the photos shown in Export.
 - **Add** shows the first photo before it finishes reading dates. Earlier shots join the end of Grid until you sort by **Capture time** again or switch collections.
 - **Add** reads new photos faster from the internal drive when the selection includes photos already in the project.
-- On Macs with at least 24 GB of memory, **Copy** can open two checked RAWs at a time from the internal drive. While you drag a slider, it starts one at a time.
+- On Macs with at least 24 GB of memory, **Copy** can open two checked RAWs at a time from the internal drive. While you drag a slider, it finishes the reads in progress and waits before starting more.
 - Start with **New Project…** or drop photos, a folder or a card on Projects. Choose where to save the project. Your originals stay in place.
 - Earlier photos you added without naming a project are in **Photos.flowstate** in `~/Pictures/flowstate`, with **Photos Backup.flowstate** beside it. If the name is taken, look for **Photos 2**. If flowstate can’t write to Pictures, both files go in your home folder.
 - You can go back to 0.7.0, 0.8.0 or 0.8.1: it opens **Photos** with your latest edits, so leave the backup alone.

@@ -979,9 +979,9 @@ package actor ImportBatch {
         return Original(source: url, url: target, digest: digest, stamp: stamp)
     }
 
-    // Only after transfer. Leave the first photo alone, then prepare pairs
+    // Only after transfer. Leave the first photo alone, then read ahead
     // without letting a faster read publish ahead of its neighbour.
-    package func forOpening(_ items: [Original], pairing: @MainActor @Sendable () -> Bool,
+    package func forOpening(_ items: [Original],
                             visit: @MainActor @Sendable (Int, Original) async throws -> Bool) async rethrows {
         guard let first = items.first, try await visit(0, first) else { return }
         guard destination != nil, engine.memory >= 24 << 30, items.count > 2,
@@ -994,23 +994,28 @@ package actor ImportBatch {
             }
             return
         }
-        let reader = Imaging(sharingContextWith: engine)
-        var i = 1
-        while i + 1 < items.count {
-            // Finish reads in flight, but leave the next photo to the
-            // single reader while the photographer is dragging.
-            if !(await pairing()) {
-                guard try await visit(i, items[i]) else { return }
-                i += 1
-                continue
+        // The first edit can start just after publication. Let only one
+        // read race it. Grid and these readers share the same screen
+        // reservation in PhotoBudget, even between frames.
+        guard try await visit(1, prepare(items[1], using: engine)) else { return }
+        let readers = [engine, Imaging(sharingContextWith: engine)]
+        try await withThrowingTaskGroup(of: (Int, Original).self) { group in
+            // Refill a reader as soon as its photo is published. Never
+            // prepare more than one neighbour past a slow original.
+            var next = 2, ready = [Int: Original]()
+            for i in 2..<items.count {
+                while next < min(i + readers.count, items.count) {
+                    let slot = next, reader = readers[slot % readers.count]
+                    group.addTask { (slot, await self.prepare(items[slot], using: reader)) }
+                    next += 1
+                }
+                while ready[i] == nil, let (slot, item) = try await group.next() { ready[slot] = item }
+                guard let item = ready.removeValue(forKey: i), try await visit(i, item) else {
+                    group.cancelAll()
+                    return
+                }
             }
-            let next = items[i + 1]
-            async let second = prepare(next, using: reader)
-            guard try await visit(i, prepare(items[i], using: engine)),
-                  try await visit(i + 1, second) else { return }
-            i += 2
         }
-        if i < items.count { _ = try await visit(i, items[i]) }
     }
 
     private func prepare(_ item: Original, using reader: Imaging) async -> Original {
