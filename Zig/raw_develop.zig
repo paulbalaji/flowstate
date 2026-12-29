@@ -58,7 +58,7 @@ const Model = union(measured.Body) {
     iphone: @import("raw_iphone.zig").Calibration,
     a7iv: enum { compressed, lossless },
     zr,
-    arw,
+    arw: struct { red: [2]f64 },
 };
 pub const Prepared = struct {
     model: Model,
@@ -339,7 +339,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         const sony = @import("sony_frame.zig");
         frame.* = .{
             .camera_profile = if (input.profile) |p| p.matrices else null,
-            .model = if (input.profile != null) .arw else .{ .a7iv = if (input.layout == .lossless) .lossless else .compressed },
+            .model = if (input.profile) |p| .{ .arw = .{ .red = p.red } } else .{ .a7iv = if (input.layout == .lossless) .lossless else .compressed },
             .rotation = input.rotation,
             .width = input.rotation.size(input.area[2], input.area[3])[0],
             .height = input.rotation.size(input.area[2], input.area[3])[1],
@@ -981,6 +981,11 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .treatment = .prophoto,
         .response = response,
     };
+    if (frame.model == .arw) {
+        // The warm-light correction is too strong in daylight.
+        const strength = 0.5 + 0.5 * job.transform.share;
+        for (&job.red, frame.model.arw.red) |*v, c| v.* = strength * c;
+    }
     const settings = edits.develop orelse &stages.Settings{};
     if (matrix == null) {
         if (settings.masks) |set| {

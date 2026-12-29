@@ -26,7 +26,7 @@ const Header = extern struct {
     dark: f64,
     first: [9]f64,
     second: [9]f64,
-    analog: [3]f64,
+    analog: [3]f64, // iPhone AnalogBalance or the two ARW red coefficients.
     headroom: f64, // R6 headroom or the ARW profile’s exposure offset.
     // Projection into the profile response, including after a further reduction.
     counts: [256]f64,
@@ -121,7 +121,10 @@ pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_h
         h.headroom = f.model.r6.cal.levels.headroom_ev;
     } else if (measured.cameras.get(f.model).matrices == null) {
         const p = f.camera_profile orelse return 0;
-        if (f.model == .arw) h.headroom = p.exposure_offset;
+        if (f.model == .arw) {
+            h.headroom = p.exposure_offset;
+            h.analog[0..2].* = f.model.arw.red;
+        }
         h.first = p.matrix1 orelse return 0;
         h.second = p.matrix2 orelse return 0;
     }
@@ -149,7 +152,7 @@ pub export fn sg_raw_restore(ptr: [*]u8, len: usize, dims: *[4]usize) ?*raw.Prep
             .q3 => .q3,
             .gr3 => .gr3,
             .zr => .zr,
-            .arw => .arw,
+            .arw => .{ .arw = .{ .red = h.analog[0..2].* } },
             .a7iv => .{ .a7iv = .compressed },
             .canon5d4 => .{ .canon5d4 = .{ .high_pedestal = false, .orientation = 1, .shadows = .{} } },
             .r6 => .{ .r6 = .{ .geometry = @import("r6_geometry.zig").uncorrected, .cal = .{

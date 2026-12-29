@@ -9,7 +9,7 @@ flowstate has two profiles, Colour and Monochrome, on eight cameras. Both start 
 | Leica Q3, Ricoh GR III | A and D65 pair in the DNG | None |
 | iPhone 18 Pro | A and D65 pair per camera module in the DNG | −1/12 EV on the linear telephoto, and less of its weak yellow cast |
 | Canon EOS 5D Mark IV | Measured sensor | +1/3 EV |
-| Sony α7 | Sony α7 III as a provisional donor | +1/6 EV, with one stop less light at ISO 50 |
+| Sony α7 | Sony α7 III as a provisional base, with the original α7’s own red correction | +1/6 EV, with one stop less light at ISO 50 |
 | Sony α7 IV | Measured sensor, with separate forward matrices | +1/3 EV |
 | Canon EOS R6 Mark III | **Donor**: measured EOS R6 Mark II, with separate forward matrices | The stops between the sensor's normal white and the white in the file |
 | Nikon ZR | **Donor**: measured Z f | +1/6 EV |
@@ -19,6 +19,8 @@ The [donors](../Zig/camera_profiles.zig) are provisional. Sensor identity is unv
 For the three cameras with embedded DNG matrices, use the DNG baseline. Interpolate in reciprocal temperature. Forward matrices take balanced samples straight to D50. Otherwise invert the interpolated colour matrix and adapt the white to D50 with Bradford. Linear ProRAW samples are already balanced. Infer the light from reciprocal `AnalogBalance` and undo the gain once.
 
 The original α7 keeps black, white, capture gains and a colour matrix in [SR2SubIFD](https://exiftool.org/TagNames/Sony.html#SR2SubIFD). The file supplies the key. See the [directory layout](https://github.com/storytold/photocraft/blob/main/docs/sony-arw-metadata.md). The target primaries of 0x7800 are unknown. The original α7 uses the measured α7 III matrices because they came closest to a chart estimate under warm light. White balance still comes from the photo. Other ARWs without a measured profile assume sRGB primaries and use the file’s tungsten and daylight gains.
+
+On the original α7 the base matrices turn warm reds pink. Replacing the whole matrix from one studio light shifts greens and cyans. Instead, a second matrix adds a fraction of the red minus green signal to green and subtracts a fraction from blue in linear ProPhoto. It fades out towards magenta and yellow and applies at half strength in daylight. Check a red chart patch, orange fabric and green foliage against the camera JPEG in both Develop and export.
 
 The [original α7 below ISO 100](https://helpguide.sony.net/gbmig/44840601/v1/eng/contents/TP0000226587.html) exposes longer without lowering sensor gain. Scale the light by ISO divided by 100 before applying the curve. Check the same scene at ISO 50 and 200. Files with no ISO keep their original level.
 

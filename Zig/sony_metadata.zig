@@ -153,6 +153,22 @@ test "original Sony a7 uses its own colour even when the file transform changes"
     for (data, 0..) |v, i| std.mem.writeInt(i16, bytes[50 + 2 * i ..][0..2], v, .little);
     const dir = try Ifd.init(&bytes, .little, 8);
     const tuned = try profile(dir, "ILCE-7");
+    // The green channel of a warm red must exceed blue before tone mapping.
+    const raw = @import("raw_develop.zig");
+    var samples = [_][3]u16{.{ 7995, 4063, 1311 }};
+    const frame = raw.Prepared{
+        .model = .{ .arw = .{ .red = tuned.red } },
+        .camera_profile = tuned.matrices,
+        .neutral = .{ 0.57, 1, 0.5 },
+        .colour = .{ .storage = &samples },
+        .width = 1,
+        .height = 1,
+        .baseline = 0,
+    };
+    var tables: raw.ProfileTables = undefined;
+    const job = try raw.profileJob(&frame, .{}, &tables, &.{}, null);
+    const srgb = wb.multiply(@bitCast(@import("gamut.zig").srgb), try job.linearPixel(0));
+    try std.testing.expect(srgb[0] > srgb[1] and srgb[1] > srgb[2]);
     const file = try profile(dir, "other");
     try std.testing.expectEqual(-1, tuned.baseline(50));
     for ([_]u32{ 0, 100, 200 }) |iso| try std.testing.expectEqual(0, tuned.baseline(iso));

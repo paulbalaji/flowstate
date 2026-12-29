@@ -12,7 +12,7 @@ struct Span {
 struct Tables {
     float delivery[4097];
     RGB destination[3], cameraMatrix[3], neutral;
-    float warmCast, noiseScale, sigma[256], unfiltered[4097], sourceTone[4097], profileTone[4097];
+    float red[2], warmCast, noiseScale, sigma[256], unfiltered[4097], sourceTone[4097], profileTone[4097];
     float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
     float density[2049];
@@ -345,6 +345,12 @@ float cameraTone(device const Tables &t, float pos, float gain) {
 }
 float3 camera(float3 codes, device const Tables &t, float gain) {
     float3 scene = transform(t.cameraMatrix, codes) * gain;
+    if ((t.red[0] != 0 || t.red[1] != 0) && scene.r > max(scene.g, scene.b)) {
+        float angle = (scene.g - scene.b) / (scene.r - min(scene.g, scene.b));
+        float w = saturate(min(1 + 3 * angle, 2 - 5 * angle));
+        float amount = (scene.r - scene.g) * w * w * (3 - 2 * w);
+        scene.gb += float2(t.red[0], t.red[1]) * amount;
+    }
     float3 src = codes / 65535.f;
     float middle = max(min(src.r, src.g), min(max(src.r, src.g), src.b));
     if (middle > 15.f / 16) {

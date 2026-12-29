@@ -1,6 +1,7 @@
 // Computed from Weta Digital sensor measurements and scitech reflectances
 // (rawtoaces-data, Apache-2.0) with the CIE 1931 observer (CC BY 4.0).
-// Regenerate with Scripts/camera_matrices.py. See docs/camera-profiles.md.
+// Regenerate the base matrices with Scripts/camera_matrices.py. The original
+// α7 red correction comes from chart photographs. See docs/camera-profiles.md.
 const Profile = @import("dcp.zig").Profile;
 
 pub const eos5d4 = Profile{
@@ -31,6 +32,8 @@ const a7_donor = Profile{
 pub const Sony = struct {
     matrices: Profile,
     base_iso: u32 = 0,
+    // Green and blue response to excess red in balanced linear ProPhoto.
+    red: [2]f64 = @splat(0),
 
     // Below native sensitivity the camera exposes longer at the same gain.
     pub fn baseline(self: *const Sony, iso: u32) f64 {
@@ -39,7 +42,7 @@ pub const Sony = struct {
     }
 };
 pub const sony = @import("std").StaticStringMap(Sony).initComptime(.{
-    .{ "ILCE-7", Sony{ .matrices = a7_donor, .base_iso = 100 } },
+    .{ "ILCE-7", Sony{ .matrices = a7_donor, .base_iso = 100, .red = .{ 0.05, -0.15 } } },
 });
 
 const r6_donor = Profile{
