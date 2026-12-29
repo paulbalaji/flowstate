@@ -610,21 +610,16 @@ package actor ImportBatch {
             var photo = Photo(url: url, digest: UUID().uuidString, width: 1, height: 1,
                               camera: "", lens: "", capture: "", settings: "", correctable: false)
             photo.edits = photo.initialEdits
-            // Listing a shoot must not open every original.
-            photo.pending = Photo.Pending(stamp: stamp, credit: credit)
+            // The first rating can reach disk before any preview or fingerprint.
+            // Keep the original date with the stamp from the first editable row.
+            let capture = autoreleasepool { Photo.captureTime(at: url) }
+            photo.pending = Photo.Pending(stamp: stamp, credit: credit,
+                                          capture: (try? FileStamp(url)) == stamp ? capture : nil)
             photo.photographer = credit
             photo.rendering = Rendering()
             result.append(photo)
         }
         return result
-    }
-
-    // A change during this read invalidates only the matching evidence.
-    // The normal reference check still reports the file by name.
-    package func captureTime(for photo: Photo) -> String? {
-        guard let stamp = photo.pendingStamp, (try? FileStamp(photo.url)) == stamp else { return nil }
-        let capture = autoreleasepool { Photo.captureTime(at: photo.url) }
-        return (try? FileStamp(photo.url)) == stamp ? capture : nil
     }
 
     package struct File: Sendable {

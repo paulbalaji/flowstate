@@ -8,7 +8,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- **Add** reads the camera and date together with the photo. Only photos you select or change need an early date check.
 - With **Second copy**, the second drive can start copying while the first checks its copy. Both still read back every file.
 - **Copy** selects the first new photo as soon as it opens in Grid. You can edit it while the rest open. Import keeps a selection of several photos, any selection you make while it runs and the photos shown in Export.
 - **Add** reads new photos faster from the internal drive when the selection includes photos already in the project.
@@ -27,6 +26,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Stopping **Add** immediately after rating a photo keeps its capture date so you can locate the original if you move it.
+- When you quit during **Copy**, the warning counts only photos still to import.
 - **Copy** reports an XMP file that changed on the card after flowstate found a matching copy elsewhere.
 - Flags keep the same colour across thumbnail sizes, even if the preview takes time to load. At 100%, the flag follows the part of the photo behind it. Grid, the filmstrip and filters remember Command and Shift clicks even when the Mac is busy. If a filter hides every selected photo, Export no longer picks a different one.
 - Transparent areas stay white in JPEG exports larger than 4,096 pixels. If the keywords don’t fit in IPTC, the JPEG keeps them in XMP.

@@ -135,6 +135,8 @@ import os
             return true
         }
         check("Copy keeps Export and a reselected photo on the Library selection") { try checkImportSelection(root) }
+        check("Locate matches a rated photo after stopping a paused Add") { try checkPausedImport(root, copy: false) }
+        check("Quit excludes the first copy while the next pair waits") { try checkPausedImport(root, copy: true) }
         try checkImportCulling(root)
         print("PASS Add and Copy keep the next rating on the chosen photo")
         check("Track Folder waits for review, rejects a changed file, undoes a batch without touching originals and offers nothing twice") {
@@ -1230,8 +1232,6 @@ private enum Interruption { case cancel, abandon, move }
     guard let pending = lib.photos.last, pending.needsDetails else { throw Failure("Expected an unfinished photo") }
     rate([first.id, pending.id], 5)
     if interruption == .move {
-        try waitFor("Add did not collect the rated photo’s capture time") { lib.photos.last?.pendingCapture != nil || lib.job == nil }
-        guard lib.photos.last?.pendingCapture != nil else { throw Failure("Missing evidence on the unfinished row") }
         try FileManager.default.moveItem(at: last, to: moved)
         defer { try? FileManager.default.moveItem(at: moved, to: last) }
         try waitFor("Add did not report the missing file") { lib.job == nil }
@@ -1296,6 +1296,55 @@ private enum Interruption { case cancel, abandon, move }
     try stage.sendKey(123, "\u{f702}")
     try waitFor("Copy did not finish after reselecting") { lib.job == nil }
     guard lib.photos.count == 4, lib.selection.map(\.url) == [file] else { throw Failure("Copy ignored a new selection of the same photo") }
+    return true
+}
+
+@MainActor private func checkPausedImport(_ root: URL, copy: Bool) throws -> Bool {
+    let base = root.resolvingSymlinksInPath().appending(path: copy ? "Paused Copy" : "Paused Add")
+    let input = base.appending(path: "Input", directoryHint: .isDirectory), out = base.appending(path: "Output", directoryHint: .isDirectory)
+    let dcim = input.appending(path: "DCIM", directoryHint: .isDirectory)
+    for folder in [dcim, out] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    // The first JPEG opens alone. The extensions of the following two
+    // files put them in the paired queue, which stops before decoding.
+    let files = try (1...3).map { i in
+        try cardPhoto(dcim.appending(path: "\(i)." + (copy && i > 1 ? "dng" : "jpg")), i)
+    }
+    let db = try Catalogue.fixture(at: base.appending(path: "Project"))
+    let prior = try cardPhoto(base.appending(path: "Existing.jpg"), 0)
+    let screen = try workspacePhoto(prior, bytes: Data(contentsOf: prior))
+    try db.save([screen])
+    let lib = Library(catalogue: db, loaded: [screen], folders: [], filters: [], memory: 24 << 30)
+    let stage = try Stage(lib)
+    defer { stage.close() }
+    try stage.open(input, "Import 3 photos")
+    try stage.click(copy ? "Copy" : "Add")
+    if copy { lib.importDraft?.picked = out }
+    var release: (@Sendable () -> Void)?
+    Task { release = await lib.viewer.startPhoto(screen, .screen) }
+    try waitFor("No screen reservation") { release != nil }
+    defer { release?() }
+    try CardImport.$testDrives.withValue([input, out]) { try stage.click("Import 3 photos") }
+    try waitFor("Import did not pause: \(stage.state)") { lib.visible.count == (copy ? 2 : 4) && stage.spoken.contains("Stop") || lib.job == nil }
+    if !copy {
+        try stage.sendKey(0, "a", .command)
+        try stage.sendKey(23, "5")
+    }
+    let rated = try db.load().last
+    let question = lib.unfinished?.question.informativeText, working = lib.workingFile
+    try stage.click("Stop")
+    try waitFor("Stop did not end import") { lib.job == nil }
+    let saved = try db.load()
+    if copy {
+        guard saved.count == 2, question?.hasPrefix("2 of 3 photos") == true, working == files[1].lastPathComponent else {
+            throw Failure("After one admission Quit says \(question ?? "nothing") while opening \(working ?? "nothing")")
+        }
+    } else {
+        guard let last = saved.last, let rated, rated.id == last.id, last.url == files[2], last.needsDetails, last.rating == 5 else { throw Failure("Stop lost the last rating: \(stage.state)") }
+        let moved = out.appending(path: last.name)
+        try FileManager.default.moveItem(at: last.url, to: moved)
+        _ = try VerifiedMove.verify([(rated, moved)])
+        _ = try VerifiedMove.verify([(last, moved)])
+    }
     return true
 }
 
