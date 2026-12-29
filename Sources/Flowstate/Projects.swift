@@ -24,7 +24,7 @@ final class Projects {
     private(set) var loading: String?
     var opening: Bool { loader != nil }
     /// The earlier project is becoming Photos. Nothing may change the list until its new one is here.
-    private var moving = false
+    private(set) var moving = false
     private var launchProject: URL?
     /// The project that is being backed up without being open.
     private(set) var backingUp: (name: String, task: Task<Void, Never>)?
@@ -54,6 +54,7 @@ final class Projects {
                     message = error.localizedDescription
                 }
             }
+            showProgressIfSlow()
         } else { resume() }
         started = true
         NotificationCenter.default.addObserver(self, selector: #selector(willTerminate), name: NSApplication.willTerminateNotification, object: nil)
@@ -324,6 +325,13 @@ final class Projects {
         return try (db, identity, bookmark, photos, summary, db.trackedFolders(), db.savedFilters(), index)
     }
 
+    private func showProgressIfSlow() {
+        Task { [loader] in
+            try? await Task.sleep(for: .milliseconds(250))
+            if self.loader == loader { slow = true }
+        }
+    }
+
     func stopOpening() {
         guard let loader, !moving else { return }
         loader.cancel()
@@ -367,10 +375,6 @@ final class Projects {
         loadingRecord = record?.id
         (message, slow, opensFromWall) = (nil, false, started && showsWall)
         if let record { list.begin(record.id) }
-        Task {
-            try? await Task.sleep(for: .milliseconds(250))
-            slow = opening
-        }
         loader = Task {
             defer {
                 if !Task.isCancelled {
@@ -419,6 +423,7 @@ final class Projects {
                 report(error.localizedDescription)
             }
         }
+        showProgressIfSlow()
     }
 
     /// `replacing` is the tile whose file is gone.

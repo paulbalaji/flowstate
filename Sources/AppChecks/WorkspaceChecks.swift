@@ -825,7 +825,8 @@ class PointerWindow: NSWindow {
     func point(_ point: CGPoint) throws {
         mouse = point
         let time = ProcessInfo.processInfo.systemUptime
-        guard let host = contentView, let area = host.trackingAreas.first,
+        // We send straight to the host. Hit-test the new position as the window would before dispatch.
+        guard let host = contentView, host.hitTest(point) != nil, let area = host.trackingAreas.first,
               let enter = NSEvent.enterExitEvent(with: .mouseEntered, location: point, modifierFlags: [], timestamp: time, windowNumber: windowNumber, context: nil,
                                                  eventNumber: 0, trackingNumber: unsafeBitCast(area, to: Int.self), userData: nil),
               let move = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: time, windowNumber: windowNumber, context: nil,
@@ -1503,6 +1504,13 @@ let menuCheck = "--check-menu"
         try waitFor("The move never listed Photos") { listed.wait(timeout: .now()) == .success }
         projects.stopOpening()
         projects.open(other)
+        try waitFor("The window stays blank while the earlier project moves") { projects.slow }
+        let screen = MainView(projects: projects, canvasShade: .constant(Style.canvasShade))
+        let view = try SpokenView(screen.accessibilityElement(children: .contain).accessibilityLabel("Window"), size: WorkspaceLayout.minimum)
+        defer { view.close() }
+        guard view.texts.contains("Moving your project and making a backup…"), !view.contains("Stop") else {
+            throw Failure("While moving the earlier project: \(view.texts), \(view.labels)")
+        }
     }
     try waitFor("The other project never opened") { !projects.opening && projects.library != nil }
     try waitFor("The move never ended") { !FileManager.default.fileExists(atPath: source.path) }

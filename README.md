@@ -255,6 +255,8 @@ On first start choose **New Project…** or drop photos, a folder or a card on P
 
 If you added photos without naming a project in an earlier version, look for **Photos.flowstate** in `~/Pictures/flowstate`. **Photos Backup.flowstate** is beside it. If the name is taken, flowstate uses **Photos 2**, **Photos 3** and so on.
 
+If the move takes a moment, flowstate shows a message while it makes the backup. A project you open from Finder waits for the move to finish.
+
 If the earlier file is read-only, flowstate leaves it in place. Work in **Photos.flowstate** from then on. If the move stops partway through, open flowstate again to finish it.
 
 Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v6 …**. To go back, open the backup in your previous version of flowstate. If a project needs a newer version, update flowstate to open it.
