@@ -22,7 +22,7 @@ One "no" keeps a feature out until the answer changes.
 - **Develop** has two profiles, Colour and Monochrome. Light, colour, curve, mixer, grading and crop are always at hand. Grain is something to play with, so it gets a proper place.
 - **Sharpening and noise reduction** rarely get touched. One Amount each, with the details folded away.
 - **Perspective** is level, vertical and horizontal.
-- **Masks, healing, Glow and Lens Blur** belong here. Lens Blur has one shape, the five-blade one.
+- **Masks, healing, Glow and Lens Blur** belong here. Lens Blur is on hold while thin lines still break up. The plan is one shape with five blades.
 - **Presets** from Lightroom come across at a similar strength. A preset shows what it changes, what was adapted and what was skipped. You can switch off each part, also after reopening the photo.
 - **Going back**: undo while you work, and saved snapshots and virtual copies for later.
 - **Export** has saved settings, JPEG, 16-bit TIFF and the original RAW.

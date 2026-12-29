@@ -63,7 +63,7 @@
       <div>
         <p>The ranges above show which ISO settings we’ve checked on real files. Up to and including 0.3.1, flowstate refused other ISO settings. Since 0.4.0, supported files open at any ISO, even if the camera didn’t record it. A separate bug kept a few Leica Q3 and EOS R6 Mark III files from opening until 0.5.0.</p>
         <p>In 0.8.1, iPhone 18 Pro RAWs saved with JPEG XL turned nearly black. 0.9.0 fixes this and redraws previews for all RAWs from this phone once.</p>
-        <p>At high ISO, shadows and colours can differ from Lightroom. <a href="/features/high-iso/">What we plan for high ISO</a></p>
+        <p>At high ISO, shadows and colours can differ from Lightroom. <a href="/features/high-iso/">What to check at high ISO</a></p>
       </div>
     </section>
 
@@ -94,18 +94,26 @@
       </div>
     </section>
 
-    <section class="prose" id="next" aria-labelledby="next-title">
-      <h2 id="next-title">Later: more cameras through DNG</h2>
+    <section class="prose" id="iphone" aria-labelledby="iphone-title">
+      <h2 id="iphone-title">Planned for 0.10.0</h2>
       <div>
-        <p>We’re testing whether flowstate can open a RAW file based on its format alone, starting with DNG.</p>
-        <p>A development version opened 43 of 48 public DNGs from 40 cameras. Some colours were off. A Pentax K-3 II photo had a slight cyan tint, for example. We haven’t compared these files with Lightroom yet. There’s no release date.</p>
+        <p>We’re still choosing how ProRAW photos from the iPhone 18 Pro should look when you open them. We want to get closer to the iPhone’s own picture, with brighter shadows and more colour.</p>
+        <p>Photos you’ve already edited will keep their look.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="next" aria-labelledby="next-title">
+      <h2 id="next-title">Later, more cameras through DNG</h2>
+      <div>
+        <p>We want to open RAW files by format, starting with DNG.</p>
+        <p>In a local test, a development version opened 43 of 48 public DNGs from 40 cameras. Some colours were off. A Pentax K-3 II photo had a slight cyan tint, for example. We haven’t compared these files with Lightroom yet. There’s no release date.</p>
       </div>
     </section>
 
     <section class="facts" id="more" aria-labelledby="more-title">
       <h2 id="more-title">Read next</h2>
       <ul>
-        <li><strong><a href="/features/high-iso/">Photos at high ISO</a></strong> What still goes wrong, and what we’re working on.</li>
+        <li><strong><a href="/features/high-iso/">Photos at high ISO</a></strong> What helps now and why the trial is on hold.</li>
         <li><strong><a href="/features/profiles/">Colour and Monochrome</a></strong> What a RAW photo starts with.</li>
         <li><strong><a href="/features/import/">Import a shoot</a></strong> From the card to the first rating.</li>
       </ul>
