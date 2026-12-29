@@ -2478,7 +2478,7 @@ kernel void cameraReduce(device const packed_ushort3 *src [[buffer(0)]],
     uint2 sensor(a.width, a.height);
     uint2 lo = p * sensor, hi = lo + sensor;
     uint2 first = lo / size, last = (hi - 1) / size;
-    int3 base = int3(src[first.y * sensor.x + first.x]);
+    int3 base = 0;
     long3 sum = 0, squares = 0, pairs = 0;
     for (uint y = first.y; y <= last.y; ++y) {
         uint dy = min(hi.y, (y+1)*size.y) - max(lo.y, y*size.y);
@@ -2486,6 +2486,8 @@ kernel void cameraReduce(device const packed_ushort3 *src [[buffer(0)]],
             uint dx = min(hi.x, (x+1)*size.x) - max(lo.x, x*size.x);
             ushort3 code = features & 2 ? restored(src, cells, a.filter, uint2(x,y), features & 4)
                                         : ushort3(src[y*sensor.x+x]);
+            // Centre on the same rounded sample as the already filtered path.
+            if (x == first.x && y == first.y) base = int3(code);
             long3 delta = long3(int3(code) - base);
             long3 weighted = delta * long(dx * dy);
             sum += weighted;
