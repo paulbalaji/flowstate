@@ -282,8 +282,8 @@ private func transformPreset(_ root: URL, _ name: String, _ attributes: String) 
         }
     }
     let session = try begin(lib, tilt)
-    guard let notice = session.partial, ["Rotate", "Scale", "X", "2 of 4 photos"].allSatisfy(notice.contains) else {
-        throw Failure("Try hid a Transform omission")
+    guard let notice = session.partial, ["Rotate", "Scale", "X", "2 of 4 photos · 001.jpg, 003.jpg"].allSatisfy(notice.contains) else {
+        throw Failure("Try hid a Transform omission: \(session.partial ?? "none")")
     }
     try grouped(undo) { try applyTrialAndWait(lib) }
     let saved = try lib.catalogue.load()
@@ -314,7 +314,8 @@ private func transformPreset(_ root: URL, _ name: String, _ attributes: String) 
             try stage.click("Paste")
         }
         try nextTurn("Saved \(action)")
-        guard try lib.catalogue.load().map(\.edits) == saved.map(\.edits), lib.status.contains("left out") else {
+        guard try lib.catalogue.load().map(\.edits) == saved.map(\.edits), lib.status.contains("left out"),
+              lib.status.contains("001.jpg"), lib.status.contains("003.jpg") == (action == "Sync…") else {
             throw Failure("\(action) on a turned photo: \(lib.status)")
         }
     }
@@ -1113,7 +1114,12 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
         } else if ![.previous, .snapshot, .copy].contains(route) && !names.allSatisfy(lib.status.contains) {
             problems.append("\(route) omission: \(lib.status)")
         }
-        if turning && !lib.status.contains("2 of 6 photos") { problems.append("\(route) recipients: \(lib.status)") }
+        if turning {
+            let missed = zip(states, targets).filter { $0.0.tilted }.map { $0.1.name }
+            if !lib.status.contains("2 of 6 photos") || !missed.allSatisfy(lib.status.contains) {
+                problems.append("\(route) recipients: \(lib.status)")
+            }
+        }
         if turning || [.crop, .cropTrial, .trial, .savedTrial].contains(route) {
             try stage.key(6, "z", .command)
             try nextTurn("Undo \(route)")

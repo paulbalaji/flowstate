@@ -1,6 +1,11 @@
 import GrainZig
 import Foundation
 
+package func skippedPhotoNames(_ photos: [String]) -> String {
+    let names = photos.prefix(3).joined(separator: ", ")
+    return photos.count > 3 ? names + " and \((photos.count - 3).formatted()) more" : names
+}
+
 package struct PresetScan: Sendable {
     package internal(set) var presets = [Preset]()
     package internal(set) var failures = [String]()
@@ -228,22 +233,25 @@ package struct Preset: Identifiable, Sendable {
         (supported.filter { !keys.contains($0) }, unsupported + keys)
     }
 
-    /// Group settings by how many photos missed them. A reset may be
-    /// unsafe on just one photo even when every photo got the same preset.
-    package static func transformNotice(_ omissions: [[String]]) -> String? {
-        var counts = [String: Int](), order = [String]()
-        for keys in omissions where !keys.isEmpty {
-            for name in labels(keys) {
-                if counts[name] == nil { order.append(name) }
-                counts[name, default: 0] += 1
+    /// Two settings can miss the same number of photos but different recipients.
+    package static func transformNotice(_ omissions: [(photo: String, keys: [String])]) -> String? {
+        var recipients = [String: [Int]](), order = [String]()
+        for (index, item) in omissions.enumerated() where !item.keys.isEmpty {
+            for name in labels(item.keys) {
+                if recipients[name] == nil { order.append(name) }
+                recipients[name, default: []].append(index)
             }
         }
-        if order.isEmpty { return nil }
-        return Set(counts.values).sorted().map { count in
-            let names = order.filter { counts[$0] == count }.formatted(.list(type: .and))
-            let number = omissions.count == 1 ? "this photo" : "\(count) of \(omissions.count) photos"
-            return "\(names) left out on \(number)."
-        }.joined(separator: " ")
+        guard !order.isEmpty else { return nil }
+        var messages = [String](), seen = Set<[Int]>()
+        for name in order {
+            guard let indices = recipients[name], seen.insert(indices).inserted else { continue }
+            let settings = order.filter { recipients[$0] == indices }.formatted(.list(type: .and))
+            let count = omissions.count == 1 ? "this photo" : "\(indices.count) of \(omissions.count) photos"
+            let photos = skippedPhotoNames(indices.map { omissions[$0].photo })
+            messages.append("\(settings) left out on \(count) · \(photos).")
+        }
+        return messages.joined(separator: " ")
     }
 
     package struct LensReport: Encodable, Sendable {

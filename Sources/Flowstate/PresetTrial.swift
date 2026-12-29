@@ -312,7 +312,7 @@ import SwiftUI
             transformNotice = Preset.transformNotice(plan.indices.compactMap { i in
                 guard !candidates[i].excluded, !candidates[i].unavailable,
                       plan[i].skip == nil || plan[i].skip == .unchanged else { return nil }
-                return always + plan[i].omitted
+                return (items[i].name, always + plan[i].omitted)
             })
         }
         let first = positions.first.map { plan[$0].missing } ?? []
@@ -338,7 +338,10 @@ struct PresetTrialBar: View {
                 if counts.skipped > 0 {
                     Text("\(counts.skipped) skipped").foregroundStyle(Color.warning).help("These photos stay as they are. Each one says why.")
                 }
-                if let partial = session.partial { Text(partial).foregroundStyle(Color.warning).help(session.missingEverywhere.isEmpty ? "Each photo says what it leaves out." : "These photos cannot take this part of the preset.") }
+                if let partial = session.partial {
+                    let hint = session.missingEverywhere.isEmpty ? "Each photo says what it leaves out." : "These photos cannot take this part of the preset."
+                    Text(partial).foregroundStyle(Color.warning).help(session.transformNotice ?? hint)
+                }
                 Spacer(minLength: 0)
                 Button("Cancel", action: lib.cancelPresentation).help("Cancel (Esc)")
                 Button(counts.included == 0 ? "Apply" : "Apply to \(counts.included)", action: lib.applyTrial)

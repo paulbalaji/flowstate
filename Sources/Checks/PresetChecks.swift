@@ -64,6 +64,14 @@ extension Checks {
 
     private static func pairedSettings(_ url: URL) throws {
         try classicAxes(url)
+        let notice = Preset.transformNotice([
+            ("a.jpg", ["PerspectiveScale", "PerspectiveX"]), ("b.jpg", ["Crop", "PerspectiveX"]),
+            ("c.jpg", ["PerspectiveX"]), ("d.jpg", ["PerspectiveX"]), ("e.jpg", ["PerspectiveX"])
+        ]) ?? ""
+        try expect(notice.contains("Scale left out on 1 of 5 photos · a.jpg") &&
+                   notice.contains("Crop left out on 1 of 5 photos · b.jpg") &&
+                   notice.contains("X left out on 5 of 5 photos · a.jpg, b.jpg, c.jpg and 2 more") && !notice.contains("d.jpg"),
+                   "settings skipped equally often name their own recipients and stop at three names")
         let xmp = """
         <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
           <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/"

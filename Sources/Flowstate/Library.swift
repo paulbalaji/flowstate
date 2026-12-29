@@ -272,7 +272,7 @@ final class Library {
         }
         if cropTool { crop.cancelDrag() }
         let result = active.turning(turns, draft: cropTool ? cropEdits : nil)
-        if let notice = Preset.transformNotice([result.omitted]) { status = notice }
+        if let notice = Preset.transformNotice([(active.name, result.omitted)]) { status = notice }
         else if cropTool { cropEdits = result.edits }
         else { saveCrop(active, result.edits, to: selected, queue: false) }
     }
@@ -1568,6 +1568,7 @@ final class Library {
             let (changes, skipped) = try change.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
                                                         groups: groups, previous: previous, preservingBalance: pending,
                                                         cropOf: made, preset: preset, asShot: { engineFrame($0)?.asShotWhite })
+            let notice = Preset.transformNotice(zip(recipients, changes).map { (photos[$0].name, $1.omitted) })
             var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, changes).map { (photos[$0].id, $1.edits) })
             if let source { replacements[source.id] = edits }
             if queue {
@@ -1580,7 +1581,6 @@ final class Library {
                     if let value = replacements[photo.id] { photo.edits = value }
                 }
             }
-            let notice = Preset.transformNotice(changes.map(\.omitted))
             var message = notice == nil && job == nil && !searchPending && targets.count == slots.count ? confirmation : ""
             if skipped > 0 {
                 message = raw && edits.relativeBalance
@@ -1989,11 +1989,11 @@ final class Library {
     }
 
     func transfer(_ targets: Set<Photo.ID>, always: [String] = [], _ receive: @escaping (Photo) -> Edits.Transfer) {
-        var omitted = [[String]]()
+        var omitted = [(String, [String])]()
         change(targets, editsOnly: true, report: { Preset.transformNotice(omitted) }) { photo in
             let result = receive(photo)
             photo.edits = result.edits
-            omitted.append(always + result.omitted)
+            omitted.append((photo.name, always + result.omitted))
         }
     }
 
@@ -3110,7 +3110,7 @@ extension Library {
             if model.find(copy.id, visible: true) != nil { select(copy) }
             let ids = try model.identities([copy.id])
             registerUndo(catalogueChange: true) { try $0.removeVersions(ids) }
-            if let change, let notice = Preset.transformNotice([change.omitted]) { status = notice }
+            if let change, let notice = Preset.transformNotice([(copy.name, change.omitted)]) { status = notice }
         } catch { self.error = error.localizedDescription }
     }
 
