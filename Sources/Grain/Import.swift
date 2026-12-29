@@ -229,14 +229,17 @@ extension Imaging {
 
     package func admitReference(_ photo: Photo, priority: PhotoBudget.Work = .importing) async throws -> Photo {
         if let stamp = photo.pendingStamp {
-            try await prepareReference(photo, priority: priority)
+            // Check once at admission, even if opening the file failed. A
+            // disconnected folder should give one reason for the whole group.
+            var readError: Error?
+            do { try await prepareReference(photo, priority: priority) }
+            catch { readError = error }
             try Task.checkCancellation()
-            if let result = additions[photo.digest] {
-                guard !stamp.placeholder, try await FileStamp.read(photo.url) == stamp else {
-                    throw Failure("The original changed during import.")
-                }
-                return result
+            guard !stamp.placeholder, try await FileStamp.read(photo.url) == stamp else {
+                throw Failure("The original changed during import.")
             }
+            if let readError { throw readError }
+            if let result = additions[photo.digest] { return result }
         }
         let release = await startPhoto(photo, priority)
         defer { release() }
