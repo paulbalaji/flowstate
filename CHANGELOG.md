@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- When you dismiss an error while naming a mask, Backspace deletes the last letter instead of deleting the mask.
+- Pressing Backspace straight after dismissing an error edits the text you were typing. It could delete a mask while you were naming it. Opening Save Preset also keeps the name you typed.
 
 ## [0.10.0] - 2026-12-29
 

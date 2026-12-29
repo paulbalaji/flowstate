@@ -17,9 +17,9 @@ extension View {
             .contentShape(Rectangle())
     }
 
-    func studioOverlay<Panel: View>(presented: Bool, cancel: @escaping () -> Void,
+    func studioOverlay<Panel: View>(presented: Bool, keepsEditor: Bool = false, cancel: @escaping () -> Void,
                                     @ViewBuilder panel: () -> Panel) -> some View {
-        disabled(presented)
+        disabled(presented && !keepsEditor)
             .allowsHitTesting(!presented)
             .accessibilityHidden(presented)
             .overlay {

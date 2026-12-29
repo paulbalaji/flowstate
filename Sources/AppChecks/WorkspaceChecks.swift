@@ -2438,7 +2438,10 @@ func menuStep(_ name: String) {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { throw Failure("No key event") }
-        NSApp.sendEvent(event)
+        // AppKit doesn't deliver an unhandled Backspace to a background window.
+        // If the editor went away, the app must still see it as a shortcut.
+        if code == 51 && window.firstResponder is NSTextView { window.sendEvent(event) }
+        else { NSApp.sendEvent(event) }
     }
     guard lib.error == nil else { throw Failure("Escape left the error open") }
 }
@@ -2546,12 +2549,13 @@ func menuStep(_ name: String) {
             if empty.lib.sheet == nil { continue }
         }
         if sheet == .credit {
-            // The dialogue closes before its editor can take the queued p and 5.
+            // Close the dialogue in the same turn as the error. The window
+            // itself can have the keyboard. Space tells us who gets it.
             let photo = empty.lib.active
             try typeAfterError(empty.lib, in: empty.window)
             empty.lib.sheet = nil
             try waitFor("The closed field kept the keyboard") {
-                empty.window.firstResponder is NSView && empty.typed == nil && empty.lib.keyboard.view?.presenting == false
+                empty.typed == nil && empty.lib.keyboard.view?.presenting == false
             }
             NSApp.sendEvent(try empty.keyEvent(49, " "))
             guard empty.lib.loupe, empty.lib.active?.rating == photo?.rating, empty.lib.active?.flag == photo?.flag else {
@@ -2572,10 +2576,23 @@ func menuStep(_ name: String) {
     try waitFor("Return did not start a mask name") { masks.typed != nil }
     try masks.write("ab")
     try typeAfterError(masks.lib, in: masks.window, keys: [(51, "\u{7f}"), (35, "p")])
-    try waitFor("The mask name did not resume") { masks.typed == "ap" || masks.lib.masks.items.isEmpty }
     guard photo != nil, masks.lib.active?.id == photo, masks.lib.masks.items.count == 1, masks.typed == "ap" else {
         throw Failure("Backspace and p left \(masks.lib.masks.items.count) masks, name \(masks.typed ?? "-"), \(masks.state)")
     }
+    let frame = masks.window.frame
+    try masks.window.click(CGPoint(x: frame.width / 2, y: frame.height / 2))
+    guard masks.typed == nil, masks.lib.masks.items.first?.name == "ap" else {
+        throw Failure("Clicking the photo lost the mask name or left it editing")
+    }
+    try masks.key(36, "\r")
+    try waitFor("Cannot edit the mask name again") { masks.typed != nil }
+    try masks.write("next")
+    let name = masks.typed
+    masks.lib.sheet = .savePreset
+    try waitFor("Opening Save Preset lost the unfinished mask name") {
+        masks.lib.masks.renaming == nil && masks.lib.masks.items.first?.name == name
+    }
+
     // Someone who clicks into a field in the turn between keeps the keyboard.
     for clicks in [false, true] {
         let keyboard = WorkspaceKeys.Focus(), other = NSTextField(frame: CGRect(x: 0, y: 0, width: 80, height: 22))
@@ -2608,7 +2625,7 @@ private struct LateField: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(WorkspaceKeys(focus: keyboard, presenting: false, suspendHover: {}, handle: { _ in false }))
+        .background(WorkspaceKeys(focus: keyboard, suspendHover: {}, handle: { _ in false }))
         .task { late = true }
     }
 }

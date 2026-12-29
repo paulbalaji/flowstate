@@ -715,7 +715,8 @@ final class Library {
         search.current(in: photos, model: model)
     }
     /// A question or message, also in front of Import and Export.
-    var asking: Bool { presetTrial != nil || upgrade != nil || originalSearch != nil || error != nil || replacement != nil }
+    var question: Bool { presetTrial != nil || upgrade != nil || originalSearch != nil || replacement != nil }
+    var asking: Bool { question || error != nil }
     var presenting: Bool { asking || sheet != nil }
 
     // Only a dialogue covers the workspace and captures the selection.
@@ -737,6 +738,10 @@ final class Library {
     func discardGesture() {
         waitingEdits.removeAll()
         cancelPresentation()
+    }
+
+    func confirmError() {
+        if canRetryGesture { retryGesture() } else { cancelPresentation() }
     }
 
     func cancelPresentation() {
@@ -919,14 +924,7 @@ final class Library {
             }
         }
     }
-    var error: String? {
-        willSet {
-            if newValue != nil, error == nil { keyboard.interruptTyping() }
-        }
-        didSet {
-            if error == nil, oldValue != nil { keyboard.resumeTyping() }
-        }
-    }
+    var error: String?
     @ObservationIgnored var monitor: OriginalMonitor?
     private(set) var originalIssues = [URL: OriginalIssue]()
     private(set) var unavailableCount = 0

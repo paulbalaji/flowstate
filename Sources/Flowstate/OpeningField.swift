@@ -11,6 +11,7 @@ struct OpeningField: NSViewRepresentable {
     var ready: ((NSTextView) -> Void)?
     var submit: (() -> Void)?
     var cancel: (() -> Void)?
+    var endEditing: ((String) -> Void)?
 
     func makeNSView(context: Context) -> Field {
         let field = Field(string: text)
@@ -68,6 +69,7 @@ struct OpeningField: NSViewRepresentable {
 
         func controlTextDidEndEditing(_ notification: Notification) {
             owner?.editing = false
+            owner?.endEditing?(stringValue)
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {

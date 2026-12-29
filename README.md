@@ -179,7 +179,7 @@ If two cameras disagree on the time, right-click selected photos and choose **Ad
 
 ### Use the keyboard
 
-If an error interrupts your typing, press Esc to return to the same field and selection. You can keep typing straight away.
+If an error interrupts your typing, press Esc. Your selection stays in the same field. You can keep typing or use Backspace straight away.
 
 On the photo or in the grid, Tab hides the side panels and Shift-Tab hides all panels, as in Lightroom Classic. Press again to bring them back. Click a slider’s name, then use Tab and Shift-Tab to move between sliders. Tab after the last slider returns to the photo. To reach every control without a mouse, press Control-F7 to turn on **Keyboard navigation** in macOS. Tab then always moves between controls.
 

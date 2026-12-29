@@ -4,7 +4,7 @@ import SwiftUI
 // Keep text commands, sheets, popovers and other windows with their own responder.
 struct WorkspaceKeys: NSViewRepresentable {
     let focus: Focus
-    let presenting: Bool
+    var library: Library?
     let suspendHover: @MainActor () -> Void
     let handle: @MainActor (NSEvent) -> Bool
 
@@ -24,59 +24,6 @@ struct WorkspaceKeys: NSViewRepresentable {
         var buttonDown = { NSEvent.pressedMouseButtons & 1 != 0 }
         /// The slider number being typed.
         weak var entry: EntryField?
-        // An error disables the field before SwiftUI sees the change. Keep its
-        // claim on typing until the workspace is enabled again.
-        private weak var interruptedField: NSTextField?
-        private var selection = NSRange()
-        @ObservationIgnored fileprivate var waiting: [NSEvent]?
-        @ObservationIgnored private(set) var resuming = false
-
-        func interruptTyping() {
-            // A second error pauses the same edit, including its queued keys.
-            resuming = false
-            guard waiting == nil, let editor = view?.window?.firstResponder as? NSTextView,
-                  let field = editor.delegate as? NSTextField else { return }
-            interruptedField = field
-            waiting = []
-            // Disabling the field discards marked text. Its selection can
-            // extend beyond the committed text that AppKit will restore.
-            selection = editor.hasMarkedText()
-                ? NSRange(location: editor.markedRange().location, length: 0)
-                : editor.selectedRange()
-        }
-
-        func resumeTyping() {
-            guard waiting != nil else { return }
-            resuming = true
-            DispatchQueue.main.async { self.restoreEditor(turns: 10) }
-        }
-
-        private func restoreEditor(turns: Int) {
-            guard resuming else { return }
-            let window = view?.window
-            window?.contentView?.layoutSubtreeIfNeeded()
-            guard resuming, let keys = waiting else { return }
-            // On macOS 15 makeFirstResponder can succeed without an editor
-            // while SwiftUI is still enabling the field.
-            if let window, let field = interruptedField, field.window === window, free {
-                if field.isEnabled, window.makeFirstResponder(field), let editor = field.currentEditor() as? NSTextView {
-                    if NSMaxRange(selection) <= editor.string.utf16.count { editor.setSelectedRange(selection) }
-                } else if turns > 1 {
-                    DispatchQueue.main.async { self.restoreEditor(turns: turns - 1) }
-                    return
-                }
-            }
-            resuming = false
-            interruptedField = nil
-            waiting = nil
-            guard let window else { return }
-            guard window.firstResponder is NSTextView else { photoAsked += 1; return }
-            // Tab or Return can move the keyboard. Never replay a key on the photo.
-            for key in keys {
-                guard window.firstResponder is NSTextView else { break }
-                window.sendEvent(key)
-            }
-        }
 
         /// Keyboard navigation in System Settings, which Control-F7 also changes.
         var reachesAll = { NSApp.isFullKeyboardAccessEnabled }
@@ -141,25 +88,33 @@ struct WorkspaceKeys: NSViewRepresentable {
         let centre = NotificationCenter.default
         centre.addObserver(view, selector: #selector(KeyView.menuBegan), name: NSMenu.didBeginTrackingNotification, object: nil)
         centre.addObserver(view, selector: #selector(KeyView.menuEnded), name: NSMenu.didEndTrackingNotification, object: nil)
-        view.monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .leftMouseDragged, .rightMouseDown]) { [weak view, suspendHover] event in
+        view.monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .leftMouseDragged, .rightMouseDown]) { [weak view, weak library, suspendHover] event in
             if event.type != .keyDown {
                 if let window = view?.window, window === event.window || window === event.window?.parent { suspendHover() }
                 return event
             }
             guard let view, let window = view.window, view.acceptsKeys, event.window === window else { return event }
-            if focus.resuming, event.modifierFlags.isDisjoint(with: [.command, .control]) {
-                focus.waiting?.append(event)
-                return nil
-            }
-            // Text owns plain letters and digits, even between the field losing
-            // its editor and the error giving it back. Bypass photo key equivalents.
-            if window.firstResponder is NSTextView || focus.waiting != nil,
-               event.modifierFlags.isDisjoint(with: [.command, .control]),
-               let key = event.charactersIgnoringModifiers?.first, key.isLetter || key.isNumber {
-                if window.firstResponder is NSTextView { window.sendEvent(event) }
+            // The editor stays in place underneath the error. Check the live
+            // message because Escape and the next key can arrive in one turn.
+            if let library, library.error != nil {
+                let modifiers = event.modifierFlags.intersection([.command, .control, .shift, .option])
+                if modifiers == .command, ["q", "c"].contains(event.charactersIgnoringModifiers) { return event }
+                if modifiers.isEmpty, !event.isARepeat {
+                    switch event.keyCode {
+                    case 53: library.cancelPresentation()
+                    case 36, 76: library.confirmError()
+                    default: break
+                    }
+                }
                 return nil
             }
             if let editor = window.firstResponder as? NSTextView {
+                // Bypass the photo's key equivalents while typing.
+                if event.modifierFlags.isDisjoint(with: [.command, .control]),
+                   let key = event.charactersIgnoringModifiers?.first, key.isLetter || key.isNumber {
+                    window.sendEvent(event)
+                    return nil
+                }
                 // An exhausted field editor forwards even canUndo and undo() to the window.
                 // Only run a named text action of its own. Always consume the shortcut.
                 if event.modifierFlags.contains(.command), event.modifierFlags.isDisjoint(with: [.control, .option]),
@@ -181,7 +136,7 @@ struct WorkspaceKeys: NSViewRepresentable {
     }
 
     func updateNSView(_ view: KeyView, context: Context) {
-        view.presenting = presenting
+        view.presenting = library?.presenting == true
         view.handle = handle
     }
 

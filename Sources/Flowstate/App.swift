@@ -356,7 +356,7 @@ struct Workspace: View {
             }
         }
         .environment(\.focusPhoto, focusPhoto)
-        .background(WorkspaceKeys(focus: lib.keyboard, presenting: lib.presenting, suspendHover: lib.suspendHover, handle: handle))
+        .background(WorkspaceKeys(focus: lib.keyboard, library: lib, suspendHover: lib.suspendHover, handle: handle))
         .dropDestination(for: URL.self) { urls, _ in
             guard !projects.busy, let url = urls.first, urls.allSatisfy(\.isFileURL) else { return false }
             // A single exported photo still finds the edit it came from.
@@ -371,7 +371,10 @@ struct Workspace: View {
         .onAppear { lib.undo = undo }
         .onReceive(NotificationCenter.default.publisher(for: NSControl.textDidBeginEditingNotification)) { _ in lib.editingText = true }
         .onReceive(NotificationCenter.default.publisher(for: NSControl.textDidEndEditingNotification)) { _ in lib.editingText = false }
-        .onChange(of: lib.presenting) { if lib.presenting { lib.endPreview() } }
+        .onChange(of: lib.presenting) {
+            lib.cancelSlider()
+            if lib.presenting { lib.endPreview() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in lib.endPreview() }
         .task(id: nativeView) {
             switch nativeView {
@@ -469,7 +472,7 @@ struct Workspace: View {
                 }.padding(Style.margin).frame(maxWidth: 400).dialogueSurface()
             }
         }
-        .studioOverlay(presented: lib.error != nil, cancel: lib.cancelPresentation) {
+        .studioOverlay(presented: lib.error != nil, keepsEditor: true, cancel: lib.cancelPresentation) {
             if let error = lib.error {
                 VStack(alignment: .leading, spacing: 14) {
                     StudioForm { Text(error).textSelection(.enabled) }
@@ -478,9 +481,8 @@ struct Workspace: View {
                         if lib.canRetryGesture {
                             Button("Discard Change", action: lib.discardGesture).buttonStyle(StudioButtonStyle())
                         }
-                        Button(lib.canRetryGesture ? "Try Again" : "OK") {
-                            if lib.canRetryGesture { lib.retryGesture() } else { lib.cancelPresentation() }
-                        }.keyboardShortcut(.defaultAction).buttonStyle(StudioButtonStyle(primary: true))
+                        Button(lib.canRetryGesture ? "Try Again" : "OK", action: lib.confirmError)
+                            .keyboardShortcut(.defaultAction).buttonStyle(StudioButtonStyle(primary: true))
                     }
                 }
                 .padding(Style.margin).frame(width: 420).dialogueSurface()
@@ -493,10 +495,17 @@ struct Workspace: View {
             if sliderFocused == true, !lib.presenting { photoTakesKeys() }
         }
         .onChange(of: lib.keyboard.photoAsked) { photoTakesKeys() }
-        .onChange(of: lib.presenting) {
-            lib.cancelSlider()
-            if lib.presenting { browsing = false; return }
-            guard !lib.keyboard.resuming, lib.keyboard.free else { return }
+        .onChange(of: lib.error != nil) {
+            // Cancel just the unfinished composition, as when AppKit ends an edit.
+            if lib.error != nil, let editor = lib.keyboard.view?.window?.firstResponder as? NSTextView, editor.hasMarkedText() {
+                editor.insertText("", replacementRange: editor.markedRange())
+                editor.inputContext?.discardMarkedText()
+            }
+        }
+        // An error leaves the keyboard where it was. Only closing a panel
+        // returns it to the photo, even when the error closes at the same time.
+        .onChange(of: lib.question || lib.sheet != nil) { _, presented in
+            if presented { browsing = false; return }
             photoTakesKeys()
             // The dialogue still disables the photo here. macOS 15 then ignores it and gives Search the keyboard for good.
             DispatchQueue.main.async {
