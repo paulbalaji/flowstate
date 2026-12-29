@@ -4,7 +4,7 @@ flowstate has two profiles, Colour and Monochrome. Both start from camera data i
 
 On linear ProRAW with the embedded Apple profile, the file’s map and curve replace the usual colour response. Read the map after white balance and baseline exposure, before Exposure and masks. Keep half the local variation to soften contrast. When adding light, ease each channel towards white separately so a blue sky can still brighten. A Bayer DNG has no such profile.
 
-A lossless NEF can open without a camera profile. The mosaic directory supplies precision, Bayer order and sensor dimensions. Nikon’s records supply the active crop, black and white balance. Without a white level, use the full code range. Measure noise on the mosaic. Without a colour matrix, use the shared pair and zero extra exposure. The Nikon ZR retains its calibrated starting point.
+An NEF can open without a camera profile. Read packed samples directly, reconstruct lossless differences or apply the compressed file’s curve after prediction. Reduce medium and small images after lens correction. The mosaic directory supplies precision, Bayer order and sensor dimensions. Nikon’s records supply the active crop, black level and white balance. Where the crop is absent, use only recorded sensor margins for that raster and body. Without a white level, use the full code range. Measure noise on the mosaic. Without a colour matrix, use the shared pair and zero extra exposure. The Nikon ZR retains its calibrated starting point.
 
 ## When a camera gains its first tuning
 

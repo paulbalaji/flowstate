@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- More Nikon 14-bit lossless NEFs open, including Z6 III photos. Develop tells you when colour and exposure are estimated. High Efficiency and High Efficiency★ files explain which camera setting to use.
+- More Nikon NEFs open, including 12-bit and 14-bit files from the Z6 and Z7 series and lossless photos from the Z8 and Z9. Develop tells you when colour and exposure are estimated. High Efficiency and High Efficiency★ files explain which camera setting to use.
 
 ### Changed
 

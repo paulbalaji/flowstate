@@ -79,8 +79,14 @@ fn entries(data: []const u8, order: Endian, offset: usize) ![]const [12]u8 {
 // ExifTool Nikon::NEFInfo tag 5, DistortionInfo version 0100.
 // The inner TIFF has its own byte order and offsets relative to its header.
 // 1 is optional, 2 is off. Only 3 requires the built-in correction.
+pub fn nefVersion(info: []const u8) ?u8 {
+    if (info.len < 10 or !std.mem.startsWith(u8, info, "Nikon\x00\x01") or
+        info[7] < 1 or info[7] > 3 or info[8] != 0 or info[9] != 0) return null;
+    return info[7];
+}
+
 fn nikonRequired(info: []const u8) !bool {
-    if (!std.mem.startsWith(u8, info, "Nikon\x00\x01\x03\x00\x00")) return false;
+    if (nefVersion(info) == null) return false;
     const tiff = info[10..];
     const order = try byteOrder(tiff);
     var previous: u16 = 0;
@@ -612,17 +618,24 @@ pub fn nefRaw(main: Ifd) !Ifd {
     return raw;
 }
 
+pub fn nefInfo(raw: Ifd) !Ifd {
+    const entry = raw.find(0xc7d5) orelse return error.OlderNef;
+    const info = try raw.read(0xc7d5, 7, word(entry[4..], raw.order));
+    const version = nefVersion(info) orelse return error.UnsupportedNef;
+    const records = try Ifd.root(info[10..]);
+    if (records.order != .little or records.offset != 8 or
+        (version != 1 and records.find(13) == null)) return error.UnsupportedNef;
+    return records;
+}
+
 pub fn zrLayout(data: []const u8, purpose: enum { mandatory, profile }) !ZrLayout {
     const main = try Ifd.root(data);
     const raw = try nefRaw(main);
     const rotation = Rotation.fromRoot(main) catch return error.UnsupportedNef;
     const w = word(try raw.read(256, 4, 1), main.order);
     const h = word(try raw.read(257, 4, 1), main.order);
-    const entry = raw.find(0xc7d5) orelse return error.UnsupportedNef;
-    const length = word(entry[4..], main.order);
-    const info = try raw.read(0xc7d5, 7, length);
-    if (!std.mem.startsWith(u8, info, "Nikon\x00\x01\x03\x00\x00II*\x00\x08\x00\x00\x00")) return error.UnsupportedNef;
-    const records = try Ifd.init(info[10..], .little, 8);
+    const records = try nefInfo(raw);
+    if (records.find(13) == null and records.find(10) == null) return error.OlderNef;
     const compression = try records.read(13, 7, 8);
     if (!std.mem.startsWith(u8, compression, "0100")) return error.UnsupportedNef;
     switch (short(compression[4..], .little)) {
@@ -635,21 +648,25 @@ pub fn zrLayout(data: []const u8, purpose: enum { mandatory, profile }) !ZrLayou
     var bounds: [4]usize = undefined;
     for (&bounds, 0..) |*value, i| value.* = short(crop[4 + 2 * i ..], .little);
     const area = try ZrArea.checked(w, h, bounds);
-    const lens = zrOptics(records, purpose == .profile) catch |err| {
-        if (purpose == .mandatory) return err;
+    const policy: LensPolicy = if (purpose == .mandatory) .mandatory else if (isZr(main)) .zr_profile else .capture;
+    const lens = zrOptics(records, policy) catch |err| {
+        if (policy == .mandatory or (policy == .capture and nefRequiresWarp(data))) return err;
         return .{ .area = area, .rotation = rotation, .root = main, .raw = raw, .records = records, .skipped_lens = true, .lens = .{ .shift = @splat(0), .radial = .{ 1, 0, 0, 0 }, .red = @splat(0), .blue = @splat(0) } };
     };
     return .{ .area = area, .rotation = rotation, .root = main, .raw = raw, .records = records, .lens = lens };
 }
 
-fn zrOptics(records: Ifd, profile: bool) !zr_lens.Lens {
+const LensPolicy = enum { mandatory, zr_profile, capture };
+
+pub fn zrOptics(records: Ifd, policy: LensPolicy) !zr_lens.Lens {
     const d = try records.read(5, 7, 84);
     const ca = try records.read(7, 7, 104);
     const shift = try records.read(8, 7, 24);
     // In the optional mode Lightroom keeps the lateral CA map and
     // leaves the green plane unwarped with profile corrections off.
-    const optional = profile and std.mem.startsWith(u8, d, "0100\x02\x01");
-    if ((!optional and !std.mem.startsWith(u8, d, "0100\x03\x01")) or !std.mem.startsWith(u8, ca, "0100\x01\x02") or
+    const enabled = policy == .capture and std.mem.startsWith(u8, d, "0100\x01\x01");
+    const optional = policy != .mandatory and std.mem.startsWith(u8, d, "0100\x02\x01");
+    if ((!enabled and !optional and !std.mem.startsWith(u8, d, "0100\x03\x01")) or !std.mem.startsWith(u8, ca, "0100\x01\x02") or
         !std.mem.startsWith(u8, shift, "0100") or
         d[16] != 4 or ca[16] != 3 or ca[52] != 3 or
         try zrRatio(d, 8) != 88474.0 / 4096.0 or try zrRatio(ca, 8) != 88474.0 / 4096.0 or
@@ -771,6 +788,7 @@ pub fn zrFixture() [248 + 976]u8 {
 test "NEF selects the mosaic by tags and validates its own active area" {
     var data = zrFixture();
     data[71] = '8';
+    data[255] = 2;
     put(&data, 76, 120, .little);
     put(&data, 80, 100, .little);
     put(&data, 142, 8272, .little);
@@ -778,6 +796,11 @@ test "NEF selects the mosaic by tags and validates its own active area" {
     const info = data[258..];
     put(info, 296, 0x00080008, .little);
     put(info, 300, 5504 * 65536 + 8256, .little);
+    info[84] = 1;
+    const optional = try zrLayout(&data, .profile);
+    try std.testing.expect(!optional.skipped_lens);
+    try std.testing.expect(optional.lens.radial[0] != 1);
+    info[84] = 3;
     try std.testing.expectEqual([4]usize{ 8, 8, 8256, 5504 }, (try zrLayout(&data, .profile)).area.active());
     for (0..data.len) |n| {
         if (zrLayout(data[0..n], .profile)) |_| return error.AcceptedTruncation else |_| {}

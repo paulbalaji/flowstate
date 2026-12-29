@@ -368,10 +368,9 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         return 0;
     } else |_| if (zr.parse(data)) |input| {
         if (options.detail) return 8;
-        const crop = input.area.active();
-        const w, const h = input.rotation.size(crop[2], crop[3]);
+        const w, const h = input.rotation.size(input.size[0], input.size[1]);
         const iso = dng.sensitivity(input.root) catch 0;
-        const calibrated = dng.isZr(input.root);
+        const calibrated = input.codec == .info and input.black == 1008 and dng.isZr(input.root);
         if (!calibrated and options.imported) return 8;
         frame.* = .{
             .model = if (calibrated) .zr else .nef,

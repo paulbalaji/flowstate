@@ -165,3 +165,20 @@ pub fn find(camera: []const u8, format: []const u8) ?*const Calibration {
     }
     return null;
 }
+
+// These MakerNotes predate the active-area record. Centred margins
+// inferred from the sensor raster and the full-size camera JPEG.
+pub fn nefCrop(name: []const u8, w: usize, h: usize) ![4]usize {
+    const Entry = struct { name: []const u8, width: usize, height: usize, left: usize };
+    const entries = [_]Entry{
+        .{ .name = "NIKON D810", .width = 7380, .height = 4928, .left = 10 },
+        .{ .name = "NIKON D5600", .width = 6016, .height = 4016, .left = 8 },
+        .{ .name = "NIKON D3300", .width = 6016, .height = 4016, .left = 8 },
+    };
+    for (entries) |entry| {
+        if (w != entry.width or h != entry.height) continue;
+        if (name.len == entry.name.len + 1 and name[entry.name.len] == 0 and @import("std").mem.eql(u8, name[0..entry.name.len], entry.name))
+            return .{ entry.left, 8, w - 2 * entry.left, h - 16 };
+    }
+    return error.UnsupportedNef;
+}
