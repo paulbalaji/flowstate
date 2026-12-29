@@ -17,7 +17,7 @@ enum WorkspaceAppearance: String, CaseIterable {
         switch self {
         case .dark: .well
         case .islands: Color(white: 64 / 255)
-        case .shell: Color(white: 28 / 255)
+        case .shell: Color(white: 36 / 255)
         case .glow: Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255)
         }
     }
@@ -186,14 +186,14 @@ struct WorkspaceLight: View {
         // At a 2640 px window these correspond to 120 px of blur and 24 px.
         let soft = light.clampedToExtent().applyingGaussianBlur(sigma: neutral ? 29 : 6)
         let wash = soft.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: neutral ? 0 : 0.2])
-            .applyingFilter("CIGammaAdjust", parameters: ["inputPower": neutral ? 0.65 : 0.55])
+            .applyingFilter("CIGammaAdjust", parameters: ["inputPower": neutral ? 0.60 : 0.55])
         // Bound the still once in linear light, before any panel sees it.
         // Shell keeps the picture's shadows. Glow stays near neutral even under controls.
         let channel = CIVector(x: 0.053, y: 0.022, z: 0, w: 0)
         let result = neutral
             ? wash.applyingFilter("CIColorClamp", parameters: [
-                "inputMinComponents": CIVector(x: 0.012, y: 0.012, z: 0.012, w: 0),
-                "inputMaxComponents": CIVector(x: 0.44, y: 0.44, z: 0.44, w: 1)])
+                "inputMinComponents": CIVector(x: 0.018, y: 0.018, z: 0.018, w: 0),
+                "inputMaxComponents": CIVector(x: 0.25, y: 0.25, z: 0.25, w: 1)])
             : wash.applyingFilter("CIColorPolynomial", parameters: [
                 "inputRedCoefficients": channel, "inputGreenCoefficients": channel, "inputBlueCoefficients": channel])
         return renderer.createCGImage(result, from: light.extent)
