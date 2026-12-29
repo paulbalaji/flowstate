@@ -76,8 +76,12 @@ extension Checks {
             let target = output.appending(path: "Print-0001.jpg")
             let link = drive.appending(path: "Other.jpg")
             try fm.copyItem(at: jpg, to: target)
-            try fm.createSymbolicLink(at: link, withDestinationURL: target)
+            // A link already in place at import is protected by the digest check
+            // before Replace can reach the directory check under test.
+            try fixture(at: link, stripes: false, width: 720)
             let alias = try await source.ingest(link)
+            try fm.removeItem(at: link)
+            try fm.createSymbolicLink(at: link, withDestinationURL: target)
             let selection = Array(healthy.prefix(2)), catalogue = selection + [alias]
             let db = try Catalogue.fixture(at: folder.appending(path: "Mixed"))
             try db.save(catalogue)
