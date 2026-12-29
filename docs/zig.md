@@ -16,7 +16,7 @@
 - `FLOWSTATE_HOME` isolates the project list, previews, settings and suggested project folder for checks.
 - Before 1.0, `EarlierProject` gives SQLite a private copy of the earlier database and its journal. SQLite copies every page and checks integrity. Missing paint stays a warning on the affected photo.
 - The wall hides the earlier entry but saves it until a checked project takes its place. Only then, with a separate backup, can the old file go. A link leaves its target intact. Read-only originals stay in place.
-- Publishing a name does not put it on disk. Flush the project, backup, list and their folders before removing the earlier file. If a flush fails, keep the earlier file and retry on the next start.
+- Publishing a name does not put it on disk. Flush the project, backup and list before removing the earlier file, and their folders where supported. On a write error, keep the earlier file and retry on the next start.
 - On restart, reuse byte-identical copies without recovery files. To check, interrupt the move after publication and reopen. There should be one project, one backup and no unfinished copy.
 - Consolidating a journal releases the file lock. If the earlier file changed in place, leave it for the next start to check again. A restore can arrive in that gap.
 - Export checks the hash of the original before it renders. A photo whose drive is gone can still show its saved preview.

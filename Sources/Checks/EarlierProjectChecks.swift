@@ -28,7 +28,8 @@ extension Checks {
             photo.edits.exposure = Double(number) / 4
             photos.append(photo)
         }
-        for step in [nil, "copied", "published", "listed", "backedUp", "flush", "restored", "in place", "WAL"] {
+        for step in [nil, "copied", "published", "listed", "backedUp", "flush", "folder error", "unsupported",
+                     "linked Pictures", "linked home", "restored", "in place", "WAL"] {
             let home = root.appending(path: "Earlier \(step ?? "whole")"), folder = home.appending(path: "Pictures/flowstate")
             let source = home.appending(path: "Catalogue.sqlite"), kept = home.appending(path: "Kept")
             let project = folder.appending(path: "Photos.flowstate"), backup = folder.appending(path: "Photos Backup.flowstate")
@@ -62,7 +63,7 @@ extension Checks {
                 if let step { try expect(whole, "a move killed when \(step) leaves the earlier file whole") }
                 return stopped
             }
-            func moved(_ label: String) throws {
+            func moved(_ label: String, edited: [Photo]? = nil) throws {
                 let files = try manager.contentsOfDirectory(atPath: folder.path).sorted()
                 try expect(files == ["Photos Backup.flowstate", "Photos.flowstate"] && !manager.fileExists(atPath: source.path),
                            "\(label) leaves Photos, its backup and nothing else")
@@ -70,17 +71,39 @@ extension Checks {
                 try expect(records.map(\.id) == [entry] && ProjectList.look(for: records[0]) == ProjectIdentity(at: project).map {
                     .ready(project.resolvingSymlinksInPath(), $0)
                 }, "\(label) lists Photos once")
-                for read in try [Catalogue.project(project, cache: home).load(), Catalogue.read(backup, cache: home)] {
-                    try expect(read.map(\.url) == photos.map(\.url) && read.map(\.rating) == [1, 2, 3] && read.map(\.edits) == photos.map(\.edits),
+                let current = try Catalogue.project(project, cache: home).load()
+                for (read, expected) in [(current, edited ?? photos), (try Catalogue.read(backup, cache: home), photos)] {
+                    try expect(read.map(\.url) == expected.map(\.url) && read.map(\.rating) == expected.map(\.rating) && read.map(\.edits) == expected.map(\.edits),
                                "\(label) keeps every edit and rating")
                 }
             }
-            if step == "flush" {
-                let saved = try await EarlierProject.move(list, to: folder) { _ in throw POSIXError(.EIO) }
+            if let step, step == "linked Pictures" || step == "linked home" {
+                let link = step == "linked home" ? home : folder.deletingLastPathComponent()
+                let target = root.appending(component: "Target for " + step)
+                try manager.moveItem(at: link, to: target)
+                try manager.createSymbolicLink(at: link, withDestinationURL: target)
+                try expect(start(), "the earlier project moves through a \(step) folder")
+                try moved("a move through a \(step) folder")
+            } else if step == "flush" || step == "folder error" || step == "unsupported" {
+                let saved = try await EarlierProject.move(list, to: folder) { fd in
+                    var info = stat()
+                    guard fstat(fd, &info) == 0 else { throw Failure("Invalid flush descriptor") }
+                    if info.st_mode & S_IFMT == S_IFDIR { throw POSIXError(step == "unsupported" ? .ENOTSUP : .EIO) }
+                    if step == "flush" { throw POSIXError(.ENOSPC) }
+                    try Imaging.flush(fd)
+                }
+                if step == "unsupported" {
+                    try moved("a move without directory flush support")
+                    continue
+                }
                 try expect(manager.contentsEqual(atPath: source.path, andPath: kept.path), "a failed flush keeps the earlier file whole")
                 try expect(saved.records.map(\.id) == [entry], "a failed flush returns the saved project list")
+                var edited = photos
+                edited[0].edits.exposure = 2
+                edited[0].rating = 5
+                try Catalogue.project(project, cache: home).save(edited)
                 try expect(start(), "the next start retries the flush")
-                try moved("a move after a failed flush")
+                try moved("a move after a failed flush", edited: edited)
             } else if step == "WAL" {
                 try run(source, "PRAGMA journal_mode=WAL")
                 try Data([0]).write(to: URL(fileURLWithPath: source.path + "-shm"))

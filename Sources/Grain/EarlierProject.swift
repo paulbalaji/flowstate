@@ -112,15 +112,19 @@ package enum EarlierProject {
                 // Rename makes the names visible. Flush their contents and directory
                 // entries before retirement, including on a retry after a failed flush.
                 do {
+                    // Pictures or the home folder can be a link. Resolve the
+                    // folder, but never follow a replacement link at the file.
                     for url in saved {
-                        let file = try FolderDiscovery.openLocal(url)
+                        let parent = url.deletingLastPathComponent().resolvingSymlinksInPath()
+                        let file = try FolderDiscovery.openLocal(parent.appending(component: url.lastPathComponent))
                         defer { try? file.close() }
                         try flush(file.fileDescriptor)
                     }
                     for url in Set(saved.map { $0.deletingLastPathComponent() }) {
-                        let directory = try FolderDiscovery.openLocal(url, directory: true)
+                        let directory = try FolderDiscovery.openLocal(url.resolvingSymlinksInPath(), directory: true)
                         defer { try? directory.close() }
-                        try flush(directory.fileDescriptor)
+                        do { try flush(directory.fileDescriptor) }
+                        catch POSIXError.EINVAL, POSIXError.ENOTSUP {} // Some drives can only flush files.
                     }
                 } catch { return list }
             } else { try list.replaceEarlier(with: nil) }
