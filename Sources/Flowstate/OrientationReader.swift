@@ -7,7 +7,8 @@ import os
 final class OrientationReader: Sendable {
     /// By drive, the next one last. No entry once a drive has nothing left to do.
     private let waiting = OSAllocatedUnfairLock(initialState: [String: [Photo]]())
-    private let answers = OSAllocatedUnfairLock(initialState: (ready: [Photo](), sent: DispatchTime(uptimeNanoseconds: 0)))
+    // Dispatch treats zero as now when adding the delay. The first answer can go straight out.
+    private let answers = OSAllocatedUnfairLock(initialState: (ready: [Photo](), sent: DispatchTime(uptimeNanoseconds: 1)))
     private let found: @MainActor @Sendable ([Photo]) -> Void
 
     init(found: @escaping @MainActor @Sendable ([Photo]) -> Void) { self.found = found }
