@@ -607,12 +607,12 @@ package actor EngineQueue {
     }
 
     // A saved reduction can still need the full RAW for a noisy photo.
-    // Share the same two reads across early and late refinements. Each
+    // Share one window of reads across early and late refinements. Each
     // already holds its own place in the photo budget.
     private var unpacking = 0
 
     private func openForGrid(_ photo: Photo, _ imaging: Imaging) async throws -> EngineFrame? {
-        guard imaging.memory >= 24 << 30, !underPressure, unpacking < 2 else { return nil }
+        guard imaging.memory >= 24 << 30, !underPressure, unpacking < Self.limit else { return nil }
         unpacking += 1
         defer { unpacking -= 1 }
         let source = try await Self.openForZoom(photo)

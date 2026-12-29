@@ -434,8 +434,8 @@ Loupe can decode the camera picture while it checks the same bytes against the o
 Grid reuses the original for a settled tile instead of opening it twice. Up to three JPEGs can draw together.
 Count the 600 ms for a tile to stay in view from its request. A photo that waited in the queue can refine as soon as its first picture arrives.
 For edited RAWs, Grid uses Develop's Metal preview to make the 2,048 px picture as soon as the shader library is ready. Until then it uses the CPU so the first tile needn't wait for compilation. Keep the JPEG for Loupe when the drive is away.
-From 24 GiB, once a tile has waited for stillness, Grid can open two more RAWs while it processes another. Each read needs its own place in the photo budget. Even an admitted tile yields to the canvas before opening a RAW and after an overlapping read. A decode already in progress finishes before checking cancellation.
-A saved reduction may still need the original for noise reduction. These later reads share the same two places, so they can overlap the next reduction without delaying the first tile.
+From 24 GiB, once tiles have waited for stillness, Grid can overlap as many RAW reads as the reduced frame cache holds. Each read needs its own place in the photo budget. Even an admitted tile yields to the canvas before opening a RAW and after an overlapping read. A decode already in progress finishes before checking cancellation.
+A saved reduction may still need the original for noise reduction. These later reads share the same places so they can overlap the next reduction.
 A missing filmstrip preview waits for a pause in Develop redraws to leave the slider responsive.
 
 ### Editing and moving at 100%
