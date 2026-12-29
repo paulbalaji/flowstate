@@ -2790,18 +2790,7 @@ private struct LateField: View {
                                          "Changed · Check the crop, which was made with Transform on · raw-2.CR3"] else {
         throw Failure("Export wrote \(try names()), \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
     }
-    // The report moves as Stop and the progress message leave the status line.
-    // Aim at the enabled button after its frame has settled between turns.
     func readReport(_ title: String) throws {
-        var last = CGRect.zero
-        try waitFor("No report button for \(title)") {
-            stage.window.contentView?.layoutSubtreeIfNeeded()
-            let frame = stage.spoken.frame(title)
-            defer { last = frame }
-            return !frame.isEmpty && frame == last && stage.spoken.all().contains {
-                stage.spoken.label($0) == title && $0.value(forKey: "accessibilityEnabled") as? Bool == true
-            }
-        }
         try stage.click(title)
         try waitFor("\(title) did not open") { lib.sheet == .export && stage.spoken.frame("Done").width > 0 }
         try stage.click("Done")

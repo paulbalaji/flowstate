@@ -75,7 +75,7 @@ struct WorkspaceLight: View {
                 let id = usePhoto ? lib?.current : nil
                 Color.clear.overlay {
                     if let image = id == nil ? Self.landscape : light {
-                        Image(decorative: image, scale: 1).resizable().interpolation(.high)
+                        Image(decorative: image, scale: 1).resizable().interpolation(.low)
                             .opacity(shell ? 0.09 : 0.68)
                     }
                 }

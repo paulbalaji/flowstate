@@ -41,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The export report button stays in place when progress messages change.
 - When you zoom in, dragging Brush over a panel stops the stroke. Returning to the photo no longer draws a line across it.
 - Canon EOS 5D Mark IV Dual Pixel RAW photos taken at ISO 102400 can open without a false warning that the file is damaged. Dark areas can still look purple.
 - Apertures in photo information, filters and statistics now read ƒ/1.8 instead of ƒ/1.79986. Apertures below ƒ/1 keep up to two decimal places.

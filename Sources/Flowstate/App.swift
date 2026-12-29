@@ -781,9 +781,6 @@ struct Workspace: View {
                 }
             }
             Spacer(minLength: 2)
-            if let summary = lib.exportSummary {
-                Button(summary.title, action: lib.showExportReport).disabled(lib.exportProgress != nil).buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
-            }
             if lib.job != nil {
                 if lib.exportProgress != nil {
                     Button(lib.progressMessage) { lib.show(.export) }.fixedSize()
@@ -822,6 +819,10 @@ struct Workspace: View {
             if lib.develop, lib.autoSync {
                 Button("Auto Sync") { lib.autoSync = false }
                     .fixedSize().foregroundStyle(Color.ink).help("Turn off Auto Sync")
+            }
+            // Keep the report beside the fixed controls. Progress and drive checks can end mid-click.
+            if let summary = lib.exportSummary {
+                Button(summary.title, action: lib.showExportReport).disabled(lib.exportProgress != nil).buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
             HStack(spacing: 2) {
                 Button { lib.send(.full) } label: { Glyph(.fullView, size: 14) }
@@ -935,7 +936,7 @@ struct Workspace: View {
                 }
                 // The same native viewport keeps the same detail tiles in every appearance.
                 .padding(.horizontal, state.full ? 0 : appearance.frame.photoInset.width)
-                .padding(.vertical, state.full ? 0 : (overPhoto ? WorkspaceAppearance.dark : appearance).frame.photoInset.height)
+                .padding(.vertical, state.full ? 0 : appearance.frame.photoInset.height)
                 .contentShape(Rectangle())
                 .contextMenu { backgroundMenu }
             } else {
