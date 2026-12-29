@@ -488,9 +488,9 @@ package final class Catalogue {
     package private(set) var upgrade: Upgrade?
 
     package func dismissUpgrade() throws {
-        guard upgrade != nil else { return }
+        // The notice read at open cannot tell us whether a batch committed.
+        // Deleting it again after a rollback is safe.
         try check(sg_catalogue_dismiss_update(db))
-        upgrade = nil
     }
 
     /// A disposable project shared by checks and local tools.
