@@ -100,7 +100,7 @@ A photo that can’t be exported is listed with the reason, and the rest of the 
 
 Each RAW copy gets an XMP file with the same name. Keep the two together. A DNG copy carries its edits inside. The copies keep any location data and take stars, credit, copyright, keywords, crop, rotation, linear and radial gradients, and the Develop settings both apps have. Your originals aren’t touched. If a photo or XMP file already has the name, flowstate skips yours or adds a number. XMP files are never replaced, with or without the tick, because one can hold the only copy of its edits.
 
-Colours look close, not identical, because the profiles differ. After the export, a list shows what was left out or changed, such as Heal, Brush and Subject masks, everything in **Transform**, a second glow or the type of grain. If you cropped a photo with Transform on, check the crop in Lightroom. Picks, rejects, collections, snapshots and history stay in your project.
+Colours look close, not identical, because the profiles differ. After the export, a list shows what was left out or changed, such as Heal, masks with Brush, Subject or a limit, everything in **Transform**, a second glow or the type of grain. If you cropped a photo with Transform on, check the crop in Lightroom. Picks, rejects, collections, snapshots and history stay in your project.
 
 ## Install
 
@@ -192,6 +192,10 @@ Return applies the crop and Escape cancels it. Moving to another photo or tool, 
 ### Heal, masks, Glow and Transform
 
 Press ⇧W for **Masking**. Press M and drag for a linear gradient or ⇧M for a radial one. Choose **Subject** to select the foreground on this Mac. Add, subtract or intersect selections under the mask, then set its sliders. On a RAW photo, Exposure in a mask adds to Exposure in Basic before highlights roll off. O shows the overlay, ↑ and ↓ move through the list and Delete removes the selected part. Sync and Paste leave the destination’s masks alone if the source includes Subject.
+
+In the 0.11.0 build, **Limit to** narrows the selected mask. For bright clouds above trees, draw a gradient and choose **Brightness**. Raise **From** until the trees drop out. Lower **To** to leave the brightest spots alone.
+
+For **Colour**, click or drag across the photo to sample up to five colours. You can also move the sample point with the arrow keys and press Return. Shift takes bigger steps. Click a swatch to remove it. **Width** sets how close a match has to be. **Off** removes the limit and keeps the mask. Exposure and white balance leave the selection in place.
 
 Choose **Brush** to paint. Adjust Size with `[` and `]`, or hold Shift with those keys to change Feather. Flow sets how much a stroke adds. Turn on Follow edges for a clear boundary such as a skyline. On a RAW photo the brush follows the original edges, even after noise reduction or Heal. Hold Option to erase from the selected brush. Esc discards the current stroke and Undo removes one finished stroke at a time.
 
@@ -374,7 +378,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 ### What comes next
 
 - **0.10.0, in progress** · [iPhone RAWs](https://github.com/paulbalaji/flowstate/issues/149) start closer to the iPhone’s picture, with brighter shadows and more colour. Photos you’ve edited keep their look. [Less waiting](https://github.com/paulbalaji/flowstate/issues/140) when importing from a card, applying a preset to many RAWs in Grid or using Brush and Heal. Full detail at 100% as you drag Noise Reduction, Sharpening, Texture and Grain. The window stays responsive with a [slow or disconnected drive](https://github.com/paulbalaji/flowstate/issues/144). Light edits also export on the graphics chip. Viewing at 100% uses less memory during export.
-- **0.11.0, planned** · An optional [Glass theme](https://github.com/paulbalaji/flowstate/issues/142). Dark stays the default. There won’t be a light mode.
+- **0.11.0, planned** · [Limit a mask to a colour or brightness range](https://github.com/paulbalaji/flowstate/issues/52). An optional [Glass theme](https://github.com/paulbalaji/flowstate/issues/142). Dark stays the default. There won’t be a light mode.
 - **[Later](https://flowstate.rocks/roadmap/)** · A Sky mask needs a model we can distribute. A small neural network for noise reduction needs real photos to train on. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Opening RAWs by format](https://github.com/paulbalaji/flowstate/issues/127) needs better colour on some DNGs. [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
 Tethering, HDR and panorama merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).

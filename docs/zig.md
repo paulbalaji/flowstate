@@ -90,6 +90,12 @@ A mask record is one JSON value for saving, Copy, Sync and Undo. This one darken
 
 Positions are fractions of the original's unrotated axes, and the record carries the EXIF orientation. Radii refer to the long edge. Coverage is sampled before the frame is resampled, so filters see the whole picture. [develop.h](../Zig/include/develop.h) and [mask_edit.h](../Zig/include/mask_edit.h) describe the calls. Each render size and each concurrent render needs its own handle.
 
+### Mask limits
+
+[Limit to](../Zig/mask_range.zig) reads upright sRGB before Heal and adjustments. A click or drag saves one RGB sample. Copying a mask matches those colours against the new original. The overlay, preview and export multiply the finished selection, including inversion, by the same 16-bit coverage. The guide caches the filtered source and recent matches while you edit.
+
+Only mask records with a limit use version 2. The project schema and rendering version stay the same. In 0.10.0 those records are preserved as newer masks. The photo cannot be rendered with those edits and Reset can remove them. Choose Off on every limited mask in 0.11.0 to save version 1 again.
+
 ### Brush
 
 [BrushTool](../Sources/Flowstate/BrushTool.swift) collects points while its actor draws. Lifting the brush saves the strokes and the photo in one transaction and one Undo step. The mask JSON holds only a hash. The strokes are nodes in `brush_nodes`, each named by the SHA-256 of its parent and its bytes, and nodes without a photo stay for Undo. A stroke can hold 1 MiB, a photo 64 MiB.

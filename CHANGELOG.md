@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Limit to** narrows a Brush, linear gradient, radial gradient or Subject mask by brightness or colour. Set two brightness limits or sample up to five colours on the photo. Choose **Off** to keep the mask without the limit.
+
 ### Changed
 
 - iPhone 18 Pro ProRAW photos start closer to the phone’s picture. Bright areas hold more detail when you raise Exposure. Photos you’ve edited and snapshots keep their colours. When Profile says **(earlier)**, choose **Colour** to use the new starting point without losing other edits. **Reset** also uses the new starting point.

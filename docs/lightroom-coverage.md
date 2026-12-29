@@ -41,7 +41,7 @@ Not planned: a map, face groups, search by description.
 | Crop and Transform [#34](https://github.com/paulbalaji/flowstate/issues/34) | Free and fixed aspects, angle up to 45°, Auto and guides | Typed aspects, other grid overlays |
 | Lenses [#34](https://github.com/paulbalaji/flowstate/issues/34) | The corrections in the file, manual distortion and vignetting | Adobe lens profiles, defringe |
 | Detail [#33](https://github.com/paulbalaji/flowstate/issues/33) | Sharpening, two kinds of noise reduction, four grains, vignette | Noise reduction with a neural network (waiting for training photos), super resolution |
-| Masks [#52](https://github.com/paulbalaji/flowstate/issues/52) | Linear, radial, Brush, Subject | Sky (waiting for a model we can distribute), people, colour and brightness ranges |
+| Masks [#52](https://github.com/paulbalaji/flowstate/issues/52) | Linear, radial, Brush, Subject. In 0.11.0, limit any of them by brightness or colour | Sky (waiting for a model we can distribute), people, standalone range masks |
 | Repairs [#22](https://github.com/paulbalaji/flowstate/issues/22) | Heal and Clone, each repair up to 1% of the photo | Removing objects [#134](https://github.com/paulbalaji/flowstate/issues/134), on hold |
 | Glow [#37](https://github.com/paulbalaji/flowstate/issues/37) | Up to five per photo, one of each style | |
 | Batches | Copy, Sync, Auto Sync, Previous, Match Total Exposures | Matching brightness as the light changes [#135](https://github.com/paulbalaji/flowstate/issues/135), no longer planned |
@@ -60,7 +60,7 @@ Not planned: merging HDR or panoramas.
 - **White balance:** As Shot uses each photo's own neutral, even if the preset has numbers beside it. Auto is skipped with its numbers. Finished pictures shift relative to 6500 K. White balance never goes from a RAW to a finished picture or back.
 - **Colour Grading** wins over a conflicting Split Toning value.
 - **Upright:** we use the saved matrix of the selected mode. A matrix for a mode that isn't selected is only a candidate. Applying one moved the picture by 33 px at 1620 px wide.
-- **Masks:** linear and radial gradients join the masks that are there. Others are listed and left out.
+- **Masks:** linear and radial gradients join the masks that are there. Others are listed and left out. That includes corrections with a range mask. The [Camera Raw schema](https://developer.adobe.com/xmp/docs/xmp-namespaces/crs/) gives no rule for matching those samples. Applying the gradient alone would change more of the photo.
 
 flowstate's own presets are files in `~/Library/Application Support/flowstate/Presets`. A checked group replaces its values. Settings from a newer version are listed as skipped and kept when the preset is updated.
 
@@ -105,7 +105,7 @@ A RAW copy keeps all its metadata, including the location. Not planned: publishi
 | Point curves | Rounded to 256 steps |
 | Colour, Monochrome | Adobe Standard, in colour or black and white. Adobe Standard v2 on the Leica Q3 |
 | Linear and radial gradients | Add and Subtract. An intersection subtracts the inverse, which changes the edge of an inverted linear gradient a little |
-| Masks with Brush, Subject, Hue or a group | Left out whole |
+| Masks with Brush, Subject, Hue, a limit or a group | Left out whole |
 | Several glows | The first in the menu's order |
 | Grain type | Standard |
 | Transform | Left out. A crop made with it stays, and the summary says to check it |
