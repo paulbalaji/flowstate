@@ -746,7 +746,10 @@ package actor Imaging {
     }
 
     private nonisolated func decodedPicture(_ url: URL, readOrientation: Bool) throws -> (image: CIImage, orientation: Int?) {
-        let data = try PhotoBudget.reading(url) { [memory] in try Self.readCameraFile(url, limit: Int(memory / 4)) }
+        // A linked JPEG still refers to the original protected by Export.
+        let data = try PhotoBudget.reading(url) { [memory] in
+            try Self.readCameraFile(url.resolvingSymlinksInPath(), limit: Int(memory / 4))
+        }
         let failed = Failure("Cannot decode \(url.lastPathComponent) on this Mac.")
         guard !Self.raw.contains(url.pathExtension.lowercased()),
               let source = CGImageSourceCreateWithData(data as CFData, nil) else { throw failed }
