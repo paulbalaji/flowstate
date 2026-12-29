@@ -356,6 +356,7 @@ struct Workspace: View {
             }
         }
         .environment(\.focusPhoto, focusPhoto)
+        .environment(\.photoFocused, browsing && !tabbing)
         .background(WorkspaceKeys(focus: lib.keyboard, presenting: lib.presenting, suspendHover: lib.suspendHover, handle: handle))
         .dropDestination(for: URL.self) { urls, _ in
             guard !projects.busy, let url = urls.first, urls.allSatisfy(\.isFileURL) else { return false }

@@ -452,6 +452,11 @@ On smaller Macs and under memory pressure, Grid prepares one original at a time.
 Develop holds new background starts until 200 ms after the last slider or brush draw, or until you return to Grid. Running jobs continue. During a long drag, the oldest eligible job gets a turn once a second between draws, subject to memory and worker limits. Grid, import, export and previews each qualify only while idle. A second worker on the same batch can delay the next draw. Grid and Add share one check per pending original.
 When a RAW is open and there is no memory pressure, one cold thumbnail can decode and reduce away from the queue serving zoomed drags.
 
+### Releasing a slider
+
+The drag owns the keys until release. If the photo already has focus without a Tab ring, leave focus there and draw the ring on the pressed slider. Moving focus to the slider and back makes SwiftUI lay out the workspace again.
+Check by dragging Exposure, releasing and pressing Right Arrow immediately. The next photo should open. Escape while dragging should discard the edit and clear the ring.
+
 ### Editing and moving at 100%
 
 Show Spots measures local contrast once per edited preview. Threshold only changes the gain and packs the grey overlay. A repair, a changed original or a different photo needs a new measurement. The smaller, unedited guide still picks repair sources.
