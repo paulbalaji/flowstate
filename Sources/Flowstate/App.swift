@@ -310,7 +310,7 @@ struct Workspace: View {
     @ViewState private var stageSize = CGSize.zero
     @Environment(\.workspaceAppearance) private var choice
     private var appearance: WorkspaceAppearance { state.full ? .dark : choice }
-    private var overPhoto: Bool {
+    private var showRegion: Bool {
         appearance != .dark && lib.develop && state.zoom > 0 && !lib.cropTool && !lib.compare
     }
     private var state: sg_workspace { lib.workspace }
@@ -362,7 +362,7 @@ struct Workspace: View {
                     trySelection(trial, size: geometry.size)
                 } else if let session = lib.comparison {
                     CompareView(lib: lib, session: session)
-                } else { workspace(layout, size: geometry.size) }
+                } else { workspace(layout) }
             }
                 .frame(width: geometry.size.width, height: geometry.size.height)
         }
@@ -543,12 +543,12 @@ struct Workspace: View {
         browsing = true
     }
 
-    private func workspace(_ layout: WorkspaceLayout, size: CGSize) -> some View {
+    private func workspace(_ layout: WorkspaceLayout) -> some View {
         let frame = appearance.frame
         return VStack(spacing: frame.gap) {
             HStack(spacing: layout.gap) {
                 if layout.left > 0 {
-                    leftPanel(layout).modifier(PanelSurface(appearance: appearance, overPhoto: overPhoto, edge: .leading))
+                    leftPanel(layout).modifier(PanelSurface(appearance: appearance, edge: .leading))
                         .padding(.leading, frame.edge).focusSection().zIndex(1)
                 }
                 VStack(spacing: 0) {
@@ -565,18 +565,18 @@ struct Workspace: View {
                     }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background {
-                            if appearance != .dark && !(overPhoto && appearance == .islands) {
+                            if appearance != .dark {
                                 RoundedRectangle(cornerRadius: frame.radius, style: .continuous)
                                     .fill(backdrop)
-                                    .padding(.horizontal, frame.gap - layout.gap)
+                                    .padding(.horizontal, max(0, frame.gap - layout.gap))
                                     .padding(.bottom, state.toolbar ? frame.gap : 0)
                             }
                         }
                         .overlay {
-                            if appearance == .shell {
+                            if appearance == .shell || appearance == .glow {
                                 RoundedRectangle(cornerRadius: frame.radius, style: .continuous)
-                                    .strokeBorder(.white.opacity(0.65), lineWidth: 1)
-                                    .padding(.horizontal, frame.gap - layout.gap)
+                                    .strokeBorder(.white.opacity(0.6), lineWidth: 1)
+                                    .padding(.horizontal, max(0, frame.gap - layout.gap))
                                     .padding(.bottom, state.toolbar ? frame.gap : 0)
                                     .allowsHitTesting(false)
                             }
@@ -599,6 +599,7 @@ struct Workspace: View {
                             // It goes with the sidebar that holds the sliders of its masks.
                             if lib.masking, state.inspector, !state.full, !lib.masks.items.isEmpty {
                                 GeometryReader { MaskListPanel(session: lib.masks, stage: $0.size) }
+                                    .padding(.top, -frame.edge)
                             }
                         }
                     if !state.full && state.toolbar {
@@ -606,8 +607,11 @@ struct Workspace: View {
                             .padding(.horizontal, max(0, frame.gap - layout.gap)).focusSection()
                     }
                 }.frame(width: layout.canvas).background(appearance == .dark ? backdrop : .clear)
-                    .clipShape(Rectangle().inset(by: overPhoto && appearance == .islands ? -max(size.width, size.height) : 0))
+                    .clipped()
                 if state.inspector, !state.full, let photo = lib.active {
+                    // Reserve space for the light without narrowing the tools on a small window.
+                    let minimum = WorkspaceLayout(size: .zero, leftVisible: false, rightVisible: true).right
+                    let room = appearance == .glow ? min(24, max(0, layout.right - minimum)) : 0
                     DraftContent {
                         Inspector(lib: lib, photo: photo)
                             .environment(\.activeAdjustment, adjustment?.name)
@@ -615,8 +619,9 @@ struct Workspace: View {
                         .environment(\.targetAdjustment, { name, value, range, digits in
                             selectedAdjustment = AdjustmentTarget(name: name, value: value, scale: SliderScale(range, digits: digits))
                         })
+                        .padding(.leading, room)
                         .frame(width: layout.right - frame.edge)
-                        .modifier(PanelSurface(appearance: appearance, overPhoto: overPhoto, edge: .trailing))
+                        .modifier(PanelSurface(appearance: appearance, edge: .trailing, controlsAt: room + Style.edge))
                         .padding(.trailing, frame.edge).focusSection()
                 }
             }
@@ -625,12 +630,12 @@ struct Workspace: View {
                     status.padding(.horizontal, Style.edge).frame(height: layout.statusHeight)
                     if state.strip, lib.current != nil { filmstrip(layout) }
                 }
-                .modifier(PanelSurface(appearance: appearance, overPhoto: overPhoto, dark: .well, edge: .bottom))
+                .modifier(PanelSurface(appearance: appearance, dark: .well, edge: .bottom))
                 .padding(.horizontal, frame.edge)
             }
         }
         .padding(.vertical, frame.edge)
-        .background(appearance == .dark ? Color.well : overPhoto && appearance == .islands ? backdrop : .clear)
+        .background(appearance == .dark ? Color.well : .clear)
         .clipped()
     }
 
@@ -641,7 +646,7 @@ struct Workspace: View {
                     DraftContent {
                         FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
                                   originalRevision: lib.revision(for: photo), before: lib.before, stepping: lib.stepping && !lib.develop, scrubbing: lib.drafting,
-                                  preview: lib.previewEdits(for: photo), navigator: overPhoto ? $visibleRegion : nil)
+                                  preview: lib.previewEdits(for: photo), navigator: showRegion ? $visibleRegion : nil)
                     }
                         .frame(maxWidth: .infinity).frame(height: layout.navigator)
                         .onTapGesture { lib.send(.space) }
@@ -709,7 +714,7 @@ struct Workspace: View {
             }
             .padding(.leading, 6).padding(.trailing, appearance.frame.edge)
             .frame(height: layout.toolbarHeight)
-            .modifier(PanelSurface(appearance: appearance, overPhoto: overPhoto))
+            .modifier(PanelSurface(appearance: appearance))
             Spacer(minLength: single ? nil : 0)
             HStack(spacing: spacing) {
                 if single {
@@ -731,14 +736,13 @@ struct Workspace: View {
             }
             .padding(.leading, appearance.frame.edge).padding(.trailing, 6)
             .frame(height: layout.toolbarHeight)
-            .modifier(PanelSurface(appearance: appearance, overPhoto: overPhoto))
+            .modifier(PanelSurface(appearance: appearance))
         }
         .buttonStyle(ToolButtonStyle()).font(.system(size: Style.body)).controlSize(.small)
         .background {
             if appearance == .dark { Color.panel }
             else if appearance == .glow {
-                RoundedRectangle(cornerRadius: appearance.frame.radius, style: .continuous)
-                    .fill(appearance.frame.background)
+                appearance.frame.background
             }
         }
     }
@@ -918,7 +922,7 @@ struct Workspace: View {
                                               masks: lib.masking ? lib.masks : nil,
                                               heal: lib.healing ? lib : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil,
-                                              underPanels: overPhoto ? photo : nil, visibleRegion: $visibleRegion,
+                                              visibleRegion: showRegion ? $visibleRegion : nil,
                                               zoom: lib.cropTool ? 0 : Int(state.zoom), centre: $centre,
                                               toggleZoom: { lib.send(.zoom) })
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -943,10 +947,12 @@ struct Workspace: View {
                 // The same native viewport keeps the same detail tiles in every appearance.
                 .padding(.horizontal, state.full ? 0 : appearance.frame.photoInset.width)
                 .padding(.vertical, state.full ? 0 : appearance.frame.photoInset.height)
+                .offset(y: state.toolbar ? -appearance.frame.gap / 2 : 0)
                 .contentShape(Rectangle())
                 .contextMenu { backgroundMenu }
             } else {
                 grid(lib.visible)
+                    .padding(appearance == .shell ? 9 : 0)
                     .padding(.horizontal, appearance.frame.edge)
                     .padding(.bottom, state.toolbar ? appearance.frame.gap : 0)
             }
@@ -1131,7 +1137,7 @@ struct Workspace: View {
                 }
             if state.grid_style != 0 {
                 HStack(spacing: 5) {
-                    if mounted && current { Image(systemName: "eye").frame(width: 20) }
+                    if trial == nil && current { Image(systemName: "eye").frame(width: 20) }
                     Text(item.name).font(.fileName(Style.small)).truncationMode(.middle).lineLimit(1).help(trial == nil ? details : item.name)
                         .foregroundStyle(current || selected ? Color.ink : .quietInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1153,6 +1159,11 @@ struct Workspace: View {
             if mounted {
                 Color.clear.modifier(PhotoMount(current: current, selected: selected, range: selected && lib.selectedRange))
             } else if current || selected { surface }
+        }
+        .overlay {
+            if current && !mounted {
+                RoundedRectangle(cornerRadius: appearance.mountRadius).strokeBorder(.white, lineWidth: 3)
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(details)

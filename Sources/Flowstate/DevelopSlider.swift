@@ -73,6 +73,7 @@ struct DevelopSlider: View {
     @Environment(\.finishEdit) private var finishEdit
     @Environment(\.adjustmentSection) private var section
     @Environment(\.targetAdjustment) private var targetAdjustment
+    @Environment(\.workspaceAppearance) private var appearance
     @Environment(\.activeAdjustment) private var activeAdjustment
     @Environment(Library.self) private var lib
     @ViewState private var drag = SliderScale.Drag()
@@ -153,7 +154,7 @@ struct DevelopSlider: View {
                     Text(title)
                     Text(title).tracking(-0.5)
                 }
-                .foregroundStyle(!available ? Color.disabledInk : edited ? .active : .restInk)
+                .foregroundStyle(!available ? Color.disabledInk : edited ? .active : appearance == .dark ? .restInk : .ink)
                 .lineLimit(1)
                 // The slider that + and − move.
                 .background { if active { Color.clear.chip(.selected).padding(.horizontal, -4) } }

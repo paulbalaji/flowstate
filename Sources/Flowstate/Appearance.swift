@@ -8,7 +8,6 @@ enum WorkspaceAppearance: String, CaseIterable {
     struct Frame {
         let edge, gap, radius: CGFloat
         let photoInset: CGSize
-        let surface, outline: Double
         /// Space between adjacent panels. Dark keeps its single hairline.
         let divider: CGFloat
         let background: Color
@@ -17,19 +16,25 @@ enum WorkspaceAppearance: String, CaseIterable {
     @MainActor private var backing: Color {
         switch self {
         case .dark: .well
-        case .islands: Color(white: 0.18)
-        case .shell: Color(white: 0.06)
-        case .glow: Color(red: 0.06, green: 0.065, blue: 0.083)
+        case .islands: Color(white: 64 / 255)
+        case .shell: Color(white: 0.02)
+        case .glow: Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255)
         }
     }
 
     @MainActor var frame: Frame {
         switch self {
         case .dark: Frame(edge: 0, gap: 0, radius: 0, photoInset: CGSize(width: 14, height: 14),
-                          surface: 1, outline: 0, divider: 1, background: backing)
-        case .islands, .shell, .glow:
-            Frame(edge: 6, gap: 6, radius: self == .shell ? 18 : 13, photoInset: CGSize(width: 14, height: 8),
-                  surface: 0.94, outline: 0.16, divider: 6, background: backing)
+                          divider: 1, background: backing)
+        case .islands:
+            Frame(edge: 8, gap: 8, radius: 13, photoInset: CGSize(width: 14, height: 6),
+                  divider: 8, background: backing)
+        case .shell:
+            Frame(edge: 6, gap: 6, radius: 18, photoInset: CGSize(width: 14, height: 8),
+                  divider: 6, background: backing)
+        case .glow:
+            Frame(edge: 0, gap: 0, radius: 14, photoInset: CGSize(width: 14, height: 14),
+                  divider: 0, background: backing)
         }
     }
 }
@@ -67,54 +72,72 @@ struct AppearanceSettings: View {
     }
 }
 
-/// One still for the whole window. A pan or slider drag never changes it.
+/// Export can be showing a different proof from Library. At 100% the photo
+/// supplies its bounds in window coordinates, including the part outside the canvas.
+enum PanelSource: PreferenceKey {
+    case proof(Photo)
+    case zoom(Anchor<CGRect>)
+
+    static var defaultValue: PanelSource? { nil }
+    static func reduce(value: inout PanelSource?, nextValue: () -> PanelSource?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
+/// One still for the whole window. Panning moves it without rendering another preview.
 struct WorkspaceLight: View {
     let projects: Projects
     let appearance: WorkspaceAppearance
+    let source: PanelSource?
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
     @ViewState private var light: CGImage?
 
+    private enum Picture: Equatable {
+        case card(URL, ObjectIdentifier)
+        case library(Photo.ID)
+    }
+
     var body: some View {
         appearance.frame.background.overlay {
             if !solid, contrast != .increased, appearance == .shell || appearance == .glow {
-                let lib = projects.library
+                let lib = projects.showsWall ? nil : projects.library
                 let shell = appearance == .shell
-                let usePhoto = !shell || (lib?.develop == true && lib?.workspace.zoom != 0)
-                let id = usePhoto ? lib?.current : nil
-                Color.clear.overlay {
-                    if let image = light {
-                        Image(decorative: image, scale: 1).resizable().interpolation(.low)
-                            .opacity(shell ? 0.09 : 0.68)
+                let card = lib?.page == .importing ? lib?.importDraft?.selection : nil
+                let proof: Photo? = if case .proof(let photo) = source { photo }
+                    else { lib?.page == .export || lib?.page == .importing ? nil : lib?.active }
+                let picture = card.flatMap { selection in
+                    selection.current.map { Picture.card($0, selection.listing) }
+                } ?? proof.map { Picture.library($0.id) }
+                GeometryReader { area in
+                    if let light {
+                        let rect = if case .zoom(let anchor) = source { area[anchor] }
+                            else { CGRect(origin: .zero, size: area.size) }
+                        Image(decorative: light, scale: 1).resizable()
+                            .frame(width: rect.width, height: rect.height)
+                            .offset(x: rect.minX, y: rect.minY)
+                            .opacity(0.28)
+                    } else {
+                        LinearGradient(colors: [Color(white: 0.14), Color(white: 0.06)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
                     }
                 }
-                .padding(.horizontal, shell ? 0 : appearance.frame.edge)
-                .padding(.bottom, shell ? 0 : appearance.frame.edge)
-                .task(id: id) {
-                    guard let id else {
-                        light = Self.landscape.flatMap { Self.sample($0, neutral: shell) }
-                        return
-                    }
+                .clipped()
+                .task(id: picture) {
                     light = nil
-                    guard let lib, let photo = lib.active, photo.id == id else { return }
-                    let thumbnail: Imaging.Preview?
-                    if let cached = lib.viewer.cachedThumbnail(photo) { thumbnail = cached }
-                    else { thumbnail = try? await lib.viewer.thumbnail(photo) }
-                    if !Task.isCancelled { light = thumbnail.flatMap { Self.sample($0.image, neutral: shell) } }
+                    let image: CGImage?
+                    if case .card(let url, _) = picture, let card {
+                        image = await card.previews.thumbnail(url, leading: url == card.files.first)
+                    } else if let lib, let proof {
+                        if let cached = lib.viewer.cachedThumbnail(proof) { image = cached.image }
+                        else { image = try? await lib.viewer.thumbnail(proof).image }
+                    } else { return }
+                    if !Task.isCancelled { light = image.flatMap { Self.sample($0, neutral: shell) } }
                 }
             }
         }
         .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
-
-    private static let landscape: CGImage? = {
-        guard let url = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg"),
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                  kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 64
-              ] as CFDictionary) else { return nil }
-        return image
-    }()
 
     private static let renderer = CIContext(options: [.cacheIntermediates: false])
 
@@ -128,62 +151,70 @@ struct WorkspaceLight: View {
         guard let small = context.makeImage() else { return nil }
         let light = CIImage(cgImage: small).transformed(by: CGAffineTransform(scaleX: 32, y: 32))
         let soft = light.clampedToExtent().applyingGaussianBlur(sigma: 24)
-        // Shell sits directly behind Temp and Tint. Keep the change in brightness only.
-        let result = neutral ? soft.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0]) : soft
+        // The blur averages neighbouring colours. Keep the hue visible in low light.
+        let wash = soft.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: neutral ? 0 : 1.8])
+            .applyingFilter("CIGammaAdjust", parameters: ["inputPower": 0.65])
+        // At 28% over the frame even a white sky must leave quiet captions legible.
+        // Core Image works in linear light. 0.15 is sRGB 108 before compositing.
+        let result = neutral ? wash.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: log2(0.15)]) : wash
         return renderer.createCGImage(result, from: light.extent)
     }
 }
 
 struct PanelSurface: ViewModifier {
     let appearance: WorkspaceAppearance
-    var overPhoto = false
     var dark: Color = .panel
     var neutral = false
     var edge: Edge?
+    var controlsAt: CGFloat?
     var floating = false
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
-        let frame = appearance.frame
-        let shell = appearance == .shell && !floating
-        let shape = RoundedRectangle(cornerRadius: shell && !neutral ? 0 : frame.radius, style: .continuous)
+        let joined = !floating && !neutral && (appearance == .shell || appearance == .glow)
+        let shape = RoundedRectangle(cornerRadius: joined ? 0 : appearance.frame.radius, style: .continuous)
         let strong = contrast == .increased
         content
             .background {
                 if appearance == .dark || neutral { dark }
-                else if shell { Color.clear }
-                else if appearance == .glow && !strong { frame.background }
-                else {
-                    Color.panel.opacity(overPhoto && !solid && !strong && appearance == .islands ? frame.surface : 1)
+                else if !joined || solid || strong { Color.panel }
+                else if appearance == .glow {
+                    if let edge { falloff(edge) }
+                    else { appearance.frame.background }
                 }
             }
             .clipShape(shape)
             .contentShape(shape)
             .overlay {
-                if appearance != .dark && (!shell || neutral) {
-                    shape.strokeBorder(.white.opacity(strong || shell ? 0.65 : frame.outline), lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-            }
-            .overlay {
-                if appearance == .glow, let edge {
-                    let vertical = edge == .leading || edge == .trailing
-                    Color.white.opacity(0.42)
-                        .frame(width: vertical ? 2 : nil, height: vertical ? nil : 2)
-                        .padding(vertical ? .vertical : .horizontal, frame.radius)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: facing(edge))
+                if appearance != .dark && (strong || neutral && appearance != .islands) {
+                    shape.strokeBorder(.white.opacity(strong ? 1 : 0.6), lineWidth: 1)
                         .allowsHitTesting(false)
                 }
             }
     }
 
-    private func facing(_ edge: Edge) -> Alignment {
-        switch edge {
-        case .leading: .trailing
-        case .trailing: .leading
-        case .top: .bottom
-        case .bottom: .top
+    /// Reveal the window's still only at the inside edge. The controls further
+    /// out sit on the same opaque neutral ground regardless of the photograph.
+    private func falloff(_ edge: Edge) -> some View {
+        GeometryReader { area in
+            let depth = controlsAt ?? 40
+            let x = min(1, depth / max(1, area.size.width))
+            let y = min(1, depth / max(1, area.size.height))
+            let ends: (UnitPoint, UnitPoint) = switch edge {
+            case .leading: (.trailing, UnitPoint(x: 1 - x, y: 0.5))
+            case .trailing: (.leading, UnitPoint(x: x, y: 0.5))
+            case .top: (.bottom, UnitPoint(x: 0.5, y: 1 - y))
+            case .bottom: (.top, UnitPoint(x: 0.5, y: y))
+            }
+            let base = appearance.frame.background
+            // The inspector reserves its whole margin. Elsewhere fade faster
+            // at first, so even a white sky leaves the first caption legible.
+            LinearGradient(stops: [
+                .init(color: base.opacity(0), location: 0),
+                .init(color: base.opacity(controlsAt == nil ? 0.72 : 0.25), location: 0.25),
+                .init(color: base, location: 1)
+            ], startPoint: ends.0, endPoint: ends.1)
         }
     }
 }
@@ -214,6 +245,7 @@ extension WorkspaceAppearance {
 }
 
 struct PhotoMount: ViewModifier {
+    static let underline = Color(white: 187 / 255)
     let current: Bool
     var selected = true
     var range = false
@@ -230,7 +262,7 @@ struct PhotoMount: ViewModifier {
                 }
             }
             .overlay(alignment: .bottom) {
-                if range { Color.white.frame(height: 3).padding(.horizontal, appearance.mountRadius) }
+                if range { Self.underline.frame(height: 1).padding(.horizontal, appearance.mountRadius) }
             }
             .contentShape(Rectangle())
     }

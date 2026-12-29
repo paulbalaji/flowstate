@@ -77,7 +77,8 @@ final class ImportSelection {
     func isSelected(_ url: URL) -> Bool { included != exceptions.contains(url) }
 
     /// The photo clicked last. With Shift, everything from there to the next click gets the same tick.
-    @ObservationIgnored private var anchor: URL?
+    private var anchor: URL?
+    var current: URL? { anchor ?? files.first }
     private(set) var interval: ClosedRange<Int>?
 
     func click(_ url: URL, range: Bool) {
@@ -202,6 +203,7 @@ final class ImportSelection {
 }
 
 struct ImportGrid: View {
+    @Environment(\.workspaceAppearance) private var appearance
     let selection: ImportSelection
     let project: String
     /// The source may be on a drive that still has to wake up.
@@ -258,6 +260,7 @@ struct ImportGrid: View {
                         .foregroundStyle(Color.quietInk).padding()
                 } else {
                     ImportPhotos(selection: selection, project: project).id(selection.listing)
+                        .padding(appearance == .shell ? 9 : 0)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -305,7 +308,7 @@ private struct ImportPhotos: NSViewRepresentable {
     @MainActor struct Symbols {
         let increased = Contrast.shared.increased
         let appearance: WorkspaceAppearance
-        let stack = icon("checkmark.rectangle.stack", .white, size: 17)
+        let stack = icon("rectangle.stack", .restInk, size: 15)
         let photo = icon("photo", .quietInk)
         let warning = icon("exclamationmark.triangle", .quietInk)
 
@@ -364,7 +367,8 @@ private struct ImportPhotos: NSViewRepresentable {
                 }
                 tile.frame = CGRect(x: inset + CGFloat(index % columns) * (width + gap),
                                     y: inset + CGFloat(index / columns) * (height + gap), width: width, height: height)
-                tile.update(symbols, checked: selection.isSelected(tile.url), inRange: selection.interval?.contains(index) == true)
+                tile.update(symbols, current: tile.url == selection.current, checked: selection.isSelected(tile.url),
+                            inRange: selection.interval?.contains(index) == true)
             }
             guard range != visible else { return }
             range = visible
@@ -388,14 +392,17 @@ private struct ImportPhotos: NSViewRepresentable {
         private let already: String?
         var image: NSImage?
         var failed = false
+        private var current = false
         private var checked = false
         private var inRange = false
         private var symbols: Symbols
 
-        func update(_ symbols: Symbols, checked: Bool, inRange: Bool) {
-            guard self.checked != checked || self.inRange != inRange || self.symbols.appearance != symbols.appearance ||
+        func update(_ symbols: Symbols, current: Bool, checked: Bool, inRange: Bool) {
+            guard self.current != current || self.checked != checked || self.inRange != inRange ||
+                    self.symbols.appearance != symbols.appearance ||
                     self.symbols.increased != symbols.increased else { return }
             self.symbols = symbols
+            self.current = current
             self.checked = checked
             self.inRange = inRange
             describe()
@@ -403,7 +410,7 @@ private struct ImportPhotos: NSViewRepresentable {
         }
 
         private func describe() {
-            let value = [checked ? "Selected" : "Left out", inRange ? "In range" : nil, already, failed ? "Preview unavailable" : nil]
+            let value = [current ? "Current" : nil, checked ? "Selected" : "Left out", inRange ? "In range" : nil, already, failed ? "Preview unavailable" : nil]
             setAccessibilityValue(value.compactMap { $0 }.joined(separator: ", "))
             let path = selection.known[url].map { "\nAlready in " + $0.url.path } ?? ""
             toolTip = (checked ? "Leave out" : "Select") + (failed ? " · Preview unavailable" : "") + "\n" + url.path + path
@@ -461,11 +468,18 @@ private struct ImportPhotos: NSViewRepresentable {
             let mount = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
             NSColor(symbols.appearance.mount(selected: checked)).setFill()
             mount.fill()
-            NSColor.white.set()
-            if symbols.increased {
-                NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius).stroke()
+            if current || symbols.increased {
+                let width: CGFloat = current ? 3 : 1
+                let corner = radius - width / 2
+                let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: width / 2, dy: width / 2), xRadius: corner, yRadius: corner)
+                outline.lineWidth = width
+                NSColor.white.setStroke()
+                outline.stroke()
             }
-            if inRange { CGRect(x: radius, y: 0, width: bounds.width - 2 * radius, height: 3).fill() }
+            if inRange {
+                NSColor(PhotoMount.underline).setFill()
+                CGRect(x: radius, y: 0, width: bounds.width - 2 * radius, height: 1).fill()
+            }
             let ink = NSColor(checked ? Color.active : Color.restInk)
             func symbol(_ icon: NSImage?, at point: CGPoint) {
                 guard let icon else { return }
@@ -473,10 +487,10 @@ private struct ImportPhotos: NSViewRepresentable {
             }
             let photo = CGRect(x: 6, y: 36, width: bounds.width - 12, height: bounds.height - 41)
             if let image {
-                let scale = min(photo.width / image.size.width, photo.height / image.size.height) * (checked ? 1 : 0.88)
+                let scale = min(photo.width / image.size.width, photo.height / image.size.height) * (checked ? 1 : 0.82)
                 let w = image.size.width * scale, h = image.size.height * scale
                 image.draw(in: CGRect(x: photo.midX - w / 2, y: photo.midY - h / 2, width: w, height: h),
-                           from: .zero, operation: .sourceOver, fraction: checked || symbols.increased ? 1 : 0.72)
+                           from: .zero, operation: .sourceOver, fraction: checked || current || symbols.increased ? 1 : 0.55)
             } else {
                 symbol(failed ? symbols.warning : symbols.photo, at: CGPoint(x: photo.midX, y: photo.midY))
             }
@@ -501,12 +515,12 @@ private struct ImportPhotos: NSViewRepresentable {
             if already != nil { symbol(symbols.stack, at: CGPoint(x: bounds.width - 17, y: 18)) }
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byTruncatingMiddle
-            func line(_ text: String, y: CGFloat, font: NSFont) {
+            func line(_ text: String, y: CGFloat, font: NSFont, colour: NSColor) {
                 (text as NSString).draw(in: CGRect(x: 32, y: y, width: bounds.width - (already == nil ? 38 : 64), height: 16),
-                                        withAttributes: [.font: font, .foregroundColor: ink, .paragraphStyle: paragraph])
+                                        withAttributes: [.font: font, .foregroundColor: colour, .paragraphStyle: paragraph])
             }
-            line(url.lastPathComponent, y: already == nil ? 10 : 17, font: Self.nameFont)
-            if let already { line(already, y: 3, font: .systemFont(ofSize: Style.small)) }
+            line(url.lastPathComponent, y: already == nil ? 10 : 17, font: Self.nameFont, colour: ink)
+            if let already { line(already, y: 3, font: .systemFont(ofSize: Style.small), colour: NSColor(checked ? Color.ink : .quietInk)) }
         }
     }
 }

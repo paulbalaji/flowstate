@@ -79,7 +79,9 @@ struct BelowTopBar<Content: View>: View {
                 content(onBar).frame(maxWidth: .infinity, maxHeight: .infinity)
             }.ignoresSafeArea(edges: .top)
         }
-        .background { WorkspaceLight(projects: projects, appearance: appearance).id(appearance) }
+        .backgroundPreferenceValue(PanelSource.self) { source in
+            WorkspaceLight(projects: projects, appearance: appearance, source: source).id(appearance)
+        }
     }
 }
 

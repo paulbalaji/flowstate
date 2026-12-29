@@ -64,8 +64,7 @@ struct FrameView: View {
     var heal: Library?
     var sampling: ((CGPoint) -> Void)?
     var navigator: Binding<CGRect>?
-    var underPanels: Photo?
-    var visibleRegion: Binding<CGRect> = .constant(.zero)
+    var visibleRegion: Binding<CGRect>?
     var zoom = 0
     var centre: Binding<CGPoint> = .constant(CGPoint(x: 0.5, y: 0.5))
     var toggleZoom: (() -> Void)?
@@ -96,7 +95,7 @@ struct FrameView: View {
             }
             DevelopPhoto(engine: engine, photo: picture, revision: originalRevision, clipping: clipping,
                          crop: before ? nil : crop, masks: before ? nil : masks, heal: before ? nil : heal, sampling: sampling, main: edge == 2048, scrubbing: scrubbing, previewing: preview != nil,
-                         navigator: navigator, underPanels: underPanels, visibleRegion: visibleRegion,
+                         navigator: navigator, visibleRegion: visibleRegion,
                          zoom: zoom, centre: centre, toggleZoom: toggleZoom, stepping: stepping, openingIn: openingIn, plate: plate)
                 .id(source)
         }
@@ -116,8 +115,7 @@ private struct DevelopPhoto: View {
     let scrubbing: Bool
     let previewing: Bool
     let navigator: Binding<CGRect>?
-    let underPanels: Photo?
-    let visibleRegion: Binding<CGRect>
+    let visibleRegion: Binding<CGRect>?
     let zoom: Int
     let centre: Binding<CGPoint>
     let toggleZoom: (() -> Void)?
@@ -212,10 +210,11 @@ private struct DevelopPhoto: View {
                     canvas(dimensions, pixels, quick: quick)
                         .frame(width: visible.width, height: visible.height)
                         .background(alignment: .topLeading) {
-                            if let underPanels, zoom > 0 {
-                                if appearance == .islands {
-                                    PanelPhoto(engine: engine, photo: underPanels, dimensions: dimensions, pixels: pixels, factor: factor)
-                                        .allowsHitTesting(false)
+                            if let visibleRegion, zoom > 0 {
+                                if appearance == .shell {
+                                    let bounds = CGRect(x: -pixels.minX * factor, y: -pixels.minY * factor,
+                                                        width: dimensions.width * factor, height: dimensions.height * factor)
+                                    Color.clear.anchorPreference(key: PanelSource.self, value: .rect(bounds)) { .zoom($0) }
                                 }
                                 Color.clear.allowsHitTesting(false)
                                     .onChange(of: pixels.applying(CGAffineTransform(scaleX: 1 / dimensions.width, y: 1 / dimensions.height)),
@@ -638,35 +637,5 @@ private struct NavigatorOutline: View {
             .overlay { Rectangle().strokeBorder(.white, lineWidth: 1) }
             .frame(width: box.width, height: box.height)
             .offset(x: box.minX, y: box.minY).allowsHitTesting(false)
-    }
-}
-
-/// Continue the image behind the controls without developing a larger native
-/// tile on each move. The backing follows the snapped viewport, never a tool.
-private struct PanelPhoto: View {
-    let engine: Imaging
-    let photo: Photo
-    let dimensions: CGSize
-    let pixels: CGRect
-    let factor: CGFloat
-    @ViewState private var picture: CGImage?
-
-    var body: some View {
-        Color.clear
-            .overlay(alignment: .topLeading) {
-                if let picture {
-                    Image(decorative: picture, scale: 1).resizable()
-                        .frame(width: dimensions.width * factor, height: dimensions.height * factor)
-                        .offset(x: -pixels.minX * factor, y: -pixels.minY * factor)
-                }
-            }
-            // A slider release must not request another render just for the panel background.
-            .task(id: photo.id) {
-                if let tile = engine.cachedThumbnail(photo) { picture = tile.image }
-                else {
-                    let tile = try? await engine.thumbnail(photo)
-                    if !Task.isCancelled { picture = tile?.image }
-                }
-            }
     }
 }
