@@ -83,6 +83,7 @@ import Grain
     guard let snapshot = library.active?.snapshots?.first, !snapshot.name.isEmpty else { throw Failure("Missing snapshot") }
     try step { library.beginSnapshot(snapshot); library.saveSnapshot("Delivered") }
     try step { library.monochrome() }
+    _ = try catalogue.afterSaves()
     guard let mono = library.active?.edits, mono.profile.isMonochrome, !library.photos[0].edits.profile.isMonochrome,
           let saved = try Catalogue.fixture(at: cache).load().last, saved.snapshots?.first?.name == "Delivered",
           saved.snapshots?.first?.edits == photo.edits,

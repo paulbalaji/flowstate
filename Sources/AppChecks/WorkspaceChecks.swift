@@ -1032,6 +1032,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     guard let active = lib.active, lib.previewEdits(for: active)?.profile == .mono else { throw Failure("No preview during Add") }
     try waitFor("Add did not finish verifying the edited photo") { lib.job == nil }
     defer { lib.stopMonitoring() }
+    _ = try lib.catalogue.afterSaves()
     let saved = try Catalogue.fixture(at: root.appending(path: "ReferencesProject")).load()
     guard lib.current == PathKey(last.path), saved.count == files.count,
           let photo = saved.first(where: { $0.id == PathKey(last.path) }), photo.digest == hash, !photo.needsDetails,
@@ -1099,6 +1100,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
             }
         }
         try waitFor("Cancelling Add did not finish") { interrupted.job == nil }
+        _ = try interrupted.catalogue.afterSaves()
         let kept = try Catalogue.fixture(at: project).load()
         let unfinished = kept.filter(\.needsDetails)
         guard kept.map(\.id) == interrupted.photos.map(\.id),
@@ -5879,6 +5881,7 @@ private func checkImportSafety() throws -> Bool {
     undo.beginUndoGrouping()
     library.confirmRemoval()
     undo.endUndoGrouping()
+    _ = try library.catalogue.afterSaves()
     let saved = try Catalogue.fixture(at: folder).load()
     guard !restored || Set(saved.map(\.id)) == [photo.id, copy.id] else {
         throw Failure("The old confirmation separated a restored copy from its original or removed both")
@@ -6333,7 +6336,11 @@ private func checkImportSafety() throws -> Bool {
     var search: Result<OriginalSearch, Error>?
     Task {
         await job.value
-        do { search = .success(try await Catalogue.Journal(catalogue).findOriginal(first, in: photos, engine: lib.viewer)) }
+        do {
+            // Switching sealed the old writer. Inspect the result as a new reader.
+            let reopened = try Catalogue.fixture(at: folder)
+            search = .success(try await Catalogue.Journal(reopened).findOriginal(first, in: photos, engine: lib.viewer))
+        }
         catch { search = .failure(error) }
     }
     release.signal()
