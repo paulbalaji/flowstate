@@ -23,10 +23,6 @@ fn smooth(x: f32) f32 {
     return t * t * (3 - 2 * t);
 }
 
-pub fn forIso(grid: ?*Grid, iso: u32) ?*Grid {
-    return if (iso > @import("raw_noise.zig").minimum_measured_iso) grid else null;
-}
-
 pub const Grid = struct {
     cells: []Cell = &.{},
     cols: usize = 0,
@@ -117,6 +113,7 @@ const Pool = struct {
     dest: []Cell,
     cols: usize,
     cal: *const Calibration,
+    strength: f32,
     fn rows(s: *const Pool, first: usize, end: usize) void {
         const cal = s.cal;
         const height = s.grid.cells.len / s.grid.cols;
@@ -128,7 +125,7 @@ const Pool = struct {
             const snr = @sqrt(@reduce(.Max, m * m / noise));
             // Require actual losses as well as modelled uncertainty. Stop
             // once any channel clears two standard deviations.
-            const amount = smooth((centre[3] - 0.05) / 0.2) * smooth((2 - snr) / 1.25);
+            const amount = s.strength * smooth((centre[3] - 0.05) / 0.2) * smooth((2 - snr) / 1.25);
             s.dest[i] = @splat(0);
             if (amount == 0) continue;
             // Independent sites per colour. Weight similar neighbours
@@ -170,7 +167,11 @@ const Pool = struct {
 pub const header = @sizeOf(Calibration.Table) / @sizeOf(Cell);
 
 pub fn finish(allocator: std.mem.Allocator, grid: Grid, cal: *Calibration, w: usize, h: usize) !void {
-    if (grid.cells.len == 0 or !cal.high) return;
+    if (grid.cells.len == 0) return;
+    // Only read noise lifts black. Fade in between half and one
+    // 8-bit linear code of read noise, independent of the ISO tag.
+    const strength = smooth(2 * @sqrt(@reduce(.Max, cal.read)) / 257 - 1);
+    if (strength == 0) return;
     const cols = extent(w);
     const rows = extent(h);
     var projected = grid;
@@ -181,8 +182,12 @@ pub fn finish(allocator: std.mem.Allocator, grid: Grid, cal: *Calibration, w: us
     defer if (projected.cells.ptr != grid.cells.ptr) allocator.free(projected.cells);
     const result = try allocator.alloc(Cell, header + cols * rows);
     var table: Calibration.Table = undefined;
-    @memcpy(std.mem.sliceAsBytes(result[0..header]), cal.table(&table));
-    const pool = Pool{ .grid = projected, .dest = result[header..], .cols = cols, .cal = cal };
+    if (cal.high) {
+        @memcpy(std.mem.sliceAsBytes(result[0..header]), cal.table(&table));
+    } else {
+        @memset(result[0..header], @splat(0));
+    }
+    const pool = Pool{ .grid = projected, .dest = result[header..], .cols = cols, .cal = cal, .strength = strength };
     strips(&pool, rows, @min(48, rows), Pool.rows);
     cal.shadows = result;
 }

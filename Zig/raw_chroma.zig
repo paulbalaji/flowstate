@@ -811,3 +811,41 @@ test "a black surface stays neutral next to dark red cloth after white balance" 
     try std.testing.expect(@reduce(.Max, dark) < 1.2 * @reduce(.Min, dark));
     try std.testing.expect(cloth[0] > 2 * cloth[1]);
 }
+
+test "signed colour follows read noise and keeps faint blue across adjacent ISO values" {
+    const w = 128;
+    const black = 2048;
+    const white = 14048;
+    const neutral = [3]f64{ 0.5, 1, 0.625 };
+    const allocator = std.testing.allocator;
+    const bayer = @import("bayer.zig");
+    var previous: ?RGB = null;
+    for ([_]u32{ 1600, 1601 }) |iso| {
+        const model = noise.measured(.q3, iso).?;
+        var gen = std.Random.DefaultPrng.init(17);
+        var raw: [w * w]u16 = undefined;
+        for (&raw, 0..) |*v, i| {
+            const c = i % 2 + i / w % 2;
+            const signal = @sqrt(model.b[c]) * 0.25 * ([_]f64{ 0.16, 0.32, 1 })[c] * neutral[c];
+            const sigma = @sqrt(model.b[c] + model.a[c] * signal);
+            v.* = @intFromFloat(@round(black + (white - black) * (signal + sigma * gen.random().floatNorm(f64))));
+        }
+        var samples: [raw.len]Pixel = undefined;
+        try bayer.rggb(&raw, w, w, &samples, neutral, black, white);
+        bayer.restore(&raw, &samples, w, @splat(black), white, null);
+        var cal = Calibration.init(model, .{ 0.42, 0.84, -0.08 }, neutral, iso).?;
+        var grid = shadow.Grid{};
+        try grid.capture(allocator, &raw, w, w, w, black, white, false);
+        defer allocator.free(grid.cells);
+        try shadow.finish(allocator, grid, &cal, w, w);
+        defer allocator.free(cal.shadows);
+        const pixels = (try apply(allocator, &samples, w, &cal, &.{ .chroma = 25 }, null)).?;
+        defer allocator.free(pixels);
+        var mean: RGB = @splat(0);
+        for (pixels) |pixel| mean += @floatFromInt(@as(@Vector(3, u16), pixel));
+        mean *= cal.gain / all(w * w);
+        try std.testing.expect(mean[2] > 2 * mean[1]);
+        if (previous) |before| try std.testing.expect(@reduce(.Max, @abs(mean - before)) <= 1);
+        previous = mean;
+    }
+}

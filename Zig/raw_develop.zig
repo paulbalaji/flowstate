@@ -214,7 +214,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input, sensor: ?*signed.G
         const w, const h = input.dimensions();
         const pair = !options.built_in and input.uprightIso100();
         var shadows = canon.Shadows{};
-        const source = canon.cameraFrame(allocator, input, options.imported, options.detail, if (pair) &shadows else null, signed.forIso(sensor, input.iso)) catch |err| {
+        const source = canon.cameraFrame(allocator, input, options.imported, options.detail, if (pair) &shadows else null, sensor) catch |err| {
             return if (err == error.ExpectedHighPedestal) 9 else cameraFailure(err, 5);
         };
         const curve = pair and !@import("canon_mono.zig").needsShoulder(source.pixels, w, input.neutral);
@@ -242,7 +242,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input, sensor: ?*signed.G
         // The converted white and exposure are already in the DNG.
         // The second masked decode for native CR2 is unavailable here.
         var file = five;
-        const pixels = file.cameraFrame(allocator, signed.forIso(sensor, file.iso)) catch |err| return cameraFailure(err, 5);
+        const pixels = file.cameraFrame(allocator, sensor) catch |err| return cameraFailure(err, 5);
         frame.* = .{
             .model = .{ .canon5d4 = .{ .orientation = file.rotation.tag(), .high_pedestal = false, .shadows = .{} } },
             .width = w,
@@ -262,7 +262,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input, sensor: ?*signed.G
         const cal = file.cal;
         frame.* = .{ .model = .{ .r6 = .{ .cal = cal, .geometry = file.geometry } }, .iso = cal.levels.iso, .noise = cal.noise, .rotation = cal.rotation, .width = w, .height = h, .neutral = cal.neutral, .baseline = cal.baseline };
         frame.colour.storage = allocator.alloc(Camera, w * h) catch return 5;
-        frame.colour.floor = r6.prepare(data, &file, options.lens, frame.colour.storage, signed.forIso(sensor, frame.iso)) catch |err| {
+        frame.colour.floor = r6.prepare(data, &file, options.lens, frame.colour.storage, sensor) catch |err| {
             return if (err == error.UnsupportedLens) 1 else cameraFailure(err, 5);
         };
         frame.noise = file.cal.noise;
@@ -284,7 +284,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input, sensor: ?*signed.G
         };
         if (options.detail and (!options.imported or !@import("gr3_detail.zig").supported(frame.iso, frame.black, frame.white))) return 9;
         const directional = options.imported and (sdr.gr3Shoulder(input.neutral, @exp2(input.baseline), .imported, frame.iso, false) catch return 4) == null;
-        frame.colour.storage = ricoh.cameraFrame(allocator, input, if (directional) .directional else .profile, frame.unmeasured(), signed.forIso(sensor, frame.iso)) catch |err| return cameraFailure(err, 5);
+        frame.colour.storage = ricoh.cameraFrame(allocator, input, if (directional) .directional else .profile, frame.unmeasured(), sensor) catch |err| return cameraFailure(err, 5);
         if (options.imported) return 0;
     } else |_| if (@import("iphone_dng.zig").parse(data)) |input| {
         if (options.imported or options.detail) return 8;
@@ -352,7 +352,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input, sensor: ?*signed.G
             const w, const h = input.rawSize();
             frame.mosaic = allocator.alloc(u16, w * h) catch return 5;
         }
-        frame.colour.storage = sony.corrected(allocator, &input, mode, if (lens) |*values| values else null, if (frame.mosaic.len != 0) frame.mosaic else null, frame.unmeasured(), signed.forIso(sensor, frame.iso)) catch |err| return cameraFailure(err, 5);
+        frame.colour.storage = sony.corrected(allocator, &input, mode, if (lens) |*values| values else null, if (frame.mosaic.len != 0) frame.mosaic else null, frame.unmeasured(), sensor) catch |err| return cameraFailure(err, 5);
         return 0;
     } else |_| if (zr.parse(data)) |input| {
         if (options.detail) return 8;
@@ -394,7 +394,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input, sensor: ?*signed.G
             .iso = iso,
         };
         const colour = sdr.q3Noise(if (options.srgb) .srgb else if (options.imported) .imported else .prophoto, !options.srgb, if (options.srgb) 0 else iso, true);
-        frame.colour.storage = sdr.corrected(allocator, data, grid.grid, cal.neutral, grid.crop[2], grid.crop[3], !options.srgb, colour, frame.unmeasured(), signed.forIso(sensor, frame.iso)) catch |err| return cameraFailure(err, 5);
+        frame.colour.storage = sdr.corrected(allocator, data, grid.grid, cal.neutral, grid.crop[2], grid.crop[3], !options.srgb, colour, frame.unmeasured(), sensor) catch |err| return cameraFailure(err, 5);
         if (options.imported or options.srgb) return 0;
         if (!colour.low_iso_colour and bayer.isoStrength(iso) == 0) return 0;
     }
