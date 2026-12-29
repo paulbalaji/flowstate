@@ -70,6 +70,20 @@ package struct FileStamp: Hashable, Codable {
         try await PhotoBudget.reading(url, .digest(self)) { try verifiedDigest(url) }
     }
 
+    // A network share mounted twice has two device numbers for one file, so compare the file number alone.
+    // Pass no digest if the caller reads and verifies the original itself.
+    func isCopy(of original: URL, digest: String?) async throws -> Bool {
+        do {
+            guard let there = try await FileStamp.read(original), there.size == size,
+                  there.identity.inode != identity.inode else { return false }
+            guard let digest else { return true }
+            return try await there.originalDigest(original) == digest
+        } catch {
+            try Task.checkCancellation()
+            return false
+        }
+    }
+
     static func read(_ url: URL) async throws -> FileStamp? {
         try await PhotoBudget.reading(url, .stamp) { try FileStamp(url) }
     }

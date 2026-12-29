@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- In Export, **Replace** protects a moved original or one reached through a link when its contents still match the project.
 - Ejecting a drive ends waits for photos opened through a symbolic link or before you renamed the drive.
 - While **Show Spots** waits for a drive, other photos can still open and export.
 - Opening a photo at Fit during **Add** no longer waits for a busy export to finish.

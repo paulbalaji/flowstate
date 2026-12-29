@@ -703,6 +703,7 @@ extension Imaging {
         let lightroom = options.writesLightroomEdits
         let replaces = options.conflict == .replace && !lightroom
         let originals = try await OriginalFiles(in: folder).checking(catalogue.map(\.url.path) + selection.map(\.url.path), replacing: replaces)
+        let known = replaces ? Dictionary(grouping: catalogue + selection, by: \.digest) : [:]
         var reserved = originals.names.union(plans.flatMap(\.filenames).map(OriginalFiles.fold))
         var stems = try lightroom ? LightroomCopy.stems(FileManager.default.contentsOfDirectory(atPath: folder.path) + originals.names) : []
         let wanted = lightroom ? LightroomCopy.stems(plans.flatMap(\.filenames)) : []
@@ -773,6 +774,18 @@ extension Imaging {
                         guard let digest = try? stamp.verifiedDigest(url) else {
                             try Task.checkCancellation()
                             output.problem = "Cannot verify the previous file."
+                            resolved.append(output)
+                            continue
+                        }
+                        // The project's path for an original can be out of date, or become a link later.
+                        // So a file with its bytes only counts as a copy while the original is still in place.
+                        let redelivers = output.kind == .original && digest == output.source.digest
+                        var copy = true
+                        for original in Set((known[digest] ?? []).map(\.url)) where copy {
+                            copy = try await stamp.isCopy(of: original, digest: redelivers ? nil : digest)
+                        }
+                        if !copy {
+                            output.skip = "Original photo protected."
                             resolved.append(output)
                             continue
                         }
