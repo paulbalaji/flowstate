@@ -266,6 +266,7 @@ import os
         check("a silent drive leaves its photos unchanged") { try walks.silentDrive() }
         check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
         check("a crop that could not be saved keeps Redo") { try walks.failedCropKeepsRedo() }
+        check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }
         check("Paste keeps the orientation of a reconnected original and copy") { try walks.movedCrop() }
         check("a known upright crop keeps the edited RAW in a pair") { try walks.pairedCrop() }
         check("export keeps the verified orientation on reopening") { try walks.verifiedCrop(export: true) }
@@ -297,6 +298,7 @@ import os
             try checkProjectStart(root)
             return true
         }
+        check("Quit keeps a crop, a held slider, a mask and a typed number through a failed project save") { try checkQuitSave(root) }
         check("closing the window while the earlier project moves keeps it on the list, beside one that opens next") {
             try checkEarlierProject(root)
             return true
@@ -1455,6 +1457,11 @@ let menuCheck = "--check-menu"
 /// What opens when flowstate starts, and what doesn't.
 /// Delete in 1.0 with EarlierProject.
 @MainActor private func checkEarlierProject(_ root: URL) throws {
+    try checkEarlierProject(root.appending(path: "Interrupted"), interrupt: true)
+    try checkEarlierProject(root, interrupt: false)
+}
+
+@MainActor private func checkEarlierProject(_ root: URL, interrupt: Bool) throws {
     let home = root.appending(path: "Earlier"), previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
     guard setenv("FLOWSTATE_HOME", home.path, 1) == 0 else { throw Failure("Cannot isolate project") }
     defer { if let previous { setenv("FLOWSTATE_HOME", previous, 1) } else { unsetenv("FLOWSTATE_HOME") } }
@@ -1470,13 +1477,27 @@ let menuCheck = "--check-menu"
     sqlite3_close(db)
     db = nil
     _ = try Catalogue.project(other, cache: home, create: true)
+    if interrupt {
+        // The list and backup have been written. A changed sidecar stops the old file being retired.
+        let side = URL(fileURLWithPath: source.path + "-shm")
+        try Data([0]).write(to: side)
+        let projects = EarlierProject.$reached.withValue({ if $0 == .backedUp { try? Data([0, 0]).write(to: side) } }) { Projects() }
+        try waitFor("The move never stopped") { !projects.opening }
+        guard projects.message?.contains("file changed") == true else { throw Failure("The move ignored the changed file") }
+        projects.open(other)
+        try waitFor("The other project never opened") { !projects.opening }
+        let restarted = Projects()
+        try waitFor("The move never resumed") { !restarted.opening }
+        guard projects.title == "Earlier Other", Set(restarted.list.records.map(\.name)) == ["Photos", "Earlier Other"] else {
+            throw Failure("Opening another project after the move failed lost Photos from the list")
+        }
+        return
+    }
     var list = ProjectList(home: home)
     _ = list.opened(source, identity: ProjectIdentity(at: source), bookmark: nil)
     // The new list is on disk, but the app doesn't have it yet.
     let listed = DispatchSemaphore(value: 0), go = DispatchSemaphore(value: 0)
-    EarlierProject.reached = { if $0 == .listed { listed.signal(); go.wait() } }
-    defer { EarlierProject.reached = { _ in } }
-    let projects = Projects()
+    let projects = EarlierProject.$reached.withValue({ if $0 == .listed { listed.signal(); go.wait() } }) { Projects() }
     do {
         defer { go.signal() }
         try waitFor("The move never listed Photos") { listed.wait(timeout: .now()) == .success }
@@ -3860,16 +3881,15 @@ func checkMixedDeliveries(_ root: URL) throws {
     try event(.leftMouseDragged, 395)
     try event(.leftMouseUp, 395)
     guard lib.active?.edits == painted, lib.draft == nil else { throw Failure("Cancelled pin was saved") }
+    let projects = Projects(library: lib)
     // Every other way out keeps the pin where it is, and a stroke as far as it was painted.
     let exits: [(String, () -> Void)] = [
         ("Crop", { lib.send(.crop) }), ("Heal", { lib.send(.heal) }), ("Return", { lib.send(.finishTool) }),
         ("G", { lib.send(.grid) }), ("E", { lib.send(.loupe) }), ("D", { lib.send(.develop) }),
         ("arrow keys", { lib.step(1) }), ("a click in the filmstrip", { lib.select(other) }),
         ("a filter", { lib.filter.stars = 1; lib.filter.stars = 0 }),
-        ("quitting", { NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil) })
+        ("quitting", { _ = requestQuit(projects) })
     ]
-    let projects = Projects(library: lib)
-    defer { withExtendedLifetime(projects) {} }
     for (name, leave) in exits {
         for x in [384, 200] {
             lib.select(photo)
@@ -4250,7 +4270,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.select(imported)
     try key("r")
     drag(.move, 30, 10)
-    NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+    guard requestQuit(projects) else { throw Failure("Cannot quit while cropping") }
     let quit = try catalogue.load()[2].edits.framing
     drag(.move, 20, 0)
     projects.showWall()
@@ -5191,7 +5211,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     }
     try open()
     for (code, text) in [(UInt16(18), "1"), (47, "."), (26, "7")] { try press(code, text) }
-    NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+    guard requestQuit(Projects(library: lib)) else { throw Failure("Cannot quit while typing") }
     let kept = try catalogue.load()[0].edits.exposure
     guard kept == 1.7 else { throw Failure("Quitting before Return keeps Exposure \(kept) instead of 1.7") }
     return true
@@ -5465,7 +5485,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     try mouse(.leftMouseDragged, moved)
     guard let held = lib.draft?.edits, held != unheld[0] else { throw Failure("No draft before quitting") }
     guard try quits(), lib.draft == nil, lib.photos[0].edits == held else { throw Failure("⌘Q does not save the held slider and go on to the menu") }
-    NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+    guard requestQuit(Projects(library: lib)) else { throw Failure("Cannot quit with a slider held") }
     try mouse(.leftMouseUp, end)
     guard lib.photos[0].edits == held, try catalogue.load()[0].edits == held else { throw Failure("Quitting lost the held slider") }
     lib.commit(lib.photos[0], unheld[0])
@@ -6342,7 +6362,7 @@ private func checkImportSafety() throws -> Bool {
             asked = [alert.messageText, alert.informativeText] + alert.buttons.map(\.title)
             return answer
         }
-        quitting.end = { ended = true }
+        quitting.end = { ended = $0 }
         switch quitting.applicationShouldTerminate(NSApplication.shared) {
         case .terminateNow: return (asked, true)
         case .terminateCancel: return (asked, false)

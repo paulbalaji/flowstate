@@ -343,6 +343,25 @@ import SQLite3
         return true
     }
 
+    func retryCropAfterCollectionChange() throws -> Bool {
+        let (lib, _, photos) = try open("collection", files: true)
+        lib.change([photos[1].id]) { $0.albums.insert("Other") }
+        try crop(lib, angle: 4)
+        let expected = lib.cropEdits, folder = lib.catalogue.file.deletingLastPathComponent()
+        guard chmod(folder.path, 0o555) == 0 else { throw Failure("Cannot make the project folder read-only") }
+        defer { chmod(folder.path, 0o755) }
+        lib.scope = .album("Other")
+        try waitFor("Switching collections did not try to save the crop") { lib.current == photos[1].id && lib.error != nil }
+        guard chmod(folder.path, 0o755) == 0 else { throw Failure("Cannot restore the project folder") }
+        lib.cancelPresentation()
+        lib.scope = .all
+        lib.select(photos[0])
+        guard requestQuit(Projects(library: lib)), try lib.catalogue.load()[0].edits == expected else {
+            throw Failure("Switching collections discarded the crop after a failed save")
+        }
+        return true
+    }
+
     func failedCropKeepsRedo() throws -> Bool {
         let (lib, undo, photos) = try open("failed")
         try crop(lib, angle: 4)

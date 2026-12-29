@@ -7,8 +7,9 @@ extension Checks {
     static func moveEarlierProject() async throws {
         guard let path = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] else { throw Failure("The move needs a home of its own") }
         let home = URL(fileURLWithPath: path), step = CommandLine.arguments.dropFirst(2).first
-        EarlierProject.reached = { if "\($0)" == step { kill(getpid(), SIGKILL) } }
-        _ = try await EarlierProject.move(ProjectList(home: home), to: home.appending(path: "Pictures/flowstate"))
+        try await EarlierProject.$reached.withValue({ if "\($0)" == step { kill(getpid(), SIGKILL) } }) {
+            _ = try await EarlierProject.move(ProjectList(home: home), to: home.appending(path: "Pictures/flowstate"))
+        }
     }
 
     static func earlierProjectChecks(_ engine: Imaging, root: URL) async throws {
@@ -22,7 +23,7 @@ extension Checks {
             photo.edits.exposure = Double(number) / 4
             photos.append(photo)
         }
-        for step in [nil, "copied", "published", "listed", "backedUp"] {
+        for step in [nil, "copied", "published", "listed", "backedUp", "restored"] {
             let home = root.appending(path: "Earlier \(step ?? "whole")"), folder = home.appending(path: "Pictures/flowstate")
             let source = home.appending(path: "Catalogue.sqlite"), kept = home.appending(path: "Kept")
             let project = folder.appending(path: "Photos.flowstate"), backup = folder.appending(path: "Photos Backup.flowstate")
@@ -57,7 +58,23 @@ extension Checks {
                                "\(label) keeps every edit and rating")
                 }
             }
-            if let step {
+            if step == "restored" {
+                let incoming = home.appending(path: "Restoring")
+                try Catalogue.fixture(at: home).save([photos[0]])
+                try manager.moveItem(at: home.appending(path: "Shoot.flowstate"), to: incoming)
+                try run(incoming, "PRAGMA application_id=0")
+                let bytes = try Data(contentsOf: incoming)
+                let replaced: @Sendable (EarlierProject.Step) -> Void = { step in
+                    if step == .backedUp { _ = rename(incoming.path, source.path) }
+                }
+                do {
+                    try await EarlierProject.$reached.withValue(replaced) {
+                        _ = try await EarlierProject.move(list, to: folder)
+                    }
+                } catch { try expect(error.localizedDescription.contains("file changed"), "the move noticed a restore") }
+                try expect(!manager.fileExists(atPath: incoming.path), "the restored catalogue arrived during the move")
+                try expect((try? Data(contentsOf: source)) == bytes, "moving an earlier project preserves a newly restored catalogue")
+            } else if let step {
                 try expect(start(until: step) && manager.contentsEqual(atPath: source.path, andPath: kept.path), "a move killed when \(step) leaves the earlier file whole")
                 try expect(start(), "the next start finishes a move killed when \(step)")
                 try moved("a move killed when \(step)")

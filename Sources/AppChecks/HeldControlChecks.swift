@@ -397,9 +397,8 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
             lib.showOriginalIssues([first.url: .offline])
         case .quit:
             var left = false
-            try key(12, "q", .command) { left = true }
+            try key(12, "q", .command) { left = requestQuit(projects) }
             guard left else { throw Failure("⌘Q does not reach the menu") }
-            NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
         case .copy:
             lib.beginSettings(.copySettings)
             lib.confirmSettings(Set(EditGroup.allCases))

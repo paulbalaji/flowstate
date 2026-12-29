@@ -47,6 +47,8 @@ final class Projects {
                     (loader, moving) = (nil, false)
                     resume()
                 } catch {
+                    // The move can save Photos before it fails to retire the earlier file.
+                    self.list = ProjectList(home: root, recents: recents)
                     (loader, moving) = (nil, false)
                     launchProject = nil
                     message = error.localizedDescription
@@ -58,9 +60,6 @@ final class Projects {
     }
 
     @objc private func willTerminate(_ notification: Notification) {
-        // A number typed without Return counts too, even if another app is in front.
-        if let entry = library?.keyboard.entry { entry.window?.makeFirstResponder(nil) }
-        _ = library?.keepEverything()
         forgetRemoved()
         remember()
         // Quitting is no crash, however long the drive takes.

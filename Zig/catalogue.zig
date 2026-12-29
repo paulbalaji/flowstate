@@ -296,24 +296,14 @@ pub export fn sg_catalogue_read(path: [*:0]const u8, newest: i64, out: *?*Catalo
 // Only after the replacement is listed and backed up. A kill between
 // unlinking a database and its WAL would leave the WAL for an unrelated
 // file of the same name. Fold it in first, with SQLite holding the lock.
-pub export fn sg_catalogue_retire(path: [*:0]const u8) bool {
+pub export fn sg_catalogue_consolidate(path: [*:0]const u8) bool {
     var db: ?*c.sqlite3 = null;
     defer _ = c.sqlite3_close(db);
     if (c.sqlite3_open_v2(path, &db, c.SQLITE_OPEN_READWRITE, null) != c.SQLITE_OK or
         !scalarEquals(db, "PRAGMA journal_mode=DELETE", "delete") or
         c.sqlite3_exec(db, "BEGIN EXCLUSIVE", null, null, null) != c.SQLITE_OK or
         !stillAtPath(db)) return false;
-    // macOS can leave a cold journal or shared memory after recovery.
-    // In DELETE mode with an exclusive lock none of them holds live data.
-    var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    for ([_][]const u8{ "-journal", "-wal", "-shm" }) |suffix| {
-        const file = std.fmt.bufPrintSentinel(&buffer, "{s}{s}", .{ path, suffix }, 0) catch return false;
-        switch (std.c.errno(std.c.unlink(file.ptr))) {
-            .SUCCESS, .NOENT => {},
-            else => return false,
-        }
-    }
-    return std.c.unlink(path) == 0;
+    return true;
 }
 
 // Only a verified copy with no user content can be discarded.
