@@ -252,6 +252,7 @@ pub const Render = struct {
     pooled_black: f64 = 0,
     red: [2]f64 = @splat(0),
     soften_green: bool = false,
+    fade_red: bool = false,
     response: *const profile.Response,
 
     treatment: Treatment = .srgb,
@@ -323,7 +324,7 @@ pub const Render = struct {
             .matrix_only => blk: {
                 var rgb = try matrix.applyForward(self.transform.forward, self.transform.neutral, src);
                 for (&rgb) |*c| c.* *= self.ramp * gain;
-                if (self.red[0] != 0 or self.red[1] != 0) calibrateRed(&rgb, self.red);
+                if (self.red[0] != 0 or self.red[1] != 0) calibrateRed(&rgb, self.red, if (self.fade_red) src[0] / self.transform.neutral[0] else 1);
                 recoverWhite(src, self.transform.neutral, &rgb, switch (self.sensor.matrix_only) {
                     .dng => |d| d.weight,
                     else => 0,
@@ -1797,12 +1798,15 @@ fn softenGreen(rgb: *RGB) void {
 // The second matrix adds a multiple of R-G to green and blue. Fade
 // smoothly into the base matrix towards magenta and yellow. Using a
 // fraction of the channel spread keeps the angle independent of exposure.
-fn calibrateRed(rgb: *RGB, red: [2]f64) void {
+fn calibrateRed(rgb: *RGB, red: [2]f64, capture_red: f64) void {
     const r, const g, const b = rgb.*;
     if (r <= @max(g, b)) return;
     const angle = (g - b) / (r - @min(g, b));
     const w = std.math.clamp(@min(1 + 3 * angle, 2 - 5 * angle), 0, 1);
-    const amount = (r - g) * w * w * (3 - 2 * w);
+    // Full strength turns darker reds orange. Use the balanced
+    // capture level so an Exposure edit cannot change the correction.
+    const strength = 0.5 + 0.5 * @import("colour.zig").smooth(16 * capture_red - 1);
+    const amount = (r - g) * w * w * (3 - 2 * w) * strength;
     rgb[1] += red[0] * amount;
     rgb[2] += red[1] * amount;
 }

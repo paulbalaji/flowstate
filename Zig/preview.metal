@@ -18,7 +18,7 @@ struct Tables {
     float delivery[4097];
     RGB destination[3], cameraMatrix[3], neutral;
     float red[2];
-    uint softenGreen;
+    uint softenGreen, fadeRed;
     float warmCast, dngShoulder, dngWeight, noiseScale, sigma[256], unfiltered[4097], sourceTone[4097], profileTone[4097];
     float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
@@ -408,6 +408,7 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
         float angle = (scene.g - scene.b) / (scene.r - min(scene.g, scene.b));
         float w = saturate(min(1 + 3 * angle, 2 - 5 * angle));
         float amount = (scene.r - scene.g) * w * w * (3 - 2 * w);
+        if (t.fadeRed) amount *= 0.5f + 0.5f * smoothstep(0.0625f, 0.125f, codes.r / (65535.f * t.neutral[0]));
         scene.gb += float2(t.red[0], t.red[1]) * amount;
     }
     float3 src = codes / 65535.f;
