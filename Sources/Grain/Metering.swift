@@ -48,14 +48,14 @@ extension Imaging {
     // Auto Tone, Auto white balance, or the eyedropper at a point from the top
     // left. Reads the photo as shot in its displayed crop, then draws each value
     // before accepting it.
-    package func meter(_ photo: Photo, point: CGPoint? = nil, whiteBalance: Bool = true) throws -> MeterReading {
+    package func meter(_ photo: Photo, point: CGPoint? = nil, whiteBalance: Bool = true) async throws -> MeterReading {
         let engineFrame = engine.frame(photo)
         let raw = photo.isRaw
         guard !raw || engineFrame != nil else {
             throw Failure(engine.failure(photo.digest) ?? "Wait until \(photo.edits.profile.title) has loaded, then try again.")
         }
         var plain = photo
-        plain.edits = Edits()
+        plain.edits = photo.edits.withoutAdjustments
         plain.edits.apply(photo.edits, groups: [.distortion, .transform, .rotation, .crop])
         // Monochrome has no colour to measure, and the same lightness.
         plain.edits.profile = .colour
@@ -63,25 +63,25 @@ extension Imaging {
         // Auto can read a small picture. The eyedropper draws only its own area,
         // at the size Develop shows. That area has no crop or rotation of its own.
         let frame = try point.map { try engineFrame?.area(under: $0, edits: plain.edits) } ?? engineFrame?.reduced(edge: 256)
-        func draw(_ change: (inout Edits) -> Void) throws -> Drawn {
+        func draw(_ change: (inout Edits) -> Void) async throws -> Drawn {
             var next = plain
             change(&next.edits)
-            guard raw, let frame else { return try Drawn(preview(next, edge: 480), wide: false) }
+            guard raw, let frame else { return try Drawn(await preview(next, edge: 480), wide: false) }
             var drawn = next.edits
             if point != nil {
-                drawn = Edits()
+                drawn = next.edits.withoutAdjustments
                 drawn.apply(next.edits, groups: [.profile, .exposure, .whiteBalance])
             }
             return try Drawn(frame.image(drawn, edge: 0, geometryOnly: false), wide: true)
         }
         // Zig stops the search itself. Any other status is a reason.
-        func search(_ next: (Drawn, Drawn) -> Int32, _ change: (inout Edits) -> Void) throws {
-            let reference = try draw { _ in }
+        func search(_ next: (Drawn, Drawn) -> Int32, _ change: (inout Edits) -> Void) async throws {
+            let reference = try await draw { _ in }
             var picture = reference
             while true {
                 switch next(reference, picture) {
                 case 0: return
-                case 1: picture = try draw(change)
+                case 1: picture = try await draw(change)
                 case 2: throw Failure("That area is outside the range of Temp and Tint. Choose a more neutral one.")
                 case 3: throw Failure(point == nil ? "The photo is too bright for Auto." : "That area is too bright. Choose a darker neutral area.")
                 case 4: throw Failure(point == nil ? "The photo is too dark for Auto." : "That area is too dark. Choose a lighter neutral area.")
@@ -92,7 +92,7 @@ extension Imaging {
 
         guard whiteBalance else {
             var state = sg_meter_exposure_search()
-            try search({ first, now in now.measure(first) { sg_meter_exposure(&state, $0, $1) } }) { $0.exposure = state.exposure }
+            try await search({ first, now in now.measure(first) { sg_meter_exposure(&state, $0, $1) } }) { $0.exposure = state.exposure }
             return .exposure(state.exposure)
         }
         let start = raw ? engineFrame?.asShotWhite : nil
@@ -100,7 +100,7 @@ extension Imaging {
         // On a finished photo, 6500 K and no tint stand for the photo as shot.
         (state.temperature, state.tint, state.highest) = (min(max(start?.temperature ?? 6500, 2000), raw ? 50_000 : 10_000),
                                                           min(max(start?.tint ?? 0, -150), 150), raw ? 50_000 : 10_000)
-        try search({ first, now in
+        try await search({ first, now in
             let sides = point.map { raw ? [0, 0, 1, 1] : Self.square($0, width: first.width, height: first.height) }
             return now.measure(first) { sg_meter_white(&state, $0, $1, sides) }
         }) { edits in

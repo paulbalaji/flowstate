@@ -600,7 +600,9 @@ import UniformTypeIdentifiers
                 return try await brushChecks()
             }
             // Neither half reads what the other made. FLOWSTATE_PART=0/2 runs the pictures and the rendering versions, 1/2 the files.
-            switch ProcessInfo.processInfo.environment["FLOWSTATE_PART"] {
+            let part = ProcessInfo.processInfo.environment["FLOWSTATE_PART"]
+            if part != "0/2" { try await silentReadChecks() }
+            switch part {
             case nil:
                 async let pictures: Void = pictureChecks()
                 try await fileChecks()

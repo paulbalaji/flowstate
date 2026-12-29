@@ -10,9 +10,9 @@ package struct MaskRecord: Codable, Hashable, Sendable {
     var brushFailure: String?
     var incomplete: Bool { brushFailure != nil || book.map { sg_brush_incomplete($0.handle) } == true }
     package var hasSubject: Bool { book.map { sg_has_subject($0.handle) } ?? false }
-    var changesExposure: Bool {
+    func changesExposure(lowerOnly: Bool = false) -> Bool {
         guard let set = try? MaskSet(self) else { return false }
-        return withExtendedLifetime(set) { sg_masks_change_exposure(set.handle) }
+        return withExtendedLifetime(set) { sg_masks_change_exposure(set.handle, lowerOnly) }
     }
     package var maskWarning: String? {
         guard let book, sg_brush_incomplete(book.handle), let set = try? MaskSet(self) else { return nil }
@@ -25,6 +25,13 @@ package struct MaskRecord: Codable, Hashable, Sendable {
 
     package static func == (lhs: Self, rhs: Self) -> Bool { lhs.json == rhs.json && lhs.brushFailure == rhs.brushFailure && lhs.maskWarning == rhs.maskWarning }
     package func hash(into hasher: inout Hasher) { hasher.combine(json) }
+
+    // A book changes the resolution used for painting. Missing brush
+    // data can change the picture without changing a component.
+    package func samePaintSource(as other: Self) -> Bool {
+        if incomplete || other.incomplete { return book === other.book && self == other }
+        return (book == nil) == (other.book == nil)
+    }
 
     package init(json: String) { self.json = json }
 
@@ -164,6 +171,12 @@ package final class MaskSet {
         return MaskRecord(json: String(decoding: UnsafeBufferPointer(start: bytes, count: count), as: UTF8.self))
     }
 
+    package func sameCoverage(as other: MaskSet, mask: Int) -> Bool {
+        self === other || withExtendedLifetime((self, other)) {
+            sg_masks_same_coverage(handle, other.handle, mask)
+        }
+    }
+
     /// The photo's upright size turns shapes from presets into ordinary ones.
     package func items(width: Int, height: Int) -> [MaskItem] {
         (0..<sg_masks_count(handle)).compactMap { index in
@@ -291,7 +304,7 @@ package struct MaskFrame: Equatable, Sendable {
 
     init(_ photo: Photo, width: Int, height: Int) {
         (self.width, self.height) = (width, height)
-        var edits = Edits()
+        var edits = photo.edits.withoutAdjustments
         (edits.crop, edits.framing, edits.turns) = (photo.edits.crop, photo.edits.framing, photo.edits.turns)
         (edits.centerX, edits.centerY) = (photo.edits.centerX, photo.edits.centerY)
         edits.finishing = photo.edits.finishing
@@ -376,7 +389,8 @@ package struct MaskFrame: Equatable, Sendable {
         guard let set = try? MaskSet(record), !set.newer else { return nil }
         if let book = record.book {
             let source = guide ?? BrushGuide(width: width, height: height, rgba: nil)
-            do { try source.bind(set.handle, book: book) } catch { return nil }
+            defer { withExtendedLifetime(book) {} }
+            guard sg_brush_bind_layer(set.handle, book.handle, UInt32(source.width), UInt32(source.height), source.rgba, mask) else { return nil }
         }
         return paint(set, mask: mask, edge: edge, colour: colour, native: record.book != nil)
     }

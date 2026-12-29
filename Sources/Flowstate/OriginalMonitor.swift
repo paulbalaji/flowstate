@@ -164,7 +164,20 @@ extension Library {
 
     func resume() {
         resumeDiscovery()
-        guard pending, task == nil, let library, library.canUpdateOriginals else { return }
+        guard pending, task == nil, let library else { return }
+        // The review can fill in while the update notice is on screen.
+        // Other catalogue work waits until it has been dismissed.
+        if library.upgrade != nil {
+            task = Task(priority: .utility) { [weak self, weak library] in
+                do { try await library?.resolveShadows() }
+                catch { if !Task.isCancelled { library?.error = error.localizedDescription } }
+                guard let self, !Task.isCancelled else { return }
+                task = nil
+                if library?.upgrade == nil { resume() }
+            }
+            return
+        }
+        guard library.canUpdateOriginals else { return }
         pending = false
         let verifyAll = force
         force = false
@@ -173,7 +186,7 @@ extension Library {
             do {
                 let (issues, updates) = try await audit.review(photos, verifyAll: verifyAll) { [weak self] early in
                     guard !Task.isCancelled, let library = self?.library, library.canUpdateOriginals else { return }
-                    library.showOriginalIssues(library.originalIssues.merging(early) { _, new in new })
+                    library.showOriginalIssues(library.originalIssues.merging(early) { _, new in new }, complete: false)
                 }
                 guard !Task.isCancelled, let self, let library = self.library else { return }
                 receipts.removeAll()
@@ -181,6 +194,7 @@ extension Library {
                     let changed = try library.applyDNGUpdates(updates)
                     library.showOriginalIssues(issues)
                     try await library.resolveBalances()
+                    try await library.resolveShadows()
                     if changed {
                         library.status = "Metadata changed outside flowstate. Your edits are unchanged."
                     } else if verifyAll {

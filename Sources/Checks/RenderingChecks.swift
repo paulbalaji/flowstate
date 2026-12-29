@@ -23,6 +23,71 @@ extension Checks {
         try await thirdVersionChecks(folder)
         try await laterVersionChecks(folder)
         try await updateListChecks(folder)
+        try await eighthVersionChecks(folder)
+    }
+
+    private static func eighthVersionChecks(_ root: URL) async throws {
+        let manager = FileManager.default
+        for version in [6, 7] {
+            let folder = root.appending(path: "From \(version)")
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appending(path: "Project.flowstate"), source = folder.appending(path: "Print.jpg")
+            try fixture(at: source, stripes: true)
+            let original = try await Imaging(previews: folder).ingest(source)
+            var photos = [original, original.copyVersion()]
+            photos[1].edits.exposure = -1
+            var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any] ?? [:]
+            fields["url"] = folder.appending(path: "Camera.dng").absoluteString
+            for (limit, amount) in [(0, 25), (100, 25), (0, 0), (25, 25), (25, 26)] {
+                fields["shadowLimit"] = limit
+                var copy = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields)).copyVersion()
+                copy.edits = .rawDefaults
+                copy.edits.finishing?.chroma = Double(amount)
+                photos.append(copy)
+            }
+            var pending = photos[2].copyVersion()
+            pending.shadowLimit = nil
+            photos.append(pending)
+            try Catalogue.project(file, cache: folder, create: true).save(photos)
+            try run(file, "UPDATE photos SET rendering='{\"version\":\(version)}'")
+            let db = try Catalogue.project(file, cache: folder, rendering: 8)
+            let old = try db.load()
+            let viewer = Imaging(previews: db.previews)
+            try await viewer.keepPreview(old[1])
+            let away = folder.appending(path: "Away.jpg")
+            try manager.moveItem(at: source, to: away)
+            let updated = try db.loadUpdated()
+            let keys = zip(old, updated).dropLast().map { Imaging.key($0, "grid") != Imaging.key($1, "grid") }
+            try expect(keys == [false, true, true, false, false, false, true],
+                       "v\(version) to 8 keeps unchanged previews and redraws darkened and noisy copies, got \(keys)")
+            try expect(db.upgrade?.slots == [1, 2, 6], "review only active darkening and shadow correction")
+            let grid = Imaging(previews: db.previews)
+            let disconnected = try await grid.thumbnail(updated[1])
+            try expect(disconnected.outdated, "keep the earlier darkened picture while its drive is away")
+            try manager.moveItem(at: away, to: source)
+            let connected = try await grid.thumbnail(updated[1])
+            try expect(!connected.outdated, "redraw the darkened picture when its drive returns")
+            await grid.tilesSaved()
+            var returned = updated[7]
+            try expect(returned.pendingShadows, "a missing RAW waits for its own noise measurement")
+            returned.edits.finishing?.chroma = 0
+            returned.shadowLimit = 0
+            try db.save([returned])
+            let reopened = try db.loadUpdated()
+            try expect(db.upgrade?.slots == [1, 2, 6, 7] && reopened[7].changedShadows,
+                       "reconnecting uses the RAW settings saved at upgrade, even after another edit")
+            let backups = try manager.contentsOfDirectory(atPath: folder.path).filter { $0.contains("before v") }
+            try expect(backups.count == 1 && reopened.allSatisfy { $0.renderingVersion == 8 && $0.rendering?.earlier?.version == version },
+                       "one backup and one step from v\(version) to 8")
+            let bytes = try Data(contentsOf: file)
+            do {
+                _ = try Catalogue.project(file, cache: folder, rendering: version)
+                throw Failure("An older build opened the project")
+            } catch {
+                try expect(error.localizedDescription == "Made with a newer version of flowstate. Update to open it." &&
+                           (try Data(contentsOf: file)) == bytes, "v\(version) refuses v8 without changing it")
+            }
+        }
     }
 
     // What each update changes, compared with earlier exports. docs/zig.md has the method.
@@ -67,7 +132,7 @@ extension Checks {
         add(1, jpeg, "a turn", false) { $0.turns = 1 }
         add(1, jpeg, "a square crop", false) { $0.crop = .square }
         add(1, jpeg, "a crop", false) { $0.framing = inset }
-        add(1, jpeg, "a lower Exposure", false) { $0.exposure = -0.7 }
+        add(1, jpeg, "a lower Exposure", true) { $0.exposure = -0.7 }
         add(1, jpeg, "Contrast", true) { $0.contrast = 1.3 }
         add(1, jpeg, "Tint", true) { $0.tint = 20 }
         add(1, jpeg, "a straightened crop", true) { $0.framing = CropFraming(rect: [0.15, 0.15, 0.8, 0.8], angle: 5) }
@@ -78,7 +143,7 @@ extension Checks {
         add(2, raw, "no edits", true)
         add(2, jpeg, "no edits", false)
         for (name, listed) in [("Standard", false), ("Monochrome", false), ("Vivid", true), ("Soft", true)] { add(2, jpeg, name, listed, profile: name) { $0.basic = BasicEdits() } }
-        add(2, jpeg, "a lower Exposure", false) { $0.exposure = -0.7 }
+        add(2, jpeg, "a lower Exposure", true) { $0.exposure = -0.7 }
         add(2, jpeg, "a higher Exposure", true) { $0.exposure = 0.7 }
         add(2, jpeg, "Contrast", false) { $0.contrast = 1.3 }
         add(2, jpeg, "Vibrance", true) { $0.vibrance = -0.4 }
@@ -126,7 +191,7 @@ extension Checks {
         add(5, both, "Exposure and a crop", false) { $0.exposure = 1; $0.framing = inset }
         for exposure in [-2, 2] {
             add(5, raw, "mask Exposure \(exposure)", true, mask(#""exposure":\#(exposure)"#))
-            add(5, jpeg, "mask Exposure \(exposure)", false, mask(#""exposure":\#(exposure)"#))
+            add(5, jpeg, "mask Exposure \(exposure)", exposure < 0, mask(#""exposure":\#(exposure)"#))
         }
         add(5, both, "mask Contrast", false, mask(#""contrast":60"#))
         // 0.7.0 to 0.9.0
@@ -136,6 +201,25 @@ extension Checks {
         add(6, jpeg, "phone", false)
         add(6, raw, "phone Bayer", false)
         add(6, raw, "phone unknown", false)
+        add(7, jpeg, "lower Exposure", true) { $0.exposure = -0.7 }
+        add(7, raw, "lower Exposure", false) { $0.exposure = -0.7 }
+        add(7, jpeg, "lower mask Exposure", true, mask(#""exposure":-0.7"#))
+        add(7, raw, "lower mask Exposure", false, mask(#""exposure":-0.7"#))
+        add(7, both, "higher mask Exposure", false, mask(#""exposure":0.7"#))
+        add(7, both, "higher Exposure", false) { $0.exposure = 0.7 }
+        // The same gradient at +2 EV and half Amount cancels −1 EV.
+        // At 49% the remaining −0.02 EV still changes the picture.
+        for amount in [50, 49] {
+            add(7, jpeg, "matching masks at \(amount)%", amount == 49) { edits in
+                let shape = #"{"linear":{"start":[0.125,0.25],"end":[0.75,0.875]}}"#
+                edits.masks = MaskRecord(json: #"""
+                {"version":1,"masks":[
+                    {"id":"sky","edits":{"exposure":-1},"components":[{"id":"a","shape":\#(shape)}]},
+                    {"id":"copy","amount":\#(amount),"edits":{"exposure":2},"components":[{"id":"b","shape":\#(shape)}]}
+                ]}
+                """#)
+            }
+        }
         let folder = root.appending(path: "Update list"), source = folder.appending(path: "listed.jpg")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         try fixture(at: source, stripes: false)
@@ -158,16 +242,17 @@ extension Checks {
         let disabled = try MaskSet.apply(.enable(mask: 0), to: guided).record
         let repair = try repairFixture(#"{"version":1,"orientation":1,"spots":[{"id":"a","mode":"clone","target":[0.2,0.3],"source":[0.5,0.6],"size":0.02}]}"#)
         let invisible = try repairFixture(#"{"version":1,"orientation":1,"spots":[{"id":"a","mode":"clone","target":[0.2,0.3],"source":[0.5,0.6],"size":0.02,"opacity":0}]}"#)
-        add(6, both, "Follow Edges with Heal at zero opacity", false) { $0.masks = guided; $0.repairs = invisible }
-        add(6, both, "Follow Edges alone", false) { $0.masks = guided }
+        // paintedMask lowers Exposure, so version 8 also lists active JPEG brushes.
         add(6, both, "disabled Follow Edges with Heal", false) { $0.repairs = repair; $0.masks = disabled }
-        add(6, both, "plain brush with noise reduction", false) { finish([\.chroma: 70])(&$0); $0.masks = unguided }
         add(6, raw, "phone with Follow Edges and Heal", true) { $0.repairs = repair; $0.masks = guided }
         add(6, raw, "phone Bayer Follow Edges", true) { $0.repairs = repair; $0.masks = guided }
         for kind in both {
-            add(6, [kind], "Follow Edges with noise reduction", kind) { finish([\.chroma: 70])(&$0); $0.masks = guided }
-            add(6, [kind], "Follow Edges with Heal", kind) { $0.repairs = repair; $0.masks = guided }
+            add(6, [kind], "Follow Edges with Heal at zero opacity", !kind) { $0.masks = guided; $0.repairs = invisible }
+            add(6, [kind], "Follow Edges alone", !kind) { $0.masks = guided }
+            add(6, [kind], "plain brush with noise reduction", !kind) { finish([\.chroma: 70])(&$0); $0.masks = unguided }
         }
+        add(6, both, "Follow Edges with noise reduction", true) { finish([\.chroma: 70])(&$0); $0.masks = guided }
+        add(6, both, "Follow Edges with Heal", true) { $0.repairs = repair; $0.masks = guided }
         for version in 1..<Rendering.current {
             for kind in both where !examples.contains(where: { $0.version == version && $0.raw == kind }) {
                 throw Failure("Decide which \(kind ? "RAW photos" : "JPEGs") version \(version + 1) changes. Add them to Rendering.updates and an example here.")
@@ -240,6 +325,7 @@ extension Checks {
                        after.edits.basic?.highlights == -25 && after.edits.basic?.shadows == 15,
                        "Lightroom presets adjust Highlights and Shadows on the phone’s saved starting point")
         }
+        try db.dismissUpgrade()
         let reopened = try db.loadUpdated()
         try expect(db.upgrade == nil && reopened.map(\.edits) == updated.map(\.edits), "ProRAW upgrades once")
         do {
@@ -510,6 +596,7 @@ extension Checks {
         let project = try Catalogue.project(file, cache: folder, rendering: 3)
         let moved = try project.loadUpdated()
         try expect(project.upgrade?.slots == Set(moved.indices), "the update identifies the affected copies")
+        try project.dismissUpgrade()
         let reopened = try project.loadUpdated()
         try expect(project.upgrade == nil && reopened.count == moved.count, "reopening does not upgrade twice")
         try expect(moved.count == names.count && moved.allSatisfy {

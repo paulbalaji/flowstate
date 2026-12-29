@@ -17,17 +17,24 @@ extension Imaging {
         return result.map { String(format: "%02x", $0) }.joined()
     }
 
-    static func verifiedOriginal(_ photo: Photo) throws -> Data {
-        let raw = try readCameraFile(photo.url, limit: originalLimit)
+    static func verifiedOriginal(_ photo: Photo, limit: Int = originalLimit) async throws -> Data {
+        let raw = try await originalBytes(photo, limit: limit)
         try verifyOriginal(photo, raw)
         return raw
+    }
+
+    static func originalBytes(_ photo: Photo, limit: Int) async throws -> Data {
+        try await PhotoBudget.reading(photo.url, .bytes(limit)) {
+            // Linked JPEGs still refer to the original protected by Export.
+            try readCameraFile(photo.isRaw ? photo.url : photo.url.resolvingSymlinksInPath(), limit: limit)
+        }
     }
 
     static func verifyOriginal(_ photo: Photo, _ raw: Data) throws {
         let digest = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
         guard digest == photo.digest else { throw Failure.changedOriginal }
         try Task.checkCancellation()
-        recordBaseline(photo, raw)
+        if photo.isRaw { recordBaseline(photo, raw) }
     }
 
     static func recordBaseline(_ photo: Photo, _ raw: Data) {
@@ -65,6 +72,7 @@ extension Imaging {
         // anonymous pages so the last reader returns them directly to macOS.
         // Never map the original itself. A card can be removed during a read.
         let count = Int(info.st_size)
+        try PhotoBudget.readingFile(bytes: UInt64(count))
         let buffer = try allocatePages(count)
         do {
             var offset = 0
@@ -73,6 +81,7 @@ extension Imaging {
                 let n = Darwin.read(descriptor, buffer + offset, min(count - offset, 8 << 20))
                 if n < 0 && errno == EINTR { continue }
                 guard n > 0 else { throw Failure("Could not read the complete photo.") }
+                try PhotoBudget.progress(n)
                 offset += n
             }
             guard try file.read(upToCount: 1)?.isEmpty != false else { throw Failure.changedOriginal }

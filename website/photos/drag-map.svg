@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="526" viewBox="0 0 600 526">
+  <title>Dragging Exposure at 100% with a linear gradient</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" markerWidth="5" markerHeight="5" refX="9" refY="5" orient="auto-start-reverse">
+      <path fill="#cfcfcf" d="M0 0 10 5 0 10Z"/>
+    </marker>
+    <pattern id="fine" width="6" height="6" patternUnits="userSpaceOnUse">
+      <path fill="#cfcfcf" d="M0 0h5v5H0z"/>
+    </pattern>
+    <pattern id="coarse" width="16" height="16" patternUnits="userSpaceOnUse">
+      <path fill="#cfcfcf" d="M0 0h14v14H0z"/>
+    </pattern>
+    <g id="layout">
+      <rect x="1" y="39" width="205" height="206" rx="9" fill="#1c1c1c"/>
+      <rect x="227" y="39" width="222" height="206" rx="9" fill="#262626"/>
+      <g fill="#cfcfcf" font-weight="600">
+        <text x="103" y="68">Processor</text>
+        <text x="338" y="68">Graphics chip</text>
+        <text x="536" y="68">Screen</text>
+      </g>
+      <rect x="20" y="86" width="167" height="83" fill="url(#fine)"/>
+      <rect x="19" y="85" width="65" height="29" fill="#1c1c1c"/>
+      <text x="50" y="106">RAW</text>
+      <rect x="20" y="194" width="167" height="37" rx="4" fill="#393939"/>
+      <text x="103" y="219">Exposure</text>
+      <path d="M187 212H256" class="wire"/>
+      <rect x="254" y="194" width="170" height="37" rx="4" fill="#454545"/>
+      <text x="339" y="219">Gradient</text>
+      <path class="wire" d="M339 194V171"/>
+      <path class="wire" d="M424 128H477"/>
+      <rect x="481" y="84" width="110" height="87" rx="5" fill="none" stroke="#888" stroke-width="3"/>
+      <path d="M536 171v10m-25 1h50" stroke="#888" stroke-width="3"/>
+      <text x="536" y="219">100%</text>
+    </g>
+    <style>
+      text { font: 20px -apple-system,Helvetica,Arial,sans-serif; fill: #ddd; text-anchor: middle }
+      .title { font-size: 23px; font-weight: 600; text-anchor: start }
+      .wire { fill: none; stroke: #cfcfcf; stroke-width: 2.5; marker-end: url(#arrow) }
+    </style>
+  </defs>
+  <text class="title" x="1" y="25">0.9.0</text>
+  <use href="#layout"/>
+  <path class="wire" d="M187 128H253"/>
+  <rect x="254" y="86" width="170" height="83" rx="4" fill="#444"/>
+  <text x="339" y="119">Fit preview</text>
+  <text x="339" y="146">Enlarge crop</text>
+  <rect x="488" y="92" width="96" height="71" fill="url(#coarse)"/>
+  <g transform="translate(0 270)">
+    <text class="title" x="1" y="25">0.10.0</text>
+    <use href="#layout"/>
+    <rect x="94" y="104" width="65" height="47" fill="none" stroke="#f01d10" stroke-width="4"/>
+    <path class="wire" d="M159 128H254"/>
+    <rect x="254" y="86" width="170" height="83" rx="4" fill="#f01d10"/>
+    <text x="339" y="119" style="fill:black">RAW detail</text>
+    <text x="339" y="146" style="fill:black">Draw over Fit</text>
+    <rect x="488" y="92" width="96" height="71" fill="url(#fine)"/>
+  </g>
+</svg>

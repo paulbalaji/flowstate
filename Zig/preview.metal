@@ -550,6 +550,17 @@ float localLimit(float delta, float space) {
     float a = delta * delta, b = space * space;
     return delta * space / sqrt(sqrt(a * a + b * b));
 }
+// See darken in rgb_develop.zig. Preserve the middle channel's position.
+float3 darken(float3 v, float gain) {
+    float2 ends = float2(low(v), high(v)), t = saturate(ends);
+    float2 room = 1 - t;
+    float loss = 1 - gain, cube = loss * loss * loss;
+    float2 middle = room * (1 + t / (t + 1.f / 32));
+    float2 highlights = t * (1 + 6 * room);
+    float2 out = ends * (gain / (gain + loss * middle + cube * cube * highlights));
+    float scale = ends.y > ends.x ? (out.y - out.x) / (ends.y - ends.x) : 0;
+    return out.x + (v - ends.x) * scale;
+}
 // Raising Exposure and moving Whites follow the curves of the whole picture on
 // finished photos. See brighten in rgb_develop.zig and finishedWhites in develop_tone.zig.
 float localBrighten(float x, float ev) {
@@ -614,11 +625,11 @@ kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]]
         uint index = t.map.rows ? t.map.first + int(pos.x)*t.map.dx + int(pos.y)*t.map.dy : 0;
         v = (features & (1u << 25)) ? nativeColour(v,t,localGain(edits),index) : camera(v,t,localGain(edits),index);
     }
-    else if (features & (1u << 29))
-        v = transform(t.cameraMatrix, v);
-    else if (p.exposure <= 1)
-        v *= p.exposure;
-    if (!(features & 2) && p.exposure > 1) v = composite(t.sourceTone, v, false);
+    else {
+        if (features & (1u << 29)) v = transform(t.cameraMatrix, v);
+        if (p.exposure < 1) v = darken(v, p.exposure);
+        if (p.exposure > 1) v = composite(t.sourceTone, v, false);
+    }
     if (features & (1u << 30)) {
         for (uint c = 0; c < 3; ++c) v[c] = lookup(t.profileTone, v[c], false);
         float y = grey(v);
@@ -642,7 +653,7 @@ kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]]
             float strength = min(ev, 5.f), lo = low(v), hi = high(v);
             float dark = localBrighten(lo, strength), bright = localBrighten(hi, strength);
             v = dark + (v - lo) * (hi > lo ? (bright - dark) / (hi - lo) : 0.f);
-        } else if (finished) v *= exp2(ev);
+        } else if (finished && ev < 0) v = darken(v, exp2(ev));
     }
     // Where a mask changes nothing, use the table of the whole picture.
     if (early && edits.value[Contrast] != 0) {
@@ -1618,6 +1629,40 @@ fragment float4 photoFragment(PhotoVertex point [[stage_in]], texture2d<float> p
         }
     }
     return pixel;
+}
+
+// Core Image associates alpha after encoding. Interpolate associated light.
+inline float4 pictureLight(texture2d<float, access::read> source, uint2 p) {
+    float4 code = source.read(p);
+    float3 straight = saturate(code.rgb / max(code.a, 1.f / 65535));
+    return float4(powr(straight, float3(461.f / 256)) * code.a, code.a);
+}
+
+// The bilinear sample grid in geometry.resample, for a neutral Fit frame.
+// Keep the centres as fractions until the final weights, so an offset
+// near the far edge has the same precision as one in the first column.
+kernel void pictureReduce(texture2d<float, access::read> source [[texture(0)]],
+                          device ushort4 *out [[buffer(0)]], constant uint4 &size [[buffer(1)]],
+                          constant uint2 &origin [[buffer(2)]], uint2 p [[thread_position_in_grid]]) {
+    uint2 shape = size.xy, dest = size.zw;
+    p.y += origin.y;
+    uint2 n = (shape + 2 * dest - 1) / (2 * dest), grid = dest * n;
+    float4 sum = 0;
+    for (uint j = 0; j < n.y; ++j) for (uint i = 0; i < n.x; ++i) {
+        uint2 numerator = (2 * (p * n + uint2(i, j)) + 1) * shape - grid;
+        uint2 a = numerator / (2 * grid);
+        float2 f = float2(numerator - a * (2 * grid)) / float2(2 * grid);
+        uint2 b = min(a + 1, shape - 1);
+        a.y -= origin.x;
+        b.y -= origin.x;
+        float4 top = mix(pictureLight(source, a), pictureLight(source, uint2(b.x, a.y)), f.x);
+        float4 bottom = mix(pictureLight(source, uint2(a.x, b.y)), pictureLight(source, b), f.x);
+        sum += mix(top, bottom, f.y);
+    }
+    float4 v = sum / float(n.x * n.y);
+    float3 straight = v.a > 0 ? saturate(v.rgb / v.a) : float3(0);
+    float3 code = round(65535 * powr(straight, float3(256.f / 461)));
+    out[p.y * dest.x + p.x] = ushort4(round(float4(code * v.a, 65535 * v.a)));
 }
 
 // Count the unmarked sRGB photo. Each group reduces locally before merging

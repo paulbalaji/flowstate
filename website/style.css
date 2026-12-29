@@ -219,6 +219,9 @@ figcaption { max-width: 44rem; margin-top: .875rem; font-size: .875rem }
 .steps li { counter-increment: step; position: relative; padding-left: 2.25rem }
 .steps li + li { margin-top: 1rem }
 .steps li::before { content: counter(step); position: absolute; left: 0; color: var(--bright); font-weight: 600 }
+#cameras table { margin-top: 1rem }
+#cameras :is(th, td) { text-align: left; vertical-align: top }
+#cameras th:first-child { padding-left: 0 }
 /* Measured times. */
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums }
 th { padding: .5rem 0; text-align: left; font-weight: 400 }
@@ -273,6 +276,7 @@ table + .fine { margin-top: 1rem }
 /* The way of a RAW through the Mac. Each chip is a frame, and the memory they share lies in between.
    It runs across the page, or down it where there is less room. Red marks what changed, light grey what macOS did. */
 .whole { grid-template-columns: minmax(0, 1fr); container-type: inline-size }
+.drag-map { padding: 0; width: min(100%, 46rem); margin-inline: auto }
 .path { padding: 0; font-size: .875rem; line-height: 1.25 }
 .path > div + div { margin-top: 2.5rem }
 .path p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1.25rem; margin: 0 0 .625rem; color: var(--bright); font-size: 1rem; font-weight: 600 }

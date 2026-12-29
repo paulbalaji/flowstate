@@ -60,9 +60,19 @@ pub export fn sg_masks_active(set: ?*const m.Set) bool {
     return false;
 }
 
-pub export fn sg_masks_change_exposure(set: ?*const m.Set) bool {
-    if (set) |s| for (s.masks) |mask| if (mask.active() and mask.edits.exposure != 0) return true;
+pub export fn sg_masks_change_exposure(set: ?*const m.Set, lower_only: bool) bool {
+    const masks = set orelse return false;
+    if (lower_only) return masks.lowersExposure();
+    for (masks.masks) |mask| if (mask.active() and mask.edits.exposure != 0) return true;
     return false;
+}
+
+// Overlay draws one shape, even when disabled or at zero Amount.
+pub export fn sg_masks_same_coverage(a: *const m.Set, b: *const m.Set, index: usize) bool {
+    const left = maskAt(a, index) orelse return false;
+    const right = maskAt(b, index) orelse return false;
+    return a.orientation == b.orientation and left.unsupported == null and right.unsupported == null and
+        left.invert == right.invert and m.sameComponents(left.components, right.components);
 }
 
 pub export fn sg_masks_item(set: ?*const m.Set, index: usize, out: *Item) bool {
@@ -693,6 +703,23 @@ const Session = struct {
         return record.sg_masks_json(self.set, &len).?[0..len];
     }
 };
+
+test "exposure on matching masks counts the net reduction for finished pictures" {
+    const gradient = m.Component{ .shape = .{ .linear = .{ .start = .{ 0, 0 }, .end = .{ 1, 0 } } } };
+    const lower = m.Mask{ .components = &.{gradient}, .edits = .{ .exposure = -1 } };
+    const raise = m.Mask{ .components = &.{gradient}, .amount = 50, .edits = .{ .exposure = 2 } };
+    var masks = [_]m.Mask{ lower, raise };
+    var set = try m.Set.init(&masks);
+    defer set.deinit();
+    try std.testing.expect(!sg_masks_change_exposure(&set, true));
+    masks[1].amount = 100;
+    try std.testing.expect(!sg_masks_change_exposure(&set, true));
+    masks[1].invert = true;
+    try std.testing.expect(sg_masks_change_exposure(&set, true));
+    masks[1].invert = false;
+    masks[1].enabled = false;
+    try std.testing.expect(sg_masks_change_exposure(&set, true));
+}
 
 test "mask changes keep IDs through reorder and reshape, and copies get their own" {
     var s = Session{};

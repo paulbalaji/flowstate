@@ -522,6 +522,14 @@ pub export fn sg_raw_camera(frame: *const Prepared) [*:0]const u8 {
     return @tagName(frame.model);
 }
 
+// The grid already encodes both decoder support and measured read noise.
+// Below the normal visibility floor only amounts above the default act.
+pub export fn sg_raw_shadow_limit(src: *const Prepared) u8 {
+    const cal = if (src.chroma_calibration) |*value| value else return 100;
+    if (cal.shadows.len == 0) return 100;
+    return if (cal.parameters(src.width, src.height, &.{ .chroma = 25 }) != null) 0 else 25;
+}
+
 // Borrow the immutable native frame. The optional new plane is the only
 // extra storage. Both profiles and the preview reduce from this same grid.
 pub export fn sg_raw_colour(src: *const Prepared, amount: f32, detail: f32, smoothness: f32, out: *?*Prepared) c_int {

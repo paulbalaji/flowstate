@@ -246,5 +246,48 @@
    "TIFF against preview Canon EOS R6 Mark III, Display P3 (Display P3)": [ 0.743, -0.717 ],
    "TIFF against preview Canon EOS R6 Mark III, sRGB (sRGB IEC61966-2.1)": [ 0.747, -0.723 ]
   }
+ },
+ "expected": {
+  "release": "0.10.0",
+  "photos": {
+   "iPhone 18 Pro ISO 80": {
+    "As Shot iPhone 18 Pro": [ 5333.0, 7.0 ],
+    "As Shot iPhone 18 Pro at 0.2, 0.2": [ 113.633, 128.801, 166.356 ],
+    "Eyedropper iPhone 18 Pro at 0.2, 0.2": [ 6089.0, 16.0, 182.387, 182.653, 182.359 ],
+    "As Shot iPhone 18 Pro at 0.2, 0.5": [ 199.812, 199.765, 204.575 ],
+    "Eyedropper iPhone 18 Pro at 0.2, 0.5": [ 6722.0, 7.0, 40.301, 40.337, 40.402 ],
+    "As Shot iPhone 18 Pro at 0.2, 0.8": [ 118.408, 119.966, 117.604 ],
+    "Eyedropper iPhone 18 Pro at 0.2, 0.8": [ 6708.0, 16.0, 85.738, 85.875, 85.748 ],
+    "As Shot iPhone 18 Pro at 0.5, 0.2": [ 59.57, 91.196, 138.35 ],
+    "Eyedropper iPhone 18 Pro at 0.5, 0.2": [ 5444.0, 4.0, 201.284, 201.587, 201.404 ],
+    "As Shot iPhone 18 Pro at 0.5, 0.5": [ 101.037, 120.057, 133.427 ],
+    "Eyedropper iPhone 18 Pro at 0.5, 0.5": [ 6950.0, 19.0, 122.759, 122.092, 122.092 ],
+    "As Shot iPhone 18 Pro at 0.5, 0.8": [ 118.585, 132.115, 139.383 ],
+    "Eyedropper iPhone 18 Pro at 0.5, 0.8": [ 15340.0, 12.0, 125.566, 125.803, 126.033 ],
+    "As Shot iPhone 18 Pro at 0.8, 0.2": [ 46.474, 84.741, 138.444 ],
+    "Eyedropper iPhone 18 Pro at 0.8, 0.2": [ 9029.0, -1.0, 134.285, 134.246, 134.359 ],
+    "As Shot iPhone 18 Pro at 0.8, 0.5": [ 81.343, 123.014, 181.508 ],
+    "Eyedropper iPhone 18 Pro at 0.8, 0.5": [ 15003.0, 9.0, 97.352, 97.151, 97.229 ],
+    "As Shot iPhone 18 Pro at 0.8, 0.8": [ 86.082, 92.872, 91.675 ],
+    "Eyedropper iPhone 18 Pro at 0.8, 0.8": {
+     "fresh": [ 18664.0, 10.0, 93.666, 93.887, 93.781 ],
+     "saved": [ 18652.0, 11.0, 94.141, 93.81, 93.917 ]
+    },
+    "Auto iPhone 18 Pro exposure": [ 0.118 ],
+    "Auto iPhone 18 Pro white": [ 5518.0, 12.0 ],
+    "Export against preview iPhone 18 Pro Colour at 0.0 EV, As Shot, no other control": [ 0.592, -0.377 ],
+    "Export against preview iPhone 18 Pro Colour at 1.0 EV, As Shot, no other control": [ 0.833, -0.712 ],
+    "Export against preview iPhone 18 Pro Colour at 0.5 EV, 4000.0 K and tint 20.0, no other control": [ 0.741, -0.573 ],
+    "Export against preview iPhone 18 Pro Colour at 0.0 EV, 2000.0 K and tint 150.0, no other control": [ 0.479, -0.364 ],
+    "Export against preview iPhone 18 Pro Colour at 0.3 EV, As Shot, several controls": [ 0.759, -0.493 ],
+    "Export against preview iPhone 18 Pro Colour at 0.3 EV, As Shot, several controls and Sharpening": [ 0.845, -0.543 ],
+    "Export against preview iPhone 18 Pro Colour at 0.3 EV, As Shot, every control": [ 2.269, 0.003 ],
+    "Export against preview iPhone 18 Pro Monochrome at 0.0 EV, As Shot, no other control": [ 0.547, -0.392 ],
+    "Export against preview iPhone 18 Pro Monochrome at 1.0 EV, As Shot, no other control": [ 0.785, -0.723 ],
+    "TIFF against preview iPhone 18 Pro, ProPhoto RGB (CG Cal RGB)": [ 0.676, -0.597 ],
+    "TIFF against preview iPhone 18 Pro, Display P3 (Display P3)": [ 0.676, -0.597 ],
+    "TIFF against preview iPhone 18 Pro, sRGB (sRGB IEC61966-2.1)": [ 0.678, -0.604 ]
+   }
+  }
  }
 }
