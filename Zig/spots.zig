@@ -160,6 +160,58 @@ fn Window(comptime Store: type) type {
     };
 }
 
+fn unchanged(a: r.Spot, b: r.Spot) bool {
+    // Separate reads own separate strings. Compare the stroke hashes by value.
+    if (!std.mem.eql(u8, a.id, b.id) or a.strokes.len != b.strokes.len) return false;
+    for (a.strokes, b.strokes) |x, y| if (!std.mem.eql(u8, x, y)) return false;
+    var pin = a;
+    pin.id = b.id;
+    pin.strokes = b.strokes;
+    return std.meta.eql(pin, b);
+}
+
+// A single moved pin can reuse independent repairs. Deletions, reordering
+// and changes to several pins take the ordinary full replay.
+pub fn affected(image: Image, reach: []const [2]patch.Box, prior: *const r.Set, set: *const r.Set) !?[]bool {
+    if (prior.record.orientation != set.record.orientation or prior.record.spots.len != reach.len) return null;
+    var change: ?usize = null;
+    for (prior.record.spots, set.record.spots, 0..) |a, b, i| {
+        if (unchanged(a, b)) continue;
+        if (change != null) return null;
+        change = i;
+    }
+    const moved = change orelse return null;
+    const redo = try pages.alloc(bool, reach.len);
+    errdefer pages.free(redo);
+    @memset(redo, false);
+    const queue = try pages.alloc(usize, reach.len + 1);
+    defer pages.free(queue);
+    // Invalidate readers of the old position as well as the new one.
+    const old = try Patch.reach(image, prior, moved);
+    queue[0] = moved;
+    queue[1] = moved;
+    redo[moved] = true;
+    var next: usize = 0;
+    var end: usize = 2;
+    while (next < end) : (next += 1) {
+        const index = queue[next];
+        const target = if (next == 0) old[0] else reach[index][0];
+        for (reach, 0..) |other, i| {
+            if (redo[i]) continue;
+            // A copied target already includes later overlapping repairs.
+            // Replay earlier targets read by this donor in their original order.
+            if (target.meets(other[0]) or (index < i and target.meets(other[1])) or
+                (i < index and other[0].meets(reach[index][1])))
+            {
+                redo[i] = true;
+                queue[end] = i;
+                end += 1;
+            }
+        }
+    }
+    return redo;
+}
+
 /// The store reads and writes linear RGB by upright position.
 pub fn apply(store: anytype, w: usize, h: usize, full_edge: usize, set: *const r.Set) !void {
     if (set.locked) return error.UnknownVersion;
@@ -172,6 +224,8 @@ pub fn apply(store: anytype, w: usize, h: usize, full_edge: usize, set: *const r
     const reach = try pages.alloc([2]patch.Box, set.record.spots.len);
     defer pages.free(reach);
     for (reach, 0..) |*area, i| area.* = try Patch.reach(image, set, i);
+    const redo: ?[]bool = if (@hasDecl(@TypeOf(store), "reuse")) try store.reuse(image, set, reach) else null;
+    defer if (redo) |flags| pages.free(flags);
     // A repair can copy what an earlier one painted. Neighbours in the list
     // that share no pixel run side by side with the same result.
     const Run = struct {
@@ -192,8 +246,16 @@ pub fn apply(store: anytype, w: usize, h: usize, full_edge: usize, set: *const r
     };
     var first: usize = 0;
     while (first < reach.len) {
+        if (comptime @hasDecl(@TypeOf(store), "reuse")) {
+            if (redo != null and !redo.?[first]) {
+                // Copy in order. An earlier donor must not see this target.
+                store.copy(reach[first][0]);
+                first += 1;
+                continue;
+            }
+        }
         var end = first + 1;
-        while (end < reach.len and apart(reach[first..end], reach[end])) end += 1;
+        while (end < reach.len and (redo == null or redo.?[end]) and apart(reach[first..end], reach[end])) end += 1;
         var failed = std.atomic.Value(u16).init(0);
         strips(Run{ .image = image, .window = window, .set = set, .first = first, .failed = &failed }, end - first, @min(end - first, 16), Run.run);
         if (failed.raw != 0) return @errorFromInt(failed.raw);
@@ -249,17 +311,27 @@ fn light(rgb: [3]f32) f32 {
     return @sqrt(@max(0, 0.288 * rgb[0] + 0.712 * rgb[1]));
 }
 
-pub export fn sg_visualise_spots(data: ?[*]const [3]f32, count: usize, w: usize, h: usize, threshold: f32, dest: ?[*]f32) c_int {
+pub export fn sg_spot_contrast(data: ?[*]const [3]f32, count: usize, w: usize, h: usize, dest: ?[*]f32) c_int {
     const image = imageFrom(data, count, w, h) catch return 2;
     const out = dest orelse return 1;
-    if (!(threshold >= 0 and threshold <= 1)) return 2;
     const step = @max(1, @max(w, h) / 450);
-    const gain = 8 * @exp2(6 * threshold);
     for (0..h) |y| for (0..w) |x| {
         const mean = (light(image.pixels[(y -| step) * w + x]) + light(image.pixels[@min(h - 1, y + step) * w + x]) +
             light(image.pixels[y * w + (x -| step)]) + light(image.pixels[y * w + @min(w - 1, x + step)])) * 0.25;
-        out[y * w + x] = std.math.clamp(@abs(light(image.pixels[y * w + x]) - mean) * gain - 0.03, 0, 1);
+        out[y * w + x] = @abs(light(image.pixels[y * w + x]) - mean);
     };
+    return 0;
+}
+
+pub export fn sg_visualise_spots(contrast: ?[*]const f32, count: usize, threshold: f32, dest: ?[*]u8) c_int {
+    const values = contrast orelse return 1;
+    const out = dest orelse return 1;
+    if (!(threshold >= 0 and threshold <= 1)) return 2;
+    const gain = 8 * @exp2(6 * threshold);
+    for (values[0..count], out[0..count]) |value, *byte| {
+        const weight = std.math.clamp(value * gain - 0.03, 0, 1);
+        byte.* = @intFromFloat(weight * 255);
+    }
     return 0;
 }
 

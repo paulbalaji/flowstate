@@ -94,6 +94,8 @@ package struct WhiteBalance: Codable, Hashable, Sendable {
 }
 
 package struct Edits: Codable, Hashable, Sendable {
+    // Belongs to this edit or snapshot, never to a group copied between photos.
+    package var earlierProRAW: Bool?
     package var basic: BasicEdits?
     package var curves: CurveEdits?
     package var colour: ColourEdits?
@@ -151,7 +153,7 @@ package struct PathKey: Hashable, Codable, Sendable {
 }
 
 /// Leaves a value out of the saved record.
-@propertyWrapper package struct Unsaved: Codable, Sendable {
+@propertyWrapper package struct Unsaved: Equatable, Codable, Sendable {
     package var wrappedValue: Int?
     package init(wrappedValue: Int?) { self.wrappedValue = wrappedValue }
 }
@@ -164,12 +166,12 @@ extension KeyedDecodingContainer {
     func decode(_: Unsaved.Type, forKey _: Key) throws -> Unsaved { Unsaved(wrappedValue: nil) }
 }
 
-package struct Photo: Identifiable, Codable, Sendable {
+package struct Photo: Equatable, Identifiable, Codable, Sendable {
     // A grid snapshot copies a list of references. Swift's copy-on-write
     // array gives each changed photo its own record, including across tasks.
     private var record: [Record]
 
-    private struct Record: Codable, Sendable {
+    private struct Record: Equatable, Codable, Sendable {
         var stack: Stack?
         var virtualCopy: String?
         var copyName: String?
@@ -182,6 +184,7 @@ package struct Photo: Identifiable, Codable, Sendable {
         var pending: Pending?
         var digest: String
         var dngDigest: String?
+        var proRAWColour: Bool?
         var width, height: Int
         var exifOrientation: Int?
         /// Asked from the original after opening. The file could be another one by now, so this is never saved.
@@ -223,7 +226,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     package var copyName: String? { get { record[0].copyName } set { record[0].copyName = newValue } }
     var classicID: String? { get { record[0].classicID } set { record[0].classicID = newValue } }
     package var classicNote: Preset.Effect? { get { record[0].classicNote } set { record[0].classicNote = newValue } }
-    package struct Snapshot: Codable, Identifiable, Sendable {
+    package struct Snapshot: Equatable, Codable, Identifiable, Sendable {
         package let id: UUID
         package var name: String
         package internal(set) var edits: Edits
@@ -253,6 +256,7 @@ package struct Photo: Identifiable, Codable, Sendable {
         copy.url = original.url
         copy.digest = original.digest
         copy.dngDigest = original.dngDigest
+        copy.proRAWColour = original.proRAWColour
         copy.exifOrientation = original.exifOrientation
         copy.orientationRead = original.orientationRead
         return copy
@@ -271,7 +275,7 @@ package struct Photo: Identifiable, Codable, Sendable {
 
     package fileprivate(set) var url: URL { get { record[0].url } set { record[0].url = newValue } }
     // Classic imports can start offline. An interrupted Add always has a stamp.
-    struct Pending: Codable, Sendable {
+    struct Pending: Equatable, Codable, Sendable {
         let stamp: FileStamp?
         let credit: String
         var capture: String?
@@ -290,6 +294,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     }
     package internal(set) var digest: String { get { record[0].digest } set { record[0].digest = newValue } }
     package internal(set) var dngDigest: String? { get { record[0].dngDigest } set { record[0].dngDigest = newValue } }
+    package internal(set) var proRAWColour: Bool? { get { record[0].proRAWColour } set { record[0].proRAWColour = newValue } }
     package fileprivate(set) var width: Int { get { record[0].width } set { record[0].width = newValue } }
     package fileprivate(set) var height: Int { get { record[0].height } set { record[0].height = newValue } }
     var exifOrientation: Int? { get { record[0].exifOrientation } set { record[0].exifOrientation = newValue } }
@@ -370,6 +375,7 @@ package struct Photo: Identifiable, Codable, Sendable {
         restored.url = url
         restored.digest = digest
         restored.dngDigest = dngDigest
+        if let proRAWColour { restored.resolveColour(proRAWColour) }
         return restored
     }
 
@@ -572,6 +578,8 @@ package final class Catalogue {
         var photos = [Photo](), changes = [Photo]()
         var affected = Set<Int>(), formerPairs = Set<PathKey>(), rawReview = Set<Int>()
         var changedRAW = [String: Int](), uncertainRAW = [String: Int]()
+        var checked = Set<String>(), colour = [String: Bool]()
+        let reductions = RawPreviews(previews)
         try readPhotos { original, record in
             var photo = original
             if photo.renderingVersion < rendering {
@@ -594,6 +602,12 @@ package final class Catalogue {
                         formerPairs.insert(PathKey(photo.url.deletingPathExtension().path))
                     }
                     profile = (edits?["basic"] as? [String: Any])?["profile"] as? String ?? "Standard"
+                }
+                if photo.renderingVersion < 7, rendering >= 7, photo.needsPhoneColour {
+                    if !Thread.isMainThread, checked.insert(photo.digest).inserted {
+                        colour[photo.digest] = reductions.phoneColour(photo)
+                    }
+                    photo.proRAWColour = colour[photo.digest]
                 }
                 if Rendering.changes(photo, profile: profile, to: rendering) {
                     affected.insert(photos.count)

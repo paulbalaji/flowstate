@@ -471,11 +471,15 @@ pub const Set = struct {
         return self;
     }
 
-    pub fn invalidate(self: *Set) void {
+    pub fn markChanged(self: *Set) void {
         const id = Snapshot.revision();
         for (&self.changes) |*key| if (key.* != 0) {
             key.* = id;
         };
+    }
+
+    pub fn invalidate(self: *Set) void {
+        self.markChanged();
         self.frame = .{};
         _ = self.storage.reset(.retain_capacity);
     }

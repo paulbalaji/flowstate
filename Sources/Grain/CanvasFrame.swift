@@ -201,9 +201,15 @@ final class PicturePreview {
         guard let camera else { return nil }
         var settings = camera.settings(edits)
         return try edits.withEngineSettings(edge: 0, raw: true) { develop in
+            // Saved brushes and Subject need coverage from the full image.
+            if develop.pointee.masks != nil, edits.masks?.book != nil { return nil }
             guard sg_preview_local(develop) else { return nil }
             settings.develop = develop
-            return try Self.image(device, width: width, height: height) { sg_preview_section(handle, &settings, light?.handle, $0) }
+            return try Self.image(device, width: width, height: height) { target in
+                let noise = edits.rawColour
+                if camera.colour == noise { return sg_preview_section(handle, &settings, light?.handle, nil, target) }
+                return sg_preview_section(handle, &settings, light?.handle, [noise.amount, noise.detail, noise.smoothness], target)
+            }
         }
     }
 

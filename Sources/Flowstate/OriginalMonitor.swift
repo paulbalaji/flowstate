@@ -6,6 +6,11 @@ extension Library {
 
     func startMonitoring(receipts: OriginalAudit.Receipts = [:]) {
         guard !closed else { return }
+        // A second Add can replace a monitor that hasn't published the first one yet.
+        var receipts = receipts
+        if !receipts.isEmpty, let earlier = monitor?.receipts, !earlier.isEmpty {
+            receipts.merge(earlier) { latest, _ in latest }
+        }
         stopMonitoring()
         newPhotos = []
         possibleMoves = []
@@ -28,6 +33,7 @@ extension Library {
     static var settling = Duration.seconds(2)
     private weak var library: Library?
     private let audit: OriginalAudit
+    private(set) var receipts: OriginalAudit.Receipts
     let discovery: FolderDiscovery
     private var folderTask: Task<Void, Never>?
     private var pendingDiscovery = false
@@ -35,14 +41,24 @@ extension Library {
     private var watch: Task<Void, Never>?
     private var baseline: NSObjectProtocol?
     private var orientation: NSObjectProtocol?
+    private var colour: NSObjectProtocol?
     private var task: Task<Void, Never>?
     private var pending = false
     private var force = false
 
     init(_ library: Library, receipts: OriginalAudit.Receipts) {
         self.library = library
+        self.receipts = receipts
         discovery = FolderDiscovery(excluding: library.catalogue.previews)
         audit = OriginalAudit(cache: library.catalogue.previews, project: library.catalogue.file, receipts: receipts)
+        colour = NotificationCenter.default.addObserver(forName: OriginalAudit.PhoneColour.verified, object: nil, queue: nil) { [weak self] note in
+            guard let update = note.object as? OriginalAudit.PhoneColour else { return }
+            Task { @MainActor in
+                guard let library = self?.library, library.monitor === self else { return }
+                do { try library.applyPhoneColour(update) }
+                catch { library.error = error.localizedDescription }
+            }
+        }
         orientation = NotificationCenter.default.addObserver(forName: OriginalAudit.Orientation.verified, object: nil, queue: nil) { [weak self] note in
             guard let update = note.object as? OriginalAudit.Orientation else { return }
             Task { @MainActor in
@@ -75,6 +91,7 @@ extension Library {
 
     func stop() {
         if let baseline { NotificationCenter.default.removeObserver(baseline) }
+        if let colour { NotificationCenter.default.removeObserver(colour) }
         if let orientation { NotificationCenter.default.removeObserver(orientation) }
         watch?.cancel()
         Task { [events] in await events.stop() }
@@ -159,6 +176,7 @@ extension Library {
                     library.showOriginalIssues(library.originalIssues.merging(early) { _, new in new })
                 }
                 guard !Task.isCancelled, let self, let library = self.library else { return }
+                receipts.removeAll()
                 if library.canUpdateOriginals {
                     let changed = try library.applyDNGUpdates(updates)
                     library.showOriginalIssues(issues)

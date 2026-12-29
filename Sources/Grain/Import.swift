@@ -177,7 +177,7 @@ extension Imaging {
 
     // Grid can finish a visible reference first. A speculative result never
     // replaces it, and reference checks the stamp again at admission.
-    package func prepareReference(_ photo: Photo, using reader: Imaging, priority: PhotoBudget.Work = .batch) async {
+    package func prepareReference(_ photo: Photo, using reader: Imaging, priority: PhotoBudget.Work = .importing) async {
         guard additions[photo.digest] == nil, !Task.isCancelled, let pending = photo.pending, let stamp = pending.stamp else { return }
         let release = await startPhoto(photo, priority)
         defer { release() }
@@ -186,9 +186,9 @@ extension Imaging {
         if !Task.isCancelled, additions[photo.digest] == nil { additions[photo.digest] = result }
     }
 
-    package func admitReference(_ photo: Photo) async throws -> Photo {
+    package func admitReference(_ photo: Photo, priority: PhotoBudget.Work = .importing) async throws -> Photo {
         if additions[photo.digest] != nil { return try reference(photo) }
-        let release = await startPhoto(photo, .batch)
+        let release = await startPhoto(photo, priority)
         defer { release() }
         return try reference(photo)
     }
@@ -327,6 +327,7 @@ extension Imaging {
         var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer, correctable: corrections?.adjustable == true,
                                  width: image.width, height: image.height)
         photo.dngDigest = dngDigest
+        if let data = bytes ?? cameraFile { photo.proRAWColour = photo.phoneColour(data) }
         if photo.isRaw, let data = bytes ?? cameraFile, let corrected = LightroomCopy.correctedTime(photo, data) {
             photo.takeCorrection(corrected, from: data)
         }
@@ -378,12 +379,6 @@ extension Imaging {
                 ?? sensitivity(exif[kCGImagePropertyExifISOSpeed])
                 ?? sensitivity(exif[kCGImagePropertyExifRecommendedExposureIndex]),
             shutter: positive(exif[kCGImagePropertyExifExposureTime]))
-        var settings = [String]()
-        if let mm = metadata.focalLength { settings.append(MetadataField.focalLength.label(.number(mm))) }
-        if let f = metadata.aperture { settings.append(MetadataField.aperture.label(.number(f))) }
-        if let s = metadata.shutter { settings.append(MetadataField.shutter.label(.number(s))) }
-        if let iso = metadata.iso { settings.append("ISO " + MetadataField.iso.label(.number(iso))) }
-
         let camera = tiff[kCGImagePropertyTIFFModel] as? String ?? ""
         let width = properties[kCGImagePropertyPixelWidth] as? Int ?? width
         let height = properties[kCGImagePropertyPixelHeight] as? Int ?? height
@@ -393,7 +388,7 @@ extension Imaging {
                      camera: camera,
                      lens: exif[kCGImagePropertyExifLensModel] as? String ?? aux[kCGImagePropertyExifAuxLensModel] as? String ?? "",
                      capture: exif[kCGImagePropertyExifDateTimeOriginal] as? String ?? "",
-                     settings: settings.joined(separator: "  ·  "),
+                     settings: metadata.display,
                      correctable: correctable)
         photo.exifOrientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
         photo.edits = photo.initialEdits

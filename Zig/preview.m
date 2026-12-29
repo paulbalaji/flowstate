@@ -1,5 +1,6 @@
 #import <Metal/Metal.h>
 #include "preview.h"
+#include <stdatomic.h>
 #include <string.h>
 
 // Zig plans the passes and owns the lifetime of the picture. All offsets,
@@ -30,7 +31,7 @@ typedef struct {
 
 static id<MTLLibrary> library;
 // Keep the number of competing queues independent of the export worker count.
-static id<MTLCommandQueue> nativeQueue;
+static id<MTLCommandQueue> nativeQueue, canvasQueue;
 static NSCache<NSString *, id<MTLComputePipelineState>> *pipelines;
 
 static id<MTLComputePipelineState> pipeline(const Pass *pass) {
@@ -53,6 +54,13 @@ static id<MTLComputePipelineState> pipeline(const Pass *pass) {
 
 bool sg_metal_available(void) {
     @autoreleasepool { return MTLCreateSystemDefaultDevice() != nil; }
+}
+
+// Grid must not wait for the library to compile at launch.
+static atomic_bool ready;
+
+bool sg_metal_ready(void) {
+    return atomic_load(&ready);
 }
 
 void *sg_metal_library(void) {
@@ -80,8 +88,10 @@ void *sg_metal_library(void) {
 #endif
             if (!library) NSLog(@"Develop preview failed: %@", error);
             nativeQueue = [device newCommandQueue];
+            canvasQueue = [device newCommandQueue];
             pipelines = [NSCache new];
             pipelines.countLimit = 128;
+            atomic_store(&ready, library && nativeQueue);
         });
         return (__bridge void *)library;
     }
@@ -118,6 +128,8 @@ bool sg_metal_warm(void) {
             {"glowSource"}, {"glowGate"}, {"glowGate", 1}, {"glowGate", 2}, {"glowGate", 3}, {"glowReduce"}, {"glowExpand"},
             {"glowTrail"}, {"glowTrail", 1}, {"glowTrail", 2}, {"glowTrail", 3}, {"glowTrail", 4}, {"glowTrail", 5},
             {"glowRestore"}, {"glowRestore", 1}, {"glowAccumulate"}, {"glowAccumulate", 1}, {"glowFinish"}, {"glowFinish", 1},
+            // First drag on a RAW gradient, before any other adjustments.
+            {"colour", canvas | 3 | (1u << 17)}, {"colour", canvas | 3 | (1u << 18) | 8192},
         };
         for (size_t i = 0; i < sizeof(passes) / sizeof(*passes); ++i)
             if (!pipeline(&passes[i])) return false;
@@ -194,7 +206,9 @@ bool sg_metal_bayer(const uint16_t *raw, uint16_t *rgb, const Sensor *sensor, ui
                 id<MTLComputePipelineState> state = pipeline(&passes[i]);
                 if (!state) { [encoder endEncoding]; return false; }
                 [encoder setComputePipelineState:state];
-                [encoder dispatchThreads:MTLSizeMake(i == 0 ? (w + 1) / 2 : w, h, 1)
+                // Votes cover a pair, green one pixel and colour four adjacent pixels.
+                NSUInteger columns = i == 0 ? (w + 1) / 2 : i == 1 ? w : (w + 3) / 4;
+                [encoder dispatchThreads:MTLSizeMake(columns, h, 1)
                    threadsPerThreadgroup:groupSize(state, h)];
             }
             [encoder endEncoding];
@@ -287,7 +301,8 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
             selection = [library.device newBufferWithBytes:masks length:maskBytes options:MTLResourceStorageModeShared];
             if (!selection) return false;
         }
-        id<MTLCommandBuffer> command = [picture->queue commandBuffer];
+        // A live draw must not wait for earlier exports on the native queue.
+        id<MTLCommandBuffer> command = [(texture && canvasQueue ? canvasQueue : picture->queue) commandBuffer];
         id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
         if (!encoder) return false;
         for (size_t i = 0; i < brushCount; ++i)
@@ -295,7 +310,7 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
         if (selection) [encoder setBuffer:selection offset:0 atIndex:6];
         else {
             // A full Selection header, even for kernels that only read its flags.
-            const uint32_t empty[5 + 17] = {0};
+            const uint32_t empty[5 + 17 + 2] = {0};
             [encoder setBytes:empty length:sizeof(empty) atIndex:6];
         }
         [encoder setBuffer:picture->buffers[2] offset:0 atIndex:4];

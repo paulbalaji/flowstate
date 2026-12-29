@@ -32,7 +32,19 @@ package struct Rendering: Codable, Hashable, Sendable {
         // 5, in 0.5.0. Transform and Distortion left empty edges before.
         { photo, _ in photo.showsAnotherPart },
         // 6, in 0.7.0. Mask Exposure comes before highlight recovery, in both directions.
-        { photo, _ in photo.isRaw && photo.edits.masks?.changesExposure == true }
+        { photo, _ in photo.isRaw && photo.edits.masks?.changesExposure == true },
+        // 7, in 0.10.0. Follow Edges used to replay on filtered or repaired pixels.
+        { photo, _ in
+            if photo.phoneRAW && photo.proRAWColour == true && photo.modifiedGroups.isEmpty { return true }
+            guard photo.isRaw, let record = photo.edits.masks, let book = record.book, let set = try? MaskSet(record),
+                  withExtendedLifetime((book, set), { sg_brush_changes_edges(book.handle, set.handle) }) else { return false }
+            if photo.edits.rawColour.amount > 0 { return true }
+            guard let repairs = photo.edits.repairs else { return false }
+            return (try? repairs.withSpots { spots in
+                var item = sg_repair()
+                return (0..<repairs.count).contains { sg_spots_item(spots, $0, &item) && item.opacity > 0 }
+            }) == true
+        }
     ]
 
     /// Whether a photo looks different after its update to a version.
@@ -61,6 +73,16 @@ package struct Rendering: Codable, Hashable, Sendable {
 }
 
 extension Photo {
+    // A displayed picture belongs to a particular copy, file and rendering
+    // version. Unedited camera samples can still be shared by digest.
+    package struct RenderID: Hashable, Sendable {
+        let photo: Photo.ID
+        let digest: String
+        let version: Int
+    }
+
+    package var renderID: RenderID { RenderID(photo: id, digest: digest, version: renderingVersion) }
+
     /// Edits other than turns, a level crop or a lower Exposure.
     fileprivate var hasMoreThanCrop: Bool {
         var rest = self
@@ -96,6 +118,38 @@ extension Photo {
     // the camera but not the compression, so refresh this phone's RAWs once.
     package var rawDecoder: String { camera == "iPhone 18 Pro" ? "raw3" : "raw2" }
 
+    fileprivate var phoneRAW: Bool { camera == "iPhone 18 Pro" && isRaw }
+    var needsPhoneColour: Bool { phoneRAW && proRAWColour == nil }
+    package var pendingPhoneColour: Bool {
+        needsPhoneColour && (rendering?.earlier?.version ?? 7) < 7
+    }
+
+    func phoneColour(_ bytes: Data) -> Bool? {
+        guard needsPhoneColour else { return nil }
+        let result = bytes.withUnsafeBytes { sg_proraw_colour($0.bindMemory(to: UInt8.self).baseAddress, bytes.count) }
+        return result < 0 ? nil : result == 1
+    }
+
+    // The decision to preserve a saved edit is made at upgrade, even offline.
+    // While pending, only a frame with a usable map can act on that decision.
+    package mutating func resolveColour(_ available: Bool) {
+        proRAWColour = available
+        if !available {
+            edits.earlierProRAW = nil
+            if var saved = snapshots {
+                for i in saved.indices { saved[i].edits.earlierProRAW = nil }
+                snapshots = saved
+            }
+        }
+    }
+
+    package var changedPhoneColour: Bool {
+        guard proRAWColour == true, let earlier = rendering?.earlier, earlier.version < 7 else { return false }
+        var previous = self
+        previous.edits = earlier.edits
+        return previous.modifiedGroups.isEmpty
+    }
+
     package var renderingVersion: Int { max(1, rendering?.version ?? 1) }
 
     package mutating func updateRendering(to version: Int, previousProfile: String? = nil) {
@@ -103,6 +157,14 @@ extension Photo {
         let earlier = Rendering.Earlier(version: renderingVersion, edits: edits, profile: previousProfile)
         var history = rendering?.history
         if let last = rendering?.earlier { history = (history ?? []) + [last] }
+        if renderingVersion < 7, version >= 7, phoneRAW, proRAWColour != false {
+            if !modifiedGroups.isEmpty { edits.earlierProRAW = true }
+            // A snapshot stores a particular picture, even one taken before editing.
+            if var saved = snapshots {
+                for i in saved.indices { saved[i].edits.earlierProRAW = true }
+                snapshots = saved
+            }
+        }
         rendering = Rendering(version: version, earlier: earlier, history: history)
         guard previousProfile != nil else { return }
         if isRaw {
@@ -157,6 +219,9 @@ package struct PreviewKey: Hashable, Sendable {
         return "\(digest)-v\(version).\(decoder).none.\(picture).jpg"
     }
 
+    // An embedded JPEG can replace a bad neutral iPhone render, never someone's edits.
+    var edited: Bool { picture.hasPrefix("edits_") || picture.hasPrefix("grid_edits_") }
+
     // The version of a file that shows this same picture from another decoder,
     // profile revision or older renderer. Names from before versions existed,
     // such as digest-edge-1.jpg, are the first version from an unknown macOS.
@@ -168,6 +233,7 @@ package struct PreviewKey: Hashable, Sendable {
         guard parts.count == 4, parts[0].first == "v", let found = Int(parts[0].dropFirst()), found <= version,
               found < 3 || parts[2] == "none"
         else { return nil }
+        if decoder == "raw3", !edited, parts[1] != decoder { return nil }
         if let profile, !parts[2].hasPrefix(Self.token(profile) + "_") { return nil }
         return found
     }

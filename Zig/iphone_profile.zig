@@ -8,7 +8,7 @@ const Curve = @import("dcp_curve.zig").Curve;
 
 const rows = 12;
 const cols = 16;
-const points = 257;
+pub const points = 257;
 const samples = rows * cols * points;
 const map_bytes = 64 + 4 * samples;
 
@@ -39,6 +39,7 @@ pub const Profile = struct {
     height: usize,
     curve: Curve,
     grid: []const f32,
+    colour_grid: []const f32,
     position: [4]f64,
     weights: [5]f64,
 
@@ -95,11 +96,14 @@ pub const Profile = struct {
             value.* = @bitCast(dng.word(data[64 + 4 * i ..], .big));
             if (!(value.* > 0 and value.* <= 16)) return error.InvalidGain;
         }
+        const curve = try Curve.init(allocator, tone);
+        errdefer curve.deinit(allocator);
         return .{
             .width = width,
             .height = height,
-            .curve = try Curve.init(allocator, tone),
+            .curve = curve,
             .grid = grid,
+            .colour_grid = try halfLocal(allocator, grid),
             .row_count = ny,
             .column_count = nx,
             .position = position,
@@ -107,16 +111,33 @@ pub const Profile = struct {
         };
     }
 
+    // The file curve expects the full mean gain at each brightness.
+    // Halve just the local differences, once per original.
+    pub fn halfLocal(allocator: std.mem.Allocator, grid: []const f32) ![]f32 {
+        const values = try allocator.alloc(f32, grid.len);
+        var sums: [points]f64 = @splat(0);
+        const cells = grid.len / points;
+        for (0..cells) |i| {
+            for (&sums, grid[i * points ..][0..points]) |*sum, v| sum.* += v;
+        }
+        for (&sums) |*sum| sum.* /= @floatFromInt(cells);
+        for (values, grid, 0..) |*v, value, i| v.* = @floatCast((value + sums[i % points]) / 2);
+        return values;
+    }
+
     pub fn clone(self: Profile, allocator: std.mem.Allocator) !Profile {
         var copy = self;
         copy.grid = try allocator.dupe(f32, self.grid);
         errdefer allocator.free(copy.grid);
+        copy.colour_grid = try allocator.dupe(f32, self.colour_grid);
+        errdefer allocator.free(copy.colour_grid);
         copy.curve.knots = try allocator.dupe(@TypeOf(self.curve.knots[0]), self.curve.knots);
         return copy;
     }
 
     pub fn deinit(self: Profile, allocator: std.mem.Allocator) void {
         allocator.free(self.grid);
+        allocator.free(self.colour_grid);
         self.curve.deinit(allocator);
     }
 
@@ -199,6 +220,10 @@ test "Apple profile rotates the grid, interpolates all axes and preserves unboun
     defer std.testing.allocator.free(data);
     const profile = try readFixture(data);
     defer profile.deinit(std.testing.allocator);
+    const a = profile.grid[0];
+    const b = profile.grid[samples - points];
+    try std.testing.expectApproxEqAbs((b - a) / 2, profile.colour_grid[samples - points] - profile.colour_grid[0], 1e-6);
+    try std.testing.expectApproxEqAbs(a + b, profile.colour_grid[samples - points] + profile.colour_grid[0], 1e-6);
     try std.testing.expectEqual(@as(f64, 0.5), profile.curve.eval(0.5));
     try std.testing.expectEqual(@as(f64, 1), profile.gain(6047, 0, @splat(0)));
     const last = 1.0 + @as(f64, samples - 1) / 65536.0;

@@ -9,6 +9,11 @@ struct Span {
     uint first, last;
     packed_float2 left[3], right[3];
 };
+struct GainMap {
+    uint rows, columns, width, height, left, top, stride, turn;
+    int first, dx, dy;
+    float exposure, position[4], weights[5];
+};
 struct Tables {
     float delivery[4097];
     RGB destination[3], cameraMatrix[3], neutral;
@@ -17,6 +22,7 @@ struct Tables {
     RGB bands[361], grey[361], grade[1025];
     float density[2049];
     Span spans[16384][2];
+    GainMap map;
 };
 struct Colour {
     uint width;
@@ -349,8 +355,53 @@ float cameraTone(device const Tables &t, float pos, float gain) {
     uint i = min(4095u, uint(pos));
     return mix(noiseNode(t, i, gain), noiseNode(t, i + 1, gain), pos - float(i));
 }
-float3 camera(float3 codes, device const Tables &t, float gain) {
-    float3 scene = transform(t.cameraMatrix, codes) * gain;
+float phoneTone(device const Tables &t, float v) {
+    float x = v * 256;
+    uint i = min(255u, uint(x));
+    float b = x - i, a = 1 - b;
+    return a * t.sourceTone[i] + b * t.sourceTone[i+1] +
+        (a*a*a-a) * t.sourceTone[257+i] + (b*b*b-b) * t.sourceTone[258+i];
+}
+
+// As in iphone_import.zig. Map and curve both belong to the photo.
+float3 mappedColour(float3 rgb, device const Tables &t, float gain, uint index) {
+    device const GainMap &m = t.map;
+    float2 xy = float2(index % m.stride + m.left, index / m.stride + m.top) + .5f;
+    xy /= float2(m.width, m.height);
+    if (m.turn == 1) xy = float2(xy.y, 1-xy.x);
+    if (m.turn == 3) xy = float2(1-xy.y, xy.x);
+    float l = dot(rgb, float3(m.weights[0],m.weights[1],m.weights[2])) + m.weights[4]*high(rgb);
+    float3 pos = float3((1-xy.x-m.position[2])/m.position[0], (xy.y-m.position[3])/m.position[1], l*256);
+    uint3 last = uint3(m.rows-1,m.columns-1,256);
+    pos = clamp(pos, 0.f, float3(last));
+    uint3 cell = min(uint3(pos), last-1);
+    float3 f = pos - float3(cell);
+    device const float *grid = reinterpret_cast<device const float *>(&t + 1) + (cell.x*m.columns+cell.y)*257 + cell.z;
+    uint row = 257*m.columns;
+    float top = mix(mix(grid[0],grid[1],f.z),mix(grid[257],grid[258],f.z),f.y);
+    float bottom = mix(mix(grid[row],grid[row+1],f.z),mix(grid[row+257],grid[row+258],f.z),f.y);
+    float3 light = max(rgb * mix(top,bottom,f.x),0.f);
+    float exposure = m.exposure * gain;
+    float3 v = light*exposure / sqrt(1 + max(0.f,exposure*exposure-1)*saturate(light)*saturate(light));
+    float3 straight = (v-.005f)/.995f;
+    v = select(saturate(straight-.002f*saturate((straight-.96f)/.04f)), v*v/.0199f, v<.01f);
+    float a = low(v), b = high(v);
+    float dark = phoneTone(t,a), bright = phoneTone(t,b);
+    return a == b ? float3(dark) : select(dark + (bright-dark)*((v-a)/(b-a)),float3(bright),v==b);
+
+}
+
+float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
+    float3 capture = transform(t.cameraMatrix, codes);
+    float3 scene = capture * gain;
+    if (t.map.rows) {
+        float3 value = mappedColour(capture,t,gain,index);
+        if (low(value)<1 && high(value)>0) return value;
+        scene *= t.map.exposure;
+        if (low(value)==1 && low(scene)>1) return low(scene);
+        if (high(value)==0 && high(scene)<0) return high(scene);
+        return value;
+    }
     float3 src = codes / 65535.f;
     float middle = max(min(src.r, src.g), min(max(src.r, src.g), src.b));
     float level = t.dngShoulder > 0 ? high(src) : middle;
@@ -390,6 +441,7 @@ struct BrushSample { uint kind, width, op, flags, reserved[2]; device const usho
 struct Selection {
     uint kind, count, op, flags, claritySigns;
     float values[17];
+    uint2 origin;
 };
 enum LocalIndex { Exposure, Temperature, Tint, Contrast, Whites, Blacks, Highlights, Shadows,
                   Hue, Saturation, TextureAmount, Clarity, Dehaze, NoiseAmount, Sharpness };
@@ -416,6 +468,7 @@ float radialWeight(float radius, device const float *p) {
 Changes localChanges(device const Selection *s, uint2 pixel, uint sliders) {
     Changes result = {};
     device const float *g = s[0].values;
+    pixel += s[0].origin;
     float2 p = (float2(pixel) + .5f) * g[0];
     uint orientation = s[0].op;
     if (orientation >= 5) p = p.yx;
@@ -478,8 +531,8 @@ struct NativeProfile {
     int first, dx, dy, start;
     uint gridWidth, gridHeight;
 };
-float3 nativeColour(float3 codes, device const Tables &t, float gain) {
-    float3 v = camera(codes, t, gain);
+float3 nativeColour(float3 codes, device const Tables &t, float gain, uint index) {
+    float3 v = camera(codes, t, gain, index);
     // Integer camera codes can miss the neutral axis by a rounding unit.
     float3 white = t.neutral;
     if (high(white) == 1 && low(white) != 1) {
@@ -498,10 +551,11 @@ kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device
                           uint2 pos [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
     uint2 q = pos;
     if (p.gridWidth) q = ((pos | 1u) * uint2(p.gridWidth, p.gridHeight)) / 64 + (pos & 1u);
-    float3 codes = float3(src[p.first + int(q.x) * p.dx + int(q.y) * p.dy]);
+    uint index = p.first + int(q.x) * p.dx + int(q.y) * p.dy;
+    float3 codes = float3(src[index]);
     float gain = 1;
     if (features & 1) gain = localGain(localChanges(masks, pos + uint2(0, uint(p.start) / size.x), 1u << Exposure));
-    dst[p.start + pos.x + pos.y * size.x] = nativeColour(codes, t, gain);
+    dst[p.start + pos.x + pos.y * size.x] = nativeColour(codes, t, gain, index);
 }
 
 float localLimit(float delta, float space) {
@@ -569,10 +623,10 @@ kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]]
     Changes edits = {};
     const uint sliders = (features & (1u << 17) ? (1u << Highlights) - 1 : 0) | (features & (1u << 18) ? 1u << Hue | 1u << Saturation : 0);
     if (sliders) edits = localChanges(masks, pos, sliders);
-    if (features & (1u << 25))
-        v = nativeColour(v, t, localGain(edits));
-    else if (features & 2)
-        v = camera(v, t, localGain(edits));
+    if (features & 2) {
+        uint index = t.map.rows ? t.map.first + int(pos.x)*t.map.dx + int(pos.y)*t.map.dy : 0;
+        v = (features & (1u << 25)) ? nativeColour(v,t,localGain(edits),index) : camera(v,t,localGain(edits),index);
+    }
     else if (features & (1u << 29))
         v = transform(t.cameraMatrix, v);
     else if (p.exposure <= 1)
@@ -1396,7 +1450,7 @@ kernel void shade(device const RGB *src [[buffer(0)]], device RGB *dst [[buffer(
                   device const Tables &t [[buffer(4)]], constant Effects &p [[buffer(5)]],
                   uint2 pos [[thread_position_in_grid]]) {
     uint i = pos.y * p.width + pos.x;
-    dst[i] = vignette(src[i], pos, p, t);
+    dst[i] = vignette(src[i], pos + uint2(p.left, p.top), p, t);
 }
 
 struct Geometry {
@@ -1479,7 +1533,7 @@ float grain(Span xs, Span ys, float2 whole, uint seed) {
     return total.x - total.y;
 }
 struct Grain {
-    uint width;
+    uint width, left, top;
     packed_float2 whole[2];
     uint seeds[2];
 };
@@ -1487,7 +1541,7 @@ kernel void grainField(device float2 *field [[buffer(0)]], device const Tables &
                        constant Grain &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
     float2 v;
     for (uint i = 0; i < 2; ++i)
-        v[i] = grain(t.spans[pos.x][i], t.spans[pos.y][i], p.whole[i], p.seeds[i]);
+        v[i] = grain(t.spans[pos.x + p.left][i], t.spans[pos.y + p.top][i], p.whole[i], p.seeds[i]);
     field[pos.y * p.width + pos.x] = v;
 }
 kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[buffer(1)]],
@@ -1520,7 +1574,8 @@ kernel void exportRGB(device const ushort4 *src [[buffer(0)]], device uchar4 *ds
                       constant uint2 &format [[buffer(5)]], uint i [[thread_position_in_grid]]) {
     bool tiff = format.x, displayP3 = format.y;
     float4 pixel = float4(src[i]);
-    float3 v = pow(pixel.rgb / max(1.f, pixel.a), 461.f / 256.f);
+    float3 straight = pixel.rgb / max(1.f, pixel.a);
+    float3 v = tiff ? pow(straight, 461.f / 256.f) : fast::powr(straight, float3(461.f / 256.f));
     float3 rgb = saturate(displayP3
         ? float3(dot(v, float3(1.632446525f, -.379689747f, -.252756778f)),
                  dot(v, float3(-.153690285f, 1.166705034f, -.013014749f)),
@@ -1528,9 +1583,13 @@ kernel void exportRGB(device const ushort4 *src [[buffer(0)]], device uchar4 *ds
         : float3(dot(v, float3(2.034108421f, -.727685457f, -.306646278f)),
                  dot(v, float3(-.228782271f, 1.231842840f, -.002904299f)),
                  dot(v, float3(-.008538517f, -.153279664f, 1.161544874f))));
-    float3 code = select(12.92f * rgb, 1.055f * pow(rgb, 1.f / 2.4f) - .055f, rgb > .0031308f);
+    float3 power = tiff ? pow(rgb, 1.f / 2.4f) : fast::powr(rgb, float3(1.f / 2.4f));
+    float3 code = select(12.92f * rgb, 1.055f * power - .055f, rgb > .0031308f);
     if (tiff) reinterpret_cast<device ushort4 *>(dst)[i] = ushort4(ushort3(round(code * pixel.a)), src[i].a);
-    else dst[i] = uchar4(uchar3(round(255 * mix(float3(1), code, pixel.a / 65535.f))), 255);
+    else {
+        if (pixel.a != 65535.f) code = mix(float3(1), code, pixel.a / 65535.f);
+        dst[i] = uchar4(uchar3(round(255 * code)), 255);
+    }
 }
 
 // The source texture holds sRGB codes in photo order, top row first.
@@ -2104,22 +2163,46 @@ kernel void bayerColour(device const ushort *raw [[buffer(0)]], device packed_us
                         device const ushort *green [[buffer(2)]], constant bayer::Sensor &s [[buffer(4)]],
                         uint2 pos [[thread_position_in_grid]]) {
     using namespace bayer;
-    int x = pos.x, y = pos.y, i = y * s.width + x, g = green[i], row = 2 * (y & 1);
-    bool relative = features != 0 && margin(x, y, s) >= 2;
+    int x = 4 * pos.x, y = pos.y, odd = y & 1, row = 2 * odd;
     float n = row ? s.blue : s.red, other = row ? s.red : s.blue;
     float scale = 65535.f / (s.white - s.black);
-    ushort3 pixel;
-    pixel.y = g;
-    if ((x ^ y) & 1) {
-        pixel[row] = pairCode(site(raw, green, x-1, y, s), site(raw, green, x+1, y, s), g, n, s.chroma, relative, scale);
-        pixel[2-row] = pairCode(site(raw, green, x, y-1, s), site(raw, green, x, y+1, s), g, other, s.chroma, relative, scale);
-    } else {
-        pixel[row] = scaled(16 * raw[i], s);
-        pixel[2-row] = diagonalCode(site(raw, green, x-1, y-1, s), site(raw, green, x+1, y+1, s),
-                                     site(raw, green, x+1, y-1, s), site(raw, green, x-1, y+1, s),
-                                     g, pixel[row], other, s.chroma, relative, scale);
+
+    // Two Bayer pairs share the middle column of each row. On blue rows
+    // green comes first, so the centre row starts one site to the left.
+    Site centre[3], above[3], below[3];
+    #pragma unroll
+    for (int k = 0; k < 3; ++k) {
+        int column = x + 2 * k;
+        // Only the first missing column can be needed as a mirror sample.
+        int side = min(column + odd - 1, s.width);
+        centre[k] = site(raw, green, min(column - odd, s.width), y, s);
+        above[k] = site(raw, green, side, y - 1, s);
+        below[k] = site(raw, green, side, y + 1, s);
     }
-    rgb[i] = pixel;
+
+    #pragma unroll
+    for (int k = 0; k < 2; ++k) {
+        int colourX = x + 2 * k + odd, greenX = x + 2 * k + 1 - odd;
+        if (colourX < s.width) {
+            Site c = centre[k + odd];
+            bool relative = features != 0 && margin(colourX, y, s) >= 2;
+            ushort3 pixel;
+            pixel.y = c.g;
+            pixel[row] = c.c;
+            pixel[2-row] = diagonalCode(above[k], below[k+1], above[k+1], below[k],
+                                         c.g, c.c, other, s.chroma, relative, scale);
+            rgb[y * s.width + colourX] = pixel;
+        }
+        if (greenX < s.width) {
+            int i = y * s.width + greenX, g = green[i], side = k + 1 - odd;
+            bool relative = features != 0 && margin(greenX, y, s) >= 2;
+            ushort3 pixel;
+            pixel.y = g;
+            pixel[row] = pairCode(centre[k], centre[k+1], g, n, s.chroma, relative, scale);
+            pixel[2-row] = pairCode(above[side], below[side], g, other, s.chroma, relative, scale);
+            rgb[i] = pixel;
+        }
+    }
 }
 
 struct Rectilinear {

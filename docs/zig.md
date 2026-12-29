@@ -17,7 +17,7 @@
 - Before 1.0, `EarlierProject` gives SQLite a private copy of the earlier database and its journal. SQLite copies every page and checks integrity. Missing paint stays a warning on the affected photo.
 - The wall hides the earlier entry but saves it until a checked project takes its place. Only then, with a separate backup, can the old file go. A link leaves its target intact. Read-only originals stay in place.
 - Publishing a name does not put it on disk. Flush the project, backup and list before removing the earlier file, and their folders where supported. On a write error, keep the earlier file and retry on the next start.
-- On restart, reuse byte-identical copies without recovery files. To check, interrupt the move after publication and reopen. There should be one project, one backup and no unfinished copy.
+- On restart, reuse the project only when its file identity matches the one staged for the move, its contents still match and there are no recovery files. An interrupted 0.9.0 move has no identity. Recover it only from the private copy’s exact write time, with a single matching file and no later change to the file or list. Listing clears the identity, so a project removed from the list stays off it. To check, interrupt the move after publication and reopen. There should be one project, one backup and no unfinished copy.
 - Consolidating a journal releases the file lock. If the earlier file changed in place, leave it for the next start to check again. A restore can arrive in that gap.
 - Export checks the hash of the original before it renders. A photo whose drive is gone can still show its saved preview.
 - A photo keeps its identity while the project is open, also when its path changes.
@@ -26,16 +26,18 @@
 
 Export starts from the original. [EngineFrame](../Sources/Grain/Engine.swift) hands the RAW bytes to `sg_raw_prepare` in [raw_develop.zig](../Zig/raw_develop.zig). JPEG, HEIC, PNG and TIFF go through [rgb_develop.zig](../Zig/rgb_develop.zig) after Core Image has converted their colour. An unsupported or damaged file gives an error. There is no second decoder.
 
-[Heal](../Zig/spots.zig) repairs the photo before anything else reads it, after colour noise reduction and before the tone guides are measured. Fit, 100%, thumbnails and export therefore need no repair step of their own. [Glow](../Zig/glow.zig) comes after Highlights and Shadows and before colour, curves, detail and crop.
+[Heal](../Zig/spots.zig) repairs the photo after colour noise reduction and before the tone guides are measured. Follow edges reads the untouched original first. Fit, 100%, thumbnails and export therefore need no repair step of their own. [Glow](../Zig/glow.zig) comes after Highlights and Shadows and before colour, curves, detail and crop.
+
+Moving one RAW repair starts from a copy of the unmodified plane. Keep the previous codes for independent targets. Starting at the old and new positions, replay overlapping targets and follow each source back to earlier targets and each target forward to later readers. Otherwise a copied target could show a later repair to an earlier reader. Show Spots measures contrast once per edited preview. Threshold only changes how that contrast maps to grey.
 
 ### The Develop canvas
 
 [PhotoCanvas](../Sources/Flowstate/PhotoCanvas.swift) has one request in flight and replaces waiting ones with the newest edit.
 
-- **During a drag** it draws a copy of the whole photo with a long edge of 2048 px on the [GPU](../Zig/preview.zig).
+- **During a drag at Fit** it draws a copy of the whole photo with a long edge of 2048 px on the [GPU](../Zig/preview.zig).
 - **At rest** a crop gets its pixels from the original, reduced to 2048 px by the export stage. The 2048 px copy alone left a crop of 10% with 205 px and as little as an eighth of its edge strength. A larger copy for drags would need 8192 px for a 25% crop of a Leica Q3 photo, and the live preview takes at most 4096.
 - **A noisy RAW** is also drawn from the full frame at rest, because averaging the samples before the curve shifts dark colours. `sg_raw_needs_fit` holds the ISO per camera from which either profile differed by more than one 8-bit code on average.
-- **At 100% and 200%** a [region](../Zig/region.zig) covers the visible part. It is a window on the export, never a new crop, so noise and grain match.
+- **At 100% and 200%** a [region](../Zig/region.zig) covers the visible part. The live RAW preview keeps the sensor grid for colour noise and the photo coordinates for grain. Both read enough extra pixels for their neighbours. At 200% the noise slider uses the local guides without preparing the whole scene. Linear and radial gradients keep their original coordinates through the filter margin. Brush and Subject need full coverage. Masks with Highlights, Shadows, Clarity, Dehaze, Noise or Glow need more than the section. In those cases, or with missing guides, the canvas enlarges Fit until release.
 
 A covered window can finish a frame before Metal can show it. Fit and Navigator keep their picture until the new one is on screen. If Metal gives no answer for a second, the canvas shows the latest frame again.
 
@@ -53,6 +55,8 @@ A covered window can finish a frame before Metal can show it. Fit and Navigator 
 
 Two differences aren't listed: JPEGs decode up to 2 levels differently since 0.4.0, and the project doesn't record transparency.
 
+Version 7 keeps the earlier Colour response on edited ProRAW photos and their saved snapshots. A verified older reduction can rule out Bayer for the Colour change. A linear reduction without a map needs the original, so After update waits for the next verified read and uses the edits saved at upgrade. The choice follows the edits through Undo and virtual copies. It isn’t a setting that Paste or Sync can send. Before and Reset start fresh. The version alone invalidates saved pictures and reductions. Linear ProRAW reductions now carry the curve, map and any quarter turn already applied to the pixels.
+
 ### Saved previews
 
 `PreviewKey` names a preview by the hash of the original, the rendering version, the kind of source and the edits. Edits at their defaults don't count, so **add a new group of settings to `PreviewKey.defaults`**. The grid saves a quicker picture of a noisy RAW as `quick_`, because the exact one takes up to ten times as long.
@@ -61,7 +65,7 @@ All projects share the folder, and one of them may be on a drive that is offline
 
 Grid saves a finished 640 px JPEG at quality 0.94 when edits settle. Quick pictures and offline stand-ins never replace it.
 Incomplete masks have no saved key, so missing brush strokes in one project cannot affect a healthy copy. A saved JPEG needs an end marker.
-With the original connected, changed RAW edits can reuse an editable 2,048 px frame. Both kinds of extra preview share the smaller of 5 GB and 10% of free space in Application Support. Each write removes the oldest extras first if necessary.
+With the original connected, Grid can decode a RAW afresh or reopen its editable 2,048 px frame. The saved frame rounds samples to 13 bits before compression, so even with the same edits its thumbnail JPEG can differ from a fresh render. Both kinds of extra preview share the smaller of 5 GB and 10% of free space in Application Support. Each write removes the oldest extras first if necessary.
 
 ## Masks
 
@@ -90,7 +94,9 @@ Positions are fractions of the original's unrotated axes, and the record carries
 
 [BrushTool](../Sources/Flowstate/BrushTool.swift) collects points while its actor draws. Lifting the brush saves the strokes and the photo in one transaction and one Undo step. The mask JSON holds only a hash. The strokes are nodes in `brush_nodes`, each named by the SHA-256 of its parent and its bytes, and nodes without a photo stay for Undo. A stroke can hold 1 MiB, a photo 64 MiB.
 
-Points use the upright original and a radius relative to the long edge. Follow edges reads the same unedited guide while you paint and later, so a stroke always comes back the same. A guide from the edited picture would move the edge with every slider.
+Points use the upright original and a radius relative to the long edge. Plain strokes need no guide unless a saved stroke used Follow edges. Follow edges reads the same unedited guide while you paint and later, so a stroke always comes back the same. A guide from the edited picture would move the edge with every slider.
+
+While dragging a slider at Fit, keep one verified RAW and its brush coverage until the drag ends. Check the file on each new render. A change to Colour Noise, repairs or saved masks invalidates the input. A neutral mask still appears in overlays but needs no coverage to render the photo. While painting, a single brush reads the live canvas directly. Rebuild coverage only if a combined mask stores weights from that stroke.
 
 A warm preview of an opaque finished picture without repairs redraws only the painted area. Global noise, tone pyramids, Glow and grain need a full redraw, as do RAW, transparency and repairs. `Scripts/brush-timing.sh` measures input to finished frame on a generated 60 MP JPEG, after `Scripts/zig.sh test` has built the checks.
 
@@ -115,6 +121,8 @@ Install [Zig 0.17.1](https://ziglang.org/download/) as in the [build instruction
 | `Scripts/check-response.sh` | On an idle Mac: 50 ms limit for Replace, Paste on 200 RAWs and Stop |
 | `Scripts/zig.sh timing -- raw RAW1 RAW2` | On an idle Mac: input to displayed frame in the front window. `browse`, `edit` and `panels` take at least four photos |
 | `Scripts/zig.sh bench` | Kernel speed |
+| `.build/AppChecks sequences 1000 1` | Before a release: 1000 generated runs of edits, crops, masks, stacks, Undo and refused writes, starting with seed 1. CI runs seeds 1 to 13, 40 and 60071 |
+| `.build/AppChecks orders 300 1` | Before a release: the same for Add, Copy, Export, previews and changes of project in every order. CI does 10. `REPLAY=file` repeats the steps that either prints |
 | `Scripts/real_files.py` | Before a release: one real photo per camera against [the last release](../Scripts/real_files.json) |
 
 Run AppChecks with `FLOWSTATE_BACKGROUND=1` and `FLOWSTATE_HOME` set to a temporary folder, and delete the folder afterwards. It needs somebody logged in on the screen.

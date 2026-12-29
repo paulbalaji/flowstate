@@ -5,7 +5,18 @@ import os
 // All projects, including their independent export and preview actors, share
 // this queue. The canvas can always start ahead of a batch.
 package struct PhotoBudget {
-    package enum Work: Int { case screen, grid, batch, preview }
+    package enum Work {
+        case screen, grid, importing, export, preview
+
+        var priority: Int {
+            switch self {
+            case .screen: 0
+            case .grid: 1
+            case .importing, .export: 2
+            case .preview: 3
+            }
+        }
+    }
 
     private static let headroom: UInt64 = 400_000_000
 
@@ -39,12 +50,35 @@ package struct PhotoBudget {
         return lock
     }()
     private var waiting = [Request]()
-    private var running = 0
+    private var running = [Work: Int]()
     private var reserved: UInt64 = 0
     private var pressure = false
     private var screens = 0
 
-    static var drawingScreen: Bool { shared.withLock { $0.screens != 0 } }
+    // The gap between draws holds no pixels. Only the last draw can
+    // extend the pause, and returning to Grid ends it for that viewer.
+    private var pause: (viewer: ObjectIdentifier, until: DispatchTime)?
+
+    private var nextStart: DispatchTime?
+
+    private mutating func waitForNextStart() {
+        // Leave room within the second for timer coalescing and the next gap between draws.
+        let deadline = DispatchTime.now() + .milliseconds(950)
+        nextStart = deadline
+        DispatchQueue.global().asyncAfter(deadline: deadline) { Self.update { _ in } }
+    }
+
+    fileprivate static func drew(_ viewer: ObjectIdentifier) {
+        let until = DispatchTime.now() + .milliseconds(200)
+        shared.withLock { $0.pause = (viewer, until) }
+        DispatchQueue.global().asyncAfter(deadline: until) {
+            update { if $0.pause?.until == until { $0.pause = nil } }
+        }
+    }
+
+    static func returnToGrid(_ viewer: Imaging) {
+        update { if $0.pause?.viewer == ObjectIdentifier(viewer) { $0.pause = nil } }
+    }
 
     // A pan can keep part or all of its linear frame after the draw ends.
     static func detail(from previous: UInt64, to current: UInt64) {
@@ -67,8 +101,28 @@ package struct PhotoBudget {
         return result
     }
 
+    // Every Grid source needs a place, including a saved proxy that
+    // turns out to need the original for a mask or a refinement.
+    private func nextRequest() -> Int? {
+        if pause != nil {
+            // Let an idle kind of work make progress without adding another
+            // worker to a batch that's already competing with the canvas.
+            return waiting.firstIndex { running[$0.work, default: 0] == 0 }
+        }
+        let gridFull = running[.grid, default: 0] >= EngineQueue.limit
+        let eligible = waiting.indices.lazy.filter { !gridFull || self.waiting[$0].work != .grid }
+        return eligible.min { waiting[$0].work.priority < waiting[$1].work.priority }
+    }
+
     private mutating func admit() -> [Request] {
+        // Between draws give the oldest eligible job a turn each second.
+        // Never interrupt a job or bypass the memory and worker limits.
+        if pause == nil { nextStart = nil }
         guard screens == 0, !waiting.isEmpty else { return [] }
+        if pause != nil {
+            if nextStart == nil { waitForNextStart() }
+            guard let nextStart, nextStart <= .now() else { return [] }
+        }
         var ready = [Request]()
         let mac = ProcessInfo.processInfo
         let serial = pressure || mac.isLowPowerModeEnabled || mac.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
@@ -77,13 +131,20 @@ package struct PhotoBudget {
         _ = withUnsafeMutablePointer(to: &usage) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
         }
-        while running < slots, let next = waiting.first {
+        var count = running.values.reduce(0, +)
+        while count < slots, let index = nextRequest() {
+            let next = waiting[index]
             // Leave room for the canvas and caches. A large original can
             // always run alone, subject to the decoder's own size check.
-            if running > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + next.bytes > next.limit { break }
-            running += 1
+            if count > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + next.bytes > next.limit { break }
+            running[next.work, default: 0] += 1
+            count += 1
             reserved += next.bytes
-            ready.append(waiting.removeFirst())
+            ready.append(waiting.remove(at: index))
+            if pause != nil {
+                waitForNextStart()
+                break
+            }
         }
         return ready
     }
@@ -102,8 +163,7 @@ package struct PhotoBudget {
                 await withCheckedContinuation { turn in
                     let queued = update { queue in
                         guard !Task.isCancelled else { return false }
-                        let index = queue.waiting.firstIndex { $0.work.rawValue > work.rawValue } ?? queue.waiting.endIndex
-                        queue.waiting.insert(Request(id: id, work: work, bytes: cost, limit: limit, turn: turn), at: index)
+                        queue.waiting.append(Request(id: id, work: work, bytes: cost, limit: limit, turn: turn))
                         return true
                     }
                     if !queued { turn.resume(returning: false) }
@@ -119,7 +179,7 @@ package struct PhotoBudget {
         }
         return {
             update {
-                if work == .screen { $0.screens -= 1 } else { $0.running -= 1 }
+                if work == .screen { $0.screens -= 1 } else { $0.running[work, default: 0] -= 1 }
                 $0.reserved -= cost
             }
         }
@@ -127,6 +187,16 @@ package struct PhotoBudget {
 }
 
 extension Imaging {
+    // Keep the screen's place between slider frames, including Show Spots.
+    // All background work must pass admit, even a late Grid refinement.
+    @concurrent package nonisolated func startCanvas(_ photo: Photo) async -> @Sendable () -> Void {
+        let release = await startPhoto(photo, .screen)
+        return { [viewer = ObjectIdentifier(self)] in
+            PhotoBudget.drew(viewer)
+            release()
+        }
+    }
+
     @concurrent package nonisolated func startPhoto(_ photo: Photo, _ work: PhotoBudget.Work,
                                         bytesPerPixel: Int = 32) async -> @Sendable () -> Void {
         // Pending photos have no dimensions. RAW Add reads the embedded

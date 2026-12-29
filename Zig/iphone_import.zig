@@ -412,3 +412,80 @@ test "import restores more fine texture in midtones than in shadows and highligh
     try std.testing.expect(gains[0] > 1);
     try std.testing.expect(gains[0] < gains[2] and gains[2] < gains[1]);
 }
+
+// Map coordinates refer to the clockwise sensor plane. A reduction can
+// already include a quarter turn, and a meter sample only part of it.
+pub const Start = struct {
+    field: Profile,
+    baseline: f64,
+    width: usize,
+    height: usize,
+    placement: Placement,
+
+    pub const Placement = struct {
+        turn: @import("raw_rotation.zig").Rotation = .none,
+        left: usize = 0,
+        top: usize = 0,
+        width: usize = 0,
+        height: usize = 0,
+    };
+
+    pub fn apply(self: Start, i: usize, capture: Pixel, gain: f64) Pixel {
+        const p = self.placement;
+        const col = i % self.width + p.left;
+        const row = i / self.width + p.top;
+        const w = @max(self.width, p.width);
+        const h = @max(self.height, p.height);
+        const x, const y = switch (p.turn) {
+            .left => .{ h - 1 - row, col },
+            .right => .{ row, w - 1 - col },
+            else => .{ col, row },
+        };
+        // The map uses fractions of the image. Evaluate the centre of
+        // this sample, without snapping to a native pixel on reductions.
+        var field = self.field;
+        field.width, field.height = p.turn.size(w, h);
+        return colourStart(field, capture, x, y, gain);
+    }
+};
+
+// Read gain at capture brightness, before Basic or mask Exposure.
+fn colourStart(field: Profile, capture: Pixel, x: usize, y: usize, exposure: f64) Pixel {
+    const gain = field.gain(x, y, capture);
+    // For positive edits this has slope exposure at zero and fixes one.
+    // For darkening, keep over-range light available until after the edit.
+    const shoulder = @max(0, exposure * exposure - 1);
+    var rgb: Pixel = undefined;
+    for (&rgb, capture) |*out, v| {
+        const light = v * gain;
+        const t = std.math.clamp(light, 0, 1);
+        out.* = level(light * exposure / @sqrt(1 + shoulder * t * t));
+    }
+    return field.curve.apply(rgb);
+}
+
+test "ProRAW at plus two stops still separates sunlit surfaces" {
+    const field = try @import("iphone_profile.zig").testProfile(false);
+    defer field.deinit(std.testing.allocator);
+    const dark = colourStart(field, @splat(0.375), 0, 0, 4);
+    const light = colourStart(field, @splat(0.5), 0, 0, 4);
+    try std.testing.expect(dark[0] < light[0] and light[0] < 1);
+}
+
+test "ProRAW Exposure still lifts a blue sky with one channel at white" {
+    const field = try @import("iphone_profile.zig").testProfile(false);
+    defer field.deinit(std.testing.allocator);
+    const sky = Pixel{ 0.125, 0.25, 1 };
+    const base = colourStart(field, sky, 0, 0, 1);
+    const brighter = colourStart(field, sky, 0, 0, 4);
+    try std.testing.expect(brighter[0] > base[0] and brighter[1] > base[1]);
+    try std.testing.expect(brighter[0] < brighter[1] and brighter[1] < brighter[2]);
+}
+
+test "ProRAW preserves greys" {
+    const field = try @import("iphone_profile.zig").testProfile(true);
+    defer field.deinit(std.testing.allocator);
+    const grey = colourStart(field, @splat(0.5), 0, 0, 1);
+    try std.testing.expectEqual(grey[0], grey[1]);
+    try std.testing.expectEqual(grey[0], grey[2]);
+}

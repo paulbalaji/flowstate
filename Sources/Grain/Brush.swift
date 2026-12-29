@@ -62,8 +62,9 @@ extension MaskSet {
 // to paint and to replay, independently of the crop or display scale.
 package struct BrushGuide: Sendable {
     let width, height: Int
-    let rgba: [UInt8]?
+    package let rgba: [UInt8]?
     var rawDigest: String?
+    var earlierProRAW = false
 
     func bind(_ set: OpaquePointer, book: BrushBook?, live: OpaquePointer? = nil) throws {
         defer { withExtendedLifetime(book) {} }
@@ -91,7 +92,8 @@ package enum BrushTarget: Sendable {
 // save or a change of photo. A successful lift keeps the warm tile pool.
 package final class BrushSession {
     private let drag: OpaquePointer
-    package let guide: BrushGuide
+    private let guide: BrushGuide
+    package var edgeGuide: BrushGuide? { guide.rgba == nil ? nil : guide }
     private var target: BrushTarget
     private var parent: OpaquePointer?
     private var prepared: MaskSet?
@@ -207,6 +209,15 @@ package final class BrushSession {
     }
 }
 
+extension EngineFrame {
+    // Live strokes and saved masks both follow the original before noise reduction and Heal.
+    func brushImage(_ edits: Edits) throws -> CIImage {
+        var start = Edits()
+        start.earlierProRAW = edits.earlierProRAW
+        return CIImage(cgImage: try applying(start).image(start, edge: 0, geometryOnly: false))
+    }
+}
+
 extension Imaging {
     private nonisolated func brushGuide(_ width: Int, _ height: Int, guided: Bool, source: () throws -> CIImage) throws -> BrushGuide {
         var bytes: [UInt8]?
@@ -222,24 +233,29 @@ extension Imaging {
     nonisolated func brushMasks(_ edits: Edits, _ width: Int, _ height: Int, source: () throws -> CIImage) throws -> MaskSet? {
         guard let record = edits.masks, let book = record.book else { return nil }
         let set = try MaskSet(record)
+        // Develop omits inactive masks. Still bind incomplete books so
+        // missing layers are identified before inversion or subtraction.
+        if !record.incomplete, !sg_masks_active(set.handle) { return set }
         try brushGuide(width, height, guided: book.guided, source: source).bind(set.handle, book: book)
         return set
     }
 
-    private func rawGuide(_ camera: EngineFrame, digest: String, reusing guide: BrushGuide? = nil) throws -> BrushGuide {
-        if let guide, guide.rawDigest == digest { return guide }
+    nonisolated func brushMasks(_ edits: Edits, on camera: EngineFrame) throws -> MaskSet? {
+        try brushMasks(edits, camera.width, camera.height) { try camera.brushImage(edits) }
+    }
+
+    private func rawGuide(_ camera: EngineFrame, for photo: Photo, reusing guide: BrushGuide? = nil) throws -> BrushGuide {
+        if let guide, guide.rawDigest == photo.digest, guide.earlierProRAW == (photo.edits.earlierProRAW == true) { return guide }
         try checkMemory(camera.width, camera.height)
-        // Follow Edges always samples the unfiltered original, before repairs.
-        var result = try brushGuide(camera.width, camera.height, guided: true) {
-            CIImage(cgImage: try camera.applying(Edits()).image(Edits(), edge: 0, geometryOnly: false))
-        }
-        result.rawDigest = digest
+        var result = try brushGuide(camera.width, camera.height, guided: true) { try camera.brushImage(photo.edits) }
+        result.rawDigest = photo.digest
+        result.earlierProRAW = photo.edits.earlierProRAW == true
         return result
     }
 
     package func savedGuide(_ photo: Photo) async throws -> BrushGuide? {
         guard photo.edits.masks?.book?.guided == true else { return nil }
-        if photo.isRaw { return try await rawGuide(engine.brushSource(photo), digest: photo.digest) }
+        if photo.isRaw { return try await rawGuide(engine.brushSource(photo), for: photo) }
         guard try Self.digest(photo.url) == photo.digest else { throw Failure("The original has changed since import.") }
         let source = try decodePicture(photo.url)
         let w = Int(source.extent.width), h = Int(source.extent.height)
@@ -247,14 +263,18 @@ extension Imaging {
         return try brushGuide(w, h, guided: true) { source }
     }
 
-    package func brush(_ photo: Photo, target: BrushTarget, guide: BrushGuide? = nil) async throws -> sending BrushSession {
+    package func brush(_ photo: Photo, target: BrushTarget, guide: BrushGuide? = nil, followEdges: Bool = true) async throws -> sending BrushSession {
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
+        let guided = followEdges || photo.edits.masks?.book?.guided == true
         let raw = photo.isRaw ? try await engine.brushSource(photo) : nil
         let renderer = try CanvasFrame.Renderer()
         let session: BrushSession
         let display = CIContext(mtlDevice: renderer.queue.device, options: [.cacheIntermediates: false])
         if let camera = raw {
-            session = try BrushSession(photo, guide: rawGuide(camera, digest: photo.digest, reusing: guide), target: target)
+            try checkMemory(camera.width, camera.height)
+            let source = guided ? try rawGuide(camera, for: photo, reusing: guide)
+                : BrushGuide(width: camera.width, height: camera.height, rgba: nil)
+            session = try BrushSession(photo, guide: source, target: target)
             let repaired = try camera.applying(photo.edits)
             session.draw = { edits, set, edge in
                 let image = try repaired.image(edits, edge: edge, geometryOnly: false, prepared: set)
@@ -266,7 +286,7 @@ extension Imaging {
             let source = try decodePicture(photo.url)
             let w = Int(source.extent.width), h = Int(source.extent.height)
             try checkMemory(w, h)
-            let guide = try brushGuide(w, h, guided: true) { source }
+            let guide = try brushGuide(w, h, guided: guided) { source }
             var samples = try proPhoto(source, w, h)
             try photo.edits.repairs?.apply(to: &samples, width: w, height: h, nativeEdge: max(w, h))
             let pixels = samples

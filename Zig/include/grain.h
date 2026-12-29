@@ -82,7 +82,10 @@ int32_t sg_raw_export_colour(sg_raw_frame *frame, float amount, float detail, fl
 // every other control. Works on native and reduced frames. Keep source alive
 // until sg_raw_release(*out). Status as sg_spots_read and sg_spots_choose.
 struct sg_spots;
-int32_t sg_raw_repair(const sg_raw_frame *source, const struct sg_spots *repairs, sg_raw_frame **out);
+// Optional previous result on this source. Reuse only for a single change.
+typedef struct { const sg_raw_frame *frame; const struct sg_spots *spots; } sg_repair_change;
+int32_t sg_raw_repair(const sg_raw_frame *source, const struct sg_spots *repairs,
+                      const sg_repair_change *change, sg_raw_frame **out);
 // Area-average to smaller dimensions. Round the short edge to the nearest pixel.
 // For built-in profiles, release the source after reduction. The preview
 // owns its camera averages and never retains the full frame. Use a distinct output slot.
@@ -114,6 +117,7 @@ typedef struct {
     double tint;
     bool monochrome;
     bool custom_white;
+    bool earlier_colour; // Keep the starting point of existing ProRAW edits.
     const sg_develop_settings *develop; // NULL for no further edits
     // Asked between Develop stages on the calling thread. NULL never cancels.
     // True makes the render return 9. Discard its output.
@@ -123,6 +127,7 @@ typedef struct {
 // Borrowed id<MTLLibrary> shared by preview and presentation.
 void *sg_metal_library(void);
 bool sg_metal_warm(void);
+bool sg_metal_ready(void);
 
 // Use one preview per picture and one render at a time. For RAW, lend
 // a reduced frame until release. Leave *input untouched. For RGB, pass
@@ -199,6 +204,9 @@ enum { SG_COLOUR = 1, SG_MONOCHROME = 2 };
 int32_t sg_raw_profile(const sg_raw_frame *frame, int32_t selection,
                        uint16_t *rgba, size_t width, size_t height,
                        const sg_raw_settings *settings);
+// 1 for a usable Apple map, 0 for an unchanged file, -1 when undecided.
+int32_t sg_proraw_colour(const uint8_t *bytes, size_t len);
+int32_t sg_stored_proraw_colour(const sg_raw_frame *frame);
 // Check potential candidates again with the decoded frame.
 bool sg_raw_needs_fit(const sg_raw_frame *frame, double iso);
 // Same render before delivery with dimension-preserving settings.
@@ -262,7 +270,7 @@ int32_t sg_native_region(const sg_raw_frame *camera, const sg_raw_settings *raw,
                          size_t width, size_t height, sg_region region, uint16_t *output, sg_scene *scene, const sg_guides *maps);
 // One serial owner. Retain the camera until release. Output has the
 // prepared region's dimensions. False means the guides no longer apply.
-sg_guides *sg_guides_prepare(const sg_raw_frame *frame, const sg_raw_settings *raw, sg_region region);
+sg_guides *sg_guides_prepare(const sg_raw_frame *frame, const sg_raw_settings *raw, sg_region region, bool allow_scene);
 // The preparing task can complete the deferred scene while the serial
 // owner draws local edits. Keep the handle alive until both finish.
 bool sg_guides_complete(sg_guides *guides, const sg_raw_settings *raw);
@@ -275,7 +283,8 @@ void sg_guides_release(sg_guides *guides);
 bool sg_preview_local(const sg_develop_settings *edits);
 sg_preview *sg_preview_region(const sg_raw_frame *frame, sg_region rect);
 // Draw that section. fit is the whole photo, reduced. Only Glow needs it.
-bool sg_preview_section(sg_preview *section, const sg_raw_settings *settings, sg_preview *fit, void *target);
+// Pass amount, detail and smoothness only when the RAW colour changes.
+bool sg_preview_section(sg_preview *section, const sg_raw_settings *settings, sg_preview *fit, const float noise[3], void *target);
 
 // Decode opaque ProPhoto samples once into the prepared input. False for
 // transparency. Draw into a caller-owned, writable RGBA16Unorm MTLTexture
@@ -288,8 +297,9 @@ typedef struct { uint32_t x, y, right, bottom; } sg_brush_region;
 bool sg_rgb_texture(sg_preview *preview, const sg_rgb_settings *settings, void *target, sg_brush_region *reuse);
 
 // Same Develop stages for a finished RGB picture. Source and output are
-// tightly packed ProPhoto RGBA16 with premultiplied alpha and must not
-// overlap. Geometry moves the alpha too, no other edit changes it. Query
+// tightly packed ProPhoto RGBA16 with premultiplied alpha. They may
+// start at the same address, but must otherwise be disjoint. All reads
+// finish before encoding. Geometry alone moves the alpha. Query
 // sg_develop_size for the output dimensions.
 // 0 = success, 1 = null, 2 = invalid layout, 5 = memory, 7 = processing,
 // 8 = invalid settings, 9 = cancelled. Discard output on failure.

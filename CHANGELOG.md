@@ -10,10 +10,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Open more DNG photos using the colour and white balance recorded in the file, including linear DNGs that store lossless JPEG in groups of rows. If essential information is missing, flowstate explains why.
 
+### Changed
+
+- iPhone 18 Pro ProRAW photos start closer to the phone’s picture. Bright areas hold more detail when you raise Exposure. Photos you’ve edited and snapshots keep their colours. When Profile says **(earlier)**, choose **Colour** to use the new starting point without losing other edits. **Reset** also uses the new starting point.
+- Saving edited Grid previews takes less time when the preview folder is full of small files.
+- When JPEG and JPEG + RAW show the same photo, switching between them keeps the preview on screen.
+- Bayer RAW photos export faster.
+- Exporting a RAW photo and its virtual copies together to JPEG or TIFF is faster when they use the same colour noise reduction and have no brush strokes.
+- Before updating a project, flowstate saves a backup with **before v7** in its name. To go back to 0.9.0 or earlier, open a copy of that backup. It won’t include later edits.
+- Brush starts faster with Follow edges off. Painting over a gradient and moving a Heal pin away from other repairs on a RAW photo update the picture faster.
+- Adjustments respond faster at Fit on an open RAW with a saved brush stroke. With all masks off, full-size renders can also skip replaying the strokes.
+- At 100% and 200% on a RAW, linear and radial gradients keep fine detail while you adjust Exposure, colour, Texture or Sharpness, unless another edit needs the whole photo.
+- While you adjust a Brush or Subject mask at 100% or 200%, you see an enlarged preview until you release the slider.
+- At 100% and 200%, you can see the full detail of a RAW while dragging Grain or Colour Noise. Noise Reduction also keeps its detail at 200% once the area is ready.
+- Dragging sliders at 100% or 200% uses less memory when you move quickly between RAW photos.
+- Exporting a full-size JPEG from an edited JPEG uses less memory.
+- On Macs with less than 16 GB of memory, the Colour slider in Noise Reduction responds faster after opening a RAW.
+- In Heal, dragging Threshold with Show Spots on updates the overlay faster.
+- Large RAW photos with light edits export faster. Develop stays more responsive while they export.
+- Grid uses less processor time after a batch edit and finishes high ISO photos sooner. On Macs with at least 24 GB of memory, it can work on more of them together.
+- In Loupe at 100%, you can check focus sooner as you step through photos, even when a RAW photo has no saved preview.
+
 ### Fixed
 
 - Keep midtone colours from fading in Bayer DNGs with weak colour separation.
 - Keep more sky detail and reduce coloured specks in bright areas when a DNG asks for extra exposure.
+- Apertures in photo information, filters and statistics now read ƒ/1.8 instead of ƒ/1.79986. Apertures below ƒ/1 keep up to two decimal places.
+- Reopening Import straight after Add leaves the photos you just added unticked.
+- With Follow edges on, a RAW brush stroke stays where you painted it when you let go and export. Choose **After update** to review earlier strokes that can look different with colour noise reduction or Heal.
+- If Show Spots cannot load a preview, the old spots disappear. Moving Threshold tries again.
+- Loading a nearby thumbnail or checking another photo’s white balance keeps the open RAW available at 100%, even offline. Dragging a slider on another photo no longer shows the previous photo’s detail.
+- Develop stays responsive while Grid opens RAWs on a slow drive. The edited photo appears sooner when you return to Grid.
+- Grid, import and export keep making progress while you drag a slider or paint a mask.
+- flowstate reports unsupported JPEG XL bit depths in iPhone RAWs instead of showing the wrong brightness.
+- Resuming an interrupted move from 0.9.0 can now pick up Photos without making a second copy. Projects you removed stay off the list.
+- Offline iPhone 18 Pro RAWs keep their saved edits on screen, including on Projects. For unedited photos, the camera thumbnail replaces a black preview from 0.8.1.
+- Crop uses the Auto Sync switch when you save. Changing collections or clicking **Try Again** keeps the photos you chose.
+- Repeating a rating or flag, or leaving Crop by marking a photo, no longer adds an empty Undo step.
+- Before replacing a DNG, flowstate warns you about Lightroom edits saved inside it. A note saying there was no crop no longer triggers the warning.
 
 ## [0.9.0] - 2026-12-29
 

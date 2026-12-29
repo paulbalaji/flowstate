@@ -1,6 +1,6 @@
 import Foundation
 
-package struct CameraSettings: Codable, Sendable {
+package struct CameraSettings: Equatable, Codable, Sendable {
     package var serial: String?
     var artist: String?
     var make: String?
@@ -13,6 +13,15 @@ package struct CameraSettings: Codable, Sendable {
         self.aperture = aperture
         self.iso = iso
         self.shutter = shutter
+    }
+
+    package var display: String {
+        var settings = [String]()
+        if let mm = focalLength { settings.append(MetadataField.focalLength.label(.number(mm))) }
+        if let f = aperture { settings.append(MetadataField.aperture.label(.number(f))) }
+        if let s = shutter { settings.append(MetadataField.shutter.label(.number(s))) }
+        if let iso { settings.append("ISO " + MetadataField.iso.label(.number(iso))) }
+        return settings.joined(separator: "  ·  ")
     }
 
     // Old records only retained the rounded values shown in the inspector.
@@ -83,7 +92,10 @@ package enum MetadataField: String, CaseIterable, Codable, Sendable {
         case .number(let number):
             switch self {
             case .focalLength: return String(format: "%g mm", number)
-            case .aperture: return String(format: "ƒ/%g", number)
+            case .aperture:
+                let places = number < 1 ? 2 : 1
+                let format = FloatingPointFormatStyle<Double>.number.locale(Locale(identifier: "en_US_POSIX"))
+                return "ƒ/" + number.formatted(format.grouping(.never).precision(.fractionLength(0...places)))
             case .shutter:
                 let reciprocal = 1 / number
                 if number < 1, abs(reciprocal.rounded() - reciprocal) < 0.001 {

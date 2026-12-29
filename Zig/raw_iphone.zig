@@ -18,6 +18,7 @@ pub const Calibration = struct {
     analog: [3]f64,
     sites: []const Camera,
     embedded: ?Profile,
+    placement: apple.Start.Placement = .{},
 
     pub fn init(bytes: []const u8, input: *const dng.Input, camera: []const Camera) !Calibration {
         const sites = try sdr.blackSites(allocator, camera, input.tiles.height);

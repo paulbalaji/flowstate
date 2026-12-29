@@ -857,7 +857,7 @@ struct Workspace: View {
                             VStack(alignment: .leading) {
                                 Text(photo.name).font(.fileName(Style.heading, weight: .medium))
                                 Text(state.info == 1 ? photo.displayCapture : photo.displayCamera + "  " + photo.lens).font(.fileName(Style.heading))
-                                Text(state.info == 1 ? "\(photo.width) × \(photo.height)" : photo.settings)
+                                Text(state.info == 1 ? "\(photo.width) × \(photo.height)" : photo.cameraSettings.display)
                             }
                             .lineLimit(1).truncationMode(.middle)
                             .foregroundStyle(Color.active).photoPlate(6).padding(4).allowsHitTesting(false)
@@ -1057,7 +1057,8 @@ struct Workspace: View {
                     Stars(count: item.rating, size: grid.cell >= 190 ? 10 : 8)
                 }.font(.system(size: Style.small)).foregroundStyle(text).frame(height: 23)
                 if state.grid_style == 2 {
-                    Text(item.settings.isEmpty ? item.displayCamera : item.settings)
+                    let settings = item.cameraSettings.display
+                    Text(settings.isEmpty ? item.displayCamera : settings)
                         .lineLimit(1).font(.figures(Style.small)).foregroundStyle(current || selected ? text : .quietInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .frame(height: 19, alignment: .top)

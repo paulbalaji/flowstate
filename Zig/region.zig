@@ -24,6 +24,14 @@ pub const Rect = extern struct {
         return .{ .x = x, .y = y, .width = @min(canvas[0], r.x + r.width + margin) - x, .height = @min(canvas[1], r.y + r.height + margin) - y };
     }
 
+    // Both softening passes read past the visible grain. Expand in
+    // output coordinates before mapping the rectangle back to the sensor.
+    pub fn withGrain(r: Rect, plan: geometry.Plan, edge: usize, s: d.Settings) !Rect {
+        if (s.grain == 0) return r;
+        const grain = try @import("grain.zig").Plan.init(plan.grain_edge, edge, s);
+        return r.expanded(.{ plan.width, plan.height }, 2 * @as(usize, @intFromFloat(@ceil(grain.radius))));
+    }
+
     fn picture(r: Rect, canvas: Size) !d.Picture {
         return r.wrap(canvas, try allocator.alloc(f32, r.width * r.height * 3));
     }
@@ -191,6 +199,20 @@ pub const Original = union(enum) {
                 if (preview.nativeAvailable(frame)) return preview.profileSection(frame, src.settings, pic, grid);
                 var response: raw.ProfileTables = undefined;
                 var job = try raw.profileJob(frame, src.settings, &response, pic.rows(0, pic.height), null);
+                // A spatial response needs the sensor index, even for a
+                // narrow section or the sparse noise grid. Repacking the
+                // samples first would restart the map at every section.
+                if (job.start != null) {
+                    for (0..pic.height) |j| {
+                        const y = coordinate(j, size[1], pic.origin[1], grid);
+                        for (pic.rows(j, j + 1), 0..) |*pixel, i| {
+                            const x = coordinate(i, size[0], pic.origin[0], grid);
+                            const index = frame.sensorIndex(x, y);
+                            pixel.* = try job.extended(index, try job.develop(index));
+                        }
+                    }
+                    return;
+                }
                 if (!grid and frame.rotation == .none and pic.width == size[0]) {
                     job.camera = frame.colour.storage[pic.origin[1] * pic.width ..][0..n];
                     return job.render();
@@ -250,7 +272,8 @@ pub const Original = union(enum) {
         const wide = s.clarity != 0 or s.dehaze != 0 or s.highlights != 0 or s.shadows != 0;
         // Stay within the native frame budget and the plan's pass count.
         // Glow needs its own working light.
-        if (!wide or s.glow.on() or area <= 2048 * 2048 or area > 65_000_000 or @max(size[0], size[1]) > 16384) return false;
+        if (!wide and (self != .camera or s.masks != null)) return false;
+        if (s.glow.on() or area <= 2048 * 2048 or area > 65_000_000 or @max(size[0], size[1]) > 16384) return false;
         return switch (self) {
             .camera => |src| preview.nativeAvailable(src.frame),
             .picture => preview.nativeMetal(),
@@ -259,7 +282,8 @@ pub const Original = union(enum) {
 
     // The first stage still to run, for both native detail and export.
     pub fn startScene(self: Original, pic: *d.Picture, s: d.Settings) !@import("develop_cache.zig").Stage {
-        if (pic.full_long_edge != @max(pic.width, pic.height) or !self.useMetal(.{ pic.width, pic.height }, s)) {
+        const size = pic.canvas orelse Size{ pic.width, pic.height };
+        if (pic.full_long_edge != @max(size[0], size[1]) or !self.useMetal(size, s)) {
             try self.read(pic, false);
             return .calibration;
         }
@@ -339,9 +363,9 @@ pub const Original = union(enum) {
                 }
             }
         } else {
-            try self.read(src, false);
+            const first = try self.startScene(src, s);
             if (denoise) src.noise_floor = try self.floor(size, s);
-            try d.applyRange(src, s, allocator, null, .calibration, .calibration, .dehaze);
+            if (first != .luminance) try d.applyRange(src, s, allocator, null, first, .calibration, .dehaze);
         }
         try d.applyRange(src, s, allocator, null, .luminance, .calibration, .distortion);
     }
@@ -412,9 +436,7 @@ pub const Section = struct {
         const plan = try geometry.Plan.init(size[0], size[1], s);
         const canvas = Size{ plan.width, plan.height };
         if (s.edge != 0 or r.width == 0 or r.height == 0 or r.x +| r.width > plan.width or r.y +| r.height > plan.height) return error.InvalidPicture;
-        const edge = @max(size[0], size[1]);
-        const radius = if (s.grain != 0) (try @import("grain.zig").Plan.init(plan.grain_edge, edge, s)).radius else 0;
-        const target = r.expanded(canvas, 2 * @as(usize, @intFromFloat(@ceil(radius))));
+        const target = try r.withGrain(plan, @max(size[0], size[1]), s);
         const moved = !geometry.unchanged(size[0], size[1], s);
         const region = if (moved) target.source(plan, size) else target;
         return .{ .size = size, .plan = plan, .canvas = canvas, .rect = r, .moved = moved, .target = target, .source = region.expanded(size, if (prepare) 21 + 43 + 6 + 6 else support(s)) };
@@ -486,7 +508,7 @@ const Native = struct {
         n.ready.store(true, .release);
     }
 
-    fn prepare(n: *Native, s: d.Settings) !void {
+    fn prepare(n: *Native, s: d.Settings, local: bool) !void {
         const r = n.view.source;
         var src = try r.picture(n.view.size);
         n.saved.work = src.pixels;
@@ -502,7 +524,7 @@ const Native = struct {
                 t.* = if (pos) |p| geometry.tap(src, p - origin) else .{};
             }
         }
-        if (s.highlights == 0 and s.shadows == 0 and s.clarity == 0 and s.dehaze == 0 and s.texture == 0 and !s.glow.on()) {
+        if (local) {
             try n.original.read(&src, false);
             try d.applyRange(&src, s, allocator, null, .calibration, .calibration, .contrast);
             n.floor = try n.original.floor(n.view.size, s);
@@ -582,8 +604,10 @@ const Native = struct {
     }
 };
 
-pub export fn sg_guides_prepare(frame: *const raw.Prepared, edits: *const raw.Settings, rect: Rect) ?*Native {
+pub export fn sg_guides_prepare(frame: *const raw.Prepared, edits: *const raw.Settings, rect: Rect, allow_scene: bool) ?*Native {
     const settings = edits.develop orelse return null;
+    const local = settings.highlights == 0 and settings.shadows == 0 and settings.clarity == 0 and settings.dehaze == 0 and settings.texture == 0 and !settings.glow.on();
+    if (!local and !allow_scene) return null;
     if (settings.masks != null or !edits.valid() or frame.reduced or frame.width * frame.height > 65_000_000 or
         frame.colour.storage.len < frame.width * frame.height) return null;
     const view = Section.init(.{ frame.width, frame.height }, settings.*, rect, true) catch return null;
@@ -612,7 +636,7 @@ pub export fn sg_guides_prepare(frame: *const raw.Prepared, edits: *const raw.Se
         return null;
     };
     n.guides.storage = .init(memory);
-    n.prepare(settings.*) catch {
+    n.prepare(settings.*, local) catch {
         sg_guides_release(n);
         return null;
     };
@@ -755,7 +779,7 @@ test "native sections match export across seams, the noise grid and the corners 
         // Measure the scene at one viewport, then jump to unrelated
         // sections. Only the whole-photo fields can survive the move.
         const measured = if (s.masks == null and (s.glow.on() or s.dehaze != 0) and preview.sg_metal_available())
-            sg_guides_prepare(&frame, &settings, .{ .x = 86, .y = 53, .width = 47, .height = 53 }) orelse return error.NoGuides
+            sg_guides_prepare(&frame, &settings, .{ .x = 86, .y = 53, .width = 47, .height = 53 }, true) orelse return error.NoGuides
         else
             null;
         defer if (measured) |n| sg_guides_release(n);
@@ -783,7 +807,7 @@ test "native sections match export across seams, the noise grid and the corners 
     const tile = Rect{ .x = 34, .y = 17, .width = 47, .height = 53 };
     var crop = d.Settings{ .crop = .{ 0.125, 0.1, 0.85, 0.93 }, .straighten = 3.2 };
     const camera = raw.Settings{ .develop = &crop };
-    const prepared = sg_guides_prepare(&frame, &camera, tile) orelse return error.NoGuides;
+    const prepared = sg_guides_prepare(&frame, &camera, tile, true) orelse return error.NoGuides;
     defer sg_guides_release(prepared);
     for ([_]f32{ -75, 48 }) |amount| {
         crop.lens_amount = amount;
@@ -797,7 +821,7 @@ test "native sections match export across seams, the noise grid and the corners 
     const rect = Rect{ .x = 113, .y = 84, .width = 47, .height = 53 };
     var edits = d.Settings{};
     var options = raw.Settings{ .develop = &edits };
-    const guides = sg_guides_prepare(&frame, &options, rect) orelse return error.NoGuides;
+    const guides = sg_guides_prepare(&frame, &options, rect, true) orelse return error.NoGuides;
     defer sg_guides_release(guides);
     edits.clarity = 40;
     try std.testing.expect(!sg_guides_render(guides, &options, patch.ptr));
@@ -860,9 +884,20 @@ test "live sections follow a crop, a turn and Transform with every control that 
     defer std.testing.allocator.free(patch);
     const live = preview.sg_preview_region(&frame, rect) orelse return error.Metal;
     defer preview.sg_preview_release(live);
+    const m = @import("masks.zig");
+    const gradient = m.Component{ .shape = .{ .linear = .{ .start = .{ 0.1, 0.1 }, .end = .{ 0.28, 0.4 } } } };
+    var mask = try m.Set.init(&.{.{ .components = &.{gradient}, .edits = .{ .exposure = 1 } }});
+    defer mask.deinit();
+    var spatial = try m.Set.init(&.{.{ .components = &.{gradient}, .edits = .{ .texture = 50, .sharpness = 70 } }});
+    defer spatial.deinit();
+    var wide = try m.Set.init(&.{.{ .components = &.{gradient}, .edits = .{ .highlights = -40 } }});
+    defer wide.deinit();
     // One preview serves the whole drag, so every step has to load what it needs.
     for ([_]d.Settings{
         .{},
+        .{ .masks = &mask },
+        .{ .masks = &spatial },
+        .{ .masks = &mask, .turns = 1, .sharpen = 35 },
         .{ .contrast = 30, .saturation = -20 },
         .{ .crop = .{ 0.1, 0.12, 0.9, 0.88 }, .straighten = 4 },
         .{ .crop = .{ 0.1, 0.12, 0.9, 0.88 }, .straighten = 4, .contrast = 40, .texture = 30, .sharpen = 60 },
@@ -871,6 +906,9 @@ test "live sections follow a crop, a turn and Transform with every control that 
         .{ .turns = 3, .scale = 50, .distortion = 60, .sharpen = 20 },
         .{ .scale = 150, .offset_x = 20, .distortion = -80 },
         .{ .texture = -40 },
+        .{ .grain = 55, .size = 15 },
+        .{ .grain = 85, .size = 90, .roughness = 80, .vignette = -40 },
+        .{ .grain = 85, .size = 90, .turns = 1, .sharpen = 40 },
         .{},
     }) |edits| {
         for ([_]f64{ 0, 0.7 }) |ev| {
@@ -882,7 +920,7 @@ test "live sections follow a crop, a turn and Transform with every control that 
         }
     }
     // These need the whole photo. Never guess them from a section.
-    for ([_]d.Settings{ .{ .highlights = 1 }, .{ .shadows = 1 }, .{ .clarity = 1 }, .{ .dehaze = 1 }, .{ .luminance = 1 }, .{ .chroma = 1 }, .{ .grain = 1 } }) |edits| {
+    for ([_]d.Settings{ .{ .highlights = 1 }, .{ .shadows = 1 }, .{ .clarity = 1 }, .{ .dehaze = 1 }, .{ .luminance = 1 }, .{ .chroma = 1 }, .{ .masks = &wide } }) |edits| {
         var seconds: f64 = undefined;
         try std.testing.expect(!preview.sg_preview_local(&edits) and preview.sg_preview_render(live, &.{ .develop = &edits }, &seconds) == null);
     }

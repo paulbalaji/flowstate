@@ -174,7 +174,8 @@ struct Inspector: View {
 
     private func histogram(_ layout: WorkspaceLayout.Inspector) -> some View {
         // The plot needs no title. Its shooting data stays when it is folded away.
-        let shot = photo.settings.components(separatedBy: "  ·  ")
+        let settings = photo.cameraSettings.display
+        let shot = settings.components(separatedBy: "  ·  ")
         return VStack(spacing: 0) {
             if histogramOpen {
                 Histogram(lib: lib, photo: displayed, warnings: lib.develop).frame(height: layout.histogram + 12)
@@ -189,7 +190,7 @@ struct Inspector: View {
                 }.foregroundStyle(Color.quietInk).frame(height: 27).contentShape(Rectangle())
             }
             .help(histogramOpen ? "Hide the histogram" : "Show the histogram")
-            .accessibilityLabel("Histogram, " + photo.settings).accessibilityValue(histogramOpen ? "Expanded" : "Collapsed")
+            .accessibilityLabel("Histogram, " + settings).accessibilityValue(histogramOpen ? "Expanded" : "Collapsed")
             if !lib.develop { rating.padding(.leading, Style.axis).padding(.top, 4).padding(.bottom, 8) }
         }.padding(.horizontal, layout.panelInset).padding(.top, 8)
     }
@@ -266,9 +267,10 @@ struct Inspector: View {
         let rainbow = Color.railRainbow
         return VStack(alignment: .leading, spacing: 0) {
             let mono = values.wrappedValue.profile.isMonochrome
-            named("Profile", edited: values.wrappedValue.profile != .colour) {
-                StudioPicker("Profile", selection: setting(\.profile), options: Profile.allCases, inline: .leading,
-                             edited: values.wrappedValue.profile != .colour,
+            let earlier = photo.proRAWColour == true && edits.earlierProRAW == true
+            named("Profile", edited: mono || earlier) {
+                StudioPicker("Profile", selection: setting(\.chosenProfile), options: Profile.allCases, inline: .leading,
+                             edited: mono || earlier, suffix: earlier ? " (earlier)" : "",
                              hover: { lib.hover(.profile($0), inside: $1) }) { $0.title }
                     .id(photo.id)
                 Button { lib.monochrome() } label: { Text("B&W").padding(.horizontal, 6) }
@@ -449,6 +451,18 @@ struct Inspector: View {
             updated[keyPath: key] = value
             lib.commit(current, updated)
         })
+    }
+}
+
+extension Edits {
+    // Only a direct choice of Colour changes the starting point. Hover
+    // previews that same choice, while presets change treatment alone.
+    var chosenProfile: Profile {
+        get { profile }
+        set {
+            profile = newValue
+            if newValue == .colour { earlierProRAW = nil }
+        }
     }
 }
 

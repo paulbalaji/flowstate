@@ -6,16 +6,16 @@ import SwiftUI
 private actor Painter {
     let brush: BrushSession
 
-    init(_ engine: Imaging, _ photo: Photo, _ target: BrushTarget, guide: BrushGuide?) async throws {
-        brush = try await engine.brush(photo, target: target, guide: guide)
+    init(_ engine: Imaging, _ photo: Photo, _ target: BrushTarget, guide: BrushGuide?, follow: Bool) async throws {
+        brush = try await engine.brush(photo, target: target, guide: guide, followEdges: follow)
     }
 
     func draw(_ points: [CGPoint], size: CGSize, start: BrushTip?, erase: Bool,
-              edge: Int, adjusted: Bool, colour: [Float]?) throws -> (CanvasFrame?, CGImage?, BrushGuide) {
+              edge: Int, adjusted: Bool, colour: [Float]?) throws -> (CanvasFrame?, CGImage?, BrushGuide?) {
         if let start { try brush.down(start, erase: erase) }
         for point in points { try brush.input(point, in: size) }
         let image = adjusted ? try brush.preview(edge: edge) : nil
-        return (image, colour.flatMap { brush.overlay(edge: 768, colour: $0) }, brush.guide)
+        return (image, colour.flatMap { brush.overlay(edge: 768, colour: $0) }, brush.edgeGuide)
     }
 
     func finish(_ points: [CGPoint], size: CGSize, start: BrushTip?, erase: Bool) throws {
@@ -60,6 +60,7 @@ final class BrushTool {
     }
     private var stroke: Stroke?
     @ObservationIgnored private var source: Photo?
+    @ObservationIgnored private var guided = false
     @ObservationIgnored private var painter: Task<Painter, Error>?
     @ObservationIgnored private var drawingTask: Task<Void, Never>?
 
@@ -68,8 +69,16 @@ final class BrushTool {
         self.target = target
         if let target, let photo = session.photo, let engine = session.host?.viewer {
             source = photo
-            painter = Task { [guide = session.guide] in try await Painter(engine, photo, target, guide: guide) }
+            guided = follow
+            painter = Task { [guide = session.guide, follow] in
+                try await Painter(engine, photo, target, guide: guide, follow: follow)
+            }
         }
+    }
+
+    // Start preparing on the toggle. A stroke already down keeps its own tip.
+    func prepareEdges(in session: MaskSession) {
+        if follow, !guided, !drawing, let target { arm(target, in: session) }
     }
 
     func discard() {
@@ -105,7 +114,7 @@ final class BrushTool {
     func begin(_ point: CGPoint, in size: CGSize, erase: Bool, session: MaskSession) -> Bool {
         guard let target, !drawing, !session.newer, session.frame != nil else { return false }
         if erase { guard case .paint = target else { return false } }
-        if !matches(session.photo) { arm(target, in: session) }
+        if !matches(session.photo) || follow && !guided { arm(target, in: session) }
         guard painter != nil, let source, let frame = session.host?.repairSize(source) else { return false }
         do {
             let recorder = try BrushSession(recording: source, width: frame.width,
@@ -163,8 +172,8 @@ final class BrushTool {
         stroke.points.append(point)
         guard drawingTask == nil else { return }
         drawingTask = Task { [weak session] in
-            guard let session else { return }
             defer { if self.stroke === stroke { drawingTask = nil } }
+            guard let session, let viewer = session.host?.viewer, let source else { return }
             do {
                 let worker = try await painter.value
                 while self.stroke === stroke, !stroke.points.isEmpty {
@@ -172,6 +181,8 @@ final class BrushTool {
                     stroke.points = []
                     stroke.start = nil
                     let adjusted = session.selected.map { $0.enabled && $0.amount != 0 && $0.values.contains { $0 != 0 } } ?? false
+                    let release = await viewer.startCanvas(source)
+                    defer { release() }
                     let result = try await worker.draw(points, size: stroke.size, start: start, erase: stroke.erase,
                         edge: session.host?.brushEdge ?? 2048, adjusted: adjusted && !session.newBrush,
                         colour: session.overlayShown ? session.colour.rgb + [0.5] : nil)

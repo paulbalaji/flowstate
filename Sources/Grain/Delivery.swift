@@ -44,6 +44,16 @@ package struct Delivery: Sendable {
     }
     fileprivate enum Kind { case jpeg, tiff, original }
 
+    // Only consecutive rendered copies can borrow the same verified RAW.
+    // A brush must bind to the unfiltered original before colour noise reduction.
+    // Never keep it around while a replacement waits on the Trash.
+    fileprivate var copySource: Photo? {
+        guard outputs.count == 1, let output = outputs.first, output.kind != .original,
+              output.replacing == nil, output.skip == nil, output.problem == nil, output.source.isRaw,
+              output.source.edits.masks?.book == nil else { return nil }
+        return output.source
+    }
+
     package var didPublish: (@Sendable (Int32) throws -> Void)?
     fileprivate var outputs = [Output]()
     fileprivate var missingRaw: String?
@@ -792,7 +802,7 @@ extension Imaging {
     }
 
     private func deliver(_ item: Delivery, location: WriteLocation, parent: DestinationDirectory, options: ExportOptions,
-                         journal: Catalogue.Journal?) async throws -> DeliveryReport {
+                         journal: Catalogue.Journal?, original: ExportOriginal? = nil) async throws -> DeliveryReport {
         var report = DeliveryReport()
         if let name = item.missingRaw { report.skipped.append("\(name) · No RAW selected.") }
         for output in item.outputs {
@@ -805,7 +815,7 @@ extension Imaging {
                 report.skipped.append("\(output.name) · \(skip)")
                 continue
             }
-            var release: (@Sendable () -> Void)? = await startPhoto(output.source, .batch, bytesPerPixel: Int(Self.bytesPerPixel))
+            var release: (@Sendable () -> Void)? = await startPhoto(output.source, .export, bytesPerPixel: Int(Self.bytesPerPixel))
             defer { release?() }
             await journal?.started(output.name)
             do {
@@ -826,7 +836,7 @@ extension Imaging {
                         continue
                     }
                 }
-                var (data, picture) = try render(output, options: options)
+                var (data, picture) = try await render(output, options: options, original: original)
                 guard !location.disconnected else { throw POSIXError(.ENODEV) }
                 try await report.finish(&data, picture: picture, at: destination, output: output, options: options,
                                         parent: parent, release: &release, didPublish: item.didPublish, journal: journal)
@@ -853,20 +863,29 @@ extension Imaging {
         return try exportPicture(photo, options: options, includeCredit: nil).image
     }
 
-    private func exportPicture(_ photo: Photo, options: ExportOptions, includeCredit: Bool?) throws -> (image: CGImage, metadata: [CFString: Any]) {
+    private func exportPicture(_ photo: Photo, options: ExportOptions, includeCredit: Bool?,
+                               shared: (Data, EngineFrame)? = nil) throws -> (image: CGImage, metadata: [CFString: Any]) {
         guard let working = Self.proPhotoSpace() else { throw Failure("Cannot read the image.") }
         return try autoreleasepool {
-            let (source, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16,
+            let source: CGImage, metadata: [CFString: Any]
+            if let (data, frame) = shared {
+                let image = try frame.repaired(photo.edits.repairs).image(photo.edits, edge: options.longEdge, geometryOnly: false)
+                source = try context.convert(image, format: .RGBA16, space: working)
+                metadata = photo.deliveryProperties(includeCredit: options.includeCredit, raw: data)
+            } else {
+                (source, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16,
                                                      outputSpace: working, includeCredit: includeCredit)
+            }
             return (try Self.exportRGB(source, tiff: options.format == .tiff ? options.space : nil), metadata)
         }
     }
 
-    private func render(_ output: Delivery.Output, options: ExportOptions) throws -> (Data, Data?) {
+    private func render(_ output: Delivery.Output, options: ExportOptions, original: ExportOriginal?) async throws -> (Data, Data?) {
         let photo = output.source
         if output.kind == .original { return (try Data(contentsOf: photo.url), nil) }
+        let shared = try await original?.open(photo, imaging: self)
         return try autoreleasepool {
-            let (image, metadata) = try exportPicture(photo, options: options, includeCredit: options.includeCredit)
+            let (image, metadata) = try exportPicture(photo, options: options, includeCredit: options.includeCredit, shared: shared)
             try Task.checkCancellation()
             if output.kind == .jpeg {
                 var tags = metadata
@@ -882,6 +901,25 @@ extension Imaging {
             try Task.checkCancellation()
             return (try exportTIFF(image, metadata: metadata), signature)
         }
+    }
+}
+
+// One decode for a run of copies. Colour noise is already applied to this
+// frame. Each copy still applies its own repairs, other edits and credit.
+private actor ExportOriginal {
+    private var saved: (stamp: FileStamp, data: Data, frame: EngineFrame)?
+
+    func open(_ photo: Photo, imaging: Imaging) throws -> (Data, EngineFrame) {
+        try Task.checkCancellation()
+        if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
+        let stamp = try FileStamp(photo.url)
+        if let saved, saved.stamp == stamp, !saved.stamp.coarseTimes {
+            return (saved.data, saved.frame)
+        }
+        let data = try Imaging.verifiedOriginal(photo)
+        let frame = try saved?.frame ?? EngineFrame.forExport(data, edits: photo.edits, imaging: imaging).0
+        if let stamp, try FileStamp(photo.url) == stamp { saved = (stamp, data, frame) }
+        return (data, frame)
     }
 }
 
@@ -903,10 +941,21 @@ extension Imaging {
         return try await withThrowingTaskGroup(of: (Int, Imaging, DeliveryReport).self) { group in
             var results = [DeliveryReport](repeating: DeliveryReport(), count: batch.count)
             var queue = JobQueue(count: batch.count, workers: workers)
+            var nextOriginal: ExportOriginal?
             func submit(_ worker: Imaging) {
                 guard let i = queue.next() else { return }
+                let original: ExportOriginal?
+                if i + 1 < batch.count, let photo = batch.plans[i].copySource, let next = batch.plans[i + 1].copySource,
+                   photo.url == next.url, photo.digest == next.digest, photo.edits.rawColour == next.edits.rawColour {
+                    if nextOriginal == nil { nextOriginal = ExportOriginal() }
+                    original = nextOriginal
+                } else {
+                    original = nextOriginal
+                    nextOriginal = nil
+                }
                 group.addTask(priority: .utility) {
-                    let result = try await worker.deliver(batch.plans[i], location: batch.location, parent: parent, options: options, journal: journal)
+                    let result = try await worker.deliver(batch.plans[i], location: batch.location, parent: parent,
+                                                          options: options, journal: journal, original: original)
                     return (i, worker, result)
                 }
             }

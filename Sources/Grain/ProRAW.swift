@@ -19,14 +19,19 @@ extension Imaging {
 
     static func verifiedOriginal(_ photo: Photo) throws -> Data {
         let raw = try readCameraFile(photo.url, limit: originalLimit)
+        try verifyOriginal(photo, raw)
+        return raw
+    }
+
+    static func verifyOriginal(_ photo: Photo, _ raw: Data) throws {
         let digest = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
         guard digest == photo.digest else { throw Failure.changedOriginal }
         try Task.checkCancellation()
         recordBaseline(photo, raw)
-        return raw
     }
 
     static func recordBaseline(_ photo: Photo, _ raw: Data) {
+        OriginalAudit.PhoneColour.publish(photo, raw)
         if photo.exifOrientation == nil, let source = CGImageSourceCreateWithData(raw as CFData, nil) {
             photo.verifiedOrientation(Photo.orientation(source))?.publish()
         }

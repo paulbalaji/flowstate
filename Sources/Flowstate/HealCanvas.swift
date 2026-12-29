@@ -18,36 +18,53 @@ extension Library {
 }
 
 struct HealGuide: Sendable {
-    let width, height: Int
-    let rgb: [Float]
+    // Picking a repair source uses the plain photo at a different size.
+    struct Source: Sendable {
+        let width, height: Int
+        let rgb: [Float]
 
-    // Core Graphics supplies upright linear pixels in top-to-bottom row order.
-    init(_ image: CGImage, width: Int, height: Int) throws {
-        self.width = width
-        self.height = height
-        let format = CGBitmapInfo.byteOrder32Little.rawValue | CGBitmapInfo.floatComponents.rawValue |
-            CGImageAlphaInfo.premultipliedLast.rawValue
-        guard let space = CGColorSpace(name: CGColorSpace.linearSRGB),
-              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 32,
-                                      bytesPerRow: width * 16, space: space, bitmapInfo: format),
-              let data = context.data else { throw Failure("Could not read this photo for Heal.") }
-        context.interpolationQuality = .high
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        let pixels = data.assumingMemoryBound(to: Float.self)
-        rgb = withExtendedLifetime(context) {
-            [Float](unsafeUninitializedCapacity: width * height * 3) { buffer, count in
-                for i in 0..<width * height {
-                    for channel in 0..<3 { buffer[i * 3 + channel] = pixels[i * 4 + channel] }
+        // Core Graphics supplies upright linear pixels in top-to-bottom row order.
+        init(_ image: CGImage, width: Int, height: Int) throws {
+            self.width = width
+            self.height = height
+            let format = CGBitmapInfo.byteOrder32Little.rawValue | CGBitmapInfo.floatComponents.rawValue |
+                CGImageAlphaInfo.premultipliedLast.rawValue
+            guard let space = CGColorSpace(name: CGColorSpace.linearSRGB),
+                  let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 32,
+                                          bytesPerRow: width * 16, space: space, bitmapInfo: format),
+                  let data = context.data else { throw Failure("Could not read this photo for Heal.") }
+            context.interpolationQuality = .high
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            let pixels = data.assumingMemoryBound(to: Float.self)
+            rgb = withExtendedLifetime(context) {
+                [Float](unsafeUninitializedCapacity: width * height * 3) { buffer, count in
+                    for i in 0..<width * height {
+                        for channel in 0..<3 { buffer[i * 3 + channel] = pixels[i * 4 + channel] }
+                    }
+                    count = buffer.count
                 }
-                count = buffer.count
             }
         }
     }
 
+    let width, height: Int
+    private let contrast: [Float]
+
+    init(_ image: CGImage, width: Int, height: Int) throws {
+        let source = try Source(image, width: width, height: height)
+        var values = [Float](repeating: 0, count: width * height)
+        try RepairRecord.check(sg_spot_contrast(source.rgb, source.rgb.count, width, height, &values))
+        self.width = width
+        self.height = height
+        contrast = values
+    }
+
     func spots(threshold: Double) throws -> CGImage {
-        var weights = [Float](repeating: 0, count: width * height)
-        try RepairRecord.check(sg_visualise_spots(rgb, rgb.count, width, height, Float(threshold / 100), &weights))
-        let data = Data(weights.map { UInt8(clamping: Int($0 * 255)) })
+        var data = Data(count: contrast.count)
+        try data.withUnsafeMutableBytes { bytes in
+            try RepairRecord.check(sg_visualise_spots(contrast, contrast.count, Float(threshold / 100),
+                                                      bytes.bindMemory(to: UInt8.self).baseAddress))
+        }
         guard let provider = CGDataProvider(data: data as CFData),
               let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8,
                                   bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
@@ -63,21 +80,30 @@ struct HealCanvas: View {
     /// The part of the picture on screen, from 0 to 1.
     let region: CGRect
     let pan: (CGPoint) -> Void
-    @ViewState private var guide: HealGuide?
-    @ViewState private var overlay: CGImage?
+    @ViewState private var guide: HealGuide.Source?
+    @ViewState private var overlay: (picture: Picture, image: CGImage)?
+    @ViewState private var detection: (picture: Picture, guide: HealGuide)?
+
+    private struct Picture: Equatable {
+        let source: Photo.RenderID
+        let edits: Edits
+        let revision: Int
+    }
 
     private struct Display: Equatable {
-        let edits: Edits
+        let picture: Picture
         let threshold: Double
     }
 
     var body: some View {
         let tool = lib.heal
+        let picture = tool.showSpots ? Picture(source: photo.renderID, edits: photo.edits, revision: lib.revision(for: photo)) : nil
+        let display = picture.map { Display(picture: $0, threshold: tool.threshold) }
         ZStack {
-            if tool.showSpots, let overlay {
+            if let overlay, overlay.picture == picture {
                 GeometryReader { area in
                     let whole = CGSize(width: area.size.width / region.width, height: area.size.height / region.height)
-                    Image(decorative: overlay, scale: 1).resizable()
+                    Image(decorative: overlay.image, scale: 1).resizable()
                         .frame(width: whole.width, height: whole.height)
                         .offset(x: -region.minX * whole.width, y: -region.minY * whole.height)
                 }.clipped()
@@ -101,22 +127,38 @@ struct HealCanvas: View {
                 let size = lib.repairSize(plain)
                 let scale = min(1, 1024 / Double(max(size.width, size.height)))
                 let w = Int((Double(size.width) * scale).rounded()), h = Int((Double(size.height) * scale).rounded())
-                let next = try await Task.detached { try HealGuide(image, width: w, height: h) }.value
+                let next = try await Task.detached { try HealGuide.Source(image, width: w, height: h) }.value
                 try Task.checkCancellation()
                 guide = next
             } catch { if !Task.isCancelled { lib.status = error.localizedDescription } }
         }
-        .task(id: tool.showSpots ? Display(edits: photo.edits, threshold: tool.threshold) : nil) {
-            guard tool.showSpots else { overlay = nil; return }
-            let threshold = tool.threshold
+        // Threshold can retry a failed preview. Successful changes reuse
+        // the contrast map until the picture itself changes.
+        .task(id: display) {
+            guard !Task.isCancelled else { return }
+            guard let display else { detection = nil; overlay = nil; return }
             do {
-                let image = try await lib.viewer.preview(photo, edge: 2048)
-                let next = try await Task.detached {
-                    try HealGuide(image, width: image.width, height: image.height).spots(threshold: threshold)
-                }.value
+                let release = await lib.viewer.startCanvas(photo)
+                defer { release() }
                 try Task.checkCancellation()
-                overlay = next
-            } catch { if !Task.isCancelled { lib.status = error.localizedDescription } }
+                if detection?.picture != display.picture {
+                    detection = nil
+                    overlay = nil
+                    let image = try await lib.viewer.preview(photo, edge: 2048)
+                    try Task.checkCancellation()
+                    let guide = try await Task.detached {
+                        try HealGuide(image, width: image.width, height: image.height)
+                    }.value
+                    try Task.checkCancellation()
+                    detection = (display.picture, guide)
+                }
+                guard let detection else { return }
+                let next = try await Task.detached { try detection.guide.spots(threshold: display.threshold) }.value
+                try Task.checkCancellation()
+                overlay = (display.picture, next)
+            } catch {
+                if !Task.isCancelled { overlay = nil; lib.status = error.localizedDescription }
+            }
         }
     }
 }
@@ -126,7 +168,7 @@ struct HealInput: NSViewRepresentable {
     let photo: Photo
     let region: CGRect
     let pan: (CGPoint) -> Void
-    let guide: HealGuide
+    let guide: HealGuide.Source
     let selected: Int?
     let hidden: Bool
     let diameter: Double

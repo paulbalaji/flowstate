@@ -236,6 +236,7 @@ pub fn extendEndpoints(value: RGB, scene_rgb: RGB) Linear {
 }
 
 pub const Render = struct {
+    start: ?@import("iphone_import.zig").Start = null,
     pixels: []Linear = &.{},
     camera: []Camera,
     averages: []const Linear = &.{},
@@ -370,6 +371,11 @@ pub const Render = struct {
     }
 
     pub fn develop(self: *const Render, i: usize) !RGB {
+        if (self.start) |start| {
+            var rgb = try matrix.applyForward(self.transform.forward, self.transform.neutral, self.cameraSample(i));
+            for (&rgb) |*c| c.* *= start.baseline;
+            return start.apply(i, rgb, self.ramp / start.baseline * self.localGain(i));
+        }
         if (self.sensor == .iphone) {
             if (self.sensor.iphone) |curve| {
                 return curve.develop(self.transform, headroom.unpack(self.camera[i]), self.ramp, self.black, self.response, self.look);
