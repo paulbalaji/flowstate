@@ -75,6 +75,15 @@
       </div>
     </section>
 
+    <section class="prose" id="drives" aria-labelledby="drives-title">
+      <h2 id="drives-title">Export waits for the drive to wake up</h2>
+      <div>
+        <p>If the drive with your originals is asleep, <a href="/features/export/#formats">Export</a> now waits. You’ll see <strong>Waiting for</strong> and the drive’s name. Leave it connected and the export carries on when it wakes up.</p>
+        <p><a href="/features/projects/#drives">Add, Locate Original and Try</a> name the drive too. You can keep editing photos on another drive.</p>
+        <p class="note">We simulated a sleeping drive by delaying the first read of the originals when we started an export.<!-- TODO-NUMBER: wake --></p>
+      </div>
+    </section>
+
     <section class="pick photo" id="detail" role="radiogroup" aria-labelledby="detail-title">
       <input id="drag-one" name="drag" type="radio">
       <input id="drag-two" name="drag" type="radio" checked>
@@ -118,14 +127,15 @@
         <li><strong><a href="/features/presets/#try">Grid after a preset</a></strong> Apply a preset across a shoot. Grid uses less processor time and finishes the high ISO RAWs sooner.</li>
         <li><strong><a href="/features/masks/#ways">Brush</a></strong> The first stroke starts sooner with Follow edges off. Painting over a gradient is quicker too.</li>
         <li><strong><a href="/features/heal/">Heal</a></strong> Drag Threshold with Show Spots on to find faint dust. The overlay updates sooner. Moving a pin on a RAW is quicker when the repair is clear of the others.</li>
-        <li><strong><a href="/features/import/#add">JPEGs and HEICs</a></strong> In the planned update, large JPEGs and HEICs open faster at Fit on Macs with Metal. When you add a folder, Grid can show the other photos while it waits for a slow one.</li>
+        <li><strong><a href="/features/import/#add">JPEGs and HEICs</a></strong> Large JPEGs and HEICs open faster at Fit on Macs with Metal. Add a folder and they appear sooner in Grid, even if one takes a while to load.</li>
       </ul>
     </section>
 
     <section class="prose" id="import" aria-labelledby="import-title">
       <h2 id="import-title">Start with the first photo</h2>
       <div>
-        <p>With the planned changes to <a href="/features/import/#add">Import</a>, Copy selects the first new photo as it opens in Grid. Start editing while the rest open. If you’ve selected several photos, they stay selected.</p>
+        <p>Choose <a href="/features/import/#add">Copy</a> in Import and the first new photo is selected as soon as it opens in Grid. Start editing it straight away. The sliders stay responsive while the rest arrive. If you’ve selected several photos, they stay selected.</p>
+        <p>With <strong>Second copy</strong>, flowstate can start writing to the second drive while it checks the first copy. It still reads back every file on both drives.</p>
         <p>With Add, you can see the first photo while flowstate reads the dates of the rest. Earlier shots can appear at the end. Choose Capture time again to put them in order.</p>
       </div>
     </section>

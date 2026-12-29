@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - ProRAW photos from the iPhone 18 Pro start closer to the phone’s picture. Bright areas hold more detail when you raise Exposure. Photos you’ve edited and snapshots keep their colours. When Profile says **(earlier)**, choose **Colour** to use the new starting point without losing other edits. **Reset** also uses the new starting point.
 - Before updating a project, flowstate saves a backup with **before v7** in its name. To go back to 0.9.0 or earlier, open a copy of that backup. It won’t include later edits.
+- Export waits for a sleeping drive to wake up. Add, Export, Locate Original and Try show which drive they’re waiting for.
+- JPEGs and HEICs appear sooner in Grid when you add a folder. Large JPEGs and HEICs open faster at Fit on Macs with Metal.
+- In Import, **Copy** selects the first new photo as it opens in Grid. Start editing it while the rest open. If you’ve selected several photos, they stay selected.
+- **Second copy** can start writing to the second drive while flowstate checks the first copy. It still reads back every file on both drives.
 - With light edits at 100% and 200%, you can see the full detail of a RAW while dragging Grain or Colour Noise. Noise Reduction also keeps its detail at 200% once the area is ready.
 - At 100% and 200% on a RAW, linear and radial gradients keep fine detail while you adjust Exposure, colour, Texture or Sharpness, unless another edit needs the whole photo.
 - While you adjust a Brush or Subject mask at 100% or 200%, you see an enlarged preview until you release the slider.
