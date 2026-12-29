@@ -75,6 +75,8 @@ On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW.
 
 The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 when present.
 
+**Other DNGs (experimental, unreleased).** Add and Copy can open [Bayer and linear RGB DNGs](docs/raw-formats.md#dng-admission-and-evidence) even when a crop, correction or colour setting is missing or damaged. Metadata says when we haven’t checked the camera. Bright skies, colour and shadow detail can differ from the camera preview. Develop says when it had to estimate the starting image. Monochrome cameras and some compression types are still unsupported. The seven cameras above keep their checked layouts.
+
 ## Choose a profile in Develop
 
 In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos start in Colour. Press V to switch between the two. Older black and white edits open in Monochrome and other edits open in Colour.

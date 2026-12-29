@@ -71,6 +71,10 @@ typedef struct {
 #define SG_RAW_GRAPHICS_FAILURE 14
 int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, const sg_raw_input *options, sg_raw_frame **out,
                        size_t *width, size_t *height);
+// EXIF orientation of a file-calibrated DNG, or zero for another reader.
+uint16_t sg_dng_orientation(const sg_raw_frame *frame);
+// Static explanation for a DNG refusal, or NULL for another status.
+const char *sg_raw_problem(int32_t status);
 // Filter native colour before reducing or rendering. Keep source alive until
 // sg_raw_release(*out). Pass zero chroma in subsequent Develop settings.
 int32_t sg_raw_colour(const sg_raw_frame *source, float amount, float detail, float smoothness, sg_raw_frame **out);
@@ -84,7 +88,7 @@ struct sg_spots;
 typedef struct { const sg_raw_frame *frame; const struct sg_spots *spots; } sg_repair_change;
 int32_t sg_raw_repair(const sg_raw_frame *source, const struct sg_spots *repairs,
                       const sg_repair_change *change, sg_raw_frame **out);
-// Area-average to smaller dimensions. Round the short edge to the nearest pixel.
+// Area-average for Fit, up to native size. Round the short edge to the nearest pixel.
 // For built-in profiles, release the source after reduction. The preview
 // owns its camera averages and never retains the full frame. Use a distinct output slot.
 int32_t sg_raw_reduce(const sg_raw_frame *source, size_t width, size_t height,

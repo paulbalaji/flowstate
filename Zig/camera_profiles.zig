@@ -46,7 +46,7 @@ const zr_donor = Profile{
     .illuminant2 = 21,
 };
 
-pub const Body = enum { r6, canon5d4, q3, gr3, iphone, a7iv, zr };
+pub const Body = enum { r6, canon5d4, q3, gr3, iphone, a7iv, zr, dng };
 
 pub const Calibration = struct {
     // Catalogue identity is a shortlist, never proof a file can be read.
@@ -77,6 +77,7 @@ pub const telephoto = Calibration{ .exposure_ev = -1.0 / 12.0, .warm_cast = 0.5 
 // manufacturer coefficients are distributed. All other pairs use the
 // Apache-2.0 measurements and CC BY 4.0 observer credited above.
 pub const cameras = @import("std").EnumArray(Body, Calibration).init(.{
+    .dng = .{ .noise_curve = true, .estimate_floor = false },
     .q3 = .{
         .model = "Leica Q3",
         .format = "DNG",

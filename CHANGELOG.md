@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Open more Bayer and linear DNGs. Metadata shows which cameras we haven’t checked.
+- Develop tells you when it estimated colour or exposure, including when a DNG correction was unreadable.
+
 ## [0.10.0] - 2026-12-29
 
 **Back up each project before updating.** Choose **File → Back Up Project…** in 0.9.0 and back up your original photos separately. Once 0.10.0 updates a project, 0.9.0 can’t open it. Before the update, 0.10.0 automatically saves a dated **before v7** backup in the same folder as the project. To go back, open a copy of that backup in 0.9.0. It won’t include later edits.

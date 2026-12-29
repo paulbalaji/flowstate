@@ -225,7 +225,7 @@ pub const Ifd = struct {
         return .{ .data = data, .order = order, .rows = rows, .offset = offset };
     }
 
-    fn overlaps(self: Ifd, start: usize, length: usize) bool {
+    pub fn overlaps(self: Ifd, start: usize, length: usize) bool {
         return start < self.offset + 6 + 12 * self.rows.len and start + length > self.offset;
     }
 
@@ -243,7 +243,7 @@ pub const Ifd = struct {
         const size = count * @as(usize, switch (kind) {
             1, 2, 7 => 1,
             3, 8 => 2,
-            4, 11 => 4,
+            4, 11, 13 => 4,
             5, 10, 12 => 8,
             else => unreachable,
         });
@@ -258,7 +258,11 @@ pub const Ifd = struct {
         const entry = self.find(330) orelse return error.MissingTag;
         const count = word(entry[4..], self.order);
         if (count == 0) return error.InvalidDirectory;
-        const offsets = try self.read(330, 4, count);
+        // TIFF Technical Notes (1995), SubIFDs: IFD and LONG are both 32-bit offsets.
+        const offsets = if (short(entry[2..], self.order) == 13)
+            try self.read(330, 13, count)
+        else
+            try self.read(330, 4, count);
         for (0..count) |i| {
             if (self.overlaps(word(offsets[4 * i ..], self.order), 6)) return error.InvalidOffset;
         }

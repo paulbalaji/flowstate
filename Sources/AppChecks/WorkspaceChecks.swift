@@ -1040,7 +1040,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
 
 @MainActor private func checkUpdatedPhotos(_ root: URL) throws {
     let db = try Catalogue.fixture(at: root.appending(path: "Upgrade"))
-    var negative = try workspacePhoto(root.appending(path: "offline.dng"), bytes: Data([1]), version: 2)
+    var negative = try workspacePhoto(root.appending(path: "offline.raf"), bytes: Data([1]), version: 2)
     negative.edits.exposure = 1
     let original = try workspacePhoto(root.appending(path: "untouched.jpg"), bytes: Data([2]), version: 2)
     var copy = original
@@ -1056,15 +1056,15 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         try workspacePhoto(root.appending(path: "untouched-\(index).\(camera.1)"), bytes: Data([UInt8(3 + index)]),
                            camera: camera.0, version: 2)
     }
-    let online = try workspacePhoto(root.appending(path: "unseen.dng"), bytes: Data([11]), version: 3)
+    let online = try workspacePhoto(root.appending(path: "unseen.dng"), bytes: Data([11]), camera: "Unlisted", version: 2)
     try Data([11]).write(to: online.url)
     try db.save([negative, original, copy, lens] + untouched + [online])
     let lib = try Library(catalogue: db)
-    guard let upgrade = lib.upgrade, upgrade.count == 10, upgrade.changedRAW.count == 7,
+    guard let upgrade = lib.upgrade, upgrade.count == 11, upgrade.changedRAW.count == 8, online.uncheckedDNG,
           upgrade.rawReview.count == 2, FileManager.default.fileExists(atPath: upgrade.backup.path)
     else { throw Failure("Missing backup or affected photos") }
     lib.showUpdated()
-    guard Set(lib.visible.map(\.id)) == Set([negative.id, copy.id, lens.id] + untouched.map(\.id)) else { throw Failure("Incorrect update selection") }
+    guard Set(lib.visible.map(\.id)) == Set([negative.id, copy.id, lens.id, online.id] + untouched.map(\.id)) else { throw Failure("Incorrect update selection") }
     lib.scope = .rawReview
     guard Set(lib.visible.map(\.id)) == [negative.id, lens.id] else { throw Failure("Wrong camera review") }
     lib.scope = .all

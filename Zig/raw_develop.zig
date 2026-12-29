@@ -58,7 +58,9 @@ const Model = union(measured.Body) {
     iphone: @import("raw_iphone.zig").Calibration,
     a7iv: enum { compressed, lossless },
     zr,
+    dng: enum { bayer, linear },
 };
+
 pub const Prepared = struct {
     model: Model,
     camera_profile: ?Profile = null,
@@ -177,7 +179,7 @@ fn alternate(frame: *const Prepared, mono: bool, standard: bool) !?Plane {
 }
 
 // Keep only numbers. The caller may release the DNG immediately after prepare.
-fn profileTransform(p: Profile, neutral: [3]f64, edits: Settings) !Transform {
+pub fn profileTransform(p: Profile, neutral: [3]f64, edits: Settings) !Transform {
     if (p.forward1 != null) {
         const white = if (edits.custom_white) try wb.custom(p, .{ edits.temperature, edits.tint }, @splat(1), neutral) else neutral;
         return Transform.init(p, p.model, if (edits.custom_white) edits.temperature else 0, white);
@@ -387,7 +389,17 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         }
     } else |zr_err| {
         if (zr_err == error.HighEfficiency) return 12;
-        const grid = dng.q3SensorGeometry(data) catch return 1;
+        const grid = dng.q3SensorGeometry(data) catch {
+            const root = dng.Ifd.root(data) catch return 1;
+            if (root.find(50706) == null) return 1;
+            if (options.imported or options.detail or options.srgb or options.lens) return 8;
+            if (@import("raw_support.zig").sg_raw_damaged(data.ptr, data.len)) return 5;
+            const reader = @import("dng_reader.zig");
+            const status = @import("raw_support.zig").dngStatus;
+            if (reader.checkedCamera(root) catch return 5) return status(error.CheckedCamera);
+            frame.* = reader.prepare(root) catch |reason| return status(reason);
+            return 0;
+        };
         const rotation = @import("raw_rotation.zig").Rotation.fromTag(grid.orientation) catch return 1;
         const w, const h = rotation.size(grid.crop[2], grid.crop[3]);
         const cal = dng.q3Calibration(data) catch return 3;
@@ -824,7 +836,8 @@ pub export fn sg_raw_reference_reduce(source: ?*const Prepared, w: usize, h: usi
 fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, reference: bool, filter: ?chroma.Filter) c_int {
     const src = source orelse return 1;
     if (out == null) return 1;
-    if (w == 0 or h == 0 or w >= src.width or h >= src.height) return 2;
+    // Small originals still need the Fit plane at their native size.
+    if (w == 0 or h == 0 or w > src.width or h > src.height) return 2;
     // Round the short edge to the nearest pixel at the requested long edge.
     const x = w * src.height;
     const y = h * src.width;
@@ -996,6 +1009,24 @@ pub const ProfileTables = struct {
     noise: preview.Curve.Projection,
 };
 
+// A weak matrix can shrink the colour differences in a Bayer mosaic
+// even in our wide working space. With white fixed, the determinant
+// measures the area gain away from grey. Bring it up to unity at most
+// one stop, without changing Y or the direction from D50.
+fn bayerColour(forward: *[9]f64) void {
+    const m = @import("perspective.zig").product(@import("dcp_matrix.zig").prophoto, forward.*);
+    const area = wb.determinant(m[0..3].*, m[3..6].*, m[6..9].*);
+    if (area <= 0 or area >= 1) return;
+    const gain = 1 / @sqrt(@max(0.25, area));
+    for ([_]usize{ 0, 6 }) |row| {
+        const white = forward[row] + forward[row + 1] + forward[row + 2];
+        for (0..3) |i| {
+            const grey = white * forward[3 + i];
+            forward[row + i] = grey + gain * (forward[row + i] - grey);
+        }
+    }
+}
+
 pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTables, output: []Linear, matrix: ?*[3]Linear) !sdr.Render {
     const response = &tables.tone;
     const calibration = if (frame.tuning) |record|
@@ -1015,12 +1046,24 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .rgba = &.{},
         .pixels = output,
         .width = frame.sensorWidth(),
-        .sensor = .{ .matrix_only = if (baseline > 0) .{ .soften_white = calibration.warm_cast } else .colour },
+        .sensor = .{
+            .matrix_only = if (baseline <= 0)
+                .colour
+            else if (frame.model == .dng) blk: {
+                // Ease the shoulder for small exposure offsets while keeping
+                // the same limit when most of the light comes from the gain.
+                const added = 1 - @exp2(-baseline);
+                // Fade in the shared channel gain and white recovery together
+                // over the first third of a stop. A tiny offset is still neutral.
+                break :blk .{ .dng = .{ .amount = added * @sqrt(added), .weight = @min(1, baseline * 3) } };
+            } else .{ .soften_white = calibration.warm_cast },
+        },
         .transform = try cameraTransform(frame, edits),
         .ramp = @exp2(baseline + edits.exposure_ev),
         .treatment = .prophoto,
         .response = response,
     };
+    if (frame.model == .dng and frame.model.dng == .bayer) bayerColour(&job.transform.forward);
     if (frame.linearPhone() and !edits.earlier_colour) {
         const phone = frame.model.iphone;
         if (phone.embedded) |field| {
@@ -1105,6 +1148,7 @@ fn readProfile(frame: *const Prepared, data: []const u8) !Profile {
     const p = try @import("dcp.zig").parse(data);
     const model = measured.cameras.get(frame.model).model;
     const supported = switch (frame.model) {
+        .dng => false,
         .r6 => |meta| std.ascii.eqlIgnoreCase(p.model, model) and sdr.supportsLook(p.name) and std.mem.eql(u8, p.calibration_signature, meta.cal.signature),
         .canon5d4, .zr => std.ascii.eqlIgnoreCase(p.model, model) and sdr.supportsLook(p.name),
         .q3 => sdr.q3ProfileV2(p),
@@ -1233,7 +1277,7 @@ fn render(frame: *const Prepared, job: sdr.Render, plus: bool, gain: f64) c_int 
         return sdr.finishHe(job.rgba, job.width, frame.he_iso, frame.input.imported);
     if (job.treatment != .monochrome or status != 0) return status;
     switch (frame.model) {
-        .r6, .canon5d4 => unreachable,
+        .r6, .canon5d4, .dng => unreachable,
         .gr3 => return sdr.finishGr3Mono(job.rgba, job.width, frame.iso, plus),
         .zr => return sdr.finishZrMono(job.rgba, job.width, frame.iso),
         .a7iv => |layout| if (frame.sony_mono) return sdr.finishSonyMono(job.rgba, job.width, layout == .lossless, plus),
@@ -1522,6 +1566,7 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
         .q3_detail_pass = q3_import or (frame.model == .q3 and frame.input.detail),
         .q3_weights = if (q3_import) @import("q3_detail.zig").sensorWeights(transform.forward, transform.neutral) catch null else null,
         .sensor = switch (frame.model) {
+            .dng => return 4,
             .r6 => .{ .r6 = patch },
             .canon5d4 => .{ .canon5d4 = if (!imported and selected != null) patch else null },
             .q3 => .{ .q3 = patch },
@@ -1908,6 +1953,7 @@ test "RAW dense exposure and white sweeps preserve lightness and neutral ramps a
     const profiles = [_]Treatment{ .standard, .colour, .monochrome, .embedded };
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .compressed }, .{ .a7iv = .lossless }, .zr, phone }) |model| {
         const name: []const u8 = switch (model) {
+            .dng => unreachable,
             .r6 => "Canon EOS R6 Mark III",
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -1990,6 +2036,7 @@ test "Monochrome gives an even patch the same grey in the preview and at full si
     defer allocator.free(out);
     for ([_]Model{ canon_5d, .q3, .gr3, .{ .a7iv = .compressed }, .{ .a7iv = .lossless }, .zr, phone }) |model| {
         const p = testProfile(switch (model) {
+            .dng => unreachable,
             .r6 => unreachable, // The next test, because its full size is fixed.
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -2357,6 +2404,7 @@ test "RAW slider edges render at both sizes and keep a warm ProRAW capture indep
     const size = @sizeOf(@TypeOf(out));
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .lossless }, .zr, phone, phone }, 0..) |model, i| {
         const name: []const u8 = switch (model) {
+            .dng => unreachable,
             .r6 => "Canon EOS R6 Mark III",
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -2770,6 +2818,7 @@ test "only Q3 previews average noisy colours in linear light after the point cur
     const settings = Settings{ .exposure_ev = 1, .develop = &.{ .contrast = 20 } };
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .lossless }, .zr, phone, five, six }) |model| {
         const p = testProfile(switch (model) {
+            .dng => unreachable,
             .r6 => "Canon EOS R6 Mark III",
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",

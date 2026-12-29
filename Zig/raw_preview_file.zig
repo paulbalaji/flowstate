@@ -132,6 +132,8 @@ const Codec = struct {
 pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_height: usize, buffer: ?[*]u8, size: usize) usize {
     // The header stores only one pair of matrices.
     if (f.tuning != null or f.estimated_start) return 0;
+    // This header cannot represent arbitrary illuminants or camera calibration.
+    if (f.model == .dng) return 0;
     if (!f.reduced or !f.input.built_in or f.source != null or native_width > 65535 or native_height > 65535) return 0;
     const map = if (f.model == .iphone) f.model.iphone.embedded else null;
     const end = @sizeOf(Header) + 6 * f.colour.averages.len;
@@ -193,9 +195,11 @@ pub export fn sg_raw_restore(ptr: [*]u8, len: usize, dims: *[4]usize) ?*raw.Prep
     if (len < end) return null;
     const body = std.enums.fromInt(measured.Body, h.body) orelse return null;
     if (measured.cameras.get(body).since > 1) return null;
+    if (body == .dng) return null;
     const f = allocator.create(raw.Prepared) catch return null;
     f.* = .{
         .model = switch (body) {
+            .dng => unreachable,
             .q3 => .q3,
             .gr3 => .gr3,
             .zr => .zr,

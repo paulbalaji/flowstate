@@ -1,0 +1,70 @@
+# RAW facts by format
+
+[Issue #127](https://github.com/paulbalaji/flowstate/issues/127). These are the layouts checked at 27a4724e. A tag on one body says nothing about another body or compression. “File” includes private records. “Table” includes constants and allowed layouts. “Measured” distinguishes fitted data and estimates from the current picture.
+
+| Format and checked body | Black and white | As Shot and camera matrix | Colour filter array | Crop and orientation | Noise | Lens |
+|---|---|---|---|---|---|---|
+| DNG, Leica Q3 | File levels checked against layout | File neutral and dual matrices | File Bayer, checked phase | File active area, default and centred user crop, TIFF rotation | Measured ISO curve and picture | File warp opcodes |
+| DNG, Ricoh GR III | File, common black and checked white span | File neutral and matrices | File Bayer, checked phase | File crop matched to three table entries, TIFF rotation | Optional file profile and measured ISO curve | No general lens solver |
+| DNG, iPhone 18 Pro | File linearisation and range checks by mode | File calibration, measured telephoto adjustment | Linear RGB has none, mosaic checks Bayer | File dimensions and rotation checked per layout | Optional file profile | File gain maps and warp where supported |
+| DNG, Canon conversions | File levels, R6 normal white reconstructed by table | File neutral, checked camera profile selection | File Bayer | File geometry checked against body, TIFF rotation | File profile or measured picture | Conversion metadata where recognised |
+| CR3, R6 Mark III | File ColorData v66, four blacks, normal and specular white | File gains, measured R6 II donor table | File CMP1 checked RGGB | File CDI1 matched to table, TIFF rotation | Measured ISO curve | File lens samples and correction records, fitted mapping |
+| CR2, 5D Mark IV | Measured masked pixels, table white 16383 | File ColorData v13 gains, measured spectral table | Table RGGB, reduced images already combined | File SensorInfo and AspectInfo checked against table, TIFF rotation | Measured ISO curve | File lens identity alone gives no calibrated correction |
+| NEF, ZR | File black checked at 1008, table white scaling | File balance, measured Z f donor table | File RGGB | Nikon crop record checked against four grids, TIFF rotation | Measured patches | Nikon lens and vignette records plus fitted mapping |
+| ARW, α7 IV | File 0x7310 and WhiteLevel checked against 12/14-bit table | File balance, measured spectral table | File Bayer checked | File rectangle checked against full and APS-C table, TIFF rotation | Measured ISO curve | File correction packets and measured lens scaling |
+
+Read Zig/raw_develop.zig alongside camera_profiles.zig and raw_noise.zig for precedence. The readers are dng_warp, gr3_dng, iphone_dng, iphone_mosaic, r6_mosaic, r6_identity, r6_container, cr2_ifd, zr_correct and arw2_input. Exposure offsets and lens fits are separate from sensor colour. ISO alone supplies neither.
+
+## Order for experiments
+
+Count distinct make and model strings with at least one CC0 file of each extension in the [raw.pixls.us index](https://raw.pixls.us/json/getrepository.php) on 27 December 2026. These are opportunities, not coverage.
+
+1. DNG (217). The file can supply the whole calibration. Check mandatory opcodes, colour, orientation and actual samples before accepting.
+2. ARW (98). Existing readers handle compressed, lossless and uncompressed. Check the crop and levels from the file, then source independent matrices. No assumption that every generation shares these tags.
+3. CR2 (98). Similar reach but ColorData revisions, margins, slices and reduced modes need more work.
+4. NEF (82). Separate compression families and private record versions first.
+5. CR3 (29). Check container layouts, calibration versions and compressed tiles independently.
+
+Proposed label for a file outside the checked cameras: “This camera hasn't been checked.” No new setting.
+
+## When to open a RAW
+
+| Group | What the reader finds | What happens |
+|---|---|---|
+| A | Missing or conflicting image directories, dimensions, offsets or counts. Unsupported storage, compression or sensor pattern. Truncated pixels, unsafe arithmetic or ambiguous packing. | Refuse and say why. Never retry a checked camera through another reader. |
+| B | Bad framing, orientation, levels, calibration, white balance, exposure, noise data or correction. Unexpected storage after the last row. | Keep each usable value. Replace only the damaged part with a neutral value, or skip that correction. Mark the decoded frame as estimated. Show one line under Profile. |
+| C | Unknown private tags, absent optional metadata with a defined default, optional instructions we can skip, storage beyond a complete JPEG. | Leave the picture alone. No notice. |
+
+Check bounds, types and counts before every read in all three groups. A bad pixel offset stops the decode. A bad offset to a crop leaves the full active image. A damaged instruction length ends that list because the next instruction cannot be located safely.
+
+## DNG admission and evidence
+
+The existing checked readers take precedence. If none recognises a layout, `sg_raw_prepare` can use `Zig/dng_reader.zig` for a DNG with one full-size image. A file naming a checked camera cannot retry through this reader. The saved preview header lacks the full calibration, so generic DNGs bypass that cache. The returned handle owns its samples and calibration. Develop and export share the built-in profile stages. No external camera profile, sensitivity-based exposure correction or substitute preview is used.
+
+- Try the full calibration, then a single valid matrix. Keep the recorded white where possible. Otherwise use daylight. With no usable matrix, use the measured sensor mean for Bayer or linear sRGB primaries for RGB. An estimated start never changes the file or the Exposure slider.
+- Apply the default crop within the active area. Apply the fractional user crop within that result, before rotation. For a missing white level use the code range. Zero black and zero file exposure are the defaults.
+- Subtract the site or RGB triplet and its row and column deltas at the active origin. Divide by white minus the highest combined black on each sample plane (DNG 1.7.1 p. 99). Bayer has one plane.
+- Follow LONG and IFD pointers to the full-size image ([TIFF Technical Notes, SubIFDs](https://www.alternatiff.com/resources/TIFFPM6.pdf), pp. 4–5). Support rectangular Bayer and interleaved linear RGB, strips or tiles. Uncompressed packed samples start on a new byte each row. Lossless JPEG support depends on frame layout, predictor and tables. Interleaved RGB scans can restart on whole rows. Each interval resets prediction and must end with valid padding and the expected marker (T.81 Annex H). Lossy JPEG and JPEG XL use the native RGB sample provider. Use the last linearisation value for codes beyond a short table. Ignore an empty table. Apply valid corrections in order, including the per-channel polynomials in lossy conversions.
+- Lossless JPEG predicts before white clipping ([T.81 Annex H](https://www.w3.org/Graphics/JPEG/itu-t81.pdf#page=138), pp. 138–140). Preserve 16-bit sums for linear RGB. Refuse negative or overflowing sums in narrower scans. At 16 bits use modulo 65536. A category 16 difference has no amplitude in DNG 1.1 onwards. DNG 1.0 records sixteen amplitude bits instead (DNG 1.7.1 pp. 123–124). The two-table mosaic reader checks dimensions against each strip or tile, including rectangular tiles. For a complete 16-bit DNG 1.1 or newer mosaic scan it accepts up to seven trailing zero bits as well as the usual one bits. Only DNG 1.0 may end a byte-aligned scan with a single stuffed all-ones fill byte. A two-component 14-bit strip can include storage after the JPEG end marker. Only bytes through that marker belong to the image.
+- Apply valid gain maps in list order before linearisation, on the linear active image or after demosaicing. Skip invalid maps. Mark a skipped required map as an estimate. A deferred projection ends the supported sequence.
+- For Bayer mosaics on the general path, Colour limits the loss of colour separation when the balanced camera matrix contracts chromatic area in linear ProPhoto. Scale differences from D50 at constant Y towards unit area gain, by at most a factor of two. This is a rendering choice, not a correction to DNG metadata. Linear RGB may already be in a display space and skips it.
+- Add the profile offset to the file exposure (DNG 1.7.1 pp. 36–37 and 63). For a positive sum, roll off the brightest channel before the tone curve. Apply the resulting gain to all three channels so bright colours keep their proportions. Fade in that gain and white recovery together over the first third of a stop so a small positive offset cannot switch the colour of a sky. Above white, use relative channel spread as well as the absolute difference so exposure does not turn small casts into coloured flecks. Zero and negative sums keep the usual Colour response.
+- Compare the file’s read noise with the measured image. If the read variance alone exceeds the estimated total variance at white on every channel, use the estimate to avoid filtering away real colour.
+- Use the declared strip offset. For ambiguous uncompressed data, compare same-colour neighbours with more distant samples of that colour. Require a clear winner across the possible readings. Never extend a short strip.
+- Limits include 100 million pixels, unsigned samples, Bayer or interleaved linear RGB and supported compression. Monochrome and X-Trans need their own reconstruction. A camera name is never evidence of colour accuracy.
+
+### Sample checks
+
+From the [public repository](https://raw.pixls.us/), 43 of 48 CC0 files opened, covering 40 distinct cameras from 16 makers. These were inspection files. No colour tuning. Four conversions of the Canon EOS 5D Mark III count once. The uncompressed and lossless RGB pair (1031 and 1032) gave identical prepared pixel hashes. Both lossy conversions (1023 and 1033) opened. The general JPEG XL check used a synthetic RGB tile. It does not verify a new camera.
+
+The five refusals were a monochrome Leica (974), invalid orientation 9 (1110), a fractional user crop (1265), exposure 0/0 (2055) and a short strip (5140). Nine opened images had no usable preview. Inspect Colour at 768 pixels against each available preview. All 34 pairs had the strongest brightness correlation upright. No visible sensor border. The Pixel 3a golf ball lost yellow saturation, the Lumia waterfall was darker and the DJI skyline was brighter. A camera preview is a separate rendering.
+
+Compare 15 × 15 pixel patch medians against the [post-2014 Classic chart](https://raw.githubusercontent.com/colour-science/colour/develop/colour/characterisation/datasets/colour_checkers/chromaticity_coordinates.py) in D50 Lab, As Shot, with no exposure fitting. Count only coloured patches in the hue column. Chart editions and lighting are uncertain.
+
+| File | Camera | Colour patches | Mean absolute hue error (degrees) | Grey patches | Maximum grey C* |
+|---|---|---:|---:|---:|---:|
+| 1376 | Pentax K-3 II | 18 | 3.46 | 6 | 3.4 |
+| 2835 | Apple iPhone 8, partial chart | 14 | 4.15 | 4 | 6.5 |
+| 4169 | Raspberry Pi IMX477 | 18 | 14.69 | 6 | 24.4 |
+
+The iPhone greys are warm. The Pi chart is blue with clipped highlights. Neither establishes neutral colour. A file opening does not verify its white balance, lens corrections or Lightroom parity.
