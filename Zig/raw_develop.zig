@@ -520,7 +520,11 @@ fn colourCalibration(frame: *const Prepared) !?chroma.Calibration {
     const t = try cameraTransform(frame, .{ .earlier_camera = true });
     var weights: [3]f32 = undefined;
     for (&weights, 0..) |*v, i| v.* = @floatCast(t.forward[3 + i] / t.neutral[i]);
-    return chroma.Calibration.init(model, weights, t.neutral, frame.iso);
+    var cal = chroma.Calibration.init(model, weights, t.neutral, frame.iso) orelse return null;
+    // Sparse red and blue sites leave colour speckles even when the
+    // interpolated frame measures below the Bayer shot-noise threshold.
+    if (frame.model == .raf) cal.visible = 1;
+    return cal;
 }
 
 fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize) c_int {
@@ -2529,6 +2533,23 @@ test "R6 specular headroom lifts grey and keeps bright steps distinct" {
     try std.testing.expect(image[0][1] > original[0][1]);
     try std.testing.expect(image[1][1] < image[2][1]);
     try std.testing.expectEqual(original[2], image[2]);
+}
+
+test "estimated RAF keeps Colour Noise active on low ISO speckles" {
+    var samples: [64 * 64]Camera = @splat(@splat(12000));
+    const spot = 32 * 64 + 32;
+    samples[spot][2] += 200;
+    var frame = testFrame(.raf, &samples, 64);
+    frame.camera_profile = measured.all_sensors;
+    frame.estimated_start = true;
+    frame.iso = 160;
+    frame.noise = .{ .a = @splat(1.4e-5), .b = @splat(1e-8) };
+    const cal = (try colourCalibration(&frame)).?;
+    const filtered = try chroma.apply(std.testing.allocator, &samples, 64, &cal, &.{ .chroma = 25 }, null);
+    try std.testing.expect(filtered != null);
+    defer std.testing.allocator.free(filtered.?);
+    const pixel = filtered.?[spot];
+    try std.testing.expect(pixel[2] < pixel[1] + 50);
 }
 
 test "estimated RAF red moves away from pink and grey stays neutral" {
