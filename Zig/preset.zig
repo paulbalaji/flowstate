@@ -806,7 +806,7 @@ test "Auto Sync deletion keeps an unrelated gradient from another preset without
     try std.testing.expect(edit.sg_masks_active(sky.edits.masks));
     try std.testing.expect(edit.sg_masks_active(side.edits.masks));
     var result: ?*@import("masks.zig").Set = null;
-    try std.testing.expectEqual(0, edit.sg_masks_sync(side.edits.masks, sky.edits.masks, null, &result));
+    try std.testing.expectEqual(0, edit.sg_masks_sync(side.edits.masks, sky.edits.masks, null, false, null, &result));
     defer @import("mask_record.zig").sg_masks_release(result);
     try std.testing.expectEqual(1, edit.sg_masks_count(result));
     try std.testing.expectEqualStrings("Side", result.?.masks[0].name);
