@@ -1004,7 +1004,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     }
     let moved = root.appending(path: "moved.jpg")
     try Data([2]).write(to: moved)
-    try writer.relink(edited, to: moved)
+    _ = try writer.relinkForCheck(edited, to: moved)
     try writer.save([workspacePhoto(second.url, bytes: Data([2]))])
     let located = try Library(catalogue: Catalogue.project(reuse, cache: root))
     guard located.upgrade?.slots == [0], located.photos.first?.url == moved.resolvingSymlinksInPath() else {
