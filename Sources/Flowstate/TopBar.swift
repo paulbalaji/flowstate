@@ -79,7 +79,7 @@ struct BelowTopBar<Content: View>: View {
                 content(onBar).frame(maxWidth: .infinity, maxHeight: .infinity)
             }.ignoresSafeArea(edges: .top)
         }
-        .background(appearance.frame.background.ignoresSafeArea())
+        .background { WorkspaceLight(projects: projects, appearance: appearance) }
     }
 }
 
@@ -144,7 +144,7 @@ struct TopBar: View {
                 if appearance == .dark { Hairline().allowsHitTesting(false) }
             }
         }
-        .modifier(PanelSurface(appearance: appearance))
+        .modifier(PanelSurface(appearance: appearance, edge: .top))
         .padding(.horizontal, appearance.frame.edge)
     }
 

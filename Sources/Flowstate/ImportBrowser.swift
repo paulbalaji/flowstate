@@ -11,6 +11,7 @@ extension URL {
 /// A single-level browser. Only an explicit choice writes the binding, even
 /// when the photographer chooses the directory already on screen.
 struct ImportBrowser: View {
+    @Environment(\.workspaceAppearance) private var appearance
     @Binding var folder: URL
     let title: String
     // Locate also needs a way to confirm the initial directory.
@@ -106,7 +107,7 @@ struct ImportBrowser: View {
                 .accessibilityLabel(other == nil ? "Choose other folder…" : "Choose files…")
                 .help(other == nil ? "Choose or create a folder" : "Choose files or folders. Press ⇧⌘G in the chooser to type a path.")
         }
-        .frame(idealWidth: 220, maxHeight: .infinity).background(Color.panel)
+        .frame(idealWidth: 220, maxHeight: .infinity).background(appearance == .dark ? Color.panel : .clear)
         .task(id: revision) {
             let roots = await mounted()
             guard !Task.isCancelled else { return }

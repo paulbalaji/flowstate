@@ -547,7 +547,7 @@ struct Workspace: View {
         return VStack(spacing: frame.gap) {
             HStack(spacing: layout.gap) {
                 if layout.left > 0 {
-                    leftPanel(layout).modifier(PanelSurface(appearance: appearance, overPhoto: overPhoto))
+                    leftPanel(layout).modifier(PanelSurface(appearance: appearance, overPhoto: overPhoto, edge: .leading))
                         .padding(.leading, frame.edge).focusSection().zIndex(1)
                 }
                 VStack(spacing: 0) {
@@ -564,11 +564,20 @@ struct Workspace: View {
                     }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background {
-                            if appearance != .dark && !overPhoto {
+                            if appearance != .dark && !(overPhoto && appearance == .islands) {
                                 RoundedRectangle(cornerRadius: frame.radius, style: .continuous)
                                     .fill(backdrop)
-                                    .padding(.horizontal, frame.gap - layout.gap)
-                                    .padding(.bottom, state.toolbar ? frame.gap : 0)
+                                    .padding(.horizontal, overPhoto ? 0 : frame.gap - layout.gap)
+                                    .padding(.bottom, state.toolbar && !overPhoto ? frame.gap : 0)
+                            }
+                        }
+                        .overlay {
+                            if appearance == .shell {
+                                RoundedRectangle(cornerRadius: frame.radius, style: .continuous)
+                                    .strokeBorder(.white.opacity(0.65), lineWidth: 1)
+                                    .padding(.horizontal, overPhoto ? 0 : frame.gap - layout.gap)
+                                    .padding(.bottom, state.toolbar && !overPhoto ? frame.gap : 0)
+                                    .allowsHitTesting(false)
                             }
                         }
                         .onGeometryChange(for: CGSize.self) { $0.size } action: { stageSize = $0 }
@@ -606,7 +615,7 @@ struct Workspace: View {
                             selectedAdjustment = AdjustmentTarget(name: name, value: value, scale: SliderScale(range, digits: digits))
                         })
                         .frame(width: layout.right - frame.edge)
-                        .modifier(PanelSurface(appearance: appearance, overPhoto: overPhoto))
+                        .modifier(PanelSurface(appearance: appearance, overPhoto: overPhoto, edge: .trailing))
                         .padding(.trailing, frame.edge).focusSection()
                 }
             }
@@ -615,12 +624,12 @@ struct Workspace: View {
                     status.padding(.horizontal, Style.edge).frame(height: layout.statusHeight)
                     if state.strip, lib.current != nil { filmstrip(layout) }
                 }
-                .modifier(PanelSurface(appearance: appearance, overPhoto: overPhoto, dark: .well))
+                .modifier(PanelSurface(appearance: appearance, overPhoto: overPhoto, dark: .well, edge: .bottom))
                 .padding(.horizontal, frame.edge)
             }
         }
         .padding(.vertical, frame.edge)
-        .background(appearance == .dark ? Color.well : overPhoto ? backdrop : .clear)
+        .background(appearance == .dark ? Color.well : overPhoto && appearance == .islands ? backdrop : .clear)
         .clipped()
     }
 
@@ -724,7 +733,13 @@ struct Workspace: View {
             .modifier(PanelSurface(appearance: appearance, overPhoto: overPhoto))
         }
         .buttonStyle(ToolButtonStyle()).font(.system(size: Style.body)).controlSize(.small)
-        .background(appearance == .dark ? Color.panel : .clear)
+        .background {
+            if appearance == .dark { Color.panel }
+            else if appearance == .glow {
+                RoundedRectangle(cornerRadius: appearance.frame.radius, style: .continuous)
+                    .fill(appearance.frame.background)
+            }
+        }
     }
 
     private var scopeTitle: String { lib.scope.title }
@@ -918,6 +933,8 @@ struct Workspace: View {
                         }
                     }
                 }
+                .clipShape(RoundedRectangle(cornerRadius: overPhoto && appearance != .islands ? appearance.frame.radius : 0, style: .continuous)
+                    .inset(by: overPhoto && appearance == .islands ? -max(stageSize.width, stageSize.height) : 0))
                 .padding(.horizontal, state.full || overPhoto ? 0 : appearance.frame.photoInset.width)
                 .padding(.vertical, state.full || overPhoto ? 0 : appearance.frame.photoInset.height)
                 .contentShape(Rectangle())
@@ -1003,7 +1020,7 @@ struct Workspace: View {
             ScrollViewReader { scroll in
                 ScrollView { PresetPanel(lib: lib, scroll: scroll, session: session) }
             }
-            .padding(.horizontal, Style.edge).frame(width: layout.left).modifier(PanelSurface(appearance: choice))
+            .padding(.horizontal, Style.edge).frame(width: layout.left).modifier(PanelSurface(appearance: choice, edge: .leading))
             VStack(spacing: 0) {
                 PresetTrialBar(lib: lib, session: session)
                 grid(session.items, session: session).background(backdrop)

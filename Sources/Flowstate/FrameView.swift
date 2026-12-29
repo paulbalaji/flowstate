@@ -125,6 +125,7 @@ private struct DevelopPhoto: View {
     let openingIn: Library?
     let plate: String?
     @Environment(\.displayScale) private var scale
+    @Environment(\.workspaceAppearance) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var start: CGPoint?
     @ViewState private var native: CGSize?
@@ -212,8 +213,11 @@ private struct DevelopPhoto: View {
                         .frame(width: visible.width, height: visible.height)
                         .background(alignment: .topLeading) {
                             if let underPanels, zoom > 0 {
-                                PanelPhoto(engine: engine, photo: underPanels, dimensions: dimensions, pixels: pixels, factor: factor)
-                                    .allowsHitTesting(false)
+                                if appearance == .islands {
+                                    PanelPhoto(engine: engine, photo: underPanels, dimensions: dimensions, pixels: pixels, factor: factor)
+                                        .allowsHitTesting(false)
+                                }
+                                Color.clear.allowsHitTesting(false)
                                     .onChange(of: pixels.applying(CGAffineTransform(scaleX: 1 / dimensions.width, y: 1 / dimensions.height)),
                                               initial: true) { _, region in visibleRegion.wrappedValue = region }
                             }

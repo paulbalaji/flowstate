@@ -269,7 +269,7 @@ struct ImportWorkspace: View {
                 }
             }.padding(.horizontal, Style.edge).frame(height: 40)
         }
-        .background(Color.panel)
+        .background(appearance == .dark ? Color.panel : .clear)
         .task(id: destination) {
             free = nil
             guard let destination else { return }
@@ -380,14 +380,14 @@ struct ImportWorkspace: View {
                         .buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).padding(.bottom, Style.edge)
                         .accessibilityLabel("Import Lightroom Catalogue…")
                 }
-                .frame(width: min(220, max(176, area.size.width * 0.16))).modifier(PanelSurface(appearance: appearance))
+                .frame(width: min(220, max(176, area.size.width * 0.16))).modifier(PanelSurface(appearance: appearance, edge: .leading))
                 if draft.roots.isEmpty && draft.message == nil {
                     empty(area.size.height - 2 * appearance.frame.edge).modifier(PanelSurface(appearance: appearance, dark: .clear))
                 } else {
                     ImportGrid(selection: selection, project: projects.title, checking: draft.checking)
                         .modifier(PanelSurface(appearance: appearance, dark: .well, neutral: true))
                     settings(area.size.height - 2 * appearance.frame.edge).frame(width: min(310, max(260, area.size.width * 0.24)))
-                        .modifier(PanelSurface(appearance: appearance))
+                        .modifier(PanelSurface(appearance: appearance, edge: .trailing))
                 }
             }.padding(appearance.frame.edge)
         }

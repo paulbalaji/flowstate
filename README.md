@@ -181,7 +181,7 @@ On the photo or in the grid, Tab hides the side panels and Shift-Tab hides all p
 
 Use the arrow keys on a focused slider, with Shift for larger steps or Option for fine adjustments. Press Esc or ⌘Z to cancel a drag on a slider, the tone curve or a colour wheel. After a drag or a change of photo, Left and Right move between photos again. Space opens Loupe or toggles zoom, even on a focused slider.
 
-Choose **View → Appearance → Islands** or use **Settings** to separate the panels throughout the app. At Fit the background is one even shade. Zoom in while developing a photo and the Navigator outlines the area in view. A preview continues behind the panels. The choice stays on this Mac and leaves photos and exports alone. **Dark** is the default.
+Choose **View → Appearance** or open **Settings**. **Dark** is the default. **Islands** separates the panels on even grey and continues the photo behind them when you zoom in. **Shell** puts the controls on one soft frame. **Glow** picks up the colours of the photo along the inside edges of the panels. In all three, the Navigator outlines the area in view when you zoom in to develop a photo. The choice stays on this Mac and leaves photos and exports alone.
 
 F shows the photo full view and F6 to F8 toggle the filmstrip, left and right panels. Option-Tab and Option-Shift-Tab hide panels from anywhere except a text field. Right-click the photo in Loupe or Develop to change the **Background Colour** from Darker Grey. VoiceOver can adjust sliders, colour wheels and tone curves. See the [full shortcut list](docs/lightroom-coverage.md#mac-shortcuts).
 

@@ -33,7 +33,7 @@ struct Wall: View {
                 }.modifier(PanelSurface(appearance: appearance, neutral: true))
                 if appearance == .dark { Hairline() }
                 tools.focused($onButton).padding(.horizontal, 2 * Self.edge).frame(height: Self.footer - 2)
-                    .modifier(PanelSurface(appearance: appearance))
+                    .modifier(PanelSurface(appearance: appearance, edge: .bottom))
             }
             .background(appearance == .dark ? Color.panel : .clear)
             .background(WorkspaceKeys(focus: keyboard, presenting: false, suspendHover: {}) { press($0, layout) })
