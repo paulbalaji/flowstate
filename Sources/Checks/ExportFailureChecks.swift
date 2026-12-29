@@ -106,6 +106,16 @@ extension Checks {
             file += time
             file += le(0)
             file += Array("2026:05:01 10:00:00".utf8) + [0]
+            // A small uncompressed thumbnail for Add to read before Develop.
+            rows.append([2, 1, 3, 0] + le(3) + le(file.count))
+            file += [8, 0, 8, 0, 8, 0]
+            let preview = file.count
+            file += [UInt8](repeating: 128, count: 160 * 120 * 3)
+            for (tag, value) in [(256, 160), (257, 120), (259, 1), (262, 2), (273, preview),
+                                 (277, 3), (278, 120), (279, 160 * 120 * 3), (284, 1)] {
+                let type: UInt8 = tag == 273 || tag == 279 ? 4 : 3
+                rows.append([UInt8(tag - 256), 1, type, 0] + le(1) + le(value))
+            }
             file.replaceSubrange(4..<8, with: le(file.count))
             file += [UInt8(rows.count), 0] + rows.sorted { ($0[1], $0[0]) < ($1[1], $1[0]) }.joined() + le(0)
             let start = file.count, counts = [0, 2, 3, 1, 1, 1, 1, 1, 1, 1, 1, 2, 0, 0, 0, 0]
