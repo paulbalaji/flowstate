@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- At 100% and 200% on a RAW, linear and radial gradients keep fine detail while you adjust Exposure, colour, Texture or Sharpness, unless another edit needs the whole photo.
 - At 100% and 200%, you can see the full detail of a RAW while dragging Grain or Colour Noise. Noise Reduction also keeps its detail at 200% once the area is ready.
 - Dragging sliders at 100% or 200% uses less memory when you move quickly between RAW photos.
 - Adjustments respond faster at Fit on an open RAW with a saved brush stroke. With all masks off, full-size renders can also skip replaying the strokes.

@@ -870,9 +870,20 @@ test "live sections follow a crop, a turn and Transform with every control that 
     defer std.testing.allocator.free(patch);
     const live = preview.sg_preview_region(&frame, rect) orelse return error.Metal;
     defer preview.sg_preview_release(live);
+    const m = @import("masks.zig");
+    const gradient = m.Component{ .shape = .{ .linear = .{ .start = .{ 0.1, 0.1 }, .end = .{ 0.28, 0.4 } } } };
+    var mask = try m.Set.init(&.{.{ .components = &.{gradient}, .edits = .{ .exposure = 1 } }});
+    defer mask.deinit();
+    var spatial = try m.Set.init(&.{.{ .components = &.{gradient}, .edits = .{ .texture = 50, .sharpness = 70 } }});
+    defer spatial.deinit();
+    var wide = try m.Set.init(&.{.{ .components = &.{gradient}, .edits = .{ .highlights = -40 } }});
+    defer wide.deinit();
     // One preview serves the whole drag, so every step has to load what it needs.
     for ([_]d.Settings{
         .{},
+        .{ .masks = &mask },
+        .{ .masks = &spatial },
+        .{ .masks = &mask, .turns = 1, .sharpen = 35 },
         .{ .contrast = 30, .saturation = -20 },
         .{ .crop = .{ 0.1, 0.12, 0.9, 0.88 }, .straighten = 4 },
         .{ .crop = .{ 0.1, 0.12, 0.9, 0.88 }, .straighten = 4, .contrast = 40, .texture = 30, .sharpen = 60 },
@@ -895,7 +906,7 @@ test "live sections follow a crop, a turn and Transform with every control that 
         }
     }
     // These need the whole photo. Never guess them from a section.
-    for ([_]d.Settings{ .{ .highlights = 1 }, .{ .shadows = 1 }, .{ .clarity = 1 }, .{ .dehaze = 1 }, .{ .luminance = 1 }, .{ .chroma = 1 } }) |edits| {
+    for ([_]d.Settings{ .{ .highlights = 1 }, .{ .shadows = 1 }, .{ .clarity = 1 }, .{ .dehaze = 1 }, .{ .luminance = 1 }, .{ .chroma = 1 }, .{ .masks = &wide } }) |edits| {
         var seconds: f64 = undefined;
         try std.testing.expect(!preview.sg_preview_local(&edits) and preview.sg_preview_render(live, &.{ .develop = &edits }, &seconds) == null);
     }

@@ -12,6 +12,7 @@ const Packet = extern struct {
     flags: u32 = 0, // Slider bits in the header and at the start of a mask, inversion elsewhere.
     clarity_signs: u32 = 0,
     values: [17]f32 = @splat(0),
+    origin: [2]u32 = @splat(0),
 };
 const pages = std.heap.page_allocator;
 pub const Commands = struct {
