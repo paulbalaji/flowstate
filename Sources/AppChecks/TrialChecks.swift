@@ -286,7 +286,7 @@ private func transformPreset(_ root: URL, _ name: String, _ attributes: String) 
         throw Failure("Try hid a Transform omission: \(session.partial ?? "none")")
     }
     try grouped(undo) { try applyTrialAndWait(lib) }
-    let saved = try lib.catalogue.load()
+    let saved = try lib.catalogue.savedPhotos()
     let scales = saved.map { $0.edits.finishing?.scale ?? 100 }, exposures = saved.map(\.edits.exposure)
     let result = "scales \(scales), exposures \(exposures), status “\(lib.status)”, checking \(session.checking)"
     guard lib.presetTrial == nil else { throw Failure("Transform Apply left Try open: \(result)") }
@@ -314,7 +314,7 @@ private func transformPreset(_ root: URL, _ name: String, _ attributes: String) 
             try stage.click("Paste")
         }
         try nextTurn("Saved \(action)")
-        guard try lib.catalogue.load().map(\.edits) == saved.map(\.edits), lib.status.contains("left out"),
+        guard try lib.catalogue.savedPhotos().map(\.edits) == saved.map(\.edits), lib.status.contains("left out"),
               lib.status.contains("001.jpg"), lib.status.contains("003.jpg") == (action == "Sync…") else {
             throw Failure("\(action) on a turned photo: \(lib.status)")
         }
