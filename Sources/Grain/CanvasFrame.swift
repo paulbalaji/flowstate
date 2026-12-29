@@ -14,7 +14,8 @@ package final class CanvasFrame: @unchecked Sendable {
     package var width: Int { texture.width }
     package var height: Int { texture.height }
 
-    final class Renderer {
+    // Frames share the queue and pipeline states. Each draw makes its own command buffer.
+    final class Renderer: Sendable {
         let queue: MTLCommandQueue
         let pipeline: MTLRenderPipelineState
         let histogram: MTLComputePipelineState
