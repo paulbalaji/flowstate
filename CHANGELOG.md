@@ -29,7 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Updating a project keeps the selected photo and target collection. If interrupted, flowstate reuses a matching backup and shows the update notice again until you dismiss it.
+- Updating a project keeps the selected photo and target collection. If interrupted, flowstate reuses a matching backup and shows the update notice again until you dismiss it. Removing a photo no longer stops the project reopening, and **After update** includes ProRAW photos verified later.
 - With the original offline, Loupe can show a brushed JPEG saved only in Grid. If there’s no saved picture with the strokes, Loupe explains how to see them.
 - At Fit, Develop now shows the same sharpening as the export once you stop adjusting a RAW photo.
 - After you dismiss an error, you can keep typing straight away in Search, collection and preset names, and photo credits and keywords. The keys no longer flag or rate the photo.

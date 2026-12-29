@@ -958,9 +958,32 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     if updated.current != second.id || updated.targetCollection != "Print" { lost.append("selection or target") }
     if next.upgrade?.backup != updated.upgrade?.backup || next.upgrade?.slots != [1] { lost.append("notice") }
     guard lost.isEmpty else { throw Failure("Interrupted update lost " + lost.joined(separator: ", ")) }
-    next.showUpdated()
-    guard next.visible.map(\.id) == [second.id] else { throw Failure("Lost After update") }
-    guard try open().upgrade == nil else { throw Failure("Dismissed update came back") }
+    // Another build with the same rendering version can remove a photo before dismissal.
+    _ = try Catalogue.project(file, cache: root).remove([first])
+    let reopened = try open()
+    guard reopened.upgrade?.slots == [0] else { throw Failure("Review points to the wrong photo") }
+    reopened.showUpdated()
+    guard reopened.visible.map(\.id) == [second.id] else { throw Failure("Lost After update") }
+    let restarted = try open()
+    guard restarted.upgrade == nil, restarted.current == second.id, restarted.targetCollection == "Print" else {
+        throw Failure("Interrupted dismissal lost the previous selection or target, or restored the notice")
+    }
+
+    // Verification can be saved after the notice, even by a build that does not know about it.
+    let late = root.appending(path: "LatePhone.flowstate")
+    var phone = try workspacePhoto(root.appending(path: "later.dng"), bytes: Data([3]), camera: "iPhone 18 Pro", version: 6)
+    phone.edits = phone.initialEdits
+    try Catalogue.project(late, cache: root, create: true, rendering: 6).save([phone])
+    let db = try Catalogue.project(late, cache: root)
+    guard var pending = try db.loadUpdated().first, pending.pendingPhoneColour, db.upgrade?.count == 0 else {
+        throw Failure("Expected an unverified phone photo")
+    }
+    pending.resolveColour(true)
+    try db.save([pending])
+    let verified = try Library(catalogue: Catalogue.project(late, cache: root))
+    guard verified.upgrade?.slots == [0], verified.upgrade?.changedRAW[phone.displayCamera] == 1 else {
+        throw Failure("Lost the verified ProRAW from After update")
+    }
 }
 
 @MainActor private func checkUpdatedPhotos(_ root: URL) throws {

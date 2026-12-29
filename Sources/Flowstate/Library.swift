@@ -855,6 +855,8 @@ final class Library {
 
     private func dismissUpgrade() {
         do {
+            // The previous version’s position is reachable only through this notice.
+            savePosition()
             try catalogue.dismissUpgrade()
             upgrade = nil
         } catch { self.error = error.localizedDescription }
@@ -1568,7 +1570,10 @@ final class Library {
         try catalogue.save(changes)
         for (slot, photo) in zip(slots, changes) {
             photos[slot] = photo
-            if photo.changedPhoneColour { model.updated.insert(slot) }
+            if photo.changedPhoneColour {
+                model.updated.insert(slot)
+                upgrade?.include(photo, at: slot)
+            }
         }
         index(changed: slots)
     }

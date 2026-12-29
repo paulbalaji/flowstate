@@ -426,14 +426,44 @@ package final class Catalogue {
     }
 
     private var schemaBackup: URL?
-    package struct Upgrade: Codable {
+    // A project can lose or gain photos while the notice is pending.
+    // Only the open workspace uses positions and camera counts.
+    package struct UpdateNotice: Codable {
+        let previous: Int
+        let affected, rawReview, pendingColour: Set<Photo.ID>
+        let backup: URL
+    }
+
+    package struct Upgrade {
         package let previous: Int
-        package let slots: Set<Int>
-        package let rawReview: Set<Int>
-        package let changedRAW: [String: Int]
-        package let uncertainRAW: [String: Int]
+        package private(set) var slots = Set<Int>()
+        package private(set) var rawReview = Set<Int>()
+        package private(set) var changedRAW = [String: Int]()
+        package private(set) var uncertainRAW = [String: Int]()
         package let backup: URL
         package var count: Int { slots.count }
+
+        init(_ notice: UpdateNotice, photos: [Photo]) {
+            previous = notice.previous
+            backup = notice.backup
+            for (slot, photo) in photos.enumerated() {
+                let id = photo.id
+                if notice.rawReview.contains(id) {
+                    rawReview.insert(slot)
+                    let camera = photo.displayCamera
+                    uncertainRAW[camera.isEmpty ? "Unknown camera" : camera, default: 0] += 1
+                }
+                if notice.affected.contains(id) || notice.pendingColour.contains(id) && photo.changedPhoneColour {
+                    include(photo, at: slot)
+                }
+            }
+        }
+
+        package mutating func include(_ photo: Photo, at slot: Int) {
+            if slots.insert(slot).inserted, photo.isRaw, !rawReview.contains(slot) {
+                changedRAW[photo.displayCamera, default: 0] += 1
+            }
+        }
     }
     package private(set) var upgrade: Upgrade?
 
@@ -586,8 +616,8 @@ package final class Catalogue {
         upgrade = nil
         var photos = [Photo](), changes = [Photo]()
         var previous = 1
-        var affected = Set<Int>(), formerPairs = Set<PathKey>(), rawReview = Set<Int>()
-        var changedRAW = [String: Int](), uncertainRAW = [String: Int]()
+        var affected = Set<Photo.ID>(), rawReview = Set<Photo.ID>(), pendingColour = Set<Photo.ID>()
+        var formerPairs = Set<PathKey>()
         var checked = Set<String>(), colour = [String: Bool]()
         let reductions = RawPreviews(previews)
         try readPhotos { original, record in
@@ -599,8 +629,7 @@ package final class Catalogue {
                     if photo.isRaw {
                         let model = photo.camera.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !sg_known_raw(model.uppercased(), photo.format) {
-                            rawReview.insert(photos.count)
-                            uncertainRAW[model.isEmpty ? "Unknown camera" : photo.displayCamera, default: 0] += 1
+                            rawReview.insert(photo.id)
                         }
                     }
                     let fields = try JSONSerialization.jsonObject(with: record) as? [String: Any]
@@ -619,10 +648,10 @@ package final class Catalogue {
                         colour[photo.digest] = reductions.phoneColour(photo)
                     }
                     photo.proRAWColour = colour[photo.digest]
+                    if photo.proRAWColour == nil { pendingColour.insert(photo.id) }
                 }
                 if Rendering.changes(photo, profile: profile, to: rendering) {
-                    affected.insert(photos.count)
-                    if photo.isRaw, !rawReview.contains(photos.count) { changedRAW[photo.displayCamera, default: 0] += 1 }
+                    affected.insert(photo.id)
                 }
                 photo.updateRendering(to: rendering, previousProfile: profile)
                 changes.append(photo)
@@ -631,24 +660,21 @@ package final class Catalogue {
         }
         if !changes.isEmpty {
             if !formerPairs.isEmpty {
-                for (slot, item) in photos.enumerated() where item.virtualCopy == nil && item.isJPEG &&
+                for item in photos where item.virtualCopy == nil && item.isJPEG &&
                     formerPairs.contains(PathKey(item.url.deletingPathExtension().path)) {
-                    affected.insert(slot)
+                    affected.insert(item.id)
                 }
             }
             let backup = try schemaBackup ?? backupBeforeUpdate(to: rendering)
-            let notice = Upgrade(previous: previous, slots: affected, rawReview: rawReview, changedRAW: changedRAW,
-                                 uncertainRAW: uncertainRAW, backup: backup)
+            let notice = UpdateNotice(previous: previous, affected: affected, rawReview: rawReview,
+                                      pendingColour: pendingColour, backup: backup)
             try save(changes, notice: notice)
-            upgrade = notice
+            upgrade = Upgrade(notice, photos: photos)
         } else {
             guard let rows = sg_catalogue_update_notice(db) else { throw failure() }
             defer { sg_catalogue_rows_close(rows) }
             if let data = try next(rows) {
-                let notice = try JSONDecoder().decode(Upgrade.self, from: data)
-                guard notice.slots.allSatisfy(photos.indices.contains), notice.rawReview.allSatisfy(photos.indices.contains)
-                else { throw Failure("Cannot read the list of photos affected by the update.") }
-                upgrade = notice
+                upgrade = Upgrade(try JSONDecoder().decode(UpdateNotice.self, from: data), photos: photos)
             }
         }
         closeInBackground = true
@@ -835,7 +861,7 @@ package final class Catalogue {
         try check(sg_catalogue_commit(db))
     }
 
-    package func save(_ photos: [Photo], admission pending: String? = nil, notice: Upgrade? = nil) throws {
+    package func save(_ photos: [Photo], admission pending: String? = nil, notice: UpdateNotice? = nil) throws {
         let encoder = JSONEncoder()
         var data = [UInt8]()
         var books = [OpaquePointer?]()
