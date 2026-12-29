@@ -13,6 +13,7 @@ extension Catalogue {
             let name: String
             let write: @Sendable (Catalogue) throws -> Void
         }
+        private let limit = 8
         private var changes = [Change]()
         package var hasPendingChanges: Bool { !changes.isEmpty }
         // Retry exactly the failed batch. The drive may have saved it before
@@ -32,7 +33,7 @@ extension Catalogue {
             }
             let showAfter = Duration.milliseconds(500)
             let age = first.submitted.duration(to: .now)
-            paused = changes.count >= 8 || age >= .seconds(3)
+            paused = changes.count >= limit || age >= .seconds(3)
             if paused || age >= showAfter {
                 let count = changes.count == 1 ? "1 change" : "\(changes.count) changes"
                 notice = "Saving… " + count + (paused ? " · Editing paused" : "")
@@ -51,18 +52,23 @@ extension Catalogue {
         package private(set) var running = false
         package private(set) var revision = 0
         package private(set) var failure: String?
-        package var refused: ((String) -> Void)?
+        package var refused: (() -> Void)?
         package var sealed = false
 
         init(_ catalogue: Catalogue) { self.catalogue = catalogue }
 
-        package func submit(_ name: String, _ write: @escaping @Sendable (Catalogue) throws -> Void) throws {
+        package func submit(_ name: String, finishingGesture: Bool = false, _ write: @escaping @Sendable (Catalogue) throws -> Void) throws {
             guard !sealed else { throw Failure("The project is closing.") }
-            if let failure { throw Failure(failure) }
+            if let failure, !finishingGesture { throw Failure(failure) }
             if let first = changes.first, first.submitted.duration(to: .now) >= .seconds(3) { updateProgress() }
-            guard !paused else { throw Failure("Wait for the project to finish saving.") }
+            // A pause stops new edits. Leave room for the release of a gesture
+            // already on screen, even if the batch ahead of it just failed.
+            guard !paused || finishingGesture && changes.count <= limit else {
+                throw Failure("Wait for the project to finish saving.")
+            }
             revision &+= 1
             changes.append(Change(name: name, write: write))
+            if failure != nil { return } // Only Try Again restarts the failed batch.
             if running { updateProgress() } else { advance() }
         }
 
@@ -109,9 +115,8 @@ extension Catalogue {
                         self.changes.removeFirst(batch.count)
                     case .failure(let error):
                         failedBatch = batch
-                        let message = error.localizedDescription
-                        failure = message
-                        refused?(message)
+                        failure = error.localizedDescription
+                        refused?()
                     }
                     advance()
                 }

@@ -175,7 +175,7 @@ Press Return to rename the selected mask and start typing straight away. Press R
 
 If an error interrupts your typing, press ⌘C to copy the message or Esc to close it. The field keeps your selection and any letter you’re composing. You can keep typing or use Backspace straight away.
 
-If a change couldn’t be saved, Return tries again. Esc leaves the message open to protect your edit. Use Tab or Shift-Tab to move between **Discard Change** and **Try Again**, then Space to press the highlighted button.
+If a background save fails, finish the drag. Your change stays on screen, including on the other photos in Auto Sync. Reconnect the drive or make space, then press Return for **Try Again**. If you confirmed **Create** for a new project, it opens once the current project is saved. Esc leaves the message open. **Quit Without Saving** loses all unsaved changes.
 
 On the photo or in the grid, Tab hides the side panels and Shift-Tab hides all panels, as in Lightroom Classic. Press again to bring them back. Click a slider’s name, then use Tab and Shift-Tab to move between sliders. Tab after the last slider returns to the photo. To reach every control without a mouse, press Control-F7 to turn on **Keyboard navigation** in macOS. Tab then always moves between controls.
 

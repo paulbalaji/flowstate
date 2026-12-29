@@ -374,6 +374,14 @@ final class Projects {
     func open(_ url: URL, create: Bool = false, restoring backup: URL? = nil, record: ProjectRecord? = nil, repairing: ProjectRecord.ID? = nil, importing urls: [URL] = []) {
         // Finder can deliver a project while the last one is opening.
         if opening, library == nil, !create { launchProject = url; return }
+        // The outgoing save can fail while the native name field is open
+        // or just after Create. Keep the confirmed destination in either case.
+        func keepNewProject() -> Bool {
+            guard create, let library, library.saveFailure != nil else { return false }
+            library.createAfterRetry = { [weak self] in self?.open(url, create: true, importing: urls) }
+            return true
+        }
+        if keepNewProject() { return }
         guard !busy else {
             report("Finish the current operation before switching projects.")
             return
@@ -434,7 +442,7 @@ final class Projects {
                 guard !Task.isCancelled else { return }
                 library?.reopen()
                 list.settle()
-                report(error.localizedDescription)
+                if !keepNewProject() { report(error.localizedDescription) }
             }
         }
         showProgressIfSlow()
