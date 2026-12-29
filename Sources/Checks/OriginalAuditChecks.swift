@@ -246,6 +246,12 @@ extension Checks {
         }
         let recovered = try await FolderRecovery.scan([family[0]], candidates: [target], catalogue: db.load())
         try expect(recovered.first?.canReconnect == true, "Locate recognises a new time after a DNG metadata edit")
+        let rejoined = try await db.relink(family[0], to: target)
+        let reopened = try db.load().filter { $0.url == target }
+        let accepted = SHA256.hash(data: noon).map { String(format: "%02x", $0) }.joined()
+        try expect(rejoined.count == 2 && reopened.count == 2 && (rejoined + reopened).allSatisfy {
+            $0.digest == accepted && $0.capture == photo.capture
+        }, "Locate accepts the verified DNG rewrite for both versions without changing Reset")
         bytes[field.lowerBound] = 0x20
         try bytes.write(to: file, options: .atomic)
         let interrupted = try await audit.review(saved, verifyAll: true)

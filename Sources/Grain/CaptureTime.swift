@@ -155,9 +155,11 @@ extension Photo {
 
     var canRecogniseRewrite: Bool { dngDigest != nil || hasRawClock }
 
-    func matchesOriginal(_ data: Data, hash: String) -> Bool {
+    // Preview and export use the accepted bytes. Only Locate or Check
+    // Originals can accept a DNG metadata rewrite for the project.
+    func matchesAcceptedBytes(_ data: Data, hash: String) -> Bool {
         var file = OriginalFile(url: url, data: data, hash: hash)
-        return file.match(self).verified
+        return file.match(self) == .same
     }
 
     // Every range contains the same 19 bytes. Read them once and share

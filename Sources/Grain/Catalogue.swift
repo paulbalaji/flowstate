@@ -995,6 +995,12 @@ package final class Catalogue {
                 if let details = move.details {
                     family[i] = details.restoringChanges(from: family[i])
                     completed = String(decoding: try JSONEncoder().encode(family[i]), as: UTF8.self)
+                } else if let digest = move.revisedDigest {
+                    // Accept the verified DNG rewrite with the move. Keep the
+                    // imported time and every edit, including concurrent ones.
+                    family[i].digest = digest
+                    let fields = ["url": move.destination.absoluteString, "digest": digest]
+                    completed = String(decoding: try JSONEncoder().encode(fields), as: UTF8.self)
                 }
                 try check(sg_catalogue_relink_photo(db, oldID, family[i].catalogueKey, move.destination.absoluteString, completed))
             }

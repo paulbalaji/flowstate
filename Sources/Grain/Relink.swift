@@ -94,8 +94,14 @@ package struct FileStamp: Hashable, Codable {
         return found
     }
 
-    func recognises(_ url: URL, as photo: Photo, digest: String) async throws -> Bool {
-        try await PhotoBudget.reading(url) { try matchingOriginal(url, among: [photo], actual: digest) != nil }
+    func identity(_ url: URL, of photo: Photo, digest: String) async throws -> OriginalFile.Match {
+        if digest == photo.digest { return .same }
+        guard !placeholder, size <= Imaging.originalLimit, photo.canRecogniseRewrite else { return .different }
+        return try await PhotoBudget.reading(url) {
+            var file = try originalFile(url)
+            guard file.hash == digest else { throw Failure.changedOriginal }
+            return file.match(photo)
+        }
     }
 
     func originalDigest(_ url: URL) async throws -> String {
@@ -109,7 +115,7 @@ package struct FileStamp: Hashable, Codable {
                   there.identity.inode != identity.inode else { return false }
             if redelivering { return true } // Export verifies this source before publication.
             let hash = try await there.originalDigest(original.url)
-            return try await there.recognises(original.url, as: original, digest: hash)
+            return try await there.identity(original.url, of: original, digest: hash).verified
         } catch {
             try Task.checkCancellation()
             return false
@@ -189,6 +195,7 @@ package struct VerifiedMove: Sendable {
     private let before: (stamp: FileStamp, digest: String)?
     private let after: FileStamp
     private let destinationHash: String
+    let revisedDigest: String?
 
     package static func verify(_ requests: [(Photo, URL)], requireDirect: Bool = false) async throws -> [VerifiedMove] {
         guard !requests.isEmpty else { throw Failure("Select an original to reconnect.") }
@@ -216,9 +223,8 @@ package struct VerifiedMove: Sendable {
                 details.resolveLensWarp()
                 return details
             } : nil
-            if details == nil, try await after.recognises(url, as: photo, digest: hash) == false {
-                throw Failure("The chosen file does not match the original.")
-            }
+            let match = try await details == nil ? after.identity(url, of: photo, digest: hash) : .same
+            guard match.verified else { throw Failure("The chosen file does not match the original.") }
             guard sources.insert(photo.url).inserted, destinations.insert(after.identity).inserted else {
                 throw Failure("Each original needs a different file.")
             }
@@ -227,10 +233,11 @@ package struct VerifiedMove: Sendable {
                 let available = Failure("The original is already available.")
                 if stamp == photo.pendingStamp { throw available }
                 let actual = try await stamp.originalDigest(photo.url)
-                if try await stamp.recognises(photo.url, as: photo, digest: actual) { throw available }
+                if try await stamp.identity(photo.url, of: photo, digest: actual).verified { throw available }
                 before = (stamp, actual)
             }
-            moves.append(VerifiedMove(details: details, photo: photo, destination: url, before: before, after: after, destinationHash: hash))
+            moves.append(VerifiedMove(details: details, photo: photo, destination: url, before: before, after: after,
+                                      destinationHash: hash, revisedDigest: match == .same ? nil : hash))
         }
         return moves
     }

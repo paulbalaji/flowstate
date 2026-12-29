@@ -928,7 +928,7 @@ package actor ImportBatch {
         if let expected = known[PathKey(url.path)] {
             if digest != expected {
                 guard let photo = originals[expected]?.first(where: { $0.id == PathKey(url.path) }),
-                      try await source.recognises(url, as: photo, digest: digest) else {
+                      try await source.identity(url, of: photo, digest: digest).verified else {
                     throw Failure("The original at this path has changed. Existing edits were preserved.")
                 }
             }

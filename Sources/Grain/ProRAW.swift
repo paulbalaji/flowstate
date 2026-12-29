@@ -37,7 +37,7 @@ extension Imaging {
 
     static func verifyOriginal(_ photo: Photo, _ raw: Data) throws {
         let digest = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
-        guard photo.matchesOriginal(raw, hash: digest) else { throw Failure.changedOriginal }
+        guard photo.matchesAcceptedBytes(raw, hash: digest) else { throw Failure.changedOriginal }
         try Task.checkCancellation()
         if photo.isRaw { recordBaseline(photo, raw) }
     }

@@ -346,7 +346,7 @@ package struct DeliveryReport: Sendable {
         var expected = PreviewKey.hex(digest)
         var correcting = false
         if output.kind == .original {
-            guard output.source.matchesOriginal(data, hash: expected) else { throw Failure.changedOriginal }
+            guard output.source.matchesAcceptedBytes(data, hash: expected) else { throw Failure.changedOriginal }
             Imaging.recordBaseline(output.source, data)
             // Locate may have reconnected a previously corrected copy. Reset
             // then needs a write too, but repeating the same correction doesn’t.
