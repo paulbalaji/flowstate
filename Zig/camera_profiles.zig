@@ -26,6 +26,9 @@ pub const arw = Profile{
     .illuminant2 = 21,
 };
 
+// Starting exposure estimated from camera JPEGs with a recorded black level.
+pub const nef_exposure = 1.0 / 6.0;
+
 // The D850 and Z f contribute equally at both lights.
 const nef = Profile{
     .matrix1 = .{ 1.13798465, -0.37687671, -0.05788130, -0.62774230, 1.56470417, 0.35091552, -0.14184544, 0.26260224, 0.99547175 },

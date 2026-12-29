@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Open compressed RAW photos from the original Sony α7, including APS-C crops. Colour is provisional.
 - Open more Bayer and linear DNGs. Metadata shows which cameras we haven’t checked.
 - Develop tells you when it estimated colour or exposure, including when a DNG correction was unreadable.
-- More Nikon NEFs open, including 12-bit and 14-bit files from the Z6 and Z7 series and lossless photos from the Z8 and Z9. Older compressed and uncompressed photos can open even when the first sensor pixel is green. Compressed D1X photos open at the correct aspect ratio. D4S RAW Size S photos also open. Missing crop or white balance settings no longer prevent a readable NEF from opening. Develop tells you when colour and exposure are estimated. High Efficiency and High Efficiency★ files explain which camera setting to use.
+- More Nikon NEFs open, including 12-bit and 14-bit files from the Z6 and Z7 series and lossless photos from the Z8 and Z9. Older compressed and uncompressed photos can open even when the first sensor pixel is green. Compressed D1X photos open at the correct aspect ratio. RAW Size S photos open with more natural greens. Estimated Nikon colour starts a little brighter, especially with High or Extra High Active D-Lighting. Missing crop or white balance settings no longer prevent a readable NEF from opening. Develop tells you when colour and exposure are estimated. High Efficiency and High Efficiency★ files explain which camera setting to use.
 
 ### Changed
 

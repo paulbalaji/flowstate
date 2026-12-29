@@ -26,6 +26,19 @@ pub const Metadata = struct {
     black: u16,
     neutral: [3]f64,
     vignette: ?[5]f64,
+
+    pub fn exposureOffset(self: Metadata) f64 {
+        // Earlier files without a measured black can already be too bright.
+        const base: f64 = if (self.black == 0) 0 else @import("camera_profiles.zig").nef_exposure;
+        const maker = if (self.codec == .info) makerRecords(self.root) catch return base else self.records;
+        const adl = maker.read(0x22, 3, 1) catch return base;
+        // High and Extra High Active D-Lighting reserve highlight room
+        // at capture. Restore a stop through the white-anchored curve.
+        return switch (dng.short(adl, maker.order)) {
+            5, 7 => 1,
+            else => base,
+        };
+    }
 };
 
 pub fn parse(data: []const u8) !Metadata {
@@ -428,7 +441,9 @@ fn smallFrame(payload: []const u8, width: usize, pixels: []Camera, neutral: [3]f
             const cr = if (y > 2047) 0 else chroma(pair >> 36, right >> 36);
             // Approximate inverse of the in-camera tone curve. Remove
             // capture gains so the shared transform applies them once.
-            const rgb = [3]f64{ y + 2.33 * cr, y - 0.57 * cb - 1.19 * cr, y + 2.94 * cb };
+            // Full-range BT.601 chroma. The calibrated forward matrix
+            // supplies the camera colour after the inverse tone curve.
+            const rgb = [3]f64{ y + 1.402 * cr, y - 0.34414 * cb - 0.71414 * cr, y + 1.772 * cb };
             for (&pixels[2 * i + j], rgb, neutral) |*dst, code, white| {
                 const level = std.math.clamp(code / 2047, 0, 1);
                 dst.* = @intFromFloat(level * level * white * 65535 + 0.5);
@@ -623,6 +638,9 @@ test "NEF small pairs share chroma across columns only and undo capture gains on
     try smallFrame(&encoded, 4, &samples, white);
     try std.testing.expectEqual(samples[0], samples[4]);
     try std.testing.expectEqual(samples[2], samples[3]);
+    // A 100-code Cr offset raises red by 140.2 before linearisation.
+    const red = @sqrt(@as(f64, @floatFromInt(samples[2][0])) / (65535 * white[0])) * 2047;
+    try std.testing.expectApproxEqAbs(1164.2, red, 0.1);
     try std.testing.expect(samples[0][0] < samples[1][0] and samples[1][0] < samples[2][0]);
     try std.testing.expect(samples[0][1] > samples[2][1]);
     try std.testing.expectEqual(samples[0][2], samples[2][2]);

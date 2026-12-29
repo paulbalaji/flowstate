@@ -61,7 +61,7 @@ const Model = union(measured.Body) {
     zr,
     dng: enum { bayer, linear },
     arw: struct { red: [2]f64 },
-    nef,
+    nef: f64,
 };
 
 pub const Prepared = struct {
@@ -371,7 +371,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input, sensor: ?*signed.G
         const calibrated = input.codec == .info and !input.estimated and input.black == 1008 and dng.isZr(input.root);
         if (!calibrated and options.imported) return 8;
         frame.* = .{
-            .model = if (calibrated) .zr else .nef,
+            .model = if (calibrated) .zr else .{ .nef = input.exposureOffset() },
             .estimated_profile = !calibrated,
             .rotation = input.rotation,
             .width = w,
@@ -1023,6 +1023,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         measured.cameras.get(frame.model);
     const offset = switch (frame.model) {
         .r6 => |r| r.cal.levels.headroom_ev,
+        .nef => |ev| ev,
         .arw => (frame.camera_profile orelse return error.MissingProfile).exposure_offset,
         else => 0,
     };
