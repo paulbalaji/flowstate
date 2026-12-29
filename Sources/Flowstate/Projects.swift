@@ -100,6 +100,15 @@ final class Projects {
 
     func showWall() {
         guard canShowWall, let library, library.keepEverything() else { return }
+        // Keep Try Again in reach if a queued edit is refused.
+        if library.catalogue.saves.running {
+            Task {
+                do { try await library.catalogue.saves.drain() }
+                catch { return } // The workspace is showing Try Again.
+                if self.library === library { showWall() }
+            }
+            return
+        }
         if library.onTransferPage { (page, library.sheet) = (library.page, nil) }
         library.savePosition()
         message = nil

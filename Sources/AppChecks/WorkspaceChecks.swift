@@ -1802,6 +1802,7 @@ let menuCheck = "--check-menu"
         if lost { try FileManager.default.removeItem(at: thumbnail) }
         second.change([second.photos[0].id]) { $0.edits.exposure = lost ? 1 : 0.5 }
         projects.showWall()
+        try waitFor("Projects did not open after saving") { projects.showsWall }
         var drawn = false
         Task { await projects.drawing?.value; drawn = true }
         try waitFor("The picture is never drawn") { drawn }

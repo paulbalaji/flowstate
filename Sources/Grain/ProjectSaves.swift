@@ -1,19 +1,48 @@
 import Foundation
-import GrainZig
+import Observation
 
 extension Catalogue {
     /// Only a worker job touches the live connection between submission and acknowledgement.
     /// The workspace owns the order, the visible edits and the Undo stack.
-    @MainActor package final class Saves {
+    @MainActor @Observable package final class Saves {
         private struct Connection: @unchecked Sendable { let catalogue: Catalogue }
         private unowned let catalogue: Catalogue
         private let writer = DispatchQueue(label: "flowstate.project", qos: .userInitiated)
-        private struct Change {
+        struct Change: Sendable {
+            let submitted = ContinuousClock.now
             let name: String
             let token = UUID().uuidString
             let write: @Sendable (Catalogue) throws -> Void
         }
-        private var changes = [Change]()
+        @ObservationIgnored private var changes = [Change]()
+        @ObservationIgnored private var warning: Task<Void, Never>?
+        package private(set) var notice: String?
+        package private(set) var paused = false
+
+        // Date both deadlines from the oldest change, even when it arrived
+        // during a read. Further edits must not restart the clock.
+        private func updateProgress() {
+            guard let first = changes.first, failure == nil else {
+                notice = nil
+                paused = false
+                return
+            }
+            let age = first.submitted.duration(to: .now)
+            paused = changes.count >= 8 || age >= .seconds(3)
+            if paused || age >= .seconds(1) {
+                let count = changes.count == 1 ? "1 change" : "\(changes.count) changes"
+                notice = "Saving… " + count + (paused ? " · Editing paused" : "")
+            } else { notice = nil }
+            guard !paused, warning == nil else { return }
+            let deadline = first.submitted + (notice == nil ? .seconds(1) : .seconds(3))
+            warning = Task { [weak self] in
+                do { try await Task.sleep(until: deadline, clock: .continuous) }
+                catch { return }
+                self?.warning = nil
+                self?.updateProgress()
+            }
+        }
+
         private var waiting = [CheckedContinuation<Void, Never>]()
         package private(set) var running = false
         package private(set) var revision = 0
@@ -25,9 +54,12 @@ extension Catalogue {
 
         package func submit(_ name: String, _ write: @escaping @Sendable (Catalogue) throws -> Void) throws {
             guard !sealed else { throw Failure("The project is closing.") }
+            if let failure { throw Failure(failure) }
+            if let first = changes.first, first.submitted.duration(to: .now) >= .seconds(3) { updateProgress() }
+            guard !paused else { throw Failure("Wait for the project to finish saving.") }
             revision &+= 1
             changes.append(Change(name: name, write: write))
-            if !running { advance() }
+            if running { updateProgress() } else { advance() }
         }
 
         package func retry() {
@@ -36,25 +68,38 @@ extension Catalogue {
             advance()
         }
 
+        // Releasing the provisional row numbers writes nothing. Do it once
+        // the writer has finished using them, even if Stop met a full queue.
+        @ObservationIgnored private var releaseOrder = false
+        package func finishAdding() {
+            if running || !changes.isEmpty { releaseOrder = true }
+            else { catalogue.finishAdding() }
+        }
+
         private func advance() {
             running = false
-            guard let change = changes.first, failure == nil else {
+            warning?.cancel()
+            warning = nil
+            updateProgress()
+            if releaseOrder, changes.isEmpty {
+                releaseOrder = false
+                catalogue.finishAdding()
+            }
+            guard !changes.isEmpty, failure == nil else {
                 for waiter in waiting { waiter.resume() }
                 waiting.removeAll()
                 return
             }
             running = true
-            writer.async { [self, connection = Connection(catalogue: catalogue)] in
-                let db = connection.catalogue
-                let result = Result {
-                    try db.attempt(change.token) { try change.write(db) }
-                }
+            writer.async { [self, changes, connection = Connection(catalogue: catalogue)] in
+                let result = Result { try connection.catalogue.saveBatch(changes) }
+                let count = changes.count
                 DispatchQueue.main.async { [self, connection] in
                     defer { withExtendedLifetime(connection) {} }
                     switch result {
-                    case .success: changes.removeFirst()
+                    case .success: self.changes.removeFirst(count)
                     case .failure(let error):
-                        let message = "Couldn’t save \(change.name). " + error.localizedDescription
+                        let message = error.localizedDescription
                         failure = message
                         refused?(message)
                     }

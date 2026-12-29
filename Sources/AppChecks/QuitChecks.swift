@@ -22,6 +22,7 @@ import SQLite3
 @MainActor func checkQuitSave(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
     try queuedRatings(root.appending(path: "Two windows"))
+    try stalledRatings(root.appending(path: "Slow drive"))
     try retryNumber(root.appending(path: "Typing"), crop: false)
     try retryNumber(root.appending(path: "Typing Angle"), crop: true)
     var failures = [String]()
@@ -193,4 +194,40 @@ import SQLite3
     guard try Catalogue.fixture(at: root.appending(path: "Project")).load()[0].rating == 2 else {
         throw Failure("Retry replayed an older rating over Undo")
     }
+}
+
+/// A drive that stops answering must not take an entire shoot's ratings with it.
+@MainActor private func stalledRatings(_ root: URL) throws {
+    let lib = try localLibrary(root)
+    let stage = try Stage(lib)
+    defer { stage.close() }
+    let saves = try lib.catalogue.afterSaves().saves
+    let gate = DispatchSemaphore(value: 0)
+    defer { gate.signal() }
+    try saves.submit("the project") { _ in
+        guard gate.wait(timeout: .now() + 30) == .success else { throw Failure("The drive did not return") }
+    }
+    let start = saves.revision
+    for step in 0..<50 {
+        try stage.sendKey(step.isMultiple(of: 2) ? 18 : 19, step.isMultiple(of: 2) ? "1" : "2")
+    }
+    let accepted = saves.revision - start
+    guard accepted > 0, accepted < 50, lib.error == nil else { throw Failure("Kept accepting ratings on a stalled drive") }
+    try waitFor("The stalled drive hid unsaved ratings") {
+        stage.spoken.texts.contains { $0.hasPrefix("Saving… \(accepted + 1) changes") }
+    }
+    let rating = lib.active?.rating
+    try stage.key(124, "\u{f703}")
+    guard lib.current == lib.photos[1].id else { throw Failure("A slow save blocked the next photo") }
+    gate.signal()
+    guard try lib.catalogue.savedPhotos()[0].rating == rating, saves.notice == nil else { throw Failure("Lost a queued rating") }
+
+    let file = lib.catalogue.file
+    let moved = root.appending(path: "Away.flowstate")
+    try FileManager.default.moveItem(at: file, to: moved)
+    try stage.key(20, "3")
+    try waitFor("No refusal for the renamed project") { stage.spoken.frame("Try Again").width > 0 }
+    try FileManager.default.moveItem(at: moved, to: file)
+    try stage.click("Try Again")
+    guard try lib.catalogue.savedPhotos()[1].rating == 3 else { throw Failure("Retry lost the rating after a rename") }
 }

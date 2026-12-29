@@ -132,7 +132,11 @@ int32_t sg_catalogue_record_export(sg_catalogue *catalogue, const char *key, con
 void sg_picture(const uint8_t grey[32400], uint8_t result[724]);
 bool sg_picture_matches(const uint8_t query[724], const uint8_t photo[400]);
 sg_catalogue_rows *sg_catalogue_exports(sg_catalogue *catalogue, const char *hex, const uint8_t query[724]);
-int32_t sg_catalogue_attempt(sg_catalogue *catalogue, const char *token);
+// Inside a batch, commit finishes one operation. Only the final token commits
+// to disk. Cancel on any failure, including one between operations.
+int32_t sg_catalogue_begin_batch(sg_catalogue *catalogue);
+int32_t sg_catalogue_saved(sg_catalogue *catalogue, const char *token, bool last);
+void sg_catalogue_cancel_batch(sg_catalogue *catalogue);
 int64_t sg_catalogue_revision(sg_catalogue *catalogue);
 int64_t sg_catalogue_changes(sg_catalogue *catalogue);
 int32_t sg_catalogue_begin_relink(sg_catalogue *catalogue);

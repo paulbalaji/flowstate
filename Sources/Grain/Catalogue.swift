@@ -411,12 +411,25 @@ package final class Catalogue {
     private let location: WriteLocation
     @MainActor package private(set) lazy var saves = Saves(self)
 
-    func attempt(_ token: String, write: () throws -> Void) throws {
-        try token.withCString {
-            defer { sg_catalogue_attempt(db, nil) }
-            try check(sg_catalogue_attempt(db, $0))
-            guard atOriginalPath else { throw Failure("The project was moved or disconnected.") }
-            try write()
+    func saveBatch(_ changes: [Saves.Change]) throws {
+        guard let first = changes.first else { return }
+        var name = first.name
+        do {
+            guard let openedIdentity, (try? FileStamp(file))?.identity == openedIdentity else {
+                throw Failure("The project was moved or disconnected.")
+            }
+            try check(sg_catalogue_begin_batch(db))
+            defer { sg_catalogue_cancel_batch(db) }
+            guard (try? FileStamp(file))?.identity == openedIdentity, atOriginalPath else {
+                throw Failure("The project was moved or disconnected.")
+            }
+            for (index, change) in changes.enumerated() {
+                name = change.name
+                try change.write(self)
+                try check(sg_catalogue_saved(db, change.token, index == changes.count - 1))
+            }
+        } catch {
+            throw Failure("Couldn’t save \(name). " + error.localizedDescription)
         }
     }
 
@@ -1129,6 +1142,8 @@ extension Catalogue {
 
         func record(_ source: Photo, options: ExportOptions, digest: Data,
                     filename: String, bytes: Int, picture: Data?) async throws {
+            // A published file still needs its receipt if the edits queue filled.
+            while catalogue.saves.paused { try await catalogue.saves.drain() }
             guard !closed else { throw CancellationError() }
             try catalogue.saves.submit("the record for " + filename) { catalogue in
                 try catalogue.recordExport(source, options: options, digest: digest, filename: filename, bytes: bytes, picture: picture)

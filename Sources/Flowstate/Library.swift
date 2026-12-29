@@ -1678,7 +1678,7 @@ final class Library {
     }
 
     func mark(_ update: (inout Photo.Mark) -> Void, on targets: Set<Photo.ID>? = nil) {
-        guard canChangeSelection else { return }
+        guard canChangeSelection, !catalogue.saves.paused else { return }
         let slots = model.positions(targets ?? markTargets)
         guard !slots.isEmpty else { return }
         // Unfinished Add rows may need inserting or withdrawing. Keep mixed
@@ -2302,7 +2302,7 @@ final class Library {
     @ObservationIgnored private var capturePriority = Set<Photo.ID>()
 
     private func finishAdding() {
-        try? catalogue.saves.submit("the import order") { $0.finishAdding() }
+        catalogue.saves.finishAdding()
         capturePriority.removeAll()
     }
 

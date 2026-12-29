@@ -145,7 +145,8 @@ struct Flowstate: App {
                         .keyboardShortcut("z").disabled(!workspace.canUndoRemoval)
                     Button("Redo") {}.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(true)
                 }
-            } else if library?.sheet == .classicImport || library?.presetTrial != nil {
+            } else if library?.sheet == .classicImport || library?.presetTrial != nil
+                        || (library?.catalogue.saves.paused == true && library?.editingText == false) {
                 CommandGroup(replacing: .undoRedo) {
                     Button("Undo") {}.keyboardShortcut("z").disabled(true)
                     Button("Redo") {}.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(true)
@@ -353,6 +354,12 @@ struct Workspace: View {
         .overlay(alignment: .bottom) {
             if (state.full || lib.comparison != nil), !lib.presenting, let summary = lib.exportSummary {
                 Button(summary.title, action: lib.showExportReport).disabled(lib.exportProgress != nil).buttonStyle(StudioButtonStyle()).padding(Style.edge)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if state.full || lib.comparison != nil || lib.onTransferPage || lib.presetTrial != nil, let notice = lib.catalogue.saves.notice {
+                Text(notice).font(.system(size: Style.small)).padding(6)
+                    .background(Color.panel).allowsHitTesting(false)
             }
         }
         .environment(\.focusPhoto, focusPhoto)
@@ -571,6 +578,7 @@ struct Workspace: View {
                 if state.inspector, !state.full, let photo = lib.active {
                     DraftContent {
                         Inspector(lib: lib, photo: photo)
+                            .disabled(lib.catalogue.saves.paused)
                             .environment(\.activeAdjustment, adjustment?.name)
                     }
                         .environment(\.targetAdjustment, { name, value, range, digits in
@@ -733,7 +741,9 @@ struct Workspace: View {
             if let offer = lib.burstOffer, lib.canStack {
                 Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
-            if lib.exportProgress == nil, lib.status != "Ready" {
+            if let notice = lib.catalogue.saves.notice {
+                Text(notice).fixedSize()
+            } else if lib.exportProgress == nil, lib.status != "Ready" {
                 Text(lib.status).lineLimit(1).help(lib.status).layoutPriority(1)
             }
             if let warning = lib.active?.edits.masks?.maskWarning, warning != lib.status {
@@ -1159,7 +1169,7 @@ struct Workspace: View {
                 focusPhoto()
                 undoCancels = true
             } else if !event.isARepeat { undoCancels = false }
-            if undoCancels { return true }
+            if undoCancels || lib.catalogue.saves.paused { return true }
             // The menu gets its Undo back a moment after Try closes. A key in between would be lost.
             if lib.appliedTrial != nil, !lib.presenting, !event.modifierFlags.contains(.shift),
                let undo = lib.undo, undo.canUndo, lib.catalogueWait == nil {

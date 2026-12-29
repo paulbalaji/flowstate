@@ -28,7 +28,9 @@ const Catalogue = struct {
     writer: ?*c.sqlite3_stmt = null,
     classic: ?*Rows = null,
     version: c_int = 0,
-    attempt: ?[*:0]const u8 = null,
+    counter: ?u32 = null,
+    prior_changes: i64 = 0,
+    batch: bool = false,
     uncertain: bool = false,
     newest: i64,
     next_photo: i64 = 0,
@@ -133,7 +135,7 @@ const Catalogue = struct {
         try self.refuseNewer();
     }
 
-    fn connect(self: *Catalogue, path: [*:0]const u8, create: bool) Error!void {
+    fn openWriter(self: *Catalogue, path: [*:0]const u8, create: bool) Error!void {
         const creation: c_int = if (create) c.SQLITE_OPEN_CREATE else 0;
         const flags = @as(c_int, c.SQLITE_OPEN_READWRITE) | creation;
         if (c.sqlite3_open_v2(path, &self.db, flags, null) != c.SQLITE_OK) {
@@ -143,6 +145,10 @@ const Catalogue = struct {
         }
         if (c.sqlite3_create_function(self.db, "picture_matches", 2, c.SQLITE_UTF8 | c.SQLITE_DIRECTONLY, null, matchesPicture, null, null) != c.SQLITE_OK)
             return self.sqliteFail();
+    }
+
+    fn connect(self: *Catalogue, path: [*:0]const u8, create: bool) Error!void {
+        try self.openWriter(path, create);
         // Two instances can open the same catalogue at once. Saves still fail straight away.
         _ = c.sqlite3_busy_timeout(self.db, 5000);
         defer _ = c.sqlite3_busy_timeout(self.db, 0);
@@ -168,6 +174,7 @@ const Catalogue = struct {
                 if (!existing) try self.commit();
             }
         }
+        self.counter = fileCounter(self.db);
         self.version = try self.dataVersion();
     }
 
@@ -190,7 +197,45 @@ const Catalogue = struct {
         if (try self.dataVersion() != self.version) return self.fail("The project changed elsewhere. Reopen it before saving.");
     }
 
+    // data_version is local to a connection. Only a rollback journal has a
+    // comparable change counter (SQLite file format §1.3.6). Use SQLite's
+    // descriptor, since closing a second one can release our locks.
+    fn fileCounter(db: ?*c.sqlite3) ?u32 {
+        var file: ?*c.sqlite3_file = null;
+        if (c.sqlite3_file_control(db, "main", c.SQLITE_FCNTL_FILE_POINTER, @ptrCast(&file)) != c.SQLITE_OK) return null;
+        const methods = (file orelse return null).pMethods orelse return null;
+        var header: [10]u8 = undefined;
+        if (methods.*.xRead.?(file, &header, header.len, 18) != c.SQLITE_OK or header[0] != 1 or header[1] != 1) return null;
+        return std.mem.readInt(u32, header[6..10], .big);
+    }
+
+    // macOS can invalidate the connection permanently when a file is
+    // renamed, even after the same inode returns. Never create or upgrade
+    // anything on retry. The caller checks file identity on both sides.
+    fn reconnect(self: *Catalogue) Error!void {
+        const path = c.sqlite3_db_filename(self.db, "main") orelse return self.fail(open_failure);
+        const counter = self.counter orelse return self.fail("Could not verify the returning project.");
+        var fresh = Catalogue{ .newest = self.newest };
+        defer {
+            _ = c.sqlite3_close(fresh.db);
+            c.sqlite3_free(@ptrCast(fresh.owned));
+        }
+        fresh.openWriter(path, false) catch return self.fail(open_failure);
+        const version = fresh.dataVersion() catch return self.fail(open_failure);
+        if (!stillAtPath(fresh.db) or fileCounter(fresh.db) != counter)
+            return self.fail("The project changed elsewhere. Reopen it before saving.");
+        self.prior_changes = sg_catalogue_changes(self);
+        std.mem.swap(?*c.sqlite3, &self.db, &fresh.db);
+        self.version = version;
+    }
+
     fn beginWrite(self: *Catalogue) Error!void {
+        if (self.batch) {
+            // The batch already owns the write lock and checked data_version.
+            if (c.sqlite3_get_autocommit(self.db) != 0) return self.fail("The save was interrupted.");
+            self.writing = .normal;
+            return;
+        }
         if (self.writing != .schema) try self.exec("BEGIN IMMEDIATE");
         self.writing = .normal;
         errdefer self.rollback();
@@ -241,16 +286,34 @@ const Catalogue = struct {
 
     fn commit(self: *Catalogue) Error!void {
         self.finishWriter();
-        errdefer self.rollback();
-        if (self.attempt) |token| {
-            self.writer = try self.prepare("INSERT OR REPLACE INTO catalogue_metadata(key,record) VALUES('save',?)");
-            try self.put(&.{token});
-            self.finishWriter();
+        if (self.batch) {
+            self.writing = .none;
+            return;
         }
+        try self.finish(null);
+    }
+
+    // Each change replaces the token in the same transaction. Finding the
+    // last token after an interrupted COMMIT confirms the whole ordered batch.
+    fn saved(self: *Catalogue, token: [*:0]const u8, last: bool) Error!void {
+        if (!self.batch or self.writing != .none or c.sqlite3_get_autocommit(self.db) != 0)
+            return self.fail("The save was interrupted.");
+        self.writer = try self.prepare("INSERT OR REPLACE INTO catalogue_metadata(key,record) VALUES('save',?)");
+        try self.put(&.{token});
+        self.finishWriter();
+        if (last) {
+            self.batch = false;
+            self.writing = .normal;
+            try self.finish(token);
+        }
+    }
+
+    fn finish(self: *Catalogue, confirmation: ?[*:0]const u8) Error!void {
+        errdefer self.rollback();
         self.exec("COMMIT") catch |err| {
             // A failed COMMIT can leave the transaction open. If SQLite
             // already ended it, distinguish a rollback from a lost reply.
-            if (self.attempt) |token| {
+            if (confirmation) |token| {
                 if (c.sqlite3_get_autocommit(self.db) != 0) {
                     self.uncertain = true;
                     if (!stillAtPath(self.db)) return err;
@@ -269,6 +332,11 @@ const Catalogue = struct {
             return err;
         };
         self.writing = .none;
+        // A concurrent writer may have won the lock immediately after COMMIT.
+        self.counter = fileCounter(self.db);
+        if (self.counter != null) self.checkCurrent() catch {
+            self.counter = null;
+        };
     }
 
     // Leaves message alone: it describes the failure that caused the rollback.
@@ -346,11 +414,25 @@ pub export fn sg_catalogue_untouched(path: [*:0]const u8) bool {
     , "0");
 }
 
-pub export fn sg_catalogue_attempt(self: *Catalogue, token: ?[*:0]const u8) i32 {
-    self.attempt = token;
-    if (token != null and (self.uncertain or c.sqlite3_get_autocommit(self.db) == 0))
+pub export fn sg_catalogue_begin_batch(self: *Catalogue) i32 {
+    if (self.uncertain or c.sqlite3_get_autocommit(self.db) == 0)
         return status(self.fail("Could not confirm the last save. Check the project before continuing."));
+    if (!stillAtPath(self.db)) self.reconnect() catch return -1;
+    self.beginWrite() catch return -1;
+    self.writing = .none;
+    self.batch = true;
     return 0;
+}
+
+pub export fn sg_catalogue_saved(self: *Catalogue, token: [*:0]const u8, last: bool) i32 {
+    return status(self.saved(token, last));
+}
+
+pub export fn sg_catalogue_cancel_batch(self: *Catalogue) void {
+    if (!self.batch) return;
+    self.batch = false;
+    self.writing = .normal;
+    self.rollback();
 }
 
 // SQLite itself refuses every change on this connection while it is held.
@@ -368,6 +450,7 @@ pub export fn sg_catalogue_pending(self: *const Catalogue) bool {
 
 pub export fn sg_catalogue_close(catalogue: ?*Catalogue) void {
     const self = catalogue orelse return;
+    sg_catalogue_cancel_batch(self);
     self.rollback();
     _ = c.sqlite3_close(self.db);
     c.sqlite3_free(@ptrCast(self.owned));
@@ -627,7 +710,7 @@ fn sg_catalogue_begin_photos(self: *Catalogue) i32 {
 }
 
 pub export fn sg_catalogue_changes(self: *Catalogue) i64 {
-    return c.sqlite3_total_changes64(self.db);
+    return self.prior_changes + c.sqlite3_total_changes64(self.db);
 }
 
 // Only the header field belongs to this write. A Develop or export snapshot
