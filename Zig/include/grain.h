@@ -166,7 +166,9 @@ typedef struct {
 typedef struct { const char *key; double value; bool adapted; } sg_preset_slider;
 int32_t sg_preset_translate(sg_preset_source source, const uint8_t *bytes, size_t len, sg_preset **out);
 // Convert manual framing once the destination shape is known.
-bool sg_preset_transform(double width, double height, double *rotation, double *scale, double *x, double *y);
+bool sg_manual_fits(double width, double height, const sg_develop_settings *settings);
+bool sg_exif_mirrored(int64_t tag);
+bool sg_preset_transform(double width, double height, int64_t orientation, double *rotation, double *scale, double *x, double *y);
 sg_preset_details sg_preset_info(const sg_preset *preset);
 const sg_preset_slider *sg_preset_control(const sg_preset *preset, size_t index);
 const char *sg_preset_requested(const sg_preset *preset, size_t index);

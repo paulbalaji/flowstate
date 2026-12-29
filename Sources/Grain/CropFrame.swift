@@ -132,7 +132,10 @@ extension CropFrame {
 struct TurnedSize {
     let size: CGSize
 
-    init(upright: CGSize, turns: Int) {
+    let orientation: Int
+
+    init(upright: CGSize, turns: Int, orientation: Int = 1) {
+        self.orientation = orientation
         size = turns % 2 == 0 ? upright : CGSize(width: upright.height, height: upright.width)
     }
 }

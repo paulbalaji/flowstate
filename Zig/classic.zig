@@ -285,7 +285,8 @@ const rows =
     \\)
     \\SELECT i.id_global,r.absolutePath,g.pathFromRoot,f.baseName,f.extension,coalesce(a.names,'[]'),
     \\ coalesce(i.captureTime,''),i.rating,i.pick,i.fileWidth,i.fileHeight,a.memberships,
-    \\ CASE i.orientation WHEN 'AB' THEN 1 WHEN 'BC' THEN 6 WHEN 'CD' THEN 3 WHEN 'DA' THEN 8 ELSE 0 END,
+    \\ CASE i.orientation WHEN 'AB' THEN 1 WHEN 'BC' THEN 6 WHEN 'CD' THEN 3 WHEN 'DA' THEN 8
+    \\   WHEN 'BA' THEN 2 WHEN 'DC' THEN 4 WHEN 'CB' THEN 5 WHEN 'AD' THEN 7 ELSE 0 END,
     \\ CASE WHEN d.image IS NOT NULL AND (coalesce(d.hasDevelopAdjustmentsEx,d.hasDevelopAdjustments,1) NOT IN (-1,0)
     \\   OR d.hasMasks OR d.hasBigData OR d.hasRetouch IS NOT NULL) THEN coalesce(d.text,'') END,
     \\ i.masterImage,m.id_global,i.copyName

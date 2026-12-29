@@ -75,7 +75,7 @@ typedef struct {
     // Upright framing from sg_render_framing. Preserve fractional edges.
     double crop[4]; // normalised left, top, right, bottom
     double straighten; // degrees
-    uint32_t sensor_orientation; // 1/3/6/8 for unstraightened imports, otherwise 0
+    uint32_t sensor_orientation; // EXIF 1-8 for unstraightened imports, otherwise 0
     uint32_t turns; // clockwise quarter turns after framing
     double crop_ratio, centre_x, centre_y; // ratio crop after Transform if no framing
     size_t edge; // long edge limit, zero for original size

@@ -53,6 +53,14 @@ extension Edits {
         }
     }
 
+    package func manualFits(_ photo: Photo) -> Bool {
+        let size = TurnedSize(upright: photo.uprightSize, turns: turns).size
+        var settings = sg_develop_settings()
+        sg_develop_defaults(&settings)
+        frame(&settings)
+        return sg_manual_fits(size.width, size.height, &settings)
+    }
+
     private func frame(_ settings: inout sg_develop_settings) {
         settings.turns = UInt32((turns % 4 + 4) % 4)
         if let framing {

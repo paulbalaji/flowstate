@@ -9,6 +9,7 @@ package struct ClassicImport: Sendable {
     package var count: Int { photos.count + updates.count }
     package let partial, left: Int
     package let report: sg_classic_report
+    package let skippedFraming: [String]
     package let offline: [String: Int]
 
     private final class Builder {
@@ -20,6 +21,7 @@ package struct ClassicImport: Sendable {
         var imported = [String: Int]()
         var original: Photo?
         var partial = 0, left = 0
+        var skippedFraming = Set<String>()
         var offline = [String: Int]()
         let decoder = JSONDecoder()
 
@@ -51,6 +53,7 @@ package struct ClassicImport: Sendable {
             }
             let (used, ignored) = preset.support(on: photo)
             let skipped = Preset.labels(ignored)
+            skippedFraming.formUnion(Preset.labels(ignored.filter { $0.hasPrefix("Perspective") || $0 == "Crop" }))
             guard !used.isEmpty else {
                 photo.classicNote = .init(changes: [], adapted: [], skipped: skipped)
                 return
@@ -153,6 +156,7 @@ package struct ClassicImport: Sendable {
         builder.photos.reverse()
         builder.updates.reverse()
         return Self(name: url.lastPathComponent, photos: builder.photos, updates: builder.updates,
-                    partial: builder.partial, left: builder.left, report: report, offline: builder.offline)
+                    partial: builder.partial, left: builder.left, report: report,
+                    skippedFraming: builder.skippedFraming.sorted(), offline: builder.offline)
     }
 }

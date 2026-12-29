@@ -243,7 +243,13 @@ import GrainZig
     """
     let tilt = try Preset(url: root.appending(path: "Tilt.xmp"), data: Data(xml.utf8), source: SG_XMP)
     let (lib, undo) = try trialLibrary(root, count: 4) { photos in
-        for i in photos.indices { photos[i].edits.turns = i }
+        let jpeg = try workspaceJPEG()
+        for i in photos.indices {
+            let url = photos[i].url, data = jpeg + Data([UInt8(i)])
+            try data.write(to: url)
+            photos[i] = try workspacePhoto(url, bytes: data, width: 24, height: 16)
+            photos[i].edits.turns = i
+        }
     }
     let session = try begin(lib, tilt)
     guard let notice = session.partial, ["Rotate", "Scale", "X", "2 of 4 photos"].allSatisfy(notice.contains) else {
@@ -254,6 +260,31 @@ import GrainZig
     guard saved.map({ $0.edits.finishing?.scale ?? 100 }) == [115, 100, 115, 100],
           saved.allSatisfy({ $0.edits.exposure == 1 }), lib.status.contains(notice) else {
         throw Failure("Transform silently zoomed a turned photo")
+    }
+
+    guard hasSession else { return }
+    // The same settings copied locally are already on display axes.
+    // A quarter turn on the recipient must not silently increase Scale.
+    undo.groupsByEvent = true
+    let stage = try Stage(lib)
+    defer { stage.close() }
+    if !lib.develop { try stage.click("Develop") }
+    for action in ["Sync…", "Copy…"] {
+        lib.select(saved[0])
+        lib.selectAll()
+        try nextTurn("Source for \(action)")
+        try stage.click(action)
+        try stage.click("Modified")
+        try stage.click(action == "Sync…" ? "Sync" : "Copy")
+        if action == "Copy…" {
+            lib.select(saved[1])
+            try nextTurn("Paste recipient")
+            try stage.click("Paste")
+        }
+        try nextTurn("Saved \(action)")
+        guard try lib.catalogue.load().map(\.edits) == saved.map(\.edits), lib.status.contains("left out") else {
+            throw Failure("\(action) on a turned photo: \(lib.status)")
+        }
     }
 }
 

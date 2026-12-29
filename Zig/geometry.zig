@@ -80,6 +80,10 @@ pub fn manualFits(size: Point, settings: Settings) bool {
     return fits(manual(size, settings), size, .{ 0, 0 }, size * pair(0.5, 0.5));
 }
 
+pub export fn sg_manual_fits(width: f64, height: f64, settings: *const Settings) bool {
+    return width > 0 and height > 0 and settings.scale >= 100 and manualFits(.{ width, height }, settings.*);
+}
+
 // The preimage of the safe box is convex. Fit the requested aspect inside
 // it once per plan, keeping the requested centre whenever possible.
 fn constrain(m: Matrix, extent: Point, centre: Point, safe: Point) !Matrix {
@@ -215,7 +219,7 @@ pub const Plan = struct {
             @abs(s.offset_y) <= 100 and @abs(s.distortion) <= 100)) return error.InvalidPicture;
         switch (s.sensor_orientation) {
             0 => {},
-            1, 3, 6, 8 => if (s.straighten != 0) return error.InvalidPicture,
+            1...8 => if (s.straighten != 0) return error.InvalidPicture,
             else => return error.InvalidPicture,
         }
         const source = pair(@floatFromInt(w), @floatFromInt(h));

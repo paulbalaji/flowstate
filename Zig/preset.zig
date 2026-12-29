@@ -593,7 +593,7 @@ const Preset = struct {
 // side. Positive Y moves up. The offset follows rotation and scaling.
 // An uncovered corner would cause Develop to zoom in and change the
 // framing, so leave that combination out instead.
-pub export fn sg_preset_transform(width: f64, height: f64, degrees: *f64, scale: *f64, x: *f64, y: *f64) bool {
+pub export fn sg_preset_transform(width: f64, height: f64, orientation: i64, degrees: *f64, scale: *f64, x: *f64, y: *f64) bool {
     degrees.* = @round(degrees.* * 10) / 10;
     scale.* = @round(scale.*);
     if (degrees.* == 0 and x.* == 0 and y.* == 0) return scale.* >= 100;
@@ -601,6 +601,11 @@ pub export fn sg_preset_transform(width: f64, height: f64, degrees: *f64, scale:
     const factor = 0.45 * @sqrt(width * width + height * height) / @min(width, height);
     x.* *= factor;
     y.* *= -factor;
+    const axes = @import("render.zig").Axes.fromTag(orientation) orelse return false;
+    if (axes.swap) std.mem.swap(f64, x, y);
+    if (axes.reverse_x) x.* = -x.*;
+    if (axes.reverse_y) y.* = -y.*;
+    if (axes.mirrored()) degrees.* = -degrees.*;
     if (@abs(x.*) > 100 or @abs(y.*) > 100) return false;
     return @import("geometry.zig").manualFits(.{ width, height }, .{
         .rotation = @floatCast(degrees.*),

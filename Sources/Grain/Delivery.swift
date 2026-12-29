@@ -701,6 +701,15 @@ extension Imaging {
         var plans = try options.plan(selection)
         // Lightroom pairs its settings with every RAW of that name, so these never replace a file.
         let lightroom = options.writesLightroomEdits
+        if lightroom {
+            let mirrored = plans.flatMap(\.outputs).compactMap { output -> String? in
+                let photo = output.source
+                guard let tag = photo.exifOrientation ?? photo.orientationRead ?? photo.originalOrientation,
+                      sg_exif_mirrored(Int64(tag)) else { return nil }
+                return photo.name
+            }
+            if !mirrored.isEmpty { throw Failure(LightroomCopy.mirrored + " " + mirrored.joined(separator: ", ")) }
+        }
         let replaces = options.conflict == .replace && !lightroom
         let originals = try await OriginalFiles(in: folder).checking(catalogue.map(\.url.path) + selection.map(\.url.path), replacing: replaces)
         var reserved = originals.names.union(plans.flatMap(\.filenames).map(OriginalFiles.fold))

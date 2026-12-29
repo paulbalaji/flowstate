@@ -1529,6 +1529,16 @@ final class Library {
                                                         groups: groups, previous: previous, preservingBalance: pending,
                                                         cropOf: made, preset: preset, asShot: { engineFrame($0)?.asShotWhite })
             var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
+            let manual = groups.intersection([.transform, .rotation])
+            var missed = 0
+            if copying != nil, !manual.isEmpty {
+                for (slot, value) in zip(recipients, values) {
+                    let target = photos[slot]
+                    guard !value.manualFits(target) else { continue }
+                    replacements[target.id]?.apply(target.edits, groups: manual)
+                    missed += 1
+                }
+            }
             if let source { replacements[source.id] = edits }
             if queue {
                 for slot in slots {
@@ -1540,11 +1550,27 @@ final class Library {
                     if let value = replacements[photo.id] { photo.edits = value }
                 }
             }
-            var message = job == nil && !searchPending && targets.count == slots.count ? confirmation : ""
+            var message = missed == 0 && job == nil && !searchPending && targets.count == slots.count ? confirmation : ""
             if skipped > 0 {
                 message = raw && edits.relativeBalance
                     ? "White Balance skipped for \(photoCountLabel(skipped)). Connect the original and copy again."
                     : "White Balance skipped for \(photoCountLabel(skipped))."
+            }
+            if missed > 0 {
+                let finish = edits.finishing ?? FinishingEdits()
+                var names = [String]()
+                if manual.contains(.rotation) { names.append("Rotate") }
+                if manual.contains(.transform) {
+                    if finish.scale != 100 { names.append("Scale") }
+                    if finish.offsetX != 0 { names.append("X") }
+                    if finish.offsetY != 0 { names.append("Y") }
+                    if finish.vertical != 0 || finish.horizontal != 0 || finish.aspect != 0 || finish.perspective != nil || names.isEmpty {
+                        names.append("Transform")
+                    }
+                }
+                let part = names.formatted(.list(type: .and))
+                let count = recipients.count == 1 ? "this photo" : "\(missed) of \(recipients.count) photos"
+                message += (message.isEmpty ? "" : " ") + "\(part) left out on \(count) to avoid zooming in."
             }
             let skipMasks = if let source {
                 source.edits.masks != edits.masks && (source.edits.masks?.hasSubject == true || edits.masks?.hasSubject == true)

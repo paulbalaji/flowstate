@@ -160,7 +160,7 @@ extension Checks {
         try expect(portrait?.rect == [0.25, 0.5, 1, 1], "sensor framing follows EXIF left rotation")
         try expect(CropFraming(rect: [0, 1], angle: 0) == nil &&
                    CropFraming.fromSensor(rect: [0, 0, 1, 1], angle: 5, width: 900, height: 600, orientation: 1) == nil &&
-                   CropFraming.fromSensor(rect: diagonal, angle: 0, width: 900, height: 600, orientation: 7) == nil,
+                   CropFraming.fromSensor(rect: diagonal, angle: 0, width: 900, height: 600, orientation: 9) == nil,
                    "reject malformed, out-of-frame and unverified crop orientations")
         // The clockwise portrait is decoded upright before the imported crop.
         guard let clockwise = CropFraming.fromSensor(rect: [0.211, 0.121, 0.541, 0.742], angle: -4.25,

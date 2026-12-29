@@ -20,7 +20,49 @@ extension Checks {
         return preset.supported.contains(key)
     }
 
+    private static func classicAxes(_ url: URL) throws {
+        let settings = """
+        s = { ProcessVersion = "15.4", PerspectiveRotate = 2, PerspectiveScale = 135,
+              PerspectiveX = 3, PerspectiveY = 5 }
+        """
+        // Sensor X goes right, Y goes up. Reflections change the sense of Rotate.
+        let expected: [(Double, Double, Double)] = [
+            (3,-5,2), (-3,-5,-2), (-3,5,2), (3,5,-2),
+            (-5,3,-2), (5,3,2), (5,-3,-2), (-5,-3,2)
+        ]
+        for (index, axes) in expected.enumerated() {
+            let tag = index + 1
+            let preset = try Preset(url: url, data: Data(settings.utf8), source: SG_CATALOGUE,
+                                    width: 4000, height: 3000, orientation: tag)
+            var edits = Edits()
+            preset.apply(to: &edits, raw: true)
+            guard let f = edits.finishing, f.rotation == axes.2, f.scale == 135,
+                  abs(f.offsetX - axes.0 * 0.75) < 1e-6, abs(f.offsetY - axes.1 * 0.75) < 1e-6 else {
+                throw Failure("Wrong Transform axes for EXIF \(tag)")
+            }
+            do {
+                let sent = try edits.lightroomSettings(width: 4000, height: 3000, orientation: tag)
+                let packet = try Preset(url: url, data: sent.xmp, source: SG_CATALOGUE,
+                                        width: 4000, height: 3000, orientation: tag)
+                var back = Edits()
+                packet.apply(to: &back, raw: true)
+                guard axes.2 > 0, sent.notes.left.isEmpty, let box = back.framing, box.angle == -2 else {
+                    throw Failure("Wrong outgoing crop for EXIF \(tag)")
+                }
+                let w = tag < 5 ? 4000.0 : 3000.0, h = tag < 5 ? 3000.0 : 4000.0
+                let x = (0.5 - (box.rect[0] + box.rect[2]) / 2) * w * 1.35
+                let y = (0.5 - (box.rect[1] + box.rect[3]) / 2) * h * 1.35
+                let angle = Double.pi / 90
+                guard abs(x * cos(angle) - y * sin(angle) - w * f.offsetX / 100) < 1,
+                      abs(x * sin(angle) + y * cos(angle) - h * f.offsetY / 100) < 1 else {
+                    throw Failure("Wrong outgoing offset for EXIF \(tag)")
+                }
+            } catch where axes.2 < 0 && error.localizedDescription.contains("mirrored") {}
+        }
+    }
+
     private static func pairedSettings(_ url: URL) throws {
+        try classicAxes(url)
         let xmp = """
         <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
           <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/"

@@ -32,6 +32,7 @@ package struct LightroomNotes: Sendable, Equatable {
 extension Edits {
     /// `width` and `height` as the sensor lies, `orientation` from the original's EXIF.
     package func lightroomSettings(camera: String = "", width: Int, height: Int, orientation: Int) throws -> (xmp: Data, notes: LightroomNotes) {
+        if sg_exif_mirrored(Int64(orientation)) { throw Failure(LightroomCopy.mirrored) }
         final class Report { var notes = LightroomNotes() }
         let report = Report()
         if let repairs, repairs.count > 0 { report.notes.left.append("Heal") }
@@ -66,6 +67,7 @@ extension Edits {
 /// A copy of one original with its edits. Lightroom reads them inside a DNG and
 /// beside any other RAW.
 package struct LightroomCopy {
+    static let mirrored = "Can’t include Lightroom edits for a mirrored original."
     package let raw: Data
     package let sidecar: Data?
     package private(set) var notes: LightroomNotes

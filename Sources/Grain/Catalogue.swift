@@ -52,7 +52,7 @@ package struct CropFraming: Codable, Hashable, Sendable {
 
     package init?(rect: [Double], angle: Double, sensorOrientation: Int? = nil) {
         if let sensorOrientation {
-            guard angle == 0, [1, 3, 6, 8].contains(sensorOrientation) else { return nil }
+            guard angle == 0, (1...8).contains(sensorOrientation) else { return nil }
         }
         self.sensorOrientation = sensorOrientation
         guard rect.count == 4, rect.allSatisfy({ (0...1).contains($0) }),
@@ -78,7 +78,7 @@ package struct CropFraming: Codable, Hashable, Sendable {
         var output = sg_render_bounds()
         guard sg_render_framing(&input, angle, Int64(width), Int64(height), Int64(orientation), &output) == 0 else { return nil }
         return Self(rect: [output.left, output.top, output.right, output.bottom],
-                    angle: angle, sensorOrientation: angle == 0 ? orientation : nil)
+                    angle: sg_exif_mirrored(Int64(orientation)) ? -angle : angle, sensorOrientation: angle == 0 ? orientation : nil)
     }
 }
 

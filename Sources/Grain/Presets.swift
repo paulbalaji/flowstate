@@ -33,6 +33,7 @@ package struct Preset: Identifiable, Sendable {
     private let controls: [String: Double]
     private var perspective: Perspective?
     private var sourceSize: CGSize?
+    private var sourceOrientation: Int?
     private var framing: CropFraming?
     private let glow: GlowList?
     private let pointCurves: [Channel: PointCurve]
@@ -185,7 +186,8 @@ package struct Preset: Identifiable, Sendable {
     private static let manual: Set<String> = ["PerspectiveRotate", "PerspectiveScale", "PerspectiveX", "PerspectiveY"]
 
     private func dimensions(of photo: Photo) -> TurnedSize {
-        TurnedSize(upright: sourceSize ?? photo.uprightSize, turns: photo.edits.turns)
+        TurnedSize(upright: sourceSize ?? photo.uprightSize, turns: photo.edits.turns,
+                   orientation: sourceOrientation ?? photo.exifOrientation ?? photo.orientationRead ?? 1)
     }
 
     private func translated(_ turned: TurnedSize) -> [String: Double]? {
@@ -193,8 +195,15 @@ package struct Preset: Identifiable, Sendable {
         let size = turned.size
         var angle = controls["PerspectiveRotate"] ?? 0, scale = controls["PerspectiveScale"] ?? 100
         var x = controls["PerspectiveX"] ?? 0, y = controls["PerspectiveY"] ?? 0
-        guard sg_preset_transform(size.width, size.height, &angle, &scale, &x, &y) else { return nil }
-        return ["PerspectiveRotate": angle, "PerspectiveScale": scale, "PerspectiveX": x, "PerspectiveY": y]
+        guard sg_preset_transform(size.width, size.height, Int64(turned.orientation), &angle, &scale, &x, &y) else { return nil }
+        var result = ["PerspectiveRotate": angle, "PerspectiveScale": scale, "PerspectiveX": x, "PerspectiveY": y]
+        // A preset can specify just one axis. Leave the other slider untouched.
+        let swapped = (5...8).contains(turned.orientation)
+        if controls["PerspectiveX"] == nil { result[swapped ? "PerspectiveY" : "PerspectiveX"] = nil }
+        if controls["PerspectiveY"] == nil { result[swapped ? "PerspectiveX" : "PerspectiveY"] = nil }
+        if controls["PerspectiveRotate"] == nil { result["PerspectiveRotate"] = nil }
+        if controls["PerspectiveScale"] == nil { result["PerspectiveScale"] = nil }
+        return result
     }
 
     package func support(on photo: Photo) -> (supported: [String], unsupported: [String]) {
@@ -298,6 +307,7 @@ package struct Preset: Identifiable, Sendable {
         }
         controls = settings
         if width > 0, height > 0 {
+            sourceOrientation = orientation
             sourceSize = Photo.uprightSize(width: width, height: height, orientation: orientation)
         }
         adaptedControls = adapted
@@ -377,7 +387,7 @@ package struct Preset: Identifiable, Sendable {
     }
 
     package func apply(to edits: inout Edits, raw: Bool = false, size: CGSize? = nil) {
-        let turned = TurnedSize(upright: sourceSize ?? size ?? .zero, turns: edits.turns)
+        let turned = TurnedSize(upright: sourceSize ?? size ?? .zero, turns: edits.turns, orientation: sourceOrientation ?? 1)
         apply(to: &edits, raw: raw, size: turned)
     }
 
@@ -401,11 +411,11 @@ package struct Preset: Identifiable, Sendable {
         // Treatment may clear a neutral Basic record. Apply it first so
         // explicitly supplied zero sliders survive in either field order.
         if let mono = controls[Self.grayscale] { Self.assign(Self.grayscale, mono, to: &edits) }
-        let manual = translated(size)
-        for (key, value) in controls where key != Self.grayscale {
-            if Self.manual.contains(key) {
-                if let adjusted = manual?[key] { Self.assign(key, adjusted, to: &edits) }
-            } else { Self.assign(key, value, to: &edits) }
+        if let manual = translated(size) {
+            for (key, value) in manual { Self.assign(key, value, to: &edits) }
+        }
+        for (key, value) in controls where key != Self.grayscale && !Self.manual.contains(key) {
+            Self.assign(key, value, to: &edits)
         }
         // Drawn masks are work, so the preset's join them.
         if let maskRecord, let masked = MaskSet.add(maskRecord, to: edits.masks) {
