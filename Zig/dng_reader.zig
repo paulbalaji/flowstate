@@ -449,17 +449,20 @@ pub fn damagedStorage(data: []const u8) !bool {
         return false;
     };
     for ([_]u16{ 256, 257, 278, 322, 323 }) |tag| if (try value(raw, tag, 1) == 0) return true;
-    const tiled = raw.find(324) != null;
-    const tag: u16 = if (tiled) 324 else 273;
+    // A lossless Sony strip encloses its tiles. Check the outer range
+    // here. The Sony reader checks that its tiles partition it exactly.
+    const tag: u16 = if (raw.find(273) != null) 273 else 324;
     const entry = raw.find(tag) orelse return false;
     const count = dng.word(entry[4..], raw.order);
     if (count == 0) return true;
     if (count > 1_000_000) return false;
     const offsets = try Locations.read(raw, tag, count);
-    const sizes = try Locations.read(raw, if (tiled) 325 else 279, count);
+    const sizes = try Locations.read(raw, if (tag == 273) 279 else 325, count);
     for (0..count) |i| {
-        if (sizes.at(i) == 0 or raw.overlaps(offsets.at(i), sizes.at(i))) return true;
-        _ = try dng.region(data, offsets.at(i), sizes.at(i));
+        const start = offsets.at(i);
+        const size = sizes.at(i);
+        if (size == 0 or root.overlaps(start, size) or raw.overlaps(start, size)) return true;
+        _ = try dng.region(data, start, size);
     }
     return false;
 }

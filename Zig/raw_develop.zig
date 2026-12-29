@@ -2169,6 +2169,11 @@ test "a damaged original from any camera is not mistaken for another layout" {
             try expectDamage(data);
         }
     }
+    // A single Sony strip cannot begin inside either directory.
+    for ([_]u32{ 8, 416 + 6 + 22 * 12 - 1 }) |start| {
+        std.mem.writeInt(u32, allocated[2][558..562], start, .little);
+        try expectDamage(allocated[2]);
+    }
     // A CR3 movie must fit between the file type and the picture.
     var movie: [1024]u8 = @splat(0);
     @memcpy(movie[0..cr3_file.len], cr3_file);

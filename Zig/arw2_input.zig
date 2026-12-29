@@ -194,11 +194,11 @@ fn tileStarts(raw: Ifd, start: usize, size: usize, w: u32, h: u32) !lossless.Til
         const index = (i % rows * cols + i / rows) * 4;
         const length = tiff.word(counts[index..], .little);
         if (length == 0 or length > size - cursor or tiff.word(offsets[index..], .little) != start + cursor)
-            return error.InvalidTile;
+            return error.DamagedFile;
         offset.* = @intCast(cursor);
         cursor += length;
     }
-    if (cursor != size) return error.InvalidTile;
+    if (cursor != size) return error.DamagedFile;
     return starts;
 }
 
@@ -648,13 +648,16 @@ test "Sony lossless tile byte ranges partition the strip in column order" {
     const size = count * 128;
     const starts = try tileStarts(dir, 4096, size, 8704, 6144);
     for (starts[0..count], 0..) |v, i| try std.testing.expectEqual(i * 128, v);
-    try std.testing.expectError(error.InvalidTile, tileStarts(dir, 4096, size - 1, 8704, 6144));
-    try std.testing.expectError(error.InvalidTile, tileStarts(dir, 4096, size + 1, 8704, 6144));
-    bytes[offsets + 4] ^= 1;
-    try std.testing.expectError(error.InvalidTile, tileStarts(dir, 4096, size, 8704, 6144));
-    bytes[offsets + 4] ^= 1;
+    try std.testing.expectError(error.DamagedFile, tileStarts(dir, 4096, size - 1, 8704, 6144));
+    try std.testing.expectError(error.DamagedFile, tileStarts(dir, 4096, size + 1, 8704, 6144));
+    const second = offsets + 17 * 4;
+    for ([_]u32{ 4096, 4096 + 127, 4096 + 129 }) |offset| {
+        std.mem.writeInt(u32, bytes[second..][0..4], offset, .little);
+        try std.testing.expectError(error.DamagedFile, tileStarts(dir, 4096, size, 8704, 6144));
+    }
+    std.mem.writeInt(u32, bytes[second..][0..4], 4096 + 128, .little);
     bytes[counts] = 0;
-    try std.testing.expectError(error.InvalidTile, tileStarts(dir, 4096, size, 8704, 6144));
+    try std.testing.expectError(error.DamagedFile, tileStarts(dir, 4096, size, 8704, 6144));
     try std.testing.expectError(error.UnsupportedArw, tileStarts(dir, 4096, size, 8704, 6145));
 }
 
