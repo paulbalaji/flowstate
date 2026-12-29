@@ -44,7 +44,23 @@ package struct PhotoBudget {
     private var pressure = false
     private var screens = 0
 
-    static var drawingScreen: Bool { shared.withLock { $0.screens != 0 } }
+    // The gap between draws holds no pixels. Only the last draw can
+    // extend the pause, and returning to Grid ends it for that viewer.
+    private var pause: (viewer: ObjectIdentifier, until: DispatchTime)?
+
+    static var drawingScreen: Bool { shared.withLock { $0.screens != 0 || $0.pause != nil } }
+
+    fileprivate static func drew(_ viewer: ObjectIdentifier) {
+        let until = DispatchTime.now() + .milliseconds(200)
+        shared.withLock { $0.pause = (viewer, until) }
+        DispatchQueue.global().asyncAfter(deadline: until) {
+            update { if $0.pause?.until == until { $0.pause = nil } }
+        }
+    }
+
+    static func returnToGrid(_ viewer: Imaging) {
+        update { if $0.pause?.viewer == ObjectIdentifier(viewer) { $0.pause = nil } }
+    }
 
     // A pan can keep part or all of its linear frame after the draw ends.
     static func detail(from previous: UInt64, to current: UInt64) {
@@ -68,7 +84,7 @@ package struct PhotoBudget {
     }
 
     private mutating func admit() -> [Request] {
-        guard screens == 0, !waiting.isEmpty else { return [] }
+        guard screens == 0, pause == nil, !waiting.isEmpty else { return [] }
         var ready = [Request]()
         let mac = ProcessInfo.processInfo
         let serial = pressure || mac.isLowPowerModeEnabled || mac.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
@@ -131,7 +147,10 @@ extension Imaging {
     // All background work must pass admit, even a late Grid refinement.
     @concurrent package nonisolated func startCanvas(_ photo: Photo) async -> @Sendable () -> Void {
         let release = await startPhoto(photo, .screen)
-        return { DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(200), execute: release) }
+        return { [viewer = ObjectIdentifier(self)] in
+            PhotoBudget.drew(viewer)
+            release()
+        }
     }
 
     @concurrent package nonisolated func startPhoto(_ photo: Photo, _ work: PhotoBudget.Work,

@@ -84,6 +84,7 @@ package actor Imaging {
     // Grid can reuse the finished Fit texture without keeping the buffers
     // used to recompute it on every slider change.
     package func returnToGrid() async {
+        PhotoBudget.returnToGrid(self)
         await engine.retainOnly(nil)
         guard !Task.isCancelled else { return }
         discardFocus()
