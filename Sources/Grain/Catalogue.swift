@@ -429,10 +429,18 @@ package final class Catalogue {
     // A project can lose or gain photos while the notice is pending.
     // Only the open workspace uses positions and camera counts.
     package struct UpdateNotice: Codable {
+        // Locate Original preserves the row, even for identical files. A later
+        // connection can reuse a deleted row, so check its contents or copy UUID too.
+        struct Member: Codable, Hashable {
+            let row: Int64
+            let source: String
+        }
         let previous: Int
-        let affected, rawReview, pendingColour: Set<Photo.ID>
+        let affected, rawReview, pendingColour: Set<Member>
         let backup: URL
     }
+
+    fileprivate typealias UpdatePhoto = (id: UpdateNotice.Member, photo: Photo)
 
     package struct Upgrade {
         package let previous: Int
@@ -443,11 +451,10 @@ package final class Catalogue {
         package let backup: URL
         package var count: Int { slots.count }
 
-        init(_ notice: UpdateNotice, photos: [Photo]) {
+        fileprivate init(_ notice: UpdateNotice, photos: [UpdatePhoto]) {
             previous = notice.previous
             backup = notice.backup
-            for (slot, photo) in photos.enumerated() {
-                let id = photo.id
+            for (slot, (id, photo)) in photos.enumerated() {
                 if notice.rawReview.contains(id) {
                     rawReview.insert(slot)
                     let camera = photo.displayCamera
@@ -546,7 +553,7 @@ package final class Catalogue {
     /// Nothing changes on its drive.
     package static func read(_ file: URL, cache: URL) throws -> [Photo] {
         var photos = [Photo]()
-        try Catalogue(reading: file, cache: cache).readPhotos { photo, _ in
+        try Catalogue(reading: file, cache: cache).readPhotos { photo, _, _ in
             try Task.checkCancellation()
             photos.append(photo)
         }
@@ -602,7 +609,7 @@ package final class Catalogue {
 
     package func load() throws -> [Photo] {
         var photos = [Photo]()
-        try readPhotos { photo, _ in photos.append(photo) }
+        try readPhotos { photo, _, _ in photos.append(photo) }
         return photos
     }
 
@@ -614,14 +621,15 @@ package final class Catalogue {
             if sg_catalogue_pending(db) { sg_catalogue_rollback(db) }
         }
         upgrade = nil
-        var photos = [Photo](), changes = [Photo]()
+        var photos = [UpdatePhoto](), changes = [Photo]()
         var previous = 1
-        var affected = Set<Photo.ID>(), rawReview = Set<Photo.ID>(), pendingColour = Set<Photo.ID>()
+        var affected = Set<UpdateNotice.Member>(), rawReview = Set<UpdateNotice.Member>(), pendingColour = Set<UpdateNotice.Member>()
         var formerPairs = Set<PathKey>()
         var checked = Set<String>(), colour = [String: Bool]()
         let reductions = RawPreviews(previews)
-        try readPhotos { original, record in
+        try readPhotos { original, record, row in
             var photo = original
+            let id = UpdateNotice.Member(row: row, source: photo.virtualCopy ?? photo.digest)
             if photo.renderingVersion < rendering {
                 previous = max(previous, photo.renderingVersion)
                 var profile: String?
@@ -629,7 +637,7 @@ package final class Catalogue {
                     if photo.isRaw {
                         let model = photo.camera.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !sg_known_raw(model.uppercased(), photo.format) {
-                            rawReview.insert(photo.id)
+                            rawReview.insert(id)
                         }
                     }
                     let fields = try JSONSerialization.jsonObject(with: record) as? [String: Any]
@@ -648,21 +656,21 @@ package final class Catalogue {
                         colour[photo.digest] = reductions.phoneColour(photo)
                     }
                     photo.proRAWColour = colour[photo.digest]
-                    if photo.proRAWColour == nil { pendingColour.insert(photo.id) }
+                    if photo.proRAWColour == nil { pendingColour.insert(id) }
                 }
                 if Rendering.changes(photo, profile: profile, to: rendering) {
-                    affected.insert(photo.id)
+                    affected.insert(id)
                 }
                 photo.updateRendering(to: rendering, previousProfile: profile)
                 changes.append(photo)
             }
-            photos.append(photo)
+            photos.append((id, photo))
         }
         if !changes.isEmpty {
             if !formerPairs.isEmpty {
-                for item in photos where item.virtualCopy == nil && item.isJPEG &&
+                for (id, item) in photos where item.virtualCopy == nil && item.isJPEG &&
                     formerPairs.contains(PathKey(item.url.deletingPathExtension().path)) {
-                    affected.insert(item.id)
+                    affected.insert(id)
                 }
             }
             let backup = try schemaBackup ?? backupBeforeUpdate(to: rendering)
@@ -678,13 +686,15 @@ package final class Catalogue {
             }
         }
         closeInBackground = true
-        return photos
+        return photos.map(\.photo)
     }
 
-    private func readPhotos(_ visit: (Photo, Data) throws -> Void) throws {
+    private typealias PhotoRow = (Photo, Data, Int64)
+
+    private func readPhotos(_ visit: (Photo, Data, Int64) throws -> Void) throws {
         guard let rows = sg_catalogue_query_photos(db) else { throw failure() }
         defer { sg_catalogue_rows_close(rows) }
-        typealias Page = Result<[(Photo, Data)], Error>
+        typealias Page = Result<[PhotoRow], Error>
         let queue = DispatchQueue.global(qos: .userInitiated)
         var pending = [(DispatchWorkItem, OSAllocatedUnfairLock<Page?>)]()
         var done = false
@@ -705,10 +715,10 @@ package final class Catalogue {
             } else {
                 let (decode, result) = pending.removeFirst()
                 decode.wait()
-                for (original, record) in try result.withLock({ $0! }).get() {
+                for (original, record, row) in try result.withLock({ $0! }).get() {
                     var photo = original
                     restoreMasks(in: &photo)
-                    try visit(photo, record)
+                    try visit(photo, record, row)
                 }
             }
         }
@@ -728,12 +738,14 @@ package final class Catalogue {
         if edits.masks?.book == nil { edits.masks?.readBrushes(db) }
     }
 
-    private static func decodePage(_ page: Data) throws -> [(Photo, Data)] {
+    private static func decodePage(_ page: Data) throws -> [PhotoRow] {
         let decoder = JSONDecoder()
-        var photos = [(Photo, Data)]()
+        var photos = [PhotoRow]()
         photos.reserveCapacity(256)
         var offset = 0
         while offset < page.count {
+            let row = page.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: Int64.self) }
+            offset += MemoryLayout<Int64>.size
             let end = page[offset...].firstIndex(of: 0)!
             let key = page[offset..<end]
             offset = end + 1
@@ -742,7 +754,7 @@ package final class Catalogue {
             guard photo.url.isFileURL, key.elementsEqual(photo.catalogueKey.utf8) else {
                 throw Failure("A photo does not match its project entry.")
             }
-            photos.append((photo, page[offset..<stop]))
+            photos.append((photo, page[offset..<stop], row))
             offset = stop + 1
         }
         return photos
@@ -751,7 +763,7 @@ package final class Catalogue {
     @discardableResult
     func verifyBackupRecords() throws -> Bool {
         var updatingPhotos = false
-        try readPhotos { photo, _ in
+        try readPhotos { photo, _, _ in
             try Task.checkCancellation()
             if photo.renderingVersion < rendering { updatingPhotos = true }
             for case let mask? in [photo.edits.masks, photo.rendering?.earlier?.edits.masks] + (photo.snapshots ?? []).map({ $0.edits.masks }) {
@@ -973,7 +985,7 @@ package final class Catalogue {
         let root = relocation?.source.path
         // Check the whole batch against the original state. In particular a
         // destination cannot be a path that another move would vacate.
-        try readPhotos { photo, _ in
+        try readPhotos { photo, _, _ in
             try Task.checkCancellation()
             if let root, sg_folder_contains(root, photo.url.path) { linked.insert(photo.url) }
             guard !destinations.contains(photo.url) else {

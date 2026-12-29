@@ -969,6 +969,30 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         throw Failure("Interrupted dismissal lost the previous selection or target, or restored the notice")
     }
 
+    // Locate Original keeps the entry. A duplicate at the old path is a different entry.
+    let reuse = root.appending(path: "Reuse.flowstate")
+    try Catalogue.project(reuse, cache: root, create: true, rendering: 3).save([second])
+    let writer = try Catalogue.project(reuse, cache: root)
+    guard let edited = try writer.loadUpdated().first, writer.upgrade?.slots == [0] else {
+        throw Failure("Expected an edited photo in After update")
+    }
+    let moved = root.appending(path: "moved.jpg")
+    try Data([2]).write(to: moved)
+    try writer.relink(edited, to: moved)
+    try writer.save([workspacePhoto(second.url, bytes: Data([2]))])
+    let located = try Library(catalogue: Catalogue.project(reuse, cache: root))
+    guard located.upgrade?.slots == [0], located.photos.first?.url == moved.resolvingSymlinksInPath() else {
+        throw Failure("After update did not follow the edited photo through Locate Original")
+    }
+    // Another connection can reuse a deleted row number.
+    _ = try writer.remove(located.photos)
+    let replacement = try workspacePhoto(second.url, bytes: Data([99]))
+    try Catalogue.project(reuse, cache: root).save([replacement])
+    let replaced = try Library(catalogue: Catalogue.project(reuse, cache: root))
+    guard replaced.photos.map(\.digest) == [replacement.digest], replaced.upgrade?.slots == [] else {
+        throw Failure("After update includes a different photo added at the removed photo’s path")
+    }
+
     // Verification can be saved after the notice, even by a build that does not know about it.
     let late = root.appending(path: "LatePhone.flowstate")
     var phone = try workspacePhoto(root.appending(path: "later.dng"), bytes: Data([3]), camera: "iPhone 18 Pro", version: 6)

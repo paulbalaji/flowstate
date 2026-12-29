@@ -92,7 +92,7 @@ int32_t sg_catalogue_next(sg_catalogue *catalogue, sg_catalogue_rows *rows,
 // Validate records and settings before committing pending schema work.
 int32_t sg_catalogue_resume_schema(sg_catalogue *catalogue);
 bool sg_catalogue_pending(const sg_catalogue *catalogue);
-// Alternating NUL-terminated keys and JSON records. Free every returned page.
+// Each entry is an int64_t rowid followed by a NUL-terminated key and NUL-terminated JSON. Free every returned page.
 uint8_t *sg_catalogue_page(sg_catalogue *catalogue, sg_catalogue_rows *rows, size_t *length, bool *done);
 void sg_bytes_free(uint8_t *bytes, size_t length);
 // Begin once before removing or restoring batches, commit once after the last.
