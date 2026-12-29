@@ -54,24 +54,37 @@ def forward_matrix(camera, observer, patches, light, d50):
     return fit(rgb / rgb.sum(axis=0), xyz / xyz[:, 1].sum(), patches)
 
 
+# Freeze this set. Adding a camera to the source archive must not change
+# photographs already using the general pair.
+SENSORS = (
+    "Canon_EOS_5D_Mark_IV", "Canon_EOS_R", "Canon_EOS_R5", "Canon_EOS_R5m2",
+    "Canon_EOS_R6", "Canon_EOS_R6m2", "Nikon_D850", "Nikon_Z_f",
+    "Sony_ILCE-7CM2", "Sony_ILCE-7M3", "Sony_ILCE-7M4", "Sony_ILCE-7RM4",
+)
+
+
 def generate(data):
     from colour import SDS_ILLUMINANTS
 
     lights = {key: SDS_ILLUMINANTS[key][WAVELENGTHS] for key in ("A", "D65", "D50")}
     observer = read(data / "cmf/cmf_1931.json", "CC-BY-4.0", 3)
     patches = read(data / "training/training_spectral.json", "Apache-2.0", 190)
-    for name, model in (("eos5d4", "Canon_EOS_5D_Mark_IV"), ("a7iv", "Sony_ILCE-7M4"),
+    sensors = {model: read(data / "camera" / f"{model}_380_780_5.json", "Apache-2.0", 3)
+               for model in SENSORS}
+    for name, model in (("all_sensors", None), ("eos5d4", "Canon_EOS_5D_Mark_IV"), ("a7iv", "Sony_ILCE-7M4"),
                         ("r6_donor", "Canon_EOS_R6m2"), ("zr_donor", "Nikon_Z_f")):
-        camera = read(data / "camera" / f"{model}_380_780_5.json", "Apache-2.0", 3)
+        cameras = list(sensors.values()) if model is None else [sensors[model]]
         print(f"pub const {name} = Profile{{")
         for number, kelvin in enumerate((2856, 6504), 1):
-            values = colour_matrix(camera, observer, patches, kelvin)
+            values = np.mean([colour_matrix(c, observer, patches, kelvin) for c in cameras], axis=0)
             row = ", ".join(f"{value:.8f}" for value in values.flat)
             print(f"    .matrix{number} = .{{ {row} }},")
+        if model is None:
+            print('    .model = "All sensors",')
         if name in ("a7iv", "r6_donor"):
             print(f'    .model = "{model}",')
             for number, key in enumerate(("A", "D65"), 1):
-                values = forward_matrix(camera, observer, patches, lights[key], lights["D50"])
+                values = forward_matrix(sensors[model], observer, patches, lights[key], lights["D50"])
                 row = ", ".join(f"{value:.8f}" for value in values.flat)
                 print(f"    .forward{number} = .{{ {row} }},")
         print("    .illuminant1 = 17,\n    .illuminant2 = 21,\n};")

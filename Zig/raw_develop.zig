@@ -2464,7 +2464,7 @@ test "R6 specular headroom lifts grey and keeps bright steps distinct" {
 
 test "measured profiles preserve As Shot grey without a file or an external profile" {
     const neutral = [3]f64{ 0.5, 1, 0.625 };
-    for (measured.cameras.values) |entry| {
+    for (measured.cameras.values ++ [_]measured.Calibration{.{ .matrices = measured.all_sensors }}) |entry| {
         const p = entry.matrices orelse continue;
         const t = try profileTransform(p, neutral, .{});
         const grey = try t.stages(.{ 0.125, 0.25, 0.15625 });
