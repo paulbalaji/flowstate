@@ -334,7 +334,6 @@ fn rgbFrame(raw: Ifd, g: Geometry) ![]Camera {
     const bits = depths[0];
     if (bits < 8 or bits > 16 or bits != depths[1] or bits != depths[2]) return error.UnsupportedBitDepth;
     if (raw.find(339) != null and !try raw.matches(339, &.{ 1, 1, 1 })) return error.UnsupportedSampleFormat;
-    try raw.optionalOpcodes(51008);
     const limit = @as(usize, 1) << @intCast(bits);
     const table = try linearisation(raw, limit);
     const white: [3]usize = if (raw.find(50717) != null) try integers(raw, 50717, 3) else @splat(limit - 1);
@@ -344,6 +343,11 @@ fn rgbFrame(raw: Ifd, g: Geometry) ![]Camera {
     const camera = try allocator.alloc(Camera, g.width * g.height);
     defer allocator.free(camera);
     try unpack(raw, g, bits, 3, @ptrCast(camera));
+    var first = try Opcodes.init(raw, 51008);
+    while (try first.next()) |op| switch (op.id) {
+        9 => try op.gain(@ptrCast(camera.ptr), g.width, g.height, 3),
+        else => return error.UnsupportedOpcodeList1,
+    };
     const active = camera[0 .. g.w * g.h];
     for (0..g.h) |y| {
         const src = camera[(y + g.top) * g.width + g.left ..][0..g.w];
@@ -356,7 +360,7 @@ fn rgbFrame(raw: Ifd, g: Geometry) ![]Camera {
     var second = try Opcodes.init(raw, 51009);
     while (try second.next()) |op| switch (op.id) {
         8 => try polynomial(op.data, active, g),
-        9 => (try Map.read(op.data, g.w, g.h, 3)).apply(@ptrCast(active.ptr), g.w, g.h, 3),
+        9 => try op.gain(@ptrCast(active.ptr), g.w, g.h, 3),
         else => return error.UnsupportedOpcodeList2,
     };
     return crop(raw, g, active);
@@ -492,7 +496,20 @@ const Opcodes = struct {
         return .{ .remaining = dng.word(bytes, .big), .bytes = bytes[4..] };
     }
 
-    const Op = struct { id: u32, data: []const u8 };
+    const Op = struct {
+        id: u32,
+        data: []const u8,
+        optional: bool,
+
+        fn gain(self: Op, pixels: [*]u16, w: usize, h: usize, comptime channels: usize) !void {
+            // Validate the entire map before changing any samples.
+            const map = Map.read(self.data, w, h, channels) catch |err| {
+                if (self.optional) return;
+                return err;
+            };
+            map.apply(pixels, w, h, channels);
+        }
+    };
     fn next(self: *Opcodes) !?Op {
         while (self.remaining > 0) {
             const b = self.bytes;
@@ -501,9 +518,12 @@ const Opcodes = struct {
             self.bytes = b[16 + data.len ..];
             self.remaining -= 1;
             const flags = dng.word(b[8..], .big);
-            if (flags & 1 != 0) continue;
-            if (flags & ~@as(u32, 3) != 0 or dng.word(b[4..], .big) > 0x01070100) return error.UnsupportedOpcode;
-            return .{ .id = dng.word(b, .big), .data = data };
+            const id = dng.word(b, .big);
+            const optional = flags & 1 != 0;
+            const supported = flags & ~@as(u32, 3) == 0 and dng.word(b[4..], .big) <= 0x01070100;
+            if (optional and (id != 9 or !supported)) continue;
+            if (!supported) return error.UnsupportedOpcode;
+            return .{ .id = id, .data = data, .optional = optional };
         }
         if (self.bytes.len != 0) return error.InvalidOpcode;
         return null;
@@ -575,7 +595,7 @@ fn beforeLinear(raw: Ifd, g: Geometry, red: usize, samples: []u16) !void {
     var list = try Opcodes.init(raw, 51008);
     while (try list.next()) |op| switch (op.id) {
         5 => try badPixels(op.data, g, red, samples),
-        9 => (try Map.read(op.data, g.width, g.height, 1)).apply(samples.ptr, g.width, g.height, 1),
+        9 => try op.gain(samples.ptr, g.width, g.height, 1),
         4 => {
             const stored = red ^ ((g.top & 1) * 2 + (g.left & 1));
             if (op.data.len != 8 or dng.word(op.data, .big) != 0 or dng.word(op.data[4..], .big) != stored or stored == 1 or stored == 2)
@@ -618,11 +638,14 @@ fn crop(raw: Ifd, g: Geometry, camera: []Camera) ![]Camera {
     const job = optics.Job{ .pixels = camera, .allocator = allocator };
     var projection: ?Rectilinear = null;
     while (try list.next()) |op| {
-        if (projection != null) return error.UnsupportedOpcodeOrder;
+        if (projection != null) {
+            if (op.optional) continue; // The projection is deferred until crop.
+            return error.UnsupportedOpcodeOrder;
+        }
         switch (op.id) {
             1 => projection = try Rectilinear.init(camera, g, op.data),
             3, 14 => try optics.radial(op.id, op.data, g.w, g.h, job),
-            9 => (try Map.read(op.data, g.w, g.h, 3)).apply(@ptrCast(camera.ptr), g.w, g.h, 3),
+            9 => try op.gain(@ptrCast(camera.ptr), g.w, g.h, 3),
             else => return error.UnsupportedOpcodeList3,
         }
     }
@@ -684,7 +707,7 @@ fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64) ![]Camera {
                 area.height = g.h;
                 try badPixels(op.data, area, red, active);
             },
-            9 => (try Map.read(op.data, g.w, g.h, 1)).apply(active.ptr, g.w, g.h, 1),
+            9 => try op.gain(active.ptr, g.w, g.h, 1),
             else => return error.UnsupportedOpcodeList2,
         };
         reflect(u16, active, g.w, red);
@@ -1040,4 +1063,29 @@ test "reversing the light and matrix pairs preserves both neutral routes" {
         const grey = wb.multiply(b.forward, @splat(1));
         for (grey, [_]f64{ 0.3457 / 0.3585, 1, 0.2958 / 0.3585 }) |x, y| try std.testing.expectApproxEqAbs(y, x, 1e-10);
     }
+}
+
+test "optional gain flattens only shaded samples after black and skips an invalid rectangle" {
+    var bytes = linearFixture();
+    dng.field(&bytes, 10 + 13 * 12, .little, 51009, 7, 120, 440);
+    appendField(&bytes, 50714, 3, 3, 560);
+    @memcpy(bytes[560..566], "\x0a\x00\x0a\x00\x0a\x00");
+    for ([_]u32{ 1, 9, 0x01030000, 1, 100, 0, 0, 2, 3, 0, 3, 1, 1, 2, 3 }, 0..) |v, i| std.mem.writeInt(u32, bytes[440 + 4 * i ..][0..4], v, .big);
+    for ([_]f64{ 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0 }, 0..) |v, i| std.mem.writeInt(u64, bytes[500 + 8 * i ..][0..8], @bitCast(v), .big);
+    bytes[535] = 1;
+    for ([_]usize{ 616, 619, 628, 622, 625, 634 }, 0..) |offset, i| {
+        const gain: f32 = if (i % 3 == 1) 1 else 2;
+        std.mem.writeInt(u32, bytes[536 + 4 * i ..][0..4], @bitCast(gain), .big);
+        @memset(bytes[offset..][0..3], if (gain == 1) 100 else 55);
+    }
+    const corrected = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(corrected.colour.storage);
+    for (corrected.colour.storage) |pixel| try std.testing.expectEqual(@as(Camera, @splat(warp.quantize(90.0 * 65535 / 245.0))), pixel);
+    std.mem.writeInt(u32, bytes[472..476], 5327, .big);
+    try std.testing.expectError(error.InvalidOpcode, Map.read(bytes[460..560], 4032, 2, 3));
+    const skipped = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(skipped.colour.storage);
+    for (skipped.colour.storage, 0..) |pixel, i| try std.testing.expectEqual(@as(Camera, @splat(warp.quantize(if (i % 3 == 1) 90.0 * 65535 / 245.0 else 45.0 * 65535 / 245.0))), pixel);
+    bytes[455] = 0;
+    try std.testing.expectError(error.InvalidOpcode, prepare(try Ifd.root(&bytes)));
 }
