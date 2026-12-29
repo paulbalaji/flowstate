@@ -200,26 +200,31 @@ extension Imaging {
     package func prepareReference(_ photo: Photo, using reader: Imaging? = nil, priority: PhotoBudget.Work = .importing) async throws {
         guard let pending = photo.pending, let stamp = pending.stamp else { return }
         let digest = photo.digest
-        while !Task.isCancelled, readingReferences[digest] != nil {
-            let id = UUID()
-            await withTaskCancellationHandler {
-                await withCheckedContinuation { readingReferences[digest]?[id] = $0 }
-            } onCancel: {
-                Task { await self.cancelReferenceWait(digest, id) }
+        while additions[digest] == nil {
+            try Task.checkCancellation()
+            if readingReferences[digest] != nil {
+                let id = UUID()
+                await withTaskCancellationHandler {
+                    await withCheckedContinuation { readingReferences[digest]?[id] = $0 }
+                } onCancel: {
+                    Task { await self.cancelReferenceWait(digest, id) }
+                }
+                continue
             }
+            // Claim the read only once admitted. Fit can pass a queued Add.
+            let release = await startPhoto(photo, priority)
+            defer { release() }
+            try Task.checkCancellation()
+            guard additions[digest] == nil else { return }
+            guard readingReferences[digest] == nil else { continue }
+            readingReferences[digest] = [:]
+            defer { readingReferences.removeValue(forKey: digest)?.values.forEach { $0.resume() } }
+            // A slow drive must not occupy the viewer or another tile's reader.
+            let worker = reader ?? Imaging(sharingContextWith: self)
+            let result = try await release.hold { try await worker.readReference(photo.url, stamp: stamp, credit: pending.credit) }
+            if !Task.isCancelled, additions[digest] == nil { additions[digest] = result }
+            return
         }
-        guard additions[photo.digest] == nil, !Task.isCancelled else { return }
-        readingReferences[digest] = [:]
-        defer {
-            readingReferences.removeValue(forKey: digest)?.values.forEach { $0.resume() }
-        }
-        let release = await startPhoto(photo, priority)
-        defer { release() }
-        guard additions[photo.digest] == nil, !Task.isCancelled else { return }
-        // A slow drive must not occupy the viewer or another tile's reader.
-        let worker = reader ?? Imaging(sharingContextWith: self)
-        let result = try await release.hold { try await worker.readReference(photo.url, stamp: stamp, credit: pending.credit) }
-        if !Task.isCancelled, additions[photo.digest] == nil { additions[photo.digest] = result }
     }
 
     package func admitReference(_ photo: Photo, priority: PhotoBudget.Work = .importing) async throws -> Photo {

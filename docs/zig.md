@@ -67,7 +67,7 @@ Version 7 keeps the earlier Colour response on edited ProRAW photos and their sa
 
 All projects share the folder, and one of them may be on a drive that is offline. [SavedPreviews](../Sources/Grain/SavedPreviews.swift) therefore deletes a file only if the same picture exists under a newer name, or if this session drew it, an edit replaced it and no virtual copy shows it. It skips this cleanup while another flowstate runs.
 
-Add, Grid and the canvas share a pending read by its temporary ID. Each caller checks the file stamp again before using the result. Separate readers let other tiles start within the shared memory and worker limits.
+Add, Grid and the canvas share a pending read by its temporary ID. The first caller admitted starts the read, so a queued Add never blocks Fit. Each caller checks the file stamp again before using the result. Only successful reads are kept. Separate readers let other tiles start within the shared memory and worker limits.
 
 Add checks a JPEG’s main image at one eighth size before asking ImageIO for the 640 px thumbnail. An embedded thumbnail can survive a damaged main image. Checking first lets ImageIO reuse the decoded scan.
 

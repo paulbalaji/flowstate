@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Opening a photo at Fit during **Add** no longer waits for a busy export to finish.
 - After you reconnect a drive, **Add** retries photos that it couldn’t read while the drive was away.
 - Restarting an interrupted project update reuses its backup if the project and backup still match.
 - Canon EOS 5D Mark IV Dual Pixel RAW photos taken at ISO 102400 can open without a false warning that the file is damaged. Dark areas can still look purple.
