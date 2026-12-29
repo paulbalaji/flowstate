@@ -71,7 +71,7 @@ typedef struct {
 #define SG_RAW_GRAPHICS_FAILURE 14
 int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, const sg_raw_input *options, sg_raw_frame **out,
                        size_t *width, size_t *height);
-// Colour Noise must exceed this amount for signed shadows to contribute.
+// Colour Noise must exceed this amount for the RAW colour changes in version 8 to apply.
 uint8_t sg_raw_shadow_limit(const sg_raw_frame *source);
 // Filter native colour before reducing or rendering. Keep source alive until
 // sg_raw_release(*out). Pass zero chroma in subsequent Develop settings.

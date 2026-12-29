@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- With Colour Noise on, black hair and clothing look less purple in RAW photos taken at very high ISO. Faint colours no longer change abruptly just above ISO 1600. At 100%, the colour stays in place as you drag the slider.
+- With Colour Noise on, skin and cloth have fewer coloured patches in RAW photos taken at very high ISO. Black hair and clothing look less purple. Faint colours no longer change abruptly just above ISO 1600. At 100%, the colour stays in place as you drag the slider.
 - Lowering Exposure in Basic or a mask deepens mid-tones and keeps more colour in bright skies on JPEG, HEIC, PNG and TIFF photos.
 - **After update** lists affected photos and virtual copies. RAW photos join the list as flowstate checks their noise. Reconnect missing originals to refresh their saved pictures.
 

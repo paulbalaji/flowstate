@@ -2359,7 +2359,9 @@ struct Filter {
     uint width, height;
     float strength, tolerance, radius, margin;
     packed_float3 weights, neutral, gain, shot, read, rate;
-    uint shadowCols, shadowRows, left, top;
+    uint shadowCols, shadowRows;
+    float joint;
+    uint left, top;
 };
 
 inline float total(float3 v) { return (v.x + v.y) + v.z; }
@@ -2473,7 +2475,7 @@ kernel void cameraCoarse(device const RGB *cells [[buffer(0)]], device const RGB
 }
 
 kernel void cameraResidual(device const RGB *cells [[buffer(0)]], device const RGB *ratios [[buffer(1)]],
-                           device float4 *rest [[buffer(2)]], device float *gains [[buffer(3)]],
+                           device float4 *rest [[buffer(2)]], device float4 *gains [[buffer(3)]],
                            device const float2 *table [[buffer(4)]], constant cameraNoise::Filter &f [[buffer(5)]],
                            uint2 p [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
     using namespace cameraNoise;
@@ -2485,11 +2487,16 @@ kernel void cameraResidual(device const RGB *cells [[buffer(0)]], device const R
     float3 own = weights * weights * total(colour * colour);
     float spread = total(noisy * (1 - 2 * colour * weights + own));
     rest[i] = float4(mean - colour * y, spread);
-    gains[i] = max(0.f, y) / (y * y + total(noisy * weights * weights));
+    float3 cell = cells[i];
+    float3 power = cell * cell / (noisy * float3(16, 32, 16));
+    float peak = max(max(power.x, power.y), power.z);
+    float amount = smoothstep(.8f, 2.25f, peak) * (1 - smoothstep(16.f, 36.f, peak));
+    float doubt = total(noisy * weights * weights);
+    gains[i] = float4(max(0.f, y) / (y * y + doubt), total(cell * weights), doubt, amount * f.joint);
 }
 
 kernel void cameraDetail(device const RGB *ratios [[buffer(0)]], device const float4 *rest [[buffer(1)]],
-                         device const float *gains [[buffer(2)]], device RGB *cells [[buffer(3)]],
+                         device float4 *gains [[buffer(2)]], device RGB *cells [[buffer(3)]],
                          constant cameraNoise::Filter &f [[buffer(5)]], uint2 position [[thread_position_in_grid]], uint2 extent [[threads_per_grid]]) {
     int2 p = int2(position), size = int2(extent);
     int i = p.y * size.x + p.x;
@@ -2510,7 +2517,43 @@ kernel void cameraDetail(device const RGB *ratios [[buffer(0)]], device const fl
     float a = max(0.f, 1 - common * mean.w / max(1e-9f, energy));
     float b = max(0.f, 1 - single * mean.w / max(1e-9f, power - energy));
     float3 back = mean.xyz * a + (rest[i].xyz - mean.xyz) * b;
-    cells[i] = max(0.f, float3(ratios[i]) + back * gains[i]);
+    cells[i] = max(0.f, float3(ratios[i]) + back * gains[i].x);
+    // Replace inverse light with the expected variance of the colour ratio.
+    gains[i].x = max(1e-9f, rest[i].w * gains[i].x * gains[i].x);
+}
+
+kernel void cameraJoint(device const RGB *ratios [[buffer(0)]], device const RGB *detail [[buffer(1)]],
+                        device const float4 *guide [[buffer(2)]], device RGB *out [[buffer(3)]],
+                        uint2 p [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
+    uint i = p.y * size.x + p.x;
+    float4 a = guide[i];
+    float3 original = detail[i];
+    if (a.w <= 0) { out[i] = original; return; }
+    float3 near = ratios[i], pooled = 0;
+    float total = 0;
+    for (int y = -6; y <= 6; y += 2) {
+        int row = int(p.y) + y;
+        if (uint(row) >= size.y) continue;
+        uint index = row * size.x + p.x;
+        #pragma unroll
+        for (int x = -6; x <= 6; x += 2) {
+            if (p.x + x >= size.x) continue;
+            uint k = index + x;
+            float4 b = guide[k];
+            float3 diff = near - float3(ratios[k]);
+            float dl = a.y - b.y;
+            float vl = (dl > 0 ? 1.f : 9.f) * (a.z + b.z);
+            float vc = 1e-8f + a.x + b.x;
+            // Combine the two normalised distances for one division per tap.
+            float num = dl * dl * vc + dot(diff, diff) * vl;
+            float den = vl * vc;
+            float den2 = den * den;
+            float w = (36.f * den2) / ((36 + x * x + y * y) * (den2 + num * num));
+            pooled += w * float3(detail[k]);
+            total += w;
+        }
+    }
+    out[i] = mix(original, pooled / total, a.w);
 }
 
 inline ushort3 restored(device const packed_ushort3 *src, device const RGB *cells, constant cameraNoise::Filter &f, uint2 p, bool highISO, device const float4 *table) {

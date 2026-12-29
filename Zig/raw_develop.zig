@@ -522,11 +522,11 @@ pub export fn sg_raw_camera(frame: *const Prepared) [*:0]const u8 {
     return @tagName(frame.model);
 }
 
-// The grid already encodes both decoder support and measured read noise.
+// The wider colour pass also reaches originals without signed shadow cells.
 // Below the normal visibility floor only amounts above the default act.
 pub export fn sg_raw_shadow_limit(src: *const Prepared) u8 {
     const cal = if (src.chroma_calibration) |*value| value else return 100;
-    if (cal.shadows.len == 0) return 100;
+    if (cal.shadows.len == 0 and cal.jointStrength() == 0) return 100;
     return if (cal.parameters(src.width, src.height, &.{ .chroma = 25 }) != null) 0 else 25;
 }
 
@@ -3128,4 +3128,14 @@ test "Colour uses the embedded ProRAW curve on the sensor and on a rotated reduc
     var small: [16]Linear = undefined;
     try t.expectEqual(0, sg_raw_profile_linear(reduced.?, 1, &small, small.len * 3, &.{}));
     try t.expectEqual(pixels[0], small[0]);
+}
+
+test "the rendering update redraws noisy colour even without signed shadow cells" {
+    var pixels: [64]Camera = @splat(.{ 2048, 2048, 2048 });
+    var src = testFrame(.zr, &pixels, 8);
+    for ([_]f64{ 1e-8, 1e-5 }, [_]u8{ 100, 0 }) |read, limit| {
+        const model = raw_noise.Model{ .a = @splat(0.002), .b = @splat(read) };
+        src.chroma_calibration = chroma.Calibration.init(model, .{ 0.25, 0.5, 0.25 }, src.neutral, 3200);
+        try std.testing.expectEqual(limit, sg_raw_shadow_limit(&src));
+    }
 }
