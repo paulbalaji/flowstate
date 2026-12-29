@@ -1539,7 +1539,7 @@ pub fn deliverNative(pic: *d.Picture, rect: region.Rect, output: [*]Pixel) !void
     // Lend the destination pages until the last command finishes. Only
     // unaligned callers need a separate strip and a copy after each wait.
     const direct = @intFromPtr(output) % std.heap.pageSize() == 0;
-    const strip: usize = if (direct) 2048 else 512;
+    const strip: usize = 512;
     const size = if (direct) rect.width * rect.height * @sizeOf(Pixel) else rect.width * @min(rect.height, strip) * 12;
     const destination: ?[*]sdr.Linear = if (direct) @ptrCast(@alignCast(output)) else null;
     const metal = sg_metal_prepare(size, @sizeOf(Tables), bytes.ptr, bytes.len, destination, &input, &pixels, &tables, null) orelse return error.Metal;
