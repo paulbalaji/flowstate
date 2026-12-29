@@ -283,6 +283,33 @@ extension Checks {
                    "a background white balance check leaves the open original in place")
     }
 
+    static func paintedMask(_ photo: Photo, follow: Bool) throws -> MaskRecord? {
+        guard let exposure = MaskSlider.all.first(where: { $0.name == "Exposure" }) else { throw Failure("No Exposure") }
+        let brush = try BrushSession(recording: photo, width: 900, height: 600, target: .new)
+        try brush.down(BrushTip(radius: 0.08, feather: 0.3, flow: 1, followEdges: follow))
+        try brush.input(CGPoint(x: 300, y: 230), in: CGSize(width: 900, height: 600))
+        return try MaskSet.apply(.slide(mask: 0, slider: exposure.id, -3), to: brush.lift().edits.masks).record
+    }
+
+    private static func followEdges(_ original: Photo, previews: URL) async throws {
+        let viewer = Imaging(previews: previews, memory: 24 << 30)
+        var photo = original
+        photo.edits.finishing = FinishingEdits()
+        photo.edits.finishing?.chroma = 70
+        photo.edits.masks = try paintedMask(photo, follow: true)
+        let tip = BrushTip(radius: 0.08, feather: 0.3, flow: 1, followEdges: true)
+        let size = CGSize(width: 900, height: 600)
+        let more = try await viewer.brush(photo, target: .paint(0, 0))
+        try more.down(tip)
+        try more.input(CGPoint(x: 450, y: 300), in: size)
+        let held = try more.preview(edge: 2048)
+        let small = try more.preview(edge: 315)
+        photo = try more.lift()
+        let lifted = try await viewer.canvas(photo, revision: 0)
+        try expect(try await pixels(held) == pixels(lifted), "Follow Edges stays put on a RAW after lifting")
+        try await compareCanvas([(small, try await viewer.preview(photo, edge: 315))], clipping: false)
+    }
+
     // At high ISO the grid draws a quicker, slightly noisier picture. Loupe once
     // kept it if the grid came first.
     private static func noisyPreviewChecks(_ record: [String: Any], folder: URL) async throws {
@@ -300,6 +327,7 @@ extension Checks {
         let neighbour = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
         let detail = folder.appending(path: "detail")
         try FileManager.default.createDirectory(at: detail, withIntermediateDirectories: false)
+        try await followEdges(photo, previews: detail)
         try await thumbnailDetail(photo, neighbour: neighbour, previews: detail)
         var files = [Data]()
         for add in [true, false] {

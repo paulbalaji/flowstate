@@ -351,6 +351,20 @@ pub export fn sg_brush_guided(book: *const Book) bool {
     return false;
 }
 
+// Only strokes contributing to the picture count for After update.
+pub export fn sg_brush_changes_edges(book: *const Book, set: *const m.Set) bool {
+    var it = book.roots.valueIterator();
+    while (it.next()) |node| {
+        if (!node.*.guided) continue;
+        for (set.masks) |mask| {
+            if (!mask.active() or std.meta.eql(mask.edits, m.Edits{})) continue;
+            if (book.missing and missingData(book, mask.components)) continue;
+            if (uses(mask.components, node.*.key)) return true;
+        }
+    }
+    return false;
+}
+
 pub export fn sg_brush_recorder() ?*Drag {
     const drag = alloc.create(Drag) catch return null;
     drag.* = .{ .canvas = null };

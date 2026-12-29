@@ -32,7 +32,13 @@ package struct Rendering: Codable, Hashable, Sendable {
         // 5, in 0.5.0. Transform and Distortion left empty edges before.
         { photo, _ in photo.showsAnotherPart },
         // 6, in 0.7.0. Mask Exposure comes before highlight recovery, in both directions.
-        { photo, _ in photo.isRaw && photo.edits.masks?.changesExposure == true }
+        { photo, _ in photo.isRaw && photo.edits.masks?.changesExposure == true },
+        // 7, in 0.10.0. Follow Edges used to replay on filtered or repaired pixels.
+        { photo, _ in
+            guard photo.isRaw, photo.edits.rawColour.amount > 0 || photo.edits.repairs != nil,
+                  let record = photo.edits.masks, let book = record.book, let set = try? MaskSet(record) else { return false }
+            return withExtendedLifetime((book, set)) { sg_brush_changes_edges(book.handle, set.handle) }
+        }
     ]
 
     /// Whether a photo looks different after its update to a version.

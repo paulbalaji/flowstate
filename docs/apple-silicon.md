@@ -452,7 +452,7 @@ Limit this to 65 MP, charge the saved region to the shared budget and release it
 
 Photo records share storage until edited. Compare uses Grid's index for one or two photos and keeps its own order during Add or in stacks.
 Use existing coverage for a single brush or Subject overlay, and reuse the open camera frame for guided brushes.
-When switching brushes, verify the RAW again and reuse the open mask’s edge guide if its digest matches. Follow Edges samples the original before edits or repairs.
+When switching brushes, verify the RAW again and reuse the open mask’s edge guide if its digest matches. Follow edges samples the original before edits or repairs. Export replays the strokes before replacing the RAW samples with the result of colour noise reduction. Only the masks need to survive that step.
 
 Shift with a flag or rating remembers the next photo by ID and uses the visible index after the mark changes the order or filter.
 Keep edits with each record. Deferring reads saved little, and Grid uses them for marks and previews.
