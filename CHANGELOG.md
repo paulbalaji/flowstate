@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Full-size RAW exports can finish sooner and use less memory, especially on Macs with 8 GB.
-- In Library and Export, a white outline marks the current photo. Import shows larger ticks and a stack for photos already in the project. The current photo has four grey corners when left out and a white outline when ticked. Export marks the current proof with an eye, shows each result and puts a skip symbol over skipped photos.
+- In Library and Export, a white outline marks the current photo. Import shows larger ticks and a stack for photos already in the project. The current photo has a thin grey outline when left out and a white outline when ticked. Export marks the current proof with an eye, shows each result and puts a skip symbol over skipped photos.
 
 ## [0.10.0] - 2026-12-29
 

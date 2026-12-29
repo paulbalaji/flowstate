@@ -26,6 +26,9 @@ bool sg_sync_selection(sg_workspace workspace, bool active_selected);
 // White through black (0...5). Invalid preferences use medium grey (2).
 int32_t sg_canvas_shade(int32_t preference);
 double sg_canvas_white(sg_workspace state, int32_t preference);
+// One RGBA8 sRGB still, one pixel per point. Stage bounds are in the same coordinates.
+void sg_panel_light(uint8_t *rgba, uintptr_t width, uintptr_t height, bool shell,
+                    float left, float top, float right, float bottom);
 int32_t sg_next_rating(int32_t rating, int32_t step);
 int32_t sg_rotate(int32_t turns, int32_t step);
 intptr_t sg_neighbor(intptr_t index, intptr_t count, intptr_t delta);

@@ -202,7 +202,7 @@ private struct TopBarStyle: ButtonStyle {
             .background {
                 if active && appearance != .dark {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(Color.selected).frame(height: 24).padding(.horizontal, -8)
+                        .fill(appearance.selectedKey).frame(height: 24).padding(.horizontal, -8)
                 } else {
                     Color.clear.chip(!enabled ? .clear : configuration.isPressed ? .controlPressed : hovering ? .control : .clear)
                         .frame(height: 24).padding(.horizontal, -Style.bleed)

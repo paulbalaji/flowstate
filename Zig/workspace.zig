@@ -182,6 +182,51 @@ export fn sg_canvas_white(state: Workspace, preference: i32) f64 {
     return canvas_whites[@intCast(sg_canvas_shade(preference))];
 }
 
+fn falloff(distance: f32, reach: f32) f32 {
+    const t = @min(1, @max(0, distance / reach));
+    return 1 - t * t * (3 - 2 * t);
+}
+
+/// The input is the blurred thumbnail, before edits. Quantise only once, after
+/// the two falloffs. A shared rounding offset keeps neutral pixels neutral.
+export fn sg_panel_light(rgba: [*]u8, width: usize, height: usize, shell: bool, left: f32, top: f32, right: f32, bottom: f32) void {
+    var seed: u32 = 1;
+    for (0..height) |row| {
+        const y = @as(f32, @floatFromInt(row)) + 0.5;
+        const dy = @max(top - y, y - bottom);
+        for (0..width) |col| {
+            const pixel = rgba[(row * width + col) * 4 ..][0..4];
+            const r: f32 = @floatFromInt(pixel[0]);
+            const g: f32 = @floatFromInt(pixel[1]);
+            const b: f32 = @floatFromInt(pixel[2]);
+            const grey = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            seed = seed *% 1664525 +% 1013904223;
+            const noise = @as(f32, @floatFromInt(seed >> 16)) / 65536;
+            if (shell) {
+                // Six sRGB levels at this grey span less than three L*.
+                @memset(pixel[0..3], @intFromFloat(39 + grey * (6.0 / 255.0) + noise));
+                continue;
+            }
+            const x = @as(f32, @floatFromInt(col)) + 0.5;
+            const dx = @max(left - x, x - right);
+            const light = falloff(dx, 150) * falloff(dy, 150);
+            const base = 17 + light * (17 + grey * (4.0 / 255.0)) + noise;
+            const tint = falloff(dx, 32) * falloff(dy, 32);
+            var gain: f32 = 0;
+            if (tint > 0) {
+                // First derivatives of D65 Lab a* and b* at sRGB grey 35.
+                // Limit the local chroma without amplifying near-grey noise.
+                const a = 0.461 * (r - g) + 0.246 * (b - g);
+                const v = 0.163 * (r - g) - 0.668 * (b - g);
+                gain = tint * 9.4 / @max(6, @sqrt(a * a + v * v));
+            }
+            pixel[0] = @intFromFloat(base + gain * (r - grey));
+            pixel[1] = @intFromFloat(base + gain * (g - grey));
+            pixel[2] = @intFromFloat(base + gain * (b - grey) + 2 * (1 - light));
+        }
+    }
+}
+
 export fn sg_next_rating(rating: i32, step: i32) i32 {
     return std.math.clamp(rating +| step, 0, 5);
 }
@@ -194,6 +239,19 @@ export fn sg_neighbor(index: isize, count: isize, delta: isize) isize {
     if (index < 0 or index >= count) return -1;
     const next = index +| delta;
     return if (next < 0 or next >= count) -1 else next;
+}
+
+test "panel light keeps amber at the edge and clear of the sliders" {
+    var row: [180][4]u8 = undefined;
+    @memset(&row, .{ 225, 145, 52, 255 });
+    sg_panel_light(&row[0], row.len, 1, false, 0, 0, 0, 1);
+    try std.testing.expect(row[0][0] > row[0][2] + 12);
+    for (row[32..]) |pixel| {
+        try std.testing.expectEqual(pixel[0], pixel[1]);
+        try std.testing.expect(pixel[2] >= pixel[0] and pixel[2] <= pixel[0] + 2);
+        try std.testing.expectEqual(255, pixel[3]);
+    }
+    try std.testing.expect(row[80][0] > row[151][0]);
 }
 
 test "one reducer handles button and keyboard module changes" {

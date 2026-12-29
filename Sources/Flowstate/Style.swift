@@ -181,6 +181,7 @@ struct FlatButtonBody<Label: View>: View {
 /// Symbols and short words in the toolbar and panels. A chosen word turns light.
 /// A chosen symbol also gets a lighter key, since its strokes are too thin to carry the change.
 struct ToolLook<Label: View>: View {
+    @Environment(\.workspaceAppearance) private var appearance
     let look: ControlLook
     var word = false
     var width: CGFloat? = 28
@@ -191,7 +192,7 @@ struct ToolLook<Label: View>: View {
         label
             .foregroundStyle(!look.enabled ? Color.disabledInk : look.active ? .active : look.hovering ? .ink : .restInk)
             .frame(width: width, height: height)
-            .chip(!look.enabled ? .clear : look.pressed ? .controlPressed : look.active && !word ? .selected
+            .chip(!look.enabled ? .clear : look.pressed ? .controlPressed : look.active && !word ? appearance.selectedKey
                   : look.hovering ? .control : .clear)
             .focusRing(look.focused && look.enabled)
             .contentShape(Rectangle())

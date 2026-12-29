@@ -468,25 +468,12 @@ private struct ImportPhotos: NSViewRepresentable {
             let mount = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
             NSColor(symbols.appearance.mount(selected: checked)).setFill()
             mount.fill()
-            if current && !checked {
-                // Leave the ring for a ticked photo. Four short corners mark focus.
-                let corners = NSBezierPath()
-                for x in [bounds.minX + 1, bounds.maxX - 1] {
-                    for y in [bounds.minY + 1, bounds.maxY - 1] {
-                        corners.move(to: CGPoint(x: x + (x < bounds.midX ? 9 : -9), y: y))
-                        corners.line(to: CGPoint(x: x, y: y))
-                        corners.line(to: CGPoint(x: x, y: y + (y < bounds.midY ? 9 : -9)))
-                    }
-                }
-                corners.lineWidth = 1.5
-                NSColor(Color.restInk).setStroke()
-                corners.stroke()
-            } else if current || symbols.increased {
-                let width: CGFloat = current ? 3 : 1
+            if current || symbols.increased {
+                let width: CGFloat = current && checked ? 3 : 1
                 let corner = radius - width / 2
                 let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: width / 2, dy: width / 2), xRadius: corner, yRadius: corner)
                 outline.lineWidth = width
-                NSColor.white.setStroke()
+                (checked || symbols.increased ? NSColor.white : NSColor(Color.quietInk)).setStroke()
                 outline.stroke()
             }
             if inRange {

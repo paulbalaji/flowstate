@@ -1,5 +1,6 @@
 import CoreImage
 import Grain
+import GrainZig
 import SwiftUI
 
 enum WorkspaceAppearance: String, CaseIterable {
@@ -23,6 +24,8 @@ enum WorkspaceAppearance: String, CaseIterable {
     }
 
     @MainActor var caption: Color { self == .shell || self == .glow ? .restInk : .quietInk }
+
+    @MainActor var selectedKey: Color { self == .shell ? .mount : .selected }
 
     @MainActor var sliderLabel: Color {
         if self == .dark { return .restInk }
@@ -105,6 +108,12 @@ struct WorkspaceLight: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @ViewState private var light: CGImage?
 
+    private struct Sample: Equatable {
+        let picture: Picture?
+        let size: CGSize
+        let stage: CGRect
+    }
+
     private enum Picture: Equatable {
         case card(URL, ObjectIdentifier)
         case library(Photo.ID)
@@ -121,82 +130,63 @@ struct WorkspaceLight: View {
                     selection.current.map { Picture.card($0, selection.listing) }
                 } ?? proof.map { Picture.library($0.id) }
                 GeometryReader { area in
-                    if let light {
-                        let window = CGRect(origin: .zero, size: area.size)
-                        let rect = source.zoom.map { area[$0] } ?? window
-                        let stage = source.stage.map { area[$0] } ?? window
-                        Color.clear.overlay(alignment: .topLeading) {
+                    let window = CGRect(origin: .zero, size: area.size)
+                    let stage = shell ? window : source.stage.map { area[$0] } ?? window
+                    let sample = Sample(picture: picture, size: area.size, stage: stage)
+                    ZStack(alignment: .topLeading) {
+                        if let light {
+                            let rect = source.zoom.map { area[$0] } ?? window
                             Image(decorative: light, scale: 1).resizable()
                                 .frame(width: rect.width, height: rect.height)
                                 .offset(x: rect.minX, y: rect.minY)
-                                .opacity(shell ? 0.16 : 0.35)
+                        } else {
+                            LinearGradient(colors: [Color(white: shell ? 0.19 : 0.14), appearance.frame.background],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing)
                         }
-                        .mask {
-                            // One falloff across the whole window, including the corners
-                            // where the toolbar and filmstrip meet the side panels.
-                            falloff(stage.minX, stage.maxX, window.width, horizontal: true)
-                                .mask { falloff(stage.minY, stage.maxY, window.height, horizontal: false) }
-                        }
-                    } else {
-                        LinearGradient(colors: [Color(white: shell ? 0.19 : 0.14), appearance.frame.background],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+                    }
+                    .task(id: sample) {
+                        if picture == nil { light = nil; return }
+                        let image: CGImage?
+                        if case .card(let url, _) = picture, let card {
+                            image = await card.previews.thumbnail(url, leading: url == card.files.first)
+                        } else if let lib, let proof {
+                            if let cached = lib.viewer.cachedThumbnail(proof) { image = cached.image }
+                            else { image = try? await lib.viewer.thumbnail(proof).image }
+                        } else { image = nil }
+                        guard !Task.isCancelled else { return }
+                        let result = await Self.sample(image, size: sample.size, stage: stage, shell: shell)
+                        if !Task.isCancelled { light = result }
                     }
                 }
                 .clipped()
-                .task(id: picture) {
-                    light = nil
-                    let image: CGImage?
-                    if case .card(let url, _) = picture, let card {
-                        image = await card.previews.thumbnail(url, leading: url == card.files.first)
-                    } else if let lib, let proof {
-                        if let cached = lib.viewer.cachedThumbnail(proof) { image = cached.image }
-                        else { image = try? await lib.viewer.thumbnail(proof).image }
-                    } else { return }
-                    if !Task.isCancelled { light = image.flatMap { Self.sample($0, neutral: shell) } }
-                }
             }
         }
         .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 
-    private func falloff(_ start: CGFloat, _ end: CGFloat, _ length: CGFloat, horizontal: Bool) -> some View {
-        let span = max(length, 1)
-        let a = start / span, b = end / span, reach = 150 / span
-        return LinearGradient(stops: [
-            .init(color: .clear, location: a - reach),
-            .init(color: .white.opacity(0.88), location: a - reach / 3),
-            .init(color: .white, location: a),
-            .init(color: .white, location: b),
-            .init(color: .white.opacity(0.88), location: b + reach / 3),
-            .init(color: .clear, location: b + reach)
-        ], startPoint: horizontal ? .leading : .top, endPoint: horizontal ? .trailing : .bottom)
-    }
+    private nonisolated static let renderer = CIContext(options: [.cacheIntermediates: false])
 
-    private static let renderer = CIContext(options: [.cacheIntermediates: false])
-
-    /// Soften the sample once, before SwiftUI stretches it across the window.
-    private static func sample(_ image: CGImage, neutral: Bool) -> CGImage? {
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+    /// Pan by moving the finished still. Neither the zoom origin nor the current
+    /// adjustment is part of its key.
+    @concurrent private static func sample(_ image: CGImage?, size: CGSize, stage: CGRect, shell: Bool) async -> CGImage? {
+        let width = Int(size.width.rounded()), height = Int(size.height.rounded())
+        guard let image, width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: 64, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
         guard let small = context.makeImage() else { return nil }
         let light = CIImage(cgImage: small).transformed(by: CGAffineTransform(scaleX: 10, y: 10))
-        // At a 2640 px window these correspond to 120 px of blur and 24 px.
-        let soft = light.clampedToExtent().applyingGaussianBlur(sigma: neutral ? 29 : 6)
-        let wash = soft.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: neutral ? 0 : 0.2])
-            .applyingFilter("CIGammaAdjust", parameters: ["inputPower": neutral ? 0.60 : 0.55])
-        // Bound the still once in linear light, before any panel sees it.
-        // Shell keeps the picture's shadows. Glow stays near neutral even under controls.
-        let channel = CIVector(x: 0.053, y: 0.022, z: 0, w: 0)
-        let result = neutral
-            ? wash.applyingFilter("CIColorClamp", parameters: [
-                "inputMinComponents": CIVector(x: 0.018, y: 0.018, z: 0.018, w: 0),
-                "inputMaxComponents": CIVector(x: 0.25, y: 0.25, z: 0.25, w: 1)])
-            : wash.applyingFilter("CIColorPolynomial", parameters: [
-                "inputRedCoefficients": channel, "inputGreenCoefficients": channel, "inputBlueCoefficients": channel])
-        return renderer.createCGImage(result, from: light.extent)
+        let soft = light.clampedToExtent().applyingGaussianBlur(sigma: shell ? 29 : 6)
+        guard let blurred = renderer.createCGImage(soft, from: light.extent),
+              let output = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                     space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let data = output.data else { return nil }
+        output.interpolationQuality = .high
+        output.draw(blurred, in: CGRect(x: 0, y: 0, width: width, height: height))
+        sg_panel_light(data.assumingMemoryBound(to: UInt8.self), UInt(width), UInt(height), shell,
+                       Float(stage.minX), Float(stage.minY), Float(stage.maxX), Float(stage.maxY))
+        return output.makeImage()
     }
 }
 
