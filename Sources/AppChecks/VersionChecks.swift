@@ -440,7 +440,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
         throw Failure("A hidden photo opened the wrong edit")
     }
     guard filtered.selected == [photos[4].id], filtered.cull(.rate(5, advance: false)),
-          try db.savedPhotos().map(\.rating) == [4, 4, 4, 1, 5] else {
+          try filtered.catalogue.savedPhotos().map(\.rating) == [4, 4, 4, 1, 5] else {
         throw Failure("Rating after reopen changed a hidden photo")
     }
     print("PASS rating after reopen changes only the visible neighbour")
