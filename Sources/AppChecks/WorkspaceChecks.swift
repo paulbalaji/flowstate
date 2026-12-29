@@ -1503,6 +1503,13 @@ let menuCheck = "--check-menu"
         try waitFor("The move never listed Photos") { listed.wait(timeout: .now()) == .success }
         projects.stopOpening()
         projects.open(other)
+        try waitFor("The window stays blank while the earlier project moves") { projects.slow }
+        let screen = MainView(projects: projects, canvasShade: .constant(Style.canvasShade))
+        let view = try SpokenView(screen.accessibilityElement(children: .contain).accessibilityLabel("Window"), size: WorkspaceLayout.minimum)
+        defer { view.close() }
+        guard view.texts.contains("Moving your project and making a backup…"), !view.contains("Stop") else {
+            throw Failure("While moving the earlier project: \(view.texts), \(view.labels)")
+        }
     }
     try waitFor("The other project never opened") { !projects.opening && projects.library != nil }
     try waitFor("The move never ended") { !FileManager.default.fileExists(atPath: source.path) }
