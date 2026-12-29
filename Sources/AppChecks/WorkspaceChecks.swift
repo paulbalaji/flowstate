@@ -2137,16 +2137,11 @@ let menuCheck = "--check-menu"
         try click("\(projects.title), show projects")
         try waitFor("A click on the project’s name doesn’t show the others") { projects.showsWall && tile(0) != nil && tile(1) != nil && tile(2) != nil }
     }
-    func key(_ code: UInt16, _ text: String) throws {
-        func find(_ view: NSView) -> WorkspaceKeys.KeyView? {
-            if let view = view as? WorkspaceKeys.KeyView { return view }
-            for inner in view.subviews { if let found = find(inner) { return found } }
-            return nil
-        }
-        guard let keys = window.contentView.flatMap(find), let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+    func key(_ code: UInt16, _ text: String) throws -> NSEvent {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: text,
-            charactersIgnoringModifiers: text, isARepeat: false, keyCode: code), keys.handle?(event) == true else { throw Failure("Key \(code) does nothing") }
-        try nextTurn("The key did nothing")
+            charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { throw Failure("No key event") }
+        return event
     }
     func opens(_ i: Int, _ how: String) throws {
         try waitFor("\(how) doesn’t open \(names[i])") { !projects.opening && !projects.showsWall && projects.title == title(i) }
@@ -2155,7 +2150,8 @@ let menuCheck = "--check-menu"
     try showWall()
     guard tile(2)?.hasSuffix("Current project") == true, tile(0)?.hasSuffix("Opened today") == true else { throw Failure("The tiles say \(view.labels)") }
     let library = projects.library
-    try key(53, "\u{1b}")
+    try queued([key(53, "\u{1b}")])
+    try nextTurn("Escape did not close Projects")
     guard !projects.showsWall, projects.library === library else { throw Failure("Escape left the project") }
     try showWall()
     try click(tile(2)!)
@@ -2165,13 +2161,10 @@ let menuCheck = "--check-menu"
     try opens(0, "A click")
     // Lake is first now, then Zoë, then Night Sky.
     try showWall()
-    try key(124, "")
-    try key(124, "")
-    try key(36, "\r")
+    try queued([key(124, "\u{f703}"), key(124, "\u{f703}"), key(36, "\r")])
     try opens(1, "→ and Return")
     try showWall()
-    for letter in "sun" { try key(1, String(letter)) }
-    try key(36, "\r")
+    try queued([key(1, "s"), key(32, "u"), key(45, "n"), key(36, "\r")])
     try opens(2, "A typed name")
 
     // An export goes on behind this screen and holds the project.
@@ -2185,7 +2178,8 @@ let menuCheck = "--check-menu"
     guard !projects.opening, projects.library === lib, projects.locked == "Finish exporting before switching projects", view.contains("Stop") else {
         throw Failure("A project can be left during its export")
     }
-    try key(53, "\u{1b}")
+    try queued([key(53, "\u{1b}")])
+    try nextTurn("Escape did not close Projects")
     lib.job?.cancel()
     lib.job = nil
     lib.unfinished = nil
