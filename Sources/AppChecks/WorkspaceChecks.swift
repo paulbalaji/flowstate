@@ -1036,8 +1036,8 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         let history = UndoManager()
         interrupted.undo = history
         interrupted.ingest(files, destination: nil, photographer: "")
-        try waitFor("Add did not publish the last pending photo") { interrupted.photos.last?.needsDetails == true || interrupted.job == nil }
-        guard let item = interrupted.photos.last, item.needsDetails else { throw Failure("No unfinished photo to cancel") }
+        try waitFor("Add did not publish the last pending photo") { interrupted.photos.last?.url == last || interrupted.job == nil }
+        guard let item = interrupted.photos.last, item.url == last, item.needsDetails else { throw Failure("No unfinished photo to cancel") }
         interrupted.select(item)
         interrupted.change { $0.rating = 5 }
         guard try Catalogue.fixture(at: project).load().contains(where: { $0.needsDetails && $0.rating == 5 }) else {
@@ -1230,7 +1230,7 @@ private enum Interruption { case cancel, abandon, move }
     let last = files[29], moved = root.appending(path: last.lastPathComponent)
     lib.ingest(files, destination: nil, photographer: "")
     try waitFor("Add did not publish a photo to rate") { lib.photos.last?.url == last || lib.job == nil }
-    guard let pending = lib.photos.last, pending.needsDetails else { throw Failure("Expected an unfinished photo") }
+    guard let pending = lib.photos.last, pending.url == last, pending.needsDetails else { throw Failure("Expected an unfinished photo") }
     rate([first.id, pending.id], 5)
     if interruption == .move {
         try FileManager.default.moveItem(at: last, to: moved)
