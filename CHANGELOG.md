@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Bright white signs and lamps in RAW photos show fewer pink specks.
 - **Replace** protects a linked original if its target folder moves after you confirm the export.
 - Projects with a damaged **After update** notice open without the notice.
 - A stalled read in Develop no longer holds up an export from another drive when there is enough memory for both.
