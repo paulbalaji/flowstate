@@ -40,11 +40,35 @@ package struct PhotoBudget {
     }()
     private var waiting = [Request]()
     private var running = 0
+    private var grids = 0
     private var reserved: UInt64 = 0
     private var pressure = false
     private var screens = 0
 
-    static var drawingScreen: Bool { shared.withLock { $0.screens != 0 } }
+    // The gap between draws holds no pixels. Only the last draw can
+    // extend the pause, and returning to Grid ends it for that viewer.
+    private var pause: (viewer: ObjectIdentifier, until: DispatchTime)?
+
+    private var nextStart: DispatchTime?
+
+    private mutating func waitForNextStart() {
+        // Leave room within the second for timer coalescing and the next gap between draws.
+        let deadline = DispatchTime.now() + .milliseconds(950)
+        nextStart = deadline
+        DispatchQueue.global().asyncAfter(deadline: deadline) { Self.update { _ in } }
+    }
+
+    fileprivate static func drew(_ viewer: ObjectIdentifier) {
+        let until = DispatchTime.now() + .milliseconds(200)
+        shared.withLock { $0.pause = (viewer, until) }
+        DispatchQueue.global().asyncAfter(deadline: until) {
+            update { if $0.pause?.until == until { $0.pause = nil } }
+        }
+    }
+
+    static func returnToGrid(_ viewer: Imaging) {
+        update { if $0.pause?.viewer == ObjectIdentifier(viewer) { $0.pause = nil } }
+    }
 
     // A pan can keep part or all of its linear frame after the draw ends.
     static func detail(from previous: UInt64, to current: UInt64) {
@@ -67,8 +91,23 @@ package struct PhotoBudget {
         return result
     }
 
+    // Every Grid source needs a place, including a saved proxy that
+    // turns out to need the original for a mask or a refinement.
+    private func nextRequest() -> Int? {
+        let eligible = waiting.indices.lazy.filter { self.waiting[$0].work != .grid || self.grids < EngineQueue.limit }
+        if pause != nil { return eligible.first }
+        return eligible.min { waiting[$0].work.rawValue < waiting[$1].work.rawValue }
+    }
+
     private mutating func admit() -> [Request] {
+        // Between draws give the oldest waiting job a turn each second.
+        // Never interrupt a job or bypass the memory and worker limits.
+        if pause == nil { nextStart = nil }
         guard screens == 0, !waiting.isEmpty else { return [] }
+        if pause != nil {
+            if nextStart == nil { waitForNextStart() }
+            guard let nextStart, nextStart <= .now() else { return [] }
+        }
         var ready = [Request]()
         let mac = ProcessInfo.processInfo
         let serial = pressure || mac.isLowPowerModeEnabled || mac.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
@@ -77,13 +116,19 @@ package struct PhotoBudget {
         _ = withUnsafeMutablePointer(to: &usage) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
         }
-        while running < slots, let next = waiting.first {
+        while running < slots, let index = nextRequest() {
+            let next = waiting[index]
             // Leave room for the canvas and caches. A large original can
             // always run alone, subject to the decoder's own size check.
             if running > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + next.bytes > next.limit { break }
+            if next.work == .grid { grids += 1 }
             running += 1
             reserved += next.bytes
-            ready.append(waiting.removeFirst())
+            ready.append(waiting.remove(at: index))
+            if pause != nil {
+                waitForNextStart()
+                break
+            }
         }
         return ready
     }
@@ -102,8 +147,7 @@ package struct PhotoBudget {
                 await withCheckedContinuation { turn in
                     let queued = update { queue in
                         guard !Task.isCancelled else { return false }
-                        let index = queue.waiting.firstIndex { $0.work.rawValue > work.rawValue } ?? queue.waiting.endIndex
-                        queue.waiting.insert(Request(id: id, work: work, bytes: cost, limit: limit, turn: turn), at: index)
+                        queue.waiting.append(Request(id: id, work: work, bytes: cost, limit: limit, turn: turn))
                         return true
                     }
                     if !queued { turn.resume(returning: false) }
@@ -120,6 +164,7 @@ package struct PhotoBudget {
         return {
             update {
                 if work == .screen { $0.screens -= 1 } else { $0.running -= 1 }
+                if work == .grid { $0.grids -= 1 }
                 $0.reserved -= cost
             }
         }
@@ -131,7 +176,10 @@ extension Imaging {
     // All background work must pass admit, even a late Grid refinement.
     @concurrent package nonisolated func startCanvas(_ photo: Photo) async -> @Sendable () -> Void {
         let release = await startPhoto(photo, .screen)
-        return { DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(200), execute: release) }
+        return { [viewer = ObjectIdentifier(self)] in
+            PhotoBudget.drew(viewer)
+            release()
+        }
     }
 
     @concurrent package nonisolated func startPhoto(_ photo: Photo, _ work: PhotoBudget.Work,

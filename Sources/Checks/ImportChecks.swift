@@ -70,7 +70,20 @@ extension Checks {
         try fixture(at: progressive, stripes: true, progressive: true)
         let bytes = try Data(contentsOf: progressive)
         try (bytes + [0]).write(to: progressive)
-        _ = try await engine.reference(add.list([progressive])[0])
+        let adding = try await add.list([progressive])[0]
+        let preview = try await engine.exportPreview(adding, options: ExportOptions())
+        let added = try await engine.reference(adding)
+        let finished = try await engine.exportPreview(added, options: ExportOptions())
+        try expect(adding.needsDetails && preview.width == 900 && finished.width == preview.width,
+                   "Export previews a photo during and after Add")
+        try bytes.write(to: progressive)
+        do {
+            _ = try await engine.exportPreview(added, options: ExportOptions())
+            throw Failure("Export preview accepted a changed original")
+        } catch let failure as Failure {
+            try expect(failure.errorDescription == "Original changed since import. Locate the original file in Library.",
+                       "Export preview warns when the original really changed")
+        }
         let cut = shoot.appending(path: "cut.jpg")
         try bytes.dropLast(100).write(to: cut)
         do {

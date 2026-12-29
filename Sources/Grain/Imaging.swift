@@ -84,6 +84,7 @@ package actor Imaging {
     // Grid can reuse the finished Fit texture without keeping the buffers
     // used to recompute it on every slider change.
     package func returnToGrid() async {
+        PhotoBudget.returnToGrid(self)
         await engine.retainOnly(nil)
         guard !Task.isCancelled else { return }
         discardFocus()
@@ -226,46 +227,37 @@ package actor Imaging {
         self.init(previews: previews, memory: memory, saved: SavedPreviews(folder: previews, alone: alone), sharing: nil)
     }
 
-    // A missing filmstrip thumbnail can require a full RAW decode. Keep
-    // those requests serial, off the actor that serves the visible photo.
+    // Keep the first tiles serial while the Metal library starts.
     private lazy var thumbnails = previewReader()
-    private var jpegReaders = [Imaging]()
+    private var tileReaders = [Imaging]()
     private var nextReader = 0
 
     package nonisolated func previewReader() -> Imaging {
         Imaging(previews: previews, memory: memory, saved: saved, sharing: self)
     }
 
-    // Keep cold requests within the reduced frame cache. Otherwise a long
-    // run of JPEGs can delay drawing until every RAW needs decoding again.
+    // Count requests only to choose a reader. PhotoBudget owns admission.
     private var drawingThumbnails = 0
-    private var waitingThumbnails = [CheckedContinuation<Void, Never>]()
 
     package func thumbnail(_ photo: Photo, settle: ContinuousClock.Instant? = nil) async throws -> Preview {
         if photo.needsDetails {
             await prepareReference(photo, using: thumbnails, priority: .grid)
             try Task.checkCancellation()
         }
-        let photo = photo.needsDetails ? try reference(photo).restoringChanges(from: photo) : photo
+        let photo = photo.needsDetails ? try await admitReference(photo, priority: .grid).restoringChanges(from: photo) : photo
         if let preview = try await readyThumbnail(photo) {
             keepTile(preview, for: photo, drawn: false)
             return preview
         }
-        if drawingThumbnails == EngineQueue.limit {
-            await withCheckedContinuation { waitingThumbnails.append($0) }
-        } else {
-            drawingThumbnails += 1
-        }
+        let queued = drawingThumbnails >= EngineQueue.limit
+        drawingThumbnails += 1
         defer {
-            if waitingThumbnails.isEmpty {
-                drawingThumbnails -= 1
-                if drawingThumbnails == 0 {
-                    jpegReaders.removeAll()
-                    nextReader = 0
-                }
-            } else { waitingThumbnails.removeFirst().resume() }
+            drawingThumbnails -= 1
+            if drawingThumbnails == 0 {
+                tileReaders.removeAll()
+                nextReader = 0
+            }
         }
-        try Task.checkCancellation()
         // Give the first visible tiles a quick picture. Count only time
         // spent waiting for a place, never time spent decoding the photo.
         let release = await startPhoto(photo, .grid)
@@ -273,10 +265,13 @@ package actor Imaging {
         try Task.checkCancellation()
         let refine = settle.map { $0 <= .now } ?? false
         let preview: Preview
-        if !photo.isRaw, ["jpg", "jpeg"].contains(photo.url.pathExtension.lowercased()) {
-            // Keep the RAW queue clear while up to three JPEG decoders draw.
-            if jpegReaders.count < 3 { jpegReaders.append(previewReader()) }
-            let reader = jpegReaders[nextReader]
+        // Once the first tiles have had their turn, overlap RAW proxy
+        // encoding and resizing using the same readers as JPEGs.
+        let parallel = photo.isRaw ? queued && memory >= 24 << 30 && sg_metal_ready()
+                                   : ["jpg", "jpeg"].contains(photo.url.pathExtension.lowercased())
+        if parallel {
+            if tileReaders.count < 3 { tileReaders.append(previewReader()) }
+            let reader = tileReaders[nextReader]
             nextReader = (nextReader + 1) % 3
             preview = try await reader.loadThumbnail(photo, refine: refine)
         } else {
@@ -392,22 +387,26 @@ package actor Imaging {
 
     private func loadThumbnail(_ photo: Photo, refine: Bool) async throws -> Preview {
         try Task.checkCancellation()
+        // Keep the reduction until the proxy is drawn. The next tiles can
+        // evict it from the shared cache while this reader is busy.
+        var prepared = photo.isRaw ? engine.frame(photo) : nil
         var tile: CGImage?
         // A cold edit can reach the filmstrip and the canvas together. Share
         // their reduction without evicting a different photo's native detail.
         // A RAW drawn before is drawn again rather than showing the camera's picture.
-        if photo.isRaw, !hasEngineFrame(photo),
+        if photo.isRaw, prepared == nil,
            try photo.edits != photo.initialEdits || !Self.exists(file(Self.key(photo, "embedded"))) ||
-               Self.exists(beforeLamps(Self.engineKey(photo))),
-           !showsProfile(photo) {
-            tile = try await engine.prepareThumbnail(photo, refiningWith: refine ? self : nil)
+               Self.exists(previousRAWFile(Self.engineKey(photo))),
+           !Self.exists(engineProxy(photo)) {
+            (prepared, tile) = try await engine.prepareThumbnail(photo, imaging: self, refine: refine)
         }
         // Keep the usual saved picture when the drive goes away.
-        let preview = try load(photo, edge: 640)
+        let preview = try load(photo, edge: 640, prepared: prepared)
         guard preview.source == .rendered else { return preview }
         if let tile { return settle(Preview(tile), for: photo) }
         // Only a picture with exactly these edits stays in memory.
-        return !needsFit(photo) && cachedThumbnail(photo) != nil ? settle(preview, for: photo) : preview
+        guard !needsFit(photo, prepared: prepared), cachedThumbnail(photo) != nil else { return preview }
+        return settle(preview, for: photo)
     }
 
     private nonisolated func gridPreview(_ photo: Photo) throws -> Preview? {
@@ -454,11 +453,12 @@ package actor Imaging {
     }
 
     package static func key(_ photo: Photo, _ picture: String) -> PreviewKey {
-        // raw2 keeps the light of blue and violet lamps. Pictures saved as raw can
-        // show it black. Take the next name whenever the pixels of a RAW change.
-        // Embedded pictures come from the camera, and earlier versions are not redrawn.
-        let decoder = photo.isRaw ? (picture != "embedded" && photo.renderingVersion >= 4 ? "raw2" : "raw")
-            : (picture == "embedded" ? "image" : "linear")
+        let decoder: String
+        if photo.isRaw {
+            decoder = picture == "embedded" || photo.renderingVersion < 4 ? "raw" : photo.rawDecoder
+        } else {
+            decoder = picture == "embedded" ? "image" : "linear"
+        }
         return PreviewKey(digest: photo.digest, version: photo.renderingVersion, decoder: decoder, picture: picture)
     }
 
@@ -469,8 +469,12 @@ package actor Imaging {
 
     static func exists(_ url: URL?) -> Bool { url.map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
 
-    nonisolated func beforeLamps(_ key: PreviewKey?) -> URL? {
-        guard let key, key.decoder == "raw2" else { return nil }
+    nonisolated func previousRAWFile(_ key: PreviewKey?) -> URL? {
+        guard let key, key.decoder == "raw2" || key.decoder == "raw3" else { return nil }
+        if key.decoder == "raw3" {
+            let prior = file(PreviewKey(digest: key.digest, version: key.version, decoder: "raw2", picture: key.picture))
+            if Self.exists(prior) { return prior }
+        }
         return file(PreviewKey(digest: key.digest, version: key.version, decoder: "raw", picture: key.picture))
     }
 
@@ -484,7 +488,7 @@ package actor Imaging {
     nonisolated func savedFile(_ key: PreviewKey?, of photo: Photo) -> URL? {
         guard let key else { return nil }
         let url = file(key)
-        guard !Self.exists(url), let earlier = beforeLamps(key), Self.exists(earlier), cannotDraw(photo) else { return url }
+        guard !Self.exists(url), let earlier = previousRAWFile(key), Self.exists(earlier), cannotDraw(photo) else { return url }
         return earlier
     }
 
@@ -508,7 +512,7 @@ package actor Imaging {
         photo.edits == photo.initialEdits ? Self.key(photo, "grid") : try finishedKey(photo, grid: true)
     }
 
-    func savePreview(_ image: CGImage, for photo: Photo, to url: URL) throws {
+    package func savePreview(_ image: CGImage, for photo: Photo, to url: URL) throws {
         try saved.write(jpeg(image, quality: 0.94), to: url)
         // Losing a thumbnail must never fail an import or lose a usable preview.
         _ = try? saveThumbnail(image, for: photo)
@@ -523,10 +527,10 @@ package actor Imaging {
     }
 
     // Only renew older thumbnails when the photographer opens the picture.
-    // A RAW picture from before the lamp change never takes the new name. The grid
+    // A picture from an earlier RAW decoder never takes the new name. The grid
     // draws a new one, except for a noisy photo's Loupe preview.
     package func renewThumbnail(_ photo: Photo) async throws {
-        if photo.isRaw, !photo.needsDetails, try Self.exists(beforeLamps(loupeKey(photo))) { try await saveLoupe(photo) }
+        if photo.isRaw, !photo.needsDetails, try Self.exists(previousRAWFile(loupeKey(photo))) { try await saveLoupe(photo) }
         guard !photo.needsDetails, !photo.pendingBalance, let grid = try file(gridKey(photo)),
               !FileManager.default.fileExists(atPath: grid.path),
               let url = try file(loupeKey(photo)), let image = Self.read(url, edge: 2048) else { return }
@@ -591,13 +595,23 @@ package actor Imaging {
         }
     }
 
+    // At 100% a saved rendering can stand in for the original, but a
+    // camera preview at Fit cannot show focus.
+    @concurrent package nonisolated func savedLoupe(_ photo: Photo) async -> Preview? {
+        guard !photo.needsDetails, !Task.isCancelled else { return nil }
+        if let cached = loupePreview(photo, native: false) { return cached }
+        guard let url = try? loupeFile(photo), let image = autoreleasepool(invoking: { Self.read(url, edge: 2048) }),
+              !Task.isCancelled else { return nil }
+        remember(Frame(source: Self.key(photo, "loupe"), edits: photo.edits, image: image), at: .fit, limit: 6)
+        return Preview(image)
+    }
+
     @concurrent package nonisolated func prepareLoupe(_ photo: Photo, native: Bool, visible: Bool = true) async {
-        guard !photo.needsDetails, !Task.isCancelled, loupePreview(photo, native: native) == nil else { return }
+        guard !photo.needsDetails, !Task.isCancelled else { return }
+        if native {
+            if loupePreview(photo, native: true) != nil { return }
+        } else if await savedLoupe(photo) != nil { return }
         let key = Self.key(photo, "loupe")
-        if !native, let url = try? loupeFile(photo), let image = autoreleasepool(invoking: { Self.read(url, edge: 2048) }) {
-            if !Task.isCancelled { remember(Frame(source: key, edits: photo.edits, image: image), at: .fit, limit: 6) }
-            return
-        }
         // Keep large reads and decodes serial with the original. Fit neighbours
         // can still read their small saved pictures in parallel.
         guard photo.canPreviewInLoupe, native || photo.isRaw, !Task.isCancelled,
@@ -610,18 +624,20 @@ package actor Imaging {
         remember(frame, at: native ? .native : .fit, limit: native ? 2 : 6)
     }
 
-    private static func focusImage(_ photo: Photo, native: Bool, on queue: isolated EngineQueue) -> CGImage? {
-        autoreleasepool {
-            let edge = max(photo.width, photo.height)
-            guard !Task.isCancelled, let stamp = try? FileStamp(photo.url), !stamp.placeholder,
-                  let data = try? verifiedOriginal(photo), !Task.isCancelled,
-                  let image = loupeJPEG(photo, data: data, edge: native ? edge : 2048),
-                  !Task.isCancelled, (try? FileStamp(photo.url)) == stamp else { return nil }
-            // A small or digitally cropped preview cannot prove focus at 100%.
-            if native && (max(image.width, image.height) != edge ||
-                          min(image.width, image.height) != min(photo.width, photo.height)) { return nil }
-            return image
-        }
+    private static func focusImage(_ photo: Photo, native: Bool, on queue: isolated EngineQueue) async -> CGImage? {
+        let edge = max(photo.width, photo.height)
+        guard !Task.isCancelled, let stamp = try? FileStamp(photo.url), !stamp.placeholder,
+              let data = try? readCameraFile(photo.url, limit: originalLimit), !Task.isCancelled else { return nil }
+        // Decode the same immutable bytes while checking the whole file.
+        // Never publish a preview until both the digest and stamp match.
+        async let verified: Void = verifyOriginal(photo, data)
+        let picture = autoreleasepool { loupeJPEG(photo, data: data, edge: native ? edge : 2048) }
+        guard (try? await verified) != nil, let image = picture,
+              !Task.isCancelled, (try? FileStamp(photo.url)) == stamp else { return nil }
+        // A small or digitally cropped preview cannot prove focus at 100%.
+        if native && (max(image.width, image.height) != edge ||
+                      min(image.width, image.height) != min(photo.width, photo.height)) { return nil }
+        return image
     }
 
     private static func loupeJPEG(_ photo: Photo, data: Data, edge: Int) -> CGImage? {
@@ -673,7 +689,7 @@ package actor Imaging {
         return CGImageSourceCreateWithData(data as CFData, nil)
     }
 
-    static func read(_ url: URL, edge: Int) -> CGImage? {
+    package static func read(_ url: URL, edge: Int) -> CGImage? {
         guard let data = try? Data(contentsOf: url), let source = previewSource(data) else { return nil }
         return thumbnail(source, edge: edge)
     }
@@ -1089,8 +1105,12 @@ package actor Imaging {
     }
 
     package func load(_ photo: Photo, edge: Int, original: Bool = false, geometryOnly: Bool = false) throws -> Preview {
+        try load(photo, edge: edge, original: original, geometryOnly: geometryOnly, prepared: nil)
+    }
+
+    private func load(_ photo: Photo, edge: Int, original: Bool = false, geometryOnly: Bool = false, prepared: EngineFrame?) throws -> Preview {
         do {
-            let result = try renderPreview(photo, edge: edge, original: original, geometryOnly: geometryOnly)
+            let result = try renderPreview(photo, edge: edge, original: original, geometryOnly: geometryOnly, prepared: prepared)
             unreadable.withLock { _ = $0.remove(photo.id) }
             return result
         } catch {
@@ -1121,7 +1141,7 @@ package actor Imaging {
         }
     }
 
-    private func renderPreview(_ photo: Photo, edge: Int, original: Bool, geometryOnly: Bool) throws -> Preview {
+    private func renderPreview(_ photo: Photo, edge: Int, original: Bool, geometryOnly: Bool, prepared: EngineFrame?) throws -> Preview {
         try Task.checkCancellation()
         var photo = photo
         if original { photo.edits = photo.initialEdits }
@@ -1131,7 +1151,7 @@ package actor Imaging {
         let display = !geometryOnly && (edge == 640 || edge == 512 || edge == 2048)
         if let reason = engineFailure(photo) { throw Failure(reason) }
         if photo.pendingBalance {
-            if let frame = engine.frame(photo) {
+            if let frame = prepared ?? engine.frame(photo) {
                 photo.resolveBalance(frame.asShotWhite)
             } else if let stamp = try? FileStamp(photo.url), !stamp.placeholder {
                 let frame = try EngineFrame(Self.verifiedOriginal(photo)).preview(photo.edits)
@@ -1168,21 +1188,22 @@ package actor Imaging {
             if photo.isRaw {
                 // Grid after Apply needs the same RAW adjustments as Try, even with a saved default.
                 if edge == 640, !geometryOnly, edits.masks?.changesExposure == true {
-                    if let frame = engine.frame(photo) { return try develop(frame, edits: edits, edge: edge) }
+                    if let frame = prepared ?? engine.frame(photo) { return try develop(frame, edits: edits, edge: edge) }
                     if let stamp = try? FileStamp(photo.url), !stamp.placeholder {
                         return try develop(tileOriginal(photo).repaired(edits.repairs), edits: edits, edge: edge)
                     }
                     cacheable = false
                     outdated = true
                 }
-                if photo.needsRawPreview(edge: edge), let frame = engine.frame(photo) {
+                if photo.needsRawPreview(edge: edge), let frame = prepared ?? engine.frame(photo) {
                     return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
                 }
                 if photo.needsRawPreview(edge: edge) { cacheable = false }
                 // As in the grid, an earlier picture only stands in while the original is away.
                 let key = try Self.engineKey(photo)
                 if savedFile(key, of: photo) != file(key) { cacheable = false }
-                if !photo.pendingBalance, let image = try engineProxyPreview(photo, edge: edge, geometryOnly: geometryOnly) { return image }
+                if !photo.pendingBalance,
+                   let image = try engineProxyPreview(photo, edge: edge, geometryOnly: geometryOnly, prepared: prepared) { return image }
                 // A proxy with a different white or mix can only stand in until preparation finishes.
                 cacheable = false
                 if !geometryOnly, let saved = try finishedPreview(photo, edge: edge) {

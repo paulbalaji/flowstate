@@ -233,9 +233,8 @@ private struct DevelopPhoto: View {
             if waiting, let library = openingIn {
                 Color.clear.allowsHitTesting(false)
                     .task(id: zoom != 0) {
-                        if let image = await library.prepareLoupe(photo, native: false), !Task.isCancelled {
-                            provisional = image
-                        }
+                        let fit = zoom == 0 ? await library.prepareLoupe(photo, native: false) : await engine.savedLoupe(photo)
+                        if let fit, !Task.isCancelled { provisional = fit }
                         if zoom != 0, !Task.isCancelled,
                            let image = await library.prepareLoupe(photo, native: true), !Task.isCancelled {
                             provisional = image
@@ -500,6 +499,7 @@ private struct Thumbnail: View {
             #endif
             do {
                 let result: Imaging.Preview
+                let settle = ContinuousClock.now + Self.settleDelay
                 // A copy that finds its picture in memory needs the saved file too. The grid notes that.
                 if let ready { result = trial == nil && (photo.isRaw || photo.edits != photo.initialEdits) ? (try? await engine.thumbnail(photo)) ?? ready : ready }
                 else if let trial { result = try await draw(trial, request: request) }
@@ -509,7 +509,7 @@ private struct Thumbnail: View {
                         draft = (request, camera)
                     }
                     defer { if draft?.request == request { draft = nil } }
-                    result = try await engine.thumbnail(photo, settle: .now + Self.settleDelay)
+                    result = try await engine.thumbnail(photo, settle: settle)
                 }
                 try Task.checkCancellation()
                 #if TIMING
@@ -521,7 +521,7 @@ private struct Thumbnail: View {
                 // Leave embedded thumbnails alone while browsing. Once edited
                 // or opened in Develop, share the settled picture when idle.
                 if trial == nil, !result.settled, result.source == .rendered, photo.edits != photo.initialEdits || engine.hasEngineFrame(photo), engine.needsFit(photo) {
-                    try await Task.sleep(for: Self.settleDelay)
+                    try await Task.sleep(until: settle)
                     if let settled = try await engine.settledThumbnail(photo, after: result) {
                         try Task.checkCancellation()
                         rendered = (request, settled, originalRevision)

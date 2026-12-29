@@ -1,5 +1,6 @@
 #import <Metal/Metal.h>
 #include "preview.h"
+#include <stdatomic.h>
 #include <string.h>
 
 // Zig plans the passes and owns the lifetime of the picture. All offsets,
@@ -55,6 +56,13 @@ bool sg_metal_available(void) {
     @autoreleasepool { return MTLCreateSystemDefaultDevice() != nil; }
 }
 
+// Grid must not wait for the library to compile at launch.
+static atomic_bool ready;
+
+bool sg_metal_ready(void) {
+    return atomic_load(&ready);
+}
+
 void *sg_metal_library(void) {
     @autoreleasepool {
         static dispatch_once_t once;
@@ -82,6 +90,7 @@ void *sg_metal_library(void) {
             nativeQueue = [device newCommandQueue];
             pipelines = [NSCache new];
             pipelines.countLimit = 128;
+            atomic_store(&ready, library && nativeQueue);
         });
         return (__bridge void *)library;
     }

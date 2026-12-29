@@ -163,8 +163,8 @@ final class BrushTool {
         stroke.points.append(point)
         guard drawingTask == nil else { return }
         drawingTask = Task { [weak session] in
-            guard let session else { return }
             defer { if self.stroke === stroke { drawingTask = nil } }
+            guard let session, let viewer = session.host?.viewer, let source else { return }
             do {
                 let worker = try await painter.value
                 while self.stroke === stroke, !stroke.points.isEmpty {
@@ -172,6 +172,8 @@ final class BrushTool {
                     stroke.points = []
                     stroke.start = nil
                     let adjusted = session.selected.map { $0.enabled && $0.amount != 0 && $0.values.contains { $0 != 0 } } ?? false
+                    let release = await viewer.startCanvas(source)
+                    defer { release() }
                     let result = try await worker.draw(points, size: stroke.size, start: start, erase: stroke.erase,
                         edge: session.host?.brushEdge ?? 2048, adjusted: adjusted && !session.newBrush,
                         colour: session.overlayShown ? session.colour.rgb + [0.5] : nil)

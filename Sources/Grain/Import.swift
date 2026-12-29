@@ -191,9 +191,9 @@ extension Imaging {
         if !Task.isCancelled, additions[photo.digest] == nil { additions[photo.digest] = result }
     }
 
-    package func admitReference(_ photo: Photo) async throws -> Photo {
+    package func admitReference(_ photo: Photo, priority: PhotoBudget.Work = .batch) async throws -> Photo {
         if additions[photo.digest] != nil { return try reference(photo) }
-        let release = await startPhoto(photo, .batch)
+        let release = await startPhoto(photo, priority)
         defer { release() }
         return try reference(photo)
     }
