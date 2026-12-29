@@ -13,6 +13,10 @@ pub const all_sensors = Profile{
     .illuminant2 = 21,
 };
 
+// X-Trans uses the general matrix. A quarter of the ARW red correction
+// keeps strong reds from turning pink without turning dark paint brown.
+pub const raf_red = [2]f64{ 0.0125, -0.0375 };
+
 pub const eos5d4 = Profile{
     .matrix1 = .{ 0.73884827, -0.04733766, -0.04691949, -0.49974427, 1.38896980, 0.44938800, -0.12489853, 0.30618377, 0.85563304 },
     .matrix2 = .{ 0.50004575, 0.03217579, -0.06800088, -0.51183452, 1.20453056, 0.25974133, -0.20176320, 0.35029645, 0.57894079 },

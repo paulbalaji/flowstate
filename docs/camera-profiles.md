@@ -4,6 +4,8 @@ flowstate has two profiles, Colour and Monochrome, on seven cameras. Both start 
 
 On linear ProRAW with the embedded Apple profile, the file’s map and curve replace the usual colour response. Read the map after white balance and baseline exposure, before Exposure and masks. Keep half the local variation to soften contrast. When adding light, ease each channel towards white separately so a blue sky can still brighten. A Bayer DNG has no such profile.
 
+The X-Trans RAF estimate keeps the recorded white balance and the general matrix. The measurement set has no Fujifilm sensor. For strong reds the estimate uses a quarter of the ARW correction, fading towards magenta and yellow. The full correction turns dark red paint brown.
+
 ## When a camera gains its first tuning
 
 All seven cameras below have had a calibration since first support. No reader currently substitutes the general pair for a required matrix. A reader using both an estimated pair and an estimated exposure sets `estimated_start` on the prepared frame. Develop then says “Colour and exposure are estimated.” under Profile.

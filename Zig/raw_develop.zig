@@ -1041,6 +1041,10 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .treatment = .prophoto,
         .response = response,
     };
+    if (sg_raw_estimated(frame, edits.earlier_camera)) {
+        job.soften_green = true;
+        if (frame.model == .raf) job.red = measured.raf_red;
+    }
     if (frame.linearPhone() and !edits.earlier_colour) {
         const phone = frame.model.iphone;
         if (phone.embedded) |field| {
@@ -2525,6 +2529,22 @@ test "R6 specular headroom lifts grey and keeps bright steps distinct" {
     try std.testing.expect(image[0][1] > original[0][1]);
     try std.testing.expect(image[1][1] < image[2][1]);
     try std.testing.expectEqual(original[2], image[2]);
+}
+
+test "estimated RAF red moves away from pink and grey stays neutral" {
+    var samples = [_]Camera{ .{ 9000, 4000, 1600 }, .{ 3000, 6000, 3750 } };
+    var frame = testFrame(.raf, &samples, samples.len);
+    frame.camera_profile = measured.all_sensors;
+    frame.neutral = .{ 0.5, 1, 0.625 };
+    var tables: ProfileTables = undefined;
+    const plain = try profileJob(&frame, .{}, &tables, &.{}, null);
+    const original = try plain.linearPixel(0);
+    const grey = try plain.linearPixel(1);
+    frame.estimated_start = true;
+    const estimated = try profileJob(&frame, .{}, &tables, &.{}, null);
+    const red = try estimated.linearPixel(0);
+    try std.testing.expect(red[1] > original[1] and red[2] < original[2]);
+    try std.testing.expectEqual(grey, try estimated.linearPixel(1));
 }
 
 test "measured profiles preserve As Shot grey without a file or an external profile" {
