@@ -102,6 +102,8 @@ int32_t sg_masks_node(const struct sg_masks *, sg_mask_action, size_t mask, size
                        uint32_t combine, const sg_brush_node *, struct sg_masks **out, size_t *selected, size_t *index);
 bool sg_brush_bind(struct sg_masks *, const sg_brush_book *, uint32_t w, uint32_t h,
                    const uint8_t *rgba, sg_brush_drag *live);
+bool sg_brush_bind_layer(struct sg_masks *, const sg_brush_book *, uint32_t w, uint32_t h,
+                         const uint8_t *rgba, size_t mask);
 void sg_brush_changed(struct sg_masks *);
 
 // Make a changed copy of a set, or of no masks when set is NULL. On success the
