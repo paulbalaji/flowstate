@@ -175,13 +175,8 @@ const Request = struct {
     }
 
     fn apply(r: Request, a: Allocator, target: *Json) !void {
-        if (r.previous == null and r.selected.len == groups.len) {
-            // The file's lens correction is not a checkbox, even in All.
-            const lens = get(target.*, "lens");
-            target.* = try mutable(a, r.source);
-            try set(a, target, "lens", lens);
-            return;
-        }
+        // Even Check all transfers only named fields. The lens and ProRAW
+        // starting point belong to the recipient.
         for (groups) |g| {
             if (r.previous != null and eq(g.name, "heal")) continue;
             if (r.previous == null and !r.enabled(g.name)) continue;
@@ -453,4 +448,23 @@ test "Auto Sync of RAW temperature preserves a recipient's custom tint" {
     const white = get(target, "white");
     try std.testing.expectEqual(@as(i64, 5100), get(white, "temperature").integer);
     try std.testing.expectEqual(@as(i64, -20), get(white, "tint").integer);
+}
+
+test "Previous and Check all keep the recipient's ProRAW response" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var all: [groups.len]Json = undefined;
+    for (groups, &all) |g, *item| item.* = .{ .string = g.name };
+    const none = Json{ .object = .empty };
+    for ([_]bool{ true, false }) |earlier| {
+        var source = try mutable(a, none);
+        var target = try mutable(a, none);
+        try set(a, &source, "exposure", .{ .integer = 1 });
+        try set(a, if (earlier) &target else &source, "earlierProRAW", .{ .bool = true });
+        const request = Request{ .defaults = none, .channel = none, .targets = &.{}, .source = source, .selected = &all, .modified = false };
+        try request.apply(a, &target);
+        try std.testing.expect(same(get(target, "exposure"), .{ .integer = 1 }));
+        try std.testing.expectEqual(earlier, get(target, "earlierProRAW") != .null);
+    }
 }
