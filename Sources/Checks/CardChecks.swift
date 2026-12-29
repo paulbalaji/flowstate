@@ -133,6 +133,25 @@ extension Checks {
         let plain = try await again(to: drop2, second: nil)
         try expect(try plain == ([], 0) && names(drop2).isEmpty, "a photo that the project has in another folder is not copied again")
 
+        // Another editor saves the card sidecar after Copy has checked the photo.
+        do {
+            let batch = try await ImportBatch(engine: engine, destination: drop2, photographer: "", library: [earlier])
+            let familyPlan = try await batch.plan([a])
+            guard familyPlan.items.map(\.url) == [a, xmp] else { throw Failure("Missing card sidecar") }
+            let image = try await batch.copy(familyPlan.items[0], second: nil)
+            guard image.failures.isEmpty else { throw Failure("Could not check the first photo") }
+            let revised = Data([2, 3])
+            try revised.write(to: xmp, options: .atomic)
+            var failed = false
+            do { failed = try await !batch.copy(familyPlan.items[1], second: nil).failures.isEmpty }
+            catch { failed = true }
+            let changed = await batch.recheck()
+            let saved = try? Data(contentsOf: drop2.appending(path: xmp.lastPathComponent))
+            try expect(failed || !changed.isEmpty || saved == revised, "a changed card XMP cannot be counted as already copied")
+            try sidecar.write(to: xmp, options: .atomic)
+            for name in try names(drop2) { try manager.removeItem(at: drop2.appending(path: name)) }
+        }
+
         // In doubt it is copied: a photo that the project only has on the card, a missing original, or one with other contents.
         let onCard = try await engine.reference(listing.list([a])[0]), original = drop1.appending(path: "IMG_1001.jpg"), away = shoot.appending(path: "away.jpg")
         func copies(_ what: String, project: [Photo]? = nil) async throws {

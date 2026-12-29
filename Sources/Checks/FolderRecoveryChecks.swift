@@ -15,8 +15,8 @@ extension Checks {
         let db = try Catalogue.project(project, cache: folder, create: true)
         let viewer = Imaging(previews: db.previews)
 
-        // An early rating can reach disk before the capture time. Never
-        // identify a moved file by name and size alone.
+        // The first saved rating must carry the date, even before the
+        // fingerprint. A row without evidence must still fail closed.
         let interrupted = try Catalogue.fixture(at: folder.appending(path: "Interrupted"))
         let batch = try await ImportBatch(engine: viewer, destination: nil, photographer: "", library: [])
         let original = folder.appending(path: "pending.jpg")
@@ -25,15 +25,18 @@ extension Checks {
         pending.rating = 4
         try interrupted.save([pending])
         let early = try interrupted.load()[0]
-        pending.pendingCapture = await batch.captureTime(for: pending)
+        guard var row = try JSONSerialization.jsonObject(with: JSONEncoder().encode(early)) as? [String: Any],
+              var evidence = row["pending"] as? [String: Any] else { throw Failure("Missing pending record") }
+        evidence.removeValue(forKey: "capture")
+        row["pending"] = evidence
+        let unknown = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: row))
         let destination = nested.appending(path: pending.name)
         try files.moveItem(at: original, to: destination)
         do {
-            _ = try await VerifiedMove.verify([(early, destination)])
+            _ = try await VerifiedMove.verify([(unknown, destination)])
             throw Failure("Accepted a moved photo before reading its capture time")
         } catch let error as Failure where error.errorDescription == "The chosen file does not match the original." {}
-        try interrupted.save([pending])
-        _ = try await VerifiedMove.verify([(pending, destination)])
+        _ = try await VerifiedMove.verify([(early, destination)])
         let bytes = try Data(contentsOf: destination)
         let other = folder.appending(path: "other.jpg")
         try bytes.write(to: other)
@@ -55,8 +58,10 @@ extension Checks {
         let same = try Catalogue.fixture(at: folder.appending(path: "Same"))
         try same.save(reopened)
         try bytes.write(to: original)
-        let replacement = await batch.captureTime(for: early)
-        try expect(replacement == nil, "a replacement cannot supply matching evidence for an unfinished edit")
+        do {
+            _ = try await viewer.reference(early)
+            throw Failure("Accepted a replacement for an unfinished edit")
+        } catch let error as Failure where error.errorDescription == "The original changed during import." {}
         let finished = try await same.relink(reopened[0], to: original)
         try expect(try finished.first?.needsDetails == false && same.load().first?.rating == 4,
                    "confirming a restored file at the same path keeps pending edits")

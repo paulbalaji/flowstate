@@ -125,7 +125,7 @@ extension Imaging {
     nonisolated(nonsending) package static func copyVerified(_ source: URL, to destination: URL, expected: String, in handle: FileHandle? = nil,
                                      flush: (Int32) throws -> Void = Imaging.flush,
                                      copy: ((FileHandle) throws -> Void)? = nil,
-                                     beforePublish: () async throws -> Void = {}) async throws -> FileStamp {
+                                     afterWrite: () -> Void = {}, beforePublish: () async throws -> Void = {}) async throws -> FileStamp {
         try Task.checkCancellation()
         let folder = destination.deletingLastPathComponent()
         let parent = try handle ?? FolderDiscovery.openLocal(folder, directory: true)
@@ -157,6 +157,7 @@ extension Imaging {
                 }
             }
         }
+        afterWrite()
         try flush(fd)
         let verified = try FileStamp(descriptor: fd)
         try file.seek(toOffset: 0)
@@ -173,18 +174,21 @@ extension Imaging {
         return stamp
     }
 
-    // Only read ahead on one internal volume. Keep removable media, mixed
-    // batches and large originals on the single reader.
-    package func referenceReaders(_ listed: [Photo]) -> [Imaging] {
-        guard listed.count > 1, let first = listed.first,
-              let device = first.pendingStamp?.identity.device,
-              listed.allSatisfy({ photo in
-                  guard let stamp = photo.pendingStamp else { return false }
-                  return stamp.identity.device == device && stamp.size <= 128 << 20
-              }),
-              let volume = try? first.url.resourceValues(forKeys: [.volumeIsInternalKey, .volumeIsLocalKey]),
-              volume.volumeIsInternal == true, volume.volumeIsLocal == true, CardImport.removable(containing: first.url) == nil else { return [] }
-        return (0..<min(memory >= 16 << 30 ? 4 : 1, listed.count)).map { _ in Imaging(sharingContextWith: self) }
+    static func internalDrive(_ url: URL) -> Bool {
+        guard let volume = try? url.resourceValues(forKeys: [.volumeIsInternalKey, .volumeIsLocalKey]) else { return false }
+        return volume.volumeIsInternal == true && volume.volumeIsLocal == true && CardImport.removable(containing: url) == nil
+    }
+
+    // Check the volume once. The read window stops at a different device
+    // or a large original, even when their rows arrive later.
+    package func referenceReaders(_ first: Photo, count: Int) -> [Imaging] {
+        guard count > 1, Self.internalDrive(first.url) else { return [] }
+        return (0..<min(memory >= 16 << 30 ? 4 : 1, count)).map { _ in Imaging(sharingContextWith: self) }
+    }
+
+    package static func canReadAhead(_ photo: Photo, from first: Photo) -> Bool {
+        guard let stamp = photo.pendingStamp else { return false }
+        return stamp.size <= 128 << 20 && stamp.identity.device == first.pendingStamp?.identity.device
     }
 
     private func cancelReferenceWait(_ digest: String, _ id: UUID) {
@@ -613,7 +617,7 @@ package actor ImportBatch {
         }
     }
 
-    package func referenceStamp(_ photo: Photo) async -> FileStamp? {
+    @concurrent package nonisolated func referenceStamp(_ photo: Photo) async -> FileStamp? {
         if let stamp = photo.pendingStamp { return stamp }
         return try? await PhotoBudget.reading(photo.url) {
             guard let stamp = try? FileStamp(photo.url), photo.pendingMatch(photo.url, stamp) else { return nil }
@@ -628,26 +632,20 @@ package actor ImportBatch {
         for url in urls where known[PathKey(url.path)] == nil && seen.insert(PathKey(url.path)).inserted {
             try Task.checkCancellation()
             guard let stamp = try? await FileStamp.read(url), !stamp.placeholder else { continue }
+            // The first rating can reach disk before any preview or fingerprint.
+            let capture = try await PhotoBudget.reading(url, .date(stamp)) {
+                let date = autoreleasepool { Photo.captureTime(at: url) }
+                return (try? FileStamp(url)) == stamp ? date : nil
+            }
             var photo = Photo(url: url, digest: UUID().uuidString, width: 1, height: 1,
-                              camera: "", lens: "", capture: "", settings: "", correctable: false)
+                              camera: "", lens: "", capture: capture ?? "", settings: "", correctable: false)
             photo.edits = photo.initialEdits
-            // Listing a shoot must not open every original.
-            photo.pending = Photo.Pending(stamp: stamp, credit: credit)
+            photo.pending = Photo.Pending(stamp: stamp, credit: credit, capture: capture)
             photo.photographer = credit
             photo.rendering = Rendering()
             result.append(photo)
         }
         return result
-    }
-
-    // A change during this read invalidates only the matching evidence.
-    // The normal reference check still reports the file by name.
-    package func captureTime(for photo: Photo) async -> String? {
-        try? await PhotoBudget.reading(photo.url, .date(photo.pendingStamp)) {
-            guard let stamp = photo.pendingStamp, (try? FileStamp(photo.url)) == stamp else { return nil }
-            let capture = Photo.captureTime(at: photo.url)
-            return (try? FileStamp(photo.url)) == stamp ? capture : nil
-        }
     }
 
     package struct File: Sendable {
@@ -850,31 +848,60 @@ package actor ImportBatch {
         package let url: URL
         let digest: String
         let stamp: FileStamp
+        fileprivate var prepared: Result<Photo, Error>?
     }
 
     // Hash the card once for both destinations. A bad drive must not stop
     // the other one, and a second copy never gets its own catalogue entry.
     package func copy(_ file: File, second: ImportBatch?) async throws -> (item: Original?, failures: [String]) {
         guard let stamp = try await FileStamp.read(file.url) else { throw Failure("The original is unavailable.") }
-        let digest = try await self.digest(file.url, stamp: stamp)
+        // Planning may have read this XMP before another editor saved it.
+        // A card can give a same-size rewrite the same timestamps.
+        let digest = try await file.sidecar ? stamp.originalDigest(file.url) : self.digest(file.url, stamp: stamp)
         let needed = await lacking(file.family, second: second)
-        if !needed.first { leftOut[file.url] = await elsewhere(file.family)[file.url]?.copy }
-        var primary: Original?
-        var failures = [String]()
-        for drive in [needed.first ? self : nil, needed.second ? second : nil].compactMap({ $0 }) {
-            try Task.checkCancellation()
-            do {
-                let name = drive === self ? file.name : file.backupName ?? file.name
-                let item = try await drive.transfer(file.url, source: stamp, digest: digest, name: name, exact: file.exact, companions: file.companions)
-                if drive === self, let item, queued.insert(item.stamp.identity).inserted { primary = item }
-            } catch is CancellationError { throw CancellationError() }
-            catch {
-                let path = drive.destination?.path ?? ""
-                let label = drive === self ? "Destination" : "Second copy"
-                failures.append("\(file.url.path) · \(label) \(path) · \(error.localizedDescription)")
+        if !needed.first || (second != nil && !needed.second) {
+            guard let match = await elsewhere(file.family)[file.url], match.hash == digest else {
+                throw Failure("The original changed during import.")
             }
+            if !needed.first { leftOut[file.url] = match.copy }
         }
-        return (primary, failures)
+        return try await withThrowingTaskGroup(of: String?.self) { group in
+            var primary: Original?
+            var failures = [String]()
+            var backup = needed.second ? second : nil
+            func startBackup() {
+                guard let drive = backup else { return }
+                backup = nil
+                group.addTask { try await drive.transferFile(file, stamp, digest, second: true).failure }
+            }
+            if needed.first {
+                // One reader on the card. Start the second copy while the
+                // first drive flushes and reads back its own file.
+                let result = try await transferFile(file, stamp, digest, second: false, afterWrite: startBackup)
+                if let item = result.item, queued.insert(item.stamp.identity).inserted { primary = item }
+                if let failure = result.failure { failures.append(failure) }
+            }
+            // An existing first copy or an early failure skips the write.
+            startBackup()
+            for try await failure in group {
+                if let failure { failures.append(failure) }
+            }
+            return (primary, failures)
+        }
+    }
+
+    private func transferFile(_ file: File, _ stamp: FileStamp, _ digest: String, second: Bool,
+                              afterWrite: () -> Void = {}) async throws -> (item: Original?, failure: String?) {
+        try Task.checkCancellation()
+        do {
+            let name = second ? file.backupName ?? file.name : file.name
+            let item = try await transfer(file.url, source: stamp, digest: digest, name: name, exact: file.exact, companions: file.companions, afterWrite: afterWrite)
+            return (item, nil)
+        } catch is CancellationError { throw CancellationError() }
+        catch {
+            let label = second ? "Second copy" : "Destination"
+            return (nil, "\(file.url.path) · \(label) \(destination?.path ?? "") · \(error.localizedDescription)")
+        }
     }
 
     package func transfer(_ url: URL, flush: @Sendable (Int32) throws -> Void = Imaging.flush) async throws -> Original? {
@@ -883,7 +910,7 @@ package actor ImportBatch {
     }
 
     private func transfer(_ url: URL, source: FileStamp, digest: String, name: String, exact: Bool, companions: [String] = [],
-                          flush: @Sendable (Int32) throws -> Void = Imaging.flush) async throws -> Original? {
+                          flush: @Sendable (Int32) throws -> Void = Imaging.flush, afterWrite: () -> Void = {}) async throws -> Original? {
         if let unavailable { throw Failure(unavailable) }
         if let expected = known[PathKey(url.path)] {
             guard digest == expected else {
@@ -954,7 +981,7 @@ package actor ImportBatch {
             }
         }
         if destination != nil, !recovered {
-            let stamp = try await Imaging.copyVerified(url, to: target, expected: digest, in: directory?.handle, flush: flush, beforePublish: {
+            let stamp = try await Imaging.copyVerified(url, to: target, expected: digest, in: directory?.handle, flush: flush, afterWrite: afterWrite, beforePublish: {
                 guard try await source.recheckOriginal(url, digest: digest) != nil else { throw Failure("The original changed during import.") }
                 // Each drive has its own receipts. A JPEG cannot vouch for a
                 // competing RAW with the same stem, even on a successful retry.
@@ -980,9 +1007,64 @@ package actor ImportBatch {
         return Original(source: url, url: target, digest: digest, stamp: stamp)
     }
 
+    // Only after transfer. Leave the first photo alone, then read ahead
+    // without letting a faster read publish ahead of its neighbour.
+    package func forOpening(_ items: [Original],
+                            visit: @MainActor @Sendable (Int, Original) async throws -> Bool) async rethrows {
+        guard let first = items.first, try await visit(0, first) else { return }
+        guard destination != nil, engine.memory >= 24 << 30, items.count > 2,
+              items.dropFirst().allSatisfy({
+                  $0.stamp.identity.device == first.stamp.identity.device && $0.stamp.size <= 128 << 20 &&
+                  Imaging.raw.contains($0.url.pathExtension.lowercased())
+              }), Imaging.internalDrive(first.url) else {
+            for i in items.indices.dropFirst() {
+                guard try await visit(i, items[i]) else { return }
+            }
+            return
+        }
+        // The first edit can start just after publication. Let only one
+        // read race it. Grid and these readers share the same screen
+        // reservation in PhotoBudget, even between frames.
+        guard try await visit(1, prepare(items[1], using: engine)) else { return }
+        let readers = [engine, Imaging(sharingContextWith: engine)]
+        try await withThrowingTaskGroup(of: (Int, Original).self) { group in
+            // Refill a reader as soon as its photo is published. Never
+            // prepare more than one neighbour past a slow original.
+            var next = 2, ready = [Int: Original]()
+            for i in 2..<items.count {
+                while next < min(i + readers.count, items.count) {
+                    let slot = next, reader = readers[slot % readers.count]
+                    group.addTask { (slot, await self.prepare(items[slot], using: reader)) }
+                    next += 1
+                }
+                while ready[i] == nil, let (slot, item) = try await group.next() { ready[slot] = item }
+                guard let item = ready.removeValue(forKey: i), try await visit(i, item) else {
+                    group.cancelAll()
+                    return
+                }
+            }
+        }
+    }
+
+    private func prepare(_ item: Original, using reader: Imaging) async -> Original {
+        // No dimensions until the read. Allow a 64 MP frame at the
+        // same 32 bytes per pixel as Loupe, plus the original.
+        let release = await PhotoBudget.start(.importing, bytes: 64_000_000 * 32 + UInt64(item.stamp.size), memory: engine.memory)
+        defer { release() }
+        var copy = item
+        do {
+            try Task.checkCancellation()
+            copy.prepared = .success(try await release.hold {
+                try await reader.read(item.url, digest: item.digest, photographer: photographer)
+            })
+        } catch { copy.prepared = .failure(error) }
+        return copy
+    }
+
     package func open(_ item: Original, publish: @MainActor @Sendable (Photo) async throws -> Bool) async throws -> Photo? {
         try Task.checkCancellation()
-        let photo = try await engine.read(item.url, digest: item.digest, photographer: photographer)
+        let photo = if let prepared = item.prepared { try prepared.get() }
+                    else { try await engine.read(item.url, digest: item.digest, photographer: photographer) }
         guard let current = try await item.stamp.recheckOriginal(item.url, digest: item.digest) else {
             throw Failure("The file changed during import.")
         }

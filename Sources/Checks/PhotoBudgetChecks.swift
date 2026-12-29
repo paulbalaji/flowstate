@@ -138,11 +138,10 @@ extension Checks {
                 cameras.append(try await source.ingest(file))
             }
         }
-        let listed = try await dates.list(files)
         for kind in ["JPEG", "RAW", "Develop", "100%", "Export", "Dates", "Import", "Try", "Locate"] {
             let old = try viewer(), next = try viewer(), gate = DispatchSemaphore(value: 0)
             let asked = OSAllocatedUnfairLock(initialState: [URL: Int]())
-            let stop = ["JPEG", "RAW", "Develop", "100%", "Export"].contains(kind) ? 2 : 1
+            let stop = ["JPEG", "RAW", "Develop", "100%", "Export", "Dates"].contains(kind) ? 2 : 1
             PhotoBudget.asking = { url in
                 guard Photo.drive(url) == Photo.drive(jpg) else { return }
                 if asked.withLock({ $0[url, default: 0] += 1; return $0[url] == stop }) { gate.wait() }
@@ -154,7 +153,7 @@ extension Checks {
                 for _ in 0..<11 { gate.signal() }
             }
             for count in 1...10 {
-                let item = items[count - 1], camera = cameras[count - 1], entry = listed[count - 1]
+                let item = items[count - 1], camera = cameras[count - 1]
                 tasks.append(Task {
                     switch kind {
                     case "JPEG": _ = try await old.thumbnail(item)
@@ -162,7 +161,7 @@ extension Checks {
                     case "Develop": _ = try await old.canvas(item, revision: 0)
                     case "100%": _ = try await old.nativeImage(item, rect: CGRect(x: 0, y: 0, width: 80, height: 80))
                     case "Export": _ = try await export(old, item)
-                    case "Dates": _ = await dates.captureTime(for: entry)
+                    case "Dates": _ = try await dates.list([item.url])
                     case "Import": _ = await previews.thumbnail(item.url)
                     case "Try": _ = try await EngineQueue.stamp(item)
                     default: _ = try await db.relinkInWorkspace(photo, to: item.url)

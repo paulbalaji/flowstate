@@ -286,14 +286,10 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
     struct Pending: Equatable, Codable, Sendable {
         let stamp: FileStamp?
         let credit: String
-        var capture: String?
+        let capture: String?
     }
     var pending: Pending? { get { record[0].pending } set { record[0].pending = newValue } }
     package var pendingStamp: FileStamp? { pending?.stamp }
-    package var pendingCapture: String? {
-        get { pending?.capture }
-        set { pending?.capture = newValue }
-    }
     package var needsDetails: Bool { pending != nil }
     package var hasPendingEdits: Bool {
         guard let pending else { return false }

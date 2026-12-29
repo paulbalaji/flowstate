@@ -23,7 +23,22 @@ final class ImportSelection {
     /// How far a scan is: the files it has found, then what it says about them.
     private(set) var found = 0
     private(set) var progress: String?
-    fileprivate private(set) var previews = ImportPreviews()
+    private(set) var previews = ImportPreviews()
+    private var picture: (URL, FileStamp, Imaging.Preview)?
+
+    // Start alongside the first date, even if Import has not drawn its tiles yet.
+    func prepareGrid(_ url: URL) async {
+        let source = previews
+        let preview = await source.leading(url)
+        if source === previews, !Task.isCancelled { picture = preview }
+    }
+
+    func camera(for photo: Photo) -> Imaging.Preview? {
+        guard let (url, stamp, preview) = picture, url == photo.url,
+              stamp == photo.pendingStamp, photo.edits == photo.initialEdits else { return nil }
+        return preview
+    }
+
     var listing: ObjectIdentifier { ObjectIdentifier(previews) }
 
     // Check all / none stays constant time even on a full card. Only materialise
@@ -113,6 +128,7 @@ final class ImportSelection {
         sizes = [:]
         error = nil
         previews = ImportPreviews()
+        picture = nil
         selectAll(true)
         self.folderCount = folderCount
     }
@@ -344,7 +360,7 @@ private struct ImportPhotos: NSViewRepresentable {
             reading = Task {
                 for tile in pending {
                     guard !Task.isCancelled else { return }
-                    let image = await previews.thumbnail(tile.url)
+                    let image = await previews.thumbnail(tile.url, leading: tile.url == files.first)
                     guard !Task.isCancelled else { return }
                     tile.show(image)
                 }

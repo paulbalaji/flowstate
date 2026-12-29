@@ -8,28 +8,59 @@ import ImageIO
 package actor ImportPreviews {
     private let images = NSCache<NSURL, CGImage>()
 
+    private var first: (URL, FileStamp, Imaging.Preview)?
+
+    package func leading(_ url: URL) async -> (URL, FileStamp, Imaging.Preview)? {
+        if first?.0 != url { _ = await thumbnail(url, leading: true) }
+        return first?.0 == url ? first : nil
+    }
+
     package init() {
         images.countLimit = 128
         images.totalCostLimit = 32 * 1024 * 1024
     }
 
-    package func thumbnail(_ url: URL) async -> CGImage? {
+    package func thumbnail(_ url: URL, leading: Bool = false) async -> CGImage? {
         guard !Task.isCancelled else { return nil }
         if let image = images.object(forKey: url as NSURL) { return image }
-        let thumbnail: CGImage? = try? await PhotoBudget.reading(url, .thumbnail) {
+        let stamp = leading ? try? await FileStamp.read(url) : nil
+        let thumbnail = try? await PhotoBudget.reading(url, .thumbnail) {
+            Self.picture(url, create: CardImport.volume(containing: url) == nil)
+        }
+        if let thumbnail {
+            if let stamp, (try? await FileStamp.read(url)) == stamp {
+                first = (url, stamp, Imaging.Preview(thumbnail, source: .camera))
+            }
+            images.setObject(thumbnail, forKey: url as NSURL, cost: thumbnail.bytesPerRow * thumbnail.height)
+        }
+        return thumbnail
+    }
+
+    // The camera thumbnail is only for unedited rows awaiting verification.
+    @concurrent package static func pending(_ photo: Photo, viewer: Imaging) async -> Imaging.Preview? {
+        guard let stamp = photo.pendingStamp, photo.isRaw, photo.edits == photo.initialEdits else { return nil }
+        return try? await viewer.withPhoto(photo, .grid) {
+            try await PhotoBudget.reading(photo.url) {
+                guard (try? FileStamp(photo.url)) == stamp, let image = picture(photo.url, create: false),
+                      (try? FileStamp(photo.url)) == stamp else { return nil }
+                return Imaging.Preview(image, source: .camera)
+            }
+        }
+    }
+
+    private static func picture(_ url: URL, create: Bool) -> CGImage? {
+        autoreleasepool {
             // A damaged card can claim any size. ImageIO on macOS 15 crashes from 141 TB.
             guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 1 << 40,
                   let source = CGImageSourceCreateWithURL(url as CFURL, nil),
                   let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                    kCGImageSourceCreateThumbnailFromImageIfAbsent: CardImport.volume(containing: url) == nil,
+                    kCGImageSourceCreateThumbnailFromImageIfAbsent: create,
                     kCGImageSourceCreateThumbnailWithTransform: true,
                     kCGImageSourceThumbnailMaxPixelSize: 320,
                     kCGImageSourceShouldCacheImmediately: true
                   ] as CFDictionary) else { return nil }
             return image
         }
-        if let thumbnail { images.setObject(thumbnail, forKey: url as NSURL, cost: thumbnail.bytesPerRow * thumbnail.height) }
-        return thumbnail
     }
 }
 

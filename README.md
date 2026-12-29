@@ -138,11 +138,13 @@ Choose **New Project…** and save the project. The bar at the top switches betw
 
 ### Import from a card
 
-Cards and USB sticks start on **Copy**. Choose a drive separate from the card. Choose **Second copy…** to check a second copy against the card. A warning appears if flowstate cannot confirm the drives are separate.
+Cards and USB sticks start on **Copy**. Choose a drive separate from the card. Choose **Second copy…** to check a second copy against the card. From 0.10.0, the second drive can start copying while the first reads its copy back. A warning appears if flowstate cannot confirm the drives are separate.
 
 Copy checks every selected original, even files flowstate cannot open. It skips identical copies and adds a number when names clash, keeping RAW, JPEG and XMP files together.
 
-Switching back to a folder restores **Add** unless you chose Copy for folders. If Add stops, photos you rated or edited keep their place. Reconnect the drive or reopen the project to finish.
+After the whole selection has finished copying, flowstate opens the first photo on its own. From 0.10.0, you can edit it while the rest open. Grid selects the first new photo when it arrives unless you already selected several photos, changed your selection, scrolled or started working elsewhere, including in Export. Macs with at least 24 GB of memory can open two RAWs at a time from the internal drive. While you drag a slider, flowstate waits for those reads to finish before starting another. Photos still appear in import order.
+
+Switching back to a folder restores **Add** unless you chose Copy for folders. From 0.10.0, you can rate the first photo right away. Add checks the original while reading the dates of later photos. In **Capture time**, new photos stay at the end in import order so earlier shots don’t move the one you’re looking at. Choose **Capture time** again to sort them in, or switch collections. If Add stops, photos you rated or edited keep their place. Reconnect the drive or reopen the project to finish.
 
 ### Check focus and compare photos
 
@@ -152,7 +154,7 @@ In Loupe or Develop, choose **Fit**, **100%** or **200%**. At Fit, pause after d
 
 At 100% or 200% in Develop, wait for the photo to sharpen before dragging Noise Reduction, Colour Noise, Sharpening, Grain or Texture. On a RAW with light edits you can judge the result as you drag. You can also judge Exposure, colour, Texture and Sharpness in linear and radial gradients as you drag. With Brush, Subject or edits that need the whole photo, let go to check the fine detail.
 
-From 0.8.0, on Macs with at least 16 GB of memory, Add can read several photos at once from the internal drive. Photos keep their import order. Add saves larger previews in the background. Grid reuses a finished picture when the edits match. On Macs with at least 24 GB of memory, Grid can open several RAWs at once after you pause scrolling. With the original connected, Develop and Grid can also reuse a smaller RAW preview after you change the edits. Together these extra previews use up to 5 GB or 10% of free space on your Mac, whichever is smaller. The oldest go first. Zooming to 100% and exporting still use the original.
+From 0.8.0, on Macs with at least 16 GB of memory, Add can read several photos at once from the internal drive. From 0.10.0, this also works when you select photos already in the project along with new ones. Photos keep their import order. Add saves larger previews in the background. Grid reuses a finished picture when the edits match. On Macs with at least 24 GB of memory, Grid can open several RAWs at once after you pause scrolling. With the original connected, Develop and Grid can also reuse a smaller RAW preview after you change the edits. Together these extra previews use up to 5 GB or 10% of free space on your Mac, whichever is smaller. The oldest go first. Zooming to 100% and exporting still use the original.
 
 Loupe prepares the next two photos and one behind as you browse. On an unedited RAW, **Camera preview** means you’re seeing the camera’s colours. At 100%, Loupe uses that preview only if it covers the full photo. Wait for **Loading 100%** to clear before judging focus.
 

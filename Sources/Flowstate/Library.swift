@@ -52,16 +52,23 @@ final class Library {
     private let model: PhotoModel
     private(set) var photos: [Photo]
     private(set) var visible = VisiblePhotos()
-    var selected = Set<Photo.ID>() { willSet { if newValue != selected { finishTyping() } } }
+    // Selecting the same photo again is still a choice made during import.
+    @ObservationIgnored private var selectionRevision = 0
+    var selected = Set<Photo.ID>() {
+        willSet {
+            selectionRevision += 1
+            if newValue != selected { finishTyping() }
+        }
+    }
     @ObservationIgnored var appliedPreset: AppliedPreset?
     @ObservationIgnored var gridPosition: Double?
     var current: Photo.ID? {
         willSet { if newValue != current { finishTyping() } }
         didSet {
             if oldValue != current {
+                selectionRevision += 1
                 if !develop { delayBuild() }
                 if develop || loupe || workspace.full || comparison != nil { gridPosition = nil }
-                if let current, incoming?.copied == false { capturePriority.insert(current) }
                 keepingCandidate = false
                 endPreview()
                 keyboard.drag = nil
@@ -1033,7 +1040,7 @@ final class Library {
 
     var scope = Scope.all {
         didSet {
-            if scope != oldValue { endTrial(); burstOffer = nil }
+            if scope != oldValue { endTrial(); burstOffer = nil; model.appendNew(false) }
             if case .folder(let path) = scope {
                 folders.reveal(path)
                 folderRows = folders.rows(recursive: includeSubfolders)
@@ -1099,7 +1106,7 @@ final class Library {
     var presetFailures = [String]()
     var scanning = false
     weak var undo: UndoManager?
-    var ordering = Ordering.added { didSet { burstOffer = nil; refresh() } }
+    var ordering = Ordering.added { didSet { burstOffer = nil; model.appendNew(false); refresh() } }
     var targetCollection: String? { didSet { if targetCollection != nil { unsay(Self.targetHint) } } }
     private static let targetHint = "Right-click a collection and choose Set as Target Collection"
     var albums = [String]() {
@@ -2006,7 +2013,6 @@ final class Library {
             }
             var next = photos
             for (i, p) in zip(indices, changed) {
-                if p.needsDetails, p.pendingCapture == nil, incoming?.copied == false { capturePriority.insert(p.id) }
                 if p.id == current, heal.drag != nil || heal.staged != nil {
                     // The pin under the mouse belongs to the framing and the repairs it was picked up in.
                     var geometry = p.edits
@@ -2233,7 +2239,7 @@ final class Library {
         jobWait = nil
         unfinished = nil
         let adding = incoming?.copied == false
-        finishAdding()
+        catalogue.finishAdding()
         worker = Imaging(previews: catalogue.previews, memory: viewer.memory)
         exporting = [:]
         if incoming != nil {
@@ -2329,55 +2335,47 @@ final class Library {
 
     /// The originals an Add under way has finished so far.
     @ObservationIgnored private(set) var incoming: (added: [URL], copied: Bool)?
-    @ObservationIgnored private var capturePriority = Set<Photo.ID>()
-
-    private func finishAdding() {
-        catalogue.finishAdding()
-        capturePriority.removeAll()
-    }
-
-    // Read ahead of preview generation so a moved original can be identified
-    // even if Add stops before its fingerprint reaches the catalogue.
-    private func collectCaptureTimes(_ files: [URL], batch: ImportBatch) async -> [String] {
-        var remaining = files.makeIterator()
-        var failures = [String]()
-        while !Task.isCancelled, let id = capturePriority.popFirst() ?? remaining.next().map({ PathKey($0.path) }) {
-            guard let i = model.find(id) else { continue }
-            let pending = photos[i]
-            guard pending.needsDetails, pending.pendingCapture == nil,
-                  let capture = await batch.captureTime(for: pending), !Task.isCancelled,
-                  let live = model.find(id), photos[live].digest == pending.digest,
-                  photos[live].pendingStamp == pending.pendingStamp else { continue }
-            photos[live].pendingCapture = capture
-            if draft?.id == id { draft?.pendingCapture = capture }
-            if photos[live].hasPendingEdits {
-                do { try catalogue.save([photos[live]], admission: pending.digest) }
-                catch { failures.append("\(pending.url.path) · \(error.localizedDescription)") }
-            }
-        }
-        return failures
-    }
 
     private func addReferences(_ files: [URL], batch: ImportBatch,
-                               follow: () -> Bool) async throws {
+                               follow: @escaping @MainActor () -> Bool) async throws {
         var queue = JobQueue(count: files.count)
         let generation = jobGeneration
-        let listed = try await batch.list(files)
-        try Task.checkCancellation()
-        guard listed.allSatisfy({ model.find($0.id) == nil }) else { throw Failure("A photo is already in the project.") }
-        try catalogue.reserveOrder(listed)
-        defer { if generation == jobGeneration { finishAdding() } }
-        photos.append(contentsOf: listed)
-        if let first = listed.first {
-            let show = follow()
-            if show {
-                clearFilters()
-                scope = .all
+        var listed = [Photo]()
+        defer { if generation == jobGeneration { catalogue.finishAdding() } }
+        func finishListing() {
+            let discard = listed.compactMap { model.find($0.id) }.filter { i in
+                photos[i].needsDetails && !photos[i].hasPendingEdits && draft?.id != photos[i].id
             }
-            index()
-            if show { select(first) }
+            discardPending(discard)
+            index(moved: !discard.isEmpty)
         }
-        async let captureFailures = collectCaptureTimes(files, batch: batch)
+        // Publish dated rows even when every reader is waiting for the screen.
+        // Tell the consumer how far we got, including known and missing paths.
+        let (progress, arrivals) = AsyncStream<Int>.makeStream()
+        let listRows: @MainActor @Sendable () async throws -> Void = { [self] in
+            defer { arrivals.finish() }
+            var remaining = files[...], seen = Set<Photo.ID>()
+            while !remaining.isEmpty {
+                let group = remaining.prefix(listed.isEmpty ? 1 : listed.count == 1 ? 3 : 32)
+                remaining = remaining.dropFirst(group.count)
+                let rows = try await batch.list(Array(group)).filter { seen.insert($0.id).inserted }
+                try Task.checkCancellation()
+                defer { arrivals.yield(remaining.startIndex) }
+                guard let first = rows.first else { continue }
+                guard rows.allSatisfy({ model.find($0.id) == nil }) else { throw Failure("A photo is already in the project.") }
+                try catalogue.reserveOrder(rows)
+                let show = listed.isEmpty && follow()
+                if show {
+                    clearFilters()
+                    scope = .all
+                }
+                if ordering == .time { model.appendNew(true) }
+                listed.append(contentsOf: rows)
+                photos.append(contentsOf: rows)
+                index()
+                if show { select(first) }
+            }
+        }
         // Resolve one original once, then replace every provisional digest
         // in its family in the same transaction, keeping each version's edits.
         var copies = [Photo.ID: [Photo.ID]]()
@@ -2387,17 +2385,30 @@ final class Library {
         var changed = [Photo.ID]()
         var receipts = OriginalAudit.Receipts()
         var failures = [String]()
-        let readers = listed.count == files.count ? await viewer.referenceReaders(listed) : []
+        async let listing: Void = listRows()
         await withTaskGroup(of: Int.self) { group in
-            var next = 0, ready = Set<Int>()
+            var updates = progress.makeAsyncIterator(), through = 0
+            var readers = [Imaging]()
+            var row = 0, next = 0, ready = Set<Int>()
             while let slot = queue.next() {
+                unfinished?.left = files.count - queue.progress.completed
+                while slot >= through {
+                    guard let end = await updates.next() else { return }
+                    through = end
+                }
+                guard !Task.isCancelled else { return }
                 let file = files[slot]
                 workingFile = file.lastPathComponent
-                unfinished?.left = files.count - queue.progress.completed
                 status = "Adding \(queue.progress.completed+1) of \(files.count)  ·  \(file.lastPathComponent)"
-                if !readers.isEmpty {
-                    // Bound the window by admissions, even if the first file stalls.
-                    while next < min(slot + readers.count, listed.count) {
+                // Known and missing paths have a queue slot but no new row.
+                // Only advance the read window when its own file is due.
+                if row < listed.count, listed[row].url == file {
+                    if row == 0 { readers = await viewer.referenceReaders(listed[row], count: files.count) }
+                    while !readers.isEmpty, next < min(row + readers.count, listed.count) {
+                        guard Imaging.canReadAhead(listed[next], from: listed[0]) else {
+                            readers.removeAll()
+                            break
+                        }
                         let index = next, reader = readers[next % readers.count], photo = listed[next]
                         group.addTask(priority: .utility) { [viewer] in
                             await viewer.prepareReference(photo, using: reader)
@@ -2405,7 +2416,8 @@ final class Library {
                         }
                         next += 1
                     }
-                    while ready.remove(slot) == nil, let index = await group.next() { ready.insert(index) }
+                    while row < next, ready.remove(row) == nil, let index = await group.next() { ready.insert(index) }
+                    row += 1
                 }
                 do {
                     try Task.checkCancellation()
@@ -2449,6 +2461,16 @@ final class Library {
                 catch { queue.finish(failed: 1); failures.append("\(file.path) · \(error.localizedDescription)") }
             }
         }
+        do { try await listing }
+        catch is CancellationError { /* Keep edited rows even if the next group never appeared. */ }
+        catch {
+            if generation == jobGeneration {
+                index(changed: changed.compactMap { model.find($0) })
+                finishListing()
+            }
+            await viewer.finishAdding(listed)
+            throw error
+        }
         // An abandoned group can drain after another Add starts. Only
         // release its own provisional records in that case.
         guard generation == jobGeneration else {
@@ -2457,14 +2479,9 @@ final class Library {
         }
         unfinished = nil
         await viewer.finishAdding()
-        failures += await captureFailures
         guard generation == jobGeneration else { return }
         model.update(photos, at: changed.compactMap { model.find($0) }, searchable: searchStarted, folder: folders.folder)
-        let discard = listed.compactMap { model.find($0.id) }.filter { i in
-            photos[i].needsDetails && !photos[i].hasPendingEdits && draft?.id != photos[i].id
-        }
-        discardPending(discard)
-        index(moved: !discard.isEmpty)
+        finishListing()
         var issues = originalIssues
         for file in files {
             if let i = model.find(PathKey(file.path)), photos[i].needsDetails { issues[file] = photos[i].pendingStamp == nil ? .offline : .unfinished }
@@ -2508,10 +2525,12 @@ final class Library {
         let discovery = reviewing ? monitor?.discovery : nil
         guard !reviewing || discovery != nil else { error = "Choose Library → Look for New Photos before importing."; return }
         // A photographer can keep culling while the card copies or Add lists files.
-        let anchor = current, selection = selected, place = scope, filters = filter
-        let canFollow = comparison == nil && !keepingCandidate && filters.search.isEmpty
-        func follow() -> Bool {
-            canFollow && current == anchor && selected == selection && scope == place && filter == filters
+        let revision = selectionRevision, place = scope, filters = filter, position = gridPosition ?? 0
+        let canFollow = selected.count <= 1 && comparison == nil && !keepingCandidate && filters.search.isEmpty
+        @MainActor func follow() -> Bool {
+            canFollow && revision == selectionRevision && scope == place && filter == filters && (gridPosition ?? 0) == position &&
+                !presenting && !develop && !loupe && !workspace.full && comparison == nil && !keepingCandidate &&
+                draft == nil && !toolOpen && (keyboard.view == nil || keyboard.free)
         }
         final class Folders { var made = [URL]() }
         let folders = Folders()
@@ -2544,6 +2563,11 @@ final class Library {
             if folder == nil && !reviewing {
                 // Before the long part. Whatever Stop, Quit or an unreadable file leaves out comes back in the review.
                 if let tracking, !trackingIncludes(tracking) { includeTrackedFolder(tracking) }
+                var picture: Task<Void, Never>?
+                if let submitted, let first = files.first, Imaging.raw.contains(first.pathExtension.lowercased()) {
+                    picture = Task { await submitted.selection.prepareGrid(first) }
+                }
+                defer { picture?.cancel() }
                 try await addReferences(files, batch: batch, follow: follow)
                 if generation == jobGeneration, let incoming {
                     if !incoming.added.isEmpty || error == nil && !Task.isCancelled { accepted() }
@@ -2569,15 +2593,17 @@ final class Library {
             var added = Set<URL>()
             var failures = plan.failures
             var first: Photo?
+            @MainActor func showFirst(_ photo: Photo) {
+                guard follow() else { return }
+                clearFilters()
+                scope = .all
+                select(photo)
+            }
             defer {
                 if generation == jobGeneration {
                     index()
                     if let first {
-                        if follow() {
-                            clearFilters()
-                            scope = .all
-                            select(first)
-                        }
+                        if reviewing { showFirst(first) }
                         startMonitoring()
                         offerBursts(Array(added), earlier: known.values.map(\.url))
                     }
@@ -2616,13 +2642,20 @@ final class Library {
                 importCards.removeAll()
             }
             let left = plan.missing(done)
-            for (i, item) in ready.enumerated() {
-                if Task.isCancelled { waiting = ready.count - i; break }
-                let file = item.source
+            // Move progress before waiting for the next pair to get memory or finish reading.
+            @MainActor func opening(_ i: Int) {
+                guard i < ready.count, generation == jobGeneration else { return }
+                let file = ready[i].source
                 // A review only counts once the whole batch is in the catalogue.
                 if !reviewing { unfinished?.left = ready.count - i }
                 workingFile = file.lastPathComponent
                 status = "Opening \(i+1) of \(ready.count)  ·  " + (folder == nil ? file.lastPathComponent : "Finished copying" + (left == 0 ? "" : ", \(photoCountLabel(left)) failed"))
+            }
+            opening(0)
+            await batch.forOpening(ready) { [self] i, item in
+                if Task.isCancelled { waiting = ready.count - i; return false }
+                defer { opening(i + 1) }
+                let file = item.source
                 do {
                     let photo = try await batch.open(item) { [self] photo in
                         if folder == nil { try await discovery?.validateAddition(file) }
@@ -2640,15 +2673,21 @@ final class Library {
                         }
                         return true
                     }
-                    guard generation == jobGeneration else { return }
+                    guard generation == jobGeneration else { return false }
                     // Two reviewed sources can recover the same checked copy
                     // before the batch has reached the catalogue.
-                    guard let photo, added.insert(photo.url).inserted else { continue }
-                    if reviewing { reviewed.append(photo); continue }
-                    if first == nil { first = photo }
-                    if added.count == 1 || added.count % 25 == 0 { index() }
-                } catch is CancellationError { waiting = ready.count - i; break }
+                    guard let photo, added.insert(photo.url).inserted else { return true }
+                    if reviewing { reviewed.append(photo); return true }
+                    if first == nil {
+                        // Follow once, before the remaining copies open. Never
+                        // take the selection back at the end of the batch.
+                        first = photo
+                        index()
+                        showFirst(photo)
+                    } else if added.count % 25 == 0 { index() }
+                } catch is CancellationError { waiting = ready.count - i; return false }
                 catch { failures.append("\(file.path) · \(error.localizedDescription)") }
+                return true
             }
             guard generation == jobGeneration else { return }
             if !reviewing { unfinished = nil }
