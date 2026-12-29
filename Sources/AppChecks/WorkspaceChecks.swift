@@ -266,6 +266,7 @@ import os
         check("a silent drive leaves its photos unchanged") { try walks.silentDrive() }
         check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
         check("a crop that could not be saved keeps Redo") { try walks.failedCropKeepsRedo() }
+        check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }
         check("Paste keeps the orientation of a reconnected original and copy") { try walks.movedCrop() }
         check("a known upright crop keeps the edited RAW in a pair") { try walks.pairedCrop() }
         check("export keeps the verified orientation on reopening") { try walks.verifiedCrop(export: true) }
