@@ -23,6 +23,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - If the project can’t be saved, flowstate keeps your edits open and asks before quitting without saving.
+- In Develop, ⌘[ and ⌘] turn all selected photos with Auto Sync on, even when Crop is closed.
+- Auto Sync keeps Tint when you change Temp and keeps Temp when you change Tint. Changing just the crop angle or frame keeps the other setting. Copy All leaves each photo’s own lens correction in place.
+- Auto Sync keeps the other photos’ own mask parts. Deleting an imported mask no longer removes a different mask from another preset.
 - Opening Export while Add is still reading a photo no longer says the original changed.
 - Flags keep the same colour across thumbnail sizes, even if the preview takes time to load. At 100%, the flag follows the part of the photo behind it. Grid, the filmstrip and filters remember Command and Shift clicks even when the Mac is busy. If a filter hides every selected photo, Export no longer picks a different one.
 - Transparent areas stay white in JPEG exports larger than 4,096 pixels. If the keywords don’t fit in IPTC, the JPEG keeps them in XMP.

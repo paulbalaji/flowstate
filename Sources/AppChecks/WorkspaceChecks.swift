@@ -5398,8 +5398,17 @@ func checkMixedDeliveries(_ root: URL) throws {
     // Start with canvas focus. A key must neither navigate nor nudge the slider during a drag.
     lib.select(photos[0])
     lib.selected = [photos[0].id, photos[1].id]
-    lib.autoSync = true
-    try update()
+    // With Crop closed, turning follows the same selection as Paste.
+    for sync in [false, true] {
+        lib.autoSync = sync
+        try update()
+        guard lib.develop, !lib.cropTool, lib.autoSync == sync else { throw Failure("Rotation setup") }
+        try press(30, "]", .command)
+        let turns = lib.photos.map(\.edits.turns)
+        guard turns == [1, sync ? 1 : 0, 0] else { throw Failure("Command-] with Auto Sync \(sync) rotated \(turns)") }
+        try press(33, "[", .command)
+        guard lib.photos.map(\.edits) == edited else { throw Failure("Command-[ with Auto Sync \(sync)") }
+    }
     let moved = CGPoint(x: thumb.x + 20, y: thumb.y)
     try mouse(.leftMouseDown, thumb)
     try mouse(.leftMouseDragged, moved)

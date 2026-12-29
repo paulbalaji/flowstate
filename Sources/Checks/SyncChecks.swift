@@ -219,7 +219,82 @@ extension Checks {
                    "a damaged preset does not hide either saved preset")
     }
 
+    // Walk the encoded edits, including new sliders. Give every sibling a different
+    // value on the other photo, then transfer one control in either direction.
+    private static func isolatedControls() throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        var failures = [String](), checked = Set<String>()
+        func check(_ fixture: Edits) throws {
+            let tree = try JSONSerialization.jsonObject(with: encoder.encode(fixture))
+            var controls = Set<String>()
+            func vary(_ node: Any, _ path: String, except: String?) throws -> Any {
+                if let items = node as? [Any] {
+                    return try items.enumerated().map { try vary($1, "\(path)[\($0)]", except: except) }
+                }
+                guard var fields = node as? [String: Any] else { throw Failure("Unknown edit at \(path)") }
+                for (key, value) in fields {
+                    let name = path + "." + key
+                    if name == except || (fixture.framing != nil && ["crop", "centerX", "centerY"].contains(key)) { continue }
+                    switch key {
+                    case "lens", "version", "style": continue // file setting and glow identity
+                    case "perspective": fields[key] = nil // guides and their solution travel together
+                    case "points": fields[key] = [["x": 0, "y": 0], ["x": 1, "y": 1]]
+                    case "rect": fields[key] = [0.2, 0.1, 0.7, 0.8]
+                    case "grainType": fields[key] = GrainType.standard.rawValue
+                    case "profile": fields[key] = Profile.colour.rawValue
+                    case "crop": fields[key] = Crop.wide.rawValue
+                    case "enabled": fields[key] = false
+                    case "turns": fields[key] = 1
+                    default:
+                        guard let number = value as? NSNumber else {
+                            fields[key] = try vary(value, name, except: except)
+                            continue
+                        }
+                        fields[key] = number.doubleValue + 0.125
+                    }
+                    if except == nil { controls.insert(name) }
+                }
+                return fields
+            }
+            func read(except: String? = nil) throws -> Edits {
+                let data = try JSONSerialization.data(withJSONObject: vary(tree, "", except: except))
+                return try JSONDecoder().decode(Edits.self, from: data)
+            }
+            let recipient = try read()
+            checked.formUnion(controls)
+            for key in controls.sorted() {
+                let changed = try read(except: key)
+                if recipient == changed { throw Failure("Did not vary \(key)") }
+                var target = fixture
+                target.sync(from: recipient, to: changed)
+                if try encoder.encode(target) != encoder.encode(fixture) { failures.append(key + " overwrote siblings") }
+                target = recipient
+                target.sync(from: recipient, to: changed)
+                if try encoder.encode(target) != encoder.encode(changed) { failures.append(key + " missed") }
+            }
+        }
+        let all = Set(EditGroup.allCases)
+        var fixture = try editFixture(all.subtracting([.heal, .masks, .crop]))
+        fixture.crop = .square
+        try check(fixture)
+        var framed = Edits()
+        framed.white = WhiteBalance(5000, 5)
+        framed.framing = CropFraming(rect: [0.1, 0.2, 0.8, 0.9], angle: 3)
+        try check(framed)
+        var target = Edits()
+        target.white = WhiteBalance(4700, -20)
+        target.apply(framed, groups: [.whiteBalance])
+        try expect(target.white == framed.white && target.framing == nil, "checked White Balance copies both axes")
+        target.lens = false
+        target.apply(fixture, groups: all)
+        if target.lens { failures.append("Copy All changed an unlisted lens setting") }
+        guard failures.isEmpty else { throw Failure("Auto Sync and Copy: \(failures.sorted())") }
+        print("PASS Auto Sync isolates \(checked.count) controls and Copy All keeps the file’s lens setting")
+    }
+
     static func syncChecks(_ photo: Photo) throws {
+        try isolatedControls()
         try groupChecks(photo)
         var framed = Edits(), targetCrop = Edits()
         framed.framing = CropFraming(rect: [0.1, 0.2, 0.8, 0.9], angle: 0)

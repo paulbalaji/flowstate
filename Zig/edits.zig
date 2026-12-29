@@ -176,7 +176,10 @@ const Request = struct {
 
     fn apply(r: Request, a: Allocator, target: *Json) !void {
         if (r.previous == null and r.selected.len == groups.len) {
-            target.* = r.source;
+            // The file's lens correction is not a checkbox, even in All.
+            const lens = get(target.*, "lens");
+            target.* = try mutable(a, r.source);
+            try set(a, target, "lens", lens);
             return;
         }
         for (groups) |g| {
@@ -196,6 +199,19 @@ const Request = struct {
                     const paired = (eq(key, "crop") or eq(key, "framing")) and
                         (!same(get(old, "crop"), get(source, "crop")) or !same(get(old, "framing"), get(source, "framing")));
                     if (!paired and same(get(old, key), next)) continue;
+                    const prior_value = get(old, key);
+                    const own = get(result, key);
+                    if ((eq(key, "white") or eq(key, "framing")) and prior_value == .object and next == .object and own == .object) {
+                        var value = try mutable(a, own);
+                        for (next.object.keys(), next.object.values()) |field, v| {
+                            if (!same(get(prior_value, field), v)) try set(a, &value, field, v);
+                        }
+                        // Only level crops use the sensor axes for rounding.
+                        if (eq(key, "framing") and !same(get(value, "angle"), .{ .integer = 0 }))
+                            try set(a, &value, "sensorOrientation", .null);
+                        try set(a, &result, key, value);
+                        continue;
+                    }
                     if (eq(key, "mixer") or eq(key, "grading") or eq(key, "primaries") or eq(key, "grayMixer")) {
                         try set(a, &result, key, try channels(a, get(old, key), next, get(result, key), eq(key, "grayMixer"), r.channel));
                         continue;
@@ -420,4 +436,21 @@ test "Auto Sync sets what changed on the glow of the same style, for every pair 
         count += 1;
     };
     try std.testing.expectEqual(32 * (80 + 80 * 3), count);
+}
+
+test "Auto Sync of RAW temperature preserves a recipient's custom tint" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const request = try std.json.parseFromSliceLeaky(Request, a,
+        \\{"defaults":{},"channel":{},"selected":[],"modified":false,
+        \\ "previous":{"white":{"temperature":5000,"tint":5}},
+        \\ "source":{"white":{"temperature":5100,"tint":5}},
+        \\ "targets":[{"white":{"temperature":4700,"tint":-20}}]}
+    , .{});
+    var target = request.targets[0];
+    try request.apply(a, &target);
+    const white = get(target, "white");
+    try std.testing.expectEqual(@as(i64, 5100), get(white, "temperature").integer);
+    try std.testing.expectEqual(@as(i64, -20), get(white, "tint").integer);
 }

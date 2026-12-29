@@ -1260,7 +1260,7 @@ struct Workspace: View {
         case .auto(let balance): if lib.job == nil { lib.autoAdjust(photo, whiteBalance: balance) }
         case .reveal: Finder.reveal(photo.url)
         case .selectAll: lib.selectAll()
-        case .rotate(let turn): lib.change(lib.markTargets, editsOnly: true) { $0.edits.turns = Int(sg_rotate(Int32(truncatingIfNeeded: $0.edits.turns), Int32(turn))) }
+        case .rotate(let turn): lib.change(lib.editTargets, editsOnly: true) { $0.edits.turns = Int(sg_rotate(Int32(truncatingIfNeeded: $0.edits.turns), Int32(turn))) }
         case .navigate(let delta, let extend): lib.step(delta, extend: extend)
         case .rate, .flag, .star, .addTarget, .comparePhotos, .stack, .unstack, .toggleStack, .promote: return false
         // Consumed above by Zig or the import handler. Enumerate them so

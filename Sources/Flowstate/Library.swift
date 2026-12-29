@@ -373,7 +373,7 @@ final class Library {
 
     private func commitGesture(_ photo: Photo, _ edits: Edits) {
         if isGone(photo) { change([photo.id]) { $0.edits = edits } }
-        else { commit(photo, edits) }
+        else { commit(photo, edits, gesture: true) }
     }
 
     func cropPreview(_ photo: Photo, showFullFrame: Bool = false) -> Photo {
@@ -1446,7 +1446,7 @@ final class Library {
         commit(photo, snapshot.edits)
     }
 
-    func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false) {
+    func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false, gesture: Bool = false) {
         guard !reset || keepTool() else { return }
         endPreview()
         // A held pin still owns its staged position while an unrelated
@@ -1455,7 +1455,10 @@ final class Library {
         before = false
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))
         if sync && !reset {
-            apply(edits, raw: photo.isRaw, to: selected, from: photo)
+            // A slider can start or finish exactly at As Shot. Compare
+            // the values it displayed, but keep As Shot on the active photo.
+            let resolve = gesture && photo.edits.white != edits.white && (photo.edits.white == nil || edits.white == nil)
+            apply(edits, raw: photo.isRaw, to: selected, from: photo, asShot: resolve ? engineFrame(photo)?.asShotWhite : nil)
         } else {
             guard !sync || canEdit(photo) else { reportSkipped(1); return }
             updateEdits(sync ? selected : [photo.id]) { item in
@@ -1467,7 +1470,7 @@ final class Library {
     }
 
     func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [],
-               from source: Photo? = nil, copying: Photo? = nil, cropSize: CGSize? = nil, preset: Bool = false, confirmation: String = "") {
+               from source: Photo? = nil, asShot: WhiteBalance? = nil, copying: Photo? = nil, cropSize: CGSize? = nil, preset: Bool = false, confirmation: String = "") {
         if let source, !canEdit(source) { reportSkipped(1); return }
         guard canChangeSelection else { return }
         let all = model.positions(targets), online = all.filter { canEdit(photos[$0]) }
@@ -1485,9 +1488,14 @@ final class Library {
             // A drive may have reconnected while Sync was open. Keep the
             // white balances the dialogue promised to leave alone.
             let pending = sheet == .syncSettings ? sheetPendingBalance : []
-            let (values, skipped) = try edits.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
-                                                       groups: groups, previous: source?.edits, preservingBalance: pending,
-                                                       cropOf: made, preset: preset)
+            var previous = source?.edits, change = edits
+            if let asShot {
+                if previous?.white == nil { previous?.white = asShot }
+                if change.white == nil { change.white = asShot }
+            }
+            let (values, skipped) = try change.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
+                                                        groups: groups, previous: previous, preservingBalance: pending,
+                                                        cropOf: made, preset: preset, asShot: { engineFrame($0)?.asShotWhite })
             var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
             if let source { replacements[source.id] = edits }
             updateEdits(Set(replacements.keys)) { photo in
@@ -1750,10 +1758,14 @@ final class Library {
         copied != nil && current != nil && (!originalOffline || (sg_mark_selection(workspace) && hasRecipients))
     }
 
+    var editTargets: Set<Photo.ID> {
+        guard let current else { return [] }
+        return sg_sync_selection(workspace, selected.contains(current)) ? selected : markTargets
+    }
+
     func paste() {
-        guard !presenting, WorkspaceKeys.finishEntry(), canPaste, keepTool(), draft == nil, let copied, let current else { return }
-        let batch = sg_mark_selection(workspace) || sg_sync_selection(workspace, selected.contains(current))
-        let targets = batch ? selected : [current]
+        guard !presenting, WorkspaceKeys.finishEntry(), canPaste, keepTool(), draft == nil, let copied, current != nil else { return }
+        let targets = editTargets
         apply(copied.source.edits, raw: copied.source.isRaw, to: targets, groups: copied.groups, copying: copied.source,
               confirmation: "Pasted settings to \(photoCountLabel(targets.count))")
     }
