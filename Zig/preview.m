@@ -289,7 +289,7 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
             if (!selection) return false;
         }
         // A live draw must not wait for earlier exports on the native queue.
-        id<MTLCommandBuffer> command = [(texture ? canvasQueue : picture->queue) commandBuffer];
+        id<MTLCommandBuffer> command = [(texture && canvasQueue ? canvasQueue : picture->queue) commandBuffer];
         id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
         if (!encoder) return false;
         for (size_t i = 0; i < brushCount; ++i)
