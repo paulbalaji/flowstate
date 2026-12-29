@@ -181,11 +181,11 @@ final class BrushTool {
                     stroke.points = []
                     stroke.start = nil
                     let adjusted = session.selected.map { $0.enabled && $0.amount != 0 && $0.values.contains { $0 != 0 } } ?? false
-                    let release = await viewer.startCanvas(source)
-                    defer { release() }
-                    let result = try await worker.draw(points, size: stroke.size, start: start, erase: stroke.erase,
-                        edge: session.host?.brushEdge ?? 2048, adjusted: adjusted && !session.newBrush,
-                        colour: session.overlayShown ? session.colour.rgb + [0.5] : nil)
+                    let result = try await viewer.withCanvas(source) {
+                        try await worker.draw(points, size: stroke.size, start: start, erase: stroke.erase,
+                            edge: session.host?.brushEdge ?? 2048, adjusted: adjusted && !session.newBrush,
+                            colour: session.overlayShown ? session.colour.rgb + [0.5] : nil)
+                    }
                     guard self.stroke === stroke else { return }
                     (frame, overlay, session.guide) = result
                 }

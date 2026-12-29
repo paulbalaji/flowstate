@@ -26,6 +26,13 @@ package struct MaskRecord: Codable, Hashable, Sendable {
     package static func == (lhs: Self, rhs: Self) -> Bool { lhs.json == rhs.json && lhs.brushFailure == rhs.brushFailure && lhs.maskWarning == rhs.maskWarning }
     package func hash(into hasher: inout Hasher) { hasher.combine(json) }
 
+    // A book changes the resolution used for painting. Missing brush
+    // data can change the picture without changing a component.
+    package func samePaintSource(as other: Self) -> Bool {
+        if incomplete || other.incomplete { return book === other.book && self == other }
+        return (book == nil) == (other.book == nil)
+    }
+
     package init(json: String) { self.json = json }
 
     package init(from decoder: any Decoder) throws {
@@ -162,6 +169,12 @@ package final class MaskSet {
         var count = 0
         guard let bytes = sg_masks_json(handle, &count) else { return nil }
         return MaskRecord(json: String(decoding: UnsafeBufferPointer(start: bytes, count: count), as: UTF8.self))
+    }
+
+    package func sameCoverage(as other: MaskSet, mask: Int) -> Bool {
+        self === other || withExtendedLifetime((self, other)) {
+            sg_masks_same_coverage(handle, other.handle, mask)
+        }
     }
 
     /// The photo's upright size turns shapes from presets into ordinary ones.
@@ -376,7 +389,8 @@ package struct MaskFrame: Equatable, Sendable {
         guard let set = try? MaskSet(record), !set.newer else { return nil }
         if let book = record.book {
             let source = guide ?? BrushGuide(width: width, height: height, rgba: nil)
-            do { try source.bind(set.handle, book: book) } catch { return nil }
+            defer { withExtendedLifetime(book) {} }
+            guard sg_brush_bind_layer(set.handle, book.handle, UInt32(source.width), UInt32(source.height), source.rgba, mask) else { return nil }
         }
         return paint(set, mask: mask, edge: edge, colour: colour, native: record.book != nil)
     }

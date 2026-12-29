@@ -162,6 +162,47 @@ extension Checks {
                 cameras.append(try await source.ingest(file))
             }
         }
+        // Fill one drive and its queue. Pictures from a second drive must
+        // still finish, and the first drive needs memory before filling buffers.
+        do {
+            let gate = DispatchSemaphore(value: 0)
+            let unreserved = OSAllocatedUnfairLock(initialState: 0)
+            let blocked = Set(items.map(\.url))
+            PhotoBudget.asking = { if blocked.contains($0) { gate.wait() } }
+            PhotoBudget.transferred = { bytes in
+                if PhotoBudget.counts.reserved == 0 { unreserved.withLock { $0 += bytes } }
+            }
+            defer {
+                PhotoBudget.asking = { _ in }
+                PhotoBudget.transferred = nil
+                for _ in items { gate.signal() }
+            }
+            @MainActor func read(_ item: Photo) async throws {
+                _ = try await source.withPhoto(item, .grid) {
+                    try await PhotoBudget.reading(item.url) {
+                        try Imaging.readCameraFile(item.url, limit: 16 << 20).count
+                    }
+                }
+            }
+            let waiting = items.map { item in Task { try await read(item) } }
+            defer { for task in waiting { task.cancel() } }
+            try await finishes("20 reads on a second drive") {
+                for item in items {
+                    while await PhotoBudget.subscribers(item.url) == 0 {
+                        await PhotoBudget.simulateSilence(.seconds(8))
+                        try await Task.sleep(for: .milliseconds(1))
+                    }
+                }
+                await PhotoBudget.simulateSilence(.seconds(8))
+                for _ in items { try await read(healthy[0]) }
+            }
+            PhotoBudget.asking = { _ in }
+            for _ in items { gate.signal() }
+            for task in waiting { try await task.value }
+            guard unreserved.withLock({ $0 }) == 0 else { throw Failure("The drive read bytes before regaining a reservation") }
+            print("PASS 20 healthy reads finished while 20 waited, then all read with a reservation")
+        }
+
         for kind in ["JPEG", "RAW", "Develop", "100%", "Export", "Dates", "Import", "Try", "Locate"] {
             let old = try viewer(), next = try viewer(), gate = DispatchSemaphore(value: 0)
             let asked = OSAllocatedUnfairLock(initialState: [URL: Int]())
@@ -202,11 +243,12 @@ extension Checks {
                     throw Failure("A sleeping \(kind) still has a place")
                 }
                 if count == 10 {
-                    let queued = Task { try await EngineQueue.stamp(photo) }
+                    let queued = Task { try await old.withPhoto(photo, .grid) { try await EngineQueue.stamp(photo) } }
                     try await finishes("queueing") {
                         while await PhotoBudget.subscribers(jpg) == 0 { try await Task.sleep(for: .milliseconds(1)) }
                     }
                     guard await PhotoBudget.outstanding(jpg) == 10 else { throw Failure("Too many system reads") }
+                    guard PhotoBudget.counts.running == 1 else { throw Failure("Grid gave up its memory before the read started") }
                     queued.cancel()
                     try await finishes("leaving queue") { _ = await queued.result }
                 }

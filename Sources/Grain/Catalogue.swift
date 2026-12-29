@@ -422,21 +422,67 @@ package final class Catalogue {
     private let rendering: Int
 
     // A restored backup can have the same path and photos but is a different file.
-    package var positionKey: String? {
+    package var positionKey: String? { positionKey(for: rendering) }
+
+    package func positionKey(for version: Int) -> String? {
         guard let identity = openedIdentity, let volume = location.uuid else { return nil }
-        return "position.\(volume).\(identity.inode).\(rendering)"
+        return "position.\(volume).\(identity.inode).\(version)"
     }
 
     private var schemaBackup: URL?
+    // A project can lose or gain photos while the notice is pending.
+    // Only the open workspace uses positions and camera counts.
+    package struct UpdateNotice: Codable {
+        // Locate Original preserves the row, even for identical files. A later
+        // connection can reuse a deleted row, so check its contents or copy UUID too.
+        struct Member: Codable, Hashable {
+            let row: Int64
+            let source: String
+        }
+        let previous: Int
+        let affected, rawReview, pendingColour: Set<Member>
+        let backup: URL
+    }
+
+    fileprivate typealias UpdatePhoto = (id: UpdateNotice.Member, photo: Photo)
+
     package struct Upgrade {
-        package let slots: Set<Int>
-        package let rawReview: Set<Int>
-        package let changedRAW: [String: Int]
-        package let uncertainRAW: [String: Int]
+        package let previous: Int
+        package private(set) var slots = Set<Int>()
+        package private(set) var rawReview = Set<Int>()
+        package private(set) var changedRAW = [String: Int]()
+        package private(set) var uncertainRAW = [String: Int]()
         package let backup: URL
         package var count: Int { slots.count }
+
+        fileprivate init(_ notice: UpdateNotice, photos: [UpdatePhoto]) {
+            previous = notice.previous
+            backup = notice.backup
+            for (slot, (id, photo)) in photos.enumerated() {
+                if notice.rawReview.contains(id) {
+                    rawReview.insert(slot)
+                    let camera = photo.displayCamera
+                    uncertainRAW[camera.isEmpty ? "Unknown camera" : camera, default: 0] += 1
+                }
+                if notice.affected.contains(id) || notice.pendingColour.contains(id) && photo.changedPhoneColour {
+                    include(photo, at: slot)
+                }
+            }
+        }
+
+        package mutating func include(_ photo: Photo, at slot: Int) {
+            if slots.insert(slot).inserted, photo.isRaw, !rawReview.contains(slot) {
+                changedRAW[photo.displayCamera, default: 0] += 1
+            }
+        }
     }
     package private(set) var upgrade: Upgrade?
+
+    package func dismissUpgrade() throws {
+        guard upgrade != nil else { return }
+        try check(sg_catalogue_dismiss_update(db))
+        upgrade = nil
+    }
 
     /// A disposable project shared by checks and local tools.
     package static func fixture(at root: URL) throws -> Catalogue {
@@ -511,7 +557,7 @@ package final class Catalogue {
     /// Nothing changes on its drive.
     package static func read(_ file: URL, cache: URL) throws -> [Photo] {
         var photos = [Photo]()
-        try Catalogue(reading: file, cache: cache).readPhotos { photo, _ in
+        try Catalogue(reading: file, cache: cache).readPhotos { photo, _, _ in
             try Task.checkCancellation()
             photos.append(photo)
         }
@@ -567,7 +613,7 @@ package final class Catalogue {
 
     package func load() throws -> [Photo] {
         var photos = [Photo]()
-        try readPhotos { photo, _ in photos.append(photo) }
+        try readPhotos { photo, _, _ in photos.append(photo) }
         return photos
     }
 
@@ -579,21 +625,23 @@ package final class Catalogue {
             if sg_catalogue_pending(db) { sg_catalogue_rollback(db) }
         }
         upgrade = nil
-        var photos = [Photo](), changes = [Photo]()
-        var affected = Set<Int>(), formerPairs = Set<PathKey>(), rawReview = Set<Int>()
-        var changedRAW = [String: Int](), uncertainRAW = [String: Int]()
+        var photos = [UpdatePhoto](), changes = [Photo]()
+        var previous = 1
+        var affected = Set<UpdateNotice.Member>(), rawReview = Set<UpdateNotice.Member>(), pendingColour = Set<UpdateNotice.Member>()
+        var formerPairs = Set<PathKey>()
         var checked = Set<String>(), colour = [String: Bool]()
         let reductions = RawPreviews(previews)
-        try readPhotos { original, record in
+        try readPhotos { original, record, row in
             var photo = original
+            let id = UpdateNotice.Member(row: row, source: photo.virtualCopy ?? photo.digest)
             if photo.renderingVersion < rendering {
+                previous = max(previous, photo.renderingVersion)
                 var profile: String?
                 if photo.renderingVersion < 3 && rendering >= 3 {
                     if photo.isRaw {
                         let model = photo.camera.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !sg_known_raw(model.uppercased(), photo.format) {
-                            rawReview.insert(photos.count)
-                            uncertainRAW[model.isEmpty ? "Unknown camera" : photo.displayCamera, default: 0] += 1
+                            rawReview.insert(id)
                         }
                     }
                     let fields = try JSONSerialization.jsonObject(with: record) as? [String: Any]
@@ -612,36 +660,45 @@ package final class Catalogue {
                         colour[photo.digest] = reductions.phoneColour(photo)
                     }
                     photo.proRAWColour = colour[photo.digest]
+                    if photo.proRAWColour == nil { pendingColour.insert(id) }
                 }
                 if Rendering.changes(photo, profile: profile, to: rendering) {
-                    affected.insert(photos.count)
-                    if photo.isRaw, !rawReview.contains(photos.count) { changedRAW[photo.displayCamera, default: 0] += 1 }
+                    affected.insert(id)
                 }
                 photo.updateRendering(to: rendering, previousProfile: profile)
                 changes.append(photo)
             }
-            photos.append(photo)
+            photos.append((id, photo))
         }
         if !changes.isEmpty {
             if !formerPairs.isEmpty {
-                for (slot, item) in photos.enumerated() where item.virtualCopy == nil && item.isJPEG &&
+                for (id, item) in photos where item.virtualCopy == nil && item.isJPEG &&
                     formerPairs.contains(PathKey(item.url.deletingPathExtension().path)) {
-                    affected.insert(slot)
+                    affected.insert(id)
                 }
             }
             let backup = try schemaBackup ?? backupBeforeUpdate(to: rendering)
-            try save(changes)
-            upgrade = Upgrade(slots: affected, rawReview: rawReview, changedRAW: changedRAW,
-                              uncertainRAW: uncertainRAW, backup: backup)
+            let notice = UpdateNotice(previous: previous, affected: affected, rawReview: rawReview,
+                                      pendingColour: pendingColour, backup: backup)
+            try save(changes, notice: notice)
+            upgrade = Upgrade(notice, photos: photos)
+        } else {
+            guard let rows = sg_catalogue_update_notice(db) else { throw failure() }
+            defer { sg_catalogue_rows_close(rows) }
+            if let data = try next(rows) {
+                upgrade = Upgrade(try JSONDecoder().decode(UpdateNotice.self, from: data), photos: photos)
+            }
         }
         closeInBackground = true
-        return photos
+        return photos.map(\.photo)
     }
 
-    private func readPhotos(_ visit: (Photo, Data) throws -> Void) throws {
+    private typealias PhotoRow = (Photo, Data, Int64)
+
+    private func readPhotos(_ visit: (Photo, Data, Int64) throws -> Void) throws {
         guard let rows = sg_catalogue_query_photos(db) else { throw failure() }
         defer { sg_catalogue_rows_close(rows) }
-        typealias Page = Result<[(Photo, Data)], Error>
+        typealias Page = Result<[PhotoRow], Error>
         let queue = DispatchQueue.global(qos: .userInitiated)
         var pending = [(DispatchWorkItem, OSAllocatedUnfairLock<Page?>)]()
         var done = false
@@ -662,10 +719,10 @@ package final class Catalogue {
             } else {
                 let (decode, result) = pending.removeFirst()
                 decode.wait()
-                for (original, record) in try result.withLock({ $0! }).get() {
+                for (original, record, row) in try result.withLock({ $0! }).get() {
                     var photo = original
                     restoreMasks(in: &photo)
-                    try visit(photo, record)
+                    try visit(photo, record, row)
                 }
             }
         }
@@ -685,12 +742,14 @@ package final class Catalogue {
         if edits.masks?.book == nil { edits.masks?.readBrushes(db) }
     }
 
-    private static func decodePage(_ page: Data) throws -> [(Photo, Data)] {
+    private static func decodePage(_ page: Data) throws -> [PhotoRow] {
         let decoder = JSONDecoder()
-        var photos = [(Photo, Data)]()
+        var photos = [PhotoRow]()
         photos.reserveCapacity(256)
         var offset = 0
         while offset < page.count {
+            let row = page.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: Int64.self) }
+            offset += MemoryLayout<Int64>.size
             let end = page[offset...].firstIndex(of: 0)!
             let key = page[offset..<end]
             offset = end + 1
@@ -699,7 +758,7 @@ package final class Catalogue {
             guard photo.url.isFileURL, key.elementsEqual(photo.catalogueKey.utf8) else {
                 throw Failure("A photo does not match its project entry.")
             }
-            photos.append((photo, page[offset..<stop]))
+            photos.append((photo, page[offset..<stop], row))
             offset = stop + 1
         }
         return photos
@@ -708,7 +767,7 @@ package final class Catalogue {
     @discardableResult
     func verifyBackupRecords() throws -> Bool {
         var updatingPhotos = false
-        try readPhotos { photo, _ in
+        try readPhotos { photo, _, _ in
             try Task.checkCancellation()
             if photo.renderingVersion < rendering { updatingPhotos = true }
             for case let mask? in [photo.edits.masks, photo.rendering?.earlier?.edits.masks] + (photo.snapshots ?? []).map({ $0.edits.masks }) {
@@ -818,7 +877,7 @@ package final class Catalogue {
         try check(sg_catalogue_commit(db))
     }
 
-    package func save(_ photos: [Photo], admission pending: String? = nil) throws {
+    package func save(_ photos: [Photo], admission pending: String? = nil, notice: UpdateNotice? = nil) throws {
         let encoder = JSONEncoder()
         var data = [UInt8]()
         var books = [OpaquePointer?]()
@@ -850,10 +909,11 @@ package final class Catalogue {
         let order = importOrder.isEmpty ? [] : photos.map { importOrder[$0.id] ?? 0 }
         let edited = photos.compactMap { $0.classicID != nil && $0.edits != $0.initialEdits ? $0.classicID : nil }
         let ids = edited.isEmpty ? nil : String(decoding: try encoder.encode(edited), as: UTF8.self)
+        let message = try notice.map { String(decoding: try encoder.encode($0), as: UTF8.self) }
         try order.withUnsafeBufferPointer { rows in
             try withExtendedLifetime(photos) {
                 try check(sg_catalogue_save(db, data, data.count, defaults, defaults.count, pending,
-                                            rows.isEmpty ? nil : rows.baseAddress, books, books.count, ids))
+                                            rows.isEmpty ? nil : rows.baseAddress, books, books.count, ids, message))
             }
         }
     }
@@ -929,7 +989,7 @@ package final class Catalogue {
         let root = relocation?.source.path
         // Check the whole batch against the original state. In particular a
         // destination cannot be a path that another move would vacate.
-        try readPhotos { photo, _ in
+        try readPhotos { photo, _, _ in
             try Task.checkCancellation()
             if let root, sg_folder_contains(root, photo.url.path) { linked.insert(photo.url) }
             guard !destinations.contains(photo.url) else {

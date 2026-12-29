@@ -440,6 +440,16 @@ fn missingData(book: *const Book, parts: []const m.Component) bool {
 }
 
 pub export fn sg_brush_bind(set: *m.Set, book: ?*const Book, w: u32, h: u32, guide: ?[*]const [4]u8, live: ?*Drag) bool {
+    return bind(set, book, w, h, guide, live, null);
+}
+
+// The overlay reads one layer. A group in it can use several roots.
+pub export fn sg_brush_bind_layer(set: *m.Set, book: *const Book, w: u32, h: u32, guide: ?[*]const [4]u8, index: usize) bool {
+    if (index >= set.masks.len) return false;
+    return bind(set, book, w, h, guide, null, index);
+}
+
+fn bind(set: *m.Set, book: ?*const Book, w: u32, h: u32, guide: ?[*]const [4]u8, live: ?*Drag, layer: ?usize) bool {
     if (set.brushes.count() != 0 or set.frame.width != 0) return false;
     const a = set.owner.allocator();
     if (live) |drag| {
@@ -458,7 +468,9 @@ pub export fn sg_brush_bind(set: *m.Set, book: ?*const Book, w: u32, h: u32, gui
     var it = roots.roots.valueIterator();
     while (it.next()) |root| {
         const node = root.*;
-        if (live != null) {
+        if (layer) |index| {
+            if (!uses(set.masks[index].components, node.key)) continue;
+        } else if (live != null) {
             for (set.masks) |mask| {
                 if (uses(mask.components, node.key)) break;
             } else continue;

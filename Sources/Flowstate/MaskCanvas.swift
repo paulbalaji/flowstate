@@ -70,6 +70,8 @@ struct MaskThumbnail: View {
     let record: MaskRecord
     let mask: Int
     let guide: BrushGuide?
+    let shapes: MaskSet
+    let digest: String
     @ViewState private var image: CGImage?
 
     private struct Request: Equatable {
@@ -77,13 +79,20 @@ struct MaskThumbnail: View {
         let record: MaskRecord
         let mask: Int
         let guided: Bool
+        let shapes: MaskSet
+        let digest: String
+
+        static func == (a: Self, b: Self) -> Bool {
+            a.frame == b.frame && a.mask == b.mask && a.guided == b.guided && a.digest == b.digest &&
+                a.record.samePaintSource(as: b.record) && a.shapes.sameCoverage(as: b.shapes, mask: a.mask)
+        }
     }
 
     var body: some View {
         Color.well
             .overlay { if let image { Image(decorative: image, scale: 1).resizable().scaledToFit() } }
             .frame(width: 42, height: 28).accessibilityHidden(true)
-            .task(id: Request(frame: frame, record: record, mask: mask, guided: guide != nil)) {
+            .task(id: Request(frame: frame, record: record, mask: mask, guided: guide != nil, shapes: shapes, digest: digest)) {
                 let (frame, record, mask, guide) = (frame, record, mask, guide)
                 let next = await Task.detached { frame.paint(record, mask: mask, edge: 96, colour: nil, guide: guide) }.value
                 if !Task.isCancelled { image = next }

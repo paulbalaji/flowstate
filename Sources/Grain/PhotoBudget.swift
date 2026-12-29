@@ -60,6 +60,7 @@ package struct PhotoBudget {
         let work: Work
         let limit: UInt64
         var cost: UInt64
+        var holdsBytes = false
     }
 
     // For checks.
@@ -175,12 +176,13 @@ package struct PhotoBudget {
         fileprivate let id: UUID?
         @TaskLocal fileprivate static var current: UUID?
 
-        package func callAsFunction() { _ = pause() }
+        package func callAsFunction() { _ = pause(finishing: true) }
 
-        fileprivate func pause() -> Place? {
+        fileprivate func pause(finishing: Bool = false) -> Place? {
             guard let id else { return nil }
             return update {
-                guard let place = $0.places.removeValue(forKey: id) else { return nil }
+                guard finishing || $0.places[id]?.holdsBytes != true,
+                      let place = $0.places.removeValue(forKey: id) else { return nil }
                 $0.count(place, -1)
                 $0.reserved -= place.cost
                 return place
@@ -192,11 +194,16 @@ package struct PhotoBudget {
         }
     }
 
+    private struct NeedsReservation: Error { let bytes: UInt64 }
+
     // A small picture can be in a large file. Its buffer is allocated after fstat, before the first read.
-    static func readingFile(bytes: UInt64) {
+    static func readingFile(bytes: UInt64) throws {
         guard let id = Turn.current else { return }
-        shared.withLock { queue in
-            guard let place = queue.places[id], bytes > place.cost else { return }
+        try shared.withLock { queue in
+            // An open can wake up long after we lent its slot to another drive.
+            guard let place = queue.places[id] else { throw NeedsReservation(bytes: bytes) }
+            queue.places[id]?.holdsBytes = true
+            guard bytes > place.cost else { return }
             queue.reserved += bytes - place.cost
             queue.places[id]?.cost = bytes
         }
@@ -238,18 +245,31 @@ package struct PhotoBudget {
     package static func reading<T: Sendable>(_ url: URL, _ kind: Read = .separate(UUID()),
                                     _ read: @escaping @Sendable () throws -> T) async throws -> T {
         let turn = Turn(id: Turn.current)
-        let (reply, paused) = await OriginalReads.shared.ask(url, kind, turn, read)
-        try Task.checkCancellation()
-        if let paused, let id = turn.id {
-            _ = await start(paused.work, cost: paused.cost, limit: paused.limit, id: id)
+        while true {
+            let (reply, paused) = await OriginalReads.shared.ask(url, kind, turn, read)
             try Task.checkCancellation()
+            if let paused, let id = turn.id {
+                _ = await start(paused.work, cost: paused.cost, limit: paused.limit, id: id)
+                try Task.checkCancellation()
+            }
+            // No bytes were read. Leave the drive queue free while waiting for memory.
+            if case .failure(let retry as NeedsReservation) = reply {
+                // Charge the buffer before reopening. Even a drive that takes
+                // over a second on every open must be able to make progress.
+                try readingFile(bytes: retry.bytes)
+                continue
+            }
+            return try reply.get()
         }
-        return try reply.get()
     }
 
     package static func subscribers(_ url: URL) async -> Int { await OriginalReads.shared.subscribers(url) }
 
     package static func outstanding(_ url: URL) async -> Int { await OriginalReads.shared.count(url) }
+
+    package static func renamed(_ volume: URL, to destination: URL) async {
+        await OriginalReads.shared.renamed(volume, to: destination)
+    }
 
     package static func unmounted(_ volume: URL) async { await OriginalReads.shared.unmounted(volume) }
 
@@ -293,12 +313,11 @@ package struct PhotoBudget {
 extension Imaging {
     // Keep the screen's place between slider frames, including Show Spots.
     // All background work must pass admit, even a late Grid refinement.
-    @concurrent package nonisolated func startCanvas(_ photo: Photo) async -> @Sendable () -> Void {
+    package func withCanvas<T>(_ photo: Photo, isolation: isolated (any Actor)? = #isolation,
+                               _ draw: () async throws -> T) async rethrows -> T {
         let release = await startPhoto(photo, .screen)
-        return { [viewer = ObjectIdentifier(self)] in
-            PhotoBudget.drew(viewer)
-            release()
-        }
+        defer { PhotoBudget.drew(ObjectIdentifier(self)); release() }
+        return try await release.hold(isolation: isolation, draw)
     }
 
     @concurrent package nonisolated func startPhoto(_ photo: Photo, _ work: PhotoBudget.Work,
@@ -349,6 +368,10 @@ private actor OriginalReads {
         let read: @Sendable () throws -> any Sendable
         let token = UUID()
         let activity = OSAllocatedUnfairLock<ContinuousClock.Instant?>(initialState: .now)
+        // Keep the queue key and read closure unchanged. A rename follows
+        // only requests already on that volume, never a reuse of its name.
+        var resolved = OSAllocatedUnfairLock<URL?>(initialState: nil)
+        var renamedVolume: URL?
         var listeners = [UUID: Listener]()
         var running = false
 
@@ -356,6 +379,12 @@ private actor OriginalReads {
             self.url = url
             self.kind = kind
             self.read = read
+        }
+
+        func belongs(to volume: URL) -> Bool {
+            let root = volume.pathComponents
+            if let renamedVolume { return renamedVolume.pathComponents.starts(with: root) }
+            return url.pathComponents.starts(with: root) || resolved.withLock { $0?.pathComponents.starts(with: root) == true }
         }
 
         func finish(_ id: UUID, _ result: Reply) {
@@ -379,10 +408,14 @@ private actor OriginalReads {
             await withCheckedContinuation { continuation in
                 guard !Task.isCancelled else { return continuation.resume(returning: (.failure(CancellationError()), nil)) }
                 let request: Request
-                if let shared = drives[drive]?.first(where: { $0.url == url && $0.kind == kind && !$0.listeners.isEmpty }) {
+                if let shared = drives[drive]?.first(where: { $0.url == url && $0.kind == kind && $0.renamedVolume == nil && !$0.listeners.isEmpty }) {
                     request = shared
                 } else {
                     request = Request(url, kind, read)
+                    // A different fact queued behind this path sees the same link.
+                    if let first = drives[drive]?.first(where: { $0.url == url && $0.renamedVolume == nil }) {
+                        request.resolved = first.resolved
+                    }
                     drives[drive, default: []].append(request)
                 }
                 request.listeners[id] = Listener(turn: turn, notice: PhotoBudget.waitingForDrive) { reply, paused in
@@ -392,8 +425,9 @@ private actor OriginalReads {
                     }
                     continuation.resume(returning: (typed, paused))
                 }
+                // A busy drive can start the read as soon as another finishes.
+                // Keep its memory reserved until the silence check says otherwise.
                 admit(drive)
-                if !request.running { request.listeners[id]?.paused = turn.pause() }
             }
         } onCancel: {
             Task { await self.cancel(drive, id) }
@@ -409,18 +443,25 @@ private actor OriginalReads {
         }
     }
 
-    func unmounted(_ volume: URL) {
-        // A nested mount can share its queue with the destination of a copy.
-        let drive = Photo.drive(volume), root = volume.pathComponents
-        for request in drives.removeValue(forKey: drive) ?? [] {
-            guard request.url.pathComponents.starts(with: root) else {
-                drives[drive, default: []].append(request)
-                continue
-            }
-            request.activity.withLock { $0 = nil }
-            for id in request.listeners.keys { request.finish(id, .failure(POSIXError(.ENODEV))) }
+    func renamed(_ volume: URL, to destination: URL) {
+        for pending in drives.values {
+            for request in pending where request.belongs(to: volume) { request.renamedVolume = destination }
         }
-        admit(drive)
+    }
+
+    func unmounted(_ volume: URL) {
+        // Links and former names can put the same volume in different queues.
+        // Keep siblings of a nested mount, even in the same queue.
+        for drive in drives.keys {
+            drives[drive]?.removeAll { request in
+                guard request.belongs(to: volume) else { return false }
+                request.activity.withLock { $0 = nil }
+                for id in request.listeners.keys { request.finish(id, .failure(POSIXError(.ENODEV))) }
+                return true
+            }
+            if drives[drive]?.isEmpty == true { drives[drive] = nil }
+            else { admit(drive) }
+        }
     }
 
     private func admit(_ drive: String) {
@@ -439,12 +480,16 @@ private actor OriginalReads {
             if busy.count == 10 { break }
             guard busy.insert(request.url).inserted else { continue }
             request.running = true
+            request.activity.withLock { $0 = .now }
             let read = request.read, activity = request.activity, url = request.url, token = request.token
-            let place = request.listeners.values.first?.turn.id
+            let place = request.listeners.values.first?.turn.id, resolved = request.resolved
             DispatchQueue.global(qos: .userInitiated).async {
                 let reply = Result {
                     try PhotoBudget.$activity.withValue(activity) {
                         try PhotoBudget.Turn.$current.withValue(place) {
+                            // Resolve links on the reader thread, never on the shared actor.
+                            let target = url.resolvingSymlinksInPath()
+                            resolved.withLock { $0 = target }
                             PhotoBudget.asking(url)
                             try PhotoBudget.progress()
                             return try autoreleasepool(invoking: read)
@@ -470,7 +515,11 @@ private actor OriginalReads {
 
     func check(at now: ContinuousClock.Instant) {
         for (drive, requests) in drives {
-            for request in requests {
+            // A queue behind healthy reads is not a sleeping drive.
+            let moving = requests.contains { request in
+                request.running && request.activity.withLock { last in last.map { now - $0 < .seconds(1) } ?? false }
+            }
+            for request in requests where request.running || !moving {
                 guard let last = request.activity.withLock({ $0 }), now - last >= .seconds(1) else { continue }
                 for (id, listener) in request.listeners {
                     if listener.paused == nil { request.listeners[id]?.paused = listener.turn.pause() }
