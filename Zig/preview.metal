@@ -1983,7 +1983,7 @@ inline float value(device const ushort *raw, int i, int c, constant Sensor &s) {
 // Match xtrans.zig in neutral green units. At a measured red or blue
 // site invert the local ratio to update green. Elsewhere fill that colour.
 inline float interpolate(device const ushort *raw, device const float *plane,
-                         int2 p, int top, int c, float centre, constant Sensor &s) {
+                         int2 p, int top, int c, float centre, constant Sensor &s, bool repeat = false) {
     float measured = 0, green = 0, weight = 0, energy = 0;
     bool inverse = channel(p, s) == c;
     for (int y = max(0, p.y - 3); y <= min(s.height - 1, p.y + 3); ++y) {
@@ -2012,7 +2012,10 @@ inline float interpolate(device const ushort *raw, device const float *plane,
     if (!inverse) return estimate;
     float trust = min(1.0f, (abs(target - base) + lift) / (sqrt(energy / weight) + lift));
     float seed = plane[(p.y - top) * s.width + p.x];
-    return centre + trust * (0.75f * (estimate - centre) + 0.25f * (seed - centre));
+    float result = centre + trust * (0.75f * (estimate - centre) + 0.25f * (seed - centre));
+    if (!repeat) return result;
+    float amount = min(1.f, abs(detail) / (abs(target - base) + lift));
+    return seed + amount * (result - seed);
 }
 
 inline float guide(device const ushort *raw, int2 p, constant Sensor &s) {
@@ -2052,13 +2055,13 @@ kernel void xtransSeed(device const ushort *raw [[buffer(0)]], device float *see
 
 kernel void xtransGreen(device const ushort *raw [[buffer(0)]], device const float *seed [[buffer(2)]],
                         device float *green [[buffer(3)]], constant xtrans::Sensor &s [[buffer(4)]],
-                        constant int2 &origin [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+                        constant int4 &origin [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
     int2 p = int2(pos) + int2(0, origin.x);
     int c = xtrans::channel(p, s), i = (p.y - origin.y) * s.width + p.x;
     float g = seed[i];
     if (c != 1) {
         float sample = xtrans::value(raw, p.y * s.width + p.x, c, s);
-        g = xtrans::interpolate(raw, seed, p, origin.y, c, sample, s);
+        g = xtrans::interpolate(raw, seed, p, origin.y, c, sample, s, origin.z > 1);
     }
     green[i] = g;
 }

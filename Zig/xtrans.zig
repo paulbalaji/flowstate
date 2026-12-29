@@ -83,13 +83,13 @@ pub const Frame = struct {
             weight += w;
         }
         if (weight > 0) return sum / weight;
-        return f.interpolate(x, y, 1, null, .distance, 0);
+        return f.interpolate(x, y, 1, null, .distance, 0, false);
     }
 
     // The first pass estimates green. Interpolate either residuals or
     // regularised ratios at neighbouring sites of the requested colour.
     // To refine green, leave the centre out and invert the same estimate.
-    fn interpolate(f: Frame, x: usize, y: usize, channel: usize, plane: ?Rows, method: Method, centre: f32) f32 {
+    fn interpolate(f: Frame, x: usize, y: usize, channel: usize, plane: ?Rows, method: Method, centre: f32, repeat: bool) f32 {
         var measured: f32 = 0;
         var green: f32 = 0;
         var weight: f32 = 0;
@@ -129,7 +129,12 @@ pub const Frame = struct {
         // Trust it less when its mean is small compared with its RMS.
         const trust = @min(1, (@abs(target - base) + lift) / (@sqrt(energy / weight) + lift));
         const seed = plane.?.at(f.width, x, y).*;
-        return centre + trust * (0.75 * (estimate - centre) + 0.25 * (seed - centre));
+        const result = centre + trust * (0.75 * (estimate - centre) + 0.25 * (seed - centre));
+        if (!repeat) return result;
+        // A wrong green seed can tint the next site's estimate too. Revisit
+        // fine detail, backing off where a consistent colour dominates it.
+        const amount = @min(1, @abs(detail) / (@abs(target - base) + lift));
+        return seed + amount * (result - seed);
     }
 
     fn pixel(f: Frame, x: usize, y: usize, plane: Rows, method: Method) Pixel {
@@ -139,7 +144,7 @@ pub const Frame = struct {
         const scale = 65535 / @as(f32, @floatFromInt(f.white - f.black));
         var rgb: Pixel = undefined;
         for (&rgb, 0..) |*v, c| {
-            const val = if (c == measured) @as(f32, @floatFromInt(f.raw[i] -| f.black)) else if (c == 1) g * f.neutral[1] else f.interpolate(x, y, c, plane, method, g) * f.neutral[c];
+            const val = if (c == measured) @as(f32, @floatFromInt(f.raw[i] -| f.black)) else if (c == 1) g * f.neutral[1] else f.interpolate(x, y, c, plane, method, g, false) * f.neutral[c];
             v.* = @intFromFloat(@round(std.math.clamp(val * scale, 0, 65535)));
         }
         return rgb;
@@ -154,29 +159,36 @@ pub const Frame = struct {
         const w = (f.width + step - 1) / step;
         if (out.len != w * ((f.height + step - 1) / step)) return error.InvalidFrame;
         const band = (128 / step) * step;
-        const capacity = (band + 12) * f.width;
+        // Three refinements and the colour fill each read three rows
+        // either side. Reuse the older plane after every pass.
+        const capacity = (band + 24) * f.width;
         const scratch = try alloc.alloc(f32, capacity * @as(usize, if (method == .relative) 2 else 1));
         defer alloc.free(scratch);
         var start: usize = 0;
         while (start < f.height) : (start += band) {
             const end = @min(start + band, f.height);
-            const seed = Rows{ .data = scratch[0..capacity], .top = start -| 6 };
-            for (seed.top..@min(f.height, end + 6)) |y| {
+            const seed = Rows{ .data = scratch[0..capacity], .top = start -| 12 };
+            for (seed.top..@min(f.height, end + 12)) |y| {
                 for (0..f.width) |x| {
                     seed.at(f.width, x, y).* = if (f.colour(x, y) == 1) f.sample(y * f.width + x, 1) else if (method == .distance)
-                        f.interpolate(x, y, 1, null, method, 0)
+                        f.interpolate(x, y, 1, null, method, 0, false)
                     else
                         f.guide(x, y);
                 }
             }
             var plane = seed;
             if (method == .relative) {
-                plane = .{ .data = scratch[capacity..], .top = start -| 3 };
-                for (plane.top..@min(f.height, end + 3)) |y| {
-                    for (0..f.width) |x| {
-                        const c = f.colour(x, y);
-                        const v = plane.at(f.width, x, y);
-                        v.* = if (c == 1) seed.at(f.width, x, y).* else f.interpolate(x, y, c, seed, method, f.sample(y * f.width + x, c));
+                for ([_]usize{ 9, 6, 3 }, 0..) |halo, pass| {
+                    const input = plane;
+                    plane = .{ .data = if (pass == 1) seed.data else scratch[capacity..], .top = start -| halo };
+                    for (plane.top..@min(f.height, end + halo)) |y| {
+                        for (0..f.width) |x| {
+                            const c = f.colour(x, y);
+                            plane.at(f.width, x, y).* = if (c == 1)
+                                input.at(f.width, x, y).*
+                            else
+                                f.interpolate(x, y, c, input, method, f.sample(y * f.width + x, c), pass != 0);
+                        }
                     }
                 }
             }
@@ -219,6 +231,30 @@ fn testPattern() [36]u8 {
         v.* = if (cross) @intCast(((x + y + @as(usize, @intFromBool(y % 3 == 2))) % 2) * 2) else 1;
     }
     return cfa;
+}
+
+test "X-Trans limits false colour on narrow grey diagonals" {
+    const w = 96;
+    const h = 84;
+    var raw: [w * h]u16 = undefined;
+    for (&raw, 0..) |*v, i| {
+        const x = i % w;
+        const y = i / w;
+        v.* = if ((3 * x + y) % 29 < 5) 8192 else 49152;
+    }
+    const frame = Frame{ .width = w, .height = h, .raw = &raw, .black = 0, .white = 65535, .neutral = .{ 1, 1, 1 }, .cfa = testPattern() };
+    var pixels: [w * h]Pixel = undefined;
+    try frame.render(std.testing.allocator, .relative, 1, &pixels);
+    // RMS channel spread within 5% of the step, away from partial neighbourhoods.
+    var total: u64 = 0;
+    for (12..h - 12) |y| {
+        for (12..w - 12) |x| {
+            const p = pixels[y * w + x];
+            const spread = @max(p[0], p[1], p[2]) - @min(p[0], p[1], p[2]);
+            total += @as(u64, spread) * spread;
+        }
+    }
+    try std.testing.expect(total < 2048 * 2048 * (w - 24) * (h - 24));
 }
 
 test "Metal X-Trans agrees with the scalar reference across bands and partial edges" {

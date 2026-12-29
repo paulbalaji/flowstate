@@ -20,7 +20,7 @@ Check samples first. A profile can hide a decoder fault.
 
 RAF import is off. [The reader](../Zig/raf.zig) takes the crop, 6 × 6 filter pattern, uniform black level and white balance from the file.
 [Dynamic range and D Range Priority](https://app.fujifilm-dsc.com/en/manual/x-t5/menu_shooting/image_quality_setting/index.html) can reserve one or two stops for highlights. Restore those stops from the [recorded settings](https://exiftool.sourceforge.net/TagNames/FujiFilm.html), leaving exposure unchanged if absent.
-Metal estimates green, refines it at red and blue sites and fills the missing colours in bands. When neighbouring colour differences alternate in sign, the refinement stays closer to the measured sample to limit false colour in fine texture. Compare with [the Zig reference](../Zig/xtrans.zig) across band edges. The shared Colour and Monochrome profiles use the general estimate. Bayer RAFs need a separate reader.
+Metal estimates green, refines it at red and blue sites and fills the missing colours in bands. Alternating colour differences pull green towards the measured sample. Two further passes revisit fine texture to reduce coloured specks on leaves and wires. Both back off where the local colour difference outweighs the detail, to preserve coloured edges. Compare with [the Zig reference](../Zig/xtrans.zig) across band edges. The shared Colour and Monochrome profiles use the general estimate. Bayer RAFs need a separate reader.
 
 ## Render the offline comparison
 

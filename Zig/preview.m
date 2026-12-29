@@ -233,7 +233,9 @@ bool sg_metal_xtrans(const uint16_t *raw, uint16_t *rgb, const XTrans *sensor) {
         const NSUInteger bytes = w * h * sizeof(uint16_t);
         id<MTLBuffer> input = borrowed((void *)raw, bytes);
         id<MTLBuffer> output = borrowed(rgb, 3 * bytes);
-        const NSUInteger scratch = w * (band + 12) * sizeof(float);
+        // Each green refinement and the final colour fill consume a
+        // three-row halo on either side of the band.
+        const NSUInteger scratch = w * (band + 24) * sizeof(float);
         id<MTLBuffer> seed = [library.device newBufferWithLength:scratch options:MTLResourceStorageModePrivate];
         id<MTLBuffer> green = [library.device newBufferWithLength:scratch options:MTLResourceStorageModePrivate];
         if (!input || !output || !seed || !green || !nativeQueue) return false;
@@ -248,15 +250,17 @@ bool sg_metal_xtrans(const uint16_t *raw, uint16_t *rgb, const XTrans *sensor) {
         if (!encoder) return false;
         [encoder setBuffer:input offset:0 atIndex:0];
         [encoder setBuffer:output offset:0 atIndex:1];
-        [encoder setBuffer:seed offset:0 atIndex:2];
-        [encoder setBuffer:green offset:0 atIndex:3];
         [encoder setBytes:sensor length:sizeof(*sensor) atIndex:4];
         for (NSUInteger top = 0; top < h; top += band) {
-            for (unsigned i = 0; i < 3; ++i) {
-                const NSUInteger halo = 6 - 3 * i;
+            for (unsigned pass = 0; pass < 5; ++pass) {
+                const unsigned i = pass == 0 ? 0 : pass == 4 ? 2 : 1;
+                // The middle refinement writes back into the seed plane.
+                [encoder setBuffer:pass == 2 ? green : seed offset:0 atIndex:2];
+                [encoder setBuffer:pass == 2 ? seed : green offset:0 atIndex:3];
+                const NSUInteger halo = 12 - 3 * pass;
                 const uint32_t start = top > halo ? top - halo : 0;
                 const NSUInteger rows = MIN(h, top + band + halo) - start;
-                const uint32_t origin[] = {start, (uint32_t)(top > 6 ? top - 6 : 0)};
+                const uint32_t origin[] = {start, (uint32_t)(top > 12 ? top - 12 : 0), pass, 0};
                 [encoder setBytes:origin length:sizeof(origin) atIndex:5];
                 [encoder setComputePipelineState:states[i]];
                 [encoder dispatchThreads:MTLSizeMake(w, rows, 1) threadsPerThreadgroup:groupSize(states[i], rows)];
