@@ -120,10 +120,8 @@ package actor Imaging {
         // Add assigns a temporary identity until the original has been checked.
         let photo = photo.needsDetails ? try reference(photo).restoringChanges(from: photo) : photo
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
-        // Keep the screen's place between slider frames. All background
-        // work, including a late refinement, must pass PhotoBudget.admit.
-        let release = await startPhoto(photo, .screen)
-        defer { DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(200), execute: release) }
+        let release = await startCanvas(photo)
+        defer { release() }
         let masks = photo.edits.masks
         let native = masks?.needsOriginal == true
         // Coalesce cold requests with preparation for the inspector. The
