@@ -1510,7 +1510,7 @@ final class Library {
                 source.edits.masks != edits.masks && (source.edits.masks?.hasSubject == true || edits.masks?.hasSubject == true)
             } else { !preset && groups.contains(.masks) && edits.masks?.hasSubject == true }
             if skipMasks && !recipients.isEmpty {
-                message = "Masks skipped because the selection includes Subject." + (message.isEmpty ? "" : " " + message)
+                message += (message.isEmpty ? "" : " ") + "Masks skipped because the selection includes Subject."
             }
             reportSkipped(all.count - online.count, unread: unread.count, after: message)
         } catch { self.error = error.localizedDescription }
