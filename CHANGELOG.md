@@ -29,7 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - You can keep editing and undo changes while the project saves. After half a second, **Saving…** shows how many changes are waiting. Editing pauses at eight changes or three seconds, whichever comes first. You can still browse and zoom. If saving fails, your changes stay on screen. Choose **Try Again** after reconnecting the drive or making space.
 - Full-size RAW exports can use less memory while you edit at Fit. At 100% on a 60 MP photo, exporting can use more memory on Macs with 8 GB.
 - Dialogues, popovers and the Masks panel follow the workspace appearance. Drag the Masks panel near any corner of the photo area to snap it into place.
-- In Grid, Compare and Export the current photo has a light grey rim in Dark and Islands, a frosted rim in Shell and a rim tinted by the photo in Glow. Import shows larger ticks and a stack for photos already in the project. The current photo has a thin grey outline when left out and a white outline when ticked. Export marks the current proof with an eye, shows each result and puts a skip symbol over skipped photos.
+- In Grid, Compare, Export and the filmstrip, the current photo has a light grey rim in Dark and Islands, a frosted rim in Shell and a rim tinted by the photo in Glow. Import shows larger ticks and a stack for photos already in the project. The current photo has a thin grey outline when left out and a white outline when ticked. Export marks the current proof with an eye, shows each result and puts a skip symbol over skipped photos.
 
 ### Removed
 
