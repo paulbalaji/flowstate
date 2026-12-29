@@ -60,6 +60,7 @@ package struct PhotoBudget {
         let work: Work
         let limit: UInt64
         var cost: UInt64
+        var holdsBytes = false
     }
 
     // For checks.
@@ -175,12 +176,13 @@ package struct PhotoBudget {
         fileprivate let id: UUID?
         @TaskLocal fileprivate static var current: UUID?
 
-        package func callAsFunction() { _ = pause() }
+        package func callAsFunction() { _ = pause(finishing: true) }
 
-        fileprivate func pause() -> Place? {
+        fileprivate func pause(finishing: Bool = false) -> Place? {
             guard let id else { return nil }
             return update {
-                guard let place = $0.places.removeValue(forKey: id) else { return nil }
+                guard finishing || $0.places[id]?.holdsBytes != true,
+                      let place = $0.places.removeValue(forKey: id) else { return nil }
                 $0.count(place, -1)
                 $0.reserved -= place.cost
                 return place
@@ -192,11 +194,16 @@ package struct PhotoBudget {
         }
     }
 
+    private struct NeedsReservation: Error { let bytes: UInt64 }
+
     // A small picture can be in a large file. Its buffer is allocated after fstat, before the first read.
-    static func readingFile(bytes: UInt64) {
+    static func readingFile(bytes: UInt64) throws {
         guard let id = Turn.current else { return }
-        shared.withLock { queue in
-            guard let place = queue.places[id], bytes > place.cost else { return }
+        try shared.withLock { queue in
+            // An open can wake up long after we lent its slot to another drive.
+            guard let place = queue.places[id] else { throw NeedsReservation(bytes: bytes) }
+            queue.places[id]?.holdsBytes = true
+            guard bytes > place.cost else { return }
             queue.reserved += bytes - place.cost
             queue.places[id]?.cost = bytes
         }
@@ -238,13 +245,22 @@ package struct PhotoBudget {
     package static func reading<T: Sendable>(_ url: URL, _ kind: Read = .separate(UUID()),
                                     _ read: @escaping @Sendable () throws -> T) async throws -> T {
         let turn = Turn(id: Turn.current)
-        let (reply, paused) = await OriginalReads.shared.ask(url, kind, turn, read)
-        try Task.checkCancellation()
-        if let paused, let id = turn.id {
-            _ = await start(paused.work, cost: paused.cost, limit: paused.limit, id: id)
+        while true {
+            let (reply, paused) = await OriginalReads.shared.ask(url, kind, turn, read)
             try Task.checkCancellation()
+            if let paused, let id = turn.id {
+                _ = await start(paused.work, cost: paused.cost, limit: paused.limit, id: id)
+                try Task.checkCancellation()
+            }
+            // No bytes were read. Leave the drive queue free while waiting for memory.
+            if case .failure(let retry as NeedsReservation) = reply {
+                // Charge the buffer before reopening. Even a drive that takes
+                // over a second on every open must be able to make progress.
+                try readingFile(bytes: retry.bytes)
+                continue
+            }
+            return try reply.get()
         }
-        return try reply.get()
     }
 
     package static func subscribers(_ url: URL) async -> Int { await OriginalReads.shared.subscribers(url) }
@@ -392,8 +408,9 @@ private actor OriginalReads {
                     }
                     continuation.resume(returning: (typed, paused))
                 }
+                // A busy drive can start the read as soon as another finishes.
+                // Keep its memory reserved until the silence check says otherwise.
                 admit(drive)
-                if !request.running { request.listeners[id]?.paused = turn.pause() }
             }
         } onCancel: {
             Task { await self.cancel(drive, id) }
@@ -439,6 +456,7 @@ private actor OriginalReads {
             if busy.count == 10 { break }
             guard busy.insert(request.url).inserted else { continue }
             request.running = true
+            request.activity.withLock { $0 = .now }
             let read = request.read, activity = request.activity, url = request.url, token = request.token
             let place = request.listeners.values.first?.turn.id
             DispatchQueue.global(qos: .userInitiated).async {
@@ -470,7 +488,11 @@ private actor OriginalReads {
 
     func check(at now: ContinuousClock.Instant) {
         for (drive, requests) in drives {
-            for request in requests {
+            // A queue behind healthy reads is not a sleeping drive.
+            let moving = requests.contains { request in
+                request.running && request.activity.withLock { last in last.map { now - $0 < .seconds(1) } ?? false }
+            }
+            for request in requests where request.running || !moving {
                 guard let last = request.activity.withLock({ $0 }), now - last >= .seconds(1) else { continue }
                 for (id, listener) in request.listeners {
                     if listener.paused == nil { request.listeners[id]?.paused = listener.turn.pause() }
