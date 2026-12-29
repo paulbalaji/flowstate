@@ -325,7 +325,8 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var replaced = [URL: String]()
     package fileprivate(set) var retainedPrevious = false
     package fileprivate(set) var skipped = [String]()
-    package fileprivate(set) var recordFailures = [String]()
+    package fileprivate(set) var warnings = [String]()
+    package fileprivate(set) var correctedRAW = false
     package struct Missing: Sendable {
         fileprivate let output: Delivery.Output
         package let reason: String? // nil when the batch stopped before publication
@@ -342,10 +343,11 @@ package struct DeliveryReport: Sendable {
                                         parent: DestinationDirectory, release: inout PhotoBudget.Turn?,
                                         didPublish: (@Sendable (Int32) throws -> Void)?, journal: Catalogue.Journal?) async throws {
         guard !data.isEmpty else { throw Failure("The exported file is empty.") }
-        let digest = Data(SHA256.hash(data: data))
-        let expected = digest.map { String(format: "%02x", $0) }.joined()
+        var digest = SHA256.hash(data: data)
+        var expected = PreviewKey.hex(digest)
+        let correcting = output.kind == .original && output.source.correctedCapture != nil
         if output.kind == .original {
-            guard expected == output.source.digest else { throw Failure.changedOriginal }
+            guard output.source.matchesOriginal(data, hash: expected) else { throw Failure.changedOriginal }
             Imaging.recordBaseline(output.source, data)
         }
         try Task.checkCancellation()
@@ -366,11 +368,26 @@ package struct DeliveryReport: Sendable {
             }
             try? file.close()
         }
-        try file.write(contentsOf: data)
-        try Imaging.flush(fd)
-        try file.seek(toOffset: 0)
+        let corrected: Bool
+        if correcting, let copy = try? output.source.writeCorrectedRAW(in: file, original: data) {
+            // The journal and replacement checks must describe the published bytes.
+            digest = SHA256.hash(data: copy)
+            expected = PreviewKey.hex(digest)
+            corrected = true
+        } else {
+            try Task.checkCancellation()
+            if correcting {
+                try file.truncate(atOffset: 0)
+                try file.seek(toOffset: 0)
+            }
+            try file.write(contentsOf: data)
+            try Imaging.flush(fd)
+            try file.seek(toOffset: 0)
+            guard try Imaging.digest(file) == expected else { throw Failure("File changed during export.") }
+            corrected = false
+        }
         // Allocating the first cluster can change the file number on a card.
-        guard try Imaging.digest(file) == expected, fstat(fd, &info) == 0, let stamp = try FileStamp(temporary),
+        guard fstat(fd, &info) == 0, let stamp = try FileStamp(temporary),
               stamp.identity == .init(device: info.st_dev, inode: info.st_ino) else {
             throw Failure("File changed during export.")
         }
@@ -401,15 +418,17 @@ package struct DeliveryReport: Sendable {
         // A failed receipt must never put an already published file back in Retry.
         if let journal {
             do {
-                try await journal.record(output.source, options: options, digest: digest,
+                try await journal.record(output.source, options: options, digest: Data(digest),
                                          filename: url.lastPathComponent, bytes: bytes, picture: picture)
             } catch {
-                recordFailures.append("\(url.lastPathComponent) · File exported, but its record could not be saved. \(error.localizedDescription)")
+                warnings.append("\(url.lastPathComponent) · File exported, but its record could not be saved. \(error.localizedDescription)")
             }
         }
         if case .kept = previous { retainedPrevious = true }
         replaced[url] = previous?.note
         if output.kind != .original { renderedFile = RenderedFile(url, stamp: published, digest: expected) }
+        if corrected { correctedRAW = true }
+        else if correcting { warnings.append("\(output.name) keeps the camera's time.") }
         written.append(url)
     }
 }

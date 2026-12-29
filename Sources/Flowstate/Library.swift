@@ -2921,8 +2921,9 @@ final class Library {
         let missing = results.flatMap(\.missing)
         let stopped = missing.count { $0.reason == nil }
         let groups = Dictionary(grouping: missing) { $0.reason ?? "Cancelled before export finished." }
-        let warnings = results.flatMap(\.recordFailures)
-        var details = warnings + skipped
+        let warnings = results.flatMap(\.warnings)
+        let clock = results.contains(where: \.correctedRAW) ? ["RAW copies carry the time you corrected."] : []
+        var details = clock + warnings + skipped
         let count = batch.options.format == .both ? (written == 1 ? "1 file" : "\(written) files") : photoCountLabel(written)
         status = "\(count) exported"
         if !skipped.isEmpty { status += "  ·  \(skipped.count) skipped" }
@@ -2953,9 +2954,9 @@ final class Library {
         if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, !handoffFailed, written > 0,
            !results.contains(where: \.retainedPrevious) {
             exportedFolder = batch.folder
-            if sheet == .export {
-                viewedExport = ExportSummary(title: "Exported", batch: batch, counts: status, groups: [], details: [], retry: nil)
-            }
+            let summary = ExportSummary(title: "Exported", batch: batch, counts: status, groups: [], details: clock, retry: nil)
+            if sheet == .export { viewedExport = summary }
+            else if !clock.isEmpty { unreadExports.append(summary) }
             return
         }
         let title: String

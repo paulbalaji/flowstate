@@ -77,7 +77,7 @@ extension Checks {
             let reports = try await engine.export(stale, journal: journal)
             let report = reports[0]
             try expect(try report.written == [file] && report.replaced[file] != nil && stale.retry(reports) == nil &&
-                       report.recordFailures.count == 1 && Data(contentsOf: file) != Data([5]) &&
+                       report.warnings.count == 1 && Data(contentsOf: file) != Data([5]) &&
                        !FileManager.default.fileExists(atPath: reserved.path),
                        "a failed receipt keeps the finished replacement and recovery location out of retry")
         }

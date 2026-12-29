@@ -404,7 +404,7 @@ struct ExportWorkspace: View {
             }
             if options.format.includesOriginal {
                 row(options.format == .raw ? "" : "Original RAW") {
-                    Text("Exact copies retain location data and embedded edits.")
+                    Text("RAW copies carry the time you corrected. Your originals don’t change. Copies keep location data and embedded edits.")
                         .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
