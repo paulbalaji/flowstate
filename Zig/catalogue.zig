@@ -415,7 +415,11 @@ pub export fn sg_catalogue_untouched(path: [*:0]const u8) bool {
 pub export fn sg_catalogue_begin_batch(self: *Catalogue, retry: ?[*:0]const u8) i32 {
     if (self.batch or self.writing != .none) return status(self.fail("A save is already in progress."));
     if (c.sqlite3_get_autocommit(self.db) == 0) self.exec("ROLLBACK") catch return -1;
-    if (!stillAtPath(self.db)) self.reconnect(retry) catch return -1;
+    // Recovering a journal when a folder returns can advance data_version
+    // even on an unchanged file. Compare the on-disk counter on a fresh
+    // connection when available. WAL needs the original connection.
+    if (!stillAtPath(self.db) or (retry != null and self.counter != null))
+        self.reconnect(retry) catch return -1;
     self.beginWrite() catch return -1;
     if (retry) |token| {
         const arrived = self.hasSave(token) orelse {
@@ -1545,6 +1549,52 @@ test "backup refuses missing, foreign, malformed and integrity-failing sources" 
     try testing.expectEqual(-1, sg_catalogue_backup(source, true, copy));
     try live.exec("DROP TABLE catalogue_metadata; CREATE TABLE invalid(x CHECK(x>0)); PRAGMA ignore_check_constraints=ON; INSERT INTO invalid VALUES(-1)");
     try testing.expectEqual(-1, sg_catalogue_backup(source, true, copy));
+}
+
+test "retry after a missing project folder recovers the journal and both ratings" {
+    const Move = struct {
+        from: [*:0]const u8,
+        to: [*:0]const u8,
+        fn duringCommit(context: ?*anyopaque) callconv(.c) c_int {
+            const move: *@This() = @ptrCast(@alignCast(context orelse return 1));
+            return c.rename(move.from, move.to);
+        }
+    };
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const folder = try testPath(&tmp, "folder");
+    defer testing.allocator.free(folder);
+    const away = try testPath(&tmp, "away");
+    defer testing.allocator.free(away);
+    const path = try testPath(&tmp, "folder/project");
+    defer testing.allocator.free(path);
+    try testing.expectEqual(0, c.mkdir(folder, 0o700));
+    const self = try testOpen(path, true);
+    defer sg_catalogue_close(self);
+    try self.beginWrite();
+    try self.exec("INSERT INTO photos(path,record) VALUES('/a','0'),('/b','0')");
+    try self.commit();
+    try testing.expectEqual(0, sg_catalogue_begin_batch(self, null));
+    try self.exec("UPDATE photos SET record='5' WHERE path='/a'");
+    var move = Move{ .from = folder, .to = away };
+    _ = c.sqlite3_commit_hook(self.db, Move.duringCommit, &move);
+    const result = sg_catalogue_saved(self, "first");
+    _ = c.sqlite3_commit_hook(self.db, null, null);
+    try testing.expectEqual(0, c.rename(away, folder));
+    if (result != 0) {
+        const retry = sg_catalogue_begin_batch(self, "first");
+        try testing.expect(retry >= 0);
+        if (retry == 0) {
+            try self.exec("UPDATE photos SET record='5' WHERE path='/a'");
+            try testing.expectEqual(0, sg_catalogue_saved(self, "first"));
+        }
+    }
+    try testing.expectEqual(0, sg_catalogue_begin_batch(self, null));
+    try self.exec("UPDATE photos SET record='4' WHERE path='/b'");
+    try testing.expectEqual(0, sg_catalogue_saved(self, "next"));
+    const reopened = try testOpen(path, false);
+    defer sg_catalogue_close(reopened);
+    try expectRecords(sg_catalogue_query_photos(reopened), reopened, &.{ "5", "4" });
 }
 
 test "retry after a missing project saves a rolled back batch once" {
