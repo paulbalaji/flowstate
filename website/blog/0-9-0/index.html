@@ -125,41 +125,40 @@
     <section class="boasts" aria-label="The biggest gains over 0.8.1">
         <!-- times: boasts -->
         <ul>
-          <li><strong>25x faster</strong> Each step of Colour Noise on a Leica Q3 RAW, with the limits for 8 GB<span>391 ms down to 15 ms</span></li>
-          <li><strong>74% less</strong> Memory still in use after 20 TIFFs<span>6,241 MB down to 1,587 MB</span></li>
-          <li><strong>69% less</strong> Peak memory for 20 TIFFs, with the limits for 8 GB<span>7,081 MB down to 2,160 MB</span></li>
+          <li><strong>25x faster</strong> Colour Noise after the first step on a Leica Q3 RAW, with the limits for 8 GB<span>397 ms down to 15 ms</span></li>
+          <li><strong>74% less</strong> Memory still in use after 20 TIFFs<span>6,244 MB down to 1,611 MB</span></li>
+          <li><strong>69% less</strong> Peak memory for 20 TIFFs, with the limits for 8 GB<span>7,138 MB down to 2,155 MB</span></li>
           <li><strong>24% less</strong> Size of 20 JPEGs at 80% instead of 92%<span>357 MB down to 270 MB</span></li>
         </ul>
         <!-- /times -->
-        <p>On an M5 Pro with 48 GB. For the limits, we made flowstate use only as much memory as it does on a Mac with 8 GB. We haven’t tried it on such a Mac. Expect less from a smaller or older Mac. Gains are rounded down. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.9.0.json">All measurements</a></p>
+        <p>We used an M5 Pro with 48 GB for every test. Where marked, we used the settings flowstate chooses for 8 GB. We haven’t tested a Mac with 8 GB. Gains are rounded down. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.9.0.json">All measurements</a></p>
     </section>
 
     <section class="measured" aria-labelledby="noise-title">
       <div>
         <h2 id="noise-title">Colour Noise keeps up</h2>
         <p>Drag Colour under Noise Reduction on a RAW, and the photo now follows. The graphics chip does the work, and flowstate keeps the RAW open during the drag.</p>
-        <p>With the limits for 8 GB, 0.8.0 and 0.8.1 were slower at this than 0.7.0. Each step took about three times as long.</p>
-        <p>With those limits, the first step of a drag still has to open the RAW again, and it still takes longer than in 0.7.0.</p>
+        <p>With the limits for 8 GB, each step took about three times as long in 0.8.0 and 0.8.1 as in 0.7.0. The first step still has to reopen the RAW and still takes longer than in 0.7.0.</p>
       </div>
       <div>
         <!-- times: noise -->
         <figure class="times bars">
-          <div role="img" aria-label="Leica Q3, limits for 8 GB, 391 ms before and 15 ms now. Canon EOS R6 Mark III, limits for 8 GB, 278 ms before and 12 ms now. Leica Q3, 92 ms before and 16 ms now. Canon EOS R6 Mark III, 63 ms before and 12 ms now.">
+          <div role="img" aria-label="Leica Q3, limits for 8 GB, 397 ms before and 15 ms now. Canon EOS R6 Mark III, limits for 8 GB, 252 ms before and 12 ms now. Leica Q3, 93 ms before and 16 ms now. Canon EOS R6 Mark III, 61 ms before and 12 ms now.">
             <p>Leica Q3, limits for 8 GB <strong>25x faster</strong></p>
-            <div><span>0.8.1</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>391 ms</span></div>
-            <div><span>0.9.0</span><svg class="new" width="3.875%"><rect width="100%" height="100%"/></svg><span>15 ms</span></div>
-            <p>Canon EOS R6 Mark III, limits for 8 GB <strong>23x faster</strong></p>
-            <div><span>0.8.1</span><svg class="old" width="71.086%"><rect width="100%" height="100%"/></svg><span>278 ms</span></div>
-            <div><span>0.9.0</span><svg class="new" width="3.026%"><rect width="100%" height="100%"/></svg><span>12 ms</span></div>
+            <div><span>0.8.1</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>397 ms</span></div>
+            <div><span>0.9.0</span><svg class="new" width="3.870%"><rect width="100%" height="100%"/></svg><span>15 ms</span></div>
+            <p>Canon EOS R6 Mark III, limits for 8 GB <strong>21x faster</strong></p>
+            <div><span>0.8.1</span><svg class="old" width="63.415%"><rect width="100%" height="100%"/></svg><span>252 ms</span></div>
+            <div><span>0.9.0</span><svg class="new" width="2.945%"><rect width="100%" height="100%"/></svg><span>12 ms</span></div>
             <p>Leica Q3 <strong>5.8x faster</strong></p>
-            <div><span>0.8.1</span><svg class="old" width="23.561%"><rect width="100%" height="100%"/></svg><span>92 ms</span></div>
-            <div><span>0.9.0</span><svg class="new" width="4.020%"><rect width="100%" height="100%"/></svg><span>16 ms</span></div>
+            <div><span>0.8.1</span><svg class="old" width="23.482%"><rect width="100%" height="100%"/></svg><span>93 ms</span></div>
+            <div><span>0.9.0</span><svg class="new" width="4.036%"><rect width="100%" height="100%"/></svg><span>16 ms</span></div>
             <p>Canon EOS R6 Mark III <strong>5.2x faster</strong></p>
-            <div><span>0.8.1</span><svg class="old" width="16.121%"><rect width="100%" height="100%"/></svg><span>63 ms</span></div>
-            <div><span>0.9.0</span><svg class="new" width="3.052%"><rect width="100%" height="100%"/></svg><span>12 ms</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="25.559%" x2="25.559%" y2="100%"/><text x="25.559%" y="100%" dy="1.4em">100 ms</text><line x1="51.117%" x2="51.117%" y2="100%"/><text x="51.117%" y="100%" dy="1.4em">200 ms</text><line x1="76.676%" x2="76.676%" y2="100%"/><text x="76.676%" y="100%" dy="1.4em">300 ms</text></svg>
+            <div><span>0.8.1</span><svg class="old" width="15.480%"><rect width="100%" height="100%"/></svg><span>61 ms</span></div>
+            <div><span>0.9.0</span><svg class="new" width="2.971%"><rect width="100%" height="100%"/></svg><span>12 ms</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="25.214%" x2="25.214%" y2="100%"/><text x="25.214%" y="100%" dy="1.4em">100 ms</text><line x1="50.428%" x2="50.428%" y2="100%"/><text x="50.428%" y="100%" dy="1.4em">200 ms</text><line x1="75.642%" x2="75.642%" y2="100%"/><text x="75.642%" y="100%" dy="1.4em">300 ms</text></svg>
           </div>
-          <figcaption>Shorter is better. Medians of 20 steps with one RAW from each camera, at ISO 100000 on the Q3 and 12800 on the R6 Mark III, on an M5 Pro with 48 GB. From moving Colour under Noise Reduction until the photo is drawn at Fit. The first step of each drag is in the table below.</figcaption>
+          <figcaption>Shorter is better. From changing Colour under Noise Reduction to drawing the photo at Fit, before the screen refreshes. Medians of 20 steps on an M5 Pro with 48 GB. One RAW per camera, ISO 100000 on the Q3 and 12800 on the R6 Mark III. The first step of each drag is in the table below.</figcaption>
         </figure>
         <!-- /times -->
         <!-- times: table -->
@@ -167,10 +166,10 @@
           <thead><tr><td></td><th scope="col">0.8.1</th><th scope="col">0.9.0</th><th scope="col">Change</th></tr></thead>
           <tbody>
             <tr><th scope="rowgroup" colspan="4">The first step of a drag</th></tr>
-            <tr><th scope="row">Leica Q3, limits for 8 GB</th><td>394 ms</td><td>321 ms</td><td>1.2x faster</td></tr>
-            <tr><th scope="row">Canon EOS R6 Mark III, limits for 8 GB</th><td>276 ms</td><td>233 ms</td><td>1.1x faster</td></tr>
-            <tr><th scope="row">Leica Q3</th><td>93 ms</td><td>21 ms</td><td>4.3x faster</td></tr>
-            <tr><th scope="row">Canon EOS R6 Mark III</th><td>59 ms</td><td>18 ms</td><td>3.3x faster</td></tr>
+            <tr><th scope="row">Leica Q3, limits for 8 GB</th><td>398 ms</td><td>328 ms</td><td>1.2x faster</td></tr>
+            <tr><th scope="row">Canon EOS R6 Mark III, limits for 8 GB</th><td>254 ms</td><td>212 ms</td><td>1.1x faster</td></tr>
+            <tr><th scope="row">Leica Q3</th><td>93 ms</td><td>24 ms</td><td>3.8x faster</td></tr>
+            <tr><th scope="row">Canon EOS R6 Mark III</th><td>60 ms</td><td>16 ms</td><td>3.7x faster</td></tr>
           </tbody>
         </table>
         <!-- /times -->
@@ -187,22 +186,25 @@
       </div>
         <!-- times: export -->
         <figure class="times bars">
-          <div role="img" aria-label="20 JPEGs at the default quality, 4.9 s before and 3.9 s now. 20 JPEGs, both at 92%, 4.9 s before and 4.1 s now. 20 TIFFs, 9.8 s before and 7.6 s now. 20 TIFFs, limits for 8 GB, 23.6 s before and 18.8 s now.">
+          <div role="img" aria-label="20 JPEGs at the default quality, 4.9 s before and 3.9 s now. 20 JPEGs at the default, limits for 8 GB, 10.8 s before and 8.1 s now. 20 JPEGs, both at 92%, 4.9 s before and 4.0 s now. 20 TIFFs, 9.8 s before and 7.4 s now. 20 TIFFs, limits for 8 GB, 23.9 s before and 18.7 s now.">
             <p>20 JPEGs at the default quality <strong>1.2x faster</strong></p>
-            <div><span>0.8.1</span><svg class="old" width="20.854%"><rect width="100%" height="100%"/></svg><span>4.9 s</span></div>
-            <div><span>0.9.0</span><svg class="new" width="16.627%"><rect width="100%" height="100%"/></svg><span>3.9 s</span></div>
+            <div><span>0.8.1</span><svg class="old" width="20.542%"><rect width="100%" height="100%"/></svg><span>4.9 s</span></div>
+            <div><span>0.9.0</span><svg class="new" width="16.252%"><rect width="100%" height="100%"/></svg><span>3.9 s</span></div>
+            <p>20 JPEGs at the default, limits for 8 GB <strong>1.3x faster</strong></p>
+            <div><span>0.8.1</span><svg class="old" width="45.152%"><rect width="100%" height="100%"/></svg><span>10.8 s</span></div>
+            <div><span>0.9.0</span><svg class="new" width="34.015%"><rect width="100%" height="100%"/></svg><span>8.1 s</span></div>
             <p>20 JPEGs, both at 92% <strong>1.2x faster</strong></p>
-            <div><span>0.8.1</span><svg class="old" width="20.854%"><rect width="100%" height="100%"/></svg><span>4.9 s</span></div>
-            <div><span>0.9.0</span><svg class="new" width="17.209%"><rect width="100%" height="100%"/></svg><span>4.1 s</span></div>
-            <p>20 TIFFs <strong>1.2x faster</strong></p>
-            <div><span>0.8.1</span><svg class="old" width="41.345%"><rect width="100%" height="100%"/></svg><span>9.8 s</span></div>
-            <div><span>0.9.0</span><svg class="new" width="31.943%"><rect width="100%" height="100%"/></svg><span>7.6 s</span></div>
+            <div><span>0.8.1</span><svg class="old" width="20.542%"><rect width="100%" height="100%"/></svg><span>4.9 s</span></div>
+            <div><span>0.9.0</span><svg class="new" width="16.793%"><rect width="100%" height="100%"/></svg><span>4.0 s</span></div>
+            <p>20 TIFFs <strong>1.3x faster</strong></p>
+            <div><span>0.8.1</span><svg class="old" width="41.171%"><rect width="100%" height="100%"/></svg><span>9.8 s</span></div>
+            <div><span>0.9.0</span><svg class="new" width="31.133%"><rect width="100%" height="100%"/></svg><span>7.4 s</span></div>
             <p>20 TIFFs, limits for 8 GB <strong>1.2x faster</strong></p>
-            <div><span>0.8.1</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>23.6 s</span></div>
-            <div><span>0.9.0</span><svg class="new" width="79.619%"><rect width="100%" height="100%"/></svg><span>18.8 s</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="21.153%" x2="21.153%" y2="100%"/><text x="21.153%" y="100%" dy="1.4em">5 s</text><line x1="42.306%" x2="42.306%" y2="100%"/><text x="42.306%" y="100%" dy="1.4em">10 s</text><line x1="63.459%" x2="63.459%" y2="100%"/><text x="63.459%" y="100%" dy="1.4em">15 s</text><line x1="84.612%" x2="84.612%" y2="100%"/><text x="84.612%" y="100%" dy="1.4em">20 s</text></svg>
+            <div><span>0.8.1</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>23.9 s</span></div>
+            <div><span>0.9.0</span><svg class="new" width="78.090%"><rect width="100%" height="100%"/></svg><span>18.7 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="20.922%" x2="20.922%" y2="100%"/><text x="20.922%" y="100%" dy="1.4em">5 s</text><line x1="41.843%" x2="41.843%" y2="100%"/><text x="41.843%" y="100%" dy="1.4em">10 s</text><line x1="62.765%" x2="62.765%" y2="100%"/><text x="62.765%" y="100%" dy="1.4em">15 s</text><line x1="83.686%" x2="83.686%" y2="100%"/><text x="83.686%" y="100%" dy="1.4em">20 s</text></svg>
           </div>
-          <figcaption>Shorter is better. Medians of five runs on an M5 Pro with 48 GB, until the last file was written. 14 RAWs and 6 JPEGs with edits, at full size. JPEGs at each version’s default, 92% in 0.8.1 and 80% in 0.9.0. TIFFs in Display P3.</figcaption>
+          <figcaption>Shorter is better. From preparing the export until the last file was written. Medians of five runs on an M5 Pro with 48 GB, 14 RAWs and 6 JPEGs with edits, exported at full size. JPEGs at each version’s default, 92% in 0.8.1 and 80% in 0.9.0. TIFFs in Display P3.</figcaption>
         </figure>
         <!-- /times -->
     </section>
@@ -222,7 +224,7 @@
             <div><span>0.9.0</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>432 MB</span></div>
             <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="46.288%" x2="46.288%" y2="100%"/><text x="46.288%" y="100%" dy="1.4em">200 MB</text><line x1="92.575%" x2="92.575%" y2="100%"/><text x="92.575%" y="100%" dy="1.4em">400 MB</text></svg>
           </div>
-          <figcaption>Shorter is better. All 20 files together, 14 RAWs and 6 JPEGs with edits, at full size. JPEGs at each version’s default, 92% in 0.8.1 and 80% in 0.9.0.</figcaption>
+          <figcaption>Shorter is better. Total size of 20 JPEGs on an M5 Pro with 48 GB. The same 14 RAWs and 6 JPEGs with edits, exported at full size. JPEGs at each version’s default, 92% in 0.8.1 and 80% in 0.9.0.</figcaption>
         </figure>
         <!-- /times -->
       </div>
@@ -231,16 +233,16 @@
         <p>flowstate now gives most of it back.</p>
         <!-- times: left -->
         <figure class="times bars">
-          <div role="img" aria-label="20 TIFFs, 6,241 MB before and 1,587 MB now. 20 TIFFs, limits for 8 GB, 5,135 MB before and 805 MB now.">
+          <div role="img" aria-label="20 TIFFs, 6,244 MB before and 1,611 MB now. 20 TIFFs, limits for 8 GB, 5,993 MB before and 833 MB now.">
             <p>20 TIFFs <strong>74% less</strong></p>
-            <div><span>0.8.1</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>6,241 MB</span></div>
-            <div><span>0.9.0</span><svg class="new" width="25.434%"><rect width="100%" height="100%"/></svg><span>1,587 MB</span></div>
-            <p>20 TIFFs, limits for 8 GB <strong>84% less</strong></p>
-            <div><span>0.8.1</span><svg class="old" width="82.283%"><rect width="100%" height="100%"/></svg><span>5,135 MB</span></div>
-            <div><span>0.9.0</span><svg class="new" width="12.904%"><rect width="100%" height="100%"/></svg><span>805 MB</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="32.048%" x2="32.048%" y2="100%"/><text x="32.048%" y="100%" dy="1.4em">2,000 MB</text><line x1="64.095%" x2="64.095%" y2="100%"/><text x="64.095%" y="100%" dy="1.4em">4,000 MB</text><line x1="96.143%" x2="96.143%" y2="100%"/><text x="96.143%" y="100%" dy="1.4em">6,000 MB</text></svg>
+            <div><span>0.8.1</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>6,244 MB</span></div>
+            <div><span>0.9.0</span><svg class="new" width="25.793%"><rect width="100%" height="100%"/></svg><span>1,611 MB</span></div>
+            <p>20 TIFFs, limits for 8 GB <strong>86% less</strong></p>
+            <div><span>0.8.1</span><svg class="old" width="95.974%"><rect width="100%" height="100%"/></svg><span>5,993 MB</span></div>
+            <div><span>0.9.0</span><svg class="new" width="13.338%"><rect width="100%" height="100%"/></svg><span>833 MB</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="32.031%" x2="32.031%" y2="100%"/><text x="32.031%" y="100%" dy="1.4em">2,000 MB</text><line x1="64.061%" x2="64.061%" y2="100%"/><text x="64.061%" y="100%" dy="1.4em">4,000 MB</text><line x1="96.092%" x2="96.092%" y2="100%"/><text x="96.092%" y="100%" dy="1.4em">6,000 MB</text></svg>
           </div>
-          <figcaption>Shorter is better. The memory macOS still counted for flowstate 10 seconds after the last file. Medians of five runs on an M5 Pro with 48 GB. The same 20 photos, without a window open. TIFFs in Display P3.</figcaption>
+          <figcaption>Shorter is better. The memory macOS still counted for flowstate 10 seconds after the last file. Medians of five runs on an M5 Pro with 48 GB. 14 RAWs and 6 JPEGs with edits, exported at full size, without the app window. TIFFs in Display P3.</figcaption>
         </figure>
         <!-- /times -->
       </div>
@@ -249,22 +251,25 @@
         <p>This isn’t how long you wait. The bars leave out the graphics chip.</p>
         <!-- times: processor -->
         <figure class="times bars">
-          <div role="img" aria-label="20 JPEGs at the default quality, 20.8 s before and 17.8 s now. 20 JPEGs, both at 92%, 20.8 s before and 19.2 s now. 20 TIFFs, 37.5 s before and 24.3 s now. 20 TIFFs, limits for 8 GB, 34.6 s before and 23.0 s now.">
+          <div role="img" aria-label="20 JPEGs at the default quality, 20.6 s before and 17.6 s now. 20 JPEGs at the default, limits for 8 GB, 19.2 s before and 17.1 s now. 20 JPEGs, both at 92%, 20.6 s before and 18.6 s now. 20 TIFFs, 37.3 s before and 23.9 s now. 20 TIFFs, limits for 8 GB, 34.9 s before and 22.8 s now.">
             <p>20 JPEGs at the default quality <strong>14% less</strong></p>
-            <div><span>0.8.1</span><svg class="old" width="55.572%"><rect width="100%" height="100%"/></svg><span>20.8 s</span></div>
-            <div><span>0.9.0</span><svg class="new" width="47.478%"><rect width="100%" height="100%"/></svg><span>17.8 s</span></div>
-            <p>20 JPEGs, both at 92% <strong>8% less</strong></p>
-            <div><span>0.8.1</span><svg class="old" width="55.572%"><rect width="100%" height="100%"/></svg><span>20.8 s</span></div>
-            <div><span>0.9.0</span><svg class="new" width="51.116%"><rect width="100%" height="100%"/></svg><span>19.2 s</span></div>
+            <div><span>0.8.1</span><svg class="old" width="55.192%"><rect width="100%" height="100%"/></svg><span>20.6 s</span></div>
+            <div><span>0.9.0</span><svg class="new" width="47.045%"><rect width="100%" height="100%"/></svg><span>17.6 s</span></div>
+            <p>20 JPEGs at the default, limits for 8 GB <strong>10% less</strong></p>
+            <div><span>0.8.1</span><svg class="old" width="51.457%"><rect width="100%" height="100%"/></svg><span>19.2 s</span></div>
+            <div><span>0.9.0</span><svg class="new" width="45.890%"><rect width="100%" height="100%"/></svg><span>17.1 s</span></div>
+            <p>20 JPEGs, both at 92% <strong>9% less</strong></p>
+            <div><span>0.8.1</span><svg class="old" width="55.192%"><rect width="100%" height="100%"/></svg><span>20.6 s</span></div>
+            <div><span>0.9.0</span><svg class="new" width="49.832%"><rect width="100%" height="100%"/></svg><span>18.6 s</span></div>
             <p>20 TIFFs <strong>35% less</strong></p>
-            <div><span>0.8.1</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>37.5 s</span></div>
-            <div><span>0.9.0</span><svg class="new" width="64.771%"><rect width="100%" height="100%"/></svg><span>24.3 s</span></div>
-            <p>20 TIFFs, limits for 8 GB <strong>33% less</strong></p>
-            <div><span>0.8.1</span><svg class="old" width="92.393%"><rect width="100%" height="100%"/></svg><span>34.6 s</span></div>
-            <div><span>0.9.0</span><svg class="new" width="61.272%"><rect width="100%" height="100%"/></svg><span>23.0 s</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="26.684%" x2="26.684%" y2="100%"/><text x="26.684%" y="100%" dy="1.4em">10 s</text><line x1="53.368%" x2="53.368%" y2="100%"/><text x="53.368%" y="100%" dy="1.4em">20 s</text><line x1="80.052%" x2="80.052%" y2="100%"/><text x="80.052%" y="100%" dy="1.4em">30 s</text></svg>
+            <div><span>0.8.1</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>37.3 s</span></div>
+            <div><span>0.9.0</span><svg class="new" width="64.027%"><rect width="100%" height="100%"/></svg><span>23.9 s</span></div>
+            <p>20 TIFFs, limits for 8 GB <strong>34% less</strong></p>
+            <div><span>0.8.1</span><svg class="old" width="93.509%"><rect width="100%" height="100%"/></svg><span>34.9 s</span></div>
+            <div><span>0.9.0</span><svg class="new" width="61.009%"><rect width="100%" height="100%"/></svg><span>22.8 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="26.774%" x2="26.774%" y2="100%"/><text x="26.774%" y="100%" dy="1.4em">10 s</text><line x1="53.549%" x2="53.549%" y2="100%"/><text x="53.549%" y="100%" dy="1.4em">20 s</text><line x1="80.323%" x2="80.323%" y2="100%"/><text x="80.323%" y="100%" dy="1.4em">30 s</text></svg>
           </div>
-          <figcaption>Shorter is better. Medians of five runs on an M5 Pro with 48 GB, for exporting the same 20 photos. This adds up every processor core, so it can be longer than the wait. JPEGs at each version’s default, 92% in 0.8.1 and 80% in 0.9.0. TIFFs in Display P3.</figcaption>
+          <figcaption>Shorter is better. Time on all processor cores from preparing the export until the last file was written. Medians of five runs on an M5 Pro with 48 GB, 14 RAWs and 6 JPEGs with edits, exported at full size. JPEGs at each version’s default, 92% in 0.8.1 and 80% in 0.9.0. TIFFs in Display P3.</figcaption>
         </figure>
         <!-- /times -->
       </div>
@@ -273,22 +278,25 @@
         <p>The most flowstate used at once.</p>
         <!-- times: memory -->
         <figure class="times bars">
-          <div role="img" aria-label="20 JPEGs at the default quality, 4,226 MB before and 3,532 MB now. 20 JPEGs, both at 92%, 4,226 MB before and 3,543 MB now. 20 TIFFs, 8,080 MB before and 4,966 MB now. 20 TIFFs, limits for 8 GB, 7,081 MB before and 2,160 MB now.">
-            <p>20 JPEGs at the default quality <strong>16% less</strong></p>
-            <div><span>0.8.1</span><svg class="old" width="52.301%"><rect width="100%" height="100%"/></svg><span>4,226 MB</span></div>
-            <div><span>0.9.0</span><svg class="new" width="43.715%"><rect width="100%" height="100%"/></svg><span>3,532 MB</span></div>
-            <p>20 JPEGs, both at 92% <strong>16% less</strong></p>
-            <div><span>0.8.1</span><svg class="old" width="52.301%"><rect width="100%" height="100%"/></svg><span>4,226 MB</span></div>
-            <div><span>0.9.0</span><svg class="new" width="43.850%"><rect width="100%" height="100%"/></svg><span>3,543 MB</span></div>
-            <p>20 TIFFs <strong>38% less</strong></p>
-            <div><span>0.8.1</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>8,080 MB</span></div>
-            <div><span>0.9.0</span><svg class="new" width="61.454%"><rect width="100%" height="100%"/></svg><span>4,966 MB</span></div>
+          <div role="img" aria-label="20 JPEGs at the default quality, 4,157 MB before and 3,403 MB now. 20 JPEGs at the default, limits for 8 GB, 2,075 MB before and 1,529 MB now. 20 JPEGs, both at 92%, 4,157 MB before and 3,520 MB now. 20 TIFFs, 8,208 MB before and 4,984 MB now. 20 TIFFs, limits for 8 GB, 7,138 MB before and 2,155 MB now.">
+            <p>20 JPEGs at the default quality <strong>18% less</strong></p>
+            <div><span>0.8.1</span><svg class="old" width="50.647%"><rect width="100%" height="100%"/></svg><span>4,157 MB</span></div>
+            <div><span>0.9.0</span><svg class="new" width="41.454%"><rect width="100%" height="100%"/></svg><span>3,403 MB</span></div>
+            <p>20 JPEGs at the default, limits for 8 GB <strong>26% less</strong></p>
+            <div><span>0.8.1</span><svg class="old" width="25.277%"><rect width="100%" height="100%"/></svg><span>2,075 MB</span></div>
+            <div><span>0.9.0</span><svg class="new" width="18.632%"><rect width="100%" height="100%"/></svg><span>1,529 MB</span></div>
+            <p>20 JPEGs, both at 92% <strong>15% less</strong></p>
+            <div><span>0.8.1</span><svg class="old" width="50.647%"><rect width="100%" height="100%"/></svg><span>4,157 MB</span></div>
+            <div><span>0.9.0</span><svg class="new" width="42.879%"><rect width="100%" height="100%"/></svg><span>3,520 MB</span></div>
+            <p>20 TIFFs <strong>39% less</strong></p>
+            <div><span>0.8.1</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>8,208 MB</span></div>
+            <div><span>0.9.0</span><svg class="new" width="60.719%"><rect width="100%" height="100%"/></svg><span>4,984 MB</span></div>
             <p>20 TIFFs, limits for 8 GB <strong>69% less</strong></p>
-            <div><span>0.8.1</span><svg class="old" width="87.631%"><rect width="100%" height="100%"/></svg><span>7,081 MB</span></div>
-            <div><span>0.9.0</span><svg class="new" width="26.727%"><rect width="100%" height="100%"/></svg><span>2,160 MB</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="37.128%" x2="37.128%" y2="100%"/><text x="37.128%" y="100%" dy="1.4em">3,000 MB</text><line x1="74.256%" x2="74.256%" y2="100%"/><text x="74.256%" y="100%" dy="1.4em">6,000 MB</text></svg>
+            <div><span>0.8.1</span><svg class="old" width="86.967%"><rect width="100%" height="100%"/></svg><span>7,138 MB</span></div>
+            <div><span>0.9.0</span><svg class="new" width="26.258%"><rect width="100%" height="100%"/></svg><span>2,155 MB</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="36.550%" x2="36.550%" y2="100%"/><text x="36.550%" y="100%" dy="1.4em">3,000 MB</text><line x1="73.100%" x2="73.100%" y2="100%"/><text x="73.100%" y="100%" dy="1.4em">6,000 MB</text></svg>
           </div>
-          <figcaption>Shorter is better. The most memory macOS counted for flowstate at once, in the highest of five runs on an M5 Pro with 48 GB. The same 20 photos, without a window open. JPEGs at each version’s default, 92% in 0.8.1 and 80% in 0.9.0. TIFFs in Display P3.</figcaption>
+          <figcaption>Shorter is better. The most memory macOS counted for flowstate at once, in the highest of five runs on an M5 Pro with 48 GB. 14 RAWs and 6 JPEGs with edits, exported at full size, without the app window. JPEGs at each version’s default, 92% in 0.8.1 and 80% in 0.9.0. TIFFs in Display P3.</figcaption>
         </figure>
         <!-- /times -->
       </div>
