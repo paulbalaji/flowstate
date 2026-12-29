@@ -75,7 +75,7 @@ pub const Stream = struct {
 
     // A Rice code has up to 41 unary zeros, a stop bit and a 21-bit
     // escape. A refill window need only cover the unary prefix.
-    fn peek(s: Stream) u64 {
+    pub fn peek(s: Stream) u64 {
         const tail = s.bytes[s.bit / 8 ..];
         const n: u6 = @intCast(s.bit % 8);
         if (tail.len >= 8) return std.mem.readInt(u64, tail[0..8], .big) << n;

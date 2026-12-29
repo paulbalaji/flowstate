@@ -9,18 +9,7 @@ const width = 768;
 const columns = width * 2 / 3;
 const white = 16383;
 
-const Bits = struct {
-    data: []const u8,
-    at: usize = 0,
-
-    fn read(b: *Bits, n: u5) !u32 {
-        if (b.at + n > b.data.len * 8) return invalid;
-        var v: u32 = 0;
-        const end = b.at + n;
-        while (b.at < end) : (b.at += 1) v = v * 2 + ((b.data[b.at / 8] >> @as(u3, @intCast(7 - b.at % 8))) & 1);
-        return v;
-    }
-};
+const Bits = @import("r6_crx.zig").Stream;
 
 const Stats = struct {
     count: u32 = 1,
@@ -34,14 +23,19 @@ const Stats = struct {
         const levels = range(q);
         const n: u5 = @intCast(32 - @clz(levels - 1));
         const escape = 55 - @as(u32, n);
-        var prefix: u32 = 0;
-        while (try b.read(1) == 0) {
-            prefix += 1;
-            if (prefix > escape) return invalid;
-        }
+        // A normal suffix is no wider than n. Even the escape fits
+        // in 56 bits, so a single unaligned window covers the code.
+        const window = b.peek();
+        const prefix = @clz(window);
+        if (prefix > escape) return invalid;
         var k: u5 = 0;
         while (s.count << k < s.total) k += 1;
-        const code = if (prefix == escape) (try b.read(n)) + 1 else (prefix << k) + (try b.read(k));
+        const width_bits = if (prefix == escape) n else k;
+        const used: u6 = @intCast(prefix + 1 + width_bits);
+        b.bit += used;
+        if (b.bit > b.bytes.len * 8) return invalid;
+        const suffix = @as(u32, @truncate(window >> -%used)) & ((@as(u32, 1) << width_bits) - 1);
+        const code = if (prefix == escape) suffix + 1 else (@as(u32, prefix) << k) + suffix;
         if (code > levels) return invalid;
         const magnitude: i32 = @intCast((code + 1) / 2);
         s.total += @intCast(magnitude);
@@ -152,7 +146,7 @@ const History = struct {
 };
 
 fn stripe(bytes: []const u8, quant: []const u8, map: *const Map, stride: usize, left: usize, out: []u16) !void {
-    var bits = Bits{ .data = bytes };
+    var bits = Bits{ .bytes = bytes };
     var history: [3]History = @splat(.{});
     var ctx = Context{};
     for (0..out.len / stride / 6) |group| {
