@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Full-size RAW exports can finish sooner and use less memory, especially on Macs with 8 GB.
 - When importing presets or catalogue edits, flowstate skips Transform settings that would move the wrong edge or leave empty corners. Presets check the photo after rotation and name the settings left out across a selection. Existing edits keep their framing.
 
 ### Fixed
