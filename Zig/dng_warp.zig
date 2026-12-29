@@ -229,9 +229,9 @@ pub const Ifd = struct {
         return start < self.offset + 6 + 12 * self.rows.len and start + length > self.offset;
     }
 
-    pub fn cameraName(root: Ifd) ![]const u8 {
-        const name = root.find(272) orelse return error.MissingTag;
-        const model = try root.read(272, 2, word(name[4..], root.order));
+    pub fn cameraName(self: Ifd) ![]const u8 {
+        const name = self.find(272) orelse return error.MissingTag;
+        const model = try self.read(272, 2, word(name[4..], self.order));
         if (model.len < 2 or model[model.len - 1] != 0) return error.InvalidDirectory;
         return model[0 .. model.len - 1];
     }
