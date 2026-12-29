@@ -2100,6 +2100,7 @@ let menuCheck = "--check-menu"
         guard FileManager.default.fileExists(atPath: own.path) == expected else { throw Failure("\(step) \(expected ? "deletes" : "keeps") the picture of Switch One") }
     }
     projects.showWall()
+    try waitFor("Projects did not open after the rejection") { projects.showsWall }
     projects.closeWall()
     try left("Leaving Projects", own: true)
     projects.showWall()

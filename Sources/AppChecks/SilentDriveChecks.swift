@@ -240,14 +240,25 @@ private final class TestDrive: Sendable {
     do {
         let (lib, undo, drive) = try open("Close", 1)
         defer { drive.speak(); lib.stopMonitoring() }
+        let previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
+        guard setenv("FLOWSTATE_HOME", folder.path, 1) == 0 else { throw Failure("Cannot isolate project") }
+        defer { if let previous { setenv("FLOWSTATE_HOME", previous, 1) } else { unsetenv("FLOWSTATE_HOME") } }
+        let projects = Projects(library: lib)
         let photo = lib.photos[0]
         lib.select(photo)
         drive.fallSilent()
+        // The preset must wait for the rating's acknowledgement, even on a fast disk.
+        step(undo) { lib.change { $0.rating = 4 } }
         step(undo) { lib.apply(preset, to: lib.selected) }
-        guard lib.close() else { throw Failure("Cannot close") }
+        projects.open(lib.catalogue.file)
+        guard lib.closed else { throw Failure("Cannot close") }
         try FileManager.default.removeItem(at: photo.url)
         drive.speak(missing: [photo.url])
-        let reopened = try Library(catalogue: Catalogue.fixture(at: folder.appending(path: "Close")))
+        try waitFor("Reopening after the last edit") { !projects.opening }
+        guard let reopened = projects.library, reopened !== lib, reopened.photos.first?.rating == 4 else {
+            throw Failure(lib.error ?? "Reopening lost the rating")
+        }
+        projects.shown()
         reopened.startMonitoring()
         defer { reopened.stopMonitoring() }
         try waitFor("Not offline") { reopened.issue(for: photo) == .offline }

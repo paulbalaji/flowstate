@@ -36,12 +36,17 @@ import Grain
         throw Failure("Could not undo marks during Add")
     }
     undo.undo()
-    guard library.photos.last?.id == copy.id, try catalogue.savedPhotos().count == 3 else {
+    guard library.photos.last?.id == copy.id, library.error == "Finish importing first", let adding = library.job else {
         throw Failure("Undo removed a copy during Add")
     }
+    // A disk check runs the main loop. Cancel first, before Add can check the deliberately absent original.
     library.cancelPresentation()
-    library.job?.cancel()
+    adding.cancel()
     try waitForJob(library, "Cancelled Add did not end")
+    let kept = try catalogue.savedPhotos()
+    guard kept.count == 3, kept.last?.id == copy.id, kept.last?.rating == 0, kept.last?.flag == Flag.none else {
+        throw Failure("Undo during Add did not preserve the unmarked copy")
+    }
     undo.undo()
     guard library.unavailableCount == 1, try catalogue.savedPhotos().count == 2 else { throw Failure("Undo virtual copy") }
     library.sheet = .export
