@@ -49,14 +49,14 @@ const dng_problems = [_]struct { reason: anyerror, message: [:0]const u8 }{
     .{ .reason = error.MissingStripByteCounts, .message = "This DNG has no image strip sizes." },
     .{ .reason = error.MissingCfaDimensions, .message = "This DNG has no colour filter dimensions." },
     .{ .reason = error.MissingCfaPattern, .message = "This DNG has no colour filter pattern." },
-    .{ .reason = error.MissingColourMatrix, .message = "This DNG has no camera colour matrix." },
-    .{ .reason = error.MissingSecondColourMatrix, .message = "This DNG lacks its second colour matrix." },
-    .{ .reason = error.MissingFirstIlluminant, .message = "This DNG lacks the light source for the first colour matrix." },
-    .{ .reason = error.MissingSecondIlluminant, .message = "This DNG lacks the light source for the second colour matrix." },
+    .{ .reason = error.MissingColourMatrix, .message = "This DNG is missing the camera’s colour information." },
+    .{ .reason = error.MissingSecondColourMatrix, .message = "This DNG has incomplete colour information." },
+    .{ .reason = error.MissingFirstIlluminant, .message = "This DNG is missing the lighting information for its colours." },
+    .{ .reason = error.MissingSecondIlluminant, .message = "This DNG has incomplete lighting information for its colours." },
     .{ .reason = error.IncompleteForwardMatrix, .message = "This DNG has incomplete colour calibration." },
     .{ .reason = error.MissingAsShotNeutral, .message = "This DNG has no As Shot white balance." },
     .{ .reason = error.InvalidNeutral, .message = "This DNG has an invalid or conflicting white balance." },
-    .{ .reason = error.UnsupportedThirdIlluminant, .message = "This DNG uses three calibration lights. Only one or two are supported." },
+    .{ .reason = error.UnsupportedThirdIlluminant, .message = "flowstate can’t use this DNG’s colour profile. Try a conversion with a simpler profile." },
     .{ .reason = error.InvalidMatrix, .message = "This DNG has invalid colour calibration." },
     .{ .reason = error.UnsupportedCompression, .message = "This DNG uses unsupported compression." },
     .{ .reason = error.UnsupportedJpeg, .message = "This DNG uses an unsupported JPEG layout." },
@@ -65,21 +65,33 @@ const dng_problems = [_]struct { reason: anyerror, message: [:0]const u8 }{
     .{ .reason = error.UnsupportedCrop, .message = "This DNG uses an unsupported crop or scale." },
     .{ .reason = error.TruncatedBlock, .message = "The image data in this DNG is incomplete." },
     .{ .reason = error.InvalidExposure, .message = "This DNG records an invalid exposure adjustment." },
-    .{ .reason = error.InvalidLinearisationTable, .message = "This DNG has an empty or invalid linearisation table." },
+    .{ .reason = error.InvalidLinearisationTable, .message = "This DNG has invalid brightness information." },
     .{ .reason = error.InvalidBlackLevel, .message = "This DNG records an invalid black level." },
     .{ .reason = error.InvalidWhiteLevel, .message = "This DNG records an invalid white level." },
     .{ .reason = error.InvalidNoiseProfile, .message = "This DNG records invalid noise information." },
-    .{ .reason = error.NonIntegralValue, .message = "This DNG needs a fractional pixel adjustment that isn’t supported yet." },
-    .{ .reason = error.InvalidStrip, .message = "An image strip in this DNG has the wrong size." },
+    .{ .reason = error.NonIntegralValue, .message = "flowstate can’t apply the exact crop or scale in this DNG." },
+    .{ .reason = error.InvalidSample, .message = "Some pixel values are outside the range recorded in this DNG." },
+    .{ .reason = error.InvalidDirectory, .message = "flowstate can’t read the image information in this DNG." },
+    .{ .reason = error.UnsupportedJxl, .message = "flowstate can’t read this type of JPEG XL compression in a DNG." },
+    .{ .reason = error.UnsupportedDngVersion, .message = "This DNG needs a newer version of the format." },
+    .{ .reason = error.UnsupportedBitDepth, .message = "flowstate can’t read the bit depth of this DNG." },
+    .{ .reason = error.UnsupportedSampleFormat, .message = "flowstate can’t read how this DNG stores pixel values." },
+    .{ .reason = error.UnsupportedCalibration, .message = "flowstate can’t use this DNG’s colour information." },
+    .{ .reason = error.UnsupportedInterleave, .message = "flowstate can’t read the order of the rows in this DNG." },
+    .{ .reason = error.UnsupportedPlanarLayout, .message = "flowstate can’t read separate colour layers in this DNG." },
+    .{ .reason = error.InvalidStrip, .message = "Part of the image in this DNG has the wrong size." },
 };
 
 pub fn dngStatus(reason: anyerror) c_int {
-    for (dng_problems, 0..) |problem, i| if (reason == problem.reason) return @intCast(i + 15);
-    return switch (reason) {
-        error.UnsupportedOpcode, error.UnsupportedOpcodeList1, error.UnsupportedOpcodeList2, error.UnsupportedOpcodeList3, error.UnsupportedTangentialWarp => 13,
-        error.UnsupportedCalibration, error.UnsupportedLight, error.UnsupportedDngVersion, error.UnsupportedInterleave, error.UnsupportedBitDepth, error.UnsupportedPlanarLayout, error.UnsupportedFillOrder, error.UnsupportedPredictor, error.UnsupportedSampleFormat, error.UnsupportedTileLayout => 1,
-        else => 5,
+    const cause = switch (reason) {
+        error.UnsupportedOpcode, error.UnsupportedOpcodeList1, error.UnsupportedOpcodeList2, error.UnsupportedOpcodeList3, error.UnsupportedOpcodeOrder, error.UnsupportedTangentialWarp => return 13,
+        error.UnsupportedLight, error.InvalidRatio, error.UnsupportedProfile => error.UnsupportedCalibration,
+        error.UnsupportedFillOrder, error.UnsupportedPredictor, error.UnsupportedTileLayout => error.UnsupportedCompression,
+        error.InvalidOffset, error.Truncated => error.TruncatedBlock,
+        else => reason,
     };
+    for (dng_problems, 0..) |problem, i| if (cause == problem.reason) return @intCast(i + 15);
+    return 5;
 }
 
 pub export fn sg_raw_problem(status: c_int) ?[*:0]const u8 {

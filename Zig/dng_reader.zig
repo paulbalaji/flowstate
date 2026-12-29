@@ -519,13 +519,15 @@ const Opcodes = struct {
         data: []const u8,
         optional: bool,
 
-        fn gain(self: Op, pixels: [*]u16, w: usize, h: usize, comptime channels: usize) !void {
-            // Validate the entire map before changing any samples.
-            const map = Map.read(self.data, w, h, channels) catch |err| {
-                if (self.optional) return;
+        fn gainMap(self: Op, w: usize, h: usize, channels: usize) !?Map {
+            return Map.read(self.data, w, h, channels) catch |err| {
+                if (self.optional) return null;
                 return err;
             };
-            map.apply(pixels, w, h, channels);
+        }
+
+        fn gain(self: Op, pixels: [*]u16, w: usize, h: usize, comptime channels: usize) !void {
+            if (try self.gainMap(w, h, channels)) |map| map.apply(pixels, w, h, channels);
         }
     };
     fn next(self: *Opcodes) !?Op {
@@ -649,6 +651,35 @@ fn beforeLinear(raw: Ifd, g: Geometry, red: usize, samples: []u16) !void {
         },
         else => return error.UnsupportedOpcodeList1,
     };
+}
+
+// The lens panel reads metadata without decoding a second frame.
+// Use the same opcode iterator, map validation and deferred warp as crop.
+pub fn corrections(root: Ifd) !@import("lens_corrections.zig").Set {
+    const raw = try rawDirectory(root);
+    const g = try Geometry.read(raw);
+    var applied = @import("lens_corrections.zig").Set{};
+    for ([_]u16{ 51008, 51009, 51022 }) |tag| {
+        const w = if (tag == 51008) g.width else g.w;
+        const h = if (tag == 51008) g.height else g.h;
+        const planes = if (tag == 51022) 3 else try value(raw, 277, 1);
+        var list = try Opcodes.init(raw, tag);
+        while (try list.next()) |op| switch (op.id) {
+            1 => {
+                _ = try Rectilinear.init(&.{}, g, op.data);
+                applied.distortion = true;
+                applied.chromatic = dng.word(op.data, .big) == 3;
+                break;
+            },
+            14 => applied.distortion = true,
+            3 => applied.vignetting = true,
+            9 => if (try op.gainMap(w, h, planes) != null) {
+                applied.vignetting = true;
+            },
+            else => {},
+        };
+    }
+    return applied;
 }
 
 fn crop(raw: Ifd, g: Geometry, camera: []Camera) ![]Camera {
@@ -1238,4 +1269,49 @@ test "positive DNG exposure suppresses colour noise when even the weakest channe
     const job = try develop.profileJob(&frame, .{}, &tables, &.{}, null);
     const rgb = try job.develop(0);
     try std.testing.expect(@abs(rgb[0] - rgb[1]) < 0.05 * rgb[0]);
+}
+
+test "a tiny positive DNG baseline preserves sky colour across zero" {
+    var bytes = bayerFixture();
+    var slot: ?*develop.Prepared = null;
+    var w: usize = 0;
+    var h: usize = 0;
+    try std.testing.expectEqual(0, develop.sg_raw_prepare(&bytes, bytes.len, null, &slot, &w, &h));
+    const frame = slot.?;
+    defer develop.sg_raw_release(frame);
+    @memset(frame.colour.storage, .{ 16000, 22000, 31000 });
+    w = 2;
+    h = 3;
+    var zero: [6][4]u16 = undefined;
+    frame.colour.storage[1] = .{ 55000, 65535, 54000 };
+    const preview = @import("preview.zig");
+    var reduced: ?*develop.Prepared = null;
+    try std.testing.expectEqual(0, develop.sg_raw_reduce(frame, w, h, &reduced));
+    defer develop.sg_raw_release(reduced);
+    for ([_]f64{ 0, -0.000001, 0.000001, 0.125, 0.5 }) |ev| {
+        reduced.?.baseline = ev;
+        var pixels: [6][4]u16 = undefined;
+        try std.testing.expectEqual(0, develop.sg_raw_profile(reduced.?, 1, &pixels, w, h, &.{}));
+        if (ev == 0) zero = pixels;
+        if (@abs(ev) <= 0.000001) {
+            for (pixels, zero) |a, b| for (a, b) |x, y| try std.testing.expect(@max(x, y) - @min(x, y) < 64);
+        }
+        if (!preview.sg_metal_available()) continue;
+        var input: [*]f32 = undefined;
+        const canvas = preview.sg_preview_prepare(w, h, 768, &.{ .frame = reduced }, &input) orelse return error.Metal;
+        defer preview.sg_preview_release(canvas);
+        var elapsed: f64 = 0;
+        const drawn = preview.sg_preview_render(canvas, &.{}, &elapsed) orelse return error.Metal;
+        for (pixels, drawn[0..pixels.len]) |a, b| for (a, b) |x, y| try std.testing.expect(@max(x, y) - @min(x, y) <= 2);
+    }
+}
+
+test "a preview SubIFD using TIFF type 13 preserves the Bayer image" {
+    var bytes = bayerFixture();
+    appendField(&bytes, 330, 13, 1, 512);
+    bytes[512] = 1;
+    dng.field(&bytes, 514, .little, 254, 4, 1, 1);
+    const frame = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(frame.colour.storage);
+    try std.testing.expectEqual(12, frame.colour.storage.len);
 }

@@ -776,6 +776,7 @@ const Tables = extern struct {
     neutral: sdr.Linear,
     warm_cast: f32,
     dng_shoulder: f32,
+    dng_weight: f32,
     noise_scale: f32,
     sigma: [256]f32,
     unfiltered: tone.Table,
@@ -881,10 +882,13 @@ pub const Preview = struct {
             for (&t.sigma, noise.sigma) |*v, x| v.* = @floatCast(x);
             for (&t.unfiltered, noise.response) |*v, x| v.* = @floatCast(x);
         }
-        t.dng_shoulder = switch (job.sensor.matrix_only) {
-            .dng => |amount| @floatCast(amount),
-            else => 0,
-        };
+        t.dng_shoulder = 0;
+        t.dng_weight = 0;
+        if (job.sensor.matrix_only == .dng) {
+            const shoulder = job.sensor.matrix_only.dng;
+            t.dng_shoulder = @floatCast(shoulder.amount);
+            t.dng_weight = @floatCast(shoulder.weight);
+        }
         t.warm_cast = switch (job.sensor.matrix_only) {
             .soften_white => |cast| @floatCast(cast),
             else => -1,

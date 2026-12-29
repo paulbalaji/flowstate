@@ -1027,7 +1027,9 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
                 // Ease the shoulder for small exposure offsets while keeping
                 // the same limit when most of the light comes from the gain.
                 const added = 1 - @exp2(-baseline);
-                break :blk .{ .dng = added * @sqrt(added) };
+                // Fade in the shared channel gain and white recovery together
+                // over the first third of a stop. A tiny offset is still neutral.
+                break :blk .{ .dng = .{ .amount = added * @sqrt(added), .weight = @min(1, baseline * 3) } };
             } else .{ .soften_white = calibration.warm_cast },
         },
         .transform = try cameraTransform(frame, edits),

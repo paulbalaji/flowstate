@@ -247,7 +247,7 @@ pub const Render = struct {
     local: ?*const @import("masks.zig").Frame = null,
     rotation: @import("raw_rotation.zig").Rotation = .none,
     noise: ?*const @import("raw_preview.zig").Curve.Projection = null,
-    sensor: union(enum) { matrix_only: union(enum) { colour, soften_white: f64, dng: f64 }, iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, detail }, canon5d4: ?headroom.PatchShoulder },
+    sensor: union(enum) { matrix_only: union(enum) { colour, soften_white: f64, dng: struct { amount: f64, weight: f64 } }, iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, detail }, canon5d4: ?headroom.PatchShoulder },
     black: f64 = 0,
     pooled_black: f64 = 0,
     response: *const profile.Response,
@@ -321,7 +321,10 @@ pub const Render = struct {
             .matrix_only => blk: {
                 var rgb = try matrix.applyForward(self.transform.forward, self.transform.neutral, src);
                 for (&rgb) |*c| c.* *= self.ramp * gain;
-                recoverWhite(src, self.transform.neutral, &rgb, self.sensor.matrix_only == .dng);
+                recoverWhite(src, self.transform.neutral, &rgb, switch (self.sensor.matrix_only) {
+                    .dng => |d| d.weight,
+                    else => 0,
+                });
                 break :blk gamut.sceneColour(rgb);
             },
             .gr3, .canon5d4 => blk: {
@@ -370,6 +373,11 @@ pub const Render = struct {
         return proPhoto(if (shoulder) gr3MonoLuminance(linear) else monoLuminance(scene.luminance(linear), self.mono_noise));
     }
 
+    fn tone(self: *const Render, linear: RGB, gain: f64) RGB {
+        if (gain != 1 and self.noise != null) return self.noise.?.tone(linear, gain);
+        return curves.applyTone(linear, self.response, profile.lookup);
+    }
+
     pub fn develop(self: *const Render, i: usize) !RGB {
         if (self.start) |start| {
             var rgb = try matrix.applyForward(self.transform.forward, self.transform.neutral, self.cameraSample(i));
@@ -389,7 +397,7 @@ pub const Render = struct {
             // curve. Clipping or toning each channel loses bright colours.
             if (self.sensor.matrix_only == .dng) {
                 const peak = @max(0, light[0], light[1], light[2]);
-                const root = 1 + @sqrt(self.sensor.matrix_only.dng * peak);
+                const root = 1 + @sqrt(self.sensor.matrix_only.dng.amount * peak);
                 linear = @splat(peak / (root * root));
             }
             for (&linear) |*c| c.* = std.math.clamp(c.*, 0, 1);
@@ -398,23 +406,26 @@ pub const Render = struct {
             if (self.canon_mono_pass) return canon_mono.project(look, self.response, linear);
             return profile.applyLook(look, self.response, linear);
         }
-        const toned = if (gain != 1 and self.noise != null)
-            self.noise.?.tone(linear, gain)
-        else
-            curves.applyTone(linear, self.response, profile.lookup);
+        const toned = self.tone(linear, gain);
         if (self.sensor != .matrix_only) return toned;
         const colour = skyBlue(balanceChroma(linear, toned));
         const result = switch (self.sensor.matrix_only) {
             .colour => colour,
             .soften_white => |cast| softenWhite(linear, colour, cast),
-            .dng => blk: {
+            .dng => |d| blk: {
                 const peak = @max(light[0], light[1], light[2]);
                 if (peak <= 0) break :blk toned;
                 var rgb = light;
                 for (&rgb) |*c| c.* *= toned[0] / peak;
                 // Judge the cast before clipping. A blue sky can have
                 // three channels above white and still be strongly blue.
-                break :blk softenWhite(light, rgb, 0);
+                const shared = softenWhite(light, rgb, 0);
+                if (d.weight == 1) break :blk shared;
+                var clipped = light;
+                for (&clipped) |*c| c.* = std.math.clamp(c.*, 0, 1);
+                var normal = skyBlue(balanceChroma(clipped, self.tone(clipped, gain)));
+                for (&normal, shared) |*c, target| c.* += d.weight * (target - c.*);
+                break :blk normal;
             },
         };
         const balanced = gamut.working(holdHue(light, result));
@@ -1770,12 +1781,12 @@ const quantize = @import("warp_probe.zig").quantize;
 // Two saturated sites no longer determine a hue. When even the weakest
 // balanced channel is near white, fade their cast at constant luminance.
 // Use camera levels, independent of how far the exposure is pulled down.
-fn recoverWhite(src: RGB, white: RGB, light: *RGB, keep_ratios: bool) void {
+fn recoverWhite(src: RGB, white: RGB, light: *RGB, weight: f64) void {
     const r, const g, const b = src;
     const middle = @max(@min(r, g), @min(@max(r, g), b));
     // A shared tone gain also preserves a false colour when just one
     // channel clips. Fade only highlights with light in all three.
-    const level = if (keep_ratios) @max(r, g, b) else middle;
+    const level = middle + weight * (@max(r, g, b) - middle);
     if (level <= 15.0 / 16.0) return;
     const low = @min(r / white[0], g / white[1], b / white[2]);
     const mix = std.math.clamp(16 * level - 15, 0, 1) * std.math.clamp(2 * low - 1, 0, 1);

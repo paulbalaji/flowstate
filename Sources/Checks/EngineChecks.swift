@@ -22,7 +22,7 @@ extension Checks {
         try expect(opened.width == 768 && opened.height == 512 && output.written.count == 1,
                    "a DNG with its own matrix imports and exports without a camera table")
         try syntheticDNG(model: "Synthetic", at: input, calibrated: false)
-        let unsupported = "This DNG has no camera colour matrix."
+        let unsupported = "This DNG is missing the camera’s colour information."
         do {
             _ = try await engine.ingest(input)
             throw Failure("Accepted an unsupported RAW layout")
