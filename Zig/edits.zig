@@ -175,8 +175,14 @@ const Request = struct {
     }
 
     fn apply(r: Request, a: Allocator, target: *Json) !void {
-        // Even Check all transfers only named fields. The lens and ProRAW
-        // starting point belong to the recipient.
+        if (r.previous == null and r.selected.len == groups.len) {
+            // Keep explicit neutral sections, but retain the recipient’s
+            // lens correction and ProRAW starting point even in Check all.
+            const own = target.*;
+            target.* = try mutable(a, r.source);
+            inline for (.{ "lens", "earlierProRAW" }) |key| try set(a, target, key, get(own, key));
+            return;
+        }
         for (groups) |g| {
             if (r.previous != null and eq(g.name, "heal")) continue;
             if (r.previous == null and !r.enabled(g.name)) continue;
@@ -457,14 +463,18 @@ test "Previous and Check all keep the recipient's ProRAW response" {
     var all: [groups.len]Json = undefined;
     for (groups, &all) |g, *item| item.* = .{ .string = g.name };
     const none = Json{ .object = .empty };
+    var defaults = try mutable(a, none);
+    try set(a, &defaults, "basic", none);
     for ([_]bool{ true, false }) |earlier| {
         var source = try mutable(a, none);
         var target = try mutable(a, none);
         try set(a, &source, "exposure", .{ .integer = 1 });
+        try set(a, &source, "basic", none);
         try set(a, if (earlier) &target else &source, "earlierProRAW", .{ .bool = true });
-        const request = Request{ .defaults = none, .channel = none, .targets = &.{}, .source = source, .selected = &all, .modified = false };
+        const request = Request{ .defaults = defaults, .channel = none, .targets = &.{}, .source = source, .selected = &all, .modified = false };
         try request.apply(a, &target);
         try std.testing.expect(same(get(target, "exposure"), .{ .integer = 1 }));
         try std.testing.expectEqual(earlier, get(target, "earlierProRAW") != .null);
+        try std.testing.expect(same(get(target, "basic"), none));
     }
 }
