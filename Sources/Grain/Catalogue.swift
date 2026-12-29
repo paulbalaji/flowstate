@@ -658,8 +658,8 @@ package final class Catalogue {
         } else {
             guard let rows = sg_catalogue_update_notice(db) else { throw failure() }
             defer { sg_catalogue_rows_close(rows) }
-            if let data = try next(rows) {
-                upgrade = Upgrade(try JSONDecoder().decode(UpdateNotice.self, from: data), photos: photos)
+            if let data = try next(rows), let notice = try? JSONDecoder().decode(UpdateNotice.self, from: data) {
+                upgrade = Upgrade(notice, photos: photos)
             }
         }
         closeInBackground = true
