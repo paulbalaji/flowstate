@@ -783,7 +783,7 @@ const Tables = extern struct {
     neutral: sdr.Linear,
     red: [2]f32,
     soften_green: u32,
-    fade_red: u32,
+    estimated_arw: u32,
     warm_cast: f32,
     dng_shoulder: f32,
     dng_weight: f32,
@@ -901,7 +901,7 @@ pub const Preview = struct {
         }
         for (&t.red, job.red) |*v, c| v.* = @floatCast(c);
         t.soften_green = @intFromBool(job.soften_green);
-        t.fade_red = @intFromBool(job.fade_red);
+        t.estimated_arw = @intFromBool(job.estimated_arw);
         t.warm_cast = switch (job.sensor.matrix_only) {
             .soften_white => |cast| @floatCast(cast),
             else => -1,

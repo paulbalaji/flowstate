@@ -32,6 +32,8 @@ Other ARWs keep the recorded white balance. Interpreting the file matrix as sRGB
 
 Full red correction keeps bright oranges from turning pink but pushes darker reds towards orange. For the same sensor range, start at half strength and reach full strength between 1/16 and 1/8 of the balanced red channel. Use the capture level before the Exposure edit so the correction stays constant while editing. Other black levels keep the previous tone and red response because their shadows were already bright.
 
+The same estimate can turn bright blues violet before the curve. Add 3/16 of the blue above both red and green to green. Fade the correction in from black to half scale using balanced capture blue. This keeps dark blues and leaves neutrals alone.
+
 Estimated colour can make bright foliage look fluorescent even inside sRGB. After tone, mix half the excess green into red and a quarter into blue. Fade the adjustment out towards grey and in shadow. It leaves warm highlights alone, so a sunset keeps its gold.
 
 The exposure offset is `g·x / (1 + (g − 1)·x)`, with `g` as 2 to the power of the offset. It lifts by `g` near black and keeps white at white. A plain multiplier clipped more sky on the α7 IV.

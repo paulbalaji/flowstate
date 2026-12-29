@@ -1058,7 +1058,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .treatment = .prophoto,
         .response = response,
         .soften_green = estimated,
-        .fade_red = estimated_arw,
+        .estimated_arw = estimated_arw,
     };
     if (frame.model == .arw) {
         // Only the original α7 needs a weaker correction in daylight.
@@ -2604,8 +2604,8 @@ test "estimated colour softens bright green without changing warm highlights" {
     try std.testing.expectEqual(gold, try estimated.develop(1));
 }
 
-test "estimated ARW orange keeps green above blue and grey stays neutral" {
-    var samples = [_]Camera{ .{ 5000, 2000, 1000 }, .{ 3000, 6000, 3750 } };
+test "estimated ARW preserves orange, neutral grey and the cyan side of blue" {
+    var samples = [_]Camera{ .{ 5000, 2000, 1000 }, .{ 3000, 6000, 3750 }, .{ 10240, 26624, 25600 } };
     var frame = testFrame(.{ .arw = .{ .red = measured.arw_red } }, &samples, samples.len);
     frame.camera_profile = measured.arw;
     frame.estimated_profile = true;
@@ -2616,6 +2616,11 @@ test "estimated ARW orange keeps green above blue and grey stays neutral" {
     try std.testing.expect(orange[0] > orange[1] and orange[1] > orange[2]);
     const grey = try job.linearPixel(1);
     for (grey[1..]) |channel| try std.testing.expectApproxEqAbs(grey[0], channel, 1e-8);
+    const blue = @import("import_scene.zig").toLab(try job.develop(2));
+    try std.testing.expect(blue[1] < 0 and blue[2] < 0);
+    var darker = job;
+    darker.ramp *= 0.5;
+    for (try job.linearPixel(2), try darker.linearPixel(2)) |a, b| try std.testing.expectApproxEqAbs(a, 2 * b, 1e-10);
 }
 
 test "measured profiles preserve As Shot grey without a file or an external profile" {
