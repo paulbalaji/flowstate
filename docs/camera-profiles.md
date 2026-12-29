@@ -1,6 +1,6 @@
 # Camera colour, Colour and Monochrome
 
-flowstate has two profiles, Colour and Monochrome, on seven cameras. Both start from camera data in the photo or from published sensor measurements. Neither needs Adobe software. The measurements behind them are in the [long version of this page](https://github.com/paulbalaji/flowstate/blob/8a7493f32a8a9f81c59e7716b7824fdcfc8728b8/docs/camera-profiles.md).
+flowstate has two profiles, Colour and Monochrome, on eight cameras. Both start from camera data in the photo or from published sensor measurements. Neither needs Adobe software. The measurements behind them are in the [long version of this page](https://github.com/paulbalaji/flowstate/blob/8a7493f32a8a9f81c59e7716b7824fdcfc8728b8/docs/camera-profiles.md).
 
 On linear ProRAW with the embedded Apple profile, the file’s map and curve replace the usual colour response. Read the map after white balance and baseline exposure, before Exposure and masks. Keep half the local variation to soften contrast. When adding light, ease each channel towards white separately so a blue sky can still brighten. A Bayer DNG has no such profile.
 
@@ -17,15 +17,20 @@ For a camera previously using the file or the general pair, set `since` on its f
 | Leica Q3, Ricoh GR III | A and D65 pair in the DNG | None |
 | iPhone 18 Pro | A and D65 pair per camera module in the DNG | DNG baseline. Earlier edits retain the telephoto correction. |
 | Canon EOS 5D Mark IV | Measured sensor | +1/3 EV |
+| Sony α7 | Sony α7 III as a provisional base, with the original α7’s own red correction | +1/6 EV, with one stop less light at ISO 50 |
 | Sony α7 IV | Measured sensor, with separate forward matrices | +1/3 EV |
 | Canon EOS R6 Mark III | **Donor**: measured EOS R6 Mark II, with separate forward matrices | The stops between the sensor's normal white and the white in the file |
 | Nikon ZR | **Donor**: measured Z f | +1/6 EV |
 
 The [donors](../Zig/camera_profiles.zig) are provisional. Sensor identity is unverified. Replace them with measured sensitivities or a maker matrix when available.
 
-For the three cameras with embedded matrices, use the DNG baseline. Interpolate in reciprocal temperature. Forward matrices take balanced samples straight to D50. Otherwise invert the interpolated colour matrix and adapt the white to D50 with Bradford. Linear ProRAW samples are already balanced. Infer the light from reciprocal `AnalogBalance` and undo the gain once.
+For the three cameras with embedded DNG matrices, use the DNG baseline. Interpolate in reciprocal temperature. Forward matrices take balanced samples straight to D50. Otherwise invert the interpolated colour matrix and adapt the white to D50 with Bradford. Linear ProRAW samples are already balanced. Infer the light from reciprocal `AnalogBalance` and undo the gain once.
 
-The Sony SR2 matrix (0x7800) lacks a verified illuminant and target space.
+The original α7 keeps black, white, capture gains and a colour matrix in [SR2SubIFD](https://exiftool.org/TagNames/Sony.html#SR2SubIFD). The file supplies the key. See the [directory layout](https://github.com/storytold/photocraft/blob/main/docs/sony-arw-metadata.md). The target primaries of 0x7800 are unknown. The original α7 uses the measured α7 III matrices because they came closest to a chart estimate under warm light. White balance still comes from the photo. Other ARWs without a measured profile assume sRGB primaries and use the file’s tungsten and daylight gains.
+
+On the original α7 the base matrices turn warm reds pink. Replacing the whole matrix from one studio light shifts greens and cyans. Instead, a second matrix adds a fraction of the red minus green signal to green and subtracts a fraction from blue in linear ProPhoto. It fades out towards magenta and yellow and applies at half strength in daylight. Check a red chart patch, orange fabric and green foliage against the camera JPEG in both Develop and export.
+
+The [original α7 below ISO 100](https://helpguide.sony.net/gbmig/44840601/v1/eng/contents/TP0000226587.html) exposes longer without lowering sensor gain. Scale the light by ISO divided by 100 before applying the curve. Check the same scene at ISO 50 and 200. Files with no ISO keep their original level.
 
 The exposure offset is `g·x / (1 + (g − 1)·x)`, with `g` as 2 to the power of the offset. It lifts by `g` near black and keeps white at white. A plain multiplier clipped more sky on the α7 IV.
 
@@ -33,7 +38,7 @@ The exposure offset is `g·x / (1 + (g − 1)·x)`, with `g` as 2 to the power o
 
 [camera_matrices.py](../Scripts/camera_matrices.py) generates the four measured pairs and one estimate from [rawtoaces-data at e9b8503](https://github.com/AcademySoftwareFoundation/rawtoaces-data/tree/e9b8503cf8a0641f40e5345d9757bde60c15f423/data):
 
-- Sensor measurements by Weta Digital: [5D Mark IV](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Canon_EOS_5D_Mark_IV_380_780_5.json), [ILCE-7M4](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Sony_ILCE-7M4_380_780_5.json), [R6 Mark II](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Canon_EOS_R6m2_380_780_5.json) and [Z f](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Nikon_Z_f_380_780_5.json). With scitech's [190 reflectances](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/training/training_spectral.json) they carry [Apache 2.0](rawtoaces-LICENSE.txt).
+- Sensor measurements by Weta Digital: [5D Mark IV](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Canon_EOS_5D_Mark_IV_380_780_5.json), [ILCE-7M3](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Sony_ILCE-7M3_380_780_5.json), [ILCE-7M4](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Sony_ILCE-7M4_380_780_5.json), [R6 Mark II](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Canon_EOS_R6m2_380_780_5.json) and [Z f](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Nikon_Z_f_380_780_5.json). With scitech's [190 reflectances](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/training/training_spectral.json) they carry [Apache 2.0](rawtoaces-LICENSE.txt).
 - The observer: International Commission on Illumination (CIE), Vienna, 2019, [CIE 1931 colour-matching functions](https://doi.org/10.25039/CIE.DS.xvudnb9b), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 For a missing optional matrix, the general pair averages the XYZ-to-camera matrices at each light across 12 [Weta Digital sensors](https://github.com/AcademySoftwareFoundation/rawtoaces-data/tree/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera) under the same Apache 2.0 licence. The script lists them explicitly so adding data upstream cannot change a photo. The estimate uses the recorded neutral with no extra exposure offset. It cannot replace missing required DNG tags or damaged calibration.

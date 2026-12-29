@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Open compressed RAW photos from the original Sony α7, including APS-C crops. Colour is provisional.
 - Open more Bayer and linear DNGs. Metadata shows which cameras we haven’t checked.
 - Develop tells you when it estimated colour or exposure, including when a DNG correction was unreadable.
 

@@ -1,6 +1,7 @@
 // Computed from Weta Digital sensor measurements and scitech reflectances
 // (rawtoaces-data, Apache-2.0) with the CIE 1931 observer (CC BY 4.0).
-// Regenerate with Scripts/camera_matrices.py. See docs/camera-profiles.md.
+// Regenerate the base matrices with Scripts/camera_matrices.py. The original
+// α7 red correction comes from chart photographs. See docs/camera-profiles.md.
 const Profile = @import("dcp.zig").Profile;
 
 // Mean XYZ-to-camera pair across the 12 sensors in camera_matrices.py.
@@ -30,6 +31,30 @@ pub const a7iv = Profile{
 };
 
 // Provisional donors only. No claim that the sensors are identical.
+const a7_donor = Profile{
+    .matrix1 = .{ 0.72973145, -0.17823510, -0.00661371, -0.57521499, 1.48580825, 0.41022737, -0.11031005, 0.21144033, 0.86406107 },
+    .matrix2 = .{ 0.49564464, -0.07399150, -0.03166499, -0.51562245, 1.20837302, 0.25958699, -0.15713504, 0.24348636, 0.60249283 },
+    .exposure_offset = 1.0 / 6.0,
+    .illuminant1 = 17,
+    .illuminant2 = 21,
+};
+
+pub const Sony = struct {
+    matrices: Profile,
+    base_iso: u32 = 0,
+    // Green and blue response to excess red in balanced linear ProPhoto.
+    red: [2]f64 = @splat(0),
+
+    // Below native sensitivity the camera exposes longer at the same gain.
+    pub fn baseline(self: *const Sony, iso: u32) f64 {
+        if (iso == 0 or iso >= self.base_iso) return 0;
+        return @log2(@as(f64, @floatFromInt(iso)) / @as(f64, @floatFromInt(self.base_iso)));
+    }
+};
+pub const sony = @import("std").StaticStringMap(Sony).initComptime(.{
+    .{ "ILCE-7", Sony{ .matrices = a7_donor, .base_iso = 100, .red = .{ 0.05, -0.15 } } },
+});
+
 const r6_donor = Profile{
     .matrix1 = .{ 0.89500216, -0.16303166, -0.06710031, -0.53453320, 1.43403302, 0.43014360, -0.11411165, 0.24680695, 0.91331264 },
     .matrix2 = .{ 0.61103639, -0.04514760, -0.08754632, -0.53311690, 1.23571851, 0.25031443, -0.18515499, 0.29747409, 0.63455199 },
@@ -46,7 +71,7 @@ const zr_donor = Profile{
     .illuminant2 = 21,
 };
 
-pub const Body = enum { r6, canon5d4, q3, gr3, iphone, a7iv, zr, dng };
+pub const Body = enum { r6, canon5d4, q3, gr3, iphone, a7iv, zr, dng, arw };
 
 pub const Calibration = struct {
     // Catalogue identity is a shortlist, never proof a file can be read.
@@ -77,6 +102,7 @@ pub const telephoto = Calibration{ .exposure_ev = -1.0 / 12.0, .warm_cast = 0.5 
 // manufacturer coefficients are distributed. All other pairs use the
 // Apache-2.0 measurements and CC BY 4.0 observer credited above.
 pub const cameras = @import("std").EnumArray(Body, Calibration).init(.{
+    .arw = .{ .model = "ILCE-7", .format = "ARW", .fit_iso = 6400, .noise_curve = true },
     .dng = .{ .noise_curve = true, .estimate_floor = false },
     .q3 = .{
         .model = "Leica Q3",

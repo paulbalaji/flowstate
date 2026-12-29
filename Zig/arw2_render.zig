@@ -1,4 +1,4 @@
-//! ILCE-7M4 reconstruction and offline probe. Keep the full visible area for both lens paths.
+//! Sony Bayer reconstruction and offline probe. Keep the full visible area for both lens paths.
 const std = @import("std");
 const arw = @import("arw2_input.zig");
 const compressed = @import("arw2_decode.zig");
@@ -21,11 +21,11 @@ fn compact(raw: []u16, pitch: usize, w: usize, white: u16) ![]u16 {
     return active;
 }
 
-fn reconstruct(raw: []u16, pitch: usize, w: usize, pixels: []Camera, neutral: [3]f64, white: u16, allow_zero: bool, relative: bool) !void {
+fn reconstruct(raw: []u16, pitch: usize, w: usize, pixels: []Camera, neutral: [3]f64, black: u16, white: u16, allow_zero: bool, relative: bool) !void {
     const active = try compact(raw, pitch, w, white);
     const h = active.len / w;
-    try bayer.sony(active, w, h, pixels, neutral, white, allow_zero, relative);
-    bayer.restore(active, pixels, w, arw.black, white, null);
+    try bayer.sony(active, w, h, pixels, neutral, black, white, allow_zero, relative);
+    bayer.restore(active, pixels, w, @splat(black), white, null);
 }
 
 pub const Mode = enum { directional, relative, signed, colour };
@@ -36,7 +36,7 @@ pub fn decode(input: *const arw.Input, raw: []u16) !void {
     switch (input.layout) {
         .uncompressed => try compressed.uncompressed(input.payload, raw),
         .compressed => |curve| try compressed.decode(input.payload, curve, raw),
-        .lossless => |*tiles| try lossless.decode(input.payload, tiles, raw),
+        .lossless => |*tiles| try lossless.decode(input.payload, tiles, pitch, raw),
     }
 }
 
@@ -58,9 +58,9 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: *const arw.Input, mode: 
         try noise.reconstructSony(allocator, active, width, height, input.neutral, pixels, .signed);
     } else {
         const relative = mode == .relative;
-        try reconstruct(visible, stride, width, pixels, input.neutral, input.white_level, input.layout != .compressed, relative);
+        try reconstruct(visible, stride, width, pixels, input.neutral, input.pedestal, input.white_level, input.layout != .compressed, relative);
         // The rows are compact and capped at white now.
-        if (measured) |m| m.* = @import("raw_noise.zig").measure(visible[0..pixels.len], pixels, width, arw.black[0], input.white_level);
+        if (measured) |m| m.* = @import("raw_noise.zig").measure(visible[0..pixels.len], pixels, width, input.pedestal, input.white_level);
         if (mode == .colour) {
             // reconstruct compacted the mosaic and restored the directional
             // measured sites. Consume that RGB frame in place, before CA.
@@ -88,7 +88,7 @@ pub fn main(init: std.process.Init) !void {
     const pixels = try cameraFrame(allocator, &input, if (mono) .signed else if (relative) .relative else .directional, null, null);
     defer allocator.free(pixels);
     const meta = try std.json.Stringify.valueAlloc(arena, .{
-        .model = "Sony ILCE-7M4",
+        .model = try std.fmt.allocPrint(arena, "Sony {s}", .{input.model}),
         .orientation = input.rotation.tag(),
         .width = width,
         .height = height,
@@ -97,7 +97,7 @@ pub fn main(init: std.process.Init) !void {
         .left = 0,
         .top = 0,
         .crop = input.defaultCrop(),
-        .black = arw.black,
+        .black = @as([4]u16, @splat(input.pedestal)),
         .white = input.white_level,
         .neutral = input.neutral,
         .iso = input.iso,
@@ -110,7 +110,7 @@ pub fn main(init: std.process.Init) !void {
 test "12-bit ARW2 clips at expanded white on measured and interpolated channels" {
     var raw = [_]u16{ 16380, 16382, 16380, 16380 };
     var pixels: [4]Camera = undefined;
-    try reconstruct(&raw, 2, 2, &pixels, @splat(1), arw.white12, false, false);
+    try reconstruct(&raw, 2, 2, &pixels, @splat(1), 512, arw.white12, false, false);
     for (pixels) |pixel| try std.testing.expectEqual(@as(Camera, @splat(65535)), pixel);
 }
 
@@ -120,14 +120,14 @@ test "ARW2 preserves measured RGGB codes, clips neighbours and skips padding" {
     // product is 31729, while f64 truncates to 31728.
     var raw = [_]u16{ 496, 512, 516, 16628, 0, 16383, 1024, 2000, 8196, 0 };
     var pixels: [8]Camera = undefined;
-    try reconstruct(&raw, 5, 4, &pixels, neutral, arw.white, false, false);
+    try reconstruct(&raw, 5, 4, &pixels, neutral, 512, arw.white, false, false);
     var expected: [8]Camera = undefined;
     const active = [_]u16{ 496, 512, 516, 16383, 16383, 1024, 2000, 8196 };
     try bayer.demosaic(&active, 4, 2, &expected, neutral);
     for (&expected, [_]usize{ 0, 1, 0, 1, 1, 2, 1, 2 }, [_]u16{ 0, 0, 16, 65535, 65535, 2114, 6144, 31729 }) |*pixel, c, v| pixel[c] = v;
     try std.testing.expectEqual(expected, pixels);
     raw[3] = 0;
-    try std.testing.expectError(error.InvalidSample, reconstruct(&raw, 5, 4, &pixels, neutral, arw.white, false, false));
+    try std.testing.expectError(error.InvalidSample, reconstruct(&raw, 5, 4, &pixels, neutral, 512, arw.white, false, false));
 }
 
 test {
@@ -144,8 +144,8 @@ test "ARW2 relative interpolation keeps measured channels fixed" {
     var reference: [8 * 8]Camera = undefined;
     var relative: [8 * 8]Camera = undefined;
     const neutral = [3]f64{ 0.4, 1, 0.6 };
-    try reconstruct(&raw, 12, 8, &reference, neutral, arw.white, false, false);
-    try reconstruct(&copy, 12, 8, &relative, neutral, arw.white, false, true);
+    try reconstruct(&raw, 12, 8, &reference, neutral, 512, arw.white, false, false);
+    try reconstruct(&copy, 12, 8, &relative, neutral, 512, arw.white, false, true);
     for (reference, relative, 0..) |a, b, i| {
         const channel = (i % 2) + ((i / 8) % 2);
         try std.testing.expectEqual(a[channel], b[channel]);
@@ -158,9 +158,9 @@ test "Sony retains below-black zeros in lossless tiles and uncompressed strips" 
     var pixels: [4]Camera = undefined;
     const neutral = [3]f64{ 0.4, 1, 0.6 };
     inline for (.{ false, true }) |relative| {
-        try reconstruct(&raw, 2, 2, &pixels, neutral, arw.white, true, relative);
+        try reconstruct(&raw, 2, 2, &pixels, neutral, 512, arw.white, true, relative);
         try std.testing.expectEqual(0, pixels[0][0]);
-        try std.testing.expectError(error.InvalidSample, reconstruct(&raw, 2, 2, &pixels, neutral, arw.white, false, relative));
+        try std.testing.expectError(error.InvalidSample, reconstruct(&raw, 2, 2, &pixels, neutral, 512, arw.white, false, relative));
     }
 }
 

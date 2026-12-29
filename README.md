@@ -45,6 +45,7 @@ flowstate opens supported RAW files at any ISO, including when the ISO is missin
 | Canon EOS R6 Mark III | 100 to 12800 in RAW, 100 in C-RAW and converted DNG | Full-size RAW or C-RAW CR3, or a supported lossless DNG conversion | Landscape or portrait |
 | Canon EOS 5D Mark IV | 100 and 6400 in standard RAW, 100 to 8000, 25600, 51200 and 102400 in Dual Pixel RAW, 100 in mRAW and sRAW, 1600 to 102400 in converted DNG | Full-size CR2 or a supported lossless DNG conversion. One mRAW and one sRAW opened. No multiple exposures | Landscape or portrait |
 | Nikon ZR | 100 to 4000 | Lossless 14-bit NEF. Unknown lens corrections are skipped. No High Efficiency | Landscape. Portrait checked only on rotated copies |
+| Sony α7 (ILCE-7) | 50 to 25600 | Compressed ARW, full frame or APS-C. Colour is provisional | Landscape or portrait |
 | Sony α7 IV | 100 to 12800 lossless, 100 to 25600 uncompressed | Full-size lossless or uncompressed ARW | Landscape or portrait |
 | Sony α7 IV | 100 to 2500 in 14-bit, 100 to 6400 in 12-bit | Full-size compressed ARW | Landscape or portrait |
 | Ricoh GR III | 100 to 51200 | Original DNG. Excludes the GR IIIx | Landscape or portrait |
@@ -75,7 +76,7 @@ On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW.
 
 The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 when present.
 
-**Other DNGs (experimental, unreleased).** Add and Copy can open [Bayer and linear RGB DNGs](docs/raw-formats.md#dng-admission-and-evidence) even when a crop, correction or colour setting is missing or damaged. Metadata says when we haven’t checked the camera. Bright skies, colour and shadow detail can differ from the camera preview. Develop says when it had to estimate the starting image. Monochrome cameras and some compression types are still unsupported. The seven cameras above keep their checked layouts.
+**Other DNGs (experimental, unreleased).** Add and Copy can open [Bayer and linear RGB DNGs](docs/raw-formats.md#dng-admission-and-evidence) even when a crop, correction or colour setting is missing or damaged. Metadata says when we haven’t checked the camera. Bright skies, colour and shadow detail can differ from the camera preview. Develop says when it had to estimate the starting image. Monochrome cameras and some compression types are still unsupported. The cameras above keep their checked layouts.
 
 ## Choose a profile in Develop
 
@@ -371,6 +372,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
+- **Unreleased** · [Original Sony α7](https://github.com/paulbalaji/flowstate/issues/157). Check the colour on a few photos before editing a whole shoot.
 - **[0.10.0](https://flowstate.rocks/blog/0-10-0/), latest** · 29 December 2026 · Start editing the first photo after Copy while the rest open. [Check fine detail](https://github.com/paulbalaji/flowstate/issues/140) at 100% as you drag Grain or Colour Noise on a RAW. [ProRAW photos from the iPhone 18 Pro](https://github.com/paulbalaji/flowstate/issues/149) start closer to the phone’s picture. Existing edits and snapshots keep their colours. Export shows which [drive](https://github.com/paulbalaji/flowstate/issues/144) it’s waiting for.
 - **[0.9.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.9.0)** · 29 December 2026 · [One bar](https://github.com/paulbalaji/flowstate/issues/152) for the project, Import, Library, Develop and Export. A project of your choice from the first start. JPEGs keep full colour resolution at every quality. RAWs keep up while you drag Colour under Noise Reduction.
 - **[0.8.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.1)** · Scrolling or opening Projects while photos load no longer freezes flowstate.

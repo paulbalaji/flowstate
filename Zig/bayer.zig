@@ -69,9 +69,9 @@ pub fn q3Relative(raw: []const u16, width: usize, height: usize, output: [][3]u1
 }
 
 /// Lossless and uncompressed Sony originals may include zero codes below the pedestal.
-pub fn sony(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, white: u16, allow_zero: bool, relative: bool) !void {
-    if (relative) return interpolate(.{ .black = 512, .white = white, .relative = true, .allow_zero = allow_zero }, raw, width, height, output, neutral, .{});
-    return interpolate(.{ .black = 512, .white = white, .allow_zero = allow_zero }, raw, width, height, output, neutral, .{});
+pub fn sony(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, black: u16, white: u16, allow_zero: bool, relative: bool) !void {
+    if (relative) return interpolate(.{ .black = black, .white = white, .relative = true, .allow_zero = allow_zero }, raw, width, height, output, neutral, .{});
+    return interpolate(.{ .black = black, .white = white, .allow_zero = allow_zero }, raw, width, height, output, neutral, .{});
 }
 
 pub fn zr(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {

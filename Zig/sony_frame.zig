@@ -1,4 +1,4 @@
-//! Upright ILCE-7M4 sensor crop for SDR comparisons.
+//! Apply the lens corrections before cropping the Sony Bayer frame.
 const std = @import("std");
 const arw = @import("arw2_input.zig");
 const render = @import("arw2_render.zig");
@@ -20,7 +20,7 @@ fn lateral(table: [16]i16) radial.Polynomial {
 /// uses the full converted sensor, including the columns outside the
 /// decoder's visible area. Never sample padding or invent missing columns.
 pub fn corrected(allocator: std.mem.Allocator, input: *const arw.Input, mode: render.Mode, shading: ?*const [4]f64, retained: ?[]u16, noise: ?*?@import("raw_noise.zig").Model) ![][3]u16 {
-    if (input.aps) return error.UnsupportedArw;
+    if (shading != null and !input.reference()) return error.UnsupportedArw;
     const p = if (shading != null) try distortion.polynomial(input) else null;
     // The second, common-plane pass reads a two-pixel halo. Project the
     // extra rows and columns from real sensor samples in the first pass.
@@ -39,22 +39,26 @@ pub fn corrected(allocator: std.mem.Allocator, input: *const arw.Input, mode: re
 }
 
 fn lateralCrop(allocator: std.mem.Allocator, input: *const arw.Input, mode: render.Mode, border: usize, retained: ?[]u16, noise: ?*?@import("raw_noise.zig").Model) ![][3]u16 {
-    const w = width + 2 * border;
-    const h = height + 2 * border;
+    const area = input.defaultCrop();
+    const w = area[2] + 2 * border;
+    const h = area[3] + 2 * border;
     // A disabled or unknown correction leaves the sensor crop intact.
     const tables = input.lateralCA() catch @as([2][16]i16, @splat(@splat(0)));
-    const planes = [3]radial.Polynomial{ lateral(tables[0]), .{ 1, 0, 0, 0 }, lateral(tables[1]) };
+    var planes = [3]radial.Polynomial{ lateral(tables[0]), .{ 1, 0, 0, 0 }, lateral(tables[1]) };
+    if (distortion.embedded(input)) |common| {
+        planes = .{ distortion.compose(common, planes[0]), common, distortion.compose(common, planes[2]) };
+    }
     const frame = try render.cameraFrame(allocator, input, mode, retained, noise);
     defer allocator.free(frame);
     const camera = try allocator.alloc([3]u16, w * h);
     errdefer allocator.free(camera);
     const g = input.optics();
     try warp.cameraCrop(allocator, frame, camera, w, .{
-        .width = arw.active_width,
+        .width = input.visible[0],
         .height = @intFromFloat(2 * g.cy),
-        .stride = arw.active_width,
-        .left = arw.crop[0] - border,
-        .top = arw.crop[1] - border,
+        .stride = input.visible[0],
+        .left = area[0] - border,
+        .top = area[1] - border,
         .cx = g.cx,
         .cy = g.cy,
         .radius = g.radius,

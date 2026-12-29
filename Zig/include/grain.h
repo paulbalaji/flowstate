@@ -47,7 +47,7 @@ bool sg_q3_profile_v2(const uint8_t *dcp, size_t len);
 // Full camera JPEG length, zero to use the container, -1 for a mismatched crop.
 intptr_t sg_camera_preview(const uint8_t *bytes, size_t len, size_t *start);
 
-// Prepare supported originals from all seven cameras. The frame owns RGB16, black calibration
+// Prepare supported originals. The frame owns RGB16, black calibration
 // and, when another interpolation is needed, a copy of the compressed RAW.
 // ProRAW may also retain its embedded profile. The caller may release
 // the input bytes when preparation returns.

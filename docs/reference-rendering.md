@@ -7,7 +7,7 @@ There are two renderers, and a score belongs to one of them:
 - **The app** develops with Colour or Monochrome. It isn't meant to be a copy of an Adobe profile.
 - **The offline comparison** (`RenderPairs`, in [ProfileTIFF.swift](../Sources/RenderPairs/ProfileTIFF.swift) and [NativeExport.swift](../Sources/RenderPairs/NativeExport.swift)) runs the same decoder with an Adobe camera profile from your own Lightroom. It shows whether the decoder, lens corrections and exposure are right. The app never contains those profiles.
 
-One original from each of the seven cameras has met all targets offline, in Adobe Color and Adobe Monochrome, at 0 and +1 EV. Check the change between exposures too. On the GR III, Monochrome changed too little even though both endpoints passed.
+One original from each of the first seven cameras has met all targets offline, in Adobe Color and Adobe Monochrome, at 0 and +1 EV. The original α7 has no offline result yet. Check the change between exposures too. On the GR III, Monochrome changed too little even though both endpoints passed.
 
 ## References for every rendering loop
 
@@ -110,7 +110,7 @@ Scripts/zig.sh render -- --q3-sdr "$raw" "$dcp" "$output" "$mono_xmp" --perturbe
 
 ```sh
 "$py" Scripts/app_score.py "$lab/scores.tsv"
-"$py" Scripts/camera_check.py "$q3" "$r6iii" "$zr" "$eos5div" "$a7iv" "$gr3" "$iphone18pro"
+"$py" Scripts/camera_check.py "$q3" "$r6iii" "$zr" "$eos5div" "$a7iv" "$a7" "$gr3" "$iphone18pro"
 ```
 
 The first three treatments all render Colour, `mono` renders Monochrome. The default `--path apple` is an old name for these profiles, and `--path matched` can't score anything because `RenderPairs` refuses it. `camera_check.py` needs no Lightroom. It checks that one file from each camera exports at full size, gets brighter at +1 EV and stays unchanged on disk.

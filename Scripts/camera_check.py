@@ -24,6 +24,7 @@ REQUIRED = {
     "Canon EOS R6 Mark III": "cr3",
     "NIKON ZR": "nef",
     "Canon EOS 5D Mark IV": "cr2",
+    "ILCE-7": "arw",
     "ILCE-7M4": "arw",
     "RICOH GR III": "dng",
     "iPhone 18 Pro": "dng",
