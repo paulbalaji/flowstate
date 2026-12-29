@@ -109,10 +109,11 @@ extension Checks {
             // A small uncompressed thumbnail for Add to read before Develop.
             rows.append([2, 1, 3, 0] + le(3) + le(file.count))
             file += [8, 0, 8, 0, 8, 0]
-            let preview = file.count
-            file += [UInt8](repeating: 128, count: 160 * 120 * 3)
-            for (tag, value) in [(256, 160), (257, 120), (259, 1), (262, 2), (273, preview),
-                                 (277, 3), (278, 120), (279, 160 * 120 * 3), (284, 1)] {
+            let preview = file.count, width = 180, height = 120 // 3:2 like the 6000 by 4000 crop
+            let previewLength = width * height * 3
+            file += [UInt8](repeating: 128, count: previewLength)
+            for (tag, value) in [(256, width), (257, height), (259, 1), (262, 2), (273, preview),
+                                 (277, 3), (278, height), (279, previewLength), (284, 1)] {
                 let type: UInt8 = tag == 273 || tag == 279 ? 4 : 3
                 rows.append([UInt8(tag - 256), 1, type, 0] + le(1) + le(value))
             }
