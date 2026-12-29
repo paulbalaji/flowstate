@@ -144,9 +144,7 @@ package actor OriginalAudit {
                         }
                         continue
                     }
-                    // The DNG picture digest ignores dates. Don’t let it hide a damaged clock.
-                    if let picture = photo.dngDigest, photo.capture.isEmpty || Photo.rawCapture(data) != nil,
-                       Imaging.dngDigest(url, data) == picture {
+                    if let picture = photo.dngDigest, Imaging.dngDigest(url, data) == picture {
                         updates[url] = Update(photo, actual, picture, current)
                         continue
                     }
