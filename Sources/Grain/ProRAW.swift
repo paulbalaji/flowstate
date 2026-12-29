@@ -72,7 +72,7 @@ extension Imaging {
         // anonymous pages so the last reader returns them directly to macOS.
         // Never map the original itself. A card can be removed during a read.
         let count = Int(info.st_size)
-        PhotoBudget.readingFile(bytes: UInt64(count))
+        try PhotoBudget.readingFile(bytes: UInt64(count))
         let buffer = try allocatePages(count)
         do {
             var offset = 0

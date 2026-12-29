@@ -883,7 +883,11 @@ extension Imaging {
 
     private func render(_ output: Delivery.Output, options: ExportOptions, original: ExportOriginal?) async throws -> (Data, Data?) {
         let photo = output.source
-        if output.kind == .original { return (try await PhotoBudget.reading(photo.url) { try Data(contentsOf: photo.url) }, nil) }
+        if output.kind == .original {
+            return (try await PhotoBudget.reading(photo.url) {
+                try Imaging.readCameraFile(photo.url.resolvingSymlinksInPath(), limit: Int.max)
+            }, nil)
+        }
         let shared = try await original?.open(photo, imaging: self)
         let (image, metadata) = try await exportPicture(photo, options: options, includeCredit: options.includeCredit, shared: shared)
         return try autoreleasepool {
