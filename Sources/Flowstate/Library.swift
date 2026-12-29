@@ -3300,7 +3300,6 @@ extension Library {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = trimmed.isEmpty ? snapshotName : trimmed
         let editing = editingSnapshot
-        sheet = nil
         change([source.id]) { photo in
             if let editing {
                 guard let i = photo.snapshots?.firstIndex(where: { $0.id == editing.id }) else { return }
@@ -3311,6 +3310,7 @@ extension Library {
                 photo.snapshots = saved
             }
         }
+        if error == nil { sheet = nil }
     }
 
     func deleteSnapshot(_ snapshot: Photo.Snapshot) {

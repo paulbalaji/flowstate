@@ -25,7 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - iPhone ProRAW photos edited before 0.10.0 now use the new Colour profile and will look different. Your adjustments and snapshots stay as you set them. Open a copy of the backup with your previous version of flowstate to see the old colours.
 - RAW copies carry the time you corrected in **Adjust Capture Time…**. Your originals don’t change. If flowstate can’t change the time, Export names the copies it left unchanged.
 - **From**, **To** and **Width** respond faster while you drag a mask limit on a large photo.
-- You can keep editing and undo changes while the project saves. After half a second, **Saving…** shows how many changes are waiting. Editing pauses at eight changes or three seconds, whichever comes first. You can still browse and zoom. If saving fails during a drag, finish the drag. **Try Again** saves the changes in order, including the last drag on every photo you edited. It also keeps a new project name confirmed with **Create**.
+- You can keep editing and undo changes while the project saves. After half a second, **Saving…** shows how many changes are waiting. Editing pauses at eight changes or three seconds, whichever comes first. You can still browse and zoom. If you’re naming a snapshot or collection, the name stays in the field until you can save it. If saving fails during a drag, finish the drag. **Try Again** saves the changes in order, including the last drag on every photo you edited. It also keeps a new project name confirmed with **Create**.
 - Full-size RAW exports can use less memory while you edit at Fit. At 100% on a 60 MP photo, exporting can use more memory on Macs with 8 GB.
 
 ### Removed
