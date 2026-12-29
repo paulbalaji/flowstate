@@ -130,7 +130,7 @@ Install [Zig 0.17.1](https://ziglang.org/download/) as in the [build instruction
 | `Scripts/package.sh app-checks` | Builds the app and `.build/AppChecks`. `Scripts/package.sh` alone builds just the app |
 | `.build/AppChecks workspace .build/flowstate.app` | Starts the packaged app in the background and checks it with a temporary project |
 | `.build/AppChecks controls` | Drags every slider and tool and ends each drag in every way |
-| `Scripts/check-linux.sh` | Builds what CI builds on Linux and type-checks Swift with CI's older compiler |
+| `Scripts/check-linux.sh` | Builds what CI builds on Linux, then compiles the non-timing Swift targets with CI's older compiler. Some actor isolation errors appear only after type checking. |
 | `.build/metrics-env/bin/python Scripts/run_tests.py` | Python tests in the [comparison environment](lightroom-rendering.md#compare-with-lightroom-locally) |
 | `Scripts/check-response.sh` | On an idle Mac: 50 ms limit for Replace, Paste on 200 RAWs and Stop |
 | `Scripts/zig.sh timing -- raw RAW1 RAW2` | On an idle Mac: input to displayed frame in the front window. `browse`, `edit` and `panels` take at least four photos |

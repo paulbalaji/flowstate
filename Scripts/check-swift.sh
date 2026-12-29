@@ -1,5 +1,5 @@
 #!/bin/bash
-# Type-check every Swift target with the compiler that CI uses, and show the errors of all of them.
+# Compile every non-timing Swift target with CI's compiler and show errors from all of them.
 # It is older than the one on a new Mac and refuses some expressions that compile here.
 # It is only unpacked, once for all worktrees. Nothing is installed, and Xcode and the system stay as they are.
 set -euo pipefail
@@ -36,27 +36,43 @@ else
     fi
 fi
 
-out=.build/swift-check
+root=$PWD
+out=$root/.build/swift-check
 rm -rf "$out/results"
 mkdir -p "$out/results"
 check() { # name, options, then what to do with its files
     local name=$1
     shift
     "$swiftc" -sdk "$sdk" -target arm64-apple-macosx14.0 -swift-version 6 -parse-as-library -enable-testing -package-name flowstate \
-        -module-cache-path "$out/cache" -I "$out" -I Zig/include -module-name "$name" "$@" Sources/"$name"/*.swift
+        -module-cache-path "$out/cache" -I "$out" -I "$root/Zig/include" -module-name "$name" "$@" "$root/Sources/$name"/*.swift
 }
-# What the other targets need to know of these two. An error inside a function does not get in the way.
+# Emit each dependency's declarations in one pass. A broken function body needn't block its callers.
 for name in Grain Flowstate; do
-    check "$name" -emit-module -emit-module-path "$out/$name.swiftmodule" -Xfrontend -experimental-skip-non-inlinable-function-bodies \
+    check "$name" -whole-module-optimization -emit-module -emit-module-path "$out/$name.swiftmodule" \
+        -Xfrontend -experimental-skip-non-inlinable-function-bodies \
         > "$out/results/$name-module" 2>&1 ||
         { cat "$out/results/$name-module"; echo "FAIL $name, so nothing that uses it could be checked" >&2; exit 1; }
 done
-# One file at a time, as SwiftPM does. A whole target at once misses errors that CI reports.
-failed=0
+# Keep SwiftPM's per-file checks. Actor isolation diagnostics run after type checking, in SIL.
+# With both modules available the four large targets can share the cores.
+jobs=$(( ($(sysctl -n hw.ncpu) + 3) / 4 ))
+names=() pids=()
 for folder in Sources/*/; do
     name=$(basename "$folder")
     [[ $name != WindowBench ]] || continue # needs the timing build, which CI does not make
-    check "$name" -enable-batch-mode -j "$(sysctl -n hw.ncpu)" -typecheck -Xfrontend -warn-long-expression-type-checking=300 > "$out/results/$name" 2>&1 || {
+    (
+        objects=$(mktemp -d "$out/$name.XXXXXX")
+        trap 'rm -rf "$objects"' EXIT
+        cd "$objects"
+        check "$name" -enable-batch-mode -j "$jobs" -c -Xfrontend -warn-long-expression-type-checking=300
+    ) > "$out/results/$name" 2>&1 &
+    names+=("$name")
+    pids+=("$!")
+done
+failed=0
+for i in "${!pids[@]}"; do
+    name=${names[i]}
+    wait "${pids[i]}" || {
         failed=1
         echo "FAIL $name"
         # Without the warnings, and each error once.
@@ -64,5 +80,5 @@ for folder in Sources/*/; do
     }
     grep -E ": warning: expression took [0-9]+ms to type-check" "$out/results/$name" || true
 done
-[[ $failed == 0 ]] && echo "PASS all Swift targets compile with Swift $version"
+[[ $failed == 0 ]] && echo "PASS all non-timing Swift targets compile with Swift $version"
 exit $failed
