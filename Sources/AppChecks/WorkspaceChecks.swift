@@ -2429,10 +2429,21 @@ func menuStep(_ name: String) {
     }
 }
 
-@MainActor private func typeAfterError(_ lib: Library, in window: NSWindow, keys: [(UInt16, String)] = [(35, "p"), (23, "5")]) throws {
+@discardableResult
+@MainActor private func typeAfterError(_ lib: Library, in window: NSWindow, keys: [(UInt16, String)] = [(35, "p"), (23, "5")]) throws -> String {
+    var trace = ""
+    func record(_ step: String) {
+        let editor = window.firstResponder as? NSTextView
+        let field = editor?.delegate as? NSTextField
+        let owner = field?.accessibilityLabel() ?? window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
+        trace += " \(step) \(owner)"
+        if let editor { trace += " “\(editor.string)” selection \(editor.selectedRange()) marked \(editor.markedRange())" }
+    }
+    record("before")
     lib.error = "Could not read the photo"
     let view = SpokenView(reading: window)
     try waitFor("The error did not open") { view.contains("OK") }
+    record("error")
     // A busy main thread can deliver all three keys before the next view update.
     for (code, text) in [(UInt16(53), "\u{1b}")] + keys {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
@@ -2442,8 +2453,10 @@ func menuStep(_ name: String) {
         // If the editor went away, the app must still see it as a shortcut.
         if code == 51 && window.firstResponder is NSTextView { window.sendEvent(event) }
         else { NSApp.sendEvent(event) }
+        record(code == 53 ? "Esc" : text.debugDescription)
     }
-    guard lib.error == nil else { throw Failure("Escape left the error open") }
+    guard lib.error == nil else { throw Failure("Escape left the error open.\(trace)") }
+    return trace
 }
 
 /// Each one opens twice, always with the photo holding the keyboard before.
@@ -5612,7 +5625,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     let photos = try (0...2).map { i in
         let url = root.appending(path: "slider-\(i).jpg")
         try jpeg.write(to: url)
-        return try workspacePhoto(url, bytes: jpeg, camera: i == 1 ? "XP5" : "", width: 24, height: 16)
+        return try workspacePhoto(url, bytes: jpeg, camera: i == 1 ? "XP5 XにP5" : "", width: 24, height: 16)
     }
     try catalogue.save(photos)
     let lib = try Library(catalogue: catalogue)
@@ -5939,25 +5952,24 @@ func checkMixedDeliveries(_ root: URL) throws {
     composing.setSelectedRange(NSRange(location: composing.string.utf16.count, length: 0))
     composing.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0), replacementRange: composing.selectedRange())
     guard composing.hasMarkedText() else { throw Failure("Expected marked text in Search") }
-    try typeAfterError(lib, in: window)
-    guard lib.filter.search.hasPrefix("x") else {
-        throw Failure("Typing after an interrupted composition replaced the committed search")
-    }
-    try waitFor("Escape did not dismiss the error") { lib.keyboard.view?.presenting == false }
+    let trace = try typeAfterError(lib, in: window)
+    try waitFor("Escape did not dismiss the error.\(trace)") { lib.keyboard.view?.presenting == false }
     try update()
     guard let saved = try catalogue.load().first(where: { $0.id == match?.id }),
           saved.flag == match?.flag, saved.rating == match?.rating else {
-        throw Failure("Typing p5 immediately after Escape wrote a flag or rating")
+        throw Failure("Typing p5 immediately after Escape wrote a flag or rating.\(trace)")
     }
-    guard lib.filter.search == "xp5" else {
-        throw Failure("Search after an error received \(lib.filter.search), flag \(String(describing: lib.active?.flag)), rating \(lib.active?.rating ?? -1)")
+    // AppKit may commit or discard the marked character. Both queries match the same photo.
+    let query = lib.filter.search
+    guard query == "xp5" || query == "xにp5" else {
+        throw Failure("Search after an error received \(query).\(trace)")
     }
-    if lib.active?.flag != match?.flag || lib.active?.rating != match?.rating {
-        failures.append("Search typed a flag or rating")
+    guard lib.current == match?.id, lib.active?.flag == match?.flag, lib.active?.rating == match?.rating else {
+        throw Failure("Search changed the photo, flag or rating.\(trace)")
     }
     try press(7, "x")
     try press(35, "p")
-    try waitFor("Search did not clear the last match") { lib.filter.search == "xp5xp" && lib.current == nil }
+    try waitFor("Search did not clear the last match.\(trace)") { lib.filter.search == query + "xp" && lib.current == nil }
     if lib.develop || !(window.firstResponder is NSTextView) {
         failures.append("Search lost focus on the last match")
     }

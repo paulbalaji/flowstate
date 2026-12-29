@@ -495,13 +495,6 @@ struct Workspace: View {
             if sliderFocused == true, !lib.presenting { photoTakesKeys() }
         }
         .onChange(of: lib.keyboard.photoAsked) { photoTakesKeys() }
-        .onChange(of: lib.error != nil) {
-            // Cancel just the unfinished composition, as when AppKit ends an edit.
-            if lib.error != nil, let editor = lib.keyboard.view?.window?.firstResponder as? NSTextView, editor.hasMarkedText() {
-                editor.insertText("", replacementRange: editor.markedRange())
-                editor.inputContext?.discardMarkedText()
-            }
-        }
         // An error leaves the keyboard where it was. Only closing a panel
         // returns it to the photo, even when the error closes at the same time.
         .onChange(of: lib.question || lib.sheet != nil) { _, presented in
