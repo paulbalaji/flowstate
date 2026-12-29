@@ -437,7 +437,7 @@ For edited RAWs, Grid uses Develop's Metal preview to make the 2,048 px picture 
 From 24 GiB, once tiles have waited for stillness, Grid can overlap as many RAW reads as the reduced frame cache holds. Each read needs its own place in the photo budget. Even an admitted tile yields to the canvas before opening a RAW and after an overlapping read. A decode already in progress finishes before checking cancellation.
 A saved reduction may still need the original for noise reduction. These later reads share the same places so they can overlap the next reduction.
 Once the camera frame is ready, Grid finishes the full-size rendering outside the queue that prepares the next photo. Each tile keeps its photo reservation until resizing finishes.
-From 24 GiB, a RAW that waited for stillness can use the three JPEG readers for previews once Metal is ready. The first tiles avoid competing for the CPU during shader compilation.
+From 24 GiB, a RAW that queued behind the first group can use the three JPEG readers for previews once Metal is ready. The first tiles avoid competing for the CPU during shader compilation. Each reader holds the prepared reduction through drawing so that cache eviction cannot change the picture.
 On smaller Macs and under memory pressure, Grid opens one RAW at a time. A full queue waits. No Grid decode on this queue runs on the canvas actor.
 Develop keeps its place in the shared photo budget for 200 ms after drawing. This holds new background work between slider frames, including refinements that were already waiting. Saved tiles can still appear.
 

@@ -610,12 +610,14 @@ package actor EngineQueue {
 
     // Finish a tile that has already waited for stillness while we have
     // the original. Never hold it across the delay or evict Develop's.
-    func prepareThumbnail(_ photo: Photo, imaging: Imaging, refine: Bool) async throws -> CGImage? {
+    func prepareThumbnail(_ photo: Photo, imaging: Imaging, refine: Bool) async throws -> (EngineFrame?, CGImage?) {
         try await yieldToScreen()
-        guard let original = try await reduce(photo, keep: false, grid: imaging, refine: refine).original,
+        let result = try await reduce(photo, keep: false, grid: imaging, refine: refine)
+        let prepared = frame(photo)
+        guard let original = result.original,
               photo.edits != photo.initialEdits, !photo.pendingBalance, photo.edits.masks?.book == nil,
-              let fit = try await gridFit(photo, original, imaging) else { return nil }
-        return try imaging.gridImage(fit)
+              let fit = try await gridFit(photo, original, imaging) else { return (prepared, nil) }
+        return (prepared, try imaging.gridImage(fit))
     }
 
     // A saved reduction can still need the full RAW for a noisy photo.
@@ -821,11 +823,11 @@ extension Imaging {
         }
     }
 
-    package nonisolated func needsFit(_ photo: Photo) -> Bool {
+    package nonisolated func needsFit(_ photo: Photo, prepared: EngineFrame? = nil) -> Bool {
         guard photo.edits.masks?.needsOriginal != true, !photo.needsDetails, !photo.pendingBalance else { return false }
         if photo.needsCropFit { return true }
         guard photo.isRaw else { return false }
-        return engine.frame(photo)?.needsFit ?? sg_raw_needs_fit(nil, photo.cameraSettings.iso ?? 0)
+        return (prepared ?? engine.frame(photo))?.needsFit ?? sg_raw_needs_fit(nil, photo.cameraSettings.iso ?? 0)
     }
 
     package func settledCanvas(_ photo: Photo, over base: CanvasFrame, main: Bool) async throws -> CanvasFrame? {
@@ -932,7 +934,7 @@ extension Imaging {
     }
 
     // A batch edit may reach the grid before a photo has opened in Develop.
-    func engineProxyPreview(_ photo: Photo, edge: Int, geometryOnly: Bool) throws -> CGImage? {
+    func engineProxyPreview(_ photo: Photo, edge: Int, geometryOnly: Bool, prepared reduction: EngineFrame?) throws -> CGImage? {
         guard let own = loupeProxy(photo), let ready = engineProxy(photo) else { return nil }
         let edits = photo.edits, loupe = edge == 2048
         let proxyEdge = edits.needsDetail ? 2048 : edge
@@ -942,7 +944,7 @@ extension Imaging {
         var proxy = Self.read(loupe ? own : ready, edge: proxyEdge)
         if proxy != nil { show(loupe ? own : ready, for: photo) }
         if proxy == nil {
-            let frame: EngineFrame, prepared = engine.frame(photo)
+            let frame: EngineFrame, prepared = reduction ?? engine.frame(photo)
             if let prepared {
                 frame = prepared
             } else {

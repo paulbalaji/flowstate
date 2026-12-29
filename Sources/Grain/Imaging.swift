@@ -250,7 +250,8 @@ package actor Imaging {
             keepTile(preview, for: photo, drawn: false)
             return preview
         }
-        if drawingThumbnails == EngineQueue.limit {
+        let queued = drawingThumbnails == EngineQueue.limit
+        if queued {
             await withCheckedContinuation { waitingThumbnails.append($0) }
         } else {
             drawingThumbnails += 1
@@ -274,7 +275,7 @@ package actor Imaging {
         let preview: Preview
         // Once the first tiles have had their turn, overlap RAW proxy
         // encoding and resizing using the same readers as JPEGs.
-        let parallel = photo.isRaw ? refine && memory >= 24 << 30 && sg_metal_ready()
+        let parallel = photo.isRaw ? queued && memory >= 24 << 30 && sg_metal_ready()
                                    : ["jpg", "jpeg"].contains(photo.url.pathExtension.lowercased())
         if parallel {
             if tileReaders.count < 3 { tileReaders.append(previewReader()) }
@@ -394,22 +395,26 @@ package actor Imaging {
 
     private func loadThumbnail(_ photo: Photo, refine: Bool) async throws -> Preview {
         try Task.checkCancellation()
+        // Keep the reduction until the proxy is drawn. The next tiles can
+        // evict it from the shared cache while this reader is busy.
+        var prepared = photo.isRaw ? engine.frame(photo) : nil
         var tile: CGImage?
         // A cold edit can reach the filmstrip and the canvas together. Share
         // their reduction without evicting a different photo's native detail.
         // A RAW drawn before is drawn again rather than showing the camera's picture.
-        if photo.isRaw, !hasEngineFrame(photo),
+        if photo.isRaw, prepared == nil,
            try photo.edits != photo.initialEdits || !Self.exists(file(Self.key(photo, "embedded"))) ||
                Self.exists(beforeLamps(Self.engineKey(photo))),
-           !showsProfile(photo) {
-            tile = try await engine.prepareThumbnail(photo, imaging: self, refine: refine)
+           !Self.exists(engineProxy(photo)) {
+            (prepared, tile) = try await engine.prepareThumbnail(photo, imaging: self, refine: refine)
         }
         // Keep the usual saved picture when the drive goes away.
-        let preview = try load(photo, edge: 640)
+        let preview = try load(photo, edge: 640, prepared: prepared)
         guard preview.source == .rendered else { return preview }
         if let tile { return settle(Preview(tile), for: photo) }
         // Only a picture with exactly these edits stays in memory.
-        return !needsFit(photo) && cachedThumbnail(photo) != nil ? settle(preview, for: photo) : preview
+        guard !needsFit(photo, prepared: prepared), cachedThumbnail(photo) != nil else { return preview }
+        return settle(preview, for: photo)
     }
 
     private nonisolated func gridPreview(_ photo: Photo) throws -> Preview? {
@@ -1103,8 +1108,12 @@ package actor Imaging {
     }
 
     package func load(_ photo: Photo, edge: Int, original: Bool = false, geometryOnly: Bool = false) throws -> Preview {
+        try load(photo, edge: edge, original: original, geometryOnly: geometryOnly, prepared: nil)
+    }
+
+    private func load(_ photo: Photo, edge: Int, original: Bool = false, geometryOnly: Bool = false, prepared: EngineFrame?) throws -> Preview {
         do {
-            let result = try renderPreview(photo, edge: edge, original: original, geometryOnly: geometryOnly)
+            let result = try renderPreview(photo, edge: edge, original: original, geometryOnly: geometryOnly, prepared: prepared)
             unreadable.withLock { _ = $0.remove(photo.id) }
             return result
         } catch {
@@ -1135,7 +1144,7 @@ package actor Imaging {
         }
     }
 
-    private func renderPreview(_ photo: Photo, edge: Int, original: Bool, geometryOnly: Bool) throws -> Preview {
+    private func renderPreview(_ photo: Photo, edge: Int, original: Bool, geometryOnly: Bool, prepared: EngineFrame?) throws -> Preview {
         try Task.checkCancellation()
         var photo = photo
         if original { photo.edits = photo.initialEdits }
@@ -1145,7 +1154,7 @@ package actor Imaging {
         let display = !geometryOnly && (edge == 640 || edge == 512 || edge == 2048)
         if let reason = engineFailure(photo) { throw Failure(reason) }
         if photo.pendingBalance {
-            if let frame = engine.frame(photo) {
+            if let frame = prepared ?? engine.frame(photo) {
                 photo.resolveBalance(frame.asShotWhite)
             } else if let stamp = try? FileStamp(photo.url), !stamp.placeholder {
                 let frame = try EngineFrame(Self.verifiedOriginal(photo)).preview(photo.edits)
@@ -1182,21 +1191,22 @@ package actor Imaging {
             if photo.isRaw {
                 // Grid after Apply needs the same RAW adjustments as Try, even with a saved default.
                 if edge == 640, !geometryOnly, edits.masks?.changesExposure == true {
-                    if let frame = engine.frame(photo) { return try develop(frame, edits: edits, edge: edge) }
+                    if let frame = prepared ?? engine.frame(photo) { return try develop(frame, edits: edits, edge: edge) }
                     if let stamp = try? FileStamp(photo.url), !stamp.placeholder {
                         return try develop(tileOriginal(photo).repaired(edits.repairs), edits: edits, edge: edge)
                     }
                     cacheable = false
                     outdated = true
                 }
-                if photo.needsRawPreview(edge: edge), let frame = engine.frame(photo) {
+                if photo.needsRawPreview(edge: edge), let frame = prepared ?? engine.frame(photo) {
                     return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
                 }
                 if photo.needsRawPreview(edge: edge) { cacheable = false }
                 // As in the grid, an earlier picture only stands in while the original is away.
                 let key = try Self.engineKey(photo)
                 if savedFile(key, of: photo) != file(key) { cacheable = false }
-                if !photo.pendingBalance, let image = try engineProxyPreview(photo, edge: edge, geometryOnly: geometryOnly) { return image }
+                if !photo.pendingBalance,
+                   let image = try engineProxyPreview(photo, edge: edge, geometryOnly: geometryOnly, prepared: prepared) { return image }
                 // A proxy with a different white or mix can only stand in until preparation finishes.
                 cacheable = false
                 if !geometryOnly, let saved = try finishedPreview(photo, edge: edge) {
