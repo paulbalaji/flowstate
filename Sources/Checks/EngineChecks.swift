@@ -891,6 +891,16 @@ extension Checks {
             let mean = try difference(preview, exported)
             let label = "\(name) \(profile.title) at \(exposure) EV, \(white.map { "\($0.temperature) K and tint \($0.tint)" } ?? "As Shot"), \(["no other control", "several controls", "several controls and Sharpening", "every control"][stack])"
             print("Export against preview \(label): mean \(mean.size), shift \(mean.shift) of 255")
+            // Keep the quick preview measurements for drags, but also check what stays on screen.
+            if max(photo.width, photo.height) > 2048, stack >= 2 || (noisy && white?.temperature == 2000) {
+                let first = try await engine.canvas(photo, revision: 0)
+                guard engine.needsFit(photo, canvas: true),
+                      let fit = try await engine.settledCanvas(photo, over: first, main: true) else {
+                    throw Failure("No settled Fit for \(label)")
+                }
+                let final = try difference(fit.image(), exported)
+                try expect(matches(final, .ordinary), "\(label) settled Fit matches export (mean \(final.size), shift \(final.shift))")
+            }
             // The preview is reduced before the tone curve and the export after it.
             // Fine contrast differs a little. The brightness as a whole must not.
             let limit: Drift = switch stack {
