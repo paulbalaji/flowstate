@@ -12,7 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - With Colour Noise on, skin and cloth have fewer coloured patches in RAW photos taken at very high ISO. Black hair and clothing look less purple. Faint colours no longer change abruptly just above ISO 1600. At 100%, the colour stays in place as you drag the slider.
 - Lowering Exposure in Basic or a mask deepens mid-tones and keeps more colour in bright skies on JPEG, HEIC, PNG and TIFF photos.
-- **After update** lists affected photos and virtual copies. RAW photos join the list as flowstate checks their noise. Reconnect missing originals to refresh their saved pictures.
+- **After update** immediately lists photos and virtual copies that may look slightly different, even when their drive is away. For RAW photos with Colour Noise on, it uses ISO 6,400 as a guide.
+- iPhone ProRAW photos edited before 0.10.0 now use the new Colour profile and will look different. Your adjustments and snapshots stay as you set them. Open a copy of the backup with your previous version of flowstate to see the old colours.
 - Full-size RAW exports can finish sooner and use less memory.
 
 ## [0.10.0] - 2026-12-29

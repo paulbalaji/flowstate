@@ -22,7 +22,7 @@ final class RawPreviews: Sendable {
     // precede reduction. No paths or photography metadata in the filename.
     private func checksum(_ photo: Photo, _ stamp: FileStamp, _ bytes: Data) -> SHA256.Digest {
         let c = photo.edits.rawColour
-        let key = "\(photo.digest) \(photo.previewVersion) \(c.amount.bitPattern) \(c.detail.bitPattern) \(c.smoothness.bitPattern) " +
+        let key = "\(photo.digest) \(photo.renderingVersion) \(c.amount.bitPattern) \(c.detail.bitPattern) \(c.smoothness.bitPattern) " +
             "\(stamp.identity.device) \(stamp.identity.inode) \(stamp.size) \(stamp.seconds) \(stamp.nanos) \(stamp.changeSeconds) \(stamp.changeNanos)"
         var hash = SHA256()
         if photo.rawDecoder == "raw3" { hash.update(data: Data(photo.rawDecoder.utf8)) }
@@ -34,13 +34,6 @@ final class RawPreviews: Sendable {
     private func file(_ photo: Photo) -> URL? {
         guard photo.edits.masks?.incomplete != true, photo.digest.utf8.count == 64, photo.digest.allSatisfy(\.isHexDigit) else { return nil }
         return folder.appending(path: photo.digest + ".frame")
-    }
-
-    func phoneColour(_ photo: Photo) -> Bool? {
-        guard let url = file(photo), FileManager.default.fileExists(atPath: url.path),
-              let stamp = try? FileStamp(photo.url), let frame = read(photo, stamp: stamp) else { return nil }
-        let result = sg_stored_proraw_colour(frame.handle)
-        return result < 0 ? nil : result == 1
     }
 
     func read(_ photo: Photo, stamp: FileStamp) -> EngineFrame? {
@@ -60,10 +53,6 @@ final class RawPreviews: Sendable {
         }
         guard decoded == count, available, let frame = EngineFrame(restoring: &buffer, size: count, colour: photo.edits.rawColour),
               (try? FileStamp(photo.url)) == stamp else { return nil }
-        if photo.pendingPhoneColour {
-            let result = sg_stored_proraw_colour(frame.handle)
-            if result >= 0 { OriginalAudit.PhoneColour(digest: photo.digest, available: result == 1).publish() }
-        }
         return frame
     }
 

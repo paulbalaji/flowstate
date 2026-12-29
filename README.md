@@ -69,7 +69,7 @@ In our [0.3.0 comparisons](https://github.com/paulbalaji/flowstate/blob/v0.3.0/R
 
 iPhone 18 Pro RAWs saved with JPEG XL no longer turn nearly black as they did in 0.8.1. flowstate redraws previews for all RAWs from this phone once. While the original is offline, flowstate keeps a saved preview of your edits. For an unedited photo, it uses the camera thumbnail if available.
 
-From 0.10.0, unedited iPhone 18 Pro ProRAW photos use the phone’s tone curve and half its local brightness adjustment. **Before** and **Reset** show this new starting point. Existing edits and snapshots keep their colours. Auto tone, Auto white balance and the eyedropper use the starting point of the photo you’re editing. The Profile row marks the earlier colours with **(earlier)**. Choose **Colour** there to change the starting point and keep the rest of your edits. Undo takes you back. Previous, Copy, Paste, Sync, Auto Sync and presets leave each recipient’s starting point alone.
+In 0.10.0, unedited iPhone 18 Pro ProRAW photos use the phone’s tone curve and half its local brightness adjustment. In the next release the same profile applies to earlier edits and snapshots. Their colours will change, but your adjustments stay as you set them.
 
 On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. For Bayer DNGs, flowstate skips optional lens corrections it cannot apply and keeps the others. If a required correction is unavailable, flowstate explains why the photo cannot open. Front camera files and colour accuracy on the newer file types remain unverified.
 
@@ -275,11 +275,11 @@ If the earlier file is read-only, flowstate leaves it in place. Work in **Photos
 
 Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v7 …**. To go back to 0.9.0, open a copy of the **before v7** backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
 
-In the next release, projects from 0.9.0 and 0.10.0 will update in one step, with one **before v8** backup. **After update** lists darkened JPEG, HEIC, PNG and TIFF photos. RAW photos join the list as flowstate checks which ones use the new Colour Noise correction. Each virtual copy keeps its own settings. Reconnect missing originals to finish the check.
+In the next release, projects from 0.9.0 and 0.10.0 will update in one step, with one **before v8** backup. **After update** lists darkened JPEG, HEIC, PNG and TIFF photos and RAW photos with Colour Noise on at ISO 6,400 or higher. This estimate can include photos that barely change and miss others, especially when ISO is unknown. The list is ready even if the drive is away. Each virtual copy counts separately.
 
 If the update is interrupted, flowstate reuses the backup only if the project still matches it. The notice returns until you dismiss it. The review follows moved originals and keeps the remaining photos if you remove one. **Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists photos that may look different after the update, such as RAW photos with a Follow edges stroke and colour noise reduction or Heal. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
 
-For iPhone 18 Pro, **After update** lists unedited ProRAW photos with a supported colour map. If an older project doesn’t identify the file type, flowstate checks it when it next reads the original. Bayer DNGs keep their colours.
+**After update** also lists iPhone ProRAW photos that used the previous Colour profile, including those with a snapshot that used it. Projects from before 0.10.0 can include Bayer DNGs in this list because they didn’t record the difference. To see the old colours, open a copy of the backup in your previous version of flowstate.
 
 **Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the project or quit flowstate. Offline and unsupported RAW photos keep any saved previews with a warning. For an offline JPEG with brush strokes, Loupe can also show the smaller saved picture from Grid. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
 

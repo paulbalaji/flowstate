@@ -262,37 +262,11 @@ package actor Imaging {
         Imaging(previews: previews, memory: memory, saved: saved, sharing: self)
     }
 
-    // Grid and the upgrade review may reach the same original together.
-    // Share the measurement across its copies, never the full native frame.
-    private var measuringShadows = [String: Task<UInt8?, Never>]()
-    private var shadowLimits = [String: UInt8]()
-
-    @concurrent private nonisolated func measureShadows(_ photo: Photo) async -> UInt8? {
-        guard !(await originalIsAway(photo)) else { return nil }
-        return try? await withPhoto(photo, .preview) {
-            let source = try EngineFrame(await Self.verifiedOriginal(photo))
-            return sg_raw_shadow_limit(source.handle)
-        }
-    }
-
-    package func shadowLimit(_ photo: Photo) async -> UInt8? {
-        if let limit = shadowLimits[photo.digest] { return limit }
-        if let pending = measuringShadows[photo.digest] { return await pending.value }
-        guard !Task.isCancelled, !photo.needsDetails else { return nil }
-        let task = Task { await measureShadows(photo) }
-        measuringShadows[photo.digest] = task
-        let result = await task.value
-        measuringShadows[photo.digest] = nil
-        shadowLimits[photo.digest] = result
-        return result
-    }
-
     // Count requests only to choose a reader. PhotoBudget owns admission.
     private var drawingThumbnails = 0
 
     package func thumbnail(_ photo: Photo, settle: ContinuousClock.Instant? = nil) async throws -> Preview {
-        var photo = photo.needsDetails ? try await admitReference(photo, priority: .grid).restoringChanges(from: photo) : photo
-        if photo.pendingShadows { photo.shadowLimit = await shadowLimit(photo) }
+        let photo = photo.needsDetails ? try await admitReference(photo, priority: .grid).restoringChanges(from: photo) : photo
         if let preview = try await readyThumbnail(photo) {
             keepTile(preview, for: photo, drawn: false)
             return preview
@@ -506,7 +480,7 @@ package actor Imaging {
         } else {
             decoder = picture == "embedded" ? "image" : "linear"
         }
-        return PreviewKey(digest: photo.digest, version: photo.previewVersion, decoder: decoder, picture: picture)
+        return PreviewKey(digest: photo.digest, version: photo.renderingVersion, decoder: decoder, picture: picture)
     }
 
     // The picture every preview starts from: this photo's version without edits.
@@ -1157,12 +1131,6 @@ package actor Imaging {
                 prior.rendering?.version = $0.version
                 return self.engineProxy(prior).flatMap { Self.read($0, edge: proxyEdge) }
             }.first
-        }
-        // A version 6 file was keyed before the saved edit acquired its
-        // ProRAW response. Try that exact picture before the unedited one.
-        if let previous = photo.beforeProRAWColour {
-            if !geometryOnly, let saved = try await finishedPreview(previous, edge: edge) { return saved.image }
-            if let image = proxy(previous.edits) { return try developProxy(image, photo: photo, edge: edge, geometryOnly: geometryOnly) }
         }
         if let image = proxy(photo.edits) { return try developProxy(image, photo: photo, edge: edge, geometryOnly: geometryOnly) }
         // Import saved the As Shot picture even if this copy was edited later.

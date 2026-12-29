@@ -1020,22 +1020,6 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     guard replaced.photos.map(\.digest) == [replacement.digest], replaced.upgrade?.slots == [] else {
         throw Failure("After update includes a different photo added at the removed photo’s path")
     }
-
-    // Verification can be saved after the notice, even by a build that does not know about it.
-    let late = root.appending(path: "LatePhone.flowstate")
-    var phone = try workspacePhoto(root.appending(path: "later.dng"), bytes: Data([3]), camera: "iPhone 18 Pro", version: 6)
-    phone.edits = phone.initialEdits
-    try Catalogue.project(late, cache: root, create: true, rendering: 6).save([phone])
-    let db = try Catalogue.project(late, cache: root)
-    guard var pending = try db.loadUpdated().first, pending.pendingPhoneColour, db.upgrade?.count == 0 else {
-        throw Failure("Expected an unverified phone photo")
-    }
-    pending.resolveColour(true)
-    try db.save([pending])
-    let verified = try Library(catalogue: Catalogue.project(late, cache: root))
-    guard verified.upgrade?.slots == [0], verified.upgrade?.changedRAW[phone.displayCamera] == 1 else {
-        throw Failure("Lost the verified ProRAW from After update")
-    }
 }
 
 @MainActor private func checkUpdatedPhotos(_ root: URL) throws {

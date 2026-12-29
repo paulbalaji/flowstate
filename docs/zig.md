@@ -59,11 +59,11 @@ A covered window can finish a frame before Metal can show it. Fit and Navigator 
 
 Two differences aren't listed: JPEGs decode up to 2 levels differently since 0.4.0, and the project doesn't record transparency.
 
-Version 7 keeps the earlier Colour response on edited ProRAW photos and their saved snapshots. A verified older reduction can rule out Bayer for the Colour change. A linear reduction without a map needs the original, so After update waits for the next verified read and uses the edits saved at upgrade. The choice follows the edits through Undo and virtual copies. It isn’t a setting that Paste or Sync can send. Metering, mask guides and previews start from the response saved with the edit, even when they strip out the adjustments. Before and Reset start fresh. The version alone invalidates saved pictures and reductions. Linear ProRAW reductions now carry the curve, map and any quarter turn already applied to the pixels.
+Version 8 uses one Colour profile for ProRAW. The upgrade reads the version 7 marker on edits and snapshots once for the review, then drops it. Before version 7 the project couldn’t distinguish Bayer from ProRAW, so the review includes both. All adjustments stay unchanged.
 
 Version 8 lists finished pictures with negative Exposure in Basic or across masks with the same selection. Matching masks that cancel out are skipped even when the drive is offline. Earlier versions darkened bright skies by the same factor as shadows.
 
-The same version checks RAW Colour Noise against the signed shadow grid on the verified native frame. ISO and saved reductions cannot tell whether that grid exists. Grid and the update review share a check per digest. The project saves the highest unaffected amount and applies it to the edits at upgrade, including copies and offline originals checked later. Unchanged v6 and v7 previews keep their names. Add further 0.11.0 changes to `changesInEight` so the review and saved pictures agree.
+For RAW photos with Colour Noise on, ISO 6,400 is the first sensitivity in the sample to cross the review threshold above. The review skips unknown ISO. Using the saved ISO makes the list available offline but can miss changes. Every preview and reduction therefore uses the new version when redrawn. The list and backup need no original.
 
 ### Saved previews
 

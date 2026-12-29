@@ -96,7 +96,7 @@ struct HealCanvas: View {
     }
 
     private var guideStart: Edits {
-        var start = photo.edits.withoutAdjustments
+        var start = Edits()
         start.profile = photo.edits.profile
         return start
     }

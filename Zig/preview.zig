@@ -2622,7 +2622,7 @@ test "ProRAW gain follows sensor coordinates through Metal, masks and saved rota
         var input: [*]f32 = undefined;
         const canvas = sg_preview_prepare(w / 2, h / 2, w, &.{ .frame = small }, &input) orelse return error.Metal;
         defer sg_preview_release(canvas);
-        for ([_]raw.Settings{ .{}, .{ .earlier_colour = true }, .{ .exposure_ev = 1.5, .develop = &.{ .masks = &mask } } }) |options| {
+        for ([_]raw.Settings{ .{}, .{ .exposure_ev = 1.5, .develop = &.{ .masks = &mask } } }) |options| {
             var expected: [w * h]sdr.Linear = undefined;
             try t.expectEqual(0, raw.sg_raw_profile_linear(&frame, 1, &expected, expected.len * 3, &options));
             try profileNative(&frame, options, output);

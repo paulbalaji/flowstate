@@ -71,8 +71,6 @@ typedef struct {
 #define SG_RAW_GRAPHICS_FAILURE 14
 int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, const sg_raw_input *options, sg_raw_frame **out,
                        size_t *width, size_t *height);
-// Colour Noise must exceed this amount for the RAW colour changes in version 8 to apply.
-uint8_t sg_raw_shadow_limit(const sg_raw_frame *source);
 // Filter native colour before reducing or rendering. Keep source alive until
 // sg_raw_release(*out). Pass zero chroma in subsequent Develop settings.
 int32_t sg_raw_colour(const sg_raw_frame *source, float amount, float detail, float smoothness, sg_raw_frame **out);
@@ -117,7 +115,6 @@ typedef struct {
     double tint;
     bool monochrome;
     bool custom_white;
-    bool earlier_colour; // Keep the starting point of existing ProRAW edits.
     const sg_develop_settings *develop; // NULL for no further edits
     // Asked between Develop stages on the calling thread. NULL never cancels.
     // True makes the render return 9. Discard its output.
@@ -204,9 +201,6 @@ enum { SG_COLOUR = 1, SG_MONOCHROME = 2 };
 int32_t sg_raw_profile(const sg_raw_frame *frame, int32_t selection,
                        uint16_t *rgba, size_t width, size_t height,
                        const sg_raw_settings *settings);
-// 1 for a usable Apple map, 0 for an unchanged file, -1 when undecided.
-int32_t sg_proraw_colour(const uint8_t *bytes, size_t len);
-int32_t sg_stored_proraw_colour(const sg_raw_frame *frame);
 // Check potential candidates again with the decoded frame.
 bool sg_raw_needs_fit(const sg_raw_frame *frame, double iso);
 // Same render before delivery with dimension-preserving settings.

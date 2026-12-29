@@ -580,7 +580,7 @@ final class Library {
         guard develop, !before, !toolOpen, !presenting, draft == nil, keyboard.drag == nil, heldPanel == nil,
               var photo = active, canEdit(photo) else { return }
         switch choice {
-        case .profile(let profile): photo.edits.chosenProfile = profile
+        case .profile(let profile): photo.edits.profile = profile
         case .grain(let type): photo.edits.grainType = type
         case .preset(let preset):
             let own = photo.edits
@@ -897,31 +897,6 @@ final class Library {
         send(.grid)
         clearFilters()
         scope = .updated
-    }
-
-    // Verify one original at a time, including after a drive returns.
-    // A copy may have changed or disappeared while the read was in flight.
-    func resolveShadows() async throws {
-        let pending = Dictionary(grouping: photos.filter(\.pendingShadows), by: \.digest)
-        for (digest, copies) in pending {
-            try Task.checkCancellation()
-            guard !closed, canUpdateOriginals || upgrade != nil else { return }
-            guard let photo = copies.first, let limit = await viewer.shadowLimit(photo) else { continue }
-            try Task.checkCancellation()
-            guard !closed, canUpdateOriginals || upgrade != nil else { return }
-            let slots = copies.compactMap { model.find($0.id) }.filter { photos[$0].digest == digest && photos[$0].pendingShadows }
-            guard !slots.isEmpty else { continue }
-            let changes = updated(slots) { $0.shadowLimit = limit }
-            try catalogue.save(changes)
-            for (slot, photo) in zip(slots, changes) {
-                photos[slot] = photo
-                if photo.changedShadows {
-                    model.updated.insert(slot)
-                    upgrade?.include(photo, at: slot)
-                }
-            }
-            index(changed: slots)
-        }
     }
 
     private func resolveBalances(for digest: String) throws {
@@ -1613,21 +1588,6 @@ final class Library {
     }
 
     @ObservationIgnored private(set) lazy var orientations = OrientationReader { [weak self] in self?.take($0) }
-
-    func applyPhoneColour(_ update: OriginalAudit.PhoneColour) throws {
-        let slots = photos.indices.filter { photos[$0].digest == update.digest && photos[$0].pendingPhoneColour }
-        guard !slots.isEmpty else { return }
-        let changes = updated(slots) { $0.resolveColour(update.available) }
-        try catalogue.save(changes)
-        for (slot, photo) in zip(slots, changes) {
-            photos[slot] = photo
-            if photo.changedPhoneColour {
-                model.updated.insert(slot)
-                upgrade?.include(photo, at: slot)
-            }
-        }
-        index(changed: slots)
-    }
 
     func applyOrientation(_ update: OriginalAudit.Orientation) throws {
         var slots = unorientedCopies[update.url] ?? []

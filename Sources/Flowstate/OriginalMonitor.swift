@@ -41,7 +41,6 @@ extension Library {
     private var watch: Task<Void, Never>?
     private var baseline: NSObjectProtocol?
     private var orientation: NSObjectProtocol?
-    private var colour: NSObjectProtocol?
     private var task: Task<Void, Never>?
     private var pending = false
     private var force = false
@@ -51,14 +50,6 @@ extension Library {
         self.receipts = receipts
         discovery = FolderDiscovery(excluding: library.catalogue.previews)
         audit = OriginalAudit(cache: library.catalogue.previews, project: library.catalogue.file, receipts: receipts)
-        colour = NotificationCenter.default.addObserver(forName: OriginalAudit.PhoneColour.verified, object: nil, queue: nil) { [weak self] note in
-            guard let update = note.object as? OriginalAudit.PhoneColour else { return }
-            Task { @MainActor in
-                guard let library = self?.library, library.monitor === self else { return }
-                do { try library.applyPhoneColour(update) }
-                catch { library.error = error.localizedDescription }
-            }
-        }
         orientation = NotificationCenter.default.addObserver(forName: OriginalAudit.Orientation.verified, object: nil, queue: nil) { [weak self] note in
             guard let update = note.object as? OriginalAudit.Orientation else { return }
             Task { @MainActor in
@@ -91,7 +82,6 @@ extension Library {
 
     func stop() {
         if let baseline { NotificationCenter.default.removeObserver(baseline) }
-        if let colour { NotificationCenter.default.removeObserver(colour) }
         if let orientation { NotificationCenter.default.removeObserver(orientation) }
         watch?.cancel()
         Task { [events] in await events.stop() }
@@ -164,20 +154,7 @@ extension Library {
 
     func resume() {
         resumeDiscovery()
-        guard pending, task == nil, let library else { return }
-        // The review can fill in while the update notice is on screen.
-        // Other catalogue work waits until it has been dismissed.
-        if library.upgrade != nil {
-            task = Task(priority: .utility) { [weak self, weak library] in
-                do { try await library?.resolveShadows() }
-                catch { if !Task.isCancelled { library?.error = error.localizedDescription } }
-                guard let self, !Task.isCancelled else { return }
-                task = nil
-                if library?.upgrade == nil { resume() }
-            }
-            return
-        }
-        guard library.canUpdateOriginals else { return }
+        guard pending, task == nil, let library, library.canUpdateOriginals else { return }
         pending = false
         let verifyAll = force
         force = false
@@ -194,7 +171,6 @@ extension Library {
                     let changed = try library.applyDNGUpdates(updates)
                     library.showOriginalIssues(issues)
                     try await library.resolveBalances()
-                    try await library.resolveShadows()
                     if changed {
                         library.status = "Metadata changed outside flowstate. Your edits are unchanged."
                     } else if verifyAll {

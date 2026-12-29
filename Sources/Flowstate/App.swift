@@ -402,7 +402,7 @@ struct Workspace: View {
                                     Text("Estimates based on camera and file type").foregroundStyle(Color.quietInk)
                                 }
                                 let changed = change.changedRAW.values.reduce(0, +)
-                                Text("\(changed) RAW photo\(changed == 1 ? "" : "s") may look different.")
+                                Text("\(changed) RAW photo\(changed == 1 ? "" : "s")")
                                 cameraCounts(change.changedRAW)
                                 if !change.rawReview.isEmpty {
                                     let uncertain = change.rawReview.count
@@ -411,13 +411,13 @@ struct Workspace: View {
                                 }
                             }
                             if change.count > 0 {
-                                Text("Review affected photos in **After update** until you close this project or quit flowstate.")
+                                Text("Until you close this project, **After update** lists photos that may look slightly different.")
+                                if change.changedRAW["iPhone 18 Pro"] != nil {
+                                    Text("iPhone ProRAW photos edited before 0.10.0 now use the new Colour profile and will look different.")
+                                }
                             }
                             if change.previous < 5 {
                                 Text("Photos with Distortion or Transform may crop in slightly to fill the frame. Check their edges.")
-                            }
-                            if change.checkingShadows {
-                                Text("RAW photos join **After update** as flowstate checks their noise. Reconnect missing originals to finish.")
                             }
                             Text(change.backup.lastPathComponent).font(.fileName(Style.body)).textSelection(.enabled)
                             Text("Older versions can’t open this project now. To go back, open a copy of the backup with your previous version of flowstate.")

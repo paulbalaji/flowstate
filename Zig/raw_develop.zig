@@ -522,14 +522,6 @@ pub export fn sg_raw_camera(frame: *const Prepared) [*:0]const u8 {
     return @tagName(frame.model);
 }
 
-// The wider colour pass also reaches originals without signed shadow cells.
-// Below the normal visibility floor only amounts above the default act.
-pub export fn sg_raw_shadow_limit(src: *const Prepared) u8 {
-    const cal = if (src.chroma_calibration) |*value| value else return 100;
-    if (cal.shadows.len == 0 and cal.jointStrength() == 0) return 100;
-    return if (cal.parameters(src.width, src.height, &.{ .chroma = 25 }) != null) 0 else 25;
-}
-
 // Borrow the immutable native frame. The optional new plane is the only
 // extra storage. Both profiles and the preview reduce from this same grid.
 pub export fn sg_raw_colour(src: *const Prepared, amount: f32, detail: f32, smoothness: f32, out: *?*Prepared) c_int {
@@ -892,26 +884,6 @@ fn profileTone(exposure_ev: f64, samples: *profile.Response) void {
     }
 }
 
-// Old reductions distinguish Bayer but lack the map. Only the original
-// can tell an old linear reduction from one with an unsupported map.
-pub export fn sg_stored_proraw_colour(frame: *const Prepared) i32 {
-    if (frame.model != .iphone) return -1;
-    if (!frame.linearPhone()) return 0;
-    return if (frame.model.iphone.embedded != null) 1 else -1;
-}
-
-pub export fn sg_proraw_colour(bytes: [*]const u8, len: usize) i32 {
-    const data = bytes[0..len];
-    const input = @import("iphone_dng.zig").parse(data) catch {
-        _ = @import("iphone_mosaic.zig").parse(data) catch return -1;
-        return 0;
-    };
-    const field = @import("iphone_profile.zig").Profile.init(allocator, data, &input) catch |err|
-        return if (err == error.OutOfMemory) -1 else 0;
-    field.deinit(allocator);
-    return 1;
-}
-
 // First measured high ISO where averaging before the profile shifts
 // either treatment by over one sRGB code on average. Use catalogue ISO only to shortlist
 // grid candidates. All seven decoders now read the original sensitivity.
@@ -1018,7 +990,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .treatment = .prophoto,
         .response = response,
     };
-    if (frame.linearPhone() and !edits.earlier_colour) {
+    if (frame.linearPhone()) {
         const phone = frame.model.iphone;
         if (phone.embedded) |field| {
             job.start = .{ .field = field, .baseline = @exp2(baseline), .width = job.width, .height = frame.width * frame.height / job.width, .placement = phone.placement };
@@ -1063,7 +1035,6 @@ pub const Settings = extern struct {
     tint: f64 = 0,
     monochrome: bool = false,
     custom_white: bool = false,
-    earlier_colour: bool = false,
     develop: ?*const stages.Settings = null,
     cancelled: ?*const fn () callconv(.c) bool = null,
 
@@ -3128,14 +3099,4 @@ test "Colour uses the embedded ProRAW curve on the sensor and on a rotated reduc
     var small: [16]Linear = undefined;
     try t.expectEqual(0, sg_raw_profile_linear(reduced.?, 1, &small, small.len * 3, &.{}));
     try t.expectEqual(pixels[0], small[0]);
-}
-
-test "the rendering update redraws noisy colour even without signed shadow cells" {
-    var pixels: [64]Camera = @splat(.{ 2048, 2048, 2048 });
-    var src = testFrame(.zr, &pixels, 8);
-    for ([_]f64{ 1e-8, 1e-5 }, [_]u8{ 100, 0 }) |read, limit| {
-        const model = raw_noise.Model{ .a = @splat(0.002), .b = @splat(read) };
-        src.chroma_calibration = chroma.Calibration.init(model, .{ 0.25, 0.5, 0.25 }, src.neutral, 3200);
-        try std.testing.expectEqual(limit, sg_raw_shadow_limit(&src));
-    }
 }
