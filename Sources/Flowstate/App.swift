@@ -496,6 +496,17 @@ struct Workspace: View {
         .onChange(of: lib.presenting) {
             lib.cancelSlider()
             if lib.presenting { browsing = false; return }
+            if let field = lib.keyboard.interruptedField {
+                let selection = lib.keyboard.interruptedSelection
+                lib.keyboard.interruptedField = nil
+                DispatchQueue.main.async {
+                    guard !lib.presenting, let window = field.window, field.isEnabled,
+                          window.makeFirstResponder(field), let editor = field.currentEditor() as? NSTextView,
+                          NSMaxRange(selection) <= editor.string.utf16.count else { return }
+                    editor.setSelectedRange(selection)
+                }
+                return
+            }
             photoTakesKeys()
             // The dialogue still disables the photo here. macOS 15 then ignores it and gives Search the keyboard for good.
             DispatchQueue.main.async {

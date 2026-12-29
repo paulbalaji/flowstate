@@ -24,6 +24,8 @@ struct WorkspaceKeys: NSViewRepresentable {
         var buttonDown = { NSEvent.pressedMouseButtons & 1 != 0 }
         /// The slider number being typed.
         weak var entry: EntryField?
+        weak var interruptedField: NSTextField?
+        var interruptedSelection = NSRange()
         /// Keyboard navigation in System Settings, which Control-F7 also changes.
         var reachesAll = { NSApp.isFullKeyboardAccessEnabled }
 

@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- After you dismiss an error, typing in Search no longer flags or rates the photo.
 - Reopening Import straight after Add leaves the photos you just added unticked.
 - With Follow edges on, a RAW brush stroke stays where you painted it when you let go and export. Choose **After update** to review earlier strokes that can look different with colour noise reduction or Heal.
 - If Show Spots cannot load a preview, the old spots disappear. Moving Threshold tries again.

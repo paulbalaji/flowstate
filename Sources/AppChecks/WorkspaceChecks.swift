@@ -5268,7 +5268,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { throw Failure("No key event") }
-        if try window.firstResponder is NSTextView || !window.handles(event, in: lib) { window.sendEvent(event) }
+        if try window.firstResponder is NSTextView && event.keyCode != 53 || !window.handles(event, in: lib) { window.sendEvent(event) }
     }
     func press(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
         try send(code, text, flags)
@@ -5566,9 +5566,16 @@ func checkMixedDeliveries(_ root: URL) throws {
         lib.filter.search == "x" && lib.current == photos[1].id && lib.visible.count == 1
     }
     let match = lib.active
+    lib.error = "Could not read the photo"
+    try waitFor("The error did not open") { lib.keyboard.view?.presenting == true }
+    try press(53, "\u{1b}")
+    try waitFor("Escape did not dismiss the error") { lib.keyboard.view?.presenting == false }
+    try update()
     try press(35, "p")
     try press(23, "5")
-    try waitFor("Search did not receive xp5") { lib.filter.search == "xp5" }
+    guard lib.filter.search == "xp5" else {
+        throw Failure("Search after an error received \(lib.filter.search), flag \(String(describing: lib.active?.flag)), rating \(lib.active?.rating ?? -1)")
+    }
     if lib.active?.flag != match?.flag || lib.active?.rating != match?.rating {
         failures.append("Search typed a flag or rating")
     }

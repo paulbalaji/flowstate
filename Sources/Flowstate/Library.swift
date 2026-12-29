@@ -882,7 +882,15 @@ final class Library {
             }
         }
     }
-    var error: String?
+    var error: String? {
+        willSet {
+            // Disabling the workspace ends editing before the view sees the error.
+            if newValue != nil, !presenting, let editor = keyboard.view?.window?.firstResponder as? NSTextView {
+                keyboard.interruptedField = editor.delegate as? NSTextField
+                keyboard.interruptedSelection = editor.selectedRange()
+            }
+        }
+    }
     @ObservationIgnored var monitor: OriginalMonitor?
     private(set) var originalIssues = [URL: OriginalIssue]()
     private(set) var unavailableCount = 0
