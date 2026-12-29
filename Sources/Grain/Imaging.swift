@@ -262,8 +262,6 @@ package actor Imaging {
             keepTile(preview, for: photo, drawn: false)
             return preview
         }
-        // While its drive says nothing, a tile takes no reader from the others.
-        await engine.line.answers(photo.url)
         try Task.checkCancellation()
         if drawingThumbnails == EngineQueue.limit {
             await withCheckedContinuation { waitingThumbnails.append($0) }
@@ -291,7 +289,6 @@ package actor Imaging {
         let preview: Preview
         if !photo.isRaw, ["jpg", "jpeg"].contains(photo.url.pathExtension.lowercased()) {
             // Keep the RAW queue clear while up to three JPEG decoders draw.
-            // Lend only idle readers. A cancelled task may still be inside a file read.
             let reader: Imaging
             if let idle = jpegReaders.popLast() { reader = idle ?? previewReader() }
             else { reader = await withCheckedContinuation { waitingForJPEG.append($0) } }
@@ -495,7 +492,7 @@ package actor Imaging {
         return file(PreviewKey(digest: key.digest, version: key.version, decoder: "raw", picture: key.picture))
     }
 
-    nonisolated func isAway(_ photo: Photo) -> Bool { (try? FileStamp(photo.url))?.placeholder ?? true }
+    nonisolated func isAway(_ photo: Photo) -> Bool { (try? photo.askStamp())?.placeholder ?? true }
 
     @concurrent package nonisolated func originalIsAway(_ photo: Photo) async -> Bool { isAway(photo) }
 
@@ -563,7 +560,7 @@ package actor Imaging {
     package func saveAdmittedLoupe(_ photo: Photo) async throws {
         guard !photo.needsDetails, !photo.pendingBalance, let url = try loupeFile(photo),
               !FileManager.default.fileExists(atPath: url.path),
-              let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return }
+              let stamp = try? photo.askStamp(), !stamp.placeholder else { return }
         try Task.checkCancellation()
         if photo.needsCropFit || (!photo.isRaw && photo.edits != photo.initialEdits) { return try await keepPreview(photo) }
         try autoreleasepool {
@@ -575,7 +572,7 @@ package actor Imaging {
             } else {
                 guard try stamp.verifiedDigest(photo.url) == photo.digest else { throw Failure.changedOriginal }
                 image = try savedPicture(photo.url)
-                guard try FileStamp(photo.url) == stamp else { throw Failure.changedOriginal }
+                guard try photo.askStamp() == stamp else { throw Failure.changedOriginal }
             }
             try Task.checkCancellation()
             try savePreview(image, for: photo, to: url)
@@ -634,7 +631,7 @@ package actor Imaging {
         autoreleasepool {
             let edge = max(photo.width, photo.height)
             guard !Task.isCancelled, let image = loupeJPEG(photo, data: data, edge: native ? edge : 2048),
-                  !Task.isCancelled, (try? FileStamp(photo.url)) == stamp else { return nil }
+                  !Task.isCancelled, (try? photo.askStamp()) == stamp else { return nil }
             // A small or digitally cropped preview cannot prove focus at 100%.
             if native && (max(image.width, image.height) != edge ||
                           min(image.width, image.height) != min(photo.width, photo.height)) { return nil }
@@ -743,14 +740,15 @@ package actor Imaging {
     }
 
     private nonisolated func decodedPicture(_ url: URL, readOrientation: Bool) throws -> (image: CIImage, orientation: Int?) {
+        let data = try PhotoBudget.reading(url) { [memory] in try Self.readCameraFile(url, limit: Int(memory / 4)) }
         let failed = Failure("Cannot decode \(url.lastPathComponent) on this Mac.")
         guard !Self.raw.contains(url.pathExtension.lowercased()),
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw failed }
+              let source = CGImageSourceCreateWithData(data as CFData, nil) else { throw failed }
         try Task.checkCancellation()
         if CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString {
             // Reading properties on the decoding source can make ImageIO
             // report a truncated full-size scan as complete.
-            guard let header = CGImageSourceCreateWithURL(url as CFURL, nil),
+            guard let header = CGImageSourceCreateWithData(data as CFData, nil),
                   let properties = CGImageSourceCopyPropertiesAtIndex(header, 0, nil) as? [CFString: Any],
                   let width = properties[kCGImagePropertyPixelWidth] as? Int,
                   let height = properties[kCGImagePropertyPixelHeight] as? Int else { throw failed }
@@ -759,7 +757,7 @@ package actor Imaging {
             let orientation = properties[kCGImagePropertyOrientation] as? Int32 ?? 1
             return (CIImage(cgImage: image).oriented(forExifOrientation: orientation), Int(orientation))
         }
-        guard let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { throw failed }
+        guard let image = CIImage(data: data, options: [.applyOrientationProperty: true]) else { throw failed }
         return (image, readOrientation ? Photo.orientation(source) : nil)
     }
 
@@ -830,7 +828,7 @@ package actor Imaging {
     }
 
     func picturePreview(_ photo: Photo, opened: OpenPicture? = nil) throws -> CIImage? {
-        guard let stamp = opened.map(\.stamp) ?? (try? FileStamp(photo.url)), !stamp.placeholder else { return nil }
+        guard let stamp = opened.map(\.stamp) ?? (try? photo.askStamp()), !stamp.placeholder else { return nil }
         if let activePicture, activePicture.digest == photo.digest, activePicture.stamp == stamp, activePicture.url == photo.url {
             return activePicture.frame
         }
@@ -860,7 +858,7 @@ package actor Imaging {
 
     func activeOriginal(_ photo: Photo) -> CIImage? {
         guard let activePicture, activePicture.digest == photo.digest, activePicture.url == photo.url,
-              activePicture.stamp == (try? FileStamp(photo.url)) else { return nil }
+              activePicture.stamp == (try? photo.askStamp()) else { return nil }
         return activePicture.original
     }
 
@@ -1151,7 +1149,7 @@ package actor Imaging {
                 // The one from before an update comes last, after every picture flowstate drew.
                 let camera = Self.key(photo, "embedded")
                 if !geometryOnly, original || photo.edits == photo.initialEdits, edge == 2048 || edge == 640 || edge == 512,
-                   engineFailure(photo) == nil, (try? FileStamp(photo.url))?.placeholder ?? true,
+                   engineFailure(photo) == nil, (try? photo.askStamp())?.placeholder ?? true,
                    let image = file(camera).flatMap({ Self.read($0, edge: edge) }) ?? older(camera, edge: edge) {
                     return Preview(image, source: edge != 640 ? .offline : photo.isRaw ? .camera : .rendered)
                 }
@@ -1172,7 +1170,7 @@ package actor Imaging {
         if photo.pendingBalance {
             if let frame = engine.frame(photo) {
                 photo.resolveBalance(frame.asShotWhite)
-            } else if let stamp = try? FileStamp(photo.url), !stamp.placeholder {
+            } else if let stamp = try? photo.askStamp(), !stamp.placeholder {
                 let frame = try EngineFrame(Self.verifiedOriginal(photo)).preview(photo.edits)
                 photo.resolveBalance(frame.asShotWhite)
                 return Preview(try develop(frame, edits: photo.edits, edge: edge, geometryOnly: geometryOnly))
@@ -1208,7 +1206,7 @@ package actor Imaging {
                 // Grid after Apply needs the same RAW adjustments as Try, even with a saved default.
                 if edge == 640, !geometryOnly, edits.masks?.changesExposure == true {
                     if let frame = engine.frame(photo) { return try develop(frame, edits: edits, edge: edge) }
-                    if let stamp = try? FileStamp(photo.url), !stamp.placeholder {
+                    if let stamp = try? photo.askStamp(), !stamp.placeholder {
                         return try develop(tileOriginal(photo).repaired(edits.repairs), edits: edits, edge: edge)
                     }
                     cacheable = false
@@ -1234,7 +1232,7 @@ package actor Imaging {
                     outdated = true
                     return try developProxy(proxy, photo: photo, edge: edge, geometryOnly: geometryOnly)
                 }
-                if ((try? FileStamp(photo.url))?.placeholder ?? true), let image = try previousRAW(photo, edge: edge, original: original,
+                if ((try? photo.askStamp())?.placeholder ?? true), let image = try previousRAW(photo, edge: edge, original: original,
                                                                                                 geometryOnly: geometryOnly) {
                     outdated = true
                     return image
@@ -1307,7 +1305,7 @@ package actor Imaging {
         } else if let file, let frame = Self.read(file, edge: proxyEdge) {
             if edge == 2048 { activePreview = (file, frame) }
             source = frame
-        } else if let stamp = try? FileStamp(photo.url), !stamp.placeholder {
+        } else if let stamp = try? photo.askStamp(), !stamp.placeholder {
             do { source = try makeProxy(photo, lens: edits.lens, edge: proxyEdge, stamp: stamp) }
             catch {
                 // The original changed, is unreadable or macOS no longer supports it.
@@ -1345,7 +1343,7 @@ package actor Imaging {
             }
             return (try develop(frame.repaired(photo.edits.repairs), edits: photo.edits, edge: edge, format: format, outputSpace: outputSpace), metadata)
         }
-        let original = try FileStamp(photo.url)
+        let original = try photo.askStamp()
         guard try Self.digest(photo.url) == photo.digest, let stamp = original else {
             throw Failure.changedOriginal
         }

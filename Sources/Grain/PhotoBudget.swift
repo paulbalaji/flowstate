@@ -45,11 +45,9 @@ package struct PhotoBudget {
     private var screens = 0
     private var places = [UUID: Place]()
 
-    private enum Stage { case working, reading, left }
     private struct Place {
         let screen: Bool
         var cost: UInt64
-        var stage = Stage.working
     }
 
     // For checks.
@@ -119,29 +117,13 @@ package struct PhotoBudget {
             guard let id else { return }
             update {
                 guard let place = $0.places.removeValue(forKey: id) else { return }
-                if place.stage != .left { $0.count(place, -1) }
+                $0.count(place, -1)
                 $0.reserved -= place.cost
             }
         }
 
-        /// Draws the photo. If its task is cancelled while a drive still owes it the original, nobody waits for its place any more.
         package func hold<T>(isolation: isolated (any Actor)? = #isolation, _ draw: () async throws -> T) async rethrows -> T {
-            try await withTaskCancellationHandler(operation: {
-                try await Self.$current.withValue(id) { try await draw() }
-            }, onCancel: { leave() }, isolation: isolation)
-        }
-
-        // Only a read can take for ever. All other work soon notices the cancellation and needs its memory until then.
-        private func leave() {
-            guard let id else { return }
-            update {
-                guard var place = $0.places[id], place.stage == .reading else { return }
-                $0.count(place, -1)
-                let kept = min(place.cost, UInt64(Imaging.originalLimit))
-                $0.reserved -= place.cost - kept
-                (place.cost, place.stage) = (kept, .left)
-                $0.places[id] = place
-            }
+            try await Self.$current.withValue(id) { try await draw() }
         }
     }
 
@@ -149,35 +131,93 @@ package struct PhotoBudget {
     static func readingFile(bytes: UInt64) {
         guard let id = Turn.current else { return }
         shared.withLock { queue in
-            guard let place = queue.places[id], place.stage == .reading, bytes > place.cost else { return }
+            guard let place = queue.places[id], bytes > place.cost else { return }
             queue.reserved += bytes - place.cost
             queue.places[id]?.cost = bytes
         }
     }
 
-    /// Lets a check stop here, like a drive that no longer answers.
-    package nonisolated(unsafe) static var asking: @Sendable (URL) -> Void = { _ in }
+    // Only uninterruptible file work crosses this boundary. The caller keeps its
+    // actor, caches and defers. A late answer can never touch any of them.
+    private static let readers = OSAllocatedUnfairLock(initialState: [String: [UUID: Bool]]())
+    private static let probe = OSAllocatedUnfairLock<@Sendable (URL) -> Void>(initialState: { _ in })
+    package static var asking: @Sendable (URL) -> Void {
+        get { probe.withLock { $0 } }
+        set { probe.withLock { $0 = newValue } }
+    }
 
-    /// Every read of an original that a drive can hold up. One cancelled meanwhile holds at most the file, and never goes on to decode it.
-    package static func reading<T>(_ url: URL, _ read: () throws -> T) throws -> T {
-        func stage(_ from: Stage, _ to: Stage) -> Bool {
-            guard let id = Turn.current else { return false }
-            return shared.withLock {
-                guard $0.places[id]?.stage == from else { return false }
-                $0.places[id]?.stage = to
+    package static func outstanding(_ url: URL) -> Int {
+        readers.withLock { $0[Photo.drive(url)]?.count ?? 0 }
+    }
+
+    // A large file can take longer than a second. Count silence since the last chunk.
+    @TaskLocal private static var activity: OSAllocatedUnfairLock<Int?>?
+
+    static var onReader: Bool { activity != nil }
+
+    static func progress() throws {
+        try activity?.withLock {
+            guard $0 != nil else { throw CancellationError() }
+            $0 = 0
+        }
+    }
+
+    package static func reading<T: Sendable>(_ url: URL, _ read: @escaping @Sendable () throws -> T) throws -> T {
+        try Task.checkCancellation()
+        if activity != nil { try progress(); return try read() }
+        let drive = Photo.drive(url), id = UUID()
+        // A busy drive can still answer. Refuse only when *all* its readers
+        // have been left behind, never just because ten photos arrived at once.
+        while try !readers.withLock({ drives in
+            if let busy = drives[drive], busy.count == 10 {
+                if busy.values.allSatisfy({ $0 }) { throw Failure("The original is unavailable.") }
+                return false
+            }
+            drives[drive, default: [:]][id] = false
+            return true
+        }) {
+            try Task.checkCancellation()
+            usleep(1000)
+        }
+        let result = OSAllocatedUnfairLock<Result<T, Error>?>(initialState: nil)
+        let clock = OSAllocatedUnfairLock<Int?>(initialState: 0)
+        let done = DispatchSemaphore(value: 0)
+        let place = Turn.current, ask = asking
+        DispatchQueue.global(qos: .userInitiated).async {
+            let answer = Result {
+                try $activity.withValue(clock) {
+                    try Turn.$current.withValue(place) {
+                        ask(url)
+                        try progress()
+                        return try autoreleasepool(invoking: read)
+                    }
+                }
+            }
+            readers.withLock {
+                $0[drive]?[id] = nil
+                if $0[drive]?.isEmpty == true { $0[drive] = nil }
+            }
+            result.withLock { $0 = answer }
+            done.signal()
+        }
+        // The synchronous ImageIO and file APIs also serve synchronous callers.
+        // Never wait on the drive itself, or keep a lock across the wait.
+        while done.wait(timeout: .now() + .milliseconds(10)) == .timedOut {
+            let cancelled = Task.isCancelled
+            let left = clock.withLock { ticks in
+                ticks? += 1
+                guard cancelled || ticks == 100 else { return false }
+                ticks = nil
                 return true
+            }
+            if left {
+                readers.withLock { if $0[drive]?[id] != nil { $0[drive]?[id] = true } }
+                try Task.checkCancellation()
+                throw Failure("The original is unavailable.")
             }
         }
         try Task.checkCancellation()
-        let first = stage(.working, .reading)
-        let result = Result { () throws -> T in
-            try Task.checkCancellation()
-            asking(url)
-            return try read()
-        }
-        if first { _ = stage(.reading, .working) }
-        try Task.checkCancellation()
-        return try result.get()
+        return try result.withLock { try $0!.get() }
     }
 
     static func start(_ work: Work, bytes: UInt64, memory: UInt64) async -> Turn {
@@ -217,12 +257,13 @@ extension Imaging {
         // picture, but a small PNG or JPEG can expand to a full frame.
         var pixels = Double(photo.width) * Double(photo.height)
         if photo.needsDetails, !photo.isRaw, !Task.isCancelled,
-           let source = CGImageSourceCreateWithURL(photo.url as CFURL, nil),
-           let header = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-           let width = header[kCGImagePropertyPixelWidth] as? Int,
-           let height = header[kCGImagePropertyPixelHeight] as? Int {
-            pixels = Double(width) * Double(height)
-        }
+           let size = try? PhotoBudget.reading(photo.url, { () -> Double? in
+               guard let source = CGImageSourceCreateWithURL(photo.url as CFURL, nil),
+                     let header = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                     let width = header[kCGImagePropertyPixelWidth] as? Int,
+                     let height = header[kCGImagePropertyPixelHeight] as? Int else { return nil }
+               return Double(width) * Double(height)
+           }) { pixels = size }
         let bytes = max(64e6, pixels * Double(bytesPerPixel)) + Double(photo.pendingStamp?.size ?? 0)
         let cost = UInt64(min(12e9, max(0, bytes)))
         return await PhotoBudget.start(work, bytes: cost, memory: memory)

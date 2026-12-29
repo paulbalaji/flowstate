@@ -86,8 +86,13 @@ import SwiftUI
     @ObservationIgnored private var slow: Task<Void, Never>?
     private static let asking = "Checking the originals. Press Esc to leave without applying."
 
+    @ObservationIgnored private var applying: Task<[FileStamp?], Never>?
+
     func currentStamps(at positions: [Int]) async -> [FileStamp?] {
-        await Self.stamps(of: positions.map { items[$0] }).value
+        let request = Self.stamps(of: positions.map { items[$0] })
+        applying = request
+        defer { applying = nil }
+        return await request.value
     }
 
     private static func stamps(of items: [Photo]) -> Task<[FileStamp?], Never> { Task.detached { items.map { try? $0.askStamp() } } }
@@ -96,6 +101,8 @@ import SwiftUI
 
     func close() {
         closed = true
+        stamps.cancel()
+        applying?.cancel()
         work?.cancel()
         originals = []
     }
@@ -164,7 +171,7 @@ import SwiftUI
     func keepsEdits(_ photo: Photo) async -> Bool {
         guard let i = index[photo.id], items[i].edits == photo.edits else { return false }
         if issues[photo.url] != nil { return true }
-        return await Task.detached { photo.localStamp == nil }.value
+        return (try? await EngineQueue.stamp(photo)) == nil
     }
 
     func failed(_ id: Photo.ID, _ reason: String) {

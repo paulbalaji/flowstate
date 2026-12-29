@@ -453,9 +453,11 @@ extension Photo {
 
     var originalOrientation: Int? {
         if Thread.isMainThread { Self.headerReadsOnMain += 1 }
-        guard let stamp = try? FileStamp(url), !stamp.placeholder,
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        return Self.orientation(source)
+        return try? PhotoBudget.reading(url) {
+            guard let stamp = try? FileStamp(url), !stamp.placeholder,
+                  let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            return Self.orientation(source)
+        }
     }
 
     static func orientation(_ source: CGImageSource) -> Int? {

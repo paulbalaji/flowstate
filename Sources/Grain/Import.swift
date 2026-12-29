@@ -77,6 +77,7 @@ extension Imaging {
         var hash = SHA256()
         while let data = try handle.read(upToCount: 1 << 20), !data.isEmpty {
             try Task.checkCancellation()
+            try PhotoBudget.progress()
             hash.update(data: data)
         }
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
@@ -184,7 +185,7 @@ extension Imaging {
         let release = await startPhoto(photo, priority)
         defer { release() }
         guard additions[photo.digest] == nil, !Task.isCancelled else { return }
-        let result = await reader.readReference(photo.url, stamp: stamp, credit: pending.credit)
+        let result = await release.hold { await reader.readReference(photo.url, stamp: stamp, credit: pending.credit) }
         if !Task.isCancelled, additions[photo.digest] == nil { additions[photo.digest] = result }
     }
 
@@ -192,12 +193,12 @@ extension Imaging {
         if additions[photo.digest] != nil { return try reference(photo) }
         let release = await startPhoto(photo, .batch)
         defer { release() }
-        return try reference(photo)
+        return try await release.hold { try reference(photo) }
     }
 
     package func reference(_ photo: Photo) throws -> Photo {
         guard let pending = photo.pending else { return photo }
-        guard let stamp = try FileStamp(photo.url), !stamp.placeholder,
+        guard let stamp = try FileStamp.read(photo.url), !stamp.placeholder,
               stamp == pending.stamp || (pending.stamp == nil && photo.pendingMatch(photo.url, stamp)) else {
             throw Failure("The original changed during import.")
         }
@@ -215,18 +216,20 @@ extension Imaging {
             try autoreleasepool {
                 guard stamp.size <= memory / 4 else { throw Failure("The original is too large to open on this Mac.") }
                 try Task.checkCancellation()
-                let handle = try FolderDiscovery.openLocal(url)
-                defer { try? handle.close() }
-                guard try FileStamp(descriptor: handle.fileDescriptor) == stamp else {
-                    throw Failure("The original changed during import.")
+                let bytes = try PhotoBudget.reading(url) {
+                    let handle = try FolderDiscovery.openLocal(url)
+                    defer { try? handle.close() }
+                    guard try FileStamp(descriptor: handle.fileDescriptor) == stamp else {
+                        throw Failure("The original changed during import.")
+                    }
+                    return try Self.readFile(handle, limit: Int(stamp.size))
                 }
-                let bytes = try Self.readFile(handle, limit: Int(stamp.size))
-                guard bytes.count == stamp.size, try FileStamp(url) == stamp else {
+                guard bytes.count == stamp.size, try FileStamp.read(url) == stamp else {
                     throw Failure("The original changed during import.")
                 }
                 let hash = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
                 let details = try readSource(url, digest: hash, photographer: credit, bytes: bytes)
-                guard try FileStamp(url) == stamp else { throw Failure("The original changed during import.") }
+                guard try FileStamp.read(url) == stamp else { throw Failure("The original changed during import.") }
                 return details
             }
         }
@@ -593,8 +596,10 @@ package actor ImportBatch {
 
     package func referenceStamp(_ photo: Photo) -> FileStamp? {
         if let stamp = photo.pendingStamp { return stamp }
-        guard let stamp = try? FileStamp(photo.url), photo.pendingMatch(photo.url, stamp) else { return nil }
-        return stamp
+        return try? PhotoBudget.reading(photo.url) {
+            guard let stamp = try? FileStamp(photo.url), photo.pendingMatch(photo.url, stamp) else { return nil }
+            return stamp
+        }
     }
 
     package func list(_ urls: [URL]) throws -> [Photo] {
@@ -619,9 +624,11 @@ package actor ImportBatch {
     // A change during this read invalidates only the matching evidence.
     // The normal reference check still reports the file by name.
     package func captureTime(for photo: Photo) -> String? {
-        guard let stamp = photo.pendingStamp, (try? FileStamp(photo.url)) == stamp else { return nil }
-        let capture = autoreleasepool { Photo.captureTime(at: photo.url) }
-        return (try? FileStamp(photo.url)) == stamp ? capture : nil
+        try? PhotoBudget.reading(photo.url) {
+            guard let stamp = photo.pendingStamp, (try? FileStamp(photo.url)) == stamp else { return nil }
+            let capture = Photo.captureTime(at: photo.url)
+            return (try? FileStamp(photo.url)) == stamp ? capture : nil
+        }
     }
 
     package struct File: Sendable {

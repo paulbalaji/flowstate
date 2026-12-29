@@ -1,6 +1,37 @@
 import DiskArbitration
 import Foundation
 import IOKit
+import ImageIO
+
+// A single decoder bounds simultaneous reads from a card. A new scan gets a
+// new cache, since two cards can mount at exactly the same path.
+package actor ImportPreviews {
+    private let images = NSCache<NSURL, CGImage>()
+
+    package init() {
+        images.countLimit = 128
+        images.totalCostLimit = 32 * 1024 * 1024
+    }
+
+    package func thumbnail(_ url: URL) -> CGImage? {
+        guard !Task.isCancelled else { return nil }
+        if let image = images.object(forKey: url as NSURL) { return image }
+        let thumbnail: CGImage? = try? PhotoBudget.reading(url) {
+            // A damaged card can claim any size. ImageIO on macOS 15 crashes from 141 TB.
+            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 1 << 40,
+                  let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                    kCGImageSourceCreateThumbnailFromImageIfAbsent: CardImport.volume(containing: url) == nil,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 320,
+                    kCGImageSourceShouldCacheImmediately: true
+                  ] as CFDictionary) else { return nil }
+            return image
+        }
+        if let thumbnail { images.setObject(thumbnail, forKey: url as NSURL, cost: thumbnail.bytesPerRow * thumbnail.height) }
+        return thumbnail
+    }
+}
 
 package enum CardImport {
     @concurrent package static func mountedCard(_ volume: URL) async -> URL? {

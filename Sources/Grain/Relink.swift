@@ -22,6 +22,9 @@ package struct FileStamp: Hashable, Codable {
     // entry. Only the same file with the same bytes can adopt the new times.
     func refreshed(_ url: URL, digest: String, file: FileHandle? = nil,
                    afterRename: Bool = false, requireDigest: Bool = false) throws -> FileStamp? {
+        if file == nil, !PhotoBudget.onReader {
+            return try PhotoBudget.reading(url) { try refreshed(url, digest: digest, afterRename: afterRename, requireDigest: requireDigest) }
+        }
         guard !placeholder, let current = try FileStamp(url), !current.placeholder, size == current.size else { return nil }
         if let file {
             var info = stat()
@@ -58,6 +61,10 @@ package struct FileStamp: Hashable, Codable {
             guard try opened.refreshed(url, digest: digest, file: handle) != nil else { throw changed }
             return digest
         }
+    }
+
+    static func read(_ url: URL) throws -> FileStamp? {
+        try PhotoBudget.reading(url) { try FileStamp(url) }
     }
 
     package init?(_ url: URL) throws {
@@ -132,27 +139,29 @@ package struct VerifiedMove: Sendable {
         var moves = [VerifiedMove]()
         for (photo, file) in requests {
             try Task.checkCancellation()
-            let url = file.standardizedFileURL.resolvingSymlinksInPath()
+            let url = try PhotoBudget.reading(file) { file.standardizedFileURL.resolvingSymlinksInPath() }
             guard url.isFileURL, !requireDirect || file == url,
                   url != photo.url || (photo.needsDetails && !requireDirect), url.pathExtension.uppercased() == photo.format,
-                  let after = try FileStamp(url),
-                  !photo.needsDetails || photo.pendingMatch(url, after) else {
+                  let after = try FileStamp.read(url),
+                  try !photo.needsDetails || PhotoBudget.reading(url, { photo.pendingMatch(url, after) }) else {
                 throw Failure("The chosen file does not match the original.")
             }
             let hash = try after.verifiedDigest(url)
-            var details: Photo?
-            if let pending = photo.pending, let properties = Photo.properties(at: url),
-               let width = properties[kCGImagePropertyPixelWidth] as? Int,
-               let height = properties[kCGImagePropertyPixelHeight] as? Int {
-                details = Imaging.details(url, properties: properties, digest: hash, photographer: pending.credit,
-                                          correctable: Imaging.supportsLensCorrection(url), width: width, height: height)
-                details?.resolveLensWarp()
-            } else if hash != photo.digest { throw Failure("The chosen file does not match the original.") }
+            let details: Photo? = try photo.needsDetails ? PhotoBudget.reading(url) {
+                guard let pending = photo.pending, let properties = Photo.properties(at: url),
+                      let width = properties[kCGImagePropertyPixelWidth] as? Int,
+                      let height = properties[kCGImagePropertyPixelHeight] as? Int else { return nil }
+                var details = Imaging.details(url, properties: properties, digest: hash, photographer: pending.credit,
+                                              correctable: Imaging.supportsLensCorrection(url), width: width, height: height)
+                details.resolveLensWarp()
+                return details
+            } : nil
+            if details == nil && hash != photo.digest { throw Failure("The chosen file does not match the original.") }
             guard sources.insert(photo.url).inserted, destinations.insert(after.identity).inserted else {
                 throw Failure("Each original needs a different file.")
             }
             var before: (FileStamp, String)?
-            if let stamp = try FileStamp(photo.url) {
+            if let stamp = try FileStamp.read(photo.url) {
                 let available = Failure("The original is already available.")
                 if stamp == photo.pendingStamp { throw available }
                 let actual = try stamp.verifiedDigest(photo.url)
@@ -169,7 +178,7 @@ package struct VerifiedMove: Sendable {
         let changed = Failure("A file changed during verification. Search again.")
         if let before {
             guard try before.stamp.refreshed(photo.url, digest: before.digest) != nil else { throw changed }
-        } else if try FileStamp(photo.url) != nil { throw changed }
+        } else if try FileStamp.read(photo.url) != nil { throw changed }
         guard try after.refreshed(destination, digest: details?.digest ?? photo.digest) != nil else { throw changed }
     }
 }

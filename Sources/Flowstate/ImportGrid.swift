@@ -176,35 +176,6 @@ final class ImportSelection {
     }
 }
 
-// A single decoder bounds simultaneous reads from a card. A new scan gets a
-// new cache, since two cards can mount at exactly the same path.
-actor ImportPreviews {
-    private let images = NSCache<NSURL, CGImage>()
-
-    init() {
-        images.countLimit = 128
-        images.totalCostLimit = 32 * 1024 * 1024
-    }
-
-    func thumbnail(_ url: URL) -> CGImage? {
-        guard !Task.isCancelled else { return nil }
-        if let image = images.object(forKey: url as NSURL) { return image }
-        return autoreleasepool {
-            // A damaged card can claim any size. ImageIO on macOS 15 crashes from 141 TB.
-            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 1 << 40,
-                  let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                    kCGImageSourceCreateThumbnailFromImageIfAbsent: CardImport.volume(containing: url) == nil,
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 320,
-                    kCGImageSourceShouldCacheImmediately: true
-                  ] as CFDictionary), !Task.isCancelled else { return nil }
-            images.setObject(image, forKey: url as NSURL, cost: image.bytesPerRow * image.height)
-            return image
-        }
-    }
-}
-
 struct ImportGrid: View {
     let selection: ImportSelection
     /// The source may be on a drive that still has to wake up.

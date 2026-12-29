@@ -344,26 +344,6 @@ package final class OriginalLine: Sendable {
         }
         next?.turn.resume(returning: true)
     }
-
-    private let drives = OSAllocatedUnfairLock(initialState: [String: DispatchQueue]())
-
-    /// Until the drive says anything at all. A tile that waits here holds nothing that the others need.
-    func answers(_ url: URL) async {
-        let drive = Photo.drive(url)
-        let queue = drives.withLock { drives in
-            if let queue = drives[drive] { return queue }
-            let queue = DispatchQueue(label: "Tiles on " + drive, qos: .userInitiated)
-            drives[drive] = queue
-            return queue
-        }
-        await withCheckedContinuation { done in
-            queue.async {
-                PhotoBudget.asking(url)
-                _ = try? FileStamp(url)
-                done.resume()
-            }
-        }
-    }
 }
 
 // Prepare apart from the actor that draws previews. A cancelled request
@@ -606,7 +586,7 @@ package actor EngineQueue {
             let crop: CGImage
             if let picture {
                 crop = try imaging.develop(picture, edits: photo.edits, edge: 2048, nativeEdge: 0, format: .RGBA16, outputSpace: space)
-                guard try FileStamp(photo.url) == stamp else { throw Failure.changedOriginal }
+                guard try photo.askStamp() == stamp else { throw Failure.changedOriginal }
             } else {
                 crop = try imaging.exportFrame(photo, edge: 2048, format: .RGBA16, outputSpace: space).image
             }
@@ -1003,7 +983,7 @@ extension Imaging {
                 let needsWhite = edge == 640 && edits.white != nil
                 guard photo.rendering?.earlier != nil || needsWhite || edits.exposure != 0 || (edits.basic?.whites ?? 0) != 0 ||
                       (edits.finishing?.luminance ?? 0) != 0 || (edits.finishing?.chroma ?? 0) != 0 || edits.repairs != nil,
-                      let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
+                      let stamp = try? photo.askStamp(), !stamp.placeholder else { return nil }
                 let camera = try EngineFrame(Self.verifiedOriginal(photo))
                 frame = try loupe ? camera.forLoupe(edits) : camera.preview(edits)
             }
@@ -1082,7 +1062,7 @@ extension EngineQueue {
         } else {
             camera = nil
             if finished == nil {
-                guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
+                guard let stamp = try? photo.askStamp(), !stamp.placeholder else { return nil }
                 guard try stamp.verifiedDigest(photo.url) == photo.digest else { throw Failure("Original changed since import.") }
                 let decoded = try picture ?? imaging.decodePicture(photo.url)
                 let dimensions = decoded.extent.size

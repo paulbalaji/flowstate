@@ -66,6 +66,7 @@ extension Imaging {
             var offset = 0
             while offset < count {
                 try Task.checkCancellation()
+                try PhotoBudget.progress()
                 let n = Darwin.read(descriptor, buffer + offset, min(count - offset, 8 << 20))
                 if n < 0 && errno == EINTR { continue }
                 guard n > 0 else { throw Failure("Could not read the complete photo.") }
