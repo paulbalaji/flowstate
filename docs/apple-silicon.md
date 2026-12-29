@@ -429,7 +429,7 @@ Keep Try's direct reduction. Halving the preview softens fine lines when its sho
 
 Grid reuses the original for a settled tile instead of opening it twice. Up to three JPEGs can draw together.
 From 24 GiB, once a tile has waited for stillness, Grid can open two more RAWs while it processes another. Each read needs its own place in the photo budget. Even an admitted tile yields to the canvas before opening a RAW and after an overlapping read. A decode already in progress finishes before checking cancellation.
-A missing filmstrip preview waits for a pause in Develop redraws to leave the slider responsive.
+A missing filmstrip preview waits for a pause in Develop redraws, including zoomed slider drags. Saved previews need no such delay.
 
 ### Editing and moving at 100%
 

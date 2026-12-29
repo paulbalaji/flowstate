@@ -207,7 +207,7 @@ package final class PhotoSurface: NSView {
                     // viewport. A new crop needs its own dimensions first.
                     let native = next.previewing && next.zoom > 0 ? await next.engine.nativeSize(next.picture) : nil
                     if next.scrubbing || native == next.canvas, next.zoom > 0, opening == nil, let base = ready, base.request.revision == next.revision,
-                       let live = try await next.engine.engine.dragDetail(next.picture, rect: next.viewport, over: base.frame) {
+                       let live = try await next.engine.dragDetail(next.picture, rect: next.viewport, over: base.frame) {
                         guard !Task.isCancelled, generation.withLock({ $0 == batch }) else { continue }
                         ready = (base.frame, next, false)
                         detail = (live, next.viewport, next.picture.edits, false)
