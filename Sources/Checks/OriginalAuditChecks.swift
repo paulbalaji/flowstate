@@ -155,15 +155,15 @@ extension Checks {
                        exif[kCGImagePropertyExifSubsecTimeOriginal] as? String == "071",
                        "a second correction keeps noon and fractions in \(url.pathExtension)")
         }
-        // One earlier pair and older records without picture checksums.
+        // One earlier pair, with and without picture checksums for the other photos.
         // Half share a second with no settings. The others differ in ISO.
-        func clockBytes(_ count: Int) async throws -> Int {
+        func clockBytes(_ count: Int, pictures: Bool = true) async throws -> Int {
             var catalogue = [version]
             var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(version)) as? [String: Any] ?? [:]
             for i in 1..<count {
                 record["url"] = elsewhere.appending(path: "Other-\(i).dng").absoluteString
                 record["digest"] = SHA256.hash(data: Data(String(i).utf8)).map { String(format: "%02x", $0) }.joined()
-                record["dngDigest"] = nil
+                record["dngDigest"] = pictures ? record["digest"] : nil
                 record["capture"] = i <= 151 ? "2026:05:01 08:00:00" : String(format: "2026:05:01 09:%02d:%02d", i / 60, i % 60)
                 var other = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
                 if i > 151 { other.exif?.iso = 200 } else { other.exif = nil }
@@ -183,11 +183,13 @@ extension Checks {
         let large = try await clockBytes(302)
         try expect(small == original.count && large == small,
                    "Replace hashes one restored clock in projects of 2 and 302 (\(small) and \(large) bytes)")
+        let ambiguous = try await clockBytes(302, pictures: false)
+        try expect(ambiguous == original.count * 2, "Replace verifies the other possible second without picture checksums")
         let prior = try Data(contentsOf: target)
         var unrelated = prior + [0]
         unrelated[prior.count - 16] ^= 1
         try unrelated.write(to: target, options: .atomic)
-        let foreign = try await clockBytes(302)
+        let foreign = try await clockBytes(302, pictures: false)
         try expect(foreign == unrelated.count * 2,
                    "Replace keeps missing settings, skips different ISO values and hashes each date once (\(foreign) bytes)")
         let add = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: linked)
@@ -203,6 +205,17 @@ extension Checks {
         try expect(located.count == 1 && stopped.replacements.isEmpty, "Replace protects an original Locate recognises after Add stopped")
         try prior.write(to: target, options: .atomic)
         let imported = try await engine.ingest(moved)
+        // A second import at 11:00, without a picture checksum. Its path is
+        // now empty, and the online master's clock is 10:00.
+        var twin = try JSONSerialization.jsonObject(with: JSONEncoder().encode(imported)) as? [String: Any] ?? [:]
+        twin["url"] = file.absoluteString
+        twin["dngDigest"] = nil
+        let missing = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: twin))
+        for candidate in [original, prior] {
+            try candidate.write(to: target, options: .atomic)
+            let plan = try await engine.prepareExport([version], catalogue: [version, missing], folder: output, options: replace)
+            try expect(plan.replacements.isEmpty, "Replace protects a second owner even when the online master matches first")
+        }
         try files.moveItem(at: moved, to: file)
         let found = try await VerifiedMove.verify([(imported, target)])
         try expect(found.count == 1, "Locate recognises a correction of an imported corrected file")
