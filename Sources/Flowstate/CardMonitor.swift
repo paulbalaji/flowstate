@@ -32,23 +32,71 @@ struct CardMonitor: ViewModifier {
     @ViewState private var probes = [URL: Task<Void, Never>]()
     private let notifications = NSWorkspace.shared.notificationCenter
 
+    @ViewBuilder private var cardOffer: some View {
+        if let card = offers.first, !lib.presenting, !hidden {
+            HStack(spacing: 12) {
+                Label("Camera card connected", systemImage: "sdcard")
+                Text(card.lastPathComponent).foregroundStyle(Color.quietInk).lineLimit(1)
+                Spacer()
+                Button("Dismiss") { offers.removeAll { $0 == card } }
+                Button("Import photos…") {
+                    offers.removeAll { $0 == card }
+                    lib.offeredCard = card
+                    lib.sheet = .ingest
+                }.disabled(lib.job != nil).buttonStyle(StudioButtonStyle(primary: true))
+            }.buttonStyle(StudioButtonStyle()).font(.system(size: 12)).padding(.horizontal, Style.edge).frame(height: 36).background(Color.panel)
+        }
+    }
+
+    private func didMount(_ event: Notification) {
+        guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+        refreshFolders(on: volume)
+        mounted.insert(volume)
+        resumeImport()
+        probes[volume]?.cancel()
+        probes[volume] = Task {
+            let card = await CardImport.mountedCard(volume)
+            guard !Task.isCancelled else { return }
+            probes[volume] = nil
+            guard let card, !offers.contains(card), !lib.importCards.contains(card) else { return }
+            offers.append(card)
+        }
+    }
+
+    private func didRenameVolume(_ event: Notification) {
+        guard let old = event.userInfo?[NSWorkspace.volumeOldURLUserInfoKey] as? URL,
+              let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+        Task { await PhotoBudget.renamed(old, to: volume) }
+    }
+
+    private func didUnmount(_ event: Notification) {
+        guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+        Task { await PhotoBudget.unmounted(volume) }
+        refreshFolders(on: volume)
+        probes.removeValue(forKey: volume)?.cancel()
+        func removed(_ card: URL) -> Bool { card.path.utf8.elementsEqual(volume.path.utf8) }
+        mounted.remove(volume)
+        offers.removeAll(where: removed)
+        guard lib.importCards.contains(where: removed) || lib.offeredCard.map(removed) == true else {
+            if let draft = lib.importDraft, draft.roots.contains(where: { $0.pathComponents.starts(with: volume.pathComponents) }) {
+                draft.disconnected()
+            }
+            return
+        }
+        let notice = ImportReceipt.disconnected(volume, lib.incoming?.added)
+        let importing = lib.job != nil && lib.unfinished?.importing == true
+        let inUse = importing || lib.sheet == .ingest
+        if importing { lib.stopJob() }
+        lib.discardImport()
+        lib.importCards.removeAll()
+        guard inUse else { return }
+        // The import may have just finished and reported its failed photos.
+        lib.error = [notice, lib.error].compactMap { $0 }.joined(separator: "\n")
+    }
+
     func body(content: Content) -> some View {
         content
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if let card = offers.first, !lib.presenting, !hidden {
-                    HStack(spacing: 12) {
-                        Label("Camera card connected", systemImage: "sdcard")
-                        Text(card.lastPathComponent).foregroundStyle(Color.quietInk).lineLimit(1)
-                        Spacer()
-                        Button("Dismiss") { offers.removeAll { $0 == card } }
-                        Button("Import photos…") {
-                            offers.removeAll { $0 == card }
-                            lib.offeredCard = card
-                            lib.sheet = .ingest
-                        }.disabled(lib.job != nil).buttonStyle(StudioButtonStyle(primary: true))
-                    }.buttonStyle(StudioButtonStyle()).font(.system(size: 12)).padding(.horizontal, Style.edge).frame(height: 36).background(Color.panel)
-                }
-            }
+            .safeAreaInset(edge: .top, spacing: 0) { cardOffer }
             .onAppear { lib.startMonitoring() }
             .onDisappear {
                 for task in probes.values { task.cancel() }
@@ -60,49 +108,9 @@ struct CardMonitor: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 lib.monitor?.request()
             }
-            .onReceive(notifications.publisher(for: NSWorkspace.didMountNotification)) { event in
-                guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
-                refreshFolders(on: volume)
-                mounted.insert(volume)
-                resumeImport()
-                probes[volume]?.cancel()
-                probes[volume] = Task {
-                    let card = await CardImport.mountedCard(volume)
-                    guard !Task.isCancelled else { return }
-                    probes[volume] = nil
-                    guard let card, !offers.contains(card), !lib.importCards.contains(card) else { return }
-                    offers.append(card)
-                }
-            }
-            .onReceive(notifications.publisher(for: NSWorkspace.didRenameVolumeNotification)) { event in
-                guard let old = event.userInfo?[NSWorkspace.volumeOldURLUserInfoKey] as? URL,
-                      let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
-                Task { await PhotoBudget.renamed(old, to: volume) }
-            }
-            .onReceive(notifications.publisher(for: NSWorkspace.didUnmountNotification)) { event in
-                guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
-                Task { await PhotoBudget.unmounted(volume) }
-                refreshFolders(on: volume)
-                probes.removeValue(forKey: volume)?.cancel()
-                func removed(_ card: URL) -> Bool { card.path.utf8.elementsEqual(volume.path.utf8) }
-                mounted.remove(volume)
-                offers.removeAll(where: removed)
-                guard lib.importCards.contains(where: removed) || lib.offeredCard.map(removed) == true else {
-                    if let draft = lib.importDraft, draft.roots.contains(where: { $0.pathComponents.starts(with: volume.pathComponents) }) {
-                        draft.disconnected()
-                    }
-                    return
-                }
-                let notice = ImportReceipt.disconnected(volume, lib.incoming?.added)
-                let importing = lib.job != nil && lib.unfinished?.importing == true
-                let inUse = importing || lib.sheet == .ingest
-                if importing { lib.stopJob() }
-                lib.discardImport()
-                lib.importCards.removeAll()
-                guard inUse else { return }
-                // The import may have just finished and reported its failed photos.
-                lib.error = [notice, lib.error].compactMap { $0 }.joined(separator: "\n")
-            }
+            .onReceive(notifications.publisher(for: NSWorkspace.didMountNotification), perform: didMount)
+            .onReceive(notifications.publisher(for: NSWorkspace.didRenameVolumeNotification), perform: didRenameVolume)
+            .onReceive(notifications.publisher(for: NSWorkspace.didUnmountNotification), perform: didUnmount)
             .onChange(of: lib.importCards) { offers.removeAll(where: lib.importCards.contains) }
             .onChange(of: lib.job == nil) {
                 if lib.job == nil, lib.importDraft == nil { lib.importCards.removeAll() }
