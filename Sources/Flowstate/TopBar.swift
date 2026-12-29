@@ -67,7 +67,7 @@ struct BelowTopBar<Content: View>: View {
     var empty = false
     @ViewBuilder let content: (_ onBar: Bool) -> Content
     @FocusState private var onBar: Bool
-    @ViewState private var rim = RimLight()
+    @ViewState private var still = WorkspaceStill()
     @Environment(\.workspaceAppearance) private var appearance
 
     var body: some View {
@@ -81,9 +81,9 @@ struct BelowTopBar<Content: View>: View {
             }.ignoresSafeArea(edges: .top)
         }
         .backgroundPreferenceValue(PanelSource.self) { source in
-            WorkspaceLight(projects: projects, appearance: appearance, source: source, rim: rim).id(appearance)
+            WorkspaceLight(projects: projects, appearance: appearance, source: source, still: still).id(appearance)
         }
-        .environment(rim)
+        .environment(still)
     }
 }
 
@@ -203,7 +203,7 @@ private struct TopBarStyle: ButtonStyle {
             }
             .background {
                 if active && appearance != .dark {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: Style.plateRadius, style: .continuous)
                         .fill(appearance.selectedKey).frame(height: 24).padding(.horizontal, -8)
                 } else {
                     Color.clear.chip(!enabled ? .clear : configuration.isPressed ? .controlPressed : hovering ? .control : .clear)

@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **After update** immediately lists photos and virtual copies that may look slightly different, even when their drive is away. For RAW photos with Colour Noise on, it uses ISO 6,400 as a guide.
 - iPhone ProRAW photos edited before 0.10.0 now use the new Colour profile and will look different. Your adjustments and snapshots stay as you set them. Open a copy of the backup with your previous version of flowstate to see the old colours.
 - Full-size RAW exports can finish sooner and use less memory.
+- The Masks panel follows the workspace appearance and snaps into any corner of the photo area.
 - In Grid, Compare and Export the current photo has a light grey rim in Dark and Islands, a frosted rim in Shell and a rim tinted by the photo in Glow. Import shows larger ticks and a stack for photos already in the project. The current photo has a thin grey outline when left out and a white outline when ticked. Export marks the current proof with an eye, shows each result and puts a skip symbol over skipped photos.
 
 ### Removed

@@ -4,6 +4,7 @@ import SwiftUI
 /// The list of masks, over the photo. It starts beside the sidebar, moves by its
 /// title and folds into a strip of thumbnails. The photo keeps its place and size.
 struct MaskListPanel: View {
+    @Environment(\.workspaceAppearance) private var appearance
     let session: MaskSession
     let stage: CGSize
     @AppStorage("maskPanelRight") private var right = 0.0
@@ -20,14 +21,14 @@ struct MaskListPanel: View {
     private static let width: CGFloat = 240, overlayHeight = Style.row + Style.groupGap
 
     private func place(_ right: CGFloat, _ top: CGFloat) -> WorkspaceLayout.Floating {
-        WorkspaceLayout.Floating(stage: stage, panel: size, right: right, top: top)
+        WorkspaceLayout.Floating(stage: stage, panel: size, right: right, top: top, margin: appearance.panelGap)
     }
 
     var body: some View {
         let items = session.items, place = place(right, top), folded = place.tight ? !opened : folds
         VStack(alignment: .leading, spacing: 0) {
             bar(folded, tight: place.tight)
-            Color.controlEdge.frame(height: 1)
+            appearance.rule.frame(height: 1)
             ScrollViewReader { reader in
                 ScrollView {
                     Group { if folded { strip(items) } else { list(items).padding(.horizontal, Style.edge) } }
@@ -41,14 +42,14 @@ struct MaskListPanel: View {
                 .onChange(of: session.selected?.id) { _, id in if let id { reader.scrollTo(id) } }
             }
             if !folded {
-                Color.controlEdge.frame(height: 1)
+                appearance.rule.frame(height: 1)
                 overlay.padding(.leading, Style.edge).padding(.trailing, Style.edge - 3).disabled(session.selected?.locked != false)
             }
         }
         .frame(width: folded ? 80 : Self.width)
         .buttonStyle(.plain).font(.system(size: Style.body)).foregroundStyle(Color.restInk)
-        .background(Color.panel).clipShape(RoundedRectangle(cornerRadius: Style.radius))
-        .padding(1).background(Color.controlEdge, in: RoundedRectangle(cornerRadius: Style.radius + 1))
+        .padding(1)
+        .modifier(FloatingSurface())
         .contentShape(Rectangle())
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .accessibilityElement(children: .contain).accessibilityLabel("Masks")
@@ -81,7 +82,7 @@ struct MaskListPanel: View {
                 (right, top) = (next.right, next.top)
             }
             .onEnded { _ in held = nil })
-        .help("Drag to move. Near its first place it snaps back.")
+        .help("Drag to move. Release near a corner to snap it into place.")
     }
 
     /// Folded: enough to choose a mask and to hide it.
@@ -95,7 +96,7 @@ struct MaskListPanel: View {
                     if !item.locked { eye(item, index) } else { Color.clear.frame(width: 24, height: 24) }
                 }
                 .frame(maxWidth: .infinity).frame(height: 36)
-                .background(on ? Color.selected : .clear, in: RoundedRectangle(cornerRadius: Style.radius))
+                .background(on ? appearance.rowFill : .clear, in: RoundedRectangle(cornerRadius: Style.inside(appearance.floatingRadius, by: 4)))
             }
         }.padding(.horizontal, 4)
     }
@@ -108,13 +109,13 @@ struct MaskListPanel: View {
                 Color.well.frame(width: 42, height: 28)
                     .overlay { Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(Color.restInk) }
             }
-        }.opacity(item.enabled ? 1 : 0.4).contentShape(Rectangle())
+        }.clipShape(RoundedRectangle(cornerRadius: Style.radius)).opacity(item.enabled ? 1 : 0.4).contentShape(Rectangle())
     }
 
     private func eye(_ item: MaskItem, _ index: Int) -> some View {
         Button { session.send(.enable(mask: index)) } label: {
             Image(systemName: item.enabled ? "eye" : "eye.slash").font(.system(size: 12))
-                .foregroundStyle(item.enabled ? Color.quietInk : .ink)
+                .foregroundStyle(item.enabled ? appearance.caption : .ink)
         }.buttonStyle(MaskKeyStyle())
             .help(item.enabled ? "Hide the effect of this mask" : "Show the effect of this mask")
             .accessibilityLabel(item.enabled ? "Turn off \(item.name)" : "Turn on \(item.name)")
@@ -139,7 +140,7 @@ struct MaskListPanel: View {
                     row(item, index, on: on)
                     if on, !item.locked { parts(item, index) }
                 }
-                .background(on ? Color.selected.opacity(0.55) : .clear, in: RoundedRectangle(cornerRadius: Style.radius))
+                .background(on ? appearance.rowFill.opacity(0.55) : .clear, in: RoundedRectangle(cornerRadius: Style.radius))
                 .opacity(moving?.id == item.id ? 0.55 : 1)
                 .overlay(alignment: .top) { if drop(items) == index { insertion } }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("masks")) } action: { rows[item.id] = $0 }
@@ -169,8 +170,8 @@ struct MaskListPanel: View {
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(item.name).lineLimit(1).truncationMode(.middle)
-                        .foregroundStyle(!item.enabled ? Color.quietInk : on ? .active : .restInk)
-                    if item.locked { Text(item.lockedTitle).font(.system(size: Style.small)).foregroundStyle(Color.quietInk) }
+                        .foregroundStyle(!item.enabled ? appearance.caption : on ? .active : .restInk)
+                    if item.locked { Text(item.lockedTitle).font(.system(size: Style.small)).foregroundStyle(appearance.caption) }
                 }
                 Spacer(minLength: 0)
             }
@@ -208,7 +209,7 @@ struct MaskListPanel: View {
 
     private func menu(_ item: MaskItem, _ index: Int) -> some View {
         Menu { actions(item, index) } label: {
-            Image(systemName: "ellipsis").font(.system(size: 12)).foregroundStyle(Color.quietInk)
+            Image(systemName: "ellipsis").font(.system(size: 12)).foregroundStyle(appearance.caption)
         }
             .menuStyle(.button).menuIndicator(.hidden).buttonStyle(MaskKeyStyle()).fixedSize()
             .help("More for \(item.name)")
@@ -290,9 +291,9 @@ struct MaskListPanel: View {
             Button { session.send(.deletePart(mask: mask, part: index)) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .medium)) }
                 .buttonStyle(MaskKeyStyle(size: 22)).help("Delete this selection (Delete)").accessibilityLabel("Delete \(title)")
         }
-        .foregroundStyle(on ? Color.active : .quietInk)
+        .foregroundStyle(on ? Color.active : appearance.caption)
         .padding(.leading, 22).frame(height: Style.row)
-        .background(on ? Color.selected : .clear, in: RoundedRectangle(cornerRadius: Style.radius))
+        .background(on ? appearance.rowFill : .clear, in: RoundedRectangle(cornerRadius: Style.radius))
         .contentShape(Rectangle()).onTapGesture { session.select(mask: item.id, part: part.id) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel((index == 0 ? "" : part.combine.name + ", ") + title + (part.invert ? ", inverted" : ""))
@@ -310,8 +311,8 @@ struct MaskListPanel: View {
             ForEach(session.overlayShown ? MaskSession.OverlayColour.allCases : [], id: \.self) { colour in
                 let on = session.colour == colour
                 Button { session.colour = colour } label: {
-                    RoundedRectangle(cornerRadius: 2).fill(colour.colour.opacity(on ? 1 : 0.55)).frame(width: 12, height: 12)
-                        .padding(3).overlay { if on { RoundedRectangle(cornerRadius: 4).strokeBorder(Color.ink, lineWidth: 1) } }
+                    RoundedRectangle(cornerRadius: Style.radius).fill(colour.colour.opacity(on ? 1 : 0.55)).frame(width: 12, height: 12)
+                        .padding(3).overlay { if on { RoundedRectangle(cornerRadius: Style.radius + 3).strokeBorder(Color.ink, lineWidth: 1) } }
                         .frame(height: 24).contentShape(Rectangle())
                 }.help("\(colour.name) overlay (⇧O for the next colour)").accessibilityLabel("\(colour.name) overlay")
                     .accessibilityAddTraits(on ? .isSelected : [])

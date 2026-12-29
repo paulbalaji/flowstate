@@ -18,8 +18,11 @@ import SwiftUI
 ///   hover      one step lighter behind, larger for a handle, never the light of an edit
 enum Style {
     static let small: CGFloat = 11, body: CGFloat = 12, heading: CGFloat = 13, title: CGFloat = 16
-    /// Things to press have soft corners. Photographs, plots and panels stay square, like prints.
+    // A smaller shape inside a curve shares its centre, down to the control radius.
+    static let windowRadius: CGFloat = 22
     static let radius: CGFloat = 3
+    static let plateRadius = radius + 5
+    static func inside(_ outer: CGFloat, by gap: CGFloat) -> CGFloat { max(radius, outer - gap) }
     // One grid for both side panels. Text, numbers and buttons keep `edge` from both sides, a row
     // under a heading starts `indent` further in, and a highlight reaches `bleed` past the text.
     static let edge: CGFloat = 10, indent: CGFloat = 14, bleed: CGFloat = 6

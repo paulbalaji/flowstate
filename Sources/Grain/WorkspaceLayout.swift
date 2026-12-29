@@ -67,8 +67,8 @@ package struct WorkspaceLayout {
         package var height: CGFloat { metrics.height }
         package var tight: Bool { metrics.tight != 0 }
 
-        package init(stage: CGSize, panel: CGSize, right: CGFloat, top: CGFloat) {
-            metrics = sg_floating_layout(stage.width, stage.height, panel.width, panel.height, right, top)
+        package init(stage: CGSize, panel: CGSize, right: CGFloat, top: CGFloat, margin: CGFloat) {
+            metrics = sg_floating_layout(stage.width, stage.height, panel.width, panel.height, right, top, margin)
         }
     }
 

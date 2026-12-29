@@ -7,7 +7,8 @@ enum WorkspaceAppearance: String, CaseIterable {
     case dark = "Dark", islands = "Islands", shell = "Shell", glow = "Glow"
 
     struct Frame {
-        let edge, gap, radius: CGFloat
+        let edge, gap: CGFloat
+        let radius: CGFloat
         let photoInset: CGSize
         /// Space between adjacent panels. Dark keeps its single hairline.
         let divider: CGFloat
@@ -38,13 +39,13 @@ enum WorkspaceAppearance: String, CaseIterable {
         case .dark: Frame(edge: 0, gap: 0, radius: 0, photoInset: CGSize(width: 14, height: 14),
                           divider: 1, background: backing)
         case .islands:
-            Frame(edge: 8, gap: 8, radius: 13, photoInset: CGSize(width: 14, height: 6),
+            Frame(edge: 8, gap: 8, radius: Style.inside(Style.windowRadius, by: 8), photoInset: CGSize(width: 14, height: 6),
                   divider: 8, background: backing)
         case .shell:
-            Frame(edge: 6, gap: 6, radius: 18, photoInset: CGSize(width: 14, height: 8),
+            Frame(edge: 6, gap: 6, radius: Style.inside(Style.windowRadius, by: 6), photoInset: CGSize(width: 14, height: 8),
                   divider: 6, background: backing)
         case .glow:
-            Frame(edge: 0, gap: 0, radius: 14, photoInset: CGSize(width: 14, height: 14),
+            Frame(edge: 0, gap: 0, radius: Style.inside(Style.windowRadius, by: Style.groupGap), photoInset: CGSize(width: 14, height: 14),
                   divider: 0, background: backing)
         }
     }
@@ -104,7 +105,7 @@ struct WorkspaceLight: View {
     let projects: Projects
     let appearance: WorkspaceAppearance
     let source: PanelSource
-    let rim: RimLight
+    let still: WorkspaceStill
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
     @ViewState private var light: CGImage?
@@ -146,7 +147,7 @@ struct WorkspaceLight: View {
                         }
                     }
                     .task(id: sample) {
-                        if picture == nil { light = nil; rim.sample = nil; return }
+                        if picture == nil { light = nil; still.sample = nil; return }
                         let image: CGImage?
                         if case .card(let url, _) = picture, let card {
                             image = await card.previews.thumbnail(url, leading: url == card.files.first)
@@ -158,9 +159,7 @@ struct WorkspaceLight: View {
                         let result = await Self.sample(image, size: sample.size, stage: stage, shell: shell)
                         guard !Task.isCancelled else { return }
                         light = result?.panel
-                        if let proof, let edge = result?.edge {
-                            rim.sample = (proof.id, appearance, edge)
-                        } else { rim.sample = nil }
+                        still.sample = result.map { (proof?.id, appearance, $0.edge, $0.panel) }
                     }
                 }
                 .clipped()
@@ -222,13 +221,15 @@ struct PanelSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         let joined = !floating && !neutral && (appearance == .shell || appearance == .glow)
-        let shape = RoundedRectangle(cornerRadius: joined ? 0 : appearance.frame.radius, style: .continuous)
+        let radius = floating ? appearance.floatingRadius : joined ? 0 : appearance.frame.radius
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let strong = contrast == .increased
         content
             .background {
                 if appearance == .dark || neutral { dark }
-                else if !joined || strong { Color.panel }
+                else if strong || appearance == .islands { Color.panel }
                 else if solid { appearance.frame.background }
+                else if floating { FloatingLight(appearance: appearance, shape: shape) }
                 if neutral && (appearance == .shell || appearance == .glow) {
                     Color.clear.anchorPreference(key: PanelSource.self, value: .bounds) { PanelSource(stage: $0) }
                 }
@@ -236,30 +237,57 @@ struct PanelSurface: ViewModifier {
             .clipShape(shape)
             .contentShape(shape)
             .overlay {
-                if appearance != .dark && (strong || neutral && appearance == .shell) {
+                if appearance != .dark && (strong || (neutral || floating) && appearance == .shell) {
                     FrameLip(shape: shape)
+                } else if appearance == .dark && floating {
+                    shape.strokeBorder(Color.controlEdge).allowsHitTesting(false)
                 }
             }
     }
 }
 
+/// Always opaque over the photo. The window's finished still moves with the panel.
+private struct FloatingLight: View {
+    let appearance: WorkspaceAppearance
+    let shape: RoundedRectangle
+    @Environment(WorkspaceStill.self) private var still: WorkspaceStill?
+
+    var body: some View {
+        let shell = appearance == .shell
+        (shell ? Color(white: 42 / 255) : appearance.frame.background).overlay {
+            if let sample = still?.sample, sample.appearance == appearance {
+                let panel = Image(decorative: sample.panel, scale: 1).resizable()
+                if shell { panel }
+                else {
+                    panel.mask {
+                        Color.white.opacity(0.18)
+                        shape.strokeBorder(lineWidth: 7).opacity(0.24)
+                        shape.strokeBorder(lineWidth: 4).opacity(0.52)
+                        shape.strokeBorder(lineWidth: 2)
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct FloatingSurface: ViewModifier {
-    var dialogue = false
     @Environment(\.workspaceAppearance) private var appearance
 
     func body(content: Content) -> some View {
         content.modifier(PanelSurface(appearance: appearance, floating: true))
-            .overlay {
-                if dialogue && appearance == .dark {
-                    Rectangle().strokeBorder(Color.controlEdge).allowsHitTesting(false)
-                }
-            }
     }
 }
 
 extension WorkspaceAppearance {
     @MainActor var primaryFill: Color { self == .dark ? .activeFill : .white }
-    var mountRadius: CGFloat { self == .dark ? 4 : 7 }
+    var mountRadius: CGFloat { self == .dark ? Style.radius + 1 : Style.plateRadius }
+    @MainActor var panelGap: CGFloat { self == .dark ? Style.edge : frame.gap == 0 ? Style.groupGap : frame.gap }
+    @MainActor var floatingRadius: CGFloat {
+        Style.inside(self == .dark ? Style.windowRadius : frame.radius, by: panelGap)
+    }
+    @MainActor var rowFill: Color { self == .shell ? Color(white: 0.24) : .selected }
+    @MainActor var rule: Color { self == .dark || Contrast.shared.increased ? .controlEdge : .white.opacity(0.22) }
 
     func mount(selected: Bool) -> Color {
         let grey = (selected ? 56.0 : self == .dark ? 21 : 24) / 255
@@ -268,14 +296,14 @@ extension WorkspaceAppearance {
     }
 }
 
-@MainActor @Observable final class RimLight {
-    var sample: (photo: Photo.ID, appearance: WorkspaceAppearance, image: CGImage)?
+@MainActor @Observable final class WorkspaceStill {
+    var sample: (photo: Photo.ID?, appearance: WorkspaceAppearance, image: CGImage, panel: CGImage)?
 }
 
 struct PhotoRim: View {
     let photo: Photo.ID
     var width: CGFloat = 3
-    @Environment(RimLight.self) private var light: RimLight?
+    @Environment(WorkspaceStill.self) private var light: WorkspaceStill?
     @Environment(\.workspaceAppearance) private var appearance
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast

@@ -83,9 +83,9 @@ typedef struct { double x, y, width, height; } sg_viewport;
 sg_viewport sg_viewport_pixels(double width, double height, double screen_w, double screen_h,
                               double centre_x, double centre_y, int32_t zoom);
 // Keeps a panel over the photo inside the stage, at most `height` tall. Close to
-// its corner it snaps there. Pass 0, 0 for that corner. A tight stage starts folded.
+// any corner it snaps there. Pass 0, 0 for top right. A tight stage starts folded.
 sg_floating_metrics sg_floating_layout(double width, double height, double panel_width, double panel_height,
-                                       double right, double top);
+                                       double right, double top, double margin);
 sg_inspector_metrics sg_inspector_layout(double width, double height, double measured_panel_width);
 
 #ifdef __cplusplus

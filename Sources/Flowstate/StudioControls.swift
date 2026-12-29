@@ -12,7 +12,7 @@ extension View {
     }
 
     func dialogueSurface() -> some View {
-        foregroundStyle(Color.ink).modifier(FloatingSurface(dialogue: true))
+        foregroundStyle(Color.ink).modifier(FloatingSurface())
     }
 
     func studioOverlay<Panel: View>(presented: Bool, cancel: @escaping () -> Void,
@@ -161,6 +161,7 @@ struct StudioField: View {
 }
 
 struct StudioToggleStyle: ToggleStyle {
+    @Environment(\.workspaceAppearance) private var appearance
     var mixed = false
     @Environment(\.isEnabled) private var enabled
 
@@ -171,8 +172,8 @@ struct StudioToggleStyle: ToggleStyle {
                 Image(systemName: mixed ? "minus" : "checkmark").font(.system(size: 9, weight: .bold))
                     .foregroundStyle(enabled ? Color.active : .disabledInk).opacity(on ? 1 : 0)
                     .frame(width: 13, height: 13)
-                    .background(Color.well, in: RoundedRectangle(cornerRadius: 2))
-                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(on && enabled ? Color.quietInk : .controlEdge))
+                    .chip(appearance == .shell ? Color.black.opacity(0.44) : .well)
+                    .overlay(RoundedRectangle(cornerRadius: Style.radius).strokeBorder(on && enabled ? appearance.caption : .controlEdge))
                 configuration.label.foregroundStyle(enabled ? Color.ink : .quietInk)
             }.font(.system(size: Style.body)).contentShape(Rectangle())
         }

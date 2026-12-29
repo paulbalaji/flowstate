@@ -605,7 +605,8 @@ struct Workspace: View {
                             // It goes with the sidebar that holds the sliders of its masks.
                             if lib.masking, state.inspector, !state.full, !lib.masks.items.isEmpty {
                                 GeometryReader { MaskListPanel(session: lib.masks, stage: $0.size) }
-                                    .padding(.top, -frame.edge)
+                                    .padding(.horizontal, max(0, frame.gap - layout.gap))
+                                    .padding(.bottom, state.toolbar ? frame.gap : 0)
                             }
                         }
                     if !state.full && state.toolbar {
