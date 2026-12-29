@@ -142,7 +142,7 @@ Run AppChecks with `FLOWSTATE_BACKGROUND=1` and `FLOWSTATE_HOME` set to a tempor
 - `controls` finds the sliders itself, so a new one is covered. Add a new drag on the photo to its list of tools. Keys go straight to the app's key handler. Check by hand that macOS delivers them during a drag.
 - Pixels sampled off screen don't prove that a control is visible. Look at the window after changing one.
 - `real_files.py` prints `WORSE` if an export is further from Develop and `CHANGED` for a different colour, brightness or white balance. If you meant it, run it again with `--save` and the version, and commit the numbers with the reason.
-- The iPhone comparison uses the new 0.10.0 Colour response alongside the seven 0.9.0 records. At (0.8, 0.8) the eyedropper rounds to tint 10 on a fresh frame and 11 after the saved 13-bit reduction. Either complete reading must match within the usual tolerances.
+- On the iPhone control at (0.8, 0.8), the eyedropper rounds to tint 10 on a fresh frame and 11 after the saved 13-bit reduction. Either complete reading must match within the usual tolerances.
 
 ### CI
 
