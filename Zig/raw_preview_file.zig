@@ -148,6 +148,7 @@ pub export fn sg_raw_restore(ptr: [*]u8, len: usize, dims: *[4]usize) ?*raw.Prep
             .q3 => .q3,
             .gr3 => .gr3,
             .zr => .zr,
+            .arw => .arw,
             .a7iv => .{ .a7iv = .compressed },
             .canon5d4 => .{ .canon5d4 = .{ .high_pedestal = false, .orientation = 1, .shadows = .{} } },
             .r6 => .{ .r6 = .{ .geometry = @import("r6_geometry.zig").uncorrected, .cal = .{

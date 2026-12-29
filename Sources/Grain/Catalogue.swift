@@ -324,6 +324,7 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
         let model = camera.trimmingCharacters(in: .whitespacesAndNewlines)
         switch model.uppercased() {
         case "RICOH GR III": return "Ricoh GR III"
+        case "ILCE-7": return "Sony α7"
         case "ILCE-7M4": return "Sony α7 IV"
         case "LEICA Q3": return "Leica Q3"
         case "NIKON ZR": return "Nikon ZR"

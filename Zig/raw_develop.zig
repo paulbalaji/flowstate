@@ -58,6 +58,7 @@ const Model = union(measured.Body) {
     iphone: @import("raw_iphone.zig").Calibration,
     a7iv: enum { compressed, lossless },
     zr,
+    arw,
 };
 pub const Prepared = struct {
     model: Model,
@@ -326,7 +327,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         return 5;
     } else if (@import("arw2_input.zig").parse(data)) |input| {
         const mode: @import("arw2_render.zig").Mode = if (options.signed_noise) .signed else if (options.detail) .colour else .directional;
-        if (input.aps) return 1;
+        if (!input.reference() and (mode != .directional or options.imported)) return 8;
         if (mode != .directional and (input.layout != .lossless or input.iso != 12800)) return 9;
         if (options.imported and mode == .colour) return 8;
         const lens = if (options.imported) blk: {
@@ -337,12 +338,13 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         } else null;
         const sony = @import("sony_frame.zig");
         frame.* = .{
-            .model = .{ .a7iv = if (input.layout == .lossless) .lossless else .compressed },
+            .camera_profile = input.profile,
+            .model = if (input.profile != null) .arw else .{ .a7iv = if (input.layout == .lossless) .lossless else .compressed },
             .rotation = input.rotation,
-            .width = input.rotation.size(sony.width, sony.height)[0],
-            .height = input.rotation.size(sony.width, sony.height)[1],
+            .width = input.rotation.size(input.area[2], input.area[3])[0],
+            .height = input.rotation.size(input.area[2], input.area[3])[1],
             .neutral = input.neutral,
-            .baseline = sdr.sony_baseline,
+            .baseline = if (input.profile != null) 0 else sdr.sony_baseline,
             .sony_detail = input.supportsDetail(),
             .sony_mono = input.controlled() and mode == .directional,
             .iso = input.iso,
@@ -871,14 +873,14 @@ fn profileTone(exposure_ev: f64, samples: *profile.Response) void {
 
 // First measured high ISO where averaging before the profile shifts
 // either treatment by over one sRGB code on average. Use catalogue ISO only to shortlist
-// grid candidates. All seven decoders now read the original sensitivity.
+// grid candidates. The decoders read the original sensitivity.
 pub export fn sg_raw_needs_fit(frame: ?*const Prepared, iso: f64) bool {
     const f = frame orelse return iso >= 800;
     return switch (f.model) {
         .iphone => f.iso >= 800,
         .q3 => f.iso >= 3200,
         .zr => f.iso >= 4000,
-        .canon5d4, .r6, .a7iv => f.iso >= 6400,
+        .canon5d4, .r6, .a7iv, .arw => f.iso >= 6400,
         .gr3 => f.iso >= 12800,
     };
 }
@@ -1051,6 +1053,7 @@ fn readProfile(frame: *const Prepared, data: []const u8) !Profile {
         .r6 => |meta| std.ascii.eqlIgnoreCase(p.model, "Canon EOS R6 Mark III") and sdr.supportsLook(p.name) and std.mem.eql(u8, p.calibration_signature, meta.cal.signature),
         .canon5d4 => std.ascii.eqlIgnoreCase(p.model, "Canon EOS 5D Mark IV") and sdr.supportsLook(p.name),
         .q3 => sdr.q3ProfileV2(p),
+        .arw => false,
         .a7iv => std.ascii.eqlIgnoreCase(p.model, "Sony ILCE-7M4") and sdr.supportsLook(p.name),
         .zr => std.ascii.eqlIgnoreCase(p.model, "Nikon ZR") and sdr.supportsLook(p.name),
         .iphone => |phone| std.mem.eql(u8, p.model, phone.model) and std.mem.eql(u8, p.name, "Adobe Standard"),
@@ -1169,7 +1172,7 @@ fn render(frame: *const Prepared, job: sdr.Render, plus: bool, gain: f64) c_int 
         return sdr.finishHe(job.rgba, job.width, frame.he_iso, frame.input.imported);
     if (job.treatment != .monochrome or status != 0) return status;
     switch (frame.model) {
-        .r6, .canon5d4 => unreachable,
+        .r6, .canon5d4, .arw => unreachable,
         .gr3 => return sdr.finishGr3Mono(job.rgba, job.width, frame.iso, plus),
         .zr => return sdr.finishZrMono(job.rgba, job.width, frame.iso),
         .a7iv => |layout| if (frame.sony_mono) return sdr.finishSonyMono(job.rgba, job.width, layout == .lossless, plus),
@@ -1466,6 +1469,7 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
                 break :blk .{ .gr3 = if (frame.input.detail) .detail else if (ricoh_iso500) .iso500 else .standard };
             } else if (ricoh_mono and !plus) .{ .gr3 = .standard } else .{ .gr3_shoulder = patch },
             .zr => .{ .zr = patch },
+            .arw => return 4,
             .a7iv => .{ .a7iv = patch },
             .iphone => .{ .iphone = if (!phone or edits.monochrome) null else profile.Phone.init(capture, @exp2(base + std.math.clamp(edits.exposure_ev, 0, 1)), p.look, treatment, &storage) },
         },
@@ -1848,6 +1852,7 @@ test "RAW dense exposure and white sweeps preserve lightness and neutral ramps a
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
             .gr3 => "RICOH GR III",
+            .arw => unreachable,
             .a7iv => "Sony ILCE-7M4",
             .zr => "Nikon ZR",
             .iphone => |calibration| calibration.model,
@@ -1930,6 +1935,7 @@ test "Monochrome gives an even patch the same grey in the preview and at full si
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
             .gr3 => "RICOH GR III",
+            .arw => unreachable,
             .a7iv => "Sony ILCE-7M4",
             .zr => "Nikon ZR",
             .iphone => |calibration| calibration.model,
@@ -2297,6 +2303,7 @@ test "RAW slider edges render at both sizes and keep a warm ProRAW capture indep
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
             .gr3 => "RICOH GR III",
+            .arw => unreachable,
             .a7iv => "Sony ILCE-7M4",
             .zr => "Nikon ZR",
             .iphone => wb.iphone_models[0],
@@ -2681,6 +2688,7 @@ test "only Q3 previews average noisy colours in linear light after the point cur
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
             .gr3 => "RICOH GR III",
+            .arw => unreachable,
             .a7iv => "Sony ILCE-7M4",
             .zr => "Nikon ZR",
             .iphone => |cal| cal.model,

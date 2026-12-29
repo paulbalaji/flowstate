@@ -1,4 +1,4 @@
-//! Offline full-size ILCE-7M4 compressed ARW2 sensor decode.
+//! Sony compressed ARW2 sensor decode.
 const std = @import("std");
 
 // A 32-pixel run stores its even sites first, then its odd sites. Each
@@ -64,8 +64,7 @@ pub fn uncompressed(payload: []const u8, out: []u16) !void {
 
 /// Decode one complete strip including right padding.
 pub fn decode(payload: []const u8, curve: [4]u16, out: []u16) !void {
-    const arw = @import("arw2_input.zig");
-    if ((payload.len != arw.strip_size and payload.len != arw.aps_strip_size) or out.len != payload.len) return error.InvalidDimensions;
+    if (payload.len < 64 or payload.len % 32 != 0 or out.len != payload.len) return error.InvalidDimensions;
     const Jobs = struct {
         bytes: []const u8,
         pixels: []u16,

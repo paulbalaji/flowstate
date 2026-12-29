@@ -78,7 +78,7 @@ pub fn measured(body: Body, iso: u32) ?Model {
                 .b = .{ 1.91e-6, 3.11e-6, 2.04e-6 },
             });
         },
-        .iphone, .zr => return null,
+        .iphone, .zr, .arw => return null,
     };
     return atGain(reference, iso);
 }

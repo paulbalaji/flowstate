@@ -36,7 +36,7 @@ const zr_donor = Profile{
     .illuminant2 = 21,
 };
 
-pub const Body = enum { r6, canon5d4, q3, gr3, iphone, a7iv, zr };
+pub const Body = enum { r6, canon5d4, q3, gr3, iphone, a7iv, zr, arw };
 
 const Calibration = struct {
     matrices: ?Profile = null,
@@ -60,6 +60,7 @@ pub const cameras = @import("std").EnumArray(Body, Calibration).init(.{
     .iphone = .{}, // Apple linear DNG, per module
     .canon5d4 = .{ .noise_curve = true, .matrices = eos5d4, .exposure_ev = 1.0 / 3.0 }, // EOS 5D Mark IV
     .r6 = .{ .noise_curve = true, .matrices = r6_donor }, // EOS R6 Mark II
+    .arw = .{ .noise_curve = true, .exposure_ev = 1.0 / 3.0 }, // File calibration
     .a7iv = .{ .noise_curve = true, .matrices = a7iv, .exposure_ev = 1.0 / 3.0 }, // ILCE-7M4
     .zr = .{ .matrices = zr_donor, .exposure_ev = 1.0 / 6.0 }, // Z f
 });

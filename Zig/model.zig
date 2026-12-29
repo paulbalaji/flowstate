@@ -217,7 +217,7 @@ export fn sg_known_raw(camera: [*:0]const u8, format: [*:0]const u8) bool {
     if (equal(model, "CANON EOS 5D MARK IV")) return dng or equal(file, "CR2");
     if (equal(model, "CANON EOS R6 MARK III")) return dng or equal(file, "CR3");
     if (equal(model, "NIKON ZR")) return equal(file, "NEF");
-    if (equal(model, "ILCE-7M4")) return equal(file, "ARW");
+    if (equal(model, "ILCE-7") or equal(model, "ILCE-7M4")) return equal(file, "ARW");
     return dng and (equal(model, "LEICA Q3") or equal(model, "RICOH GR III") or equal(model, "IPHONE 18 PRO"));
 }
 

@@ -1,4 +1,4 @@
-// ILCE-7M4 Bayer lossless ARW. Each JPEG sample group is a 2x2 RGGB cell.
+// Sony Bayer lossless ARW. Each JPEG sample group is a 2x2 RGGB cell.
 const std = @import("std");
 const lossless = @import("lossless_jpeg.zig");
 
@@ -46,13 +46,11 @@ fn tileOrigin(index: usize, pitch: usize, rows: usize) usize {
     return (index % rows) * side * pitch + (index / rows) * side;
 }
 
-pub fn decode(payload: []const u8, tiles: *const [140]u32, out: []u16) !void {
-    const pitch: usize, const rows: usize = switch (out.len) {
-        width * height => .{ width, height / side },
-        5120 * 3584 => .{ 5120, 7 },
-        else => return error.InvalidDimensions,
-    };
+pub fn decode(payload: []const u8, tiles: *const [140]u32, pitch: usize, out: []u16) !void {
+    if (pitch == 0 or pitch % side != 0 or out.len % pitch != 0 or (out.len / pitch) % side != 0) return error.InvalidDimensions;
+    const rows = out.len / pitch / side;
     const count = rows * (pitch / side);
+    if (count == 0 or count > tiles.len) return error.InvalidDimensions;
     if (tiles[0] != 0) return error.InvalidTiles;
     const Jobs = struct {
         bytes: []const u8,
