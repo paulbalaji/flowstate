@@ -10,7 +10,7 @@ package enum EarlierProject {
     private static let suffixes = ["-journal", "-wal", "-shm"]
 
     /// Checks stop or hold the move here, on the worker.
-    package enum Step { case copied, published, listed, backedUp, unlocked }
+    package enum Step { case copied, published, backedUp, listed, unlocked }
     @TaskLocal package static var reached: @Sendable (Step) -> Void = { _ in }
 
     package static func exists(in home: URL) -> Bool {
@@ -89,7 +89,7 @@ package enum EarlierProject {
                     return lstat(file.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG && !FileStamp(info).placeholder
                         && !Catalogue.needsRecovery(file) && manager.contentsEqual(atPath: copy.path, andPath: file.path)
                 }
-                // The backup comes last. It still matches after the project is edited or renamed.
+                // The backup still matches after the project is edited or renamed.
                 let backup = files.first { $0.wholeMatch(of: /Photos( [0-9]+)? Backup( [0-9]+)?\.flowstate/) != nil && identical($0) }
                 // A restored catalogue can have its backup but no project. Follow
                 // the bookmark first so a rename never creates a second copy.
@@ -99,15 +99,20 @@ package enum EarlierProject {
                 let place = prior.map { ProjectList.look(for: $0) }
                 var saved = [list.file]
                 if let backup { saved.append(folder.appending(component: backup)) }
-                if list.hasEarlier || backup == nil || place == .missing {
-                    let found = files.first { $0.wholeMatch(of: /Photos( [0-9]+)?\.flowstate/) != nil && identical($0) }
+                // A stop between backup and listing leaves an identical, unlisted project.
+                // A renamed, edited project can also have a backup but no matching name.
+                let needsProject = list.hasEarlier || backup == nil || place == .missing
+                let found = needsProject || prior == nil ? files.first {
+                    $0.wholeMatch(of: /Photos( [0-9]+)?\.flowstate/) != nil && identical($0)
+                } : nil
+                if needsProject || found != nil {
                     let project = try found.map { folder.appending(component: $0) } ?? publish(copy, as: "Photos", in: folder)
                     reached(.published)
-                    try list.replaceEarlier(with: project, replacing: place == .missing ? prior?.id : nil)
-                    reached(.listed)
                     saved.append(project)
                     if backup == nil { saved.append(try publish(copy, as: project.deletingPathExtension().lastPathComponent + " Backup", in: folder)) }
                     reached(.backedUp)
+                    try list.replaceEarlier(with: project, replacing: place == .missing ? prior?.id : nil)
+                    reached(.listed)
                 } else if case .ready(let project, _) = place { saved.append(project) }
                 // Rename makes the names visible. Flush their contents and directory
                 // entries before retirement, including on a retry after a failed flush.

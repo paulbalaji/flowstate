@@ -28,7 +28,7 @@ extension Checks {
             photo.edits.exposure = Double(number) / 4
             photos.append(photo)
         }
-        for step in [nil, "copied", "published", "listed", "backedUp", "flush", "folder error", "unsupported",
+        for step in [nil, "copied", "published", "backedUp", "listed", "flush", "folder error", "unsupported",
                      "linked Pictures", "linked home", "restored", "in place", "WAL"] {
             let home = root.appending(path: "Earlier \(step ?? "whole")"), folder = home.appending(path: "Pictures/flowstate")
             let source = home.appending(path: "Catalogue.sqlite"), kept = home.appending(path: "Kept")
@@ -39,7 +39,7 @@ extension Checks {
             try run(source, "PRAGMA application_id=0")
             try manager.copyItem(at: source, to: kept)
             var list = ProjectList(home: home)
-            let entry = list.opened(source, identity: ProjectIdentity(at: source), bookmark: nil)
+            let entry = step == "backedUp" ? nil : list.opened(source, identity: ProjectIdentity(at: source), bookmark: nil)
 
             func start(until step: String? = nil) throws -> Bool {
                 let before = try FileStamp(source)
@@ -68,7 +68,8 @@ extension Checks {
                 try expect(files == ["Photos Backup.flowstate", "Photos.flowstate"] && !manager.fileExists(atPath: source.path),
                            "\(label) leaves Photos, its backup and nothing else")
                 let records = ProjectList(home: home).records
-                try expect(records.map(\.id) == [entry] && ProjectList.look(for: records[0]) == ProjectIdentity(at: project).map {
+                try expect(records.count == 1 && (entry == nil || records[0].id == entry) &&
+                           ProjectList.look(for: records[0]) == ProjectIdentity(at: project).map {
                     .ready(project.resolvingSymlinksInPath(), $0)
                 }, "\(label) lists Photos once")
                 let current = try Catalogue.project(project, cache: home).load()
@@ -88,8 +89,10 @@ extension Checks {
                 let saved = try await EarlierProject.move(list, to: folder) { fd in
                     var info = stat()
                     guard fstat(fd, &info) == 0 else { throw Failure("Invalid flush descriptor") }
-                    if info.st_mode & S_IFMT == S_IFDIR { throw POSIXError(step == "unsupported" ? .ENOTSUP : .EIO) }
-                    if step == "flush" { throw POSIXError(.ENOSPC) }
+                    if info.st_mode & S_IFMT == S_IFDIR {
+                        if step == "unsupported" { throw POSIXError(.ENOTSUP) }
+                        if step == "folder error" { throw POSIXError(.EIO) }
+                    } else if info.st_mode & S_IFMT == S_IFREG, step == "flush" { throw POSIXError(.ENOSPC) }
                     try Imaging.flush(fd)
                 }
                 if step == "unsupported" {
@@ -97,7 +100,7 @@ extension Checks {
                     continue
                 }
                 try expect(manager.contentsEqual(atPath: source.path, andPath: kept.path), "a failed flush keeps the earlier file whole")
-                try expect(saved.records.map(\.id) == [entry], "a failed flush returns the saved project list")
+                try expect(saved.records.count == 1 && saved.records.first?.id == entry, "a failed flush returns the saved project list")
                 var edited = photos
                 edited[0].edits.exposure = 2
                 edited[0].rating = 5
@@ -125,7 +128,7 @@ extension Checks {
                         try? file.write(contentsOf: bytes)
                         try? file.truncate(atOffset: UInt64(bytes.count))
                         try? file.close()
-                    } else if step == .backedUp { _ = rename(incoming.path, source.path) }
+                    } else if step == .listed { _ = rename(incoming.path, source.path) }
                 }
                 do {
                     try await EarlierProject.$reached.withValue(replaced) {
@@ -138,6 +141,13 @@ extension Checks {
                 try expect((try? Data(contentsOf: source)) == bytes, "moving an earlier project preserves a newly restored catalogue")
             } else if let step {
                 try expect(start(until: step), "the move stops with SIGKILL when \(step)")
+                if step == "backedUp" {
+                    try expect(manager.fileExists(atPath: backup.path) && ProjectList(home: home).records.isEmpty,
+                               "the backup is published before Photos is listed")
+                } else if step == "listed" {
+                    try expect(manager.fileExists(atPath: backup.path) && ProjectList(home: home).records.map(\.file) == [project],
+                               "listing Photos requires its backup")
+                }
                 try expect(start(), "the next start finishes a move killed when \(step)")
                 try moved("a move killed when \(step)")
             } else {
