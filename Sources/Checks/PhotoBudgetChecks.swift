@@ -100,6 +100,31 @@ extension Checks {
             guard try await task.value == pending.pendingStamp else { throw Failure("Lost a shared reply") }
         }
         guard hits.withLock({ $0 }) == 1 else { throw Failure("Opened one sleeping file twice") }
+        PhotoBudget.asking = { _ in }
+
+        // Stop after the first bytes have reached Develop, when the file buffer is already reserved.
+        do {
+            let gate = DispatchSemaphore(value: 0)
+            PhotoBudget.transferred = { _ in
+                PhotoBudget.transferred = nil
+                gate.wait()
+            }
+            let canvas = try viewer()
+            let draw = Task { _ = try await canvas.canvas(photo, revision: 0) }
+            defer { PhotoBudget.transferred = nil; gate.signal(); draw.cancel() }
+            try await finishes("starting a Develop read") {
+                while PhotoBudget.transferred != nil { try await Task.sleep(for: .milliseconds(1)) }
+            }
+            await PhotoBudget.simulateSilence(.seconds(8))
+            try await finishes("exporting from a healthy drive during a Develop read") {
+                guard try await export(source, healthy[0]) else { throw Failure("Missing export") }
+            }
+            guard PhotoBudget.counts.reserved > 0 else { throw Failure("Develop lost its buffer reservation") }
+            gate.signal()
+            try await draw.value
+            guard PhotoBudget.counts == (0, 0, 0, 0) else { throw Failure("Develop kept a reservation") }
+            print("PASS Export finishes while Develop holds a partial read on another drive")
+        }
 
         // A nested card and its destination can share a queue. Taking the
         // card out must leave a verified copy free to finish opening.

@@ -225,7 +225,7 @@ If Amount is zero, choosing any type except Standard sets it to 25. One Undo tak
 
 In Export, use ← and → to check the photos and Tab to reach the settings. **Remove from export** deselects the photo in Library too. Press ⌘Z to bring it back before leaving Export. In a text field, ⌘Z and ⇧⌘Z only undo and redo typing.
 
-Export checks every folder in the project to protect your originals. It waits for a sleeping drive even if you haven’t selected any photos on it.
+A stalled read in Develop lets exports from other drives continue when memory allows. Export still checks every project folder to protect your originals, so that check can wait for a sleeping drive even if you haven’t selected any photos on it.
 
 In 0.10.0, when you export a RAW and its virtual copies together as JPEGs or TIFFs, consecutive copies saved as new files can share one read of the RAW if Colour under Noise Reduction matches and none has brush strokes.
 
