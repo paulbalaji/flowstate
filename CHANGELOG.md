@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- RAW copies carry the time you corrected in **Adjust Capture Time…**. Your originals don’t change. If flowstate can’t change the time, Export names the copies it left unchanged.
 - When importing presets or catalogue edits, flowstate skips Transform settings that would move the wrong edge or leave empty corners. Presets check the photo after rotation and name up to three photos for each setting left out, with a count of any others. Existing edits keep their framing.
 - With Colour Noise on, skin and cloth have fewer coloured patches in RAW photos taken at very high ISO. Black hair and clothing look less purple. Faint colours no longer change abruptly just above ISO 1600. At 100%, the colour stays in place as you drag the slider.
 - Lowering Exposure in Basic or a mask deepens mid-tones and keeps more colour in bright skies on JPEG, HEIC, PNG and TIFF photos.
@@ -28,7 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
-- **Include edits for Lightroom** in Export. 0.10.0 is the last version that writes these edits. Copies you exported earlier stay as they are. With Original RAW, you can now tick **Include corrected capture time**. It’s off by default, even in earlier presets. To take a finished photo into any editor, export a 16-bit TIFF.
+- **Include edits for Lightroom** in Export. 0.10.0 is the last version that writes these edits. Copies you exported earlier stay as they are. To take a finished photo into any editor, export a 16-bit TIFF.
 
 ### Fixed
 

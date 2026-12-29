@@ -94,10 +94,14 @@ Scripts/zig.sh render -- --relink Shoot.flowstate /old/IMG_01.dng /new/Selects/I
 |---|---|---|
 | Files | sRGB JPEG, [16-bit TIFF](../README.md#export-tiffs), Original RAW, or JPEG with RAW | DNG conversion, PSD |
 | Names and size | Long edge, size limit in KB, numbers, saved presets, retry of unfinished files | Width and height limits, name templates |
-| Metadata | Credit, copyright and keywords if you want. No EXIF from the source | |
+| Metadata | Capture time. Optional credit, copyright and keywords for JPEG and TIFF | |
 | Print [#55](https://github.com/paulbalaji/flowstate/issues/55) | TIFFs in ProPhoto RGB, Display P3 or sRGB | Output sharpening, watermarks |
 
-RAW copies keep the location. With Original RAW, **Include corrected capture time** saves the correction inside a DNG copy or in an XMP file beside another RAW copy. Not planned: publishing services, proof galleries, books and print layouts.
+From 0.11.0, RAW copies carry the corrected capture time in the EXIF date fields. Matching modification and digitisation dates move with it. Separate conversion dates, fractions of a second, time zones, GPS and embedded edits stay as recorded.
+Before publishing the copy, flowstate reads the time back and checks every other byte against the original. If verification fails it exports the original bytes and names the file in the summary.
+Locate and Replace check the whole RAW file. If the checksum differs, they read the date fields from that file and try the checksum again with the time saved at import. A broken date counts as a change.
+
+Not planned: publishing services, proof galleries, books and print layouts.
 
 To take a finished photo into another editor, export a 16-bit TIFF. The project keeps the individual edits. Importing Lightroom catalogues and presets still works.
 

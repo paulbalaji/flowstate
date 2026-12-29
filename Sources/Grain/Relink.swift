@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 import ImageIO
@@ -66,18 +67,46 @@ package struct FileStamp: Hashable, Codable {
         }
     }
 
+    // A card backup and the last check before a move still require exact
+    // bytes. Only use the restored clock to identify a photograph.
+    func matchingOriginals(_ url: URL, among photos: [Photo], actual: String? = nil) throws -> [Photo] {
+        guard !placeholder, size <= Imaging.originalLimit, photos.contains(where: { $0.hasRawClock && $0.digest != actual }) else {
+            return photos.filter { $0.digest == actual }
+        }
+        let file = try FolderDiscovery.openLocal(url)
+        defer { try? file.close() }
+        guard try FileStamp(descriptor: file.fileDescriptor) == self else { throw Failure.changedOriginal }
+        let data = try Imaging.readFile(file, limit: Int(size))
+        let hash = PreviewKey.hex(SHA256.hash(data: data))
+        guard actual == nil || actual == hash, try FileStamp(url) == self else { throw Failure.changedOriginal }
+        return try photos.filter { photo in
+            try Task.checkCancellation()
+            return photo.matchesOriginal(data, hash: hash)
+        }
+    }
+
+    func matchingClock(_ url: URL, among photos: [Photo], actual: String? = nil) throws -> Photo? {
+        let matches = try matchingOriginals(url, among: photos, actual: actual)
+        guard let first = matches.first, matches.allSatisfy({ $0.digest == first.digest }) else { return nil }
+        return first
+    }
+
+    func recognises(_ url: URL, as photo: Photo, digest: String) async throws -> Bool {
+        try await PhotoBudget.reading(url) { try !matchingOriginals(url, among: [photo], actual: digest).isEmpty }
+    }
+
     func originalDigest(_ url: URL) async throws -> String {
         try await PhotoBudget.reading(url, .digest(self)) { try verifiedDigest(url) }
     }
 
     // A network share mounted twice has two device numbers for one file, so compare the file number alone.
-    // Pass no digest if the caller reads and verifies the original itself.
-    func isCopy(of original: URL, digest: String?) async throws -> Bool {
+    func isCopy(of original: Photo, redelivering: Bool) async throws -> Bool {
         do {
-            guard let there = try await FileStamp.read(original), there.size == size,
+            guard let there = try await FileStamp.read(original.url), there.size == size,
                   there.identity.inode != identity.inode else { return false }
-            guard let digest else { return true }
-            return try await there.originalDigest(original) == digest
+            if redelivering { return true } // Export verifies this source before publication.
+            let hash = try await there.originalDigest(original.url)
+            return try await there.recognises(original.url, as: original, digest: hash)
         } catch {
             try Task.checkCancellation()
             return false
@@ -156,6 +185,7 @@ package struct VerifiedMove: Sendable {
     let destination: URL
     private let before: (stamp: FileStamp, digest: String)?
     private let after: FileStamp
+    private let destinationHash: String
 
     package static func verify(_ requests: [(Photo, URL)], requireDirect: Bool = false) async throws -> [VerifiedMove] {
         guard !requests.isEmpty else { throw Failure("Select an original to reconnect.") }
@@ -183,7 +213,9 @@ package struct VerifiedMove: Sendable {
                 details.resolveLensWarp()
                 return details
             } : nil
-            if details == nil && hash != photo.digest { throw Failure("The chosen file does not match the original.") }
+            if details == nil, try await after.recognises(url, as: photo, digest: hash) == false {
+                throw Failure("The chosen file does not match the original.")
+            }
             guard sources.insert(photo.url).inserted, destinations.insert(after.identity).inserted else {
                 throw Failure("Each original needs a different file.")
             }
@@ -192,10 +224,10 @@ package struct VerifiedMove: Sendable {
                 let available = Failure("The original is already available.")
                 if stamp == photo.pendingStamp { throw available }
                 let actual = try await stamp.originalDigest(photo.url)
-                guard actual != photo.digest else { throw available }
+                if try await stamp.recognises(photo.url, as: photo, digest: actual) { throw available }
                 before = (stamp, actual)
             }
-            moves.append(VerifiedMove(details: details, photo: photo, destination: url, before: before, after: after))
+            moves.append(VerifiedMove(details: details, photo: photo, destination: url, before: before, after: after, destinationHash: hash))
         }
         return moves
     }
@@ -206,7 +238,7 @@ package struct VerifiedMove: Sendable {
         if let before {
             guard try await before.stamp.recheckOriginal(photo.url, digest: before.digest) != nil else { throw changed }
         } else if try await FileStamp.read(photo.url) != nil { throw changed }
-        guard try await after.recheckOriginal(destination, digest: details?.digest ?? photo.digest) != nil else { throw changed }
+        guard try await after.recheckOriginal(destination, digest: destinationHash) != nil else { throw changed }
     }
 }
 

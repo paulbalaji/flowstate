@@ -172,7 +172,7 @@ Press **C** in Library to compare up to six selected photos. With one selected, 
 - Z or Space switches between Fit and 100%. Wait for the loading label to clear before judging focus.
 - Drag or press Shift with an arrow key to pan together. Press K to move one photo, then K again to keep that offset as you pan together. G returns to Grid.
 
-If two cameras disagree on the time, right-click selected photos and choose **Adjust Capture Time…**. The correction stays in the project, and JPEG and TIFF exports include it. Original files keep the time the camera wrote.
+If two cameras disagree on the time, right-click selected photos and choose **Adjust Capture Time…**. The correction stays in the project and travels with exported JPEGs and TIFFs. From 0.11.0, RAW copies carry the time you corrected too. Your originals don’t change.
 
 ### Use the keyboard
 
@@ -255,7 +255,8 @@ Under Metadata, click Credit to set the photographer, copyright and keywords for
 - Set a prefix and starting number, or keep the original names. By default, existing files are skipped.
 - Set the long edge. Smaller photos are not enlarged. With **Grain** on, a tight crop can grow to fit the requested size within the original frame. Full size keeps the crop’s own dimensions. Grain looks finer in smaller exports and stays the same size and strength when you crop at a fixed output size.
 - Set a size limit in KB. The app lowers quality to as little as 10% to fit. If that is not enough, the photo fails and its dimensions stay the same.
-- JPEGs are sRGB. JPEGs and TIFFs leave out location, camera details and Develop settings. They include the capture time shown in Library, including any correction. If the time is unknown, it stays blank. RAW copies keep any location or edits already in the file. With **Original RAW**, tick **Include corrected capture time** to save a correction inside a DNG copy or in an XMP file beside another RAW copy. The original stays untouched.
+- JPEGs are sRGB. JPEGs and TIFFs leave out location, camera details and Develop settings. They include the capture time shown in Library, including any correction. If the time is unknown, it stays blank.
+- From 0.11.0, **Original RAW** and **JPEG + RAW** put the time shown in Library in the RAW copy, even after you change or reset a correction. Each virtual copy carries its own time. Location and embedded edits stay in the file. If flowstate can’t verify the change, it exports an exact copy and names the photo in the summary. If the time already matches, the copy is identical to the original.
 - JPEGs put transparent areas on white and keep full colour resolution even with a file size limit. New exports start at 80%. Saved settings and presets keep their quality. Double-click the slider to reset it. Try 70% for smaller files or 92% for fine detail. At 100%, flowstate still uses the Mac’s highest JPEG quality.
 - For JPEG export of a RAW and JPEG pair, the JPEG is developed unless only the RAW has edits.
 - In **After export**, show the new JPEGs or TIFFs in Finder or open them together in an app you choose. Check its save settings first. It may change those files.

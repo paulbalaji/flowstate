@@ -118,9 +118,6 @@ struct ExportWorkspace: View {
         .task { await restoreFolder() }
         .task(id: listing) { await examples() }
         .task(id: request) { await checkNames() }
-        .onChange(of: options.writesLightroomEdits, initial: true) {
-            if options.writesLightroomEdits && options.conflict == .replace { draft.options.conflict = .skip }
-        }
         .onChange(of: lib.exportAsked, initial: true) {
             if lib.exportAsked { lib.exportAsked = false; submit() }
         }
@@ -250,7 +247,7 @@ struct ExportWorkspace: View {
             }
             row("If it exists") {
                 StudioPicker("Existing files", selection: $draft.options.conflict,
-                             options: options.writesLightroomEdits ? [.skip, .number] : ExportConflict.allCases) { $0 == .number ? "Number" : $0.rawValue }
+                             options: ExportConflict.allCases) { $0 == .number ? "Number" : $0.rawValue }
             }
         }
     }
@@ -406,15 +403,10 @@ struct ExportWorkspace: View {
                 }
             }
             if options.format.includesOriginal {
-                if options.format == .raw {
-                    row("") {
-                        Toggle("Include corrected capture time", isOn: $draft.options.includeLightroomEdits)
-                    }
-                }
                 row(options.format == .raw ? "" : "Original RAW") {
-                    Text(options.writesLightroomEdits
-                         ? "Choose a separate folder. Copies keep location data. The corrected time goes inside DNG copies or beside other RAWs."
-                         : "Exact copies retain location data and embedded edits.")
+                    Text(photos.contains { $0.isRaw && $0.displayCapture != $0.capture }
+                         ? "RAW copies carry the time you corrected. Your originals don’t change. Copies keep location data and embedded edits."
+                         : "RAW copies keep location data and embedded edits.")
                         .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }

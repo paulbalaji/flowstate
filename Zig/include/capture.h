@@ -27,6 +27,19 @@ typedef struct {
 } sg_raw_time;
 sg_raw_time sg_capture_raw_time(const uint8_t *data, size_t len);
 
+// Start offsets of disjoint 19-byte EXIF fields matching the camera clock.
+// Zero means export the original bytes. No bytes are changed by this call.
+#define SG_CAPTURE_MAX_FIELDS 8
+typedef struct {
+    size_t offset;
+    uint8_t old[19];
+} sg_capture_field;
+size_t sg_capture_ranges(const uint8_t *data, size_t len, sg_capture_field offsets[SG_CAPTURE_MAX_FIELDS]);
+
+bool sg_capture_verified(const uint8_t *source, const uint8_t *copy, size_t len,
+                         const sg_capture_field *fields, size_t count,
+                         const uint8_t *target, size_t target_len);
+
 bool sg_capture_align(const uint8_t *reference, size_t reference_len,
                       const uint8_t *target, size_t target_len, int64_t *seconds);
 

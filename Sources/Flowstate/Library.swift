@@ -2994,7 +2994,7 @@ final class Library {
         let missing = results.flatMap(\.missing)
         let stopped = missing.count { $0.reason == nil }
         let groups = Dictionary(grouping: missing) { $0.reason ?? "Cancelled before export finished." }
-        let warnings = results.flatMap(\.recordFailures)
+        let warnings = results.flatMap(\.warnings)
         var details = warnings + skipped
         let count = batch.options.format == .both ? (written == 1 ? "1 file" : "\(written) files") : photoCountLabel(written)
         var counts = "\(count) exported"
