@@ -1142,6 +1142,9 @@ pub const Preview = struct {
                 .bottom = last.origin[1] + last.extent[1],
             };
         }
+        // Gradients follow the upright original, including any filter margin.
+        if (self.rect != null and plan.masks.list.items.len != 0)
+            plan.masks.list.items[0].origin = .{ @intCast(self.source.x), @intCast(self.source.y) };
         const bytes = plan.masks.bytes();
         if (!sg_metal_render(self.metal, &plan.sizes, &plan.passes, plan.count, bytes.ptr, bytes.len, plan.masks.brushes.items.ptr, plan.masks.brushes.items.len, seconds, target)) return error.Metal;
     }
@@ -1207,7 +1210,10 @@ pub const Preview = struct {
         if (s.edge != 0 or rect.x +| rect.width > g.width or rect.y +| rect.height > g.height) return error.InvalidPicture;
         const moved = !geometry.unchanged(canvas[0], canvas[1], s);
         var plan = Plan{};
-        if (colourOnly(canvas[0], canvas[1], s)) {
+        defer plan.masks.deinit();
+        try plan.masks.encode(s, canvas[0], canvas[1], frame.meter);
+        const active = plan.masks.active;
+        if (active.texture == 0 and active.sharpness == 0 and colourOnly(canvas[0], canvas[1], s)) {
             self.previous = null;
             if (!std.meta.eql(self.source, rect)) try self.load(rect, rect);
             try self.borrow(options, s, canvas);
@@ -1215,7 +1221,11 @@ pub const Preview = struct {
             return self.submit(&plan, seconds, target);
         }
         const target_rect = try rect.withGrain(g, @max(frame.width, frame.height), s);
-        const need = (if (moved) target_rect.reach(g, canvas) else target_rect).expanded(canvas, region.support(s));
+        // Local and global filters have the same reach.
+        var filters = s;
+        if (active.texture != 0) filters.texture = 1;
+        if (active.sharpness != 0) filters.sharpen = 1;
+        const need = (if (moved) target_rect.reach(g, canvas) else target_rect).expanded(canvas, region.support(filters));
         // Leave room for the next steps of a slider that moves the photo.
         const loaded = self.source.holds(need);
         if (!loaded) try self.load(if (moved) need.expanded(canvas, 64) else need, rect);
@@ -1343,7 +1353,14 @@ fn colourOnly(w: usize, h: usize, s: d.Settings) bool {
 // whole photo. A scene key, pyramid, noise floor or surround must never be
 // measured on a section.
 pub export fn sg_preview_local(s: *const d.Settings) bool {
-    return s.masks == null and s.highlights == 0 and s.shadows == 0 and s.clarity == 0 and s.dehaze == 0 and s.luminance == 0 and s.chroma == 0;
+    if (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0 or s.luminance != 0 or s.chroma != 0) return false;
+    if (s.masks) |masks| {
+        // The light borrowed from Fit has no mask coverage.
+        if (s.glow.on()) return false;
+        inline for (.{ restart.Stage.highlights, restart.Stage.clarity, restart.Stage.dehaze, restart.Stage.luminance }) |stage|
+            if (masks.changes[@backingInt(stage)] != 0) return false;
+    }
+    return true;
 }
 
 // The caller owns the upright output pages. A RAW section still reads

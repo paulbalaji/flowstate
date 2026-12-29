@@ -377,6 +377,7 @@ struct BrushSample { uint kind, width, op, flags, reserved[2]; device const usho
 struct Selection {
     uint kind, count, op, flags, claritySigns;
     float values[17];
+    uint2 origin;
 };
 enum LocalIndex { Exposure, Temperature, Tint, Contrast, Whites, Blacks, Highlights, Shadows,
                   Hue, Saturation, TextureAmount, Clarity, Dehaze, NoiseAmount, Sharpness };
@@ -403,6 +404,7 @@ float radialWeight(float radius, device const float *p) {
 Changes localChanges(device const Selection *s, uint2 pixel, uint sliders) {
     Changes result = {};
     device const float *g = s[0].values;
+    pixel += s[0].origin;
     float2 p = (float2(pixel) + .5f) * g[0];
     uint orientation = s[0].op;
     if (orientation >= 5) p = p.yx;
