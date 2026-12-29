@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - flowstate reports unsupported JPEG XL bit depths in iPhone RAWs instead of showing the wrong brightness.
-- If moving an earlier project is interrupted, trying again keeps projects you removed off the list and leaves other copies alone.
+- Resuming an interrupted move from 0.9.0 can now pick up Photos without making a second copy. Projects you removed stay off the list.
 - Offline iPhone 18 Pro RAWs keep their saved edits on screen, including on Projects. For unedited photos, the camera thumbnail replaces a black preview from 0.8.1.
 - Crop uses the Auto Sync switch when you save. Changing collections or clicking **Try Again** keeps the photos you chose.
 - Repeating a rating or flag, or leaving Crop by marking a photo, no longer adds an empty Undo step.

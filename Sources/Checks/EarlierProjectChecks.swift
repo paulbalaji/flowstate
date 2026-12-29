@@ -29,7 +29,7 @@ extension Checks {
             photos.append(photo)
         }
         for step in [nil, "copied", "published", "backedUp", "listed", "flush", "folder error", "unsupported",
-                     "removed", "replacement", "linked Pictures", "linked home", "restored", "in place", "WAL"] {
+                     "0.9.0", "removed", "replacement", "linked Pictures", "linked home", "restored", "in place", "WAL"] {
             let home = root.appending(path: "Earlier \(step ?? "whole")"), folder = home.appending(path: "Pictures/flowstate")
             let source = home.appending(path: "Catalogue.sqlite"), kept = home.appending(path: "Kept")
             let project = folder.appending(path: "Photos.flowstate"), backup = folder.appending(path: "Photos Backup.flowstate")
@@ -39,7 +39,7 @@ extension Checks {
             try run(source, "PRAGMA application_id=0")
             try manager.copyItem(at: source, to: kept)
             var list = ProjectList(home: home)
-            let entry = step == "backedUp" || step == "replacement" ? nil : list.opened(source, identity: ProjectIdentity(at: source), bookmark: nil)
+            let entry = step == "0.9.0" || step == "backedUp" || step == "replacement" ? nil : list.opened(source, identity: ProjectIdentity(at: source), bookmark: nil)
 
             func start(until step: String? = nil) throws -> Bool {
                 let before = try FileStamp(source)
@@ -107,6 +107,12 @@ extension Checks {
                 try Catalogue.project(project, cache: home).save(edited)
                 try expect(start(), "the next start retries the flush")
                 try moved("a move after a failed flush", edited: edited)
+            } else if step == "0.9.0" {
+                // 0.9.0 left the private SQLite copy, but no list or pending identity, on its first move.
+                try expect(start(until: "backedUp"), "the earlier project stays until listing")
+                try manager.removeItem(at: home.appending(path: "Projects/list.json"))
+                try expect(start(), "the next start finishes the 0.9.0 move")
+                try moved("a 0.9.0 move interrupted after backup")
             } else if step == "removed" {
                 try expect(start(until: "listed"), "the earlier file stays after listing")
                 var published = ProjectList(home: home)

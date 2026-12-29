@@ -56,7 +56,11 @@ package enum EarlierProject {
         let files = try manager.contentsOfDirectory(atPath: folder.path)
         // Only our private staging directories, never an arbitrary hidden UUID or a link.
         for file in files where file.hasPrefix(staging) && UUID(uuidString: String(file.dropFirst(staging.count))) != nil {
-            clear(folder.appending(component: file))
+            let stage = folder.appending(component: file)
+            if list.publishing == nil, let project = interruptedMove(stage, files: files, list: list) {
+                try list.willPublish(project)
+            }
+            clear(stage)
         }
         if original.size != 0 || stamps.contains(where: { $0 != nil }) {
             // Let SQLite recover in private. Its backup copies every page and runs integrity_check.
@@ -177,6 +181,32 @@ package enum EarlierProject {
             throw Failure("The file changed during the copy. Try again.")
         }
         unlink(held.path)
+    }
+
+    // 0.9.0 left no identity. Its private SQLite copy and the published file share the exact write time.
+    // A later list can mean removal, and a later file change can mean replacement. Never guess on coarse clocks.
+    private static func interruptedMove(_ stage: URL, files: [String], list: ProjectList) -> URL? {
+        let fd = open(stage.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0 else { return nil }
+        let end = FileStamp(info)
+        guard !end.coarseTimes,
+              fstatat(fd, "Copy.flowstate", &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+        let copy = FileStamp(info), published = (end.seconds, end.nanos)
+        if let saved = try? FileStamp(list.file), (saved.seconds, saved.nanos) >= published { return nil }
+        let matches = files.compactMap { name -> URL? in
+            guard name.wholeMatch(of: /Photos( [0-9]+)?\.flowstate/) != nil else { return nil }
+            let file = stage.deletingLastPathComponent().appending(component: name)
+            var candidate = stat()
+            guard lstat(file.path, &candidate) == 0, candidate.st_mode & S_IFMT == S_IFREG else { return nil }
+            let item = FileStamp(candidate)
+            guard (item.seconds, item.nanos) == (copy.seconds, copy.nanos),
+                  (item.changeSeconds, item.changeNanos) <= published else { return nil }
+            return file
+        }
+        return matches.count == 1 ? matches[0] : nil
     }
 
     private static func clear(_ stage: URL) {
