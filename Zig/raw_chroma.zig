@@ -484,6 +484,11 @@ pub const Calibration = struct {
             .rate = all(1) / @max(all(1e-9), @max(shot, read / all(4096))),
         };
     }
+    // The wider pass needs the detail estimates from the residual stage.
+    pub fn jointStrength(cal: *const Calibration) f32 {
+        return if (cal.high) cal.read_strength else 0;
+    }
+
     pub fn parameters(cal: *const Calibration, w: usize, h: usize, settings: *const @import("develop.zig").Settings) ?Filter {
         const extra = @max(0, (settings.chroma - 25) / 75);
         const strength = std.math.lerp(cal.visible * 0.97, 1, extra) * @min(1, settings.chroma / 25);
@@ -495,7 +500,7 @@ pub const Calibration = struct {
             .strength = strength,
             .shadow_cols = if (cal.shadows.len != 0) @intCast(shadow.extent(w)) else 0,
             .shadow_rows = @intCast(shadow.extent(h)),
-            .joint = cal.read_strength,
+            .joint = cal.jointStrength(),
             .tolerance = 16 * (1.5 - settings.chroma_detail / 100) * (0.75 + settings.chroma / 100),
             .radius = 1 + settings.smoothness / 50 + extra + @as(f32, if (cal.high) 1 else 0),
             // Two at the default Smoothness. One would leave single cells of

@@ -45,8 +45,10 @@ extension Checks {
                 copy.edits.finishing?.chroma = Double(amount)
                 photos.append(copy)
             }
-            var pending = photos[2].copyVersion()
-            pending.shadowLimit = nil
+            fields["digest"] = String(repeating: "b", count: 64)
+            fields["shadowLimit"] = nil
+            var pending = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+            pending.edits = .rawDefaults
             photos.append(pending)
             try Catalogue.project(file, cache: folder, create: true).save(photos)
             try run(file, "UPDATE photos SET rendering='{\"version\":\(version)}'")
@@ -69,7 +71,8 @@ extension Checks {
             try expect(!connected.outdated, "redraw the darkened picture when its drive returns")
             await grid.tilesSaved()
             var returned = updated[7]
-            try expect(returned.pendingShadows, "a missing RAW waits for its own noise measurement")
+            try expect(returned.virtualCopy == nil && returned.edits == returned.initialEdits && returned.pendingShadows,
+                       "an untouched RAW waits for its own noise measurement")
             returned.edits.finishing?.chroma = 0
             returned.shadowLimit = 0
             try db.save([returned])
