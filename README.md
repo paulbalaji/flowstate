@@ -4,7 +4,7 @@ Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-b
 
 **[Download 0.10.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.10.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-In 0.10.0, start editing while the rest of the shoot opens. Check grain and gradients at 100% as you drag. [See what changed](https://flowstate.rocks/blog/0-10-0/).
+In 0.10.0, start editing while the rest of the shoot opens. Check grain and gradients at 100% as you drag. iPhone 18 Pro ProRAW colours start closer to the phone’s picture. [See what changed](https://flowstate.rocks/blog/0-10-0/).
 
 **Back up each project before updating.** Use **File → Back Up Project…** and back up the original photos separately. Once 0.10.0 updates a project, 0.9.0 can’t open it. Before the update, 0.10.0 automatically saves a dated **before v7** backup in the same folder as the project. [How to go back](#projects-and-backups)
 
@@ -227,7 +227,7 @@ If Amount is zero, choosing any type except Standard sets it to 25. One Undo tak
 
 In Export, use ← and → to check the photos and Tab to reach the settings. **Remove from export** deselects the photo in Library too. Press ⌘Z to bring it back before leaving Export. In a text field, ⌘Z and ⇧⌘Z only undo and redo typing.
 
-In 0.10.0, Export waits for a sleeping drive to wake up. Export needs to reach every folder in the project, even those with no photos selected.
+Export checks every folder in the project to protect your originals. It waits for a sleeping drive even if you haven’t selected any photos on it.
 
 In 0.10.0, export a RAW and its virtual copies together to save time. Consecutive JPEG or TIFF exports can share one read of the RAW if Colour under Noise Reduction matches and none has brush strokes.
 
@@ -367,7 +367,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **[0.10.0](https://flowstate.rocks/blog/0-10-0/), latest** · 29 December 2026 · [ProRAW photos from the iPhone 18 Pro](https://github.com/paulbalaji/flowstate/issues/149) start closer to the phone’s picture. Existing edits and snapshots keep their colours. [Check fine detail](https://github.com/paulbalaji/flowstate/issues/140) at 100% as you drag Grain or Colour Noise on a RAW. Start editing the first photo after Copy while the rest open. Export waits for a [sleeping drive](https://github.com/paulbalaji/flowstate/issues/144) to wake up.
+- **[0.10.0](https://flowstate.rocks/blog/0-10-0/), latest** · 29 December 2026 · Start editing the first photo after Copy while the rest open. [Check fine detail](https://github.com/paulbalaji/flowstate/issues/140) at 100% as you drag Grain or Colour Noise on a RAW. [ProRAW photos from the iPhone 18 Pro](https://github.com/paulbalaji/flowstate/issues/149) start closer to the phone’s picture. Existing edits and snapshots keep their colours. Export shows which [drive](https://github.com/paulbalaji/flowstate/issues/144) it’s waiting for.
 - **[0.9.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.9.0)** · 29 December 2026 · [One bar](https://github.com/paulbalaji/flowstate/issues/152) for the project, Import, Library, Develop and Export. A project of your choice from the first start. JPEGs keep full colour resolution at every quality. RAWs keep up while you drag Colour under Noise Reduction.
 - **[0.8.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.1)** · Scrolling or opening Projects while photos load no longer freezes flowstate.
 - **[0.8.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.0)** · [Less waiting](https://github.com/paulbalaji/flowstate/issues/140) when you open RAWs, zoom, move around at 100%, apply presets, export and add photos. How much depends on the camera and your Mac. Photos look the same as in 0.7.0.
