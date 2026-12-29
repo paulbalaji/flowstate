@@ -9,6 +9,7 @@ extension Checks {
         let cache = folder.appending(path: "AuditCache")
         try files.createDirectory(at: cache, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: folder) }
+        try await clockRecognition(folder)
         let project = folder.appending(path: "Studio.flowstate")
         let catalogue = try Catalogue.project(project, cache: folder, create: true)
         let viewer = Imaging(previews: catalogue.previews)
@@ -92,6 +93,43 @@ extension Checks {
             try await cancelled.value
             throw Failure("Cancelled audit returned a result")
         } catch is CancellationError { print("PASS cancellation stops a warm original audit") }
+    }
+
+    @MainActor private static func clockRecognition(_ folder: URL) async throws {
+        let db = try Catalogue.fixture(at: folder.appending(path: "Clock"))
+        let audit = OriginalAudit(cache: db.previews)
+        let engine = Imaging(previews: db.previews)
+        let file = folder.appending(path: "Clock.dng")
+        var bytes = try noisyDNG
+        try bytes.write(to: file)
+        let photo = try await engine.ingest(file)
+        try expect(photo.rawClock != nil, "Add keeps the camera clock from its first read")
+        guard var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photo)) as? [String: Any] else {
+            throw Failure("Expected a photo record")
+        }
+        record["rawClock"] = nil
+        let legacy = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+        try db.save([legacy, legacy.copyVersion()])
+        let old = try db.load()
+        let baseline = try await audit.review(old, verifyAll: true)
+        _ = try db.acceptDNGUpdates(baseline.updates, for: old)
+        let saved = try db.load()
+        try expect(old.allSatisfy { $0.rawClock == nil } && saved.count == 2 && saved.allSatisfy { $0.rawClock == photo.rawClock },
+                   "a verified read fills an older project’s clock on every version")
+        guard let field = bytes.range(of: Data(photo.capture.utf8)), field.count == 19 else { throw Failure("Missing fixture clock") }
+        bytes.replaceSubrange(field, with: "2025:03:02 01:02:03".utf8)
+        try bytes.write(to: file, options: .atomic)
+        let changed = try await audit.review(saved, verifyAll: true)
+        try expect(changed.issues.isEmpty && changed.updates.isEmpty && saved.allSatisfy { $0.digest == photo.digest },
+                   "a different camera clock preserves the original checksum and both versions")
+        bytes[field.lowerBound] = 0x20
+        try bytes.write(to: file, options: .atomic)
+        let interrupted = try await audit.review(saved, verifyAll: true)
+        try expect(interrupted.issues.isEmpty && interrupted.updates.isEmpty, "an interrupted clock change still identifies the photograph")
+        bytes[bytes.endIndex - 16] ^= 1
+        try bytes.write(to: file, options: .atomic)
+        let damaged = try await audit.review(saved, verifyAll: true)
+        try expect(damaged.issues[file] == .changed && damaged.updates.isEmpty, "a changed clock never hides a changed picture byte")
     }
 
     @MainActor private static func dngAuditChecks(_ template: Photo, folder: URL) async throws {

@@ -152,8 +152,43 @@ pub export fn sg_capture_ranges(data: ?[*]const u8, len: usize, original: ?[*]co
     var fields = ClockFields{ .offsets = offsets orelse return 0, .original = source, .file = file };
     fields.collect(camera.root) catch return 0;
     if (camera.exif.data.ptr != camera.root.data.ptr) fields.collect(camera.exif) catch return 0;
+    if (camera.root.data.ptr == file.ptr and !fields.picture) return 0;
     std.mem.sort(Field, fields.offsets[0..fields.count], {}, Field.earlier);
     return fields.count;
+}
+
+// The project already holds a hash of every original byte. Save one common
+// wall clock and its sorted offsets, never a second picture fingerprint.
+const Proof = [19 + 8 * 4]u8;
+
+pub export fn sg_capture_proof(data: ?[*]const u8, len: usize, out: ?*Proof) usize {
+    const bytes = out orelse return 0;
+    const time = sg_capture_raw_time(data, len).original orelse return 0;
+    var fields: [8]Field = undefined;
+    const n = sg_capture_ranges(data, len, time, std.mem.len(time), &fields);
+    if (n == 0 or len > std.math.maxInt(u32)) return 0;
+    bytes[0..19].* = fields[0].old;
+    for (fields[0..n], 0..) |field, i| {
+        std.mem.writeInt(u32, bytes[19 + i * 4 ..][0..4], @intCast(field.offset), .little);
+    }
+    return 19 + n * 4;
+}
+
+// Only a disposable, owned buffer may be passed here. Include torn dates:
+// validate the restored file, then require the caller to hash it in full.
+// A saved offset is never authority to ignore bytes at that position.
+pub export fn sg_capture_restore_clock(scratch: ?[*]u8, len: usize, proof: ?[*]const u8, size: usize) bool {
+    if (size < 23 or size > @sizeOf(Proof) or (size - 19) % 4 != 0) return false;
+    const saved = (proof orelse return false)[0..size];
+    const bytes = (scratch orelse return false)[0..len];
+    var i: usize = 19;
+    while (i < size) : (i += 4) {
+        const offset = tiff.word(saved[i..], .little);
+        if (offset > len or len - offset < 20) return false;
+        @memcpy(bytes[offset..][0..19], saved[0..19]);
+    }
+    var expected: Proof = undefined;
+    return sg_capture_proof(bytes.ptr, len, &expected) == size and std.mem.eql(u8, expected[0..size], saved);
 }
 
 const Field = extern struct {
@@ -191,6 +226,7 @@ pub export fn sg_capture_verified(source: ?[*]const u8, copy: ?[*]const u8, len:
 // even as another date, makes the file unsafe to patch.
 const ClockFields = struct {
     offsets: *[8]Field,
+    picture: bool = false,
     count: usize = 0,
     original: []const u8,
     file: []const u8,
@@ -272,6 +308,7 @@ const ClockFields = struct {
                     if (start == 0 and len == 0) continue; // unused NEF preview
                     if (len == 0) return error.InvalidDirectory;
                     try self.check(try tiff.region(data, start, len));
+                    if (tags[0] != 513) self.picture = true;
                 }
             }
         }
@@ -518,6 +555,19 @@ test "RAW copy changes matching clocks only, preserving the modification date an
         copy[i] ^= 1;
         try std.testing.expect(!sg_capture_verified(source, &copy, copy.len, &offsets, count, target, target.len));
         copy[i] ^= 1;
+    }
+    var proof: Proof = undefined;
+    const n = sg_capture_proof(source, source.len, &proof);
+    try std.testing.expectEqual(27, n);
+    var torn = copy;
+    torn[112] = 0;
+    try std.testing.expect(sg_capture_restore_clock(&torn, torn.len, &proof, n));
+    try std.testing.expectEqualSlices(u8, source, &torn);
+    for ([_]u32{ 0, 8, 132, 152, 0xffffffff }) |offset| {
+        var forged = proof;
+        std.mem.writeInt(u32, forged[19..23], offset, .little);
+        torn = copy;
+        try std.testing.expect(!sg_capture_restore_clock(&torn, torn.len, &forged, n));
     }
     try std.testing.expectEqual(0, sg_capture_ranges(&copy, copy.len, camera, camera.len, &offsets));
     for (0..source.len) |end| try std.testing.expectEqual(0, sg_capture_ranges(source, end, camera, camera.len, &offsets));

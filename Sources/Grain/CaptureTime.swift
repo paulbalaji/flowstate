@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import GrainZig
 import ImageIO
@@ -97,6 +98,30 @@ extension Photo {
             result[kCGImagePropertyExifSubsecTimeDigitized] = fields.digitised_fraction.map(String.init(cString:))
             return result
         }
+    }
+
+    func clockProof(_ data: Data) -> Data? {
+        guard isRaw, data.count <= Imaging.originalLimit else { return nil }
+        var proof = [UInt8](repeating: 0, count: Int(SG_CAPTURE_PROOF_SIZE))
+        let size = data.withUnsafeBytes { bytes in
+            sg_capture_proof(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &proof)
+        }
+        return size == 0 ? nil : Data(proof.prefix(size))
+    }
+
+    // The first digest remains the project key. A mismatch may be a partial
+    // clock correction. Never alter the caller’s bytes or accept a partial hash.
+    func matchesOriginal(_ data: Data, hash: String) -> Bool {
+        if hash == digest { return true }
+        guard isRaw, let rawClock, data.count <= Imaging.originalLimit else { return false }
+        var scratch = data
+        let restored = scratch.withUnsafeMutableBytes { bytes in
+            rawClock.withUnsafeBytes { proof in
+                sg_capture_restore_clock(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count,
+                                         proof.bindMemory(to: UInt8.self).baseAddress, proof.count)
+            }
+        }
+        return restored && PreviewKey.hex(SHA256.hash(data: scratch)) == digest
     }
 
     // Only called on the exclusive temporary file, never on a source URL.

@@ -57,14 +57,17 @@ package actor OriginalAudit {
 
     package struct Update: Sendable {
         package let url: URL
-        package let old, new, picture: String
+        package let old, new: String
+        package let picture: String?
+        package let clock: Data?
         let stamp: FileStamp?
 
-        init(_ photo: Photo, _ digest: String, _ picture: String, _ stamp: FileStamp?) {
+        init(_ photo: Photo, _ digest: String, _ picture: String?, _ clock: Data?, _ stamp: FileStamp?) {
             url = photo.url
             old = photo.digest
             new = digest
             self.picture = picture
+            self.clock = clock
             self.stamp = stamp
         }
     }
@@ -140,25 +143,32 @@ package actor OriginalAudit {
             try Task.checkCancellation()
             do {
                 let actual: String
-                if photo.format == "DNG", key.stamp.size <= Imaging.originalLimit {
+                if photo.isRaw, key.stamp.size <= Imaging.originalLimit {
                     let file = try FolderDiscovery.openLocal(url)
                     defer { try? file.close() }
                     guard try FileStamp(descriptor: file.fileDescriptor) == key.stamp,
                           let data = try file.read(upToCount: Int(key.stamp.size) + 1), data.count == key.stamp.size
                     else { throw Failure.changedOriginal }
                     actual = PreviewKey.hex(SHA256.hash(data: data))
-                    if actual == expected { PhoneColour.publish(photo, data) }
-                    let needsBaseline = actual == expected && photo.dngDigest == nil
-                    let canCompare = actual != expected && photo.dngDigest != nil
-                    if needsBaseline || canCompare, let picture = Imaging.dngDigest(url, data),
-                       actual == expected || picture == photo.dngDigest {
-                        guard let current = try key.stamp.refreshed(url, digest: actual, file: file) else {
-                            results[url] = .unreadable
-                            continue
+                    guard let current = try key.stamp.refreshed(url, digest: actual, file: file) else {
+                        results[url] = .unreadable
+                        continue
+                    }
+                    if photo.matchesOriginal(data, hash: actual) {
+                        PhoneColour.publish(photo, data)
+                        let clock = photo.rawClock ?? photo.clockProof(data)
+                        let picture = photo.dngDigest ?? Imaging.dngDigest(url, data)
+                        if clock != photo.rawClock || picture != photo.dngDigest {
+                            updates[url] = Update(photo, expected, picture, clock, current)
+                        } else {
+                            verified[CacheKey(stamp: current, volume: key.volume)] = expected
                         }
-                        updates[url] = Update(photo, actual, picture, current)
-                        // Until the catalogue commits this change, a cancelled or deferred
-                        // batch must be able to propose it again on the next pass.
+                        continue
+                    }
+                    // A third-party DNG rewrite may move every offset. Replace
+                    // the clock proof only after the existing picture check.
+                    if let picture = photo.dngDigest, Imaging.dngDigest(url, data) == picture {
+                        updates[url] = Update(photo, actual, picture, photo.clockProof(data), current)
                         continue
                     }
                 } else {

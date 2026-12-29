@@ -192,6 +192,7 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
         var pending: Pending?
         var digest: String
         var dngDigest: String?
+        var rawClock: Data?
         var proRAWColour: Bool?
         var width, height: Int
         var exifOrientation: Int?
@@ -264,6 +265,7 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
         copy.url = original.url
         copy.digest = original.digest
         copy.dngDigest = original.dngDigest
+        copy.rawClock = original.rawClock
         copy.proRAWColour = original.proRAWColour
         copy.exifOrientation = original.exifOrientation
         copy.orientationRead = original.orientationRead
@@ -297,6 +299,7 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
             || correctedCapture != nil || photographer != pending.credit || copyright != nil || !keywords.isEmpty
     }
     package internal(set) var digest: String { get { record[0].digest } set { record[0].digest = newValue } }
+    package internal(set) var rawClock: Data? { get { record[0].rawClock } set { record[0].rawClock = newValue } }
     package internal(set) var dngDigest: String? { get { record[0].dngDigest } set { record[0].dngDigest = newValue } }
     package internal(set) var proRAWColour: Bool? { get { record[0].proRAWColour } set { record[0].proRAWColour = newValue } }
     package fileprivate(set) var width: Int { get { record[0].width } set { record[0].width = newValue } }
@@ -379,6 +382,7 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
         restored.url = url
         restored.digest = digest
         restored.dngDigest = dngDigest
+        restored.rawClock = rawClock
         if let proRAWColour { restored.resolveColour(proRAWColour) }
         return restored
     }
@@ -1235,8 +1239,10 @@ extension Catalogue {
         for i in changes.indices {
             let photo = changes[i]
             guard let update = updates[photo.url], photo.digest == update.old, !photo.needsDetails,
-                  update.new == update.old || photo.dngDigest == update.picture else { throw Failure.changedOriginal }
-            try check(sg_catalogue_update_dng(db, photo.catalogueKey, update.old, update.new, update.picture))
+                  update.new == update.old || (update.picture != nil && photo.dngDigest == update.picture) else { throw Failure.changedOriginal }
+            try check(sg_catalogue_update_dng(db, photo.catalogueKey, update.old, update.new, update.picture ?? "",
+                                              update.clock?.base64EncodedString() ?? ""))
+            changes[i].rawClock = update.clock
             changes[i].digest = update.new
             changes[i].dngDigest = update.picture
         }

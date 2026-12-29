@@ -72,7 +72,7 @@ extension Library {
             Task { @MainActor in
                 guard let library = self?.library, library.monitor === self,
                       let photo = library.photos.first(where: { $0.url == update.url }),
-                      photo.digest == update.old, photo.dngDigest == nil else { return }
+                      photo.digest == update.old, photo.dngDigest != update.picture || photo.rawClock != update.clock else { return }
                 do { _ = try library.applyDNGUpdates([update.url: update]) }
                 catch { library.error = error.localizedDescription }
             }

@@ -621,13 +621,13 @@ pub export fn sg_catalogue_orientation(self: *Catalogue, keys: [*:0]const u8, di
 
 pub export fn sg_catalogue_begin_dng(self: *Catalogue) i32 {
     return status(self.begin(
-        \\UPDATE photos SET record=json_replace(record,'$.digest',?3),dng=unhex(?4)
+        \\UPDATE photos SET record=json_set(record,'$.digest',?3,'$.rawClock',nullif(?5,'')),dng=unhex(nullif(?4,''))
         \\WHERE path=?1 AND record->>'digest'=?2 AND (dng=unhex(?4) OR (dng IS NULL AND ?2=?3))
     ));
 }
 
-pub export fn sg_catalogue_update_dng(self: *Catalogue, key: [*:0]const u8, old: [*:0]const u8, new: [*:0]const u8, picture_hash: [*:0]const u8) i32 {
-    self.put(&.{ key, old, new, picture_hash }) catch return -1;
+pub export fn sg_catalogue_update_dng(self: *Catalogue, key: [*:0]const u8, old: [*:0]const u8, new: [*:0]const u8, picture_hash: [*:0]const u8, clock: [*:0]const u8) i32 {
+    self.put(&.{ key, old, new, picture_hash, clock }) catch return -1;
     if (c.sqlite3_changes(self.db) != 1) return status(self.fail("The original changed during verification."));
     return 0;
 }
@@ -1578,10 +1578,10 @@ test "a changed original cannot set its own DNG baseline or update only part of 
     for ([_]bool{ false, true }) |baseline| {
         try testing.expectEqual(0, sg_catalogue_begin_dng(db));
         if (baseline) {
-            try testing.expectEqual(0, sg_catalogue_update_dng(db, "original", "old", "old", hash));
-            try testing.expectEqual(0, sg_catalogue_update_dng(db, "original", "old", "new", hash));
+            try testing.expectEqual(0, sg_catalogue_update_dng(db, "original", "old", "old", hash, ""));
+            try testing.expectEqual(0, sg_catalogue_update_dng(db, "original", "old", "new", hash, ""));
         }
-        try testing.expectEqual(-1, sg_catalogue_update_dng(db, "copy", "old", "new", hash));
+        try testing.expectEqual(-1, sg_catalogue_update_dng(db, "copy", "old", "new", hash, ""));
         try expectMessage("The original changed during verification.", db);
         sg_catalogue_rollback(db);
         try testing.expect(scalarEquals(db.db, "SELECT count(*) FROM photos WHERE dng IS NULL AND record->>'digest'='old'", "2"));
