@@ -235,7 +235,7 @@ struct Inspector: View {
             }
             section("Colour Grading") { GradingPanel(value: colourEdits, selected: $lib.panels.grading) }
             section("Grain", open: true) {
-                GrainPanel(lib: lib, type: grainType, value: staged(\.finishing, FinishingEdits())).id(photo.id)
+                GrainPanel(lib: lib, type: grainType, value: staged(\.finishing, FinishingEdits()))
             }
             GlowPanel(value: stage(\.glow), lib: lib).id(photo.id)
             section("Detail") {

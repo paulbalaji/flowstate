@@ -3,6 +3,8 @@ import SwiftUI
 // A slider, the canvas and the filmstrip all share the same shortcuts.
 // Keep text commands, sheets, popovers and other windows with their own responder.
 struct WorkspaceKeys: NSViewRepresentable {
+    @FocusedValue(\.slider) private var sliderFocused
+    @FocusedValue(\.presetRow) private var presetFocused
     let focus: Focus
     let presenting: Bool
     let suspendHover: @MainActor () -> Void
@@ -20,6 +22,9 @@ struct WorkspaceKeys: NSViewRepresentable {
     // its token synchronously, before another event can reach a new binding.
     @MainActor @Observable final class Focus {
         weak var view: KeyView?
+        // The canvas lends its focus binding while on screen. Reading it in
+        // the key handler keeps focus changes out of the workspace layout.
+        @ObservationIgnored var canvasFocus: FocusState<Bool>.Binding?
         var drag: Library.SliderDrag?
         var buttonDown = { NSEvent.pressedMouseButtons & 1 != 0 }
         /// The slider number being typed.
@@ -70,6 +75,13 @@ struct WorkspaceKeys: NSViewRepresentable {
         private(set) var asked: (row: SliderRow.Place?, until: Date)?
         func ask(_ row: SliderRow.Place?) { asked = (row, Date(timeIntervalSinceNow: 1)) }
         func arrived() { asked = nil }
+
+        /// From the next key on, although SwiftUI moves its focus later.
+        func focusPhoto() {
+            if canvasFocus?.wrappedValue == true { arrived() } else { ask(nil) }
+            canvasFocus?.wrappedValue = true
+        }
+
         /// Counts the clicks in the top bar that give the photo the keyboard.
         var photoAsked = 0
         private var pending: (row: SliderRow.Place?, until: Date)? { asked.flatMap { $0.until > Date() ? $0 : nil } }
@@ -103,6 +115,7 @@ struct WorkspaceKeys: NSViewRepresentable {
     }
 
     final class KeyView: NSView {
+        var sliderFocused = false, presetFocused = false
         private var menuOpen = false
         @objc func menuBegan() { menuOpen = true }
         @objc func menuEnded() { menuOpen = false }
@@ -160,6 +173,8 @@ struct WorkspaceKeys: NSViewRepresentable {
     }
 
     func updateNSView(_ view: KeyView, context: Context) {
+        view.sliderFocused = sliderFocused == true
+        view.presetFocused = presetFocused == true
         view.presenting = presenting
         view.handle = handle
     }
@@ -167,6 +182,28 @@ struct WorkspaceKeys: NSViewRepresentable {
     static func dismantleNSView(_ view: KeyView, coordinator: ()) {
         if let monitor = view.monitor { NSEvent.removeMonitor(monitor) }
         view.handle = nil
+    }
+}
+
+struct CanvasFocus: ViewModifier {
+    let keyboard: WorkspaceKeys.Focus
+    let tabbing: Bool
+    @FocusState private var browsing: Bool
+
+    func body(content: Content) -> some View {
+        content.focusable().focusEffectDisabled().focused($browsing)
+            .overlay {
+                if tabbing && browsing {
+                    Rectangle().strokeBorder(Color.well, lineWidth: 3).allowsHitTesting(false)
+                    Rectangle().strokeBorder(Color.active, lineWidth: 1.5).allowsHitTesting(false)
+                }
+            }
+            .onAppear {
+                keyboard.canvasFocus = $browsing
+                keyboard.focusPhoto()
+            }
+            .onChange(of: browsing) { if browsing { keyboard.arrived() } }
+            .onDisappear { keyboard.canvasFocus = nil }
     }
 }
 

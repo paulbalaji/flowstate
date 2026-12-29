@@ -209,6 +209,7 @@ struct GrainPanel: View {
                     .help("Double-click to return to Standard.\nNight Colour stays neutral in Monochrome.")
                 StudioPicker("Grain type", selection: $type, options: GrainType.allCases,
                              inline: .leading, edited: edited, hover: { lib.hover(.grain($0), inside: $1) }) { $0.rawValue }
+                    .id(lib.current)
             }.frame(height: 24)
             DevelopSlider("Amount", value: $value.grain, range: 0...100)
             DevelopSlider("Size", value: $value.size, range: 0...100, neutral: 25)

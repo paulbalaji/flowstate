@@ -13,10 +13,6 @@ extension FocusedValues {
     }
 }
 
-private struct PhotoFocusedKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
 private struct FocusPhotoKey: EnvironmentKey {
     static let defaultValue: @MainActor () -> Void = {}
 }
@@ -38,11 +34,6 @@ extension Color {
 }
 
 extension EnvironmentValues {
-    var photoFocused: Bool {
-        get { self[PhotoFocusedKey.self] }
-        set { self[PhotoFocusedKey.self] = newValue }
-    }
-
     var focusPhoto: @MainActor () -> Void {
         get { self[FocusPhotoKey.self] }
         set { self[FocusPhotoKey.self] = newValue }
@@ -79,7 +70,6 @@ struct DevelopSlider: View {
     // Shown in place of a value that is not known yet. The slider waits.
     private let placeholder: String?
     @Environment(\.focusPhoto) private var focusPhoto
-    @Environment(\.photoFocused) private var photoFocused
     @Environment(\.finishEdit) private var finishEdit
     @Environment(\.adjustmentSection) private var section
     @Environment(\.targetAdjustment) private var targetAdjustment
@@ -240,24 +230,17 @@ struct DevelopSlider: View {
 
     private var edited: Bool { scale.rounded(value) != scale.neutral }
 
-    // Escape gives the keys back immediately, even while the button is still down.
-    private var showsFocus: Bool {
-        focused || (drag.active && photoFocused && lib.keyboard.drag?.cancelled == false)
-    }
-
     private func rail(_ size: CGSize) -> some View {
         SliderRail(position: scale.layout(value, width: size.width).centre,
                    neutral: setting ? nil : scale.layout(scale.neutral, width: size.width).centre, edited: !setting && edited, colors: colors,
-                   look: ControlLook(hovering: hovering, pressed: drag.active, focused: showsFocus, enabled: available, active: false))
+                   look: ControlLook(hovering: hovering, pressed: drag.active, focused: focused, enabled: available, active: false))
             .frame(width: size.width, height: size.height)
     }
 
     /// The rail, or the number without a width.
     private func hold(_ content: some View, width: Double?, help: String = "") -> some View {
         content.hold(.resizeLeftRight, help: help) { press in
-            // The drag owns the keys until release. Leave the photo focused when
-            // it would take them straight back and has no Tab ring to clear.
-            if press.first, width == nil || !photoFocused { focused = true }
+            if press.first { focused = true }
             if let next = scale.update(&drag, value: value, startX: press.start.x, x: press.point.x, width: width, fine: press.fine) {
                 value = next
             }
@@ -269,9 +252,7 @@ struct DevelopSlider: View {
             case .edit:
                 focused = true
                 editing = true
-            case .idle:
-                // A click on the thumb leaves the arrow keys on this slider.
-                focused = true
+            case .idle: break
             }
             if width != nil, press.double { reset() }
         } reset: { drag = SliderScale.Drag() }

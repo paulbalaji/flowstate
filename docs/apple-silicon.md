@@ -454,8 +454,8 @@ When a RAW is open and there is no memory pressure, one cold thumbnail can decod
 
 ### Releasing a slider
 
-The drag owns the keys until release. If the photo already has focus without a Tab ring, leave focus there and draw the ring on the pressed slider. Moving focus to the slider and back makes SwiftUI lay out the workspace again.
-Check by dragging Exposure, releasing and pressing Right Arrow immediately. The next photo should open. Escape while dragging should discard the edit and clear the ring.
+The canvas owns its focus and the key monitor reads the focused slider or preset. Moving focus no longer needs to update the whole workspace. The Grain type menu closes on changing photo without rebuilding the three sliders.
+Check by dragging Exposure, releasing and pressing Right Arrow immediately. The next photo should open. Click the thumb without moving it and the arrow should adjust Exposure instead. Escape while dragging discards the edit.
 
 ### Editing and moving at 100%
 
