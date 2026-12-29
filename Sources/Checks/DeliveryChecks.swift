@@ -374,7 +374,7 @@ extension Checks {
             try db.save([first, second])
             func export(_ photo: Photo) async throws -> (asked: [String], report: DeliveryReport) {
                 var options = ExportOptions()
-                (options.format, options.includeLightroomEdits) = (raw ? .raw : .jpeg, false)
+                options.format = raw ? .raw : .jpeg
                 options.conflict = .replace
                 let batch = try await engine.prepareExport([photo], catalogue: [first, second], folder: chosen, options: options) {
                     try FileManager.default.removeItem(at: $0)
