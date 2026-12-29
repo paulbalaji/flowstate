@@ -75,19 +75,27 @@ fn fits(m: Matrix, extent: Point, centre: Point, safe: Point) bool {
     return true;
 }
 
-/// Would the manual sliders cover the whole photo without auto-cropping?
-pub fn manualFits(size: Point, settings: Settings) bool {
-    return fits(manual(size, settings), size, .{ 0, 0 }, size * pair(0.5, 0.5));
+/// Transfers pass the turned dimensions. Check the same frame as Develop,
+/// refusing any extra zoom needed to cover its corners.
+pub export fn sg_manual_fits(width: f64, height: f64, settings: *const Settings) bool {
+    if (!(width > 0 and height > 0)) return false;
+    // At 100 and above Scale acts on the whole turned photo, before cropping.
+    if (settings.scale >= 100) {
+        const size = pair(width, height);
+        return fits(manual(size, settings.*), size, .{ 0, 0 }, size * pair(0.5, 0.5));
+    }
+    const source = if (settings.turns % 2 == 0) pair(width, height) else pair(height, width);
+    _ = Plan.make(source, settings.*, .check) catch return false;
+    return true;
 }
 
-pub export fn sg_manual_fits(width: f64, height: f64, settings: *const Settings) bool {
-    return width > 0 and height > 0 and settings.scale >= 100 and manualFits(.{ width, height }, settings.*);
-}
+const Coverage = enum { check, trim };
 
 // The preimage of the safe box is convex. Fit the requested aspect inside
 // it once per plan, keeping the requested centre whenever possible.
-fn constrain(m: Matrix, extent: Point, centre: Point, safe: Point) !Matrix {
+fn constrain(m: Matrix, extent: Point, centre: Point, safe: Point, coverage: Coverage) !Matrix {
     if (fits(m, extent, centre, safe)) return m;
+    if (coverage == .check) return error.InvalidPicture;
     const mid = extent * pair(0.5, 0.5);
     var anchor = mid;
     if (!fits(product(m, perspective.translate(mid)), .{ 0, 0 }, centre, safe * pair(0.9, 0.9))) {
@@ -209,7 +217,11 @@ pub const Plan = struct {
     grain_edge: usize,
 
     pub fn init(w: usize, h: usize, s: Settings) !Plan {
-        if (w == 0 or h == 0 or w > std.math.maxInt(u32) or h > std.math.maxInt(u32)) return error.InvalidPicture;
+        return make(pair(@floatFromInt(w), @floatFromInt(h)), s, .trim);
+    }
+
+    fn make(source: Point, s: Settings, coverage: Coverage) !Plan {
+        inline for (0..2) |i| if (!(source[i] >= 1 and source[i] <= std.math.maxInt(u32))) return error.InvalidPicture;
         const l, const t, const r, const b = s.crop;
         if (!(0 <= l and l < r and r <= 1 and 0 <= t and t < b and b <= 1 and
             @abs(s.straighten) <= 45 and s.crop_ratio >= 0 and std.math.isFinite(s.crop_ratio) and
@@ -222,7 +234,6 @@ pub const Plan = struct {
             1...8 => if (s.straighten != 0) return error.InvalidPicture,
             else => return error.InvalidPicture,
         }
-        const source = pair(@floatFromInt(w), @floatFromInt(h));
         const guided = !std.mem.eql(f64, &s.upright, &perspective.identity);
         if (guided and !perspective.valid(s.upright)) return error.InvalidPicture;
         const frame = Frame.init(source, s);
@@ -262,10 +273,10 @@ pub const Plan = struct {
         const offset = turned(frame.centre - centre, s.turns) + frame.direction(corner, s.turns);
         const origin = whole * pair(0.5, 0.5) + offset * pair(zoom, zoom);
         const framing = perspective.affine(frame.direction(.{ zoom, 0 }, s.turns), frame.direction(.{ 0, zoom }, s.turns), origin);
-        const lens = try constrain(perspective.identity, source, centre, safe);
-        const upright = if (guided) try constrain(product(perspective.scale(source[0], source[1]), product(perspective.inverse(s.upright).?, perspective.scale(1 / source[0], 1 / source[1]))), source, centre, centre) else perspective.identity;
-        const corrected = try constrain(product(upright, adjusted), whole, centre, centre);
-        const framed_map = try constrain(product(corrected, framing), pair(crop.width, crop.height), centre, centre);
+        const lens = try constrain(perspective.identity, source, centre, safe, .trim);
+        const upright = if (guided) try constrain(product(perspective.scale(source[0], source[1]), product(perspective.inverse(s.upright).?, perspective.scale(1 / source[0], 1 / source[1]))), source, centre, centre, .trim) else perspective.identity;
+        const corrected = try constrain(product(upright, adjusted), whole, centre, centre, coverage);
+        const framed_map = try constrain(product(corrected, framing), pair(crop.width, crop.height), centre, centre, coverage);
         return .{
             .inverse = product(lens, framed_map),
             // Cell spacing follows the delivery. The uncropped native edge
@@ -422,6 +433,26 @@ pub fn apply(pic: *Picture, s: Settings, scratch: std.mem.Allocator) !void {
     dst.pixels = pic.pixels[0..data.len];
     @memcpy(dst.pixels, data);
     pic.* = dst;
+}
+
+test "inset zoom checks the four corners of the turned crop" {
+    for (0..4) |turn| {
+        const w: f64, const h: f64 = if (turn % 2 == 0) .{ 1800, 1200 } else .{ 1200, 1800 };
+        var s = Settings{ .turns = @intCast(turn), .scale = 90, .crop = .{ 0.25, 0.25, 0.75, 0.75 } };
+        try std.testing.expect(sg_manual_fits(w, h, &s));
+        const plan = try Plan.init(1800, 1200, s);
+        const corner = perspective.map(&plan.inverse, .{ 0, 0 });
+        try std.testing.expectApproxEqAbs(500, @abs(corner[0] - 900), 1e-5);
+        try std.testing.expectApproxEqAbs(1000.0 / 3.0, @abs(corner[1] - 600), 1e-5);
+        s.crop = .{ 0.04, 0.25, 0.54, 0.75 };
+        try std.testing.expect(!sg_manual_fits(w, h, &s));
+        s.crop = .{ 0.1, 0.1, 0.9, 0.9 };
+        s.straighten = 8;
+        try std.testing.expect(!sg_manual_fits(w, h, &s));
+        s.crop = .{ 0, 0, 1, 1 };
+        s.straighten = 0;
+        try std.testing.expect(!sg_manual_fits(w, h, &s));
+    }
 }
 
 test "straightened crop, half turn, Transform, distortion and resize stay registered" {

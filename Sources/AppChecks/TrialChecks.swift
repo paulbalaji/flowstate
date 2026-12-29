@@ -241,14 +241,17 @@ import GrainZig
     }
 }
 
-@MainActor private func checkTrialTransform(_ root: URL) throws {
+private func transformPreset(_ root: URL, _ name: String, _ attributes: String) throws -> Preset {
     let xml = """
     <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-      <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/"
-        c:Exposure2012="1" c:PerspectiveRotate="4" c:PerspectiveScale="115" c:PerspectiveX="5"/>
+      <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:Exposure2012="1" \(attributes)/>
     </r:RDF>
     """
-    let tilt = try Preset(url: root.appending(path: "Tilt.xmp"), data: Data(xml.utf8), source: SG_XMP)
+    return try Preset(url: root.appending(path: name + ".xmp"), data: Data(xml.utf8), source: SG_XMP)
+}
+
+@MainActor private func checkTrialTransform(_ root: URL) throws {
+    let tilt = try transformPreset(root, "Tilt", #"c:PerspectiveRotate="4" c:PerspectiveScale="115" c:PerspectiveX="5""#)
     let (lib, undo) = try trialLibrary(root, count: 4) { photos in
         let jpeg = try workspaceJPEG()
         for i in photos.indices {
@@ -256,6 +259,26 @@ import GrainZig
             try data.write(to: url)
             photos[i] = try workspacePhoto(url, bytes: data, width: 24, height: 16)
             photos[i].edits.turns = i
+        }
+    }
+    let wider = try transformPreset(root, "Wider", #"c:PerspectiveScale="90""#)
+    var sample = Edits()
+    sample.finishing = FinishingEdits()
+    sample.finishing?.scale = 90
+    sample.exposure = 1
+    let own = try PresetStore(root: root.appending(path: "Saved")).save(
+        name: "Wider", folder: "Test", edits: sample, groups: [.transform, .exposure])
+    for preset in [wider, own] {
+        for var photo in lib.visible {
+            photo.edits.framing = CropFraming(rect: [0.25, 0.25, 0.75, 0.75], angle: 0)
+            let result = preset.applying(to: photo)
+            guard result.omitted.isEmpty, result.edits.finishing?.scale == 90, result.edits.exposure == 1,
+                  result.edits.framing == photo.edits.framing else { throw Failure("Scale 90 lost on turn \(photo.edits.turns)") }
+            photo.edits = result.edits
+            var whole = result.edits
+            whole.framing = nil
+            let reset = photo.receiving(whole)
+            guard reset.omitted == ["Crop"], reset.edits == photo.edits else { throw Failure("Crop reset hid Scale 90") }
         }
     }
     let session = try begin(lib, tilt)
@@ -849,16 +872,8 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
     guard photos.count == TransformCase.allCases.count + 1 else { throw Failure("Missing Transform recipients") }
     let source = photos[0], targets = Array(photos.dropFirst())
     let root = Projects.home
-    func preset(_ name: String, _ attributes: String) throws -> Preset {
-        let xml = """
-        <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-          <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:Exposure2012="1" \(attributes)/>
-        </r:RDF>
-        """
-        return try Preset(url: root.appending(path: name + ".xmp"), data: Data(xml.utf8), source: SG_XMP)
-    }
-    let full = try preset("Tilt", #"c:PerspectiveRotate="-4.2" c:PerspectiveScale="116" c:PerspectiveX="-5.4""#)
-    let partial = try preset("Scale only", #"c:PerspectiveScale="100""#)
+    let full = try transformPreset(root, "Tilt", #"c:PerspectiveRotate="-4.2" c:PerspectiveScale="116" c:PerspectiveX="-5.4""#)
+    let partial = try transformPreset(root, "Scale only", #"c:PerspectiveScale="100""#)
     var tilt = Edits(), finish = FinishingEdits()
     finish.rotation = -4.2
     finish.scale = 116

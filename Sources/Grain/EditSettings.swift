@@ -84,12 +84,14 @@ extension Edits {
         if old.offsetX != next.offsetX { keys.append("PerspectiveX") }
         if old.offsetY != next.offsetY { keys.append("PerspectiveY") }
         let turned = turns % 2 != proposed.turns % 2
-        guard !keys.isEmpty || turned && (next.rotation != 0 || next.offsetX != 0 || next.offsetY != 0),
+        // A copied crop can take away the border that a zoom out needs.
+        let newFrame = old.scale < 100 && framing != proposed.framing
+        guard !keys.isEmpty || newFrame || turned && (next.rotation != 0 || next.offsetX != 0 || next.offsetY != 0),
               !proposed.manualFits(upright) else { return Transfer(proposed, []) }
         var result = proposed
         (next.rotation, next.scale, next.offsetX, next.offsetY) = (old.rotation, old.scale, old.offsetX, old.offsetY)
         result.finishing = next == FinishingEdits() ? nil : next
-        if turned, !result.manualFits(upright) {
+        if turned || newFrame, !result.manualFits(upright) {
             result.restoreCrop(self)
             keys.append("Crop")
         }
