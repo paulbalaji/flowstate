@@ -601,13 +601,23 @@ package actor Imaging {
         }
     }
 
+    // At 100% a saved rendering can stand in for the original, but a
+    // camera preview at Fit cannot show focus.
+    @concurrent package nonisolated func savedLoupe(_ photo: Photo) async -> Preview? {
+        guard !photo.needsDetails, !Task.isCancelled else { return nil }
+        if let cached = loupePreview(photo, native: false) { return cached }
+        guard let url = try? loupeFile(photo), let image = autoreleasepool(invoking: { Self.read(url, edge: 2048) }),
+              !Task.isCancelled else { return nil }
+        remember(Frame(source: Self.key(photo, "loupe"), edits: photo.edits, image: image), at: .fit, limit: 6)
+        return Preview(image)
+    }
+
     @concurrent package nonisolated func prepareLoupe(_ photo: Photo, native: Bool, visible: Bool = true) async {
-        guard !photo.needsDetails, !Task.isCancelled, loupePreview(photo, native: native) == nil else { return }
+        guard !photo.needsDetails, !Task.isCancelled else { return }
+        if native {
+            if loupePreview(photo, native: true) != nil { return }
+        } else if await savedLoupe(photo) != nil { return }
         let key = Self.key(photo, "loupe")
-        if !native, let url = try? loupeFile(photo), let image = autoreleasepool(invoking: { Self.read(url, edge: 2048) }) {
-            if !Task.isCancelled { remember(Frame(source: key, edits: photo.edits, image: image), at: .fit, limit: 6) }
-            return
-        }
         // Keep large reads and decodes serial with the original. Fit neighbours
         // can still read their small saved pictures in parallel.
         guard photo.canPreviewInLoupe, native || photo.isRaw, !Task.isCancelled,

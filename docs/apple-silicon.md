@@ -426,6 +426,10 @@ Loupe and the editable RAW preview share one decode after Add. The preview store
 Coarse timestamps, damage or memory pressure prevent reuse. Each RAW preview uses at most 10 MB and shares the [space limit](zig.md#saved-previews) with finished Grid pictures.
 Keep Try's direct reduction. Halving the preview softens fine lines when its short side is odd.
 
+At 100%, Loupe checks for a saved rendering before requesting the full-size preview.
+It skips camera previews at Fit, including neighbours, because they cannot show focus at that zoom.
+At Fit, Loupe still prepares nearby photos as you step.
+
 Grid reuses the original for a settled tile instead of opening it twice. Up to three JPEGs can draw together.
 From 24 GiB, once a tile has waited for stillness, Grid can open two more RAWs while it processes another. Each read needs its own place in the photo budget. Even an admitted tile yields to the canvas before opening a RAW and after an overlapping read. A decode already in progress finishes before checking cancellation.
 A missing filmstrip preview waits for a pause in Develop redraws to leave the slider responsive.

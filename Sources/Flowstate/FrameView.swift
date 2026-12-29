@@ -232,9 +232,8 @@ private struct DevelopPhoto: View {
             if waiting, let library = openingIn {
                 Color.clear.allowsHitTesting(false)
                     .task(id: zoom != 0) {
-                        if let image = await library.prepareLoupe(photo, native: false), !Task.isCancelled {
-                            provisional = image
-                        }
+                        let fit = zoom == 0 ? await library.prepareLoupe(photo, native: false) : await engine.savedLoupe(photo)
+                        if let fit, !Task.isCancelled { provisional = fit }
                         if zoom != 0, !Task.isCancelled,
                            let image = await library.prepareLoupe(photo, native: true), !Task.isCancelled {
                             provisional = image
