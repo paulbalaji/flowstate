@@ -430,7 +430,7 @@ package actor Imaging {
         try Task.checkCancellation()
         var preview = Preview(image)
         // The earlier picture of an offline RAW is drawn again once its original is back.
-        guard try url == file(gridKey(photo)) else { return preview }
+        guard try url == file(gridKey(photo)) else { return Preview(image, source: .outdated) }
         // Without edits, a noisy RAW can have a quicker picture here.
         preview.settled = photo.edits != photo.initialEdits
         let frame = Frame(source: neutralKey(photo, lens: photo.edits.lens), edits: photo.edits, image: image, tones: preview.tones,
@@ -480,12 +480,10 @@ package actor Imaging {
 
     static func exists(_ url: URL?) -> Bool { url.map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
 
-    // Earlier iPhone JPEG XL renders can be nearly black. Their presence still
-    // calls for a redraw, but only the embedded camera JPEG is safe to display.
     nonisolated func previousRAWFile(_ key: PreviewKey?, forDisplay: Bool = false) -> URL? {
         guard let key, key.decoder == "raw2" || key.decoder == "raw3" else { return nil }
         if key.decoder == "raw3" {
-            if forDisplay { return nil }
+            if forDisplay && !key.edited { return nil }
             let prior = file(PreviewKey(digest: key.digest, version: key.version, decoder: "raw2", picture: key.picture))
             if Self.exists(prior) { return prior }
         }
@@ -1036,7 +1034,9 @@ package actor Imaging {
     // The saved picture with these exact edits. Only for an original that can't be read.
     private func finishedPreview(_ photo: Photo, edge: Int) throws -> Preview? {
         guard let key = try finishedKey(photo) else { return nil }
-        if let file = savedFile(key, of: photo), let image = Self.read(file, edge: edge) { return Preview(image) }
+        if let url = savedFile(key, of: photo), let image = Self.read(url, edge: edge) {
+            return Preview(image, source: url == file(key) ? .rendered : .outdated)
+        }
         // The grid of a noisy RAW may have saved nothing else.
         if edge == 640, cannotDraw(photo), let grid = try gridKey(photo), let image = older(grid, edge: edge) { return Preview(image, source: .outdated) }
         return older(key, edge: edge).map { Preview($0, source: .outdated) }

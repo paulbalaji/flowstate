@@ -157,6 +157,9 @@ package struct PreviewKey: Hashable, Sendable {
         return "\(digest)-v\(version).\(decoder).none.\(picture).jpg"
     }
 
+    // An embedded JPEG can replace a bad neutral iPhone render, never someone's edits.
+    var edited: Bool { picture.hasPrefix("edits_") || picture.hasPrefix("grid_edits_") }
+
     // The version of a file that shows this same picture from another decoder,
     // profile revision or older renderer. Names from before versions existed,
     // such as digest-edge-1.jpg, are the first version from an unknown macOS.
@@ -168,7 +171,7 @@ package struct PreviewKey: Hashable, Sendable {
         guard parts.count == 4, parts[0].first == "v", let found = Int(parts[0].dropFirst()), found <= version,
               found < 3 || parts[2] == "none"
         else { return nil }
-        if decoder == "raw3", parts[1] != decoder { return nil }
+        if decoder == "raw3", !edited, parts[1] != decoder { return nil }
         if let profile, !parts[2].hasPrefix(Self.token(profile) + "_") { return nil }
         return found
     }

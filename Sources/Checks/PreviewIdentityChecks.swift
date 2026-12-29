@@ -36,6 +36,18 @@ extension Checks {
         try expect(tileFromPhone.source == .camera && fitFromPhone.source == .offline && cover?.key == wall.key,
                    "an offline iPhone RAW shows the camera picture in Grid, Loupe and Projects instead of the 0.8.1 rendering")
 
+        phone.edits.exposure = 1
+        let picture = try PreviewKey.picture(edits: PreviewKey.json(phone.edits), defaults: PreviewKey.json(PreviewKey.defaults))
+        for key in [picture, "grid_" + picture] {
+            try fixture(at: cache.appending(path: previewFile(phone, key).replacingOccurrences(of: ".raw3.", with: ".raw2.")), stripes: false)
+        }
+        let reader = Imaging(previews: cache)
+        let editedTile = try await reader.thumbnail(phone)
+        let editedFit = try await reader.load(phone, edge: 2048)
+        let editedCover = try reader.projectPicture([phone])
+        try expect(editedTile.outdated && editedFit.outdated && editedCover != nil && editedCover?.key != wall.key,
+                   "an offline edited iPhone RAW keeps its earlier picture in Grid, Loupe and Projects")
+
         let disconnected = Imaging(previews: cache)
         let grid = try await disconnected.thumbnail(added)
         let saved = try await disconnected.load(added, edge: 2048)
