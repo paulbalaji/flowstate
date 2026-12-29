@@ -94,6 +94,7 @@ sg_brush_drag *sg_brush_open(uint32_t w, uint32_t h, const uint8_t *rgba, sg_bru
 void sg_brush_close(sg_brush_drag *);
 sg_brush_drag *sg_brush_recorder(void);
 bool sg_brush_down(sg_brush_drag *, sg_brush_settings);
+void sg_brush_break(sg_brush_drag *);
 int32_t sg_brush_input(sg_brush_drag *, const sg_mask_view *, sg_mask_point, float pressure);
 int32_t sg_brush_lift(sg_brush_drag *, sg_brush_node *parent, sg_brush_node **out);
 void sg_brush_node_release(sg_brush_node *);

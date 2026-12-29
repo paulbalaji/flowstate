@@ -167,8 +167,9 @@ package final class BrushSession {
         active = set
     }
 
-    package func input(_ point: CGPoint, in size: CGSize, pressure: Float = 1) throws {
+    package func input(_ point: CGPoint?, in size: CGSize, pressure: Float = 1) throws {
         guard let active else { throw Failure("Start a stroke first.") }
+        guard let point else { sg_brush_break(drag); return }
         let status = frame.withPoints(size) { view, x, y in
             sg_brush_input(drag, view, sg_mask_point(x: point.x * x, y: point.y * y), pressure)
         }

@@ -10,7 +10,7 @@ private actor Painter {
         brush = try await engine.brush(photo, target: target, guide: guide, followEdges: follow)
     }
 
-    func draw(_ points: [CGPoint], size: CGSize, start: BrushTip?, erase: Bool,
+    func draw(_ points: [CGPoint?], size: CGSize, start: BrushTip?, erase: Bool,
               edge: Int, adjusted: Bool, colour: [Float]?) throws -> (CanvasFrame?, CGImage?, BrushGuide?) {
         if let start { try brush.down(start, erase: erase) }
         for point in points { try brush.input(point, in: size) }
@@ -18,7 +18,7 @@ private actor Painter {
         return (image, colour.flatMap { brush.overlay(edge: 768, colour: $0) }, brush.edgeGuide)
     }
 
-    func finish(_ points: [CGPoint], size: CGSize, start: BrushTip?, erase: Bool) throws {
+    func finish(_ points: [CGPoint?], size: CGSize, start: BrushTip?, erase: Bool) throws {
         if let start { try brush.down(start, erase: erase) }
         for point in points { try brush.input(point, in: size) }
         _ = try brush.lift()
@@ -46,7 +46,7 @@ final class BrushTool {
     }
 
     private final class Stroke {
-        var points = [CGPoint]()
+        var points = [CGPoint?]()
         var start: BrushTip?
         let erase: Bool
         let size: CGSize
@@ -160,9 +160,9 @@ final class BrushTool {
         }
     }
 
+    /// A gap in the path is recorded by both the preview and the saved stroke.
     func move(_ point: CGPoint?, session: MaskSession) {
         guard let stroke, let painter else { return }
-        guard let point else { finish(in: session); return }
         do { try stroke.recorder.input(point, in: stroke.size) }
         catch {
             discard()

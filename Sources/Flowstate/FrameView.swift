@@ -330,9 +330,11 @@ private struct DevelopPhoto: View {
                 if let masks {
                     GeometryReader { area in
                         let factor = area.size.width / pixels.width
-                        MaskCanvas(session: masks)
+                        let visible = CGRect(x: pixels.minX * factor, y: pixels.minY * factor,
+                                             width: area.size.width, height: area.size.height)
+                        MaskCanvas(session: masks, visible: visible)
                             .frame(width: dimensions.width * factor, height: dimensions.height * factor)
-                            .offset(x: -pixels.minX * factor, y: -pixels.minY * factor)
+                            .offset(x: -visible.minX, y: -visible.minY)
                     }
                     .clipped().contentShape(Rectangle())
                 } else if let heal {

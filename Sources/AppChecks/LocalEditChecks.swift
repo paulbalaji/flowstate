@@ -97,7 +97,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
         throw Failure("Could not start painting")
     }
     session.brush.move(CGPoint(x: 250, y: 140), session: session)
-    if release { session.brush.move(nil, session: session) }
+    if release { session.brush.finish(in: session) }
 }
 
 @MainActor private func deliver(_ lib: Library, to folder: URL) throws -> URL {
@@ -119,7 +119,35 @@ private let drawingSize = CGSize(width: 480, height: 320)
     return url
 }
 
+/// A zoomed photo continues behind the panels. Leave it between two dabs and come back.
+@MainActor private func checkBrushEdge(_ root: URL) throws {
+    let lib = try localLibrary(root.appending(path: "Brush edge"))
+    lib.send(.mask)
+    let session = lib.masks
+    session.learnFrame(of: lib.photos[0], portrait: false)
+    session.armBrush()
+    let window = PointerWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: drawingSize), styleMask: .borderless, backing: .buffered, defer: false)
+    let view = MaskMarksView(session: session)
+    view.frame = CGRect(origin: .zero, size: drawingSize)
+    window.contentView = view
+    window.orderBack(nil)
+    defer { window.orderOut(nil); window.contentView = nil }
+    view.scene = .init(frame: session.frame, tip: session.brush.tip, visible: CGRect(origin: .zero, size: drawingSize).insetBy(dx: 60, dy: 0))
+    for (type, x) in [(NSEvent.EventType.leftMouseDown, 80.0), (.leftMouseDragged, 20), (.leftMouseDragged, 240), (.leftMouseUp, 460)] {
+        try window.send(type, at: CGPoint(x: x, y: 160))
+        if type == .leftMouseDown, !session.brush.drawing { throw Failure("The edge press missed the brush") }
+    }
+    guard let record = lib.active?.edits.masks, let image = session.frame?.paint(record, mask: 0, edge: 480, colour: nil),
+          image.width == 480, image.height == 320 else { throw Failure("Missing brush stroke at the edge") }
+    let bitmap = NSBitmapImageRep(cgImage: image)
+    func painted(_ x: Int) -> Bool { (bitmap.colorAt(x: x, y: 160)?.redComponent ?? 0) > 0.1 }
+    guard painted(80), painted(240), !painted(20), !painted(160), !painted(400) else {
+        throw Failure("The brush paints under a panel or joins separate runs")
+    }
+}
+
 @MainActor func checkSavedMasks(_ root: URL) throws {
+    try checkBrushEdge(root)
     let lib = try localLibrary(root.appending(path: "Paint"))
     try paint(lib)
     try waitFor("brush") { !lib.masks.brush.drawing }
@@ -193,7 +221,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
         throw Failure("Could not extend the stroke")
     }
     session.brush.move(CGPoint(x: 380, y: 230), session: session)
-    session.brush.move(nil, session: session)
+    session.brush.finish(in: session)
     lib.exportAgain()
     try waitFor("Export Again") { lib.job == nil }
     if lib.presenting { lib.cancelPresentation() }
@@ -230,7 +258,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
     }
     try paint(lib, release: false)
     lib.change { $0.edits.exposure = 3 }
-    session.brush.move(nil, session: session)
+    session.brush.finish(in: session)
     guard lib.active?.edits.exposure == 3, session.items.count == 3 else {
         throw Failure("The released brush lost a stroke or a later adjustment")
     }
@@ -254,7 +282,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
     try waitFor("live repair") { session.brush.frame != nil || !session.brush.drawing }
     guard let frame = session.brush.frame else { throw Failure("Missing brush preview") }
     let live = try frame.image()
-    session.brush.move(nil, session: session)
+    session.brush.finish(in: session)
     let file = try deliver(lib, to: root.appending(path: "Repaired exports"))
     guard let jpeg = NSBitmapImageRep(data: try Data(contentsOf: file))?.cgImage else { throw Failure("Missing repair export") }
     func centre(_ image: CGImage) throws -> Int {

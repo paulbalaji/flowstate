@@ -4,6 +4,7 @@ import SwiftUI
 /// The coverage and the marks of the masks, over exactly the photo's pixels.
 struct MaskCanvas: View {
     let session: MaskSession
+    let visible: CGRect
 
     var body: some View {
         content.task(id: session.photo?.id) { await session.learnFrame() }
@@ -24,7 +25,7 @@ struct MaskCanvas: View {
                 // drag creates the mask, and a replaced view would lose the pointer.
                 MaskMarks(session: session, scene: .init(frame: frame, items: session.items, mask: session.selectedIndex,
                                                          part: session.selectedPartIndex, quiet: session.quiet, drawing: session.pending != nil,
-                                                         tip: session.brush.armed ? session.brush.tip : nil))
+                                                         tip: session.brush.armed ? session.brush.tip : nil, visible: visible))
             }
         } else { Color.clear.allowsHitTesting(false) }
     }
@@ -109,6 +110,7 @@ final class MaskMarksView: NSView {
         /// Waiting for the drag that draws a new gradient.
         var drawing = false
         var tip: BrushTip?
+        var visible = CGRect.infinite
     }
 
     private let session: MaskSession
@@ -142,7 +144,7 @@ final class MaskMarksView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = superview.map { convert(point, from: $0) } ?? point
-        guard bounds.contains(local) else { return nil }
+        guard bounds.contains(local), scene.visible.contains(local) else { return nil }
         return pressed != nil || scene.drawing || scene.tip != nil || session.target(at: local, in: bounds.size) != nil ? self : nil
     }
 
@@ -161,11 +163,15 @@ final class MaskMarksView: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         guard pressed != nil else { return super.mouseDragged(with: event) }
-        pressed = convert(event.locationInWindow, from: nil)
-        if painting {
-            pointer = pressed
-            session.brush.move(pressed, session: session)
-        } else { pull(event) }
+        let point = convert(event.locationInWindow, from: nil)
+        pressed = point
+        if painting { paint(point) } else { pull(event) }
+    }
+
+    private func paint(_ point: CGPoint) {
+        let sample = scene.visible.contains(point) ? point : nil
+        if sample != nil || pointer != nil { session.brush.move(sample, session: session) }
+        pointer = sample
     }
 
     // Shift can go down or up while the pointer rests. This view never has the keyboard, so ask for it.
@@ -187,10 +193,10 @@ final class MaskMarksView: NSView {
         guard pressed != nil else { return super.mouseUp(with: event) }
         if painting {
             let point = convert(event.locationInWindow, from: nil)
-            if point != pressed { session.brush.move(point, session: session) }
-            session.brush.move(nil, session: session)
+            if point != pressed { paint(point) }
+            session.brush.finish(in: session)
             painting = false
-            pointer = bounds.contains(point) ? point : nil
+            pointer = scene.visible.contains(point) ? point : nil
         } else { session.release() }
         pressed = nil
         updateCursor()

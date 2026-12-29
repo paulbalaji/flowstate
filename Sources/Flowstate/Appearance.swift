@@ -17,7 +17,7 @@ enum WorkspaceAppearance: String, CaseIterable {
         case .dark: Frame(edge: 0, gap: 0, radius: 0, photoInset: CGSize(width: 14, height: 14),
                           surface: 1, outline: 0, divider: 1, background: .well)
         case .islands: Frame(edge: 6, gap: 6, radius: 13, photoInset: CGSize(width: 14, height: 8),
-                             surface: 0.90, outline: 0.16, divider: 6, background: Color(white: 0.18))
+                             surface: 0.94, outline: 0.16, divider: 6, background: Color(white: 0.18))
         }
     }
 }

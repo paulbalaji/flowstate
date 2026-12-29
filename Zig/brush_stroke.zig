@@ -396,6 +396,10 @@ pub export fn sg_brush_input(drag: *Drag, view: *const handles.View, pos: handle
     drag.input(view.*, pos, pressure) catch |err| return if (err == error.BrushLimit) 5 else 2;
     return 0;
 }
+// Leave the visible photo and start a separate run on re-entry, still in one Undo.
+pub export fn sg_brush_break(drag: *Drag) void {
+    drag.run = null;
+}
 pub export fn sg_brush_lift(drag: *Drag, parent: ?*Node, out: *?*Node) c_int {
     out.* = null;
     if (drag.bytes.items.len <= 16) return 0;
