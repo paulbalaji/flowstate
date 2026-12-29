@@ -30,7 +30,7 @@ Proposed label for a file outside the checked cameras: “This camera hasn't bee
 
 ## When to open a RAW
 
-Import offers DNGs by format and ARWs from the original α7 and α7 IV. Before counting an embedded preview, Add checks the sensor layout and data ranges in the bytes it already read. An intact preview can hide a truncated original. Unfamiliar DNGs still need the developed size. A fixed-width strip may have padding smaller than one sample, pair or packet. Any more leaves the row width ambiguous. The format switches in `sg_raw_import` apply only to new photos. Relinking and opening existing photos still use all readers. A zero image dimension, an impossible storage offset or a short file means damage once the layout is recognised. Test a good file, then each broken field and a 1,024-byte prefix.
+Import, folder discovery and relinking list ARWs and DNGs by extension. Develop estimates colour for ARWs from other Sony cameras. Before counting an embedded preview, Add checks the sensor layout and data ranges in the bytes it already read. An intact preview can hide a truncated original. Unfamiliar DNGs still need the developed size. A fixed-width strip may have padding smaller than one sample, pair or packet. Any more leaves the row width ambiguous. A zero image dimension, an impossible storage offset or a short file means damage once the layout is recognised. Test a good file, then each broken field and a 1,024-byte prefix.
 
 | Group | What the reader finds | What happens |
 |---|---|---|
@@ -39,6 +39,8 @@ Import offers DNGs by format and ARWs from the original α7 and α7 IV. Before c
 | C | Unknown private tags, absent optional metadata with a defined default, optional instructions we can skip, storage beyond a complete JPEG. | Leave the picture alone. No notice. |
 
 Check bounds, types and counts before every read in all three groups. A bad pixel offset stops the decode. A bad offset to a crop leaves the full active image. A damaged instruction length ends that list because the next instruction cannot be located safely.
+
+Compressed Sony packets take one byte per site at both capture depths. If BitsPerSample is 65535, accept only compression 32767, Sony mode 2, an exact strip length and WhiteLevel 16383. Use the 14-bit range and mark it as estimated. The strip length alone cannot distinguish the two depths.
 
 Sony distortion tables in 0x7037 use 11 or 16 samples. Read the count, since padding can repeat the last value. Check that the mapped radius increases across the grid, including between samples. A strong barrel correction can still be monotonic when its polynomial terms alternate in sign.
 

@@ -28,7 +28,11 @@ On the original α7 the base matrices turn warm reds pink. Replacing the whole m
 
 The [original α7 below ISO 100](https://helpguide.sony.net/gbmig/44840601/v1/eng/contents/TP0000226587.html) exposes longer without lowering sensor gain. Scale the light by ISO divided by 100 before applying the curve. Check the same scene at ISO 50 and 200. Files with no ISO keep their original level.
 
-Other ARWs keep the recorded white balance. Interpreting the file matrix as sRGB left strong colours too pale. Use the average of the four measured Sony sensors at A and D65. Average XYZ-to-camera matrices to estimate the light and white-balanced forward matrices to convert colour to D50. Keep the full red correction under both lights to keep bright oranges from turning pink. No extra exposure offset.
+Other ARWs keep the recorded white balance. Interpreting the file matrix as sRGB left strong colours too pale. Use the average of the four measured Sony sensors at A and D65. Average XYZ-to-camera matrices to estimate the light and white-balanced forward matrices to convert colour to D50. For the standard black level of 512, the estimated curve lifts shadows by up to a quarter stop. The lift fades to zero at a quarter of linear full scale, so it leaves the highlight response alone.
+
+Full red correction keeps bright oranges from turning pink but pushes darker reds towards orange. For the same sensor range, start at half strength and reach full strength between 1/16 and 1/8 of the balanced red channel. Use the capture level before the Exposure edit so the correction stays constant while editing. Other black levels keep the previous tone and red response because their shadows were already bright.
+
+The same estimate can turn bright blues violet before the curve. Add 3/16 of the blue above both red and green to green. Fade the correction in from black to half scale using balanced capture blue. This keeps dark blues and leaves neutrals alone.
 
 Estimated colour can make bright foliage look fluorescent even inside sRGB. After tone, mix half the excess green into red and a quarter into blue. Fade the adjustment out towards grey and in shadow. It leaves warm highlights alone, so a sunset keeps its gold.
 
