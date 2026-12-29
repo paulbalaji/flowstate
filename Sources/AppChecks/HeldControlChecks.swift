@@ -264,9 +264,12 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
             // Some work only once another one is up, a vignette's Highlights only when its Amount is below zero.
             for direction in [1, 1, -1, -1, -1, 1] where !left.isEmpty {
                 for slider in try sliders() where slider.row?.enabled == true && (direction < 0 || left.contains(slider.name)) {
+                    // Setup steps every slider in one turn, faster than the window can acknowledge saves.
+                    if lib.catalogue.saves.paused { _ = try lib.catalogue.afterSaves() }
                     slider.row?.step(direction, photo.id == second.id, false)
                     left.removeAll { $0 == slider.name }
                 }
+                _ = try lib.catalogue.afterSaves()
                 try update()
             }
             guard left.isEmpty else { throw Failure("Never enabled: \(left)") }

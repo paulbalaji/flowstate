@@ -85,6 +85,8 @@ private enum Action: CaseIterable {
     var existingCount = 0, written = [String?: Int]()
     func state() throws -> [Version] { try lib.photos.map(Version.init) }
     func travel(_ redo: Bool) throws {
+        // Verification can replay the whole history without a single window event.
+        if lib.catalogue.saves.paused { _ = try lib.catalogue.afterSaves() }
         let current = try state()
         if redo { undo.redo() } else { undo.undo() }
         let expected = redo ? future.popLast() : past.popLast()
@@ -141,6 +143,7 @@ private enum Action: CaseIterable {
     var history = [String]()
     do {
         for step in 1...40 {
+            if lib.catalogue.saves.paused { _ = try lib.catalogue.afterSaves() }
             let before = try state()
             // Nobody can choose a photo that a closed stack hides.
             let all = Array(lib.visible)
