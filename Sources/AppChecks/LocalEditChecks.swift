@@ -91,7 +91,8 @@ private let drawingSize = CGSize(width: 480, height: 320)
 @MainActor func paint(_ lib: Library, release: Bool = true) throws {
     if !lib.masking { lib.send(.mask) }
     let session = lib.masks
-    session.learnFrame(of: lib.photos[0], portrait: false)
+    guard let active = lib.active else { throw Failure("No photo to paint") }
+    session.learnFrame(of: active, portrait: false)
     session.armBrush()
     guard session.brush.begin(CGPoint(x: 80, y: 140), in: drawingSize, erase: false, session: session) else {
         throw Failure("Could not start painting")
@@ -618,12 +619,32 @@ private let drawingSize = CGSize(width: 480, height: 320)
 
 // A drag can end on exactly the edits it last drew. Check Fit before
 // navigating, against the saved photo opened by a separate viewer.
-@MainActor func checkReleasedFit(_ root: URL) throws {
-    let file = root.appending(path: "Fit.jpg")
-    let bytes = try plainPicture(4096, 2048, white: 0.55)
-    try bytes.write(to: file)
-    var photo = try workspacePhoto(file, bytes: bytes, width: 4096, height: 2048)
-    photo.edits.framing = CropFraming(rect: [0.25, 0.25, 0.75, 0.75], angle: 0)
+@MainActor func checkReleasedFit(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
+    // A shallow panorama still has a 2048-pixel crop and a 1024-pixel drag preview.
+    let bytes = try plainPicture(4096, 512, white: 0.55)
+    let names = ["From", "To", "Width", "Exposure", "Linear", "Radial", "Colour", "Zoom", "Crop", "Brush"]
+    let photos = try names.map { name in
+        let file = root.appending(path: "Fit " + name + ".jpg")
+        try bytes.write(to: file)
+        var photo = try workspacePhoto(file, bytes: bytes, width: 4096, height: 512)
+        photo.edits.framing = CropFraming(rect: [0.25, 0.25, 0.75, 0.75], angle: 0)
+        let limit = name == "Width" ? #"{"width":32,"count":1,"picks":[[140,140,140],[0,0,0],[0,0,0],[0,0,0],[0,0,0]]}"# : #"{"low":20,"high":86}"#
+        photo.edits.masks = MaskRecord(json: """
+        {"version":2,"masks":[{"id":"sky","limit":\(limit),"edits":{"exposure":-2},"components":[{"id":"top","shape":{"linear":{"start":[0,0],"end":[0,1]}}}]}]}
+        """)
+        if name == "Brush" { photo.edits.masks = nil }
+        if name == "Colour" {
+            photo.edits.finishing = FinishingEdits()
+            photo.edits.finishing?.chroma = 25
+        }
+        return photo
+    }
+    let db = try Catalogue.fixture(at: root.appending(path: "Released Fit"))
+    try db.save(photos)
+    let lib = try Library(catalogue: db)
+    let stage = try Stage(lib)
+    defer { stage.close() }
+    let window = stage.window
     let context = CIContext()
     func pixels(_ texture: MTLTexture) throws -> Data {
         guard let image = CIImage(mtlTexture: texture) else { throw Failure("No Fit pixels") }
@@ -636,24 +657,10 @@ private let drawingSize = CGSize(width: 480, height: 320)
         }
         return data
     }
-    func check(_ name: String) throws {
-        var photo = photo
-        let db = try Catalogue.fixture(at: root.appending(path: "Released Fit " + name))
-        let limit = name == "Width" ? #"{"width":32,"count":1,"picks":[[140,140,140],[0,0,0],[0,0,0],[0,0,0],[0,0,0]]}"# : #"{"low":20,"high":86}"#
-        photo.edits.masks = MaskRecord(json: """
-        {"version":2,"masks":[{"id":"sky","limit":\(limit),"edits":{"exposure":-2},"components":[{"id":"top","shape":{"linear":{"start":[0,0],"end":[0,1]}}}]}]}
-        """)
-        if name == "Brush" { photo.edits.masks = nil }
-        if name == "Colour" {
-            photo.edits.finishing = FinishingEdits()
-            photo.edits.finishing?.chroma = 25
-        }
-        try db.save([photo])
-        let lib = try Library(catalogue: db)
+    func release(_ name: String, _ photo: Photo) throws {
+        lib.endTools()
         lib.select(photo)
-        let stage = try Stage(lib)
-        defer { stage.close() }
-        let window = stage.window
+        try nextTurn("Selecting the photo for \(name)")
         func surface(_ view: NSView) -> PhotoSurface? {
             if let found = view as? PhotoSurface, found.bounds.width > 400 { return found }
             for child in view.subviews {
@@ -716,7 +723,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
         if name == "Zoom" { try stage.key(6, "z") }
         if name == "Crop" { try stage.key(36, "\r") }
         try waitFor("No committed \(name)") { !lib.holdingDrag && lib.active?.edits != photo.edits && lib.workspace.zoom == 0 }
-        guard let saved = try db.savedPhotos().first, saved.edits == lib.active?.edits, draft == nil || saved.edits == draft?.edits else {
+        guard let saved = try db.savedPhotos().first(where: { $0.id == photo.id }), saved.edits == lib.active?.edits, draft == nil || saved.edits == draft?.edits else {
             throw Failure("\(name) did not save the last drag")
         }
         let reopened = try result("Reopening \(name)") {
@@ -728,7 +735,10 @@ private let drawingSize = CGSize(width: 480, height: 320)
             throw Failure("Fit after \(name) differs from the reopened photo")
         }
     }
-    for name in ["From", "To", "Width", "Exposure", "Linear", "Radial", "Colour", "Zoom", "Crop", "Brush"] {
-        try autoreleasepool { try check(name) }
+    for (name, photo) in zip(names, photos) {
+        check("Fit after \(name) matches the reopened photo") {
+            try release(name, photo)
+            return true
+        }
     }
 }

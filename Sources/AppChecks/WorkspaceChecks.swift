@@ -60,6 +60,15 @@ extension Catalogue {
     try waitFor(failure) { reached }
 }
 
+// CI limits each workspace check to 30 seconds. These journeys need the
+// same running window or the same import history from start to finish.
+private let longerChecks = [
+    "Export after Projects, Done, Library, Escape, Close and Develop with ⇧⌘E, ⌥⇧⌘E, Return and arrows": "Repeated visits test which page still owns the shortcuts.",
+    "more photos take turns under the pointer, never a rejected one, and nothing moves or goes on when it shouldn’t": "Each hover must reach the next photo and stop at the right time.",
+    "Bursts from Add, Copy, a later import and one after Stop become a stack only on request": "Each import must see the stacks left by the last one.",
+    "One click or key says who took the photos, and nobody is chosen without one": "The next import must retain only a confirmed credit.",
+]
+
 // Exercise the app and its native bridges without opening
 // the user's projects, restoring windows or starting the import observers.
 @MainActor func checkMacHost(controls: Bool, packaged: URL? = nil) -> Int32 {
@@ -94,14 +103,14 @@ extension Catalogue {
         func check(_ name: String, _ body: () throws -> Bool) {
             Watchdog.shared.begin(name)
             let start = ContinuousClock.now
-            defer {
-                // A check that waits for time and not for a thing stands out on the day it is added.
-                let took = start.duration(to: .now)
-                if took > .seconds(10) { print("SLOW \(took.components.seconds) s · \(name)") }
-            }
             do {
                 // These checks drive the run loop themselves. Drain each one's closed windows before the next.
                 guard try autoreleasepool(invoking: body) else { throw Failure("This Mac cannot run it") }
+                let took = start.duration(to: .now)
+                if took > .seconds(30), ProcessInfo.processInfo.environment["CI"] != nil, longerChecks[name] == nil {
+                    throw Failure("Took \(took.components.seconds) s, over the 30 s limit")
+                }
+                if took > .seconds(10) { print("SLOW \(took.components.seconds) s · \(name)") }
                 print("PASS " + name)
             } catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
         }
@@ -273,11 +282,6 @@ extension Catalogue {
             try checkBrushRepair(root)
             return true
         }
-        check("Fit and Navigator keep the photo during a mask drag and show the last edit") {
-            try checkCanvasDuringDrag(root)
-            try checkReleasedFit(root)
-            return true
-        }
         check("Holding a brush stroke still never starts the settled picture") {
             try checkPausedStroke(root)
             return true
@@ -337,7 +341,9 @@ extension Catalogue {
             try checkProjectStart(root)
             return true
         }
-        check("Quit keeps a crop, a held slider, a mask and a typed number through a failed project save") { try checkQuitSave(root) }
+        check("A stalled project keeps queued ratings, held edits and names") { try checkQueuedSaves(root) }
+        check("Auto Sync keeps a typed number through a failed save and a change of collection") { try checkRetryNumbers(root) }
+        try checkQuitSave(root, check)
         check("closing the window while the earlier project moves keeps it on the list, beside one that opens next") {
             try checkEarlierProject(root)
             return true
@@ -370,13 +376,8 @@ extension Catalogue {
         check("A mask name takes the very next key") { try checkMaskTyping(root) }
         check("Changing photos or leaving Develop saves the mask name") { try checkLeavingName(root) }
         check("An error preserves an unfinished letter in a mask name") { try checkMarkedName(root) }
-        check("What opens takes the keyboard without a click, and not from someone who types") { try checkOpeningKeys(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
-        check("Transform checks the exported crop for each recipient and command") { try checkAppMenu(root, transform: true) }
-        check("Export after Projects, Done, Library, Escape, Close and Develop with ⇧⌘E, ⌥⇧⌘E, Return and arrows") {
-            try checkAppMenu(root, export: true)
-        }
         check("New drives leave the destination folder under the pointer") { try checkFolderUnderPointer(root, source: false) }
         check("New drives leave the source folder under the pointer") { try checkFolderUnderPointer(root, source: true) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
@@ -395,6 +396,8 @@ extension Catalogue {
 
 /// Takes as long on GitHub as what comes before it. No check needs what another one leaves behind.
 @MainActor private func checkSecondPart(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
+    check("Transform checks the exported crop for each recipient and command") { try checkAppMenu(root, transform: true) }
+    check("Tab and the next key reach Import and Save Preset on first and later visits") { try checkOpeningKeys(root) }
     check("One click or key says who took the photos, and nobody is chosen without one") { try checkPhotographers(root) }
     check("Import never credits someone whose name isn't ticked") { try checkCredit(root) }
     check("The Lens panel never describes another photo") { try checkLensText(root) }
@@ -423,6 +426,12 @@ extension Catalogue {
 }
 
 @MainActor private func checkThirdPart(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
+    check("Export after Projects, Done, Library, Escape, Close and Develop with ⇧⌘E, ⌥⇧⌘E, Return and arrows") {
+        try checkAppMenu(root, export: true)
+    }
+    check("Mask names survive alerts and a late field never steals the keyboard") { try checkMaskFocus(root) }
+    check("Fit and Navigator keep the photo during a mask drag") { try checkCanvasDuringDrag(root); return true }
+    try checkReleasedFit(root, check)
     check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
     check("small targets reach into the empty space around them") { try checkTargets() }
     // The figures belong to the normal greys, whatever this Mac has switched on.
@@ -2530,11 +2539,11 @@ func menuStep(_ name: String) {
     guard hasSession else { return false }
     let keys: [(UInt16, String)] = [(51, "\u{7f}"), (7, "x"), (35, "p"), (29, "0"), (18, "1"), (19, "2"), (20, "3"),
                                     (21, "4"), (23, "5"), (1, "s"), (48, "\t"), (53, "\u{1b}")]
+    let lib = try localLibrary(root.appending(path: "Rename"), count: 1)
+    let stage = try Stage(lib)
+    defer { stage.close() }
+    try paint(lib)
     for (code, text) in keys {
-        let stage = try Stage(localLibrary(root.appending(path: "Rename-\(code)"), count: 1))
-        defer { stage.close() }
-        let lib = stage.lib
-        try paint(lib)
         // Try one name with the panel that contains it hidden.
         if text == "s" { try queued([stage.keyEvent(48, "\t", .option)]) }
         let before = lib.photos[0], armed = lib.masks.brush.armed, sidebar = lib.workspace.sidebar
@@ -2614,45 +2623,47 @@ func menuStep(_ name: String) {
             return photo
         })
     }
-    let named = try stage(["Ann Lee", "Cy Moss"])
-    defer { named.close() }
-    named.lib.keyboard.reachesAll = { false }
-    for turn in ["first", "second"] {
-        if turn == "first" {
-            try named.open(card, "Import 2 photos")
+    do {
+        let named = try stage(["Ann Lee", "Cy Moss"])
+        defer { named.close() }
+        named.lib.keyboard.reachesAll = { false }
+        for turn in ["first", "second"] {
+            if turn == "first" {
+                try named.open(card, "Import 2 photos")
+                try named.key(125, "\u{F701}")
+                guard named.spoken.isSelected("From the photo") else { throw Failure("↓ in the grid assigns a photographer") }
+            } else {
+                // No turn for SwiftUI to give Import the keyboard before Tab.
+                named.lib.offeredCard = card
+                try named.sendKey(34, "i", [.command, .shift])
+                guard named.lib.sheet == .ingest else { throw Failure("⇧⌘I did not open Import") }
+            }
+            let before = named.spoken.layouts()
+            try queued([named.keyEvent(48, "\t"), named.keyEvent(125, "\u{F701}")])
+            guard named.lib.importDraft?.name == "Cy Moss" else {
+                throw Failure("↓ after Tab, \(turn) time: name “\(named.lib.importDraft?.name ?? "no draft")”, layouts \(before) → \(named.spoken.layouts()), \(named.state)")
+            }
+            try waitFor("Cy Moss is chosen but not ticked, \(turn) time: \(named.state)") { named.spoken.isSelected("Cy Moss") }
+            try named.sendKey(48, "\t", .shift)
             try named.key(125, "\u{F701}")
-            guard named.spoken.isSelected("From the photo") else { throw Failure("↓ in the grid assigns a photographer") }
-        } else {
-            // No turn for SwiftUI to give Import the keyboard before Tab.
-            named.lib.offeredCard = card
-            try named.sendKey(34, "i", [.command, .shift])
-            guard named.lib.sheet == .ingest else { throw Failure("⇧⌘I did not open Import") }
-        }
-        let before = named.spoken.layouts()
-        try queued([named.keyEvent(48, "\t"), named.keyEvent(125, "\u{F701}")])
-        guard named.lib.importDraft?.name == "Cy Moss" else {
-            throw Failure("↓ after Tab, \(turn) time: name “\(named.lib.importDraft?.name ?? "no draft")”, layouts \(before) → \(named.spoken.layouts()), \(named.state)")
-        }
-        try waitFor("Cy Moss is chosen but not ticked, \(turn) time: \(named.state)") { named.spoken.isSelected("Cy Moss") }
-        try named.sendKey(48, "\t", .shift)
-        try named.key(125, "\u{F701}")
-        guard named.lib.importDraft?.name == "Cy Moss" else { throw Failure("⇧Tab leaves arrows with the names") }
-        try named.click("From the photo")
-        try named.key(125, "\u{F701}")
-        try named.key(0, "a")
-        guard named.lib.importDraft?.name == "Cy Moss", named.typed == nil else { throw Failure("Click, ↓ and a change the credit") }
-        if turn == "first" {
-            try named.click("Library")
-        } else {
-            try named.key(48, "\t", .shift)
-            named.lib.keyboard.reachesAll = { true }
-            try named.sendKey(48, "\t")
+            guard named.lib.importDraft?.name == "Cy Moss" else { throw Failure("⇧Tab leaves arrows with the names") }
+            try named.click("From the photo")
             try named.key(125, "\u{F701}")
-            guard named.lib.importDraft?.name == "Cy Moss" else { throw Failure("Import takes Tab from Keyboard navigation") }
-            try named.key(53, "\u{1b}")
-            guard named.lib.sheet == nil else { throw Failure("Escape left Import open") }
+            try named.key(0, "a")
+            guard named.lib.importDraft?.name == "Cy Moss", named.typed == nil else { throw Failure("Click, ↓ and a change the credit") }
+            if turn == "first" {
+                try named.click("Library")
+            } else {
+                try named.key(48, "\t", .shift)
+                named.lib.keyboard.reachesAll = { true }
+                try named.sendKey(48, "\t")
+                try named.key(125, "\u{F701}")
+                guard named.lib.importDraft?.name == "Cy Moss" else { throw Failure("Import takes Tab from Keyboard navigation") }
+                try named.key(53, "\u{1b}")
+                guard named.lib.sheet == nil else { throw Failure("Escape left Import open") }
+            }
+            try named.photoHasKeys(after: "Import")
         }
-        try named.photoHasKeys(after: "Import")
     }
     let empty = try stage([])
     defer { empty.close() }
@@ -2667,7 +2678,7 @@ func menuStep(_ name: String) {
         // Another panel shows the field then. It must not take the keyboard by itself.
         try empty.click("Add")
         try empty.click("Copy")
-        for _ in 0..<10 { try nextTurn("Copy did not open") }
+        try waitFor("Copy did not open") { empty.lib.importDraft?.importing.copy == true && empty.typed == nil }
         guard empty.window.firstResponder === empty.window else { throw Failure("Add and Copy move the keyboard: \(empty.state)") }
         try empty.click("Library")
         try empty.photoHasKeys(after: "Import")
@@ -2713,6 +2724,11 @@ func menuStep(_ name: String) {
         try empty.photoHasKeys(after: field)
     }
 
+    return true
+}
+
+@MainActor private func checkMaskFocus(_ root: URL) throws -> Bool {
+    let base = root.appending(path: "Mask focus")
     let masks = try Stage(localLibrary(base.appending(path: "Mask"), count: 1))
     defer { masks.close() }
     try paint(masks.lib)
@@ -2781,7 +2797,7 @@ func menuStep(_ name: String) {
         }, in: window)
         defer { shown.close() }
         try waitFor("The field did not appear") { shown.contains("Late") }
-        for _ in 0..<10 { try nextTurn("The keyboard did not move") }
+        try waitFor("The late field never finished opening") { keyboard.opening == nil && window.firstResponder is NSTextView }
         guard window.firstResponder is NSTextView, (other.currentEditor() != nil) == clicks else {
             throw Failure("A field that appears \(clicks ? "takes the keyboard from someone" : "does not take the keyboard")")
         }

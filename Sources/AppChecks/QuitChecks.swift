@@ -19,7 +19,7 @@ import SQLite3
     return answer == true ? .terminateNow : .terminateCancel
 }
 
-@MainActor func checkQuitSave(_ root: URL) throws -> Bool {
+@MainActor func checkQueuedSaves(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
     try interruptedGesture(root.appending(path: "Held edit"))
     try queuedRatings(root.appending(path: "Two windows"))
@@ -27,28 +27,44 @@ import SQLite3
     for sheet in [Sheet.album, .snapshot] {
         try pausedName(root.appending(path: sheet.rawValue), sheet: sheet)
     }
-    try retryNumber(root.appending(path: "Typing"), crop: false)
-    try retryNumber(root.appending(path: "Typing Angle"), crop: true)
-    try retryNumber(root.appending(path: "Retry by keyboard"), crop: false, keyboard: true)
-    var failures = [String]()
-    for fault in ["read-only", "moved", "locked", "normal"] {
-        for tool in ["crop", "slider", "mask", "number"] {
-            let name = "\(fault) \(tool)"
-            do { try autoreleasepool { try quit(root.appending(path: name), tool, fault) } }
-            catch { failures.append("\(name): \(error.localizedDescription)") }
-        }
-    }
-    if !failures.isEmpty { throw Failure(failures.joined(separator: "\n")) }
     return true
 }
 
-@MainActor private func quit(_ root: URL, _ tool: String, _ fault: String) throws {
-    let lib = try localLibrary(root, count: 1), projects = Projects(library: lib)
-    let stage = try Stage(projects: projects), window = stage.window
+@MainActor func checkRetryNumbers(_ root: URL) throws -> Bool {
+    try retryNumber(root.appending(path: "Typing"), crop: false)
+    try retryNumber(root.appending(path: "Typing Angle"), crop: true)
+    try retryNumber(root.appending(path: "Retry by keyboard"), crop: false, keyboard: true)
+    return true
+}
+
+@MainActor func checkQuitSave(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
+    let faults = ["read-only", "moved", "locked", "normal"]
+    let tools = ["crop", "slider", "mask", "number"]
+    let folder = root.appending(path: "Quit")
+    // Each case has its own untouched photo. Only the drive and window are shared.
+    let lib = try localLibrary(folder, count: faults.count * tools.count), projects = Projects(library: lib)
+    let stage = try Stage(projects: projects)
     defer { stage.close() }
+    for (i, tool) in tools.enumerated() {
+        check("Quit keeps the \(tool) edit on a read-only, moved, locked or working project") {
+            for (j, fault) in faults.enumerated() {
+                let index = i * faults.count + j
+                lib.endTools()
+                lib.select(lib.photos[index])
+                try nextTurn("Selecting the photo for \(tool)")
+                do { try quit(folder, stage, projects, index, tool, fault) }
+                catch { throw Failure("\(fault) \(tool): \(error.localizedDescription)") }
+            }
+            return true
+        }
+    }
+}
+
+@MainActor private func quit(_ root: URL, _ stage: Stage, _ projects: Projects, _ index: Int, _ tool: String, _ fault: String) throws {
+    let lib = stage.lib, window = stage.window
     let quitting = Quitting()
     quitting.projects = projects
-    let original = lib.photos[0].edits
+    let original = lib.photos[index].edits
     var expected = original
     switch tool {
     case "crop":
@@ -76,7 +92,7 @@ import SQLite3
         }
     }
     let file = lib.catalogue.file, folder = file.deletingLastPathComponent(), away = root.appending(path: "Away")
-    guard tool == "mask" || expected != original, try lib.catalogue.savedPhotos()[0].edits == original else { throw Failure("No pending edit") }
+    guard tool == "mask" || expected != original, try lib.catalogue.savedPhotos()[index].edits == original else { throw Failure("No pending edit") }
     var question: NSAlert?
     var draggingAtWarning = false
     quitting.ask = {
@@ -131,7 +147,7 @@ import SQLite3
         }
         guard reply == .terminateCancel else { throw Failure("Quit allowed with unsaved changes") }
         guard let alert = question, alert.buttons.first?.keyEquivalent == "\r", alert.buttons.last?.keyEquivalent != "\r",
-              alert.buttons.last?.hasDestructiveAction == true, lib.saveFailure != nil, tool == "mask" || lib.photos[0].edits == expected else { throw Failure("No safe way back") }
+              alert.buttons.last?.hasDestructiveAction == true, lib.saveFailure != nil, tool == "mask" || lib.photos[index].edits == expected else { throw Failure("No safe way back") }
         if tool == "crop", !discard || !lib.cropTool || lib.cropEdits != expected { throw Failure("Lost the crop") }
         if tool == "number" {
             try stage.key(53, "\u{1b}")
@@ -141,7 +157,7 @@ import SQLite3
     }
     if lib.saveFailure != nil { lib.retrySave() }
     guard try request() == .terminateNow, question == nil else { throw Failure("Cannot quit after reconnecting") }
-    let saved = try lib.catalogue.savedPhotos()[0].edits
+    let saved = try lib.catalogue.savedPhotos()[index].edits
     guard tool == "mask" ? saved.masks != nil : saved == expected else { throw Failure("Quit lost the edit") }
 }
 
