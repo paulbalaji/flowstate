@@ -53,7 +53,7 @@ typedef struct {
 } sg_query;
 enum { SG_ALL, SG_PICKS, SG_REJECTS, SG_DUPLICATES, SG_UNAVAILABLE, SG_FOLDER, SG_ALBUM, SG_UPDATED, SG_RAW_REVIEW };
 enum { SG_ADDED, SG_TIME, SG_RATING };
-bool sg_known_raw(const char *camera, const char *format);
+bool sg_camera_tuned(const char *camera, const char *format);
 sg_model *sg_model_create(void);
 void sg_model_destroy(sg_model *model);
 // Existing slots keep their identity even when a file moves. Append in order.
@@ -78,6 +78,4 @@ uint8_t *sg_edit_preset(const uint8_t *request, size_t len, const uint8_t *file,
 uint64_t sg_model_identity(const sg_model *model, size_t slot);
 // Retire sorted catalogue slots. Returns true when the action is empty.
 bool sg_inverse_discard(const sg_model *model, uint64_t *ids, size_t length, const size_t *slots, size_t count);
-void sg_history_push(sg_model *model, size_t slot, const uint8_t *data, size_t length);
-uint8_t *sg_history(const sg_model *model, size_t slot, size_t *length);
 #endif

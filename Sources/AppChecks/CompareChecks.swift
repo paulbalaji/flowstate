@@ -70,7 +70,7 @@ import SQLite3
     guard lib.active?.id == order[1] else { throw Failure("Next candidate followed the changed rating order") }
     try key("g")
     guard lib.selected == [order[0], order[3]], lib.current == order[3], lib.active?.flag == Flag.none,
-          try catalogue.load().allSatisfy({ $0.flag == .none }) else { throw Failure("Lost selection or marks on return") }
+          try catalogue.savedPhotos().allSatisfy({ $0.flag == .none }) else { throw Failure("Lost selection or marks on return") }
 
     // A filter can hide either member of the pair while it is being judged.
     lib.selected = [order[0]]
@@ -157,10 +157,10 @@ import SQLite3
     try perform { lib.send(.addTarget) }
     // A repeated B has no work. An explicit empty group would consume the next Undo.
     lib.send(.addTarget)
-    guard try catalogue.load().filter({ $0.albums.contains("Delivery") }).map(\.id) == [frames[0].id, frames[7].id]
+    guard try catalogue.savedPhotos().filter({ $0.albums.contains("Delivery") }).map(\.id) == [frames[0].id, frames[7].id]
     else { throw Failure("Target collection included hidden files") }
     undo.undo()
-    guard try catalogue.load().filter({ $0.albums.contains("Delivery") }).map(\.id) == [frames[7].id]
+    guard try catalogue.savedPhotos().filter({ $0.albums.contains("Delivery") }).map(\.id) == [frames[7].id]
     else { throw Failure("Undo changed an existing collection member") }
     lib.send(.toggleStack)
     guard lib.visible.count == 9 else { throw Failure("A paired JPEG disappeared") }
@@ -174,14 +174,14 @@ import SQLite3
           !session.slots.contains(6), session.state.count == 6 else { throw Failure("Wrong burst in Compare") }
     let winner = session.active
     try perform { lib.chooseFromStack(session) }
-    let saved = try catalogue.load()
+    let saved = try catalogue.savedPhotos()
     guard lib.comparison == nil, lib.visible.count == 1, lib.current == frames[winner].id,
           saved[winner].flag == .pick, saved[6].rating == 4, saved[6].flag == .none,
           saved[7].flag == .pick, saved[8].flag == .none, saved.filter({ $0.flag == .reject }).count == 5 else {
         throw Failure("Choosing a burst winner overwrote a protected shot or missed a loser")
     }
     undo.undo()
-    let restored = try catalogue.load()
+    let restored = try catalogue.savedPhotos()
     guard restored.map(\.flag) == frames.map(\.flag), lib.current == frames[8].id, lib.visible.first?.id == frames[8].id else {
         throw Failure("Undo lost the previous top or marks")
     }
@@ -191,7 +191,7 @@ import SQLite3
     var edits = top.edits
     edits.exposure = 1
     try perform { lib.commit(top, edits) }
-    guard try catalogue.load().filter({ $0.edits.exposure == 1 }).map(\.id) == [top.id] else {
+    guard try catalogue.savedPhotos().filter({ $0.edits.exposure == 1 }).map(\.id) == [top.id] else {
         throw Failure("Auto Sync on a closed stack reached hidden photos")
     }
     undo.undo()
@@ -216,7 +216,7 @@ import SQLite3
         }
     }
     try perform { lib.send(.unstack) }
-    guard lib.visible.count == 9, try catalogue.load().allSatisfy({ $0.stack == nil }) else {
+    guard lib.visible.count == 9, try catalogue.savedPhotos().allSatisfy({ $0.stack == nil }) else {
         throw Failure("Unstack left a photo hidden")
     }
 }
@@ -253,7 +253,7 @@ import SQLite3
     defer { stage.close() }
     let lib = stage.lib, spoken = stage.spoken
     func stacked() throws -> [String: Photo.Stack] {
-        let saved = try lib.catalogue.load()
+        let saved = try lib.catalogue.savedPhotos()
         guard saved.map(\.stack) == lib.photos.map(\.stack) else { throw Failure("The catalogue has other stacks than the grid") }
         return Dictionary(uniqueKeysWithValues: saved.compactMap { photo in photo.stack.map { (photo.url.lastPathComponent, $0) } })
     }
@@ -343,7 +343,7 @@ import SQLite3
         try offered(label, "Copy")
         try stage.click(label)
     }
-    let copied = try lib.catalogue.load().filter { $0.name.hasPrefix("30-") }
+    let copied = try lib.catalogue.savedPhotos().filter { $0.name.hasPrefix("30-") }
     guard copied.count == 5, copied.allSatisfy({ $0.url.deletingLastPathComponent().path == copies.path }), Set(copied.map(\.stack?.id)).count == 1,
           copied.map(\.stack?.shot) == [1, 2, 3, 4, 5], lib.visible.count == 5 else { throw Failure("Copy splits a burst: \(copied.map(\.stack))") }
 
@@ -384,7 +384,7 @@ import SQLite3
             throw Failure("The offer hides what was copied: \(lib.status), \(spoken.texts)")
         }
         try stage.click(label)
-        let burst = try lib.catalogue.load().filter { $0.name.hasPrefix("\(minute)-") }
+        let burst = try lib.catalogue.savedPhotos().filter { $0.name.hasPrefix("\(minute)-") }
         guard burst.count == 5, Set(burst.map(\.stack?.id)).count == 1, burst.map(\.stack?.shot) == [1, 2, 3, 4, 5],
               burst.map({ $0.url.deletingLastPathComponent().lastPathComponent }) == ["One \(minute)", "One \(minute)", "One \(minute)", "Two \(minute)", "Two \(minute)"] else {
             throw Failure("Two folders split a burst: \(burst.map(\.stack))")

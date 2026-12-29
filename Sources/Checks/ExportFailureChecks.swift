@@ -100,12 +100,16 @@ extension Checks {
             rows.removeAll { $0.starts(with: [0x69, 0x87]) }
             rows.append([0x69, 0x87, 4, 0] + le(1) + le(file.count))
             let iso: [UInt8] = [0x27, 0x88, 3, 0] + le(1) + le(25600)
-            let time: [UInt8] = [0x03, 0x90, 2, 0] + le(20) + le(file.count + 30)
-            file += [2, 0]
+            let time: [UInt8] = [0x03, 0x90, 2, 0] + le(20) + le(file.count + 54)
+            let converted: [UInt8] = [0x04, 0x90, 2, 0] + le(20) + le(file.count + 74)
+            file += [4, 0]
             file += iso
             file += time
+            file += converted
+            file += [0x91, 0x92, 2, 0] + le(4) + Array("071".utf8) + [0]
             file += le(0)
             file += Array("2026:05:01 10:00:00".utf8) + [0]
+            file += Array("2026:05:02 13:00:00".utf8) + [0]
             file.replaceSubrange(4..<8, with: le(file.count))
             file += [UInt8(rows.count), 0] + rows.sorted { ($0[1], $0[0]) < ($1[1], $1[0]) }.joined() + le(0)
             let start = file.count, counts = [0, 2, 3, 1, 1, 1, 1, 1, 1, 1, 1, 2, 0, 0, 0, 0]
@@ -158,9 +162,8 @@ extension Checks {
         }
     }
 
-    // A small uncompressed Bayer gradient. Core Image can decode it, but the
-    // camera readers reject its layout.
-    static func syntheticDNG(model: String, at url: URL) throws {
+    // A small uncompressed Bayer gradient with one matrix.
+    static func syntheticDNG(model: String, at url: URL, omitting: UInt16? = nil, orientation: UInt16 = 1) throws {
         let width = 768, height = 512
         func le<T: FixedWidthInteger>(_ values: [T]) -> Data { values.reduce(into: Data()) { data, value in
             withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
@@ -170,13 +173,14 @@ extension Checks {
         var fields: [(tag: UInt16, type: UInt16, count: Int, data: Data)] = [
             (254, 4, 1, le([UInt32(0)])), (256, 4, 1, le([UInt32(width)])), (257, 4, 1, le([UInt32(height)])),
             (258, 3, 1, le([UInt16(16)])), (259, 3, 1, le([UInt16(1)])), (262, 3, 1, le([UInt16(32803)])),
-            (271, 2, text.count, text), (272, 2, text.count, text), (273, 4, 1, Data(count: 4)), (274, 3, 1, le([UInt16(1)])),
+            (271, 2, text.count, text), (272, 2, text.count, text), (273, 4, 1, Data(count: 4)), (274, 3, 1, le([orientation])),
             (277, 3, 1, le([UInt16(1)])), (278, 4, 1, le([UInt32(height)])), (279, 4, 1, le([UInt32(width * height * 2)])),
             (33421, 3, 2, le([UInt16(2), 2])), (33422, 1, 4, Data([0, 1, 1, 2])), (50706, 1, 4, Data([1, 4, 0, 0])),
             (50707, 1, 4, Data([1, 1, 0, 0])), (50708, 2, text.count, text), (50714, 3, 1, le([UInt16(512)])),
             (50717, 4, 1, le([UInt32(16383)])), (50721, 10, 9, le(matrix)), (50728, 5, 3, le([UInt32](repeating: 1, count: 6))),
             (50778, 3, 1, le([UInt16(21)]))
         ]
+        if let omitting { fields.removeAll { $0.tag == omitting } }
         let start = 8 + 2 + 12 * fields.count + 4
         let pixels = start + fields.reduce(0) { $0 + ($1.data.count > 4 ? ($1.data.count + 1) & ~1 : 0) }
         fields[8].data = le([UInt32(pixels)])

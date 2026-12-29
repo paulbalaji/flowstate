@@ -165,7 +165,8 @@ struct MaskListPanel: View {
         HStack(spacing: 2) {
             thumbnail(item, index).padding(.trailing, 6)
             if session.renaming == item.id {
-                MaskNameField(name: item.name) { name in
+                MaskNameField(name: item.name, request: session.nameField) { name in
+                    guard session.renaming == item.id else { return }
                     session.renaming = nil
                     if let name, name != item.name { session.send(.rename(mask: index, name)) }
                 }
@@ -334,12 +335,14 @@ private extension MaskItem {
 }
 
 private struct MaskNameField: View {
+    let request: WorkspaceKeys.Typing?
     let done: (String?) -> Void
+    @Environment(\.isEnabled) private var enabled
     @ViewState private var text: String
     @ViewState private var finished = false
-    @ViewState private var editing = false
 
-    init(name: String, done: @escaping (String?) -> Void) {
+    init(name: String, request: WorkspaceKeys.Typing?, done: @escaping (String?) -> Void) {
+        self.request = request
         self.done = done
         _text = State(initialValue: name)
     }
@@ -351,10 +354,12 @@ private struct MaskNameField: View {
     }
 
     var body: some View {
-        OpeningField(text: $text, editing: $editing, placeholder: "Mask name",
-                     submit: { finish(text) }, cancel: { finish(nil) })
+        // A click can start a brush stroke before SwiftUI sees the focus change.
+        // Finish the rename while AppKit is still handing over the keyboard.
+        OpeningField(text: $text, editing: .constant(false), placeholder: "Mask name", request: request,
+                     submit: { finish(text) }, cancel: { finish(nil) }, endEditing: { finish($0) })
             .accessibilityLabel("Mask name")
-            .onChange(of: editing) { _, now in if !now { finish(text) } }
+            .onChange(of: enabled) { _, now in if !now { finish(text) } }
     }
 }
 

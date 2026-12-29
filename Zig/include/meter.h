@@ -9,8 +9,8 @@
 extern "C" {
 #endif
 
-// RGBA rows, borrowed for the call. Draw it before any edits except crop,
-// rotation, Transform and lens corrections.
+// RGBA rows, borrowed for the call. Use the whole photo for Auto white
+// balance and keep the displayed framing for Auto tone and the eyedropper.
 typedef struct {
     const void *pixels;
     size_t width, height, row_bytes;

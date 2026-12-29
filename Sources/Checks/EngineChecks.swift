@@ -2,6 +2,7 @@ import CoreGraphics
 import CryptoKit
 import Foundation
 @testable import Grain
+import GrainZig
 import ImageIO
 
 extension Checks {
@@ -15,8 +16,37 @@ extension Checks {
         let engine = Imaging(previews: previews)
 
         let input = folder.appending(path: "ricoh.dng")
-        try syntheticDNG(model: "RICOH GR III", at: input)
-        let unsupported = UnsupportedByEngine().localizedDescription
+        let calibrated = folder.appending(path: "calibrated.dng")
+        try syntheticDNG(model: "Synthetic", at: calibrated, orientation: 6)
+        let add = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: [])
+        guard let listed = try await add.list([calibrated]).first else { throw Failure("Missing DNG") }
+        var added = try await engine.reference(listed)
+        await engine.finishAdding()
+        let copies = folder.appending(path: "copies")
+        try files.createDirectory(at: copies, withIntermediateDirectories: false)
+        var opened = try await engine.ingest(calibrated, copyTo: copies)
+        let upright = CGSize(width: 512, height: 768)
+        try expect(added.uprightSize == upright && opened.uprightSize == upright,
+                   "Add and Copy apply DNG orientation once for a portrait crop")
+        try await checkRawCanvas(added, viewer: engine)
+        var unfiltered = opened
+        unfiltered.edits = Edits()
+        try await checkRawCanvas(unfiltered, viewer: engine)
+        let settings = Data("s = { ProcessVersion = \"15.4\", Exposure2012 = 0.5 }".utf8)
+        try Preset(url: folder.appending(path: "light.lrtemplate"), data: settings, source: SG_CATALOGUE).apply(to: &added)
+        opened.edits = try added.edits.applying(to: [opened], fromRaw: true, groups: [.exposure], previous: nil).changes[0].edits
+        let output = try await deliver(opened, engine: engine, folder: folder, format: .tiff)
+        try expect(added.uncheckedDNG && opened.width == 768 && opened.height == 512 &&
+                   opened.edits.exposure == 0.5 && output.written.count == 1,
+                   "Add, Copy, preset, Sync and TIFF export use the DNG’s own calibration")
+        let estimated = folder.appending(path: "estimated.dng")
+        try syntheticDNG(model: "Synthetic", at: estimated, omitting: 50721)
+        let recovered = try await engine.ingest(estimated)
+        try await checkRawCanvas(recovered, viewer: engine)
+        try expect(engine.engine.frame(recovered.digest)?.estimatedColour == true,
+                   "Develop marks a missing colour matrix as estimated")
+        try syntheticDNG(model: "Synthetic", at: input, omitting: 33422)
+        let unsupported = "This DNG has no colour filter pattern."
         do {
             _ = try await engine.ingest(input)
             throw Failure("Accepted an unsupported RAW layout")
@@ -579,6 +609,8 @@ extension Checks {
         let raw = try noisyDNG
         try await checkedCopies(folder: folder.appending(path: "Verified"), raw: raw)
         try raw.write(to: original)
+        let clock = Imaging(previews: folder, alone: { true })
+        try await rawClock(clock.ingest(original), engine: clock, folder: folder)
         for add in ["stopped", "finished", "reviewed"] {
             let previews = folder.appending(path: UUID().uuidString)
             try files.createDirectory(at: previews, withIntermediateDirectories: false)
@@ -696,6 +728,76 @@ extension Checks {
         try await checkEngine(URL(fileURLWithPath: CommandLine.arguments[2]), folder: folder)
     }
 
+    static func rawClock(_ source: Photo, engine: Imaging, folder: URL) async throws {
+        let output = folder.appending(path: UUID().uuidString)
+        let files = FileManager.default
+        try files.createDirectory(at: output, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: output) }
+        let bytes = try Data(contentsOf: source.url)
+        var first = source, second = source.copyVersion()
+        TimeCorrection.shift(seconds: 3601).apply(to: &first)
+        TimeCorrection.shift(seconds: -61).apply(to: &second)
+        try expect(first.displayCapture != source.capture && second.displayCapture != first.displayCapture, "two different clock corrections")
+        func export(_ photos: [Photo], _ format: ExportFormat, _ conflict: ExportConflict) async throws -> [DeliveryReport] {
+            var options = ExportOptions()
+            options.format = format
+            options.conflict = conflict
+            options.longEdge = 1024
+            let batch = try await engine.prepareExport(photos, catalogue: [source], folder: output, options: options) {
+                try FileManager.default.removeItem(at: $0)
+            }
+            return try await engine.export(batch)
+        }
+        let reports = try await export([first, second], .raw, .number)
+        try expect(reports.count == 2 && reports.allSatisfy { $0.written.count == 1 && $0.warnings.isEmpty },
+                   "RAW copies keep separate corrections")
+        let audit = OriginalAudit(cache: output)
+        _ = try await audit.review([source], verifyAll: true)
+        for (photo, report) in zip([first, second], reports) {
+            guard report.written.count == 1, let file = report.written.first else { throw Failure("Missing RAW copy") }
+            let copy = try await engine.ingest(file)
+            try expect(copy.capture == photo.displayCapture && copy.displayCapture == copy.capture && copy.digest != source.digest,
+                       "Add reads the corrected RAW time without a second correction")
+            let known = try await ImportedPhotos.find([file], in: [source], audit: audit, onCard: { _ in false }) { _, _ in }
+            try expect(known[file]?.url == source.url, "Already in recognises the corrected RAW and its numbered copy")
+            let again = try await export([copy], .raw, .number)[0]
+            try expect(try again.written.count == 1 && Data(contentsOf: again.written[0]) == Data(contentsOf: file),
+                       "a second RAW export preserves every byte")
+        }
+        let skipped = try await export([first], .raw, .skip)[0]
+        try expect(skipped.written.isEmpty && skipped.skipped.count == 1, "Skip leaves a RAW correction alone")
+        var third = source
+        TimeCorrection.shift(seconds: 12).apply(to: &third)
+        let pair = try await export([third], .both, .replace)[0]
+        try expect(pair.written.count == 2 && pair.written.contains(reports[0].written[0]), "Replace publishes a JPEG and the new RAW copy")
+        for file in pair.written {
+            let copy = try await engine.ingest(file)
+            try expect(copy.capture == third.displayCapture, "JPEG and RAW carry the same corrected time")
+        }
+        try expect(try Data(contentsOf: source.url) == bytes, "RAW clock changes never reach the original")
+
+        var options = ExportOptions()
+        options.format = .raw
+        options.prefix = "interrupted"
+        let cancelled = Task { [options, first] in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await engine.deliver(options.plan([first])[0], folder: output, options: options)
+        }
+        do {
+            _ = try await cancelled.value
+            throw Failure("Accepted a cancelled RAW export")
+        } catch is CancellationError {}
+        let batch = try await engine.prepareExport([first], catalogue: [source], folder: output, options: options) { _ in }
+        let absent = output.appendingPathExtension("absent")
+        try files.moveItem(at: output, to: absent)
+        defer { try? files.removeItem(at: absent) }
+        let stopped = try await engine.export(batch)
+        let names = try files.contentsOfDirectory(atPath: absent.path)
+        try expect(stopped.count == 1 && stopped[0].written.isEmpty && stopped[0].failed.count == 1 &&
+                   !names.contains { $0.hasPrefix("interrupted") || $0.hasSuffix(".partial") },
+                   "a cancelled RAW export and a lost destination leave no partial copy")
+    }
+
     private static func checkEngine(_ url: URL, folder: URL) async throws {
         let previews = folder.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: false)
@@ -766,6 +868,7 @@ extension Checks {
         _ = try await checkRedrawnThumbnail(added, camera: early.image, previews: saved, saved: true)
         try FileManager.default.removeItem(at: saved)
         var photo = try await engine.ingest(url)
+        if photo.isRaw, !photo.capture.isEmpty { try await rawClock(photo, engine: engine, folder: folder) }
         let name = photo.camera.trimmingCharacters(in: .whitespaces)
         let initial = try await bytes(engine.preview(photo, edge: 640))
         try expect(added.digest == photo.digest && added.camera == photo.camera &&

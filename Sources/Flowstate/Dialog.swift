@@ -138,7 +138,7 @@ struct Dialog: View {
             switch sheet {
             case .ingest, .classicImport, .perspective, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: EmptyView()
             case .snapshot:
-                StudioField("Snapshot name", text: $name).onAppear { name = lib.snapshotName }
+                StudioField("Snapshot name", text: $name, request: lib.sheetField).onAppear { name = lib.snapshotName }
             case .removePhoto:
                 if lib.sheetSource?.virtualCopy != nil {
                     Text("This removes only this copy, its snapshots and its export history.")
@@ -148,10 +148,10 @@ struct Dialog: View {
                     Text("This removes the photo, \(detail)snapshots and export history from the project but keeps the original file on disk.")
                 }
             case .album, .rename:
-                StudioField("Collection name", text: $name)
+                StudioField("Collection name", text: $name, request: lib.sheetField)
                     .onAppear { if sheet == .rename { collection = lib.scope.title; name = collection } }
             case .smart:
-                StudioField("Collection name", text: $name)
+                StudioField("Collection name", text: $name, request: lib.sheetField)
                 Text(smartNameTaken ? "This name is already in use." : "Keeps the current search and filters, and always looks through all photos.")
                     .foregroundStyle(smartNameTaken ? Color.ink : .quietInk)
             case .time:

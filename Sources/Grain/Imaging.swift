@@ -26,12 +26,6 @@ package struct ExportOptions: Sendable, Codable, Equatable {
     package var action: AfterExport { afterExport ?? .nothing }
     package var format = ExportFormat.jpeg
     package var includeCredit = false
-    private var correctedTime: Bool?
-    package var includeLightroomEdits: Bool {
-        get { correctedTime == true }
-        set { correctedTime = newValue ? true : nil }
-    }
-    package var writesLightroomEdits: Bool { format == .raw && includeLightroomEdits }
     package var longEdge = 0
     // TIFF only. JPEGs are always sRGB.
     package var space = ExportSpace.proPhoto
@@ -72,21 +66,30 @@ extension Edits {
 
 extension MaskRecord {
     // Every picture with these is drawn from the original, so Fit is sharp from the start.
-    var needsOriginal: Bool { book != nil && (!hasSubject || book?.guided == true) }
+    var needsOriginal: Bool { limited || book != nil && (!hasSubject || book?.guided == true) }
 }
 
 package actor Imaging {
     private var livePicture: PicturePreview?
+    weak var activeGuide: BrushGuide?
+    private var dragGuide: BrushGuide? {
+        didSet {
+            guard oldValue !== dragGuide else { return }
+            oldValue?.trackLimits(false)
+            dragGuide?.trackLimits(true)
+        }
+    }
     private var brushDrag: String?
     private var brushInput: (frame: EngineFrame, record: MaskRecord, masks: MaskSet)?
 
     package func trackBrushDrag(_ digest: String?) {
         brushDrag = digest
+        dragGuide = digest != nil && activeGuide?.digest == digest ? activeGuide : nil
         brushInput = nil
     }
 
     private var canvasRenderer: CanvasFrame.Renderer?
-    private var lastCanvas: (source: Photo.RenderID, revision: Int, edits: Edits, frame: CanvasFrame)?
+    private var lastCanvas: (source: Photo.RenderID, revision: Int, edits: Edits, scrubbing: Bool, frame: CanvasFrame)?
 
     // Grid can reuse the finished Fit texture without keeping the buffers
     // used to recompute it on every slider change.
@@ -107,7 +110,7 @@ package actor Imaging {
     func releaseNativeSamples() async {
         trackBrushDrag(nil)
         activePicture?.original = nil
-        await engine.retainOnly(nil)
+        await engine.releaseNativeSamples()
         context.clearCaches()
     }
 
@@ -127,16 +130,21 @@ package actor Imaging {
         await engine.trimCaches(keeping: photo)
     }
 
-    package func canvas(_ photo: Photo, revision: Int) async throws -> CanvasFrame {
+    package func canvas(_ photo: Photo, revision: Int, scrubbing: Bool = false) async throws -> CanvasFrame {
         // Add assigns a temporary identity until the original has been checked.
         let photo = photo.needsDetails ? try await admitReference(photo, priority: .screen).restoringChanges(from: photo) : photo
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
-        return try await withCanvas(photo) { try await drawCanvas(photo, revision: revision) }
+        return try await withCanvas(photo) { try await drawCanvas(photo, revision: revision, scrubbing: scrubbing) }
     }
 
-    private func drawCanvas(_ photo: Photo, revision: Int) async throws -> CanvasFrame {
+    private func drawCanvas(_ photo: Photo, revision: Int, scrubbing: Bool) async throws -> CanvasFrame {
         let masks = photo.edits.masks
-        let native = masks?.needsOriginal == true
+        // While dragging, read native coverage over the Fit picture.
+        // The settled photo and export apply the limit before reduction.
+        let quickLimit = scrubbing && masks?.limited == true && masks?.book == nil && brushDrag == photo.digest
+        let guide = quickLimit ? try await savedGuide(photo) : nil
+        if let guide, brushDrag == photo.digest { dragGuide = guide }
+        let native = masks?.needsOriginal == true && guide == nil
         // Coalesce cold requests with preparation for the inspector. The
         // actor stays available for thumbnails while the original loads.
         if photo.isRaw, !hasEngineFrame(photo) {
@@ -147,7 +155,7 @@ package actor Imaging {
         try Task.checkCancellation()
         func current() -> CanvasFrame? {
             guard let lastCanvas, lastCanvas.source == photo.renderID,
-                  lastCanvas.revision == revision, lastCanvas.edits == photo.edits else { return nil }
+                  lastCanvas.revision == revision, lastCanvas.scrubbing == scrubbing, lastCanvas.edits == photo.edits else { return nil }
             return lastCanvas.frame
         }
         if let frame = current() { return frame }
@@ -158,7 +166,9 @@ package actor Imaging {
         if let frame = current() { return frame }
         let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
         canvasRenderer = renderer
-        func draw() async throws -> CanvasFrame {
+        // A drag can run for many frames without yielding the thread.
+        // Drain temporary textures before starting the next frame.
+        let live = try autoreleasepool { () throws -> CanvasFrame? in
             if native {
                 livePicture = nil
             } else if photo.isRaw {
@@ -183,6 +193,7 @@ package actor Imaging {
             }
             if let livePicture, livePicture.opaque {
                 let prepared = try masks.flatMap { record -> MaskSet? in
+                    if let guide { return try guide.prepared(record) }
                     guard let book = record.book else { return nil }
                     let set = try MaskSet(record)
                     try BrushGuide(width: livePicture.width, height: livePicture.height, rgba: nil).bind(set.handle, book: book)
@@ -192,16 +203,21 @@ package actor Imaging {
                 unreadable.withLock { _ = $0.remove(photo.id) }
                 return try CanvasFrame(renderer: renderer, context: context, image: image, nativeSize: nativeSize(photo))
             }
-            // Saved proxies and transparent pixels need their
-            // export stages. Never retry a failed live edit with different pixels.
+            return nil
+        }
+        let frame: CanvasFrame
+        if let live { frame = live }
+        else {
+            // Saved proxies and transparent pixels need their export stages.
             let picture = try await load(photo, edge: 2048, original: false, geometryOnly: false, prepared: nil, painted: painted)
             if let frame = current() { return frame }
-            return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
-                                   source: picture.source, nativeSize: native || livePicture != nil ? nativeSize(photo) : nil)
+            frame = try autoreleasepool {
+                try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
+                                source: picture.source, nativeSize: native || livePicture != nil ? nativeSize(photo) : nil)
+            }
         }
-        let frame = try await draw()
         try Task.checkCancellation()
-        lastCanvas = (photo.renderID, revision, photo.edits, frame)
+        lastCanvas = (photo.renderID, revision, photo.edits, scrubbing, frame)
         return frame
     }
 
@@ -328,7 +344,7 @@ package actor Imaging {
         if let exact = try await savedThumbnail(photo) { return exact }
         if let url = try await loupeFile(photo), let image = Self.read(url, edge: 640) { return Preview(image) }
         // Grid draws a brush or a Subject from the original too. A saved RAW lacks the highlights a mask can bring back.
-        guard photo.edits.masks?.book == nil, !photo.mayHaveAlpha else { return nil }
+        guard photo.edits.masks?.needsPlane != true, !photo.mayHaveAlpha else { return nil }
         // The RAW settings already in a saved picture have to match.
         let saved = photo.isRaw ? await availableProxy(photo) : file(neutralKey(photo, lens: photo.edits.lens))
         guard let saved, let proxy = Self.read(saved, edge: photo.edits.needsDetail ? 2048 : 640) else { return nil }
@@ -462,7 +478,8 @@ package actor Imaging {
         }
     }
 
-    init(sharingContextWith worker: Imaging) {
+    init(sharingContextWith worker: Imaging, guide: BrushGuide? = nil) {
+        activeGuide = guide
         engine = EngineQueue(previews: worker.previews)
         frames = OSAllocatedUnfairLock(initialState: [:])
         unreadable = OSAllocatedUnfairLock(initialState: [])
@@ -1039,7 +1056,7 @@ package actor Imaging {
     // launch a second decode or cache this as the final Develop picture.
     @concurrent package nonisolated func openingPreview(_ photo: Photo) async throws -> (image: CGImage, size: CGSize)? {
         try Task.checkCancellation()
-        guard photo.edits.masks?.book == nil, !photo.needsDetails, !photo.pendingBalance, !hasEngineFrame(photo),
+        guard photo.edits.masks?.needsPlane != true, !photo.needsDetails, !photo.pendingBalance, !hasEngineFrame(photo),
               engineFailure(photo) == nil else { return nil }
         let complete = photo.edits == (photo.isRaw ? Self.baked(photo.edits) : Edits())
         let edge = complete || photo.edits.needsDetail ? 2048 : 640
@@ -1120,7 +1137,7 @@ package actor Imaging {
     private func previousRAW(_ photo: Photo, edge: Int, original: Bool, geometryOnly: Bool) async throws -> CGImage? {
         guard let rendering = photo.rendering, let latest = rendering.earlier else { return nil }
         // A brush needs the original.
-        let geometryOnly = geometryOnly || photo.edits.masks?.book != nil
+        let geometryOnly = geometryOnly || photo.edits.masks?.needsPlane == true
         let proxyEdge = photo.edits.needsDetail ? 2048 : edge
         var prior = photo
         func proxy(_ edits: Edits) -> CGImage? {
@@ -1236,7 +1253,9 @@ package actor Imaging {
             _ = try await Self.verifiedOriginal(photo)
             try checkMemory(painted.width, painted.height)
             frame = painted
-            masks = try brushMasks(edits, on: painted)
+            if record.limited, let activeGuide, activeGuide.matches(photo) {
+                masks = try activeGuide.prepared(record)
+            } else { masks = try brushMasks(edits, on: painted) }
         } else {
             let input = try EngineFrame.forExport(await Self.verifiedOriginal(photo), edits: edits, imaging: self)
             frame = try input.0.repaired(edits.repairs)
@@ -1290,16 +1309,20 @@ package actor Imaging {
             let edits = photo.edits
             // A brush is rasterised on the original, including its guide.
             // Reduce after applying edits, never paint on a JPEG proxy.
-            if let record = edits.masks, record.book != nil, !geometryOnly {
+            if let record = edits.masks, record.needsPlane, !geometryOnly {
                 if photo.isRaw, edge == 2048, brushDrag == photo.digest, record.needsOriginal {
                     return try await brushPreview(photo, record: record, painted: painted)
                 }
                 if let painted {
                     // As for export, verify the bytes even on a native hit.
                     _ = try await Self.verifiedOriginal(photo)
-                    return try develop(painted, edits: edits, edge: edge)
+                    // Fit and Navigator can finish the same read together.
+                    // Only the first one needs to develop the original.
+                    if let image = cachedPreview(photo, edge: edge) { return image }
+                    let guide = record.limited && activeGuide?.matches(photo) == true ? activeGuide : nil
+                    return try develop(painted, edits: edits, edge: edge, prepared: guide?.prepared(record))
                 }
-                return try await exportFrame(photo, edge: edge, format: .RGBA8).image
+                return try await exportFrame(photo, edge: edge, format: .RGBA8, guide: activeGuide).image
             }
             if photo.isRaw {
                 // Grid after Apply needs the same RAW adjustments as Try, even with a saved default.
@@ -1431,19 +1454,23 @@ package actor Imaging {
     }
 
     nonisolated(nonsending) func exportFrame(_ photo: Photo, edge: Int, format: CIFormat, outputSpace: CGColorSpace = Imaging.rgb,
-                                 includeCredit: Bool? = nil) async throws -> (image: CGImage, metadata: [CFString: Any]) {
+                                 includeCredit: Bool? = nil, guide: BrushGuide? = nil) async throws -> (image: CGImage, metadata: [CFString: Any], estimatedColour: Bool?) {
         try Task.checkCancellation()
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
         if photo.isRaw {
             let data = try await Self.verifiedOriginal(photo)
             let ((frame, masks), metadata) = try autoreleasepool {
                 let metadata = includeCredit.map { photo.deliveryProperties(includeCredit: $0, raw: data) } ?? [:]
-                return (try EngineFrame.forExport(data, edits: photo.edits, imaging: self), metadata)
+                let prepared: MaskSet?
+                if let record = photo.edits.masks, record.limited, let guide, guide.matches(photo) {
+                    prepared = try guide.prepared(record)
+                } else { prepared = nil }
+                return (try EngineFrame.forExport(data, edits: photo.edits, imaging: self, prepared: prepared), metadata)
             }
             try Task.checkCancellation()
             let image = try frame.repaired(photo.edits.repairs).image(photo.edits, edge: edge, geometryOnly: false, prepared: masks)
             try Task.checkCancellation()
-            return (try context.convert(image, format: format, space: outputSpace), metadata)
+            return (try context.convert(image, format: format, space: outputSpace), metadata, frame.estimatedColour)
         }
         guard let stamp = try await photo.askStamp() else { throw Failure.changedOriginal }
         let data = try await Self.verifiedOriginal(photo, limit: Int(memory / 4))
@@ -1452,7 +1479,7 @@ package actor Imaging {
         let metadata = includeCredit.map { photo.deliveryProperties(includeCredit: $0, raw: data) } ?? [:]
         guard try await stamp.recheckOriginal(photo.url, digest: photo.digest) != nil else { throw Failure.changedOriginal }
         photo.verifiedOrientation(orientation)?.publish()
-        return (image, metadata)
+        return (image, metadata, nil)
     }
 
     // Use the reference only for its embedded output profile. Keep the original
@@ -1470,12 +1497,14 @@ package actor Imaging {
         return space
     }
 
+    @discardableResult
     package func writeComparisonTIFF(_ photo: Photo, to destination: URL,
-                                     proPhotoReference: URL? = nil) async throws {
+                                     proPhotoReference: URL? = nil) async throws -> Bool? {
         do {
             let space = try proPhotoReference.map(Self.referenceSpace) ?? Self.rgb
             let result = try await exportFrame(photo, edge: 0, format: .RGBA16, outputSpace: space)
             try writeRenderedTIFF(result.image, to: destination)
+            return result.estimatedColour
         }
     }
 
@@ -1547,7 +1576,7 @@ extension Imaging {
     }
 
     package func nativeImage(_ photo: Photo, rect: CGRect, pan: Bool = false) async throws -> CGImage? {
-        try await withPhoto(photo, .screen, bytesPerPixel: 48) {
+        try await withCanvas(photo, bytesPerPixel: 48) {
             try checkDetailMemory(photo, rect: rect)
             let image = try await engine.region(photo, rect: rect, imaging: self, picture: activeOriginal(photo), panning: pan)
             try Task.checkCancellation()

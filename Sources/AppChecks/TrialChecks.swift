@@ -57,7 +57,7 @@ import GrainZig
 }
 
 @MainActor private func edits(_ lib: Library) throws -> [Photo.ID: Edits] {
-    try Dictionary(uniqueKeysWithValues: lib.catalogue.load().map { ($0.id, $0.edits) })
+    try Dictionary(uniqueKeysWithValues: lib.catalogue.savedPhotos().map { ($0.id, $0.edits) })
 }
 
 @MainActor private func checkTrialExits(_ root: URL, preset: Preset, saved: Preset) throws {
@@ -286,7 +286,7 @@ private func transformPreset(_ root: URL, _ name: String, _ attributes: String) 
         throw Failure("Try hid a Transform omission: \(session.partial ?? "none")")
     }
     try grouped(undo) { try applyTrialAndWait(lib) }
-    let saved = try lib.catalogue.load()
+    let saved = try lib.catalogue.savedPhotos()
     let scales = saved.map { $0.edits.finishing?.scale ?? 100 }, exposures = saved.map(\.edits.exposure)
     let result = "scales \(scales), exposures \(exposures), status “\(lib.status)”, checking \(session.checking)"
     guard lib.presetTrial == nil else { throw Failure("Transform Apply left Try open: \(result)") }
@@ -314,7 +314,7 @@ private func transformPreset(_ root: URL, _ name: String, _ attributes: String) 
             try stage.click("Paste")
         }
         try nextTurn("Saved \(action)")
-        guard try lib.catalogue.load().map(\.edits) == saved.map(\.edits), lib.status.contains("left out"),
+        guard try lib.catalogue.savedPhotos().map(\.edits) == saved.map(\.edits), lib.status.contains("left out"),
               lib.status.contains("001.jpg"), lib.status.contains("003.jpg") == (action == "Sync…") else {
             throw Failure("\(action) on a turned photo: \(lib.status)")
         }
@@ -757,6 +757,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
                                          windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) else { throw Failure("No event") }
     NSApp.postEvent(event, atStart: false)
     try await wait("No Undo before Try") { undo.canUndo && undo.groupingLevel == 0 }
+    try await lib.catalogue.saves.drain()
     let before = try edits(lib)
 
     // In Try, Undo would take back what came before it.
@@ -765,6 +766,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     try press(6, "z", .command)
     try press(53, "\u{1b}")
     try await wait("Escape does not leave Try") { lib.presetTrial == nil }
+    try await lib.catalogue.saves.drain()
     guard lib.visible[0].rating == 3, undo.canUndo, try edits(lib) == before else { throw Failure("⌘Z in Try took back an earlier change") }
 
     // ⌘Z right after Apply takes it back, whole and alone.
@@ -777,6 +779,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     try press(6, "z", .command)
     if lib.status != "Ready" { stale.append(lib.status) }
     let after = lib.visible.map { "\($0.edits.exposure) \($0.rating)" }
+    try await lib.catalogue.saves.drain()
     guard after == ["0.0 3", "0.0 0", "0.0 0"], undo.canUndo, undo.canRedo, try edits(lib) == before else {
         throw Failure("⌘Z after Apply does not take back Apply alone: \(after), Undo \(undo.canUndo), Redo \(undo.canRedo), \(lib.error ?? lib.catalogueWait ?? "")")
     }
@@ -897,6 +900,19 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
         owner.performActionForItem(at: owner.index(of: item))
         try nextTurn(name)
     }
+    func undo() throws {
+        let event = try stage.keyEvent(6, "z", .command)
+        if try stage.window.handles(event, in: lib) { return }
+        // Behind other apps the Edit menu has no key window to target.
+        let items = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items) ?? []
+        guard let item = items.first(where: { $0.action == Selector(("undo:")) }), let menu = item.menu else {
+            throw Failure("No Undo command")
+        }
+        let target = item.target
+        defer { item.target = target }
+        item.target = stage.window
+        guard menu.performKeyEquivalent(with: event) else { throw Failure("Undo did not receive ⌘Z") }
+    }
     var problems = [String]()
     func rectangle(_ edits: Edits) throws -> CropFrame {
         let size = edits.turns % 2 == 0 ? CGSize(width: 1800, height: 1200) : CGSize(width: 1200, height: 1800)
@@ -912,7 +928,8 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
     if !stage.spoken.contains(full.name) { try stage.click("Presets") }
     try waitFor("No tilt preset") { stage.spoken.contains(full.name) }
     enum Route: CaseIterable {
-        case saved, savedTrial, scale, xmp, trial, paste, sync, menu, previous, crop, cropTrial, turn, turnInCrop
+        // Exercise the menu before Try temporarily takes over ⌘Z.
+        case saved, scale, xmp, paste, sync, menu, previous, crop, savedTrial, trial, cropTrial, turn, turnInCrop
         case snapshot, copy, autoSync, catalogue
     }
     let states = TransformCase.allCases
@@ -983,7 +1000,7 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
                           try rectangle(actual) == rectangle(original.edits) else {
                         throw Failure("Wrong virtual copy of \(state): \(stage.state), \(lib.active?.edits.turns ?? -1), \(lib.error ?? "")")
                     }
-                    try stage.key(6, "z", .command)
+                    try undo()
                     try nextTurn("Undo virtual copy")
                     guard try edits(lib) == before else { throw Failure("Undo changed the originals or kept a copy of \(state)") }
                 } else {
@@ -1121,7 +1138,7 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
             }
         }
         if turning || [.crop, .cropTrial, .trial, .savedTrial].contains(route) {
-            try stage.key(6, "z", .command)
+            try undo()
             try nextTurn("Undo \(route)")
             if try edits(lib) != before { problems.append("One Undo did not restore \(route)") }
         }

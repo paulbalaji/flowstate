@@ -45,9 +45,8 @@ extension Imaging {
         return [max(x - reach / w, 0), max(y - reach / h, 0), min(x + reach / w, 1), min(y + reach / h, 1)]
     }
 
-    // Auto Tone, Auto white balance, or the eyedropper at a point from the top
-    // left. Reads the photo as shot in its displayed crop, then draws each value
-    // before accepting it.
+    // Auto white balance reads the light across the whole photo. Auto tone and
+    // the eyedropper need the framing on screen. Each starts from As Shot.
     package func meter(_ photo: Photo, point: CGPoint? = nil, whiteBalance: Bool = true) async throws -> MeterReading {
         let engineFrame = engine.frame(photo)
         let raw = photo.isRaw
@@ -56,7 +55,9 @@ extension Imaging {
         }
         var plain = photo
         plain.edits = Edits()
-        plain.edits.apply(photo.edits, groups: [.distortion, .transform, .rotation, .crop])
+        if !whiteBalance || point != nil {
+            plain.edits.apply(photo.edits, groups: [.distortion, .transform, .rotation, .crop])
+        }
         // Monochrome has no colour to measure, and the same lightness.
         plain.edits.profile = .colour
 

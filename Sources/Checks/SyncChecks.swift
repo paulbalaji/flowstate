@@ -299,7 +299,79 @@ extension Checks {
         print("PASS Auto Sync isolates \(checked.count) controls and Copy All keeps the file’s lens setting")
     }
 
+    private static func limitSyncChecks(_ photo: Photo) throws {
+        let red: [Float] = [207, 35, 21], blue: [Float] = [25, 19, 201], green: [Float] = [12, 169, 23]
+        func colour(_ picks: [[Float]], _ width: Double = 32) -> MaskLimit {
+            var value = MaskLimit()
+            value.picks = picks
+            value.width = width
+            return value
+        }
+        func light(_ from: Double, _ to: Double) -> MaskLimit {
+            var value = MaskLimit()
+            value.low = from
+            value.high = to
+            return value
+        }
+        let base = try editFixture([.masks])
+        func edits(_ limit: MaskLimit?) throws -> Edits {
+            var result = base
+            result.masks = try MaskSet.apply(.limit(mask: 0, limit), to: base.masks).record
+            return result
+        }
+        func limits(_ edits: Edits) throws -> [MaskLimit?] {
+            guard let record = edits.masks else { throw Failure("Missing mask") }
+            return try MaskSet(record).items(width: 100, height: 100).map(\.limit)
+        }
+        let one = colour([red]), pair = colour([red, blue]), bright = light(20, 77)
+        let own = colour([green, red], 85), other = light(16, 67)
+        let full = colour([red, green, red, green, red])
+        // Columns are Off, Brightness, Colour with a match, without it, full, and a single matching sample.
+        let recipients: [MaskLimit?] = [nil, other, own, colour([green]), full, one]
+        let first: [MaskLimit?] = [colour([red], 50), colour([red], 50), colour([green, red, red], 85),
+                                   colour([green, red]), full, colour([red, red])]
+        let changes: [(String, MaskLimit?, MaskLimit?, [MaskLimit?])] = [
+            ("add", one, pair, [nil, other, colour([green, red, blue], 85), colour([green, blue]), full, pair]),
+            ("remove", pair, colour([blue]), [nil, other, colour([green], 85), colour([green]), colour([green, red, green, red]), one]),
+            ("last", one, nil, [nil, other, colour([green], 85), colour([green]), colour([green, red, green, red]), one]),
+            ("Width", one, colour([red], 50), [nil, other, colour([green, red], 50), colour([green], 50), colour(full.picks, 50), colour([red], 50)]),
+            ("From", bright, light(30, 77), [nil, light(30, 67), own, colour([green]), full, one]),
+            ("To", bright, light(20, 62), [nil, light(16, 62), own, colour([green]), full, one]),
+            ("Off", bright, nil, Array(repeating: nil, count: recipients.count)),
+            ("Brightness", one, bright, [bright, other, bright, bright, bright, bright]),
+            ("Colour", bright, one, first),
+            ("stop", one, nil, Array(repeating: nil, count: recipients.count)),
+            ("start colour", nil, one, first),
+            ("start", nil, bright, [bright, other, bright, bright, bright, bright]),
+        ]
+        let targets = try recipients.map { limit in
+            var target = photo
+            target.edits = try edits(limit)
+            return target
+        }
+        for (action, before, after, expected) in changes {
+            let source = try edits(after)
+            let auto = try source.applying(to: targets, fromRaw: photo.isRaw, groups: [], previous: edits(before),
+                                           removingLastSample: action == "last")
+            let skipped = ["Colour": 1, "start colour": 1, "add": 3, "remove": 4, "last": 4, "Width": 2, "From": 5, "To": 5]
+            try expect(auto.skippedLimits.count == skipped[action, default: 0], "Skipped limits for \(action)")
+            for i in targets.indices {
+                try expect(try limits(auto.changes[i].edits) == [expected[i]], "Auto Sync \(action), recipient \(i)")
+            }
+            // Sync and Paste share the same transfer. Presets also add the whole mask once.
+            for preset in [false, true] {
+                let sent = try source.applying(to: targets, fromRaw: photo.isRaw, groups: [.masks], previous: nil, preset: preset)
+                for i in targets.indices {
+                    let own = recipients[i]
+                    try expect(try limits(sent.changes[i].edits) == (own == after ? [own] : [own, after]),
+                               "Whole mask \(action), recipient \(i), preset \(preset)")
+                }
+            }
+        }
+    }
+
     static func syncChecks(_ photo: Photo) throws {
+        try limitSyncChecks(photo)
         try isolatedControls()
         try groupChecks(photo)
         let size = photo.uprightSize, whole = CropFrame(photo: size)

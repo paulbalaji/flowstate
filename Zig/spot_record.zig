@@ -76,7 +76,7 @@ fn parseStroke(a: Allocator, data: Str) !Path {
 const Parsed = struct { record: Record, paths: []const []const Path };
 
 fn parse(a: Allocator, snapshot: Snapshot, blobs: []const Blob) !Parsed {
-    try snapshot.checkVersion(a);
+    try snapshot.checkVersion(a, 1);
     const record = try std.json.parseFromSliceLeaky(Record, a, snapshot.bytes, .{ .allocate = .alloc_always });
     if (record.orientation < 1 or record.orientation > 8) return error.InvalidSpot;
     if (record.original) |size| if (@min(size[0], size[1]) == 0) return error.InvalidSpot;

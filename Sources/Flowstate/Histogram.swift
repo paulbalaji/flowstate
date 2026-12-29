@@ -164,7 +164,7 @@ private actor HistogramRenderer {
         // Coalesce scrubbing. Imaging shares the exact unmarked photo with
         // the canvas, Navigator and curve panel, including offline previews.
         if editing { try await Task.sleep(for: .milliseconds(80)) }
-        var frame = try await viewer.canvas(photo, revision: key.originalRevision)
+        var frame = try await viewer.canvas(photo, revision: key.originalRevision, scrubbing: key.scrubbing)
         if settle, let fit = try await viewer.settledCanvas(photo, over: frame, main: false) {
             frame = fit
         }

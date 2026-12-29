@@ -15,9 +15,9 @@ extension View {
         foregroundStyle(Color.ink).modifier(PanelSurface(kind: .floating))
     }
 
-    func studioOverlay<Panel: View>(presented: Bool, cancel: @escaping () -> Void,
+    func studioOverlay<Panel: View>(presented: Bool, keepsEditor: Bool = false, cancel: @escaping () -> Void,
                                     @ViewBuilder panel: () -> Panel) -> some View {
-        disabled(presented)
+        disabled(presented && !keepsEditor)
             .allowsHitTesting(!presented)
             .accessibilityHidden(presented)
             .overlay {
@@ -120,11 +120,11 @@ struct StudioField: View {
     @Environment(\.isEnabled) private var enabled
     @FocusState private var focused: Bool
     @ViewState private var editing = false
-    private let startsTyping: Bool
+    private let request: WorkspaceKeys.Typing?
     private let submit: (() -> Void)?
 
-    init(_ placeholder: String, text: Binding<String>, path: Bool = false, startsTyping: Bool = false, submit: (() -> Void)? = nil) {
-        self.startsTyping = startsTyping
+    init(_ placeholder: String, text: Binding<String>, path: Bool = false, request: WorkspaceKeys.Typing? = nil, submit: (() -> Void)? = nil) {
+        self.request = request
         self.submit = submit
         self.placeholder = placeholder
         _text = text
@@ -132,11 +132,11 @@ struct StudioField: View {
     }
 
     var body: some View {
-        let active = startsTyping ? editing : focused
+        let active = request != nil ? editing : focused
         let resting = path && !active && !text.isEmpty
         Group {
-            if startsTyping {
-                OpeningField(text: $text, editing: $editing, path: path, submit: submit)
+            if let request {
+                OpeningField(text: $text, editing: $editing, path: path, request: request, submit: submit)
             } else {
                 TextField("", text: $text).textFieldStyle(.plain).focused($focused)
                     .font(path ? .fileName(Style.body) : .system(size: Style.body))

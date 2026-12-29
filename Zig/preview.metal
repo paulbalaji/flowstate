@@ -17,7 +17,9 @@ struct GainMap {
 struct Tables {
     float delivery[4097];
     RGB destination[3], cameraMatrix[3], neutral;
-    float warmCast, noiseScale, sigma[256], unfiltered[4097], sourceTone[4097], profileTone[4097];
+    float red[2];
+    uint softenGreen;
+    float warmCast, dngShoulder, dngWeight, noiseScale, sigma[256], unfiltered[4097], sourceTone[4097], profileTone[4097];
     float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
     float density[2049];
@@ -333,7 +335,13 @@ float3 softenWhite(float3 v, float3 colour, float cast) {
         float offset = blue * .00008563272085539291f / .9999143672791446f;
         return colour + float3(-offset, -offset, blue);
     }
-    float fraction = (2 * lo - 1) * max(0.f, 1 - 3 * (high(v) - lo));
+    float peak = high(v), spread = peak - lo;
+    float fraction = min(1.f, (2 * lo - 1) * max(0.f, 1 - 3 * spread));
+    if (peak > 1) {
+        float saturation = spread / peak;
+        float fade = min(1.f, min(peak - 1, 2 * lo - 1));
+        fraction = max(fraction, fade * (1 - saturation * saturation));
+    }
     return colour + fraction * (y - colour);
 }
 // Curve.Projection.node in raw_preview.zig, for noisy reductions only.
@@ -396,10 +404,17 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
         if (high(value)==0 && high(scene)<0) return high(scene);
         return value;
     }
+    if ((t.red[0] != 0 || t.red[1] != 0) && scene.r > max(scene.g, scene.b)) {
+        float angle = (scene.g - scene.b) / (scene.r - min(scene.g, scene.b));
+        float w = saturate(min(1 + 3 * angle, 2 - 5 * angle));
+        float amount = (scene.r - scene.g) * w * w * (3 - 2 * w);
+        scene.gb += float2(t.red[0], t.red[1]) * amount;
+    }
     float3 src = codes / 65535.f;
     float middle = max(min(src.r, src.g), min(max(src.r, src.g), src.b));
-    if (middle > 15.f / 16) {
-        float weight = saturate(16 * middle - 15) * saturate(2 * low(src / float3(t.neutral)) - 1);
+    float level = mix(middle, high(src), t.dngWeight);
+    if (level > 15.f / 16) {
+        float weight = saturate(16 * level - 15) * saturate(2 * low(src / float3(t.neutral)) - 1);
         scene += weight * (grey(scene) - scene);
     }
     scene = sceneColour(scene);
@@ -414,8 +429,19 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
     }
     toned = skyBlue(toned);
     if (t.warmCast >= 0) toned = softenWhite(v, toned, t.warmCast);
+    if (t.dngWeight > 0 && high(scene) > 0) {
+        float peak = high(scene);
+        float root = 1 + sqrt(t.dngShoulder * peak);
+        float value = cameraTone(t, saturate(peak / (root * root)) * 4096, gain);
+        toned = mix(toned, softenWhite(scene, scene * (value / peak), 0), t.dngWeight);
+    }
     float3 colour = holdHue(scene, toned);
     if (high(colour) != low(colour)) colour = compress<false>(colour, t);
+    if (t.softenGreen && colour.g > 0.25f && colour.g > max(colour.r, colour.b)) {
+        float excess = colour.g - max(colour.r, colour.b);
+        float amount = excess * smoothstep(0.f, colour.g / 8, excess) * smoothstep(0.25f, 0.75f, colour.g);
+        colour.rb += float2(0.5f, 0.25f) * amount;
+    }
     if (low(colour) == 1 && low(scene) > 1) return low(scene);
     if (high(colour) == 0 && high(scene) < 0) return high(scene);
     return colour;
@@ -480,9 +506,13 @@ Changes localChanges(device const Selection *s, uint2 pixel, uint sliders) {
             continue;
         }
         float v;
-        if (c.kind == 7) {
+        if (c.kind == 7 || c.kind == 8) {
             device const BrushSample &brush = *reinterpret_cast<device const BrushSample *>(&c);
-            v = float(brush.weights[pixel.y * brush.width + pixel.x]) * (1.f / 65535.f);
+            uint2 q = pixel;
+            if (c.values[3] > 0) q = uint2((float2(pixel) + .5f) * float2(c.values[3], c.values[4]));
+            uint index = q.y * brush.width + q.x;
+            v = c.kind == 8 ? float(reinterpret_cast<device const uchar *>(brush.weights)[index]) * (1.f / 255.f)
+                            : float(brush.weights[index]) * (1.f / 65535.f);
         } else if (c.kind == 4) {
             v = weight;
             weight = parent;
@@ -501,7 +531,8 @@ Changes localChanges(device const Selection *s, uint2 pixel, uint sliders) {
                 v = radialWeight(r, a);
             }
         }
-        if (c.flags) v = 1 - v;
+        if (c.flags == 1) v = 1 - v;
+        if (c.flags == 2) weight = 1 - weight;
         if (c.op == 0) weight += (1 - weight) * v;
         else weight *= c.op == 1 ? 1 - v : v;
     }
@@ -2640,7 +2671,7 @@ kernel void cameraReduce(device const packed_ushort3 *src [[buffer(0)]],
     uint2 sensor(a.width, a.height);
     uint2 lo = p * sensor, hi = lo + sensor;
     uint2 first = lo / size, last = (hi - 1) / size;
-    int3 base = int3(src[first.y * sensor.x + first.x]);
+    int3 base = 0;
     long3 sum = 0, squares = 0, pairs = 0;
     for (uint y = first.y; y <= last.y; ++y) {
         uint dy = min(hi.y, (y+1)*size.y) - max(lo.y, y*size.y);
@@ -2648,6 +2679,8 @@ kernel void cameraReduce(device const packed_ushort3 *src [[buffer(0)]],
             uint dx = min(hi.x, (x+1)*size.x) - max(lo.x, x*size.x);
             ushort3 code = features & 2 ? restored(src, cells, a.filter, uint2(x,y), features & 4, table)
                                         : ushort3(src[y*sensor.x+x]);
+            // Centre on the same rounded sample as the already filtered path.
+            if (x == first.x && y == first.y) base = int3(code);
             long3 delta = long3(int3(code) - base);
             long3 weighted = delta * long(dx * dy);
             sum += weighted;
@@ -2697,4 +2730,112 @@ kernel void cameraCurve(device const uint *bins [[buffer(0)]], device CameraSpre
         count += b[12];
     }
     curve[i] = {diagonal, pairs, float(count)};
+}
+
+// Limits on local corrections.
+#pragma STDC FP_CONTRACT OFF
+
+// Run once on the original, independent of the current edits and viewport.
+// A median cross stops an isolated hot pixel becoming its own edge.
+kernel void rangeGuide(device const uchar4 *src [[buffer(0)]], device uchar4 *dst [[buffer(1)]],
+                       constant uint &threshold [[buffer(2)]], uint2 p [[thread_position_in_grid]],
+                       uint2 size [[threads_per_grid]]) {
+    uint i = p.y * size.x + p.x;
+    int3 a = int3(src[i - uint(p.x > 0)].rgb);
+    int3 b = int3(src[i + uint(p.x + 1 < size.x)].rgb);
+    int3 c = int3(src[i - (p.y ? size.x : 0)].rgb);
+    int3 d = int3(src[i + (p.y + 1 < size.y ? size.x : 0)].rgb);
+    int3 lo = max(min(a,b), min(c,d)), hi = min(max(a,b), max(c,d));
+    int3 centre = clamp(int3(src[i].rgb), min(lo,hi), max(lo,hi));
+    uint3 sum = 0;
+    uint total = 0;
+    for (uint y = max(2u,p.y)-2; y < min(p.y+3,size.y); ++y) {
+        for (uint x = max(2u,p.x)-2; x < min(p.x+3,size.x); ++x) {
+            uint3 colour = uint3(src[y*size.x+x].rgb);
+            uint3 diff = uint3(abs(int3(colour) - centre));
+            uint w = threshold - min(threshold, max(max(diff.r,diff.g),diff.b));
+            sum += w * colour;
+            total += w;
+        }
+    }
+    dst[i] = uchar4(uchar3(total ? (sum + total/2)/total : uint3(centre)),255);
+}
+
+struct Range {
+    float low, high, width;
+    uint count;
+    packed_float3 picks[5];
+};
+
+// Keep full precision through the fit. Only the final coverage is packed.
+kernel void rangeWeights(device const uchar4 *guide [[buffer(0)]], device ushort *dst [[buffer(1)]],
+                         constant Range &r [[buffer(2)]], uint i [[thread_position_in_grid]]) {
+    float3 rgb = float3(guide[i].rgb);
+    const float3 luma = float3(.2126f,.7152f,.0722f);
+    float distance;
+    if (r.count == 0) {
+        float y = dot(rgb,luma) * (100.f/255.f);
+        distance = max(r.low-y,y-r.high) / 12.f;
+    } else {
+        float nearest = INFINITY;
+        for (uint j = 0; j < r.count; ++j) {
+            float3 delta = rgb - float3(r.picks[j]);
+            float3 d = delta - .8f * dot(delta,luma);
+            nearest = min(nearest, dot(d,d));
+        }
+        float radius = 12 + .65f * r.width;
+        distance = (sqrt(nearest) - .4f * radius) / (.6f * radius);
+    }
+    float t = saturate(distance);
+    dst[i] = ushort(round((1-t*t*(3-2*t))*65535));
+}
+
+// See fit and refine in mask_range.zig. Fit the relationship between
+// RGB and the match on overlapping squares before rewriting the plane.
+constant uint rangeStep = 16;
+kernel void rangeFit(device const uchar4 *guide [[buffer(0)]], device const ushort *weights [[buffer(1)]],
+                     device float4 *fits [[buffer(2)]], constant uint2 &size [[buffer(3)]],
+                     uint2 p [[thread_position_in_grid]], uint2 grid [[threads_per_grid]]) {
+    uint2 centre = p * rangeStep;
+    uint2 start = max(centre, uint2(rangeStep)) - rangeStep;
+    uint2 end = min(size, centre + rangeStep + 1);
+    float3 sum = 0, weighted = 0;
+    float square = 0, total = 0;
+    for (uint y = start.y; y < end.y; ++y) {
+        for (uint x = start.x; x < end.x; ++x) {
+            uint i = y * size.x + x;
+            float3 rgb = float3(guide[i].rgb);
+            float w = float(weights[i]) / 65535.f;
+            sum += rgb;
+            weighted += rgb * w;
+            total += w;
+            square += dot(rgb,rgb);
+        }
+    }
+    float n = float((end.x-start.x)*(end.y-start.y));
+    float3 mean = sum / n;
+    float variance = max(0.f, square - dot(mean,sum));
+    float3 covariance = weighted - mean*total;
+    float3 slope = covariance / (variance + 3600.f*n);
+    float fraction = total/n;
+    float3 delta = covariance / (n*max(.1f, fraction*(1.f-fraction)));
+    float spread = max(delta.x,max(delta.y,delta.z)) - min(delta.x,min(delta.y,delta.z));
+    if (spread > 100.f) {
+        float3 axis = delta*delta*delta*delta*delta;
+        float3 projection = axis / dot(axis,delta);
+        slope = mix(slope,projection,smoothstep(100.f,180.f,spread));
+    }
+    fits[p.y*grid.x+p.x] = float4(slope,fraction - dot(slope,mean));
+}
+
+kernel void rangeRefine(device const uchar4 *guide [[buffer(0)]], device uchar *weights [[buffer(1)]],
+                        device const float4 *fits [[buffer(2)]], constant uint2 &grid [[buffer(3)]],
+                        uint2 p [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
+    uint2 lo = p / rangeStep, hi = min(lo + 1, grid - 1);
+    float2 t = float2(p % rangeStep) / float(rangeStep);
+    uint a = lo.y*grid.x, b = hi.y*grid.x;
+    float4 model = mix(mix(fits[a+lo.x],fits[a+hi.x],t.x),mix(fits[b+lo.x],fits[b+hi.x],t.x),t.y);
+    uint i = p.y*size.x+p.x;
+    float w = dot(float4(float3(guide[i].rgb),1),model);
+    weights[i] = uchar(round(saturate(w)*255.f));
 }

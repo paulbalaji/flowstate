@@ -53,7 +53,7 @@ package struct PhotoBudget {
     private var running = [Work: Int]()
     private var reserved: UInt64 = 0
     private var pressure = false
-    private var screens = 0
+    private var screens = Set<UUID>()
     private var places = [UUID: Place]()
 
     fileprivate struct Place {
@@ -65,7 +65,7 @@ package struct PhotoBudget {
 
     // For checks.
     package static var counts: (screens: Int, running: Int, waiting: Int, reserved: UInt64) {
-        shared.withLock { ($0.screens, $0.running.values.reduce(0, +), $0.waiting.count, $0.reserved) }
+        shared.withLock { ($0.screens.count, $0.running.values.reduce(0, +), $0.waiting.count, $0.reserved) }
     }
 
     // The gap between draws holds no pixels. Only the last draw can
@@ -93,7 +93,7 @@ package struct PhotoBudget {
         update { if $0.pause?.viewer == ObjectIdentifier(viewer) { $0.pause = nil } }
     }
 
-    // A pan can keep part or all of its linear frame after the draw ends.
+    // Pan frames and cached mask limits can outlive the draw that made them.
     static func detail(from previous: UInt64, to current: UInt64) {
         guard previous != current else { return }
         update { $0.reserved = $0.reserved - previous + current }
@@ -131,7 +131,7 @@ package struct PhotoBudget {
         // Between draws give the oldest eligible job a turn each second.
         // Never interrupt a job or bypass the memory and worker limits.
         if pause == nil { nextStart = nil }
-        guard screens == 0, !waiting.isEmpty else { return [] }
+        guard screens.isEmpty, !waiting.isEmpty else { return [] }
         if pause != nil {
             if nextStart == nil { waitForNextStart() }
             guard let nextStart, nextStart <= .now() else { return [] }
@@ -149,7 +149,7 @@ package struct PhotoBudget {
             let next = waiting[index]
             // Leave room for the canvas and caches. A large original can
             // always run alone, subject to the decoder's own size check.
-            if count > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + next.bytes > next.limit { break }
+            if reserved > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + next.bytes > next.limit { break }
             take(next.id, Place(work: next.work, limit: next.limit, cost: next.bytes))
             count += 1
             ready.append(waiting.remove(at: index))
@@ -161,13 +161,13 @@ package struct PhotoBudget {
         return ready
     }
 
-    private mutating func count(_ place: Place, _ change: Int) {
-        if place.work == .screen { screens += change } else { running[place.work, default: 0] += change }
-    }
-
     private mutating func take(_ id: UUID, _ place: Place) {
+        if place.work == .screen {
+            screens.insert(id)
+            // A stalled screen read can return with its buffer still reserved.
+            if places[id] != nil { return }
+        } else { running[place.work, default: 0] += 1 }
         places[id] = place
-        count(place, 1)
         reserved += place.cost
     }
 
@@ -181,9 +181,16 @@ package struct PhotoBudget {
         fileprivate func pause(finishing: Bool = false) -> Place? {
             guard let id else { return nil }
             return update {
-                guard finishing || $0.places[id]?.holdsBytes != true,
-                      let place = $0.places.removeValue(forKey: id) else { return nil }
-                $0.count(place, -1)
+                guard let place = $0.places[id] else { return nil }
+                if place.work == .screen {
+                    // Stop holding up other drives, but keep charging for bytes already read.
+                    $0.screens.remove(id)
+                    if !finishing, place.holdsBytes { return place }
+                } else {
+                    guard finishing || !place.holdsBytes else { return nil }
+                    $0.running[place.work, default: 0] -= 1
+                }
+                $0.places[id] = nil
                 $0.reserved -= place.cost
                 return place
             }
@@ -313,9 +320,9 @@ package struct PhotoBudget {
 extension Imaging {
     // Keep the screen's place between slider frames, including Show Spots.
     // All background work must pass admit, even a late Grid refinement.
-    package func withCanvas<T>(_ photo: Photo, isolation: isolated (any Actor)? = #isolation,
+    package func withCanvas<T>(_ photo: Photo, bytesPerPixel: Int = 32, isolation: isolated (any Actor)? = #isolation,
                                _ draw: () async throws -> T) async rethrows -> T {
-        let release = await startPhoto(photo, .screen)
+        let release = await startPhoto(photo, .screen, bytesPerPixel: bytesPerPixel)
         defer { PhotoBudget.drew(ObjectIdentifier(self)); release() }
         return try await release.hold(isolation: isolation, draw)
     }

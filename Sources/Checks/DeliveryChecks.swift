@@ -310,9 +310,10 @@ extension Checks {
         let camera = originals.appending(path: "Camera.jpg")
         let target = root.appending(path: "Print-0001.jpg")
         try fixture(at: camera, stripes: true)
-        let bytes = try Data(contentsOf: camera)
-        try bytes.write(to: target)
         let photos = [source, try await engine.ingest(camera)]
+        let originalBytes = try Data(contentsOf: camera)
+        try fixture(at: target, stripes: true, width: 180)
+        let bytes = try Data(contentsOf: target)
         try db.save(photos)
         func prepare(_ conflict: ExportConflict) async throws -> DeliveryBatch {
             var options = ExportOptions()
@@ -331,6 +332,24 @@ extension Checks {
         try expect(try confirmed.replacements == [target.lastPathComponent] && report.written.isEmpty &&
                    report.failed == ["Print-0001.jpg · Original photo protected."] && Data(contentsOf: camera) == bytes,
                    "Replace checks for new links in a previously inspected folder")
+
+        // The original's link does not change; only a directory in its target moves.
+        let bridge = root.appending(path: "Bridge", directoryHint: .isDirectory)
+        for useJournal in [false, true] {
+            try files.createDirectory(at: bridge, withIntermediateDirectories: false)
+            try originalBytes.write(to: bridge.appending(path: target.lastPathComponent))
+            try files.removeItem(at: camera)
+            try files.createSymbolicLink(at: camera, withDestinationURL: bridge.appending(path: target.lastPathComponent))
+            let redirected = try await prepare(.replace)
+            try files.moveItem(at: bridge, to: root.appending(path: useJournal ? "HiddenJournal" : "HiddenNoJournal"))
+            try files.createSymbolicLink(at: bridge, withDestinationURL: root)
+            let protected = try await engine.export(redirected, journal: useJournal ? Catalogue.Journal(db) : nil)[0]
+            try expect(try redirected.replacements == [target.lastPathComponent] && protected.written.isEmpty &&
+                       protected.failed == ["Print-0001.jpg · Original photo protected."] && Data(contentsOf: camera) == bytes,
+                       "Replace protects a linked original after its target directory moves")
+            try files.removeItem(at: bridge)
+        }
+        try files.createSymbolicLink(at: bridge, withDestinationURL: root)
 
         try files.setAttributes([.posixPermissions: 0o100], ofItemAtPath: originals.path)
         defer { try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: originals.path) }
@@ -370,13 +389,17 @@ extension Checks {
                 try fixture(at: later, stripes: false)
             }
             let bytes = try Data(contentsOf: shoot)
+            let twin = try make("Twin").appending(path: name)
+            try bytes.write(to: twin)
             let first = try await engine.ingest(shoot), second = try await engine.ingest(later)
-            try db.save([first, second])
+            let third = try await engine.ingest(twin), version = first.copyVersion()
+            let catalogue = [first, second, third, version]
+            try db.save(catalogue)
             func export(_ photo: Photo) async throws -> (asked: [String], report: DeliveryReport) {
                 var options = ExportOptions()
-                (options.format, options.includeLightroomEdits) = (raw ? .raw : .jpeg, false)
+                options.format = raw ? .raw : .jpeg
                 options.conflict = .replace
-                let batch = try await engine.prepareExport([photo], catalogue: [first, second], folder: chosen, options: options) {
+                let batch = try await engine.prepareExport([photo], catalogue: catalogue, folder: chosen, options: options) {
                     try FileManager.default.removeItem(at: $0)
                 }
                 return (batch.replacements, try await engine.export(batch, journal: Catalogue.Journal(db))[0])
@@ -395,12 +418,35 @@ extension Checks {
         }
     }
 
+    @MainActor static func movedOriginalWithoutJournal(_ source: Photo, engine: Imaging, folder: URL) async throws {
+        let files = FileManager.default
+        let root = folder.appending(path: "MovedNoJournal")
+        let shoot = root.appending(path: "Shoot"), chosen = root.appending(path: "Chosen")
+        for url in [shoot, chosen] { try files.createDirectory(at: url, withIntermediateDirectories: true) }
+        let before = shoot.appending(path: "Print-0001.jpg"), after = chosen.appending(path: "Print-0001.jpg")
+        var options = ExportOptions()
+        options.prefix = "Print"
+        let firstExport = try await engine.prepareExport([source], catalogue: [source], folder: shoot, options: options)
+        let firstReport = try await engine.export(firstExport)[0]
+        try expect(firstReport.written == [before], "An earlier flowstate export is the original in the moved-photo check")
+        let bytes = try Data(contentsOf: before)
+        let photos = [source, try await engine.ingest(before)]
+        try files.moveItem(at: before, to: after)
+        options.conflict = .replace
+        let batch = try await engine.prepareExport([source], catalogue: photos, folder: chosen, options: options)
+        let report = try await engine.export(batch)[0]
+        try expect(try batch.replacements.isEmpty && report.written.isEmpty &&
+                   report.skipped == ["Print-0001.jpg · Original photo protected."] && Data(contentsOf: after) == bytes,
+                   "Replace protects a Finder-moved earlier export without a journal")
+    }
+
     static func conflictChecks(_ source: Photo, engine: Imaging, folder: URL) async throws {
         let files = FileManager.default
         try await retryOriginalChecks(source, engine: engine, folder: folder)
         try await liveOriginalChecks(source, engine: engine, folder: folder)
         try await linkedOriginalChecks(source, engine: engine, folder: folder)
         try await misplacedOriginalChecks(source, engine: engine, folder: folder)
+        try await movedOriginalWithoutJournal(source, engine: engine, folder: folder)
         let root = folder.appending(path: "conflicts")
         try files.createDirectory(at: root, withIntermediateDirectories: false)
         let existing = root.appending(path: "Job-0001.jpg")

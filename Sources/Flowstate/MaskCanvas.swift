@@ -9,6 +9,8 @@ struct MaskCanvas: View {
     var body: some View {
         content.task(id: session.photo?.id) { await session.learnFrame() }
             .task(id: session.photo?.edits.masks) { await session.restoreGuide() }
+            .task(id: session.picking) { if session.picking { await session.restoreGuide() } }
+            .onChange(of: session.photo?.id) { session.stopPicking() }
             .onChange(of: session.photo?.edits) { _, _ in session.brush.photoChanged(in: session) }
     }
 
@@ -24,7 +26,8 @@ struct MaskCanvas: View {
                 // Keep this one view from the press to the release. The first step of a
                 // drag creates the mask, and a replaced view would lose the pointer.
                 MaskMarks(session: session, scene: .init(frame: frame, items: session.items, mask: session.selectedIndex,
-                                                         part: session.selectedPartIndex, quiet: session.quiet, drawing: session.pending != nil,
+                                                         part: session.selectedPartIndex, quiet: session.quiet, drawing: session.pending != nil || session.picking,
+                                                         sample: session.picking ? session.cursor : nil,
                                                          tip: session.brush.armed ? session.brush.tip : nil, visible: visible))
             }
         } else { Color.clear.allowsHitTesting(false) }
@@ -118,6 +121,7 @@ final class MaskMarksView: NSView {
         var quiet = false
         /// Waiting for the drag that draws a new gradient.
         var drawing = false
+        var sample: CGPoint?
         var tip: BrushTip?
         var visible = CGRect.infinite
     }
@@ -161,7 +165,8 @@ final class MaskMarksView: NSView {
         guard WorkspaceKeys.finishEntry() else { return }
         focusPhoto()
         let point = convert(event.locationInWindow, from: nil)
-        if scene.tip != nil {
+        if session.picking { session.startPick(point, in: bounds.size) }
+        else if scene.tip != nil {
             painting = session.brush.begin(point, in: bounds.size, erase: event.modifierFlags.contains(.option), session: session)
             guard painting else { return }
             pointer = point
@@ -174,7 +179,9 @@ final class MaskMarksView: NSView {
         guard pressed != nil else { return super.mouseDragged(with: event) }
         let point = convert(event.locationInWindow, from: nil)
         pressed = point
-        if painting { paint(point) } else { pull(event) }
+        if session.picking { session.movePick(point, in: bounds.size) }
+        else if painting { paint(point) }
+        else { pull(event) }
     }
 
     private func paint(_ point: CGPoint) {
@@ -200,7 +207,10 @@ final class MaskMarksView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         guard pressed != nil else { return super.mouseUp(with: event) }
-        if painting {
+        if session.picking {
+            session.movePick(convert(event.locationInWindow, from: nil), in: bounds.size)
+            session.finishPick()
+        } else if painting {
             let point = convert(event.locationInWindow, from: nil)
             if point != pressed { paint(point) }
             session.brush.finish(in: session)
@@ -278,6 +288,12 @@ final class MaskMarksView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let frame = scene.frame else { return }
+        if let sample = scene.sample {
+            let p = CGPoint(x: sample.x * bounds.width, y: sample.y * bounds.height)
+            ring(p)
+            dot(p, 1, filled: true)
+            return
+        }
         if let tip = scene.tip {
             guard let point = pointer, frame.size.width > 0 else { return }
             let radius = CGFloat(tip.radius) * CGFloat(max(frame.width, frame.height)) * bounds.width / frame.size.width

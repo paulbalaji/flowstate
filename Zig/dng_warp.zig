@@ -211,13 +211,21 @@ pub const Ifd = struct {
     }
 
     pub fn init(data: []const u8, order: Endian, offset: usize) !Ifd {
+        return checkedDirectory(data, order, offset, false);
+    }
+
+    pub fn gps(data: []const u8, order: Endian, offset: usize) !Ifd {
+        return checkedDirectory(data, order, offset, true);
+    }
+
+    fn checkedDirectory(data: []const u8, order: Endian, offset: usize, allow_version: bool) !Ifd {
         const rows = try entries(data, order, offset);
         // Camera and rewritten directories can be unsorted. A repeated
         // tag is ambiguous even if its first occurrence was out of order.
         var highest: u16 = 0;
         for (rows, 0..) |*row, i| {
             const tag = short(row, order);
-            if (tag == 0) return error.InvalidDirectory;
+            if (tag == 0 and !allow_version) return error.InvalidDirectory;
             if (tag <= highest) {
                 for (rows[0..i]) |*prior| if (short(prior, order) == tag) return error.InvalidDirectory;
             } else highest = tag;
@@ -225,8 +233,15 @@ pub const Ifd = struct {
         return .{ .data = data, .order = order, .rows = rows, .offset = offset };
     }
 
-    fn overlaps(self: Ifd, start: usize, length: usize) bool {
+    pub fn overlaps(self: Ifd, start: usize, length: usize) bool {
         return start < self.offset + 6 + 12 * self.rows.len and start + length > self.offset;
+    }
+
+    pub fn cameraName(self: Ifd) ![]const u8 {
+        const name = self.find(272) orelse return error.MissingTag;
+        const model = try self.read(272, 2, word(name[4..], self.order));
+        if (model.len < 2 or model[model.len - 1] != 0) return error.InvalidDirectory;
+        return model[0 .. model.len - 1];
     }
 
     pub fn find(self: Ifd, tag: u16) ?*const [12]u8 {
@@ -243,7 +258,7 @@ pub const Ifd = struct {
         const size = count * @as(usize, switch (kind) {
             1, 2, 7 => 1,
             3, 8 => 2,
-            4, 11 => 4,
+            4, 11, 13 => 4,
             5, 10, 12 => 8,
             else => unreachable,
         });
@@ -254,12 +269,17 @@ pub const Ifd = struct {
     }
 
     // Preview and mask counts can vary independently of the sensor layout.
-    pub fn subIfds(self: Ifd) ![]const u8 {
+    pub fn subIfdOffsets(self: Ifd) ![]const u8 {
         const entry = self.find(330) orelse return error.MissingTag;
         const count = word(entry[4..], self.order);
         if (count == 0) return error.InvalidDirectory;
-        const offsets = try self.read(330, 4, count);
-        for (0..count) |i| {
+        // TIFF Technical Notes (1995), SubIFDs: IFD and LONG are both 32-bit offsets.
+        return if (short(entry[2..], self.order) == 13) self.read(330, 13, count) else self.read(330, 4, count);
+    }
+
+    pub fn subIfds(self: Ifd) ![]const u8 {
+        const offsets = try self.subIfdOffsets();
+        for (0..offsets.len / 4) |i| {
             if (self.overlaps(word(offsets[4 * i ..], self.order), 6)) return error.InvalidOffset;
         }
         return offsets;

@@ -13,6 +13,9 @@
 ## Data
 
 - Originals stay ordinary files at absolute paths. The project holds paths, metadata and edits as JSON records. Projects share the `Previews` folder in `~/Library/Application Support/flowstate`. Previews can be rebuilt while the originals are there.
+- Background edits save in order. Each batch writes a unique token in the same transaction. If the drive disappears during commit, **Try Again** checks the returning file and token before repeating any edits. If the whole folder returns, a later change from another writer blocks the save.
+- **Known risk of losing edits.** Moving only the project file during a save can leave its rollback journal behind. If you edit the file elsewhere and put it back beside that journal, either **Try Again** or opening the project can roll back the newer edits. Keep the file and its journal together.
+- If the drive stalls and you force quit in the first half second, you can lose unsaved edits before **Saving…** appears.
 - `FLOWSTATE_HOME` isolates the project list, previews, settings and suggested project folder for checks.
 - Before 1.0, `EarlierProject` gives SQLite a private copy of the earlier database and its journal. SQLite copies every page and checks integrity. Missing paint stays a warning on the affected photo.
 - The wall hides the earlier entry but saves it until a checked project takes its place. Only then, with a separate backup, can the old file go. A link leaves its target intact. Read-only originals stay in place.
@@ -22,7 +25,7 @@
 - Export checks the hash of the original before it renders. A photo whose drive is gone can still show its saved preview.
 - A photo keeps its identity while the project is open, also when its path changes.
 
-An edit goes by the last check of the originals, is saved at once and only then asks the drives, in [OriginalPresence](../Sources/Flowstate/OriginalPresence.swift). A drive can take for ever to answer, so nothing on the main thread may ask one. A missing original changes the message and triggers a check of availability. Taking edits back on a late reply could erase a later edit and its Undo step. Try asks before it applies, because there the photo must still be the file on screen.
+An edit goes by the last check of the originals. It joins the save queue before [OriginalPresence](../Sources/Flowstate/OriginalPresence.swift) asks the drives. If a drive reports a missing original, the notice says **Saving…** while edits are pending. A project read leaves the confirmation alone. Export keeps its own counts while another app receives the files, so a drive reply cannot replace them. A drive can take for ever to answer, so nothing on the main thread may ask one. A missing original changes the message and triggers a check of availability. Taking edits back on a late reply could erase a later edit and its Undo step. Try asks before it applies, because there the photo must still be the file on screen.
 
 ## Rendering
 
@@ -102,6 +105,14 @@ A mask record is one JSON value for saving, Copy, Sync and Undo. This one darken
 
 Positions are fractions of the original's unrotated axes, and the record carries the EXIF orientation. Radii refer to the long edge. Coverage is sampled before the frame is resampled, so filters see the whole picture. [develop.h](../Zig/include/develop.h) and [mask_edit.h](../Zig/include/mask_edit.h) describe the calls. Each render size and each concurrent render needs its own handle.
 
+### Mask limits
+
+[Limit to](../Zig/mask_range.zig) reads upright sRGB before Heal and adjustments. A click or drag saves one RGB sample. Copying a mask matches those colours against the new original. The overlay, preview and export multiply the finished selection, including inversion, by the same coverage. Metal keeps 16-bit weights through the fit and stores one byte per pixel for the result. Metal reads the original guide directly from its pages. While dragging, the guide keeps the filtered RGB and reuses the private weight and fit buffers. Releasing the slider frees all three. Published coverage stays immutable. Develop and export share matches for the current masks on the same original and count them against the photo budget. Older frames retain their own coverage until they finish.
+
+Fit, Navigator and the histogram share a canvas keyed by drag state. Releasing the pointer requests a fresh frame even when the last edit is unchanged. For a resized RAW with only Exposure masked and no surrounding detail needed, the native profile reads the crop in original coordinates. Later stages need no second copy of the mask.
+
+Only mask records with a limit use version 2. The project schema and rendering version stay the same. In 0.10.0 those records are preserved as newer masks. The photo cannot be rendered with those edits and Reset can remove them. Choose Off on every limited mask in 0.11.0 to save version 1 again.
+
 ### Brush
 
 [BrushTool](../Sources/Flowstate/BrushTool.swift) collects points while its actor draws. Lifting the brush saves the strokes and the photo in one transaction and one Undo step. The mask JSON holds only a hash. The strokes are nodes in `brush_nodes`, each named by the SHA-256 of its parent and its bytes, and nodes without a photo stay for Undo. A stroke can hold 1 MiB, a photo 64 MiB.
@@ -128,7 +139,7 @@ Install [Zig 0.17.1](https://ziglang.org/download/) as in the [build instruction
 | `Scripts/package.sh app-checks` | Builds the app and `.build/AppChecks`. `Scripts/package.sh` alone builds just the app |
 | `.build/AppChecks workspace .build/flowstate.app` | Starts the packaged app in the background and checks it with a temporary project |
 | `.build/AppChecks controls` | Drags every slider and tool and ends each drag in every way |
-| `Scripts/check-linux.sh` | Builds what CI builds on Linux and type-checks Swift with CI's older compiler |
+| `Scripts/check-linux.sh` | Builds what CI builds on Linux, then compiles the non-timing Swift targets with CI's older compiler. Some actor isolation errors appear only after type checking. |
 | `.build/metrics-env/bin/python Scripts/run_tests.py` | Python tests in the [comparison environment](lightroom-rendering.md#compare-with-lightroom-locally) |
 | `Scripts/check-response.sh` | On an idle Mac: 50 ms limit for Replace, Paste on 200 RAWs and Stop |
 | `Scripts/zig.sh timing -- raw RAW1 RAW2` | On an idle Mac: input to displayed frame in the front window. `browse`, `edit` and `panels` take at least four photos |
