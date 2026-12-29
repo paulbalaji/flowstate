@@ -117,43 +117,72 @@ fn finish(pixels: []Pixel, g: geometry.Geometry, settings: sdr.Render) c_int {
     return 0;
 }
 
+fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6_container.zig").Layout, raw: []u16, pixels: []Pixel) !void {
+    const g = file.geometry;
+    const margin: usize = if (g.corrected) cr3.correction_margin else 0;
+    const w = area.width + 2 * margin;
+    const h = area.height + 2 * margin;
+    const stride: usize = area.sensor_width;
+    const levels = file.cal.levels;
+    try mosaic.checkMasked(raw, stride, area.top, area.masked, levels.black);
+    const active = raw[0 .. w * h];
+    for (0..h) |y| {
+        const row = raw[(y + area.top - margin) * stride + area.left - margin ..][0..w];
+        for (row, active[y * w ..][0..w], 0..) |v, *dst, x| {
+            const delta = levels.offsets[(y % 2) * 2 + x % 2];
+            dst.* = if (v >= levels.white) levels.white else v -| delta;
+        }
+    }
+    const rgb = if (g.corrected) try allocator.alloc(Pixel, active.len) else pixels;
+    defer if (g.corrected) allocator.free(rgb);
+    try @import("bayer.zig").rggb(active, w, h, rgb, file.cal.neutral, levels.black, levels.white);
+    const noise = @import("raw_noise.zig");
+    if (levels.iso >= noise.minimum_measured_iso) file.cal.noise = noise.measure(active, rgb, w, levels.black, levels.white);
+    if (g.corrected) try @import("warp_probe.zig").cameraCrop(allocator, rgb, pixels, area.width, .{
+        .width = w,
+        .height = h,
+        .stride = w,
+        .left = margin,
+        .top = margin,
+        .cx = @floatFromInt(w / 2),
+        .cy = @floatFromInt(h / 2),
+        .radius = g.radius,
+        .planes = g.planes,
+    });
+}
+
+test "CR3 keeps the lens sampling margin until after colour correction" {
+    var source = Source{
+        .cal = .{ .levels = .{ .iso = 100, .black = 512, .white = 15000 }, .neutral = @splat(1), .diagonal = @splat(1), .baseline = 0, .signature = "" },
+        .geometry = geometry.uncorrected,
+        .planes = null,
+    };
+    source.geometry.corrected = true;
+    source.geometry.planes[0][0] = 1.001;
+    var raw: [80 * 64]u16 = @splat(4096);
+    for (0..64) |y| @memset(raw[y * 80 ..][0..24], 512);
+    var pixels: [32 * 32]Pixel = undefined;
+    try prepareGeneral(std.testing.allocator, &source, .{
+        .sensor_width = 80,
+        .sensor_height = 64,
+        .masked = 24,
+        .left = 32,
+        .top = 16,
+        .width = 32,
+        .height = 32,
+    }, &raw, &pixels);
+    try std.testing.expect(pixels[0][0] > 0);
+    try std.testing.expectEqual(pixels[0], pixels[pixels.len - 1]);
+}
+
 /// Fill in the noise model of a file that has none.
 pub fn prepare(data: []const u8, file: *Source, lens: bool, pixels: []Pixel) !f64 {
     const allocator = std.heap.page_allocator;
     if (file.general) |area| {
         if (lens) return error.UnsupportedLens;
-        const w: usize = area.width;
-        const h: usize = area.height;
-        const stride: usize = area.sensor_width;
-        const levels = file.cal.levels;
-        const raw = try crx.decodeSensor(allocator, file.planes.?, stride, area.sensor_height);
+        const raw = try crx.decodeSensor(allocator, file.planes.?, area.sensor_width, area.sensor_height);
         defer allocator.free(raw);
-        try mosaic.checkMasked(raw, stride, area.top, area.masked, levels.black);
-        const active = raw[0 .. w * h];
-        for (0..h) |y| {
-            const row = raw[(y + area.top) * stride + area.left ..][0..w];
-            for (row, active[y * w ..][0..w], 0..) |v, *dst, x| {
-                const delta = levels.offsets[(y % 2) * 2 + x % 2];
-                dst.* = if (v >= levels.white) levels.white else v -| delta;
-            }
-        }
-        const g = file.geometry;
-        const rgb = if (g.corrected) try allocator.alloc(Pixel, pixels.len) else pixels;
-        defer if (g.corrected) allocator.free(rgb);
-        try @import("bayer.zig").rggb(active, w, h, rgb, file.cal.neutral, levels.black, levels.white);
-        const noise = @import("raw_noise.zig");
-        if (levels.iso >= noise.minimum_measured_iso) file.cal.noise = noise.measure(active, rgb, w, levels.black, levels.white);
-        if (g.corrected) try @import("warp_probe.zig").cameraCrop(allocator, rgb, pixels, w, .{
-            .width = w,
-            .height = h,
-            .stride = w,
-            .left = 0,
-            .top = 0,
-            .cx = @floatFromInt(w / 2),
-            .cy = @floatFromInt(h / 2),
-            .radius = g.radius,
-            .planes = g.planes,
-        });
+        try prepareGeneral(allocator, file, area, raw, pixels);
         return 0;
     }
     const correction = if (lens) try correctionLens(try cr3.read(data)) else null;

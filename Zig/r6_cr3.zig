@@ -79,12 +79,19 @@ const Lateral = struct {
     }
 };
 
+// Keep real sensor samples around the crop for bicubic colour correction.
+// An even margin preserves the Bayer phase.
+pub const correction_margin = 8;
+
 // Only use this revision when both the lens block and the independent
 // correction item identify the same samples. Older tables use other units.
 fn fileOptics(boxes: container.Container) !Geometry {
     const lens = std.mem.bytesAsSlice(u16, boxes.lens);
     const copy = std.mem.bytesAsSlice(u16, boxes.corrections);
     const a = boxes.layout;
+    if (a.left < correction_margin or a.top < correction_margin or
+        a.left + a.width + correction_margin > a.sensor_width or
+        a.top + a.height + correction_margin > a.sensor_height) return error.InvalidTable;
     if (lens.len != 750 or lens[0] != 0x5002 or lens[1] != 1148 or lens[2] != 352 or
         lens[195] != a.width or lens[196] != a.height or lens[598] != lens[680] or
         copy.len != 164 or lens[243] != copy[0] or
