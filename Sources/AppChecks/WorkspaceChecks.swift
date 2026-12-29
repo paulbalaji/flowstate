@@ -1455,6 +1455,11 @@ let menuCheck = "--check-menu"
 /// What opens when flowstate starts, and what doesn't.
 /// Delete in 1.0 with EarlierProject.
 @MainActor private func checkEarlierProject(_ root: URL) throws {
+    try checkEarlierProject(root.appending(path: "Interrupted"), interrupt: true)
+    try checkEarlierProject(root, interrupt: false)
+}
+
+@MainActor private func checkEarlierProject(_ root: URL, interrupt: Bool) throws {
     let home = root.appending(path: "Earlier"), previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
     guard setenv("FLOWSTATE_HOME", home.path, 1) == 0 else { throw Failure("Cannot isolate project") }
     defer { if let previous { setenv("FLOWSTATE_HOME", previous, 1) } else { unsetenv("FLOWSTATE_HOME") } }
@@ -1470,6 +1475,24 @@ let menuCheck = "--check-menu"
     sqlite3_close(db)
     db = nil
     _ = try Catalogue.project(other, cache: home, create: true)
+    if interrupt {
+        // The list and backup have been written. A changed sidecar stops the old file being retired.
+        let side = URL(fileURLWithPath: source.path + "-shm")
+        try Data([0]).write(to: side)
+        EarlierProject.reached = { if $0 == .backedUp { try? Data([0, 0]).write(to: side) } }
+        let projects = Projects()
+        try waitFor("The move never stopped") { !projects.opening }
+        EarlierProject.reached = { _ in }
+        guard projects.message?.contains("file changed") == true else { throw Failure("The move ignored the changed file") }
+        projects.open(other)
+        try waitFor("The other project never opened") { !projects.opening }
+        let restarted = Projects()
+        try waitFor("The move never resumed") { !restarted.opening }
+        guard projects.title == "Earlier Other", Set(restarted.list.records.map(\.name)) == ["Photos", "Earlier Other"] else {
+            throw Failure("Opening another project after the move failed lost Photos from the list")
+        }
+        return
+    }
     var list = ProjectList(home: home)
     _ = list.opened(source, identity: ProjectIdentity(at: source), bookmark: nil)
     // The new list is on disk, but the app doesn't have it yet.

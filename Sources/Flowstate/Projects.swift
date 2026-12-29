@@ -47,6 +47,8 @@ final class Projects {
                     (loader, moving) = (nil, false)
                     resume()
                 } catch {
+                    // The move can save Photos before it fails to retire the earlier file.
+                    self.list = ProjectList(home: root, recents: recents)
                     (loader, moving) = (nil, false)
                     launchProject = nil
                     message = error.localizedDescription
