@@ -270,9 +270,13 @@ extension Checks {
         }
         record["digest"] = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
         var malformed = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
-        TimeCorrection.shift(seconds: 60).apply(to: &malformed)
         var raw = ExportOptions()
         raw.format = .raw
+        raw.prefix = "Plain"
+        let plain = try await engine.deliver(raw.plan([malformed])[0], folder: output, options: raw)
+        try expect(try plain.warnings.isEmpty && plain.written.count == 1 && Data(contentsOf: plain.written[0]) == bytes,
+                   "a plain RAW without a readable date needs no clock warning")
+        TimeCorrection.shift(seconds: 60).apply(to: &malformed)
         raw.prefix = "Fallback"
         let fallback = try await engine.deliver(raw.plan([malformed])[0], folder: output, options: raw)
         try expect(try fallback.written.count == 1 && fallback.warnings == ["Fallback-0001.dng couldn’t take the corrected time. Exported an unchanged copy."] &&

@@ -350,8 +350,10 @@ package struct DeliveryReport: Sendable {
             Imaging.recordBaseline(output.source, data)
             // Locate may have reconnected a previously corrected copy. Reset
             // then needs a write too, but repeating the same correction doesn’t.
-            if output.source.hasRawClock || output.source.correctedCapture != nil {
-                correcting = Photo.rawCapture(data) != output.source.displayCapture
+            if let time = Photo.rawCapture(data) {
+                correcting = output.source.hasRawClock && time != output.source.displayCapture
+            } else {
+                correcting = output.source.correctedCapture != nil
             }
         }
         try Task.checkCancellation()
