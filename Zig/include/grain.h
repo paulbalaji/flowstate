@@ -88,7 +88,7 @@ struct sg_spots;
 typedef struct { const sg_raw_frame *frame; const struct sg_spots *spots; } sg_repair_change;
 int32_t sg_raw_repair(const sg_raw_frame *source, const struct sg_spots *repairs,
                       const sg_repair_change *change, sg_raw_frame **out);
-// Area-average to smaller dimensions. Round the short edge to the nearest pixel.
+// Area-average for Fit, up to native size. Round the short edge to the nearest pixel.
 // For built-in profiles, release the source after reduction. The preview
 // owns its camera averages and never retains the full frame. Use a distinct output slot.
 int32_t sg_raw_reduce(const sg_raw_frame *source, size_t width, size_t height,

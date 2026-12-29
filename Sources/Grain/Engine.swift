@@ -203,8 +203,9 @@ package final class EngineFrame: @unchecked Sendable {
 
     // The copy owns its pixels and can outlive the full frame.
     func reduced(edge: Int, changing next: RawColour? = nil) throws -> EngineFrame {
-        let scale = Double(edge) / Double(max(width, height))
-        guard scale < 1 else { return try filtered(next ?? colour) }
+        // Fit consumes camera averages even when each covers just one sensor pixel.
+        let scale = min(1, Double(edge) / Double(max(width, height)))
+        if scale == 1 && next == nil { return self }
         let w = Int((Double(width) * scale).rounded()), h = Int((Double(height) * scale).rounded())
         var frame: OpaquePointer?
         let status: Int32

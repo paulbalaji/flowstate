@@ -28,6 +28,10 @@ extension Checks {
         let upright = CGSize(width: 512, height: 768)
         try expect(added.uprightSize == upright && opened.uprightSize == upright,
                    "Add and Copy apply DNG orientation once for a portrait crop")
+        try await checkRawCanvas(added, viewer: engine)
+        var unfiltered = opened
+        unfiltered.edits = Edits()
+        try await checkRawCanvas(unfiltered, viewer: engine)
         let settings = Data("s = { ProcessVersion = \"15.4\", Exposure2012 = 0.5 }".utf8)
         try Preset(url: folder.appending(path: "light.lrtemplate"), data: settings, source: SG_CATALOGUE).apply(to: &added)
         opened.edits = try added.edits.applying(to: [opened], fromRaw: true, groups: [.exposure], previous: nil).edits[0]

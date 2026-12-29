@@ -806,7 +806,8 @@ pub export fn sg_raw_reference_reduce(source: ?*const Prepared, w: usize, h: usi
 fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, reference: bool, filter: ?chroma.Filter) c_int {
     const src = source orelse return 1;
     if (out == null) return 1;
-    if (w == 0 or h == 0 or w >= src.width or h >= src.height) return 2;
+    // Small originals still need the Fit plane at their native size.
+    if (w == 0 or h == 0 or w > src.width or h > src.height) return 2;
     // Round the short edge to the nearest pixel at the requested long edge.
     const x = w * src.height;
     const y = h * src.width;
