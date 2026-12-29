@@ -493,6 +493,9 @@ Glow keeps its CPU stages. Retry a failed command once from the original input a
 
 ### Export memory
 
+Metal writes ProPhoto16 directly into the page-aligned output in bands of up to 2,048 rows, checking for cancellation between bands.
+An unaligned destination still needs a 512-row staging buffer. Check full-size output across the band boundaries, including a partial last band.
+
 Metal reads Develop’s ProPhoto16 pages directly. JPEG uses sRGB on white at every quality. TIFF keeps transparency and 16 bits in sRGB and Display P3. ProPhoto RGB goes straight to the writer. Find Original reads the same pixels as the encoder. ImageIO writes TIFF directly into the buffer used to save the file. A data consumer made it hold another whole TIFF.
 Check both conversions against the D50 profile matrices and transfer curves in double precision before encoding. Include translucent pixels and colours outside the destination gamut.
 
