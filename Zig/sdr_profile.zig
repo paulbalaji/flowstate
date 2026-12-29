@@ -406,11 +406,9 @@ pub const Render = struct {
                 if (peak <= 0) break :blk toned;
                 var rgb = light;
                 for (&rgb) |*c| c.* *= toned[0] / peak;
-                // Retain the existing white point for weak casts. The
-                // shoulder recovers brightness differences even here.
-                var white = light;
-                for (&white) |*c| c.* = std.math.clamp(c.*, 0, 1);
-                break :blk softenWhite(white, rgb, 0);
+                // Judge the cast before clipping. A blue sky can have
+                // three channels above white and still be strongly blue.
+                break :blk softenWhite(light, rgb, 0);
             },
         };
         const balanced = gamut.working(holdHue(light, result));
@@ -1907,7 +1905,7 @@ fn softenWhite(linear: RGB, toned: RGB, warm_cast: f64) RGB {
         return .{ toned[0] - offset, toned[1] - offset, toned[2] + blue };
     }
     const spread = @max(linear[0], linear[1], linear[2]) - low;
-    const fraction = (2 * low - 1) * @max(0, 1 - 3 * spread);
+    const fraction = @min(1, (2 * low - 1) * @max(0, 1 - 3 * spread));
     const y = scene.luminance(toned);
     var result: RGB = undefined;
     for (&result, toned) |*value, c| value.* = c + fraction * (y - c);

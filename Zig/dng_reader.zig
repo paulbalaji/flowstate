@@ -1189,4 +1189,11 @@ test "positive DNG exposure keeps bright greys distinct and leaves room for expo
     try std.testing.expectEqual(0, develop.sg_raw_profile(frame, 1, &normal, 3, 4, &.{}));
     try std.testing.expectEqual(normal[0][0], normal[0][1]);
     try std.testing.expectEqual(normal[0][1], normal[0][2]);
+
+    // All three channels exceed display white, but a blue sky
+    // still has a strong signal in the difference between them.
+    @memset(frame.colour.storage, .{ 32768, 32768, 49151 });
+    try std.testing.expectEqual(0, develop.sg_raw_profile(frame, 1, &normal, 3, 4, &.{}));
+    try std.testing.expect(normal[0][2] > normal[0][0]);
+    try std.testing.expect(normal[0][2] > normal[0][1]);
 }

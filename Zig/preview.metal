@@ -327,7 +327,7 @@ float3 softenWhite(float3 v, float3 colour, float cast) {
         float offset = blue * .00008563272085539291f / .9999143672791446f;
         return colour + float3(-offset, -offset, blue);
     }
-    float fraction = (2 * lo - 1) * max(0.f, 1 - 3 * (high(v) - lo));
+    float fraction = min(1.f, (2 * lo - 1) * max(0.f, 1 - 3 * (high(v) - lo)));
     return colour + fraction * (y - colour);
 }
 // Curve.Projection.node in raw_preview.zig, for noisy reductions only.
@@ -369,7 +369,7 @@ float3 camera(float3 codes, device const Tables &t, float gain) {
     }
     toned = skyBlue(toned);
     if (t.warmCast >= 0) toned = softenWhite(v, toned, t.warmCast);
-    if (t.dngShoulder > 0 && high(scene) > 0) toned = softenWhite(saturate(scene), scene * (h / high(scene)), 0);
+    if (t.dngShoulder > 0 && high(scene) > 0) toned = softenWhite(scene, scene * (h / high(scene)), 0);
     float3 colour = holdHue(scene, toned);
     if (high(colour) != low(colour)) colour = compress<false>(colour, t);
     if (low(colour) == 1 && low(scene) > 1) return low(scene);
