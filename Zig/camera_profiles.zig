@@ -19,14 +19,29 @@ pub const a7iv = Profile{
     .illuminant2 = 21,
 };
 
-// With the camera's balanced matrix, match the spread of colours in
-// the camera JPEGs across daylight, indoor and studio photographs.
-const SonyAdjustment = struct { chroma: f64, exposure_ev: f64 };
-pub const sony = @import("std").StaticStringMap(SonyAdjustment).initComptime(.{
-    .{ "ILCE-7", SonyAdjustment{ .chroma = 1.5, .exposure_ev = 1.0 / 6.0 } },
+// Provisional donors only. No claim that the sensors are identical.
+const a7_donor = Profile{
+    .matrix1 = .{ 0.72973145, -0.17823510, -0.00661371, -0.57521499, 1.48580825, 0.41022737, -0.11031005, 0.21144033, 0.86406107 },
+    .matrix2 = .{ 0.49564464, -0.07399150, -0.03166499, -0.51562245, 1.20837302, 0.25958699, -0.15713504, 0.24348636, 0.60249283 },
+    .exposure_offset = 1.0 / 6.0,
+    .illuminant1 = 17,
+    .illuminant2 = 21,
+};
+
+pub const Sony = struct {
+    matrices: Profile,
+    base_iso: u32 = 0,
+
+    // Below native sensitivity the camera exposes longer at the same gain.
+    pub fn baseline(self: *const Sony, iso: u32) f64 {
+        if (iso == 0 or iso >= self.base_iso) return 0;
+        return @log2(@as(f64, @floatFromInt(iso)) / @as(f64, @floatFromInt(self.base_iso)));
+    }
+};
+pub const sony = @import("std").StaticStringMap(Sony).initComptime(.{
+    .{ "ILCE-7", Sony{ .matrices = a7_donor, .base_iso = 100 } },
 });
 
-// Provisional donors only. No claim that the sensors are identical.
 const r6_donor = Profile{
     .matrix1 = .{ 0.89500216, -0.16303166, -0.06710031, -0.53453320, 1.43403302, 0.43014360, -0.11411165, 0.24680695, 0.91331264 },
     .matrix2 = .{ 0.61103639, -0.04514760, -0.08754632, -0.53311690, 1.23571851, 0.25031443, -0.18515499, 0.29747409, 0.63455199 },

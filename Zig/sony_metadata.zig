@@ -117,7 +117,9 @@ fn calibration(balanced: Matrix, neutral: [3]f64, white: [3]f64) !Matrix {
     return result;
 }
 
-pub fn profile(dir: Ifd, model: []const u8) !@import("dcp.zig").Profile {
+const profiles = @import("camera_profiles.zig");
+
+pub fn profile(dir: Ifd, model: []const u8) !profiles.Sony {
     const bytes = try dir.read(0x7800, 8, 9);
     var colour: Matrix = undefined;
     for (&colour, 0..) |*v, i| v.* = @floatFromInt(std.mem.readInt(i16, bytes[2 * i ..][0..2], .little));
@@ -127,25 +129,37 @@ pub fn profile(dir: Ifd, model: []const u8) !@import("dcp.zig").Profile {
         if (sum <= 0) return error.InvalidMatrix;
         for (values) |*v| v.* /= sum;
     }
-    const adjustment = @import("camera_profiles.zig").sony.get(model);
-    if (adjustment) |tune| {
-        // Scale differences from luminance, keeping white and the grey axis.
-        for (0..3) |i| {
-            const y = 0.2225 * colour[i] + 0.7169 * colour[3 + i] + 0.0606 * colour[6 + i];
-            for (0..3) |row| {
-                const c = &colour[3 * row + i];
-                c.* = y + tune.chroma * (c.* - y);
-            }
-        }
-    }
     // Provisional target space for 0x7800. No illuminant is specified.
     const rgb: Matrix = @bitCast(@import("gamut.zig").srgb);
     const balanced = matrix.product(matrix.inverse(colour) orelse return error.InvalidMatrix, matrix.product(rgb, @import("dcp_matrix.zig").prophoto));
-    return .{
-        .matrix1 = try calibration(balanced, try gains(dir, 0x7822), .{ 1.09850, 1, 0.35585 }),
-        .matrix2 = try calibration(balanced, try gains(dir, 0x7820), .{ 0.95047, 1, 1.08883 }),
-        .exposure_offset = if (adjustment) |tune| tune.exposure_ev else 0,
+    const tungsten = try gains(dir, 0x7822);
+    const daylight = try gains(dir, 0x7820);
+    if (profiles.sony.get(model)) |tuned| return tuned;
+    return .{ .matrices = .{
+        .matrix1 = try calibration(balanced, tungsten, .{ 1.09850, 1, 0.35585 }),
+        .matrix2 = try calibration(balanced, daylight, .{ 0.95047, 1, 1.08883 }),
         .illuminant1 = 17,
         .illuminant2 = 21,
-    };
+    } };
+}
+
+test "original Sony a7 uses its own colour even when the file transform changes" {
+    var bytes: [96]u8 = @splat(0);
+    bytes[8] = 3;
+    tiff.field(&bytes, 10, .little, 0x7800, 8, 9, 50);
+    tiff.field(&bytes, 22, .little, 0x7820, 8, 3, 68);
+    tiff.field(&bytes, 34, .little, 0x7822, 8, 3, 74);
+    const data = [_]i16{ 8, -2, 0, -1, 8, -1, 0, -1, 7, 24, 10, 15, 15, 10, 28 };
+    for (data, 0..) |v, i| std.mem.writeInt(i16, bytes[50 + 2 * i ..][0..2], v, .little);
+    const dir = try Ifd.init(&bytes, .little, 8);
+    const tuned = try profile(dir, "ILCE-7");
+    const file = try profile(dir, "other");
+    try std.testing.expectEqual(-1, tuned.baseline(50));
+    for ([_]u32{ 0, 100, 200 }) |iso| try std.testing.expectEqual(0, tuned.baseline(iso));
+    try std.testing.expectEqual(0, file.baseline(50));
+    bytes[50] = 12;
+    try std.testing.expectEqual(tuned.matrices.matrix2, (try profile(dir, "ILCE-7")).matrices.matrix2);
+    try std.testing.expect(!std.meta.eql(file.matrices.matrix2, (try profile(dir, "other")).matrices.matrix2));
+    @memset(bytes[50..56], 0);
+    try std.testing.expectError(error.InvalidMatrix, profile(dir, "ILCE-7"));
 }

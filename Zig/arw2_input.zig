@@ -39,7 +39,7 @@ pub const Input = struct {
     size: [2]usize = .{ sensor_width, sensor_height },
     visible: [2]usize = .{ active_width, sensor_height },
     area: [4]u32 = crop,
-    profile: ?@import("dcp.zig").Profile = null,
+    profile: ?@import("camera_profiles.zig").Sony = null,
     pedestal: u16 = black[0],
     rotation: Rotation = .none,
 

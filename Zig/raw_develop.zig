@@ -338,13 +338,13 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         } else null;
         const sony = @import("sony_frame.zig");
         frame.* = .{
-            .camera_profile = input.profile,
+            .camera_profile = if (input.profile) |p| p.matrices else null,
             .model = if (input.profile != null) .arw else .{ .a7iv = if (input.layout == .lossless) .lossless else .compressed },
             .rotation = input.rotation,
             .width = input.rotation.size(input.area[2], input.area[3])[0],
             .height = input.rotation.size(input.area[2], input.area[3])[1],
             .neutral = input.neutral,
-            .baseline = if (input.profile != null) 0 else sdr.sony_baseline,
+            .baseline = if (input.profile) |p| p.baseline(input.iso) else sdr.sony_baseline,
             .sony_detail = input.supportsDetail(),
             .sony_mono = input.controlled() and mode == .directional,
             .iso = input.iso,

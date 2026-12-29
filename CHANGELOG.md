@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Open and edit compressed ARWs from the original Sony α7 (ILCE-7), including APS-C crops. Colour is provisional.
+- Open and edit compressed ARWs from the original Sony α7 (ILCE-7), including APS-C crops. Colour is provisional. At ISO 50, flowstate compensates for the extra stop of light recorded by the camera.
 
 ### Changed
 

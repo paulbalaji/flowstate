@@ -61,6 +61,7 @@ def generate(data):
     observer = read(data / "cmf/cmf_1931.json", "CC-BY-4.0", 3)
     patches = read(data / "training/training_spectral.json", "Apache-2.0", 190)
     for name, model in (("eos5d4", "Canon_EOS_5D_Mark_IV"), ("a7iv", "Sony_ILCE-7M4"),
+                        ("a7_donor", "Sony_ILCE-7M3"),
                         ("r6_donor", "Canon_EOS_R6m2"), ("zr_donor", "Nikon_Z_f")):
         camera = read(data / "camera" / f"{model}_380_780_5.json", "Apache-2.0", 3)
         print(f"pub const {name} = Profile{{")
