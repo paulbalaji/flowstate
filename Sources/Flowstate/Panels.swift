@@ -269,19 +269,17 @@ struct Inspector: View {
             let mono = values.wrappedValue.profile.isMonochrome
             let earlier = photo.proRAWColour == true && edits.earlierProRAW == true
             named("Profile", edited: mono || earlier) {
-                StudioPicker("Profile", selection: setting(\.chosenProfile), options: Profile.allCases, inline: .leading,
+                StudioPicker("Profile", selection: setting(\.chosenProfile), options: Profile.allCases, photo: photo.id, inline: .leading,
                              edited: mono || earlier, suffix: earlier ? " (earlier)" : "",
                              hover: { lib.hover(.profile($0), inside: $1) }) { $0.title }
-                    .id(photo.id)
                 Button { lib.monochrome() } label: { Text("B&W").padding(.horizontal, 6) }
                     .buttonStyle(ToolButtonStyle(active: mono, word: true, width: nil, height: 20)).help("Black and white (V)").accessibilityLabel("Black and white")
             }
             named("WB", edited: whiteBalance.wrappedValue != "As Shot") {
                 StudioPicker("White balance", selection: whiteBalance,
                              options: ["As Shot", "Auto"] + (rawPhoto ? WhiteBalance.presets.map(\.0) : ["Daylight", "Cloudy", "Tungsten"]),
-                             inline: .leading,
+                             photo: photo.id, inline: .leading,
                              edited: whiteBalance.wrappedValue != "As Shot") { $0 }
-                    .id(photo.id)
                 Button {
                     lib.before = false
                     lib.send(.balance)
