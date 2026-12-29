@@ -88,13 +88,14 @@
       <h2 id="restore-title">Restore a project</h2>
       <div>
         <p>File → Restore Project… opens a backup as a new project and leaves the backup alone. Don’t open it with ⌘O, because then you’d be working in the backup itself.</p>
-        <p>When a new version has to update your project, it first saves a dated backup beside it. To go back, open the backup in your previous version of flowstate.</p>
+        <p>Back up your project before updating. 0.10.0 also saves a dated backup beside it automatically. 0.9.0 can’t open the updated project. To go back to 0.9.0, open a copy of the <strong>before v7</strong> backup. It won’t include later edits.</p>
       </div>
     </section>
 
     <section class="prose" id="drives" aria-labelledby="drives-title">
       <h2 id="drives-title">If the drive is disconnected</h2>
       <div>
+        <p>In 0.10.0, Export waits for a sleeping drive to wake up. Export needs to reach every folder in the project, even those with no photos selected. Add, Export, Locate Original and Try show <strong>Waiting for</strong> and the drive’s name. Leave it connected and the job carries on when it answers.</p>
         <p>If the project file is on the drive, reconnect it to open the project. The <a href="/features/project-wall/">Projects screen</a> still shows its picture and the name of the drive.</p>
         <p>If only the photos are on the drive, you can still browse and rate them using saved previews. Reconnect the drive to edit or export.</p>
         <p>If you’ve moved or renamed files, File → Find Originals… searches for the photos you’ve selected. flowstate compares what’s in the files, so new names don’t matter, and your edits stay attached.</p>
