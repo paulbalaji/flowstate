@@ -52,7 +52,7 @@ typedef struct {
 } sg_query;
 enum { SG_ALL, SG_PICKS, SG_REJECTS, SG_DUPLICATES, SG_UNAVAILABLE, SG_FOLDER, SG_ALBUM, SG_UPDATED, SG_RAW_REVIEW };
 enum { SG_ADDED, SG_TIME, SG_RATING };
-bool sg_known_raw(const char *camera, const char *format);
+uint16_t sg_camera_tuned_in(const char *camera, const char *format);
 sg_model *sg_model_create(void);
 void sg_model_destroy(sg_model *model);
 // Existing slots keep their identity even when a file moves. Append in order.

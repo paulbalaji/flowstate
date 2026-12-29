@@ -191,11 +191,21 @@ package final class EngineFrame: @unchecked Sendable {
     }
 
     // What As Shot means for this photo.
-    package var asShotWhite: WhiteBalance { WhiteBalance(asShot.temperature, asShot.tint) }
+    private func capture(_ edits: Edits) -> sg_raw_settings {
+        var earlier = sg_raw_settings()
+        if edits.earlierCamera == true, sg_raw_earlier_white(handle, &earlier) { return earlier }
+        return asShot
+    }
+
+    package func asShotWhite(_ edits: Edits) -> WhiteBalance {
+        let start = capture(edits)
+        return WhiteBalance(start.temperature, start.tint)
+    }
 
     // Nil if the values read as this photo's own, so typing them restores As Shot.
-    package func stored(_ white: WhiteBalance) -> WhiteBalance? {
-        abs(white.temperature - asShot.temperature) < 0.5 && abs(white.tint - asShot.tint) < 0.5 ? nil : white
+    package func stored(_ white: WhiteBalance, for edits: Edits) -> WhiteBalance? {
+        let start = capture(edits)
+        return abs(white.temperature - start.temperature) < 0.5 && abs(white.tint - start.tint) < 0.5 ? nil : white
     }
 
     // The copy owns its pixels and can outlive the full frame.
@@ -232,11 +242,11 @@ package final class EngineFrame: @unchecked Sendable {
     }
 
     func settings(_ edits: Edits) -> sg_raw_settings {
-        var settings = asShot
+        var settings = capture(edits)
         settings.exposure_ev = edits.exposure
         settings.earlier_colour = edits.earlierProRAW == true
         settings.cancelled = Imaging.cancelled(width, height)
-        if let white = edits.rawWhite(asShotWhite) {
+        if let white = edits.rawWhite(WhiteBalance(settings.temperature, settings.tint)) {
             settings.custom_white = true
             settings.temperature = min(max(white.temperature, 2000), 50_000)
             settings.tint = min(max(white.tint, -150), 150)
@@ -760,6 +770,7 @@ extension Imaging {
         var saved = Edits()
         saved.profile = edits.profile
         saved.earlierProRAW = edits.earlierProRAW
+        saved.earlierCamera = edits.earlierCamera
         saved.white = edits.white
         saved.exposure = edits.exposure
         if let whites = edits.basic?.whites, whites != 0 {

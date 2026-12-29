@@ -813,7 +813,7 @@ extension Checks {
         try expect(try difference(develop, grid, scaled: true).size < 3, "\(name) grid applies exposure before the RAW curve")
         other.edits = Edits()
 
-        guard let white = engine.engine.frame(photo.digest)?.asShotWhite else { throw Failure("FAIL \(name) frame") }
+        guard let white = engine.engine.frame(photo.digest)?.asShotWhite(photo.edits) else { throw Failure("FAIL \(name) frame") }
         print("As Shot \(name): \(white.temperature.rounded()) K, tint \(white.tint.rounded())")
         var own = photo
         own.edits.white = white

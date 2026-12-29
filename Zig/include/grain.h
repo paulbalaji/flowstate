@@ -116,6 +116,7 @@ typedef struct {
     bool monochrome;
     bool custom_white;
     bool earlier_colour; // Keep the starting point of existing ProRAW edits.
+    bool earlier_camera; // Use the general colour from before this camera was tuned.
     const sg_develop_settings *develop; // NULL for no further edits
     // Asked between Develop stages on the calling thread. NULL never cancels.
     // True makes the render return 9. Discard its output.
@@ -223,6 +224,7 @@ int32_t sg_raw_pick_white(const sg_raw_frame *frame, size_t x, size_t y, sg_raw_
 // custom_white when either slider moves, preserving the other value.
 // With custom_white false both slider values are ignored. Pass NULL and
 // zero for sg_raw_profile or for the embedded ProRAW treatment.
+bool sg_raw_earlier_white(const sg_raw_frame *frame, sg_raw_settings *out);
 int32_t sg_raw_as_shot(const sg_raw_frame *frame, const uint8_t *profile,
                        size_t profile_len, sg_raw_settings *out);
 

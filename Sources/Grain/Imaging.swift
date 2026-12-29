@@ -467,7 +467,9 @@ package actor Imaging {
     package static func key(_ photo: Photo, _ picture: String) -> PreviewKey {
         let decoder: String
         if photo.isRaw {
-            decoder = picture == "embedded" || photo.renderingVersion < 4 ? "raw" : photo.rawDecoder
+            if picture == "embedded" || photo.renderingVersion < 4 { decoder = "raw" }
+            else if photo.edits.earlierCamera == true { decoder = "general" }
+            else { decoder = photo.rawDecoder }
         } else {
             decoder = picture == "embedded" ? "image" : "linear"
         }
@@ -1072,6 +1074,17 @@ package actor Imaging {
                 return self.engineProxy(prior).flatMap { Self.read($0, edge: proxyEdge) }
             }.first
         }
+        if photo.edits.earlierCamera == true {
+            let tune = photo.cameraTuning
+            for old in rendering.previous where old.version < tune {
+                prior.rendering?.version = old.version
+                prior.edits.earlierCamera = nil
+                if !geometryOnly, let saved = try finishedPreview(prior, edge: edge) { return saved.image }
+                if let image = engineProxy(prior).flatMap({ Self.read($0, edge: proxyEdge) }) {
+                    return try developProxy(image, photo: photo, edge: edge, geometryOnly: geometryOnly)
+                }
+            }
+        }
         // A version 6 file was keyed before the saved edit acquired its
         // ProRAW response. Try that exact picture before the unedited one.
         if photo.edits.earlierProRAW == true, latest.version < 7 {
@@ -1205,10 +1218,10 @@ package actor Imaging {
         if let reason = engineFailure(photo) { throw Failure(reason) }
         if photo.pendingBalance {
             if let frame = prepared ?? engine.frame(photo) {
-                photo.resolveBalance(frame.asShotWhite)
+                photo.resolveBalance(frame.asShotWhite(photo.edits))
             } else if let stamp = try? FileStamp(photo.url), !stamp.placeholder {
                 let frame = try EngineFrame(Self.verifiedOriginal(photo)).preview(photo.edits)
-                photo.resolveBalance(frame.asShotWhite)
+                photo.resolveBalance(frame.asShotWhite(photo.edits))
                 return Preview(try develop(frame, edits: photo.edits, edge: edge, geometryOnly: geometryOnly))
             }
         }

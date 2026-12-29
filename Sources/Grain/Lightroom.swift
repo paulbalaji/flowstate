@@ -74,7 +74,7 @@ package struct LightroomCopy {
         var photo = source
         // Add shows this name. An empty credit means that it was cleared.
         let named = Self.namesArtist(image), kept = "The credit in the RAW itself stays"
-        if photo.pendingBalance { photo.resolveBalance(try EngineFrame(data).asShotWhite) }
+        if photo.pendingBalance { photo.resolveBalance(try EngineFrame(data).asShotWhite(photo.edits)) }
         let edits = try photo.edits.lightroomSettings(camera: photo.camera, width: photo.width, height: photo.height, orientation: orientation)
         notes = edits.notes
         if photo.format != "DNG", let beside = Self.settings(beside: photo.url), beside.original == photo.digest {

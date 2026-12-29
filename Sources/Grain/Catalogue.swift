@@ -96,6 +96,7 @@ package struct WhiteBalance: Codable, Hashable, Sendable {
 package struct Edits: Codable, Hashable, Sendable {
     // Belongs to this edit or snapshot, never to a group copied between photos.
     package var earlierProRAW: Bool?
+    package var earlierCamera: Bool?
     package var basic: BasicEdits?
     package var curves: CurveEdits?
     package var colour: ColourEdits?
@@ -587,7 +588,7 @@ package final class Catalogue {
                 if photo.renderingVersion < 3 && rendering >= 3 {
                     if photo.isRaw {
                         let model = photo.camera.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !sg_known_raw(model.uppercased(), photo.format) {
+                        if sg_camera_tuned_in(model, photo.format) == 0 {
                             rawReview.insert(photos.count)
                             uncertainRAW[model.isEmpty ? "Unknown camera" : photo.displayCamera, default: 0] += 1
                         }
@@ -609,7 +610,9 @@ package final class Catalogue {
                     }
                     photo.proRAWColour = colour[photo.digest]
                 }
-                if Rendering.changes(photo, profile: profile, to: rendering) {
+                let tune = photo.cameraTuning
+                let newCamera = photo.renderingVersion < tune && tune <= rendering
+                if newCamera || Rendering.changes(photo, profile: profile, to: rendering) {
                     affected.insert(photos.count)
                     if photo.isRaw, !rawReview.contains(photos.count) { changedRAW[photo.displayCamera, default: 0] += 1 }
                 }

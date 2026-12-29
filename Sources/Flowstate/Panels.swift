@@ -267,7 +267,7 @@ struct Inspector: View {
         let rainbow = Color.railRainbow
         return VStack(alignment: .leading, spacing: 0) {
             let mono = values.wrappedValue.profile.isMonochrome
-            let earlier = photo.proRAWColour == true && edits.earlierProRAW == true
+            let earlier = edits.earlierCamera == true || (photo.proRAWColour == true && edits.earlierProRAW == true)
             named("Profile", edited: mono || earlier) {
                 StudioPicker("Profile", selection: setting(\.chosenProfile), options: Profile.allCases, inline: .leading,
                              edited: mono || earlier, suffix: earlier ? " (earlier)" : "",
@@ -391,10 +391,10 @@ struct Inspector: View {
     // A keyboard target can retain this binding after switching between RAW and JPEG.
     private var rawPhoto: Bool { lib.active?.isRaw ?? photo.isRaw }
     private var loaded: EngineFrame? { lib.active.flatMap { lib.engineFrame(lib.previewPhoto($0)) } }
-    private var asShot: WhiteBalance? { rawPhoto ? loaded?.asShotWhite : WhiteBalance(6500, 0) }
+    private var asShot: WhiteBalance? { rawPhoto ? loaded?.asShotWhite(edits) : WhiteBalance(6500, 0) }
 
     private func shownWhite(_ edits: Edits) -> WhiteBalance? {
-        rawPhoto ? edits.white ?? loaded?.asShotWhite : WhiteBalance(edits.temperature, edits.tintAmount)
+        rawPhoto ? edits.white ?? loaded?.asShotWhite(edits) : WhiteBalance(edits.temperature, edits.tintAmount)
     }
 
     func balance(_ key: WritableKeyPath<WhiteBalance, Double>) -> Binding<Double> {
@@ -403,7 +403,7 @@ struct Inspector: View {
             guard var white = shownWhite(stored.wrappedValue) else { return }
             white[keyPath: key] = $0
             if rawPhoto {
-                if let loaded { stored.wrappedValue.white = loaded.stored(white) } else { stored.wrappedValue.white = white }
+                if let loaded { stored.wrappedValue.white = loaded.stored(white, for: edits) } else { stored.wrappedValue.white = white }
             } else if key == \.temperature { stored.wrappedValue.temperature = $0 } else { stored.wrappedValue.tintAmount = $0 }
         })
     }
@@ -461,7 +461,10 @@ extension Edits {
         get { profile }
         set {
             profile = newValue
-            if newValue == .colour { earlierProRAW = nil }
+            if newValue == .colour {
+                earlierProRAW = nil
+                earlierCamera = nil
+            }
         }
     }
 }

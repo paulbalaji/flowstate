@@ -53,6 +53,9 @@ pub const Calibration = struct {
     model: []const u8 = "",
     format: []const u8 = "",
     converted_dng: bool = false,
+    // Rendering version of the first tuning. The original seven never
+    // had a general start. A later addition keeps both choices.
+    since: u16 = 1,
     // For a new layout, favour a full Fit render until measured.
     fit_iso: u32 = 0,
     estimate_floor: bool = true,
