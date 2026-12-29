@@ -53,37 +53,74 @@ pub const Frame = struct {
         return code / f.neutral[c];
     }
 
+    const Four = @Vector(4, f32);
+    const Axes = struct { green: Four, change: Four, local: f32 };
+
     // An axis on X-Trans may have a green site one step away on
     // one side and two steps away on the other. Interpolate by distance.
-    fn guide(f: Frame, x: usize, y: usize) f32 {
+    fn candidates(f: Frame, x: usize, y: usize) Axes {
+        var green: [4]f32 = undefined;
+        var change: [4]f32 = undefined;
+        var complete = true;
         var sum: f32 = 0;
         var weight: f32 = 0;
         const floor = @as(f32, @floatFromInt(f.white - f.black)) / 512;
         const directions = [_][2]isize{ .{ 1, 0 }, .{ 0, 1 }, .{ 1, 1 }, .{ 1, -1 } };
-        axes: for (directions) |axis| {
+        axes: for (directions, 0..) |axis, i| {
             var g: [2]f32 = undefined;
-            var dist: [2]f32 = undefined;
+            var dist: [2]f32 = @splat(0);
             for ([_]isize{ -1, 1 }, 0..) |sign, side| {
                 for (1..3) |r| {
                     const d = sign * @as(isize, @intCast(r));
                     const a = x +% @as(usize, @bitCast(axis[0] * d));
                     const b = y +% @as(usize, @bitCast(axis[1] * d));
-                    if (a >= f.width or b >= f.height) continue :axes;
+                    if (a >= f.width or b >= f.height) break;
                     if (f.colour(a, b) == 1) {
                         g[side] = f.sample(b * f.width + a, 1);
                         dist[side] = @floatFromInt(r);
                         break;
                     }
-                } else continue :axes;
+                }
+                if (dist[side] == 0) {
+                    complete = false;
+                    continue :axes;
+                }
             }
             const span = dist[0] + dist[1];
-            const cost = floor * span + @abs(g[0] - g[1]);
+            green[i] = (g[0] * dist[1] + g[1] * dist[0]) / span;
+            change[i] = @abs(g[0] - g[1]);
+            const cost = floor * span + change[i];
             const w = 1 / (cost * cost);
-            sum += w * (g[0] * dist[1] + g[1] * dist[0]) / span;
+            sum += w * green[i];
             weight += w;
         }
-        if (weight > 0) return sum / weight;
-        return f.interpolate(x, y, 1, null, .distance, 0, false);
+        const local = if (weight > 0) sum / weight else f.interpolate(x, y, 1, null, .distance, 0, false);
+        if (!complete) return .{ .green = @splat(local), .change = @splat(0), .local = local };
+        return .{ .green = green, .change = change, .local = local };
+    }
+
+    // Two bright sites on opposite sides of a wire can agree perfectly.
+    // Favour directions where green and the colour difference both stay
+    // smooth at nearby sites of the same colour. Keep the local estimate
+    // at borders where the full neighbourhood is unavailable.
+    fn guide(f: Frame, x: usize, y: usize) f32 {
+        const centre = f.candidates(x, y);
+        if (x < 5 or y < 5 or x + 5 >= f.width or y + 5 >= f.height) return centre.local;
+        const c = f.colour(x, y);
+        const diff = centre.green - @as(Four, @splat(f.sample(y * f.width + x, c)));
+        var loss: Four = @splat(0);
+        for (y - 3..y + 4) |b| {
+            for (x - 3..x + 4) |a| {
+                if (f.colour(a, b) != c) continue;
+                const neighbour = f.candidates(a, b);
+                const other = neighbour.green - @as(Four, @splat(f.sample(b * f.width + a, c)));
+                loss += @abs(other - diff) + neighbour.change;
+            }
+        }
+        const floor = @as(f32, @floatFromInt(f.white - f.black)) / 64;
+        const cost = loss + @as(Four, @splat(2)) * centre.change + @as(Four, @splat(floor));
+        const weights = @as(Four, @splat(1)) / (cost * cost * cost * cost);
+        return @reduce(.Add, weights * centre.green) / @reduce(.Add, weights);
     }
 
     // The first pass estimates green. Interpolate either residuals or
@@ -234,13 +271,18 @@ fn testPattern() [36]u8 {
 }
 
 test "X-Trans limits false colour on narrow grey diagonals" {
+    try checkDiagonal(3, 5);
+    try checkDiagonal(8, 10);
+}
+
+fn checkDiagonal(slope: usize, thickness: usize) !void {
     const w = 96;
     const h = 84;
     var raw: [w * h]u16 = undefined;
     for (&raw, 0..) |*v, i| {
         const x = i % w;
         const y = i / w;
-        v.* = if ((3 * x + y) % 29 < 5) 8192 else 49152;
+        v.* = if ((slope * x + y) % 29 < thickness) 8192 else 49152;
     }
     const frame = Frame{ .width = w, .height = h, .raw = &raw, .black = 0, .white = 65535, .neutral = .{ 1, 1, 1 }, .cfa = testPattern() };
     var pixels: [w * h]Pixel = undefined;

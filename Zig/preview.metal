@@ -2018,7 +2018,13 @@ inline float interpolate(device const ushort *raw, device const float *plane,
     return seed + amount * (result - seed);
 }
 
-inline float guide(device const ushort *raw, int2 p, constant Sensor &s) {
+struct Axes {
+    float4 difference, change;
+};
+
+inline Axes candidates(device const ushort *raw, int2 p, float sample, constant Sensor &s, thread float &local) {
+    Axes result;
+    bool complete = true;
     const int2 axes[] = {int2(1, 0), int2(0, 1), int2(1, 1), int2(1, -1)};
     float sum = 0, weight = 0;
     for (int axis = 0; axis < 4; ++axis) {
@@ -2033,24 +2039,58 @@ inline float guide(device const ushort *raw, int2 p, constant Sensor &s) {
                 break;
             }
         }
-        if (any(dist == 0)) continue;
+        if (any(dist == 0)) {
+            complete = false;
+            continue;
+        }
         float span = dist.x + dist.y;
-        float cost = float(s.white - s.black) / 512 * span + abs(g.x - g.y);
+        float estimate = (g.x * dist.y + g.y * dist.x) / span;
+        result.difference[axis] = estimate - sample;
+        result.change[axis] = abs(g.x - g.y);
+        float cost = float(s.white - s.black) / 512 * span + result.change[axis];
         float w = 1.0f / (cost * cost);
-        sum += w * (g.x * dist.y + g.y * dist.x) / span;
+        sum += w * estimate;
         weight += w;
     }
-    if (weight > 0) return sum / weight;
-    return interpolate(raw, nullptr, p, 0, 1, 0, s);
+    local = weight > 0 ? sum / weight : interpolate(raw, nullptr, p, 0, 1, 0, s);
+    if (!complete) return {float4(local - sample), float4(0)};
+    return result;
 }
 }
 
-kernel void xtransSeed(device const ushort *raw [[buffer(0)]], device float *seed [[buffer(2)]],
-                       constant xtrans::Sensor &s [[buffer(4)]], constant int2 &origin [[buffer(5)]],
-                       uint2 pos [[thread_position_in_grid]]) {
+kernel void xtransAxes(device const ushort *raw [[buffer(0)]], device float *seed [[buffer(2)]],
+                       device xtrans::Axes *axes [[buffer(6)]], constant xtrans::Sensor &s [[buffer(4)]],
+                       constant int2 &origin [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
     int2 p = int2(pos) + int2(0, origin.x);
-    seed[pos.y * s.width + pos.x] = xtrans::channel(p, s) == 1 ?
-        xtrans::value(raw, p.y * s.width + p.x, 1, s) : xtrans::guide(raw, p, s);
+    int c = xtrans::channel(p, s), i = pos.y * s.width + pos.x;
+    float v = xtrans::value(raw, p.y * s.width + p.x, c, s);
+    float local = v;
+    if (c != 1) axes[i] = xtrans::candidates(raw, p, v, s, local);
+    seed[i] = local;
+}
+
+// Combine the four directions before the usual green refinements.
+// Only compare red with red and blue with blue in the surrounding patch.
+kernel void xtransSeed(device const ushort *raw [[buffer(0)]], device float *seed [[buffer(2)]],
+                       device const xtrans::Axes *axes [[buffer(6)]], constant xtrans::Sensor &s [[buffer(4)]],
+                       constant int2 &origin [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+    int2 p = int2(pos) + int2(0, origin.x);
+    int c = xtrans::channel(p, s);
+    if (c == 1 || any(p < 5) || p.x + 5 >= s.width || p.y + 5 >= s.height) return;
+    int i = (p.y - origin.y) * s.width + p.x;
+    xtrans::Axes centre = axes[i];
+    float4 loss = 0;
+    for (int y = -3; y <= 3; ++y) {
+        for (int x = -3; x <= 3; ++x) {
+            if (xtrans::channel(p + int2(x, y), s) != c) continue;
+            xtrans::Axes a = axes[i + y * s.width + x];
+            loss += abs(a.difference - centre.difference) + a.change;
+        }
+    }
+    float4 cost = loss + 2.0f * centre.change + float(s.white - s.black) / 64;
+    float4 weights = 1.0f / (cost * cost * cost * cost);
+    float v = xtrans::value(raw, p.y * s.width + p.x, c, s);
+    seed[i] = dot(weights, centre.difference + v) / dot(weights, float4(1));
 }
 
 kernel void xtransGreen(device const ushort *raw [[buffer(0)]], device const float *seed [[buffer(2)]],
@@ -2061,7 +2101,7 @@ kernel void xtransGreen(device const ushort *raw [[buffer(0)]], device const flo
     float g = seed[i];
     if (c != 1) {
         float sample = xtrans::value(raw, p.y * s.width + p.x, c, s);
-        g = xtrans::interpolate(raw, seed, p, origin.y, c, sample, s, origin.z > 1);
+        g = xtrans::interpolate(raw, seed, p, origin.y, c, sample, s, origin.z != 0);
     }
     green[i] = g;
 }
