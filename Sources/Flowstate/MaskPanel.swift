@@ -149,7 +149,7 @@ struct MaskIcon: View {
                 path.addLines([a, b])
                 context.stroke(path, with: ink, lineWidth: width)
             }
-            let frame = Path(roundedRect: box(1.6, 2.6, 12.8, 10.8), cornerRadius: 1)
+            let frame = Path(roundedRect: box(1.6, 2.6, 12.8, 10.8), cornerRadius: Style.radius / 3)
             switch name {
             case .tool:
                 // A frame with a dark disc, the photo and the part of it that changes.

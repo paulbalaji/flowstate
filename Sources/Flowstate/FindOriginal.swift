@@ -108,7 +108,7 @@ struct FindOriginal: View {
                     VStack(alignment: .leading, spacing: Style.groupGap) {
                         if let image = search.image {
                             Image(decorative: image, scale: 1).resizable().scaledToFit()
-                                .frame(maxWidth: .infinity).frame(height: height).background(Color.well)
+                                .frame(maxWidth: .infinity).frame(height: height).photoWell()
                         }
                         caption(current?.exact == true ? "Then" : "Your file", search.filename)
                     }.frame(minWidth: 0, maxWidth: .infinity)
@@ -143,7 +143,7 @@ struct FindOriginal: View {
 
     private func frame(_ hit: OriginalMatch, height: CGFloat, edge: Int) -> some View {
         FrameView(engine: lib.viewer, photo: hit.comparison, edge: edge, originalRevision: lib.revision(for: hit.photo))
-            .frame(maxWidth: .infinity).frame(height: height).background(Color.well)
+            .frame(maxWidth: .infinity).frame(height: height).photoWell()
     }
 
     private var labels: [String] {

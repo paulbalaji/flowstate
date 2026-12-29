@@ -92,6 +92,8 @@ struct FilmstripCell: View {
         return photo.flag == .reject ? PhotoMarks.rejected : 1
     }
 
+    @Environment(\.workspaceAppearance) private var appearance
+
     var body: some View {
         let inset = Self.inset(side), surface: Color = current ? .mount : selected ? .selected : .well
         let marks = Self.marks(photo, side: side, surface: surface)
@@ -118,7 +120,8 @@ struct FilmstripCell: View {
         }
         .frame(width: side)
         .foregroundStyle(current || selected ? Color.active : .restInk)
-        .background(current || selected ? surface : .clear)
+        .background(current || selected ? surface : .clear,
+                    in: RoundedRectangle(cornerRadius: appearance == .dark ? 0 : appearance.thumbnailRadius + inset))
         .contentShape(Rectangle()).onHover { hovering = $0 }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(details)

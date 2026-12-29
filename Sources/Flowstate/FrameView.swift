@@ -228,6 +228,8 @@ private struct DevelopPhoto: View {
                                     .clipped()
                             }
                         }
+                        .clipShape(RoundedRectangle(cornerRadius: appearance != .dark && zoom > 0 && visible == area.size && openingIn?.workspace.full != true
+                                                   ? Style.inside(appearance.frame.radius, by: appearance.frame.photoInset.width) : 0))
                         .overlay(alignment: .topLeading) {
                             if let navigator { NavigatorOutline(region: navigator, size: visible) }
                         }
@@ -426,6 +428,7 @@ private struct Thumbnail: View {
     let issue: OriginalIssue?
     let trial: PresetTrial?
     let tried: PresetTrial?
+    @Environment(\.workspaceAppearance) private var appearance
     private let edge = 640
     private static let settleDelay = Duration.milliseconds(600)
     @ViewState private var rendered: (request: Request, preview: Imaging.Preview, revision: Int)?
@@ -480,7 +483,9 @@ private struct Thumbnail: View {
         // Attach the render task to a stable parent, not the changing children.
         ZStack {
             if let image {
-                Image(decorative: image, scale: 1).resizable().scaledToFit().opacity(waiting ? 0.4 * photoOpacity : photoOpacity)
+                Image(decorative: image, scale: 1).resizable().scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: appearance.thumbnailRadius))
+                    .opacity(waiting ? 0.4 * photoOpacity : photoOpacity)
             }
             // One timer for both, so that a picture from before the preset doesn’t start it again.
             if quick == nil || error != nil, image == nil ? error == nil || photo.isRaw : trial != nil && ready == nil && error == nil {

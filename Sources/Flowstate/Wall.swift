@@ -30,7 +30,7 @@ struct Wall: View {
                     if records.isEmpty {
                         FirstProject(projects: projects, layout: layout)
                     } else { grid(layout) }
-                }.modifier(PanelSurface(appearance: appearance, neutral: true))
+                }.modifier(PanelSurface(appearance: appearance))
                 if appearance == .dark { Hairline() }
                 tools.focused($onButton).padding(.horizontal, 2 * Self.edge).frame(height: Self.footer - 2)
                     .modifier(PanelSurface(appearance: appearance))
@@ -146,7 +146,7 @@ private struct ProjectTile: View {
     let record: ProjectRecord
     let layout: sg_wall
     let outlined: Bool
-    fileprivate static let plate = RoundedRectangle(cornerRadius: 6)
+    fileprivate static let plate = RoundedRectangle(cornerRadius: Style.plateRadius)
     @ViewState private var picture: (key: String, image: CGImage)?
     @ViewState private var hovering = false
     @ViewState private var pointer = OtherPhotos.Pointer()
@@ -176,7 +176,7 @@ private struct ProjectTile: View {
             .overlay(alignment: .bottomLeading) {
                 if let warning {
                     Label(warning, systemImage: "clock.arrow.circlepath")
-                        .padding(5).background(.black.opacity(0.75)).foregroundStyle(.white)
+                        .photoPlate(5).foregroundStyle(.white)
                 }
             }
     }
@@ -421,7 +421,7 @@ struct OpeningProject: View {
                 }
             }.frame(maxWidth: 560)
         }
-        .font(.system(size: Style.body)).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.panel)
+        .font(.system(size: Style.body)).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).modifier(PanelSurface(kind: .floating))
         .task {
             guard let file = projects.loadingPicture else { return }
             picture = await Task.detached(priority: .userInitiated) { ProjectWords.read(file) }.value

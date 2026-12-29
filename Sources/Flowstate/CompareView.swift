@@ -53,7 +53,7 @@ struct CompareView: View {
                 .clipped()
             }
             .padding(6)
-            .modifier(PanelSurface(appearance: appearance, dark: .well, neutral: true))
+            .modifier(PanelSurface(appearance: appearance, dark: .well, kind: .stage))
             toolbar.modifier(PanelSurface(appearance: appearance, dark: .clear))
         }
         .padding(appearance.frame.edge)
@@ -143,7 +143,7 @@ struct CompareView: View {
                 .help("Actual pixels (Z or Space)")
         }
         .buttonStyle(ToolButtonStyle()).font(.system(size: Style.body))
-        .padding(.horizontal, 8).frame(height: 32).background(Color.panel)
+        .padding(.horizontal, 8).frame(height: 32)
     }
 }
 

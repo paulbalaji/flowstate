@@ -101,7 +101,7 @@ struct ExportWorkspace: View {
                             Color.clear.focusable().focusEffectDisabled().focused($onPhoto)
                                 .takesKeys(lib.keyboard) { if lib.sheet == .export { onPhoto = true } }
                         }
-                        .modifier(PanelSurface(appearance: appearance, dark: .well, neutral: true))
+                        .modifier(PanelSurface(appearance: appearance, dark: .well, kind: .stage))
                     settings.frame(width: min(340, max(282, area.size.width * 0.24)))
                         .modifier(PanelSurface(appearance: appearance))
                 }

@@ -227,7 +227,7 @@ struct ImportGrid: View {
                         .accessibilityLabel(all ? "Deselect all photos" : "Select all photos")
                         .help(all ? "Deselect all photos" : "Select all photos")
                 }
-                .buttonStyle(StudioButtonStyle()).padding(.horizontal, Style.edge).frame(height: 36).background(Color.panel)
+                .buttonStyle(StudioButtonStyle()).padding(.horizontal, Style.edge).frame(height: 36).modifier(PanelSurface(kind: .bar))
             }
             if !selection.known.isEmpty {
                 let count = selection.known.count, selected = selection.knownSelected
@@ -239,11 +239,11 @@ struct ImportGrid: View {
                     Button(selected ? "Deselect them" : "Select them") { selection.selectKnown(!selected) }
                         .accessibilityLabel(selected ? "Deselect photos already in the project" : "Select photos already in the project")
                 }
-                .buttonStyle(StudioButtonStyle()).padding(.horizontal, Style.edge).frame(height: 36).background(Color.panel)
+                .buttonStyle(StudioButtonStyle()).padding(.horizontal, Style.edge).frame(height: 36).modifier(PanelSurface(kind: .bar))
             }
             if let others = selection.others {
                 Text("Import leaves out \(others)").font(.figures(Style.body)).foregroundStyle(Color.quietInk).lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Style.edge).frame(height: 28).background(Color.panel)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Style.edge).frame(height: 28).modifier(PanelSurface(kind: .bar))
             }
             Group {
                 if checking || selection.scanning {
@@ -465,13 +465,16 @@ private struct ImportPhotos: NSViewRepresentable {
 
         override func draw(_ dirtyRect: NSRect) {
             let radius = symbols.appearance.mountRadius
-            let mount = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+            func path(_ rect: CGRect, _ radius: CGFloat) -> NSBezierPath {
+                NSBezierPath(cgPath: RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: rect).cgPath)
+            }
+            let mount = path(bounds, radius)
             NSColor(symbols.appearance.mount(selected: checked)).setFill()
             mount.fill()
             if current || symbols.increased {
                 let width: CGFloat = current ? (checked ? 3 : 1.5) : 1
                 let corner = radius - width / 2
-                let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: width / 2, dy: width / 2), xRadius: corner, yRadius: corner)
+                let outline = path(bounds.insetBy(dx: width / 2, dy: width / 2), corner)
                 outline.lineWidth = width
                 (checked || symbols.increased ? NSColor.white : NSColor(Color.quietInk)).setStroke()
                 outline.stroke()
@@ -489,15 +492,18 @@ private struct ImportPhotos: NSViewRepresentable {
             if let image {
                 let scale = min(photo.width / image.size.width, photo.height / image.size.height) * (checked ? 1 : 0.82)
                 let w = image.size.width * scale, h = image.size.height * scale
-                image.draw(in: CGRect(x: photo.midX - w / 2, y: photo.midY - h / 2, width: w, height: h),
-                           from: .zero, operation: .sourceOver, fraction: checked || symbols.increased ? 1 : 0.55)
+                let bounds = CGRect(x: photo.midX - w / 2, y: photo.midY - h / 2, width: w, height: h)
+                NSGraphicsContext.saveGraphicsState()
+                if symbols.appearance != .dark { path(bounds, symbols.appearance.thumbnailRadius).addClip() }
+                image.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: checked || symbols.increased ? 1 : 0.55)
+                NSGraphicsContext.restoreGraphicsState()
             } else {
                 symbol(failed ? symbols.warning : symbols.photo, at: CGPoint(x: photo.midX, y: photo.midY))
             }
             let square = CGRect(x: 6, y: 8, width: 20, height: 20)
             NSColor.white.set()
             if checked {
-                NSBezierPath(roundedRect: square, xRadius: 4, yRadius: 4).fill()
+                path(square, Style.radius).fill()
                 let tick = NSBezierPath()
                 tick.move(to: CGPoint(x: 10, y: 18))
                 tick.line(to: CGPoint(x: 15, y: 13))
@@ -508,7 +514,7 @@ private struct ImportPhotos: NSViewRepresentable {
                 NSColor.black.setStroke()
                 tick.stroke()
             } else {
-                let box = NSBezierPath(roundedRect: square.insetBy(dx: 0.75, dy: 0.75), xRadius: 4, yRadius: 4)
+                let box = path(square.insetBy(dx: 0.75, dy: 0.75), Style.radius - 0.75)
                 NSColor(Color.restInk).setStroke()
                 box.lineWidth = 1.5
                 box.stroke()

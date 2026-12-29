@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Who took the photos on a card. A wrong name is worse than a click, so nobody is chosen on their own.
 struct PhotographerList: View {
+    @Environment(\.workspaceAppearance) private var appearance
     @Bindable var draft: ImportDraft
     /// The only one in the project who has used this camera.
     let regular: String?
@@ -52,7 +53,7 @@ struct PhotographerList: View {
             // Keyboard navigation also visits the buttons individually.
             .buttonStyle(StudioMenuRowStyle(ring: reachesAll))
         }
-        .background(Color.well).clipShape(RoundedRectangle(cornerRadius: Style.radius))
+        .background(appearance == .dark ? Color.well : .black.opacity(0.22), in: RoundedRectangle(cornerRadius: Style.radius))
         .focusRing(focused || typing)
         .accessibilityElement(children: .contain).accessibilityLabel("Photographers")
     }
@@ -67,13 +68,13 @@ struct PhotographerList: View {
                 Text(title).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                 if let note {
                     Spacer(minLength: 4)
-                    Text(note).font(.system(size: Style.small)).foregroundStyle(Color.quietInk).lineLimit(1)
+                    Text(note).font(.system(size: Style.small)).foregroundStyle(appearance.caption).lineLimit(1)
                 }
             }
         }
         .focusable(reachesAll)
         .onKeyPress(.space) { draft.choose(person); return .handled }
-        .background(chosen ? Color.selected : .clear)
+        .background(chosen ? appearance.rowFill : .clear)
         .help(help)
         .accessibilityLabel(title).accessibilityValue(note ?? "")
         .accessibilityAddTraits(chosen ? .isSelected : [])

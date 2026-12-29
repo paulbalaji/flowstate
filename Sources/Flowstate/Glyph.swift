@@ -96,7 +96,7 @@ struct Glyph: View {
             case .heal:
                 // A plaster on the slant, its pad filled.
                 let slant = CGAffineTransform(translationX: 7, y: 6).rotated(by: -.pi / 4)
-                context.stroke(Path(roundedRect: CGRect(x: -6.6, y: -2.6, width: 13.2, height: 5.2), cornerRadius: 2.6).applying(slant),
+                context.stroke(Path(roundedRect: CGRect(x: -6.6, y: -2.6, width: 13.2, height: 5.2), cornerRadius: Style.radius).applying(slant),
                                with: ink, style: line)
                 context.fill(box(-1.9, -2.6, 3.8, 5.2).applying(slant), with: ink)
             case .crop:

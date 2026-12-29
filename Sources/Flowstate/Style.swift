@@ -20,8 +20,8 @@ enum Style {
     static let small: CGFloat = 11, body: CGFloat = 12, heading: CGFloat = 13, title: CGFloat = 16
     // A smaller shape inside a curve shares its centre, down to the control radius.
     static let windowRadius: CGFloat = 22
-    static let radius: CGFloat = 3
-    static let plateRadius = radius + 5
+    static let plateRadius = windowRadius - margin
+    static let radius = plateRadius - 5
     static func inside(_ outer: CGFloat, by gap: CGFloat) -> CGFloat { max(radius, outer - gap) }
     // One grid for both side panels. Text, numbers and buttons keep `edge` from both sides, a row
     // under a heading starts `indent` further in, and a highlight reaches `bleed` past the text.
@@ -139,6 +139,9 @@ private struct PhotoPlate: ViewModifier {
 
 extension View {
     func photoPlate(_ inset: CGFloat = 4, fill: Color? = nil) -> some View { modifier(PhotoPlate(inset: inset, fill: fill)) }
+
+    /// A neutral recess under a picture or a plot, including the axis labels.
+    func photoWell(bleed: CGFloat = 0) -> some View { background(Color.well.padding(-bleed)) }
 
     func chip(_ fill: Color) -> some View {
         background(fill, in: RoundedRectangle(cornerRadius: Style.radius))

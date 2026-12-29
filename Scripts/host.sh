@@ -11,6 +11,16 @@ if [[ $action == library && $3 == FlowstateMac ]]; then
             print FILENAME ":" FNR ": use the event’s modifierFlags for this action"
             exit 1
         }
+        /(cornerRadius|xRadius|yRadius)[[:space:]]*[:(][[:space:]]*[0-9]/ {
+            print FILENAME ":" FNR ": derive nested corners from Style"
+            bad = 1
+        }
+        # Only the surface and control styles decide what sits behind a view.
+        FILENAME !~ /\/(Style|Appearance)\.swift$/ && /\.(background|backgroundStyle)[[:space:]]*\([[:space:]]*(Color\(|(Color)?\.[a-zA-Z])/ {
+            print FILENAME ":" FNR ": use PanelSurface or a shared control style"
+            bad = 1
+        }
+        END { if (bad) exit 1 }
     ' Sources/Flowstate/*.swift >&2
 fi
 build=(swift build -c release)

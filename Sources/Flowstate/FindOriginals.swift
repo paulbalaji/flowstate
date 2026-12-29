@@ -45,7 +45,7 @@ struct FindOriginals: View {
                     } else {
                         Text("\(lib.sheetSelection.count) selected").foregroundStyle(Color.quietInk).font(.figures(Style.body))
                     }
-                }.padding(.horizontal, Style.margin).frame(height: 46).background(Color.panel)
+                }.padding(.horizontal, Style.margin).frame(height: 46)
                 HStack(spacing: 1) {
                     if !lib.reviewingMoves {
                         ImportBrowser(folder: Binding(get: { folder }, set: { path in
@@ -67,9 +67,9 @@ struct FindOriginals: View {
                                 Spacer()
                                 Button("All") { checked = eligible }.disabled(checked.count == eligible.count)
                                 Button("None") { checked.removeAll() }.disabled(checked.isEmpty)
-                            }.font(.figures(Style.body)).padding(.horizontal, Style.margin).frame(height: 38).background(Color.panel)
+                            }.font(.figures(Style.body)).padding(.horizontal, Style.margin).frame(height: 38)
                         }
-                    }.background(Color.well)
+                    }.photoWell()
                 }
                 actions
             }
@@ -102,7 +102,7 @@ struct FindOriginals: View {
                     .fixedSize()
                     .disabled(lib.job != nil || !canSearch)
             }
-        }.padding(.horizontal, Style.margin).frame(height: locating ? 56 : 40).background(Color.panel)
+        }.padding(.horizontal, Style.margin).frame(height: locating ? 56 : 40)
     }
 
     private func path(_ label: String, _ value: String) -> some View {
@@ -125,7 +125,7 @@ struct FindOriginals: View {
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
             Button(locating ? "Update folder" : results.isEmpty || checked.isEmpty ? "Reconnect" : photoCountLabel(checked.count, verb: "Reconnect"), action: confirm)
                 .buttonStyle(StudioButtonStyle(primary: true)).disabled(!canConfirm)
-        }.padding(.horizontal, Style.margin).frame(height: 46).background(Color.panel)
+        }.padding(.horizontal, Style.margin).frame(height: 46)
     }
 
     @ViewBuilder private var review: some View {

@@ -109,7 +109,7 @@ struct TopBar: View {
     }
 
     var body: some View {
-        if onlyPhoto { WindowGrip().background(Color.black).frame(height: reserved) } else { bar }
+        if onlyPhoto { WindowGrip().modifier(PanelSurface(appearance: appearance, dark: .black, kind: .bar)).frame(height: reserved) } else { bar }
     }
 
     private var bar: some View {

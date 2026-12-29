@@ -49,7 +49,7 @@ struct ExportPicture: View {
                     if photos.count == 1, let result = outcome(photo) { ExportStatus(result: result) }
                     if let undo { Button("Undo", action: undo) }
                     if let remove, photos.count > 1 { Button("Remove from export", action: remove) }
-                }.padding(.horizontal, Style.edge).frame(height: 36 - appearance.frame.edge).background(Color.panel)
+                }.padding(.horizontal, Style.edge).frame(height: 36 - appearance.frame.edge).modifier(PanelSurface(kind: .bar))
                 Color.well.overlay {
                     if let image {
                         Image(decorative: image, scale: 1).resizable().scaledToFit().padding(.horizontal, 8).padding(.vertical, 10 - appearance.frame.edge / 2)
@@ -153,6 +153,7 @@ private struct ExportStatus: View {
 }
 
 private struct ExportTile: View {
+    @Environment(\.workspaceAppearance) private var appearance
     let photo: Photo
     let viewer: Imaging
     let selected: Bool
@@ -168,7 +169,7 @@ private struct ExportTile: View {
 
     private var picture: some View {
         Color.clear.frame(width: 110, height: 54).overlay {
-            if let image { Image(decorative: image, scale: 1).resizable().scaledToFit().padding(5) }
+            if let image { Image(decorative: image, scale: 1).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: appearance.thumbnailRadius)).padding(5) }
             else if problem != nil { Image(systemName: "exclamationmark.triangle") }
         }
     }

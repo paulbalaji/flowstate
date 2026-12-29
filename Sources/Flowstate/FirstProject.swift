@@ -20,9 +20,9 @@ struct FirstProject: View {
                     .multilineTextAlignment(.center).padding(.horizontal, 8)
             }
             .frame(width: layout.picture_width, height: layout.picture_height)
-            .background(Color(white: 30 / 255))
+            .modifier(PanelSurface(kind: .floating))
             .padding(8)
-            .overlay { if projects.dropping { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.active, lineWidth: 1.5) } }
+            .overlay { if projects.dropping { RoundedRectangle(cornerRadius: Style.plateRadius).strokeBorder(Color.active, lineWidth: 1.5) } }
             .contentShape(Rectangle())
         }
         .accessibilityLabel("New Project…").accessibilityHint(hint)

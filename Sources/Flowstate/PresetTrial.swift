@@ -355,6 +355,6 @@ struct PresetTrialBar: View {
             }
         }
         .buttonStyle(StudioButtonStyle()).font(.system(size: Style.body))
-        .foregroundStyle(Color.ink).lineLimit(1).background(Color.panel)
+        .foregroundStyle(Color.ink).lineLimit(1).modifier(PanelSurface(kind: .bar))
     }
 }

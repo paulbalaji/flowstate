@@ -148,7 +148,7 @@ struct HeadingMenu<Items: View>: View {
             .buttonStyle(HeadingButtonStyle(shown: shown || showing)).help(title).accessibilityLabel(title)
             .popover(isPresented: $showing, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 0) { items { showing = false } }
-                    .buttonStyle(StudioMenuRowStyle()).frame(width: 230).padding(.vertical, 4).modifier(FloatingSurface())
+                    .buttonStyle(StudioMenuRowStyle()).frame(width: 230).padding(.vertical, 4).modifier(PanelSurface(kind: .floating))
             }
     }
 }

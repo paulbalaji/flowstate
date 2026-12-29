@@ -18,6 +18,8 @@ struct MaskListPanel: View {
     @ViewState private var rows = [String: CGRect]()
     @ViewState private var moving: (id: String, y: CGFloat)?
 
+    private var rowRadius: CGFloat { Style.inside(appearance.floatingRadius, by: Style.edge - Style.bleed + 1) }
+
     private static let width: CGFloat = 240, overlayHeight = Style.row + Style.groupGap
 
     private func place(_ right: CGFloat, _ top: CGFloat) -> WorkspaceLayout.Floating {
@@ -49,7 +51,7 @@ struct MaskListPanel: View {
         .frame(width: folded ? 80 : Self.width)
         .buttonStyle(.plain).font(.system(size: Style.body)).foregroundStyle(Color.restInk)
         .padding(1)
-        .modifier(FloatingSurface())
+        .modifier(PanelSurface(kind: .floating))
         .contentShape(Rectangle())
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .accessibilityElement(children: .contain).accessibilityLabel("Masks")
@@ -96,7 +98,7 @@ struct MaskListPanel: View {
                     if !item.locked { eye(item, index) } else { Color.clear.frame(width: 24, height: 24) }
                 }
                 .frame(maxWidth: .infinity).frame(height: 36)
-                .background(on ? appearance.rowFill : .clear, in: RoundedRectangle(cornerRadius: Style.inside(appearance.floatingRadius, by: 4)))
+                .background(on ? appearance.rowFill : .clear, in: RoundedRectangle(cornerRadius: rowRadius))
             }
         }.padding(.horizontal, 4)
     }
@@ -140,7 +142,7 @@ struct MaskListPanel: View {
                     row(item, index, on: on)
                     if on, !item.locked { parts(item, index) }
                 }
-                .background(on ? appearance.rowFill.opacity(0.55) : .clear, in: RoundedRectangle(cornerRadius: Style.radius))
+                .background(on ? appearance.rowFill.opacity(0.55) : .clear, in: RoundedRectangle(cornerRadius: rowRadius))
                 .opacity(moving?.id == item.id ? 0.55 : 1)
                 .overlay(alignment: .top) { if drop(items) == index { insertion } }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("masks")) } action: { rows[item.id] = $0 }
@@ -178,7 +180,7 @@ struct MaskListPanel: View {
             if !item.locked {
                 // The name needs the room. Other masks have Invert in their menu.
                 if on || item.inverted {
-                    Button { session.invert(index) } label: { MaskIcon(.invert(item.inverted)).foregroundStyle(item.inverted ? Color.ink : .quietInk) }
+                    Button { session.invert(index) } label: { MaskIcon(.invert(item.inverted)).foregroundStyle(item.inverted ? Color.ink : appearance.caption) }
                         .buttonStyle(MaskKeyStyle(size: 22)).help(item.inverted ? "Stop inverting this mask" : "Invert this mask")
                         .accessibilityLabel("Invert \(item.name)").accessibilityAddTraits(item.inverted ? .isSelected : [])
                 }

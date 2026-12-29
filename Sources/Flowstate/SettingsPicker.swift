@@ -2,6 +2,7 @@ import Grain
 import SwiftUI
 
 struct SettingsPicker: View {
+    @Environment(\.workspaceAppearance) private var appearance
     let lib: Library
     let syncing: Bool
     @ViewState var groups: Set<EditGroup>
@@ -45,7 +46,7 @@ struct SettingsPicker: View {
                                     .disabled(conflict != nil)
                             }
                         } else if !source.modifiedGroups.isEmpty {
-                            Text("All changes included").foregroundStyle(Color.quietInk)
+                            Text("All changes included").foregroundStyle(appearance.caption)
                         }
                     }
                     .padding(.horizontal, Style.margin).frame(height: 28)
@@ -66,12 +67,12 @@ struct SettingsPicker: View {
             HStack(spacing: 12) {
                 if let source = lib.sheetSource {
                     FrameView(engine: lib.viewer, photo: source, edge: 640, originalRevision: lib.revision(for: source))
-                        .frame(width: 72, height: 48).background(Color.well)
+                        .frame(width: 72, height: 48).photoWell()
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(saving ? "\(action) Preset" : syncing ? "Sync settings" : "Copy settings")
                             .font(.system(size: Style.title, weight: .medium))
-                        Text(source.name).font(.fileName(Style.body)).truncationMode(.middle).foregroundStyle(Color.quietInk)
+                        Text(source.name).font(.fileName(Style.body)).truncationMode(.middle).foregroundStyle(appearance.caption)
                     }
                 }
                 Spacer(minLength: 8)
@@ -90,7 +91,7 @@ struct SettingsPicker: View {
                 }.count
                 if skipped > 0 {
                     Text("White Balance will skip \(photoCountLabel(skipped)).")
-                        .foregroundStyle(Color.quietInk).padding(.bottom, 8)
+                        .foregroundStyle(appearance.caption).padding(.bottom, 8)
                 }
             }
         }
@@ -142,7 +143,7 @@ struct SettingsPicker: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.vertical, saving ? 7 : 14).background(Color.panel)
+        .padding(.vertical, saving ? 7 : 14)
     }
 
     private var footer: some View {
@@ -221,7 +222,7 @@ struct SettingsPicker: View {
         label: {
             HStack(spacing: 5) {
                 Text("Subsets")
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.quietInk)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(appearance.caption)
             }
         }
         .fixedSize().focusEffectDisabled(false)

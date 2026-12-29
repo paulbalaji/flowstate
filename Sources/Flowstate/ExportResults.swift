@@ -14,7 +14,7 @@ struct ExportProgress: View {
                 ExportPicture(lib: lib, photos: batch.pictures, current: $current, options: batch.options,
                               names: batch.names, remove: nil, undo: nil,
                               outcomes: lib.exportSummary?.outcomes ?? lib.exportOutcomes, finished: lib.exportSummary != nil)
-                    .modifier(PanelSurface(appearance: appearance, dark: .well, neutral: true))
+                    .modifier(PanelSurface(appearance: appearance, dark: .well, kind: .stage))
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }

@@ -12,7 +12,7 @@ extension View {
     }
 
     func dialogueSurface() -> some View {
-        foregroundStyle(Color.ink).modifier(FloatingSurface())
+        foregroundStyle(Color.ink).modifier(PanelSurface(kind: .floating))
     }
 
     func studioOverlay<Panel: View>(presented: Bool, cancel: @escaping () -> Void,
@@ -251,7 +251,7 @@ struct StudioPicker<T: Hashable>: View {
                 choices
                     .frame(width: min(space.width, min(340, max(210, controlWidth))),
                            height: min(space.height * 0.45, CGFloat(max(1, min(16, options.count))) * 23))
-                    .padding(.vertical, 5).modifier(FloatingSurface()).preferredColorScheme(.dark)
+                    .padding(.vertical, 5).modifier(PanelSurface(kind: .floating)).preferredColorScheme(.dark)
             }
         }
     }

@@ -2,6 +2,7 @@ import SwiftUI
 import Grain
 
 struct Dialog: View {
+    @Environment(\.workspaceAppearance) private var appearance
     let lib: Library
     let sheet: Sheet
     @ViewState private var name = ""
@@ -91,10 +92,10 @@ struct Dialog: View {
             if sheet == .snapshot || sheet == .removePhoto {
                 if let source = lib.sheetSource {
                     Text(source.name + (source.virtualCopy == nil ? "" : " · Virtual copy"))
-                        .lineLimit(1).truncationMode(.middle).foregroundStyle(Color.quietInk)
+                        .lineLimit(1).truncationMode(.middle).foregroundStyle(appearance.caption)
                 }
             } else if sheet == .album || sheet == .credit {
-                Text(photoCountLabel(lib.sheetSelection.count)).font(.figures(Style.body)).foregroundStyle(Color.quietInk)
+                Text(photoCountLabel(lib.sheetSelection.count)).font(.figures(Style.body)).foregroundStyle(appearance.caption)
             }
             Spacer()
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
@@ -122,9 +123,9 @@ struct Dialog: View {
                     .lineLimit(1).truncationMode(.middle)
             } else if mode == .events {
                 Text("Match at least two distinct events. Only the camera under Adjust will change.")
-                    .foregroundStyle(Color.quietInk)
+                    .foregroundStyle(appearance.caption)
             } else {
-                Text(affected(plan) + " will change. The original files stay as they are.").foregroundStyle(Color.quietInk)
+                Text(affected(plan) + " will change. The original files stay as they are.").foregroundStyle(appearance.caption)
             }
             if let plan {
                 Text(CaptureLabel.text(plan.before) + " → " + CaptureLabel.text(plan.after)).font(.figures(Style.body)).foregroundStyle(Color.active)

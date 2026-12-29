@@ -261,7 +261,7 @@ struct Flowstate: App {
         }
 
         Window("About flowstate", id: "about") {
-            About().preferredColorScheme(.dark)
+            About().environment(\.workspaceAppearance, appearance).preferredColorScheme(.dark)
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
@@ -1040,7 +1040,7 @@ struct Workspace: View {
             VStack(spacing: 0) {
                 PresetTrialBar(lib: lib, session: session)
                 grid(session.items, session: session).background(backdrop)
-            }.modifier(PanelSurface(appearance: choice, dark: .clear, neutral: true))
+            }.modifier(PanelSurface(appearance: choice, dark: .clear, kind: .stage))
         }.padding(choice.frame.edge)
     }
 

@@ -34,6 +34,6 @@ struct About: View {
                     Text("Jacob W. Frank, National Park Service").font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
                 }
             }.padding(.horizontal, 16).frame(height: 60)
-        }.background(Color.panel).foregroundStyle(Color.ink)
+        }.modifier(PanelSurface(kind: .floating)).foregroundStyle(Color.ink)
     }
 }

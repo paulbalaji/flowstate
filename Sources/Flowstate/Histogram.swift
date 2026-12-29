@@ -63,7 +63,7 @@ struct Histogram: View {
         }
         // The data keeps its colours but stays behind the photo.
         .opacity(curveBackground ? 1 : 0.6)
-        .background(Color.well)
+        .photoWell()
         .accessibilityElement()
         .accessibilityAddTraits(.isImage)
         .accessibilityLabel("RGB histogram of current preview")
@@ -115,7 +115,7 @@ private extension Histogram {
             }
             .fill(lost ? colour : .clear)
             .stroke(Color.quietInk, lineWidth: 1)
-            .background(Color.well.padding(-1))
+            .photoWell(bleed: 1)
             .frame(width: 9, height: 8)
         }
         .buttonStyle(ToolButtonStyle(active: lib.clipping, width: 19, height: 18, reach: 3))

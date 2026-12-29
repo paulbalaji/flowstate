@@ -114,11 +114,12 @@ private struct ChoiceList<T: Hashable>: View {
                 }
             }.buttonStyle(StudioMenuRowStyle())
         }.scrollBounceBehavior(.basedOnSize).frame(width: 210, height: CGFloat(min(14, choices.count)) * 24)
-            .padding(.vertical, 4).modifier(FloatingSurface())
+            .padding(.vertical, 4).modifier(PanelSurface(kind: .floating))
     }
 }
 
 struct MetadataChoices: View {
+    @Environment(\.workspaceAppearance) private var appearance
     let lib: Library
     let field: MetadataField
     let space: CGSize
@@ -143,11 +144,11 @@ struct MetadataChoices: View {
             }.buttonStyle(StudioButtonStyle())
             if field.supportsRange {
                 Text("Click a value, then Shift-click another for a range.")
-                    .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
+                    .font(.system(size: Style.small)).foregroundStyle(appearance.caption)
             }
             StudioField("Find a value", text: $query)
             if choices.isEmpty {
-                Text("No matching values").foregroundStyle(Color.quietInk)
+                Text("No matching values").foregroundStyle(appearance.caption)
             }
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -163,7 +164,7 @@ struct MetadataChoices: View {
                                 Image(systemName: "checkmark").opacity(selected ? 1 : 0)
                                 Text(field.label(choice)).lineLimit(1).truncationMode(.middle)
                                 Spacer()
-                                Text("\(counts[choice, default: 0])").foregroundStyle(selected || hovered == choice ? Color.restInk : .quietInk).font(.figures(Style.body))
+                                Text("\(counts[choice, default: 0])").foregroundStyle(selected || hovered == choice ? Color.restInk : appearance.caption).font(.figures(Style.body))
                             }
                             .padding(.horizontal, 6).frame(height: 24)
                             .chip(hovered == choice ? .controlHover : selected ? .selected : .clear)
@@ -176,6 +177,6 @@ struct MetadataChoices: View {
             }.frame(height: min(max(24, space.height - 144), space.height * 0.48, CGFloat(min(16, choices.count) * 24)))
         }
         .padding(12).frame(width: min(space.width, min(390, max(300, space.width * 0.3))))
-        .font(.system(size: 12)).background(Color.panel)
+        .font(.system(size: 12)).modifier(PanelSurface(kind: .floating))
     }
 }

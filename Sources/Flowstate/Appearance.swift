@@ -78,7 +78,7 @@ struct AppearanceSettings: View {
     var body: some View {
         AppearancePicker(choice: $choice).pickerStyle(.radioGroup)
             .padding(Style.margin)
-            .modifier(PanelSurface(appearance: choice, dark: .clear, floating: true))
+            .modifier(PanelSurface(appearance: choice, dark: .clear, kind: .floating))
             .padding(choice.frame.edge)
             .preferredColorScheme(.dark)
     }
@@ -159,7 +159,10 @@ struct WorkspaceLight: View {
                         let result = await Self.sample(image, size: sample.size, stage: stage, shell: shell)
                         guard !Task.isCancelled else { return }
                         light = result?.panel
-                        still.sample = result.map { (proof?.id, appearance, $0.edge, $0.panel) }
+                        still.sample = result.map {
+                            let centre = shell ? $0.panel : $0.panel.cropping(to: stage) ?? $0.panel
+                            return (proof?.id, appearance, $0.edge, centre)
+                        }
                     }
                 }
                 .clipped()
@@ -212,16 +215,20 @@ struct FrameLip: View {
 }
 
 struct PanelSurface: ViewModifier {
-    let appearance: WorkspaceAppearance
+    @Environment(\.workspaceAppearance) private var choice
+    var appearance: WorkspaceAppearance? = nil
     var dark: Color = .panel
-    var neutral = false
-    var floating = false
+    enum Kind { case panel, stage, floating, bar }
+    var kind: Kind = .panel
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
-        let joined = !floating && !neutral && (appearance == .shell || appearance == .glow)
-        let radius = floating ? appearance.floatingRadius : joined ? 0 : appearance.frame.radius
+        let appearance = appearance ?? choice
+        let floating = kind == .floating
+        let neutral = kind == .stage
+        let joined = kind == .panel && (appearance == .shell || appearance == .glow)
+        let radius = floating ? appearance.floatingRadius : joined || kind == .bar ? 0 : appearance.frame.radius
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let strong = contrast == .increased
         content
@@ -229,7 +236,7 @@ struct PanelSurface: ViewModifier {
                 if appearance == .dark || neutral { dark }
                 else if strong || appearance == .islands { Color.panel }
                 else if solid { appearance.frame.background }
-                else if floating { FloatingLight(appearance: appearance, shape: shape) }
+                else if floating || kind == .bar { FloatingLight(appearance: appearance) }
                 if neutral && (appearance == .shell || appearance == .glow) {
                     Color.clear.anchorPreference(key: PanelSource.self, value: .bounds) { PanelSource(stage: $0) }
                 }
@@ -249,7 +256,6 @@ struct PanelSurface: ViewModifier {
 /// Always opaque over the photo. The window's finished still moves with the panel.
 private struct FloatingLight: View {
     let appearance: WorkspaceAppearance
-    let shape: RoundedRectangle
     @Environment(WorkspaceStill.self) private var still: WorkspaceStill?
 
     var body: some View {
@@ -260,10 +266,11 @@ private struct FloatingLight: View {
                 if shell { panel }
                 else {
                     panel.mask {
-                        Color.white.opacity(0.18)
-                        shape.strokeBorder(lineWidth: 7).opacity(0.24)
-                        shape.strokeBorder(lineWidth: 4).opacity(0.52)
-                        shape.strokeBorder(lineWidth: 2)
+                        HStack(spacing: 0) {
+                            LinearGradient(colors: [.white, .white.opacity(0.14)], startPoint: .leading, endPoint: .trailing).frame(width: 10)
+                            Color.white.opacity(0.14)
+                            LinearGradient(colors: [.white, .white.opacity(0.14)], startPoint: .trailing, endPoint: .leading).frame(width: 10)
+                        }
                     }
                 }
             }
@@ -271,17 +278,10 @@ private struct FloatingLight: View {
     }
 }
 
-struct FloatingSurface: ViewModifier {
-    @Environment(\.workspaceAppearance) private var appearance
-
-    func body(content: Content) -> some View {
-        content.modifier(PanelSurface(appearance: appearance, floating: true))
-    }
-}
-
 extension WorkspaceAppearance {
     @MainActor var primaryFill: Color { self == .dark ? .activeFill : .white }
     var mountRadius: CGFloat { self == .dark ? Style.radius + 1 : Style.plateRadius }
+    var thumbnailRadius: CGFloat { self == .dark ? 0 : Style.inside(mountRadius, by: 5) }
     @MainActor var panelGap: CGFloat { self == .dark ? Style.edge : frame.gap == 0 ? Style.groupGap : frame.gap }
     @MainActor var floatingRadius: CGFloat {
         Style.inside(self == .dark ? Style.windowRadius : frame.radius, by: panelGap)
