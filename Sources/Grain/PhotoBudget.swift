@@ -251,6 +251,10 @@ package struct PhotoBudget {
 
     package static func outstanding(_ url: URL) async -> Int { await OriginalReads.shared.count(url) }
 
+    package static func renamed(_ volume: URL, to destination: URL) async {
+        await OriginalReads.shared.renamed(volume, to: destination)
+    }
+
     package static func unmounted(_ volume: URL) async { await OriginalReads.shared.unmounted(volume) }
 
     package static func simulateSilence(_ duration: Duration) async {
@@ -348,6 +352,10 @@ private actor OriginalReads {
         let read: @Sendable () throws -> any Sendable
         let token = UUID()
         let activity = OSAllocatedUnfairLock<ContinuousClock.Instant?>(initialState: .now)
+        // Keep the queue key and read closure unchanged. A rename follows
+        // only requests already on that volume, never a reuse of its name.
+        var resolved = OSAllocatedUnfairLock<URL?>(initialState: nil)
+        var renamedVolume: URL?
         var listeners = [UUID: Listener]()
         var running = false
 
@@ -355,6 +363,12 @@ private actor OriginalReads {
             self.url = url
             self.kind = kind
             self.read = read
+        }
+
+        func belongs(to volume: URL) -> Bool {
+            let root = volume.pathComponents
+            if let renamedVolume { return renamedVolume.pathComponents.starts(with: root) }
+            return url.pathComponents.starts(with: root) || resolved.withLock { $0?.pathComponents.starts(with: root) == true }
         }
 
         func finish(_ id: UUID, _ result: Reply) {
@@ -378,10 +392,14 @@ private actor OriginalReads {
             await withCheckedContinuation { continuation in
                 guard !Task.isCancelled else { return continuation.resume(returning: (.failure(CancellationError()), nil)) }
                 let request: Request
-                if let shared = drives[drive]?.first(where: { $0.url == url && $0.kind == kind && !$0.listeners.isEmpty }) {
+                if let shared = drives[drive]?.first(where: { $0.url == url && $0.kind == kind && $0.renamedVolume == nil && !$0.listeners.isEmpty }) {
                     request = shared
                 } else {
                     request = Request(url, kind, read)
+                    // A different fact queued behind this path sees the same link.
+                    if let first = drives[drive]?.first(where: { $0.url == url && $0.renamedVolume == nil }) {
+                        request.resolved = first.resolved
+                    }
                     drives[drive, default: []].append(request)
                 }
                 request.listeners[id] = Listener(turn: turn, notice: PhotoBudget.waitingForDrive) { reply, paused in
@@ -408,18 +426,25 @@ private actor OriginalReads {
         }
     }
 
-    func unmounted(_ volume: URL) {
-        // A nested mount can share its queue with the destination of a copy.
-        let drive = Photo.drive(volume), root = volume.pathComponents
-        for request in drives.removeValue(forKey: drive) ?? [] {
-            guard request.url.pathComponents.starts(with: root) else {
-                drives[drive, default: []].append(request)
-                continue
-            }
-            request.activity.withLock { $0 = nil }
-            for id in request.listeners.keys { request.finish(id, .failure(POSIXError(.ENODEV))) }
+    func renamed(_ volume: URL, to destination: URL) {
+        for pending in drives.values {
+            for request in pending where request.belongs(to: volume) { request.renamedVolume = destination }
         }
-        admit(drive)
+    }
+
+    func unmounted(_ volume: URL) {
+        // Links and former names can put the same volume in different queues.
+        // Keep siblings of a nested mount, even in the same queue.
+        for drive in drives.keys {
+            drives[drive]?.removeAll { request in
+                guard request.belongs(to: volume) else { return false }
+                request.activity.withLock { $0 = nil }
+                for id in request.listeners.keys { request.finish(id, .failure(POSIXError(.ENODEV))) }
+                return true
+            }
+            if drives[drive]?.isEmpty == true { drives[drive] = nil }
+            else { admit(drive) }
+        }
     }
 
     private func admit(_ drive: String) {
@@ -439,11 +464,14 @@ private actor OriginalReads {
             guard busy.insert(request.url).inserted else { continue }
             request.running = true
             let read = request.read, activity = request.activity, url = request.url, token = request.token
-            let place = request.listeners.values.first?.turn.id
+            let place = request.listeners.values.first?.turn.id, resolved = request.resolved
             DispatchQueue.global(qos: .userInitiated).async {
                 let reply = Result {
                     try PhotoBudget.$activity.withValue(activity) {
                         try PhotoBudget.Turn.$current.withValue(place) {
+                            // Resolve links on the reader thread, never on the shared actor.
+                            let target = url.resolvingSymlinksInPath()
+                            resolved.withLock { $0 = target }
                             PhotoBudget.asking(url)
                             try PhotoBudget.progress()
                             return try autoreleasepool(invoking: read)

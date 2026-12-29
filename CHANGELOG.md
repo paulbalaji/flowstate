@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Ejecting a drive ends waits for photos opened through a symbolic link or before you renamed the drive.
 - While **Show Spots** waits for a drive, other photos can still open and export.
 - Opening a photo at Fit during **Add** no longer waits for a busy export to finish.
 - After you reconnect a drive, **Add** retries photos that it couldn’t read while the drive was away.

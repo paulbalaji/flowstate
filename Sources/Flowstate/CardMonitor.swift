@@ -74,6 +74,11 @@ struct CardMonitor: ViewModifier {
                     offers.append(card)
                 }
             }
+            .onReceive(notifications.publisher(for: NSWorkspace.didRenameVolumeNotification)) { event in
+                guard let old = event.userInfo?[NSWorkspace.volumeOldURLUserInfoKey] as? URL,
+                      let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+                Task { await PhotoBudget.renamed(old, to: volume) }
+            }
             .onReceive(notifications.publisher(for: NSWorkspace.didUnmountNotification)) { event in
                 guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
                 Task { await PhotoBudget.unmounted(volume) }
