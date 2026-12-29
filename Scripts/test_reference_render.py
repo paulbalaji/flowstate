@@ -87,24 +87,33 @@ class ReferenceRenderTests(unittest.TestCase):
                 diff = np.asarray(image)[::32, ::32].astype(float) - pixels[::32, ::32, :3] / 257
                 self.assertLess(np.mean(np.abs(diff)), 10)
 
-    def test_export_refuses_implicit_profiles_and_unsupported_raws(self):
+    def test_export_uses_the_raw_frame_and_refuses_implicit_profiles_and_truncation(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             source = root / "Chart.dng"
             write_target(source)
             original = source.read_bytes()
-            # A supported input isolates rejection of a missing reference profile.
-            # The synthetic camera itself must never fall back to Apple RAW.
+            # An unusable matrix makes the same engine frame that renders
+            # the TIFF supply Develop’s estimated-colour notice.
+            estimated = root / "Estimated.dng"
+            estimated.write_bytes(original)
+            with tifffile.TiffFile(estimated, mode="r+b") as file:
+                file.pages[0].tags[50721].overwrite((0, 1) * 9)
+            cut = root / "Cut.dng"
+            cut.write_bytes(original[:-512])
             control = root / "control.tif"
             tifffile.imwrite(control, np.full((64, 96, 3), 120, np.uint8), photometric="rgb", metadata=None)
             pair = dict(raw=str(control), settings="", neutral=True, tiff=True)
             pairs = [pair, dict(pair, matched="Adobe Color"), dict(pair, matched="Unknown"),
-                     dict(pair, raw=str(source))]
+                     dict(pair, raw=str(source)), dict(pair, raw=str(estimated)), dict(pair, raw=str(cut))]
             (root / "inputs.json").write_text(json.dumps(pairs))
             subprocess.run([os.environ["RENDER_PAIRS"], root], check=True, capture_output=True, timeout=60)
-            written = [json.loads((root / f"{i}.json").read_text())["written"] for i in range(len(pairs))]
-            self.assertEqual(written, [True, False, False, False])
-            self.assertEqual([p.parent.name for p in root.glob("*/frame-0001.tif")], ["0"])
+            results = [json.loads((root / f"{i}.json").read_text()) for i in range(len(pairs))]
+            self.assertEqual([r["written"] for r in results], [True, False, False, True, True, False])
+            self.assertNotIn("estimatedColour", results[0])
+            self.assertIs(results[3]["estimatedColour"], False)
+            self.assertIs(results[4]["estimatedColour"], True)
+            self.assertEqual(sorted(p.parent.name for p in root.glob("*/frame-0001.tif")), ["0", "3", "4"])
             self.assertEqual(source.read_bytes(), original)
 
     def test_direct_wide_gamut_output(self):
