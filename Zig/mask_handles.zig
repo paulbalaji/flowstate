@@ -254,7 +254,6 @@ test "mask drag and overlay agree on the same pixel after framing and orientatio
         try std.testing.expectEqual(0, sg_masks_overlay(&set, 0, &view, plane.ptr, plane.len));
         const data = try std.testing.allocator.alloc(f32, view.width * view.height * 3);
         defer std.testing.allocator.free(data);
-        // Half light follows the gain in stops at every mask weight.
         @memset(data, 0.5);
         var pic = d.Picture{ .pixels = data, .width = view.width, .height = view.height, .full_long_edge = view.width };
         var unedited = pic;
@@ -264,7 +263,11 @@ test "mask drag and overlay agree on the same pixel after framing and orientatio
         try d.apply(&unedited, settings, std.testing.allocator);
         try d.apply(&pic, settings_with_mask, std.testing.allocator);
         try std.testing.expectApproxEqAbs(@as(f32, if (kind == 1) 1 else 0.4375), plane[110 * dims[0] + 110], 0.0001);
-        for (plane, 0..) |weight, i| try std.testing.expectApproxEqAbs(unedited.pixels[3 * i] * @exp2(-weight), data[3 * i], 0.003);
+        for (plane, 0..) |weight, i| {
+            var expected: [3]f32 = @splat(unedited.pixels[3 * i]);
+            @import("rgb_develop.zig").expose(&expected, -weight);
+            try std.testing.expectApproxEqAbs(expected[0], data[3 * i], 0.003);
+        }
     };
 }
 

@@ -210,12 +210,18 @@ pub fn buildExposure(table: *tone.Table, ev: f64) void {
     }
 }
 
-// At half light keep the gain in stops. Bend it smoothly towards white,
-// where the fraction of light lost is squared. Limit the bend so each
-// channel can still carry white balance outside the unit range.
+// With gain g, scale the lost light (1-g) by the headroom in a
+// finished picture. Keep the toe near straight gain and steepen the
+// middle. A sixth power lets white follow only on deeper cuts.
+// Clamp the weight, not the channel: white balance may exceed either end.
 fn darken(x: f32, gain: f32) f32 {
     const t = std.math.clamp(x, 0, 1);
-    return x * gain * (1 + (1 - gain) * t * t * (2 * t - 1));
+    const room = 1 - t;
+    const loss = 1 - gain;
+    const cube = loss * loss * loss;
+    const middle = room * (1 + t / (t + 1.0 / 32.0));
+    const highlights = t * (1 + 6 * room);
+    return x * (gain / (gain + loss * middle + cube * cube * highlights));
 }
 
 fn brightened(x: f32, ev: f32) f32 {
@@ -323,6 +329,33 @@ test "RGB pictures keep every code without edits and brighten middle grey before
         for (one[0][0..3]) |v| try std.testing.expectApproxEqAbs(target, sdr.tables().decode[v], 0.003);
     }
     try std.testing.expectEqual(8, sg_rgb_look(&source, 2, 1, 2, &.{ .exposure_ev = 5.1 }, &out, 2, 1));
+}
+
+test "lowering exposure darkens mid-tones and releases white on deep cuts" {
+    try std.testing.expect(darken(1, 0.5) > 0.75);
+    try std.testing.expect(darken(0.25, 0.5) < 0.125);
+    // At five stops white should retain less than half a stop of protection.
+    try std.testing.expect(darken(1, 1.0 / 32.0) < @sqrt(2.0) / 32.0);
+}
+
+test "lowering exposure stays ordered in tone and stops through white balance headroom" {
+    var previous: [1025]f32 = undefined;
+    for (0..1001) |step| {
+        const gain = @exp2(-@as(f32, @floatFromInt(step)) / 100);
+        var last: f32 = -1;
+        for (&previous, 0..) |*prev, i| {
+            const x = @as(f32, @floatFromInt(i)) / 512 - 0.25;
+            const y = darken(x, gain);
+            try std.testing.expect(y >= last and y >= @min(x, 0) and y <= @max(x, 0));
+            if (step == 0) {
+                try std.testing.expectEqual(x, y);
+            } else {
+                try std.testing.expect(if (x < 0) y >= prev.* else y <= prev.*);
+            }
+            last = y;
+            prev.* = y;
+        }
+    }
 }
 
 test "lowering exposure preserves separation in a bright blue sky and protects white" {

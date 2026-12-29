@@ -853,14 +853,15 @@ test "preset keeps a mixed mask intact without applying its supported half" {
     const saved = copy.?.masks[0].unsupported.?;
     try std.testing.expectEqualStrings("Mask/Subject", saved.kind);
     try std.testing.expect(std.mem.indexOf(u8, saved.data, "Person") != null and std.mem.indexOf(u8, saved.data, "FullX") != null);
-    // At half light the supported mask subtracts exactly one stop.
+    var exposed: [3]f32 = @splat(0.5);
+    @import("rgb_develop.zig").expose(&exposed, -1);
     var pixels: [20 * 10 * 3]f32 = @splat(0.5);
     var pic = d.Picture{ .width = 20, .height = 10, .pixels = &pixels, .full_long_edge = 20 };
     try d.apply(&pic, .{ .masks = copy }, std.testing.allocator);
     for (0..10) |y| for (0..20) |x| {
         const u = @as(f64, @floatFromInt(x)) - 9.5;
         const v = @as(f64, @floatFromInt(y)) - 4.5;
-        try std.testing.expectEqual(@as(f32, if (u * u + v * v < 25) 0.25 else 0.5), pixels[(y * 20 + x) * 3]);
+        try std.testing.expectEqual(@as(f32, if (u * u + v * v < 25) exposed[0] else 0.5), pixels[(y * 20 + x) * 3]);
     };
 }
 

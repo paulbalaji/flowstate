@@ -553,7 +553,11 @@ float localLimit(float delta, float space) {
 // See darken in rgb_develop.zig. Preserve the middle channel's position.
 float3 darken(float3 v, float gain) {
     float2 ends = float2(low(v), high(v)), t = saturate(ends);
-    float2 out = ends * gain * (1 + (1 - gain) * t * t * (2 * t - 1));
+    float2 room = 1 - t;
+    float loss = 1 - gain, cube = loss * loss * loss;
+    float2 middle = room * (1 + t / (t + 1.f / 32));
+    float2 highlights = t * (1 + 6 * room);
+    float2 out = ends * (gain / (gain + loss * middle + cube * cube * highlights));
     float scale = ends.y > ends.x ? (out.y - out.x) / (ends.y - ends.x) : 0;
     return out.x + (v - ends.x) * scale;
 }

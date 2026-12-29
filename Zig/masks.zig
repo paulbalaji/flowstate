@@ -660,7 +660,6 @@ test "an inverted linear gradient falls off like the one in Lightroom" {
 test "mask add, subtract and intersect stay distinct from overlapping exposures and zero edits" {
     const ramp = Component{ .shape = .{ .linear = .{ .start = .{ 0, 0 }, .end = .{ 1, 0 } } } };
     const edits = Edits{ .exposure = -1 };
-    // At half light the gain measures the combined mask weight directly.
     const source = [_]f32{ 0.5, 0.5, 0.5 };
     const cases = [_]struct { []const Mask, f32 }{
         .{ &.{}, 0 },
@@ -677,7 +676,9 @@ test "mask add, subtract and intersect stay distinct from overlapping exposures 
         var actual = source;
         var pic = d.Picture{ .pixels = &actual, .width = 1, .height = 1, .full_long_edge = 1 };
         try d.apply(&pic, .{ .masks = &set }, std.testing.allocator);
-        if (case[1] == 0) try std.testing.expectEqualSlices(f32, &source, &actual) else try std.testing.expectApproxEqAbs(source[0] * @exp2(-case[1]), actual[0], 0.00001);
+        var expected = source;
+        @import("rgb_develop.zig").expose(&expected, -case[1]);
+        if (case[1] == 0) try std.testing.expectEqualSlices(f32, &source, &actual) else try std.testing.expectApproxEqAbs(expected[0], actual[0], 0.00001);
     }
 }
 
