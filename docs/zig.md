@@ -61,7 +61,7 @@ All projects share the folder, and one of them may be on a drive that is offline
 
 Grid saves a finished 640 px JPEG at quality 0.94 when edits settle. Quick pictures and offline stand-ins never replace it.
 Incomplete masks have no saved key, so missing brush strokes in one project cannot affect a healthy copy. A saved JPEG needs an end marker.
-With the original connected, changed RAW edits can reuse an editable 2,048 px frame. Both kinds of extra preview share the smaller of 5 GB and 10% of free space in Application Support. Each write removes the oldest extras first if necessary.
+With the original connected, Grid can decode a RAW afresh or reopen its editable 2,048 px frame. The saved frame rounds samples to 13 bits before compression, so even with the same edits its thumbnail JPEG can differ from a fresh render. Both kinds of extra preview share the smaller of 5 GB and 10% of free space in Application Support. Each write removes the oldest extras first if necessary.
 
 ## Masks
 
