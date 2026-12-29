@@ -323,7 +323,7 @@ int32_t sg_rgb_reduce(const void *context,
 bool sg_raw_import(const char *format, const uint8_t *bytes, size_t len);
 // A recognised RAW with invalid storage or an incomplete picture.
 bool sg_raw_damaged(const uint8_t *bytes, size_t len);
-bool sg_dng_digest(const uint8_t *bytes, size_t len, uint8_t out[32]);
+bool sg_dng_digest(const uint8_t *bytes, size_t len, bool check_clock, uint8_t out[32]);
 
 bool sg_r6_dimensions(const uint8_t *bytes, size_t len, size_t *width, size_t *height);
 const char *sg_iphone_profile_model(const uint8_t *bytes, size_t len);

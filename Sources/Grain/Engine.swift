@@ -1141,7 +1141,7 @@ extension EngineQueue {
                     let digest = try await PhotoBudget.reading(photo.url) { try Imaging.digest(photo.url) }
                     if digest != photo.digest {
                         guard let stamp = try await photo.askStamp(),
-                              try await stamp.recognises(photo.url, as: photo, digest: digest) else { throw Failure.changedOriginal }
+                              try await stamp.identity(photo.url, of: photo, digest: digest) == .same else { throw Failure.changedOriginal }
                     }
                 } catch {
                     endPan()

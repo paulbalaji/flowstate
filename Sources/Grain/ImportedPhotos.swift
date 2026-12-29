@@ -57,7 +57,7 @@ package enum ImportedPhotos {
             let stem = file.deletingPathExtension().lastPathComponent
             return Imaging.unnumbered(stem).flatMap { name in
                 let matches = names[(name + "." + file.pathExtension).lowercased()] ?? []
-                return name == stem ? matches : matches.filter { $0.hasRawClock }
+                return name == stem ? matches : matches.filter { $0.canRecogniseRewrite }
             }
         }
         var failures = [String]()
@@ -80,8 +80,7 @@ package enum ImportedPhotos {
             if let same = candidates.first(where: { $0.url.path == file.path }) { return same }
             guard telling.contains(file.pathExtension.lowercased()), let stamp = try? FileStamp(file), !stamp.placeholder else { return nil }
             let same = candidates.filter { !$0.capture.isEmpty && (try? FileStamp($0.url))?.size == stamp.size }
-            guard !same.isEmpty else { return nil }
-            if let properties = autoreleasepool(invoking: { Photo.properties(at: file) }) {
+            if !same.isEmpty, let properties = autoreleasepool(invoking: { Photo.properties(at: file) }) {
                 let shot = Imaging.details(file, properties: properties, digest: "", photographer: "", correctable: false, width: 0, height: 0)
                 let named = names[file.lastPathComponent.lowercased()] ?? []
                 if let known = same.first(where: {
@@ -89,7 +88,7 @@ package enum ImportedPhotos {
                         && named.contains($0)
                 }) { return known }
             }
-            return try? stamp.matchingClock(file, among: same)
+            return try? stamp.matchingOriginal(file, among: candidates.filter(\.canRecogniseRewrite))
         }
         var found = [URL: Copy]()
         for (i, family) in families.enumerated() {

@@ -404,6 +404,16 @@ extension Imaging {
         return photo
     }
 
+    // Read the same fields as Add from the bytes being verified, never
+    // from a path that may have changed since the read.
+    static func details(_ input: URL, bytes: Data) -> Photo? {
+        autoreleasepool {
+            guard let source = CGImageSourceCreateWithData(bytes as CFData, referenceOptions(input)),
+                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return nil }
+            return details(input, properties: properties, digest: "", photographer: "", correctable: false, width: 0, height: 0)
+        }
+    }
+
     static func details(_ input: URL, properties: [CFString: Any], digest: String,
                         photographer: String, correctable: Bool, width: Int, height: Int) -> Photo {
         let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
@@ -944,7 +954,7 @@ package actor ImportBatch {
         if let expected = known[PathKey(url.path)] {
             if digest != expected {
                 guard let photo = originals[expected]?.first(where: { $0.id == PathKey(url.path) }),
-                      try await source.recognises(url, as: photo, digest: digest) else {
+                      try await source.identity(url, of: photo, digest: digest).verified else {
                     throw Failure("The original at this path has changed. Existing edits were preserved.")
                 }
             }

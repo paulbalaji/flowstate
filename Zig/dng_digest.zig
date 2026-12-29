@@ -9,7 +9,7 @@ const region = dng.region;
 const Dir = enum { root, sensor, auxiliary, preview, exif, ricoh, apple, leica };
 const Hash = std.crypto.hash.sha2.Sha256;
 
-pub export fn sg_dng_digest(bytes: [*]const u8, len: usize, out: *[32]u8) bool {
+pub export fn sg_dng_digest(bytes: [*]const u8, len: usize, check_clock: bool, out: *[32]u8) bool {
     const data = bytes[0..len];
     const order = dng.byteOrder(data) catch return false;
     inline for (.{
@@ -22,7 +22,7 @@ pub export fn sg_dng_digest(bytes: [*]const u8, len: usize, out: *[32]u8) bool {
     }) |parse| {
         if (parse(data)) |_| break else |_| {}
     } else return false;
-    var state = Digest{ .order = order, .budget = len * 2 };
+    var state = Digest{ .order = order, .budget = len * 2, .check_clock = check_clock };
     state.hash.update(data[0..4]);
     state.directory(data, word(data[4..], order), .root) catch return false;
     state.hash.final(out);
@@ -33,6 +33,7 @@ const Digest = struct {
     hash: Hash = .init(.{}),
     order: std.lang.Endian,
     budget: usize,
+    check_clock: bool,
 
     fn add(self: *Digest, value: []const u8) !void {
         if (value.len > self.budget) return error.InvalidDirectory;
@@ -82,10 +83,11 @@ const Digest = struct {
                         269, 270, 282, 283, 285, 296, 305, 306, 315, 316, 33432 => continue, // TIFF description, resolution, software, date and credits
                         700, 33723, 34377 => continue, // XMP, IPTC, Photoshop
                         18246, 18249, 40091...40095 => continue, // Ratings and Windows text
-                        // A missing clock is fine. Never excuse damage to a
-                        // recorded DateTimeOriginal as a metadata rewrite.
+                        // Check for damage only if the project recorded a valid clock.
+                        // A missing or already malformed date never identified the picture.
                         36867 => {
-                            if (kind != 2 or n != 20 or value[19] != 0 or @import("capture.zig").parse(value[0..19]) == null) return error.InvalidExif;
+                            if (self.check_clock and (kind != 2 or n != 20 or value[19] != 0 or
+                                @import("capture.zig").parse(value[0..19]) == null)) return error.InvalidExif;
                             continue;
                         },
                         36868, 36880...36882, 37510, 37520...37522 => continue, // EXIF dates and comment
@@ -163,20 +165,20 @@ test "a relocated strip and new preview keep the picture, a different sensor, in
     const original = @import("gr3_dng.zig").fixture();
     var expected: [32]u8 = undefined;
     var actual: [32]u8 = undefined;
-    try std.testing.expect(sg_dng_digest(&original, original.len, &expected));
+    try std.testing.expect(sg_dng_digest(&original, original.len, true, &expected));
     var moved = original ++ original[656..660].*;
     dng.field(&moved, 250, .little, 273, 4, 1, original.len);
     @memset(moved[656..660], 0);
     moved[448] = 2;
     dng.field(&moved, 462, .little, 256, 4, 1, 640);
-    try std.testing.expect(sg_dng_digest(&moved, moved.len, &actual));
+    try std.testing.expect(sg_dng_digest(&moved, moved.len, true, &actual));
     try std.testing.expectEqual(expected, actual);
     for ([_]usize{ 661, 54, 576, 624, 608, 462 }) |offset| {
         var changed = moved;
         if (offset == 462) {
             dng.field(&changed, 462, .little, 65000, 4, 1, 640);
         } else changed[offset] ^= if (offset == 54) @as(u8, 7) else 1;
-        try std.testing.expect(!sg_dng_digest(&changed, changed.len, &actual) or !std.mem.eql(u8, &expected, &actual));
+        try std.testing.expect(!sg_dng_digest(&changed, changed.len, true, &actual) or !std.mem.eql(u8, &expected, &actual));
     }
 }
 
@@ -184,18 +186,20 @@ test "DNG picture check allows an absent or shifted capture time but rejects a d
     var data: [698]u8 = @splat(0);
     data[0..660].* = @import("gr3_dng.zig").fixture();
     var hash: [32]u8 = undefined;
-    try std.testing.expect(sg_dng_digest(&data, data.len, &hash));
+    try std.testing.expect(sg_dng_digest(&data, data.len, true, &hash));
     data[8] += 1;
     @memmove(data[82..166], data[70..154]);
     dng.field(&data, 70, .little, 34665, 4, 1, 660);
     data[660] = 1;
     dng.field(&data, 662, .little, 36867, 2, 20, 678);
     @memcpy(data[678..697], "2026:05:01 10:00:00");
-    try std.testing.expect(sg_dng_digest(&data, data.len, &hash));
+    try std.testing.expect(sg_dng_digest(&data, data.len, true, &hash));
     const before = hash;
     data[690] = '1';
-    try std.testing.expect(sg_dng_digest(&data, data.len, &hash));
+    try std.testing.expect(sg_dng_digest(&data, data.len, true, &hash));
     try std.testing.expectEqual(before, hash);
     data[678] = ' ';
-    try std.testing.expect(!sg_dng_digest(&data, data.len, &hash));
+    try std.testing.expect(!sg_dng_digest(&data, data.len, true, &hash));
+    try std.testing.expect(sg_dng_digest(&data, data.len, false, &hash));
+    try std.testing.expectEqual(before, hash);
 }
