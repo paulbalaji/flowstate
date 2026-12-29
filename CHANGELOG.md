@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- In Develop, ⌘[ and ⌘] turn all selected photos with Auto Sync on, even when Crop is closed.
 - Auto Sync keeps Tint when you change Temp and keeps Temp when you change Tint. Changing just the crop angle or frame keeps the other setting. Copy All leaves each photo’s own lens correction in place.
 - Auto Sync keeps the other photos’ own mask parts. Deleting an imported mask no longer removes a different mask from another preset.
 - Opening Export while Add is still reading a photo no longer says the original changed.

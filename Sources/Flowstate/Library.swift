@@ -1725,10 +1725,14 @@ final class Library {
         copied != nil && current != nil && (!originalOffline || (sg_mark_selection(workspace) && hasRecipients))
     }
 
+    var editTargets: Set<Photo.ID> {
+        guard let current else { return [] }
+        return sg_sync_selection(workspace, selected.contains(current)) ? selected : markTargets
+    }
+
     func paste() {
-        guard !presenting, WorkspaceKeys.finishEntry(), canPaste, keepTool(), draft == nil, let copied, let current else { return }
-        let batch = sg_mark_selection(workspace) || sg_sync_selection(workspace, selected.contains(current))
-        let targets = batch ? selected : [current]
+        guard !presenting, WorkspaceKeys.finishEntry(), canPaste, keepTool(), draft == nil, let copied, current != nil else { return }
+        let targets = editTargets
         apply(copied.source.edits, raw: copied.source.isRaw, to: targets, groups: copied.groups, copying: copied.source,
               confirmation: "Pasted settings to \(photoCountLabel(targets.count))")
     }
