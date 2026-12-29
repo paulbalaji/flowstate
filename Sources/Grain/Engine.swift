@@ -275,13 +275,13 @@ private final class NativeGuides: @unchecked Sendable {
 
     deinit { sg_guides_release(handle) }
 
-    @concurrent static func prepare(_ camera: EngineFrame, edits: Edits, rect: CGRect) async -> NativeGuides? {
+    @concurrent static func prepare(_ camera: EngineFrame, edits: Edits, rect: CGRect, scene: Bool) async -> NativeGuides? {
         guard !Task.isCancelled else { return nil }
         let box = sg_region(x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
         var settings = camera.settings(edits)
         return try? edits.withEngineSettings(edge: 0, raw: true) { develop in
             settings.develop = develop
-            guard let handle = sg_guides_prepare(camera.handle, &settings, box) else { return nil }
+            guard let handle = sg_guides_prepare(camera.handle, &settings, box, scene) else { return nil }
             return NativeGuides(camera, rect, edits, handle)
         }
     }
@@ -409,19 +409,20 @@ package actor EngineQueue {
     private var fits = [(source: Photo.RenderID, edits: Edits, image: CGImage)]()
     private var preparingGuides = false
 
-    package func prepareGuides(_ photo: Photo, rect: CGRect) async {
+    package func prepareGuides(_ photo: Photo, rect: CGRect, scene: Bool) async {
         guard let frame = decoded(photo.digest), frame.suits(photo.edits), !Task.isCancelled, !preparingGuides else { return }
         preparingGuides = true
         defer { preparingGuides = false }
         if original?.guides?.rect != rect || original?.guides?.edits != photo.edits {
             original?.guides = nil
-            let result = await NativeGuides.prepare(frame, edits: photo.edits, rect: rect)
+            let result = await NativeGuides.prepare(frame, edits: photo.edits, rect: rect, scene: scene)
             guard !Task.isCancelled, original?.frame === frame else { return }
             original?.guides = result
         }
         // Finite windows can answer a drag before the scene maps arrive.
         // A cancelled preparation resumes here on the next idle request.
-        await original?.guides?.complete()
+        // At 200% the noise slider only needs the finite guides.
+        if scene { await original?.guides?.complete() }
     }
 
     package func guidedImage(_ photo: Photo, rect: CGRect) throws -> CGImage? {
@@ -443,23 +444,30 @@ package actor EngineQueue {
     // Draw the section on the original's serial queue, sharing the
     // thread-safe context and immutable pipelines of the visible frame.
     package func dragDetail(_ photo: Photo, rect: CGRect, over base: CanvasFrame) throws -> CanvasFrame? {
-        guard let source = decoded(photo.digest), source.colour == photo.edits.rawColour,
-              max(rect.width, rect.height) <= 4096 else { return nil }
+        guard let source = decoded(photo.digest), max(rect.width, rect.height) <= 4096 else { return nil }
+        let changingColour = source.colour != photo.edits.rawColour
+        if changingColour && (source.repairs != nil || photo.edits.repairs != nil || photo.edits.glow?.active == true) { return nil }
         // Moving a repair changes only the pixels under it.
-        let frame = try source.suits(photo.edits) ? source : native(photo)
+        let frame = changingColour || source.suits(photo.edits) ? source : try native(photo)
         if original?.section?.rect != rect { original?.section = (rect, try PicturePreview(frame, region: rect)) }
-        let glow = try light(for: photo)
-        let image: CIImage
-        if let live = try original?.section?.preview.section(photo.edits, light: glow, device: base.texture.device) {
-            image = live
-        } else if let guides = original?.guides, guides.rect == rect,
-                  let live = try guides.texture(photo.edits, light: glow, device: base.texture.device) {
-            image = live
-        } else if let tile = try guidedImage(photo, rect: rect) {
-            image = CIImage(cgImage: tile)
-        } else { return nil }
-        try Task.checkCancellation()
-        return try CanvasFrame(renderer: base.renderer, context: base.context, image: image)
+        // A single task can draw many frames before it yields. Release
+        // temporary images and textures after each one, as at Fit.
+        return try autoreleasepool {
+            let glow = try light(for: photo)
+            let image: CIImage
+            if let live = try original?.section?.preview.section(photo.edits, light: glow, device: base.texture.device) {
+                image = live
+            } else if changingColour {
+                return nil
+            } else if let guides = original?.guides, guides.rect == rect,
+                      let live = try guides.texture(photo.edits, light: glow, device: base.texture.device) {
+                image = live
+            } else if let tile = try guidedImage(photo, rect: rect) {
+                image = CIImage(cgImage: tile)
+            } else { return nil }
+            try Task.checkCancellation()
+            return try CanvasFrame(renderer: base.renderer, context: base.context, image: image)
+        }
     }
 
     // The native photo stays available, even offline.
@@ -648,6 +656,17 @@ package actor EngineQueue {
         return (prepared, try imaging.gridImage(fit))
     }
 
+    // A cold filmstrip read must not occupy the actor serving a zoomed drag.
+    // Only the reduced frame comes back, leaving the open original in place.
+    @concurrent private static func tile(_ photo: Photo) async throws -> EngineFrame {
+        try Task.checkCancellation()
+        let source = try EngineFrame(Imaging.verifiedOriginal(photo))
+        try Task.checkCancellation()
+        var plain = photo.edits
+        plain.repairs = nil
+        return try source.preview(plain)
+    }
+
     // PhotoBudget bounds the whole Grid. Keep the first reads serial
     // while the shader library starts and on smaller Macs.
     private var unpacking = 0
@@ -680,6 +699,14 @@ package actor EngineQueue {
                 full = nil
                 frame = stored
                 if retain == .native { retainOnly(photo.digest) }
+            } else if retain == .none, !refine, held == nil, original != nil, !underPressure, unpacking == 0 {
+                full = nil
+                unpacking += 1
+                defer { unpacking -= 1 }
+                frame = try await Self.tile(photo)
+                try Task.checkCancellation()
+                if self.frame(photo) != nil { return (.ready, nil) }
+                reductions.save(frame, for: photo, stamp: stamp)
             } else {
                 var plain = photo.edits
                 plain.repairs = nil

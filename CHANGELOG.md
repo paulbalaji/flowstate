@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Before updating a project, flowstate saves a backup with **before v7** in its name. To go back to 0.9.0 or earlier, open a copy of that backup. It won’t include later edits.
 - Brush starts faster with Follow edges off. Painting over a gradient and moving a Heal pin away from other repairs on a RAW photo update the picture faster.
 - Adjustments respond faster at Fit on an open RAW with a saved brush stroke. With all masks off, full-size renders can also skip replaying the strokes.
+- At 100% and 200% on a RAW, linear and radial gradients keep fine detail while you adjust Exposure, colour, Texture or Sharpness, unless another edit needs the whole photo.
+- While you adjust a Brush or Subject mask at 100% or 200%, you see an enlarged preview until you release the slider.
+- At 100% and 200%, you can see the full detail of a RAW while dragging Grain or Colour Noise. Noise Reduction also keeps its detail at 200% once the area is ready.
+- Dragging sliders at 100% or 200% uses less memory when you move quickly between RAW photos.
 - Exporting a full-size JPEG from an edited JPEG uses less memory.
 - On Macs with less than 16 GB of memory, the Colour slider in Noise Reduction responds faster after opening a RAW.
 - In Heal, dragging Threshold with Show Spots on updates the overlay faster.

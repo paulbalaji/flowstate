@@ -128,6 +128,8 @@ bool sg_metal_warm(void) {
             {"glowSource"}, {"glowGate"}, {"glowGate", 1}, {"glowGate", 2}, {"glowGate", 3}, {"glowReduce"}, {"glowExpand"},
             {"glowTrail"}, {"glowTrail", 1}, {"glowTrail", 2}, {"glowTrail", 3}, {"glowTrail", 4}, {"glowTrail", 5},
             {"glowRestore"}, {"glowRestore", 1}, {"glowAccumulate"}, {"glowAccumulate", 1}, {"glowFinish"}, {"glowFinish", 1},
+            // First drag on a RAW gradient, before any other adjustments.
+            {"colour", canvas | 3 | (1u << 17)}, {"colour", canvas | 3 | (1u << 18) | 8192},
         };
         for (size_t i = 0; i < sizeof(passes) / sizeof(*passes); ++i)
             if (!pipeline(&passes[i])) return false;
@@ -306,7 +308,7 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
         if (selection) [encoder setBuffer:selection offset:0 atIndex:6];
         else {
             // A full Selection header, even for kernels that only read its flags.
-            const uint32_t empty[5 + 17] = {0};
+            const uint32_t empty[5 + 17 + 2] = {0};
             [encoder setBytes:empty length:sizeof(empty) atIndex:6];
         }
         [encoder setBuffer:picture->buffers[2] offset:0 atIndex:4];
