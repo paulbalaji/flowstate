@@ -80,7 +80,7 @@ package actor Imaging {
     private var livePicture: PicturePreview?
     private var canvasRenderer: CanvasFrame.Renderer?
     private var canvasDrawn: ContinuousClock.Instant?
-    private var lastCanvas: (id: Photo.ID, digest: String, revision: Int, edits: Edits, frame: CanvasFrame)?
+    private var lastCanvas: (source: Photo.RenderID, revision: Int, edits: Edits, frame: CanvasFrame)?
 
     // Grid can reuse the finished Fit texture without keeping the buffers
     // used to recompute it on every slider change.
@@ -109,7 +109,7 @@ package actor Imaging {
                 frames.filter { $0.source.digest == photo?.digest && $0.edits == photo?.edits }
             }
         }
-        if lastCanvas?.id != photo?.id { lastCanvas = nil }
+        if lastCanvas?.source != photo?.renderID { lastCanvas = nil }
         if activePicture?.digest != photo?.digest { activePicture = nil }
         activePreview = nil
         listing = nil
@@ -136,7 +136,7 @@ package actor Imaging {
             }
         }
         try Task.checkCancellation()
-        if let lastCanvas, lastCanvas.id == photo.id, lastCanvas.digest == photo.digest,
+        if let lastCanvas, lastCanvas.source == photo.renderID,
            lastCanvas.revision == revision, lastCanvas.edits == photo.edits { return lastCanvas.frame }
         let painted = native && photo.isRaw ? await engine.paintedSource(photo) : nil
         let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
@@ -182,7 +182,7 @@ package actor Imaging {
                                    source: picture.source, nativeSize: native || livePicture != nil ? nativeSize(photo) : nil)
         }
         canvasDrawn = .now
-        lastCanvas = (photo.id, photo.digest, revision, photo.edits, frame)
+        lastCanvas = (photo.renderID, revision, photo.edits, frame)
         return frame
     }
 

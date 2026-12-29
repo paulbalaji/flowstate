@@ -71,15 +71,14 @@ struct FrameView: View {
 
     private struct Source: Hashable {
         let engine: ObjectIdentifier
-        let path: Photo.ID
-        let digest: String
+        let picture: Photo.RenderID
         let before: Bool
         let profile: Profile
         let loupeEdits: Edits?
     }
 
     var body: some View {
-        let source = Source(engine: ObjectIdentifier(engine), path: photo.id, digest: photo.digest, before: before,
+        let source = Source(engine: ObjectIdentifier(engine), picture: photo.renderID, before: before,
                             profile: before ? .colour : photo.edits.profile,
                             loupeEdits: openingIn?.develop == false ? photo.edits : nil)
         if edge == 640 {

@@ -61,6 +61,16 @@ package struct Rendering: Codable, Hashable, Sendable {
 }
 
 extension Photo {
+    // A displayed picture belongs to a particular copy, file and rendering
+    // version. Unedited camera samples can still be shared by digest.
+    package struct RenderID: Hashable, Sendable {
+        let photo: Photo.ID
+        let digest: String
+        let version: Int
+    }
+
+    package var renderID: RenderID { RenderID(photo: id, digest: digest, version: renderingVersion) }
+
     /// Edits other than turns, a level crop or a lower Exposure.
     fileprivate var hasMoreThanCrop: Bool {
         var rest = self
