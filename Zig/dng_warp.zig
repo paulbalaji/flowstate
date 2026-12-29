@@ -100,7 +100,6 @@ fn nikonRequired(info: []const u8) !bool {
 const Format = enum { dng, nef };
 
 fn directory(data: []const u8, order: Endian, offset: usize, comptime root: bool, comptime format: Format) !bool {
-    var zr = false;
     var info: ?[]const u8 = null;
     var dng = false;
     var full = true;
@@ -123,9 +122,6 @@ fn directory(data: []const u8, order: Endian, offset: usize, comptime root: bool
                 if (kind != 3 or n != 1) return error.InvalidDirectory;
                 if (tag == 262) photo = short(value, order) else samples = short(value, order);
             },
-            272 => if (root and format == .nef and kind == 2 and n == 9) {
-                zr = std.mem.eql(u8, try region(data, word(value, order), n), "NIKON ZR\x00");
-            },
             330 => if (root) {
                 if ((kind != 4 and kind != 13) or n == 0 or n > 32) return error.InvalidDirectory;
                 children = if (n == 1) value else try region(data, word(value, order), 4 * n);
@@ -147,7 +143,7 @@ fn directory(data: []const u8, order: Endian, offset: usize, comptime root: bool
     }
     if (root) switch (format) {
         .dng => if (!dng) return false,
-        .nef => if (dng or !zr) return false,
+        .nef => if (dng) return false,
     };
     if (format == .nef) {
         if (full and photo == 32803) {
@@ -593,39 +589,52 @@ pub fn zrRatio(bytes: []const u8, offset: usize) !f64 {
 const ZrArea = @import("zr_frame.zig").Area;
 pub const ZrLayout = struct { area: ZrArea = ZrArea.fx, rotation: Rotation = .none, root: Ifd, raw: Ifd, records: Ifd, lens: zr_lens.Lens, skipped_lens: bool = false };
 
-pub fn zrLayout(data: []const u8, purpose: enum { mandatory, profile }) !ZrLayout {
-    if (try byteOrder(data) != .little) return error.UnsupportedNef;
-    const main = try Ifd.init(data, .little, word(data[4..], .little));
-    const rotation = Rotation.fromRoot(main) catch return error.UnsupportedNef;
-    if (main.find(50706) != null or
-        !std.mem.eql(u8, try main.read(272, 2, 9), "NIKON ZR\x00") or
-        word(try main.read(254, 4, 1), .little) != 1) return error.UnsupportedNef;
+// Ignore reduced JPEGs and masks. Never infer the sensor from the
+// position of the SubIFD, the model string or the preview dimensions.
+pub fn nefRaw(main: Ifd) !Ifd {
+    if (main.find(50706) != null or word(try main.read(254, 4, 1), main.order) != 1)
+        return error.UnsupportedNef;
+    const entry = main.find(330) orelse return error.UnsupportedNef;
+    if (word(entry[4..], main.order) > 32) return error.UnsupportedNef;
     const children = try main.subIfds();
-    if (children.len < 8) return error.UnsupportedNef;
-    const raw = try Ifd.init(data, .little, word(children[4..], .little));
-    const w = word(try raw.read(256, 4, 1), .little);
-    const h = word(try raw.read(257, 4, 1), .little);
-    const area = for (ZrArea.layouts) |grid| {
-        if (grid.w == w and grid.h == h) break grid;
-    } else return error.UnsupportedNef;
-    if (word(try raw.read(254, 4, 1), .little) != 0 or
-        !try raw.matches(258, &.{14}) or !try raw.matches(259, &.{34713}) or
-        !try raw.matches(262, &.{32803}) or !try raw.matches(277, &.{1}) or raw.find(274) != null or
+    var sensor: ?Ifd = null;
+    for (0..children.len / 4) |i| {
+        const child = try Ifd.init(main.data, main.order, word(children[4 * i ..], main.order));
+        if (word(try child.read(254, 4, 1), main.order) != 0) continue;
+        if (sensor != null) return error.UnsupportedNef;
+        sensor = child;
+    }
+    const raw = sensor orelse return error.UnsupportedNef;
+    if (!try raw.matches(259, &.{34713}) or !try raw.matches(262, &.{32803}) or
+        !try raw.matches(277, &.{1}) or raw.find(274) != null or
         !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(33422, 1, 4), "\x00\x01\x01\x02"))
         return error.UnsupportedNef;
+    return raw;
+}
 
+pub fn zrLayout(data: []const u8, purpose: enum { mandatory, profile }) !ZrLayout {
+    const main = try Ifd.root(data);
+    const raw = try nefRaw(main);
+    const rotation = Rotation.fromRoot(main) catch return error.UnsupportedNef;
+    const w = word(try raw.read(256, 4, 1), main.order);
+    const h = word(try raw.read(257, 4, 1), main.order);
     const entry = raw.find(0xc7d5) orelse return error.UnsupportedNef;
-    const length = word(entry[4..], .little);
+    const length = word(entry[4..], main.order);
     const info = try raw.read(0xc7d5, 7, length);
     if (!std.mem.startsWith(u8, info, "Nikon\x00\x01\x03\x00\x00II*\x00\x08\x00\x00\x00")) return error.UnsupportedNef;
     const records = try Ifd.init(info[10..], .little, 8);
-    const crop = try records.read(11, 7, 14);
     const compression = try records.read(13, 7, 8);
-    if (std.mem.startsWith(u8, compression, "0100\x0e\x00")) return error.HighEfficiency;
-    if (!std.mem.startsWith(u8, compression, "0100\x03\x00") or !std.mem.startsWith(u8, crop, "0100")) return error.UnsupportedNef;
-    for (area.active(), 0..) |expected, i| {
-        if (short(crop[4 + 2 * i ..], .little) != expected) return error.UnsupportedNef;
+    if (!std.mem.startsWith(u8, compression, "0100")) return error.UnsupportedNef;
+    switch (short(compression[4..], .little)) {
+        13, 14 => return error.HighEfficiency,
+        3 => if (!try raw.matches(258, &.{14})) return error.UnsupportedNef,
+        else => return error.UnsupportedNef,
     }
+    const crop = try records.read(11, 7, 14);
+    if (!std.mem.startsWith(u8, crop, "0100")) return error.UnsupportedNef;
+    var bounds: [4]usize = undefined;
+    for (&bounds, 0..) |*value, i| value.* = short(crop[4 + 2 * i ..], .little);
+    const area = try ZrArea.checked(w, h, bounds);
     const lens = zrOptics(records, purpose == .profile) catch |err| {
         if (purpose == .mandatory) return err;
         return .{ .area = area, .rotation = rotation, .root = main, .raw = raw, .records = records, .skipped_lens = true, .lens = .{ .shift = @splat(0), .radial = .{ 1, 0, 0, 0 }, .red = @splat(0), .blue = @splat(0) } };
@@ -689,9 +698,14 @@ fn zrRectilinear(lens: zr_lens.Lens) ![17]f64 {
     return values;
 }
 
+// The offline reference profile and its fixed projection are ZR-only.
+pub fn isZr(main: Ifd) bool {
+    return std.mem.eql(u8, main.read(272, 2, 9) catch return false, "NIKON ZR\x00");
+}
+
 pub export fn sg_zr_rectilinear(bytes: [*]const u8, len: usize, values: *[17]f64) bool {
     const layout = zrLayout(bytes[0..len], .mandatory) catch return false;
-    if (layout.rotation != .none or layout.area.w != ZrArea.fx.w or layout.area.h != ZrArea.fx.h) return false;
+    if (!isZr(layout.root) or layout.rotation != .none or !std.meta.eql(layout.area, ZrArea.fx)) return false;
     values.* = zrRectilinear(layout.lens) catch return false;
     return true;
 }
@@ -752,6 +766,31 @@ pub fn zrFixture() [248 + 976]u8 {
     zrPair(info, 144, -1, 32);
     for ([_]i32{ 1, 2, 0, 3, 4, 5, 0, 6 }, 0..) |n, i| zrPair(info, 184 + 8 * i + (i / 4) * 4, n, 65536);
     return data;
+}
+
+test "NEF selects the mosaic by tags and validates its own active area" {
+    var data = zrFixture();
+    data[71] = '8';
+    put(&data, 76, 120, .little);
+    put(&data, 80, 100, .little);
+    put(&data, 142, 8272, .little);
+    put(&data, 154, 5520, .little);
+    const info = data[258..];
+    put(info, 296, 0x00080008, .little);
+    put(info, 300, 5504 * 65536 + 8256, .little);
+    try std.testing.expectEqual([4]usize{ 8, 8, 8256, 5504 }, (try zrLayout(&data, .profile)).area.active());
+    for (0..data.len) |n| {
+        if (zrLayout(data[0..n], .profile)) |_| return error.AcceptedTruncation else |_| {}
+    }
+    put(&data, 80, 120, .little);
+    try std.testing.expectError(error.UnsupportedNef, zrLayout(&data, .profile));
+    put(&data, 80, 100, .little);
+    put(info, 300, 5504 * 65536 + 8258, .little);
+    try std.testing.expectError(error.UnsupportedNef, zrLayout(&data, .profile));
+    for ([_]u8{ 13, 14 }) |mode| {
+        info[310] = mode;
+        try std.testing.expectError(error.HighEfficiency, zrLayout(&data, .profile));
+    }
 }
 
 test "ZR geometry requires upright lossless capture and bounded per-channel map" {
@@ -987,9 +1026,12 @@ test "Nikon ZR only requires a warp for mandatory NEF distortion correction" {
     }
 }
 
-test "NEF rejects other models, previews, unsupported versions and invalid nested offsets" {
+test "NEF rejects previews, unsupported versions and invalid nested offsets" {
     const original = nefFixture(.little, .little);
-    for ([_]usize{ 45, 60, 92, 104, 110, 112, 116, 124, 131, 134, 138, 142, 144, 146, 148, 152, 160 }) |i| {
+    var renamed = original;
+    renamed[45] = '8';
+    try std.testing.expect(nefRequiresWarp(&renamed));
+    for ([_]usize{ 60, 92, 104, 110, 112, 116, 124, 131, 134, 138, 142, 144, 146, 148, 152, 160 }) |i| {
         var bytes = original;
         bytes[i] ^= 0xff;
         try std.testing.expect(!nefRequiresWarp(&bytes));

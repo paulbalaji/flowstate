@@ -46,7 +46,7 @@ const zr_donor = Profile{
     .illuminant2 = 21,
 };
 
-pub const Body = enum { r6, canon5d4, q3, gr3, iphone, a7iv, zr };
+pub const Body = enum { r6, canon5d4, q3, gr3, iphone, a7iv, zr, nef };
 
 pub const Calibration = struct {
     // Catalogue identity is a shortlist, never proof a file can be read.
@@ -144,6 +144,7 @@ pub const cameras = @import("std").EnumArray(Body, Calibration).init(.{
         // Ten full-size ARWs across all three compression settings.
         .gains = &.{.{ .iso = 1600, .a = .{ 0.000524, 0.000523, 0.000386 }, .b = .{ 3.40e-7, 2.48e-7, 2.79e-7 } }},
     },
+    .nef = .{ .noise_curve = true, .estimate_floor = false },
     .zr = .{
         .model = "NIKON ZR",
         .format = "NEF",

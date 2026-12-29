@@ -1,8 +1,10 @@
 # Camera colour, Colour and Monochrome
 
-flowstate has two profiles, Colour and Monochrome, on seven cameras. Both start from camera data in the photo or from published sensor measurements. Neither needs Adobe software. The measurements behind them are in the [long version of this page](https://github.com/paulbalaji/flowstate/blob/8a7493f32a8a9f81c59e7716b7824fdcfc8728b8/docs/camera-profiles.md).
+flowstate has two profiles, Colour and Monochrome. Both start from camera data in the photo or from published sensor measurements. Neither needs Adobe software. The measurements behind them are in the [long version of this page](https://github.com/paulbalaji/flowstate/blob/8a7493f32a8a9f81c59e7716b7824fdcfc8728b8/docs/camera-profiles.md).
 
 On linear ProRAW with the embedded Apple profile, the file’s map and curve replace the usual colour response. Read the map after white balance and baseline exposure, before Exposure and masks. Keep half the local variation to soften contrast. When adding light, ease each channel towards white separately so a blue sky can still brighten. A Bayer DNG has no such profile.
+
+A lossless NEF can open without a camera profile. The mosaic directory supplies precision, Bayer order and sensor dimensions. Nikon’s records supply the active crop, black and white balance. Without a white level, use the full code range. Measure noise on the mosaic. Without a colour matrix, use the shared pair and zero extra exposure. The Nikon ZR retains its calibrated starting point.
 
 ## When a camera gains its first tuning
 

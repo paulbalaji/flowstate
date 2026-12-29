@@ -14,17 +14,23 @@ pub const Area = struct {
     w: usize,
     h: usize,
     top: usize,
+    left: usize = 8,
 
     pub const fx = Area{ .w = width, .h = height, .top = 4 };
-    pub const layouts = [_]Area{
-        fx,
-        .{ .w = 4000, .h = 2672, .top = 8 },
-        .{ .w = 6064, .h = 3416, .top = 8 },
-        .{ .w = 4048, .h = 4040, .top = 4 },
-    };
+    pub fn checked(w: usize, h: usize, bounds: [4]usize) !Area {
+        const left, const top, const width_active, const height_active = bounds;
+        // The projection and RGGB reconstruction both require a centred,
+        // even crop. Bound work before allocating from untrusted TIFF sizes.
+        if (w > 12000 or h > 12000 or w * h > 64000000 or
+            width_active < 64 or height_active < 64 or
+            (left | top | width_active | height_active) & 1 != 0 or
+            width_active + 2 * left != w or height_active + 2 * top != h)
+            return error.UnsupportedNef;
+        return .{ .w = w, .h = h, .top = top, .left = left };
+    }
 
     pub fn active(self: Area) [4]usize {
-        return .{ 8, self.top, self.w - 16, self.h - 2 * self.top };
+        return .{ self.left, self.top, self.w - 2 * self.left, self.h - 2 * self.top };
     }
 };
 

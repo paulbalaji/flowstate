@@ -116,8 +116,9 @@ fn readDng(root: Directory, out: *Corrections) !void {
 }
 
 fn readNikon(root: Directory, out: *Corrections) !void {
-    const raw = try root.child(330, 1);
-    const info = raw.find(0xc7d5) orelse return;
+    const raw = try tiff.nefRaw(try tiff.Ifd.root(root.data));
+    const entry = raw.find(0xc7d5) orelse return;
+    const info = try raw.read(0xc7d5, 7, word(entry[4..], raw.order));
     if (info.len < 18 or !std.mem.startsWith(u8, info, "Nikon\x00\x01\x03\x00\x00II*\x00")) return error.UnsupportedNef;
     const records = try Directory.init(info[10..], .little, word(info[14..], .little));
     // Byte 4 of each record: 1 on, 2 off. Distortion uses 3 for required.

@@ -20,7 +20,7 @@ pub export fn sg_nikon_warp(
     return warpRows(camera, width, height, left, top, out, start, rows, lens, vignette, .lossless);
 }
 
-pub const Compression = enum { lossless, he_star };
+pub const Compression = enum { lossless, he_star, general };
 
 pub fn warpRows(
     camera: [*]const [3]u16,

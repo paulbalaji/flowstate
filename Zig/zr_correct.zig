@@ -17,6 +17,7 @@ pub const Metadata = struct {
     records: dng.Ifd,
     lens: Lens,
     skipped_lens: bool = false,
+    black: u16,
     neutral: [3]f64,
     vignette: ?[5]f64,
 };
@@ -28,7 +29,7 @@ pub fn parse(data: []const u8) !Metadata {
 // Recheck the original even if the catalogue reports a different ISO.
 pub export fn sg_zr_profile_supported(bytes: [*]const u8, len: usize, imported: bool) bool {
     const layout = dng.zrLayout(bytes[0..len], if (imported) .mandatory else .profile) catch return false;
-    if (layout.rotation != .none) return false;
+    if (!dng.isZr(layout.root) or layout.rotation != .none) return false;
     if (layout.area.w != frame.width or layout.area.h != frame.height) {
         if ((layout.records.read(5, 7, 84) catch return false)[4] != 2) return false;
     }
@@ -62,7 +63,9 @@ fn metadata(layout: dng.ZrLayout) !Metadata {
 
     const black = try records.read(10, 7, 14);
     if (!std.mem.startsWith(u8, black, "0100")) return error.UnsupportedNef;
-    for (0..4) |i| if (dng.short(black[4 + 2 * i ..], .little) != 1008) return error.UnsupportedNef;
+    const level = dng.short(black[4..], .little);
+    if (level >= 16383 or (dng.isZr(layout.root) and level != 1008)) return error.UnsupportedNef;
+    for (1..4) |i| if (dng.short(black[4 + 2 * i ..], .little) != level) return error.UnsupportedNef;
 
     // R, B, G, G gains. Both green sites have unit gain on this layout.
     const gains = try records.read(9, 7, 36);
@@ -72,6 +75,7 @@ fn metadata(layout: dng.ZrLayout) !Metadata {
         return error.UnsupportedNef;
 
     return .{
+        .black = level,
         .area = layout.area,
         .rotation = layout.rotation,
         .root = layout.root,
@@ -109,7 +113,7 @@ fn scaleWhite(code: f64) u16 {
 // High Efficiency NEFs share the strip and TIFF compression tag but have
 // no F0 record. Check the format without judging the compressed data.
 fn losslessRecord(input: Metadata) ![]const u8 {
-    if (dng.word(try input.raw.read(278, 4, 1), .little) != input.area.h or
+    if (dng.word(try input.raw.read(278, 4, 1), input.raw.order) != input.area.h or
         !try input.raw.matches(284, &.{1})) return error.UnsupportedNef;
     const record = try input.records.read(14, 7, 52);
     if (!std.mem.startsWith(u8, record, "0100") or !frame.supported(record[4..50])) return error.UnsupportedNef;
@@ -142,12 +146,32 @@ test "ZR preflight accepts only the lossless strip and compression record" {
     }
 }
 
-pub fn cameraFrame(allocator: std.mem.Allocator, input: Metadata, directions: frame.DirectionMode, noise: ?*?@import("raw_noise.zig").Model, iso: u32) ![]Camera {
+fn strip(input: Metadata) ![]const u8 {
     const raw = input.raw;
+    const offset = dng.word(try raw.read(273, 4, 1), raw.order);
+    const size = dng.word(try raw.read(279, 4, 1), raw.order);
+    return dng.region(raw.data, offset, size);
+}
+
+pub fn generalFrame(allocator: std.mem.Allocator, input: Metadata, noise: *?@import("raw_noise.zig").Model, iso: u32) ![]Camera {
+    const n = @import("raw_noise.zig");
+    const area = input.area;
     const compression = try losslessRecord(input);
-    const offset = dng.word(try raw.read(273, 4, 1), .little);
-    const size = dng.word(try raw.read(279, 4, 1), .little);
-    const payload = try dng.region(raw.data, offset, size);
+    const payload = try strip(input);
+    const raw = try allocator.alloc(u16, area.w * area.h);
+    defer allocator.free(raw);
+    try frame.decode(area, payload, compression, raw);
+    const full = try allocator.alloc(Camera, raw.len);
+    defer allocator.free(full);
+    const white = 16383;
+    try @import("bayer.zig").rggb(raw, area.w, area.h, full, input.neutral, input.black, white);
+    noise.* = if (iso >= n.minimum_measured_iso) n.measure(raw, full, area.w, input.black, white) else n.estimate(raw, area.w, input.black, white);
+    return corrected(allocator, area, full, input.lens, input.vignette, .general);
+}
+
+pub fn cameraFrame(allocator: std.mem.Allocator, input: Metadata, directions: frame.DirectionMode, noise: ?*?@import("raw_noise.zig").Model, iso: u32) ![]Camera {
+    const compression = try losslessRecord(input);
+    const payload = try strip(input);
     const full = try frame.cameraFrame(allocator, input.area, payload, compression, input.neutral, directions, noise, iso);
     defer allocator.free(full);
     return corrected(allocator, input.area, full, input.lens, input.vignette, .lossless);
@@ -179,7 +203,11 @@ fn corrected(allocator: std.mem.Allocator, area: frame.Area, camera: []const Cam
     };
     const shading = if (vignette) |*v| v else null;
     const projection = Projection{ .source = camera.ptr, .sensor = area, .optics = lens, .shading = shading, .mode = compression };
-    try @import("warp_probe.zig").correct(allocator, crop, width, &projection, Projection.rows, scaleWhite);
+    const project = @import("warp_probe.zig").correct;
+    if (compression == .general)
+        try project(allocator, crop, width, &projection, Projection.rows, quantize)
+    else
+        try project(allocator, crop, width, &projection, Projection.rows, scaleWhite);
     return crop;
 }
 

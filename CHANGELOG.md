@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- More Nikon 14-bit lossless NEFs open, including Z6 III photos. Develop tells you when colour and exposure are estimated. High Efficiency and High Efficiency★ files explain which camera setting to use.
+
 ### Changed
 
 - iPhone 18 Pro ProRAW photos start closer to the phone’s picture. Bright areas hold more detail when you raise Exposure. Photos you’ve edited and snapshots keep their colours. When Profile says **(earlier)**, choose **Colour** to use the new starting point without losing other edits. **Reset** also uses the new starting point.
