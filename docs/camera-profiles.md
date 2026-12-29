@@ -9,7 +9,7 @@ flowstate has two profiles, Colour and Monochrome, on eight cameras. Both start 
 | Leica Q3, Ricoh GR III | A and D65 pair in the DNG | None |
 | iPhone 18 Pro | A and D65 pair per camera module in the DNG | −1/12 EV on the linear telephoto, and less of its weak yellow cast |
 | Canon EOS 5D Mark IV | Measured sensor | +1/3 EV |
-| Sony α7 | Matrix and white balance from the ARW, provisional | None |
+| Sony α7 | Matrix and white balance from the ARW, provisional | +1/6 EV |
 | Sony α7 IV | Measured sensor, with separate forward matrices | +1/3 EV |
 | Canon EOS R6 Mark III | **Donor**: measured EOS R6 Mark II, with separate forward matrices | The stops between the sensor's normal white and the white in the file |
 | Nikon ZR | **Donor**: measured Z f | +1/6 EV |

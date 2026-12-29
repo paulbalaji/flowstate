@@ -27,7 +27,7 @@ const Header = extern struct {
     first: [9]f64,
     second: [9]f64,
     analog: [3]f64,
-    headroom: f64,
+    headroom: f64, // R6 headroom or the ARW profile’s exposure offset.
     // Projection into the profile response, including after a further reduction.
     counts: [256]f64,
     spread: [256][6]f64,
@@ -121,6 +121,7 @@ pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_h
         h.headroom = f.model.r6.cal.levels.headroom_ev;
     } else if (measured.cameras.get(f.model).matrices == null) {
         const p = f.camera_profile orelse return 0;
+        if (f.model == .arw) h.headroom = p.exposure_offset;
         h.first = p.matrix1 orelse return 0;
         h.second = p.matrix2 orelse return 0;
     }
@@ -160,7 +161,13 @@ pub export fn sg_raw_restore(ptr: [*]u8, len: usize, dims: *[4]usize) ?*raw.Prep
             } } },
             .iphone => .{ .iphone = .{ .model = phones[h.phone], .bayer = h.mosaic != 0, .first = h.first, .second = h.second, .analog = h.analog, .sites = &.{}, .embedded = null } },
         },
-        .camera_profile = measured.cameras.get(body).matrices orelse .{ .matrix1 = h.first, .matrix2 = h.second, .illuminant1 = 17, .illuminant2 = 21 },
+        .camera_profile = measured.cameras.get(body).matrices orelse .{
+            .matrix1 = h.first,
+            .matrix2 = h.second,
+            .illuminant1 = 17,
+            .illuminant2 = 21,
+            .exposure_offset = if (body == .arw) h.headroom else 0,
+        },
         .input = .{ .built_in = true },
         .width = h.width,
         .height = h.height,

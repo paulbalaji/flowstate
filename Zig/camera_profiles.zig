@@ -21,8 +21,9 @@ pub const a7iv = Profile{
 
 // With the camera's balanced matrix, match the spread of colours in
 // the camera JPEGs across daylight, indoor and studio photographs.
-pub const sony_chroma = @import("std").StaticStringMap(f64).initComptime(.{
-    .{ "ILCE-7", 1.5 },
+const SonyAdjustment = struct { chroma: f64, exposure_ev: f64 };
+pub const sony = @import("std").StaticStringMap(SonyAdjustment).initComptime(.{
+    .{ "ILCE-7", SonyAdjustment{ .chroma = 1.5, .exposure_ev = 1.0 / 6.0 } },
 });
 
 // Provisional donors only. No claim that the sensors are identical.

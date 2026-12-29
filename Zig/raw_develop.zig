@@ -960,8 +960,12 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         measured.telephoto
     else
         measured.cameras.get(frame.model);
-    const headroom = if (frame.model == .r6) frame.model.r6.cal.levels.headroom_ev else 0;
-    profileTone(calibration.exposure_ev + headroom, response);
+    const offset = switch (frame.model) {
+        .r6 => |r| r.cal.levels.headroom_ev,
+        .arw => (frame.camera_profile orelse return error.MissingProfile).exposure_offset,
+        else => 0,
+    };
+    profileTone(calibration.exposure_ev + offset, response);
     // Only the DNG baseline comes from the file. Keep the comparison
     // profiles' exposure assumptions out of our camera calibration.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;

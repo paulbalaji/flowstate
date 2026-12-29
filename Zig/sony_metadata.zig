@@ -127,13 +127,14 @@ pub fn profile(dir: Ifd, model: []const u8) !@import("dcp.zig").Profile {
         if (sum <= 0) return error.InvalidMatrix;
         for (values) |*v| v.* /= sum;
     }
-    if (@import("camera_profiles.zig").sony_chroma.get(model)) |strength| {
+    const adjustment = @import("camera_profiles.zig").sony.get(model);
+    if (adjustment) |tune| {
         // Scale differences from luminance, keeping white and the grey axis.
         for (0..3) |i| {
             const y = 0.2225 * colour[i] + 0.7169 * colour[3 + i] + 0.0606 * colour[6 + i];
             for (0..3) |row| {
                 const c = &colour[3 * row + i];
-                c.* = y + strength * (c.* - y);
+                c.* = y + tune.chroma * (c.* - y);
             }
         }
     }
@@ -143,6 +144,7 @@ pub fn profile(dir: Ifd, model: []const u8) !@import("dcp.zig").Profile {
     return .{
         .matrix1 = try calibration(balanced, try gains(dir, 0x7822), .{ 1.09850, 1, 0.35585 }),
         .matrix2 = try calibration(balanced, try gains(dir, 0x7820), .{ 0.95047, 1, 1.08883 }),
+        .exposure_offset = if (adjustment) |tune| tune.exposure_ev else 0,
         .illuminant1 = 17,
         .illuminant2 = 21,
     };
