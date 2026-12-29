@@ -111,6 +111,14 @@ pub export fn sg_limits_bind(set: *m.Set, slot: *?*Cache, width: u32, height: u3
         _ = plane.refs.fetchAdd(1, .monotonic);
         item.* = plane;
     }
+    // The next move needs the other masks, not earlier slider values.
+    // Any frame still drawing those values owns its own references.
+    for (&cache.recent) |*entry| {
+        const plane = entry.* orelse continue;
+        if (std.mem.indexOfScalar(?*Plane, planes, plane) != null) continue;
+        plane.release();
+        entry.* = null;
+    }
     return true;
 }
 
