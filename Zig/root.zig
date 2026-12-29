@@ -30,5 +30,6 @@ comptime {
 }
 
 test {
+    _ = @import("edit_sequences.zig");
     _ = @import("iphone_contrast_probe.zig");
 }

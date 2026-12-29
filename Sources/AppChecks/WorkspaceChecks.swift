@@ -266,6 +266,8 @@ import os
         check("Export waits for a crop that could not be saved") { try walks.refusedCrop() }
         check("crops for photos of unknown orientation never hold up the window") { try walks.unknownOrientation() }
         check("a silent drive leaves its photos unchanged") { try walks.silentDrive() }
+        check("generated edits keep Undo, the saved project and other photos intact") { try runEditSequences(count: 15, seed: 1) == 0 }
+        check("generated Adds, exports and project changes keep edits and never stand still") { try runOrderSequences(count: 10, seed: 1) == 0 }
         check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
         check("a crop that could not be saved keeps Redo") { try walks.failedCropKeepsRedo() }
         check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }

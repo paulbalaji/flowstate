@@ -115,6 +115,9 @@ Install [Zig 0.17.1](https://ziglang.org/download/) as in the [build instruction
 | `Scripts/check-response.sh` | On an idle Mac: 50 ms limit for Replace, Paste on 200 RAWs and Stop |
 | `Scripts/zig.sh timing -- raw RAW1 RAW2` | On an idle Mac: input to displayed frame in the front window. `browse`, `edit` and `panels` take at least four photos |
 | `Scripts/zig.sh bench` | Kernel speed |
+| `.build/AppChecks sequences 1000 1` | Before a release: 1000 generated runs of edits, crops, masks, stacks, Undo and refused writes, starting with seed 1. CI does 15 |
+| `.build/AppChecks orders 300 1` | Before a release: the same for Add, Copy, Export, previews and changes of project in every order. CI does 10. `REPLAY=file` repeats the steps that either prints |
+| `SEQUENCES=40000 Scripts/zig.sh test-core` | Before a release: more generated edits, masks, repairs and presets than the 2000 in every Zig test. `SEED` starts elsewhere |
 | `Scripts/real_files.py` | Before a release: one real photo per camera against [the last release](../Scripts/real_files.json) |
 
 Run AppChecks with `FLOWSTATE_BACKGROUND=1` and `FLOWSTATE_HOME` set to a temporary folder, and delete the folder afterwards. It needs somebody logged in on the screen.
