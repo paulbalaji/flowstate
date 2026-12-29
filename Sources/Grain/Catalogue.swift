@@ -1146,14 +1146,13 @@ extension Catalogue {
                 guard !closed else { throw CancellationError() }
                 let cached = originals?.folder == folder
                 if cached, revision == current, let originals {
-                    if replacing {
-                        let refreshed = try await originals.refreshed()
-                        guard !closed else { throw CancellationError() }
-                        guard try await catalogue.saves.perform({ try $0.revision() }) == current else { continue }
-                        self.originals = refreshed
-                        return refreshed.names.contains(OriginalFiles.fold(url.lastPathComponent))
-                    }
-                    return originals.names.contains(OriginalFiles.fold(url.lastPathComponent))
+                    let name = url.lastPathComponent, key = OriginalFiles.fold(name)
+                    if !replacing, originals.deferred[key] == nil { return originals.names.contains(key) }
+                    let checked = replacing ? try await originals.refreshed() : try await originals.reserving([name])
+                    guard !closed else { throw CancellationError() }
+                    guard try await catalogue.saves.perform({ try $0.revision() }) == current else { continue }
+                    self.originals = checked
+                    return checked.names.contains(key)
                 }
                 let snapshot = try await catalogue.saves.perform { db in
                     guard let rows = sg_catalogue_query_originals(db.db) else { throw db.failure() }
