@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Bright blue skies in Sony α7 IV RAW photos keep their cyan tones in Develop and export.
 - Keep black corners out of Sony photos with shorter lens correction tables and retain DNG lens corrections that need a little more room at the edges.
 - Lightroom catalogue imports now follow the orientation of turned and mirrored photos, including their crops and offsets. They keep turns made in Classic when the original is available and crops that reach the edge of the photo.
 - Saved presets, Lightroom presets and copied settings now keep each photo’s framing when a change to Rotate, Scale or offsets would zoom in to fill the corners. Scale below 100 now works when all four corners of the crop fit.
