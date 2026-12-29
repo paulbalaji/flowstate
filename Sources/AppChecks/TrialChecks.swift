@@ -531,7 +531,8 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
 
     // ⌘Return applies what is on screen, once.
     try stage.key(36, "\r", .command)
-    guard library.presetTrial == nil, library.selected == chosen else { throw Failure("⌘Return does not apply") }
+    try waitFor("⌘Return does not apply") { library.presetTrial == nil }
+    guard library.selected == chosen else { throw Failure("Apply changes the selection") }
     let after = try edits(library)
     guard after.filter({ $1 != before[$0] }).count == 3, after[library.visible[1].id] == before[library.visible[1].id], after[away.id] == before[away.id],
           after[broken.id] == before[broken.id], after[library.visible[0].id]?.exposure == 0.5 else { throw Failure("⌘Return applied something else than Try showed") }
@@ -618,8 +619,9 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     guard let out = session.items.first(where: { $0.name == "20-02.jpg" }) else { throw Failure("No second shot") }
     session.toggle(out.id)
     try stage.key(36, "\r", .command)
+    try waitFor("⌘Return does not apply") { lib.presetTrial == nil }
     let after = try edits(lib), changed = Set(lib.photos.filter { after[$0.id] != before[$0.id] }.map(\.name))
-    guard lib.presetTrial == nil, changed == names.subtracting(["20-02.jpg"]), lib.photos.map(\.stack) == stacks, lib.visible.count == 5 else {
+    guard changed == names.subtracting(["20-02.jpg"]), lib.photos.map(\.stack) == stacks, lib.visible.count == 5 else {
         throw Failure("Apply changes \(changed.sorted())")
     }
     undo.undo()

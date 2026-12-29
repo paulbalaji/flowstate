@@ -145,6 +145,22 @@ private final class TestDrive: Sendable {
         try waitFor("The drive is not asked") { drive.asked > asked }
         try nextTurn("No turn after the answer")
         try expect(lib, [3, 1, 0], "A gesture is lost with its original")
+        // The drive goes away after it has confirmed one edit, before the window hears of it. Only the next edit is lost.
+        let last = lib.photos[2]
+        func asksOnceMore(_ action: () -> Void) throws {
+            let asked = drive.asked
+            action()
+            for _ in 0..<10_000 where drive.asked == asked { usleep(1000) } // Not one turn of the window.
+            guard drive.asked == asked + 1 else { throw Failure("The drive is asked \(drive.asked - asked) times") }
+        }
+        drive.speak()
+        try asksOnceMore { step(undo) { lib.change([last.id], editsOnly: true) { $0.edits.exposure = 1 } } }
+        try asksOnceMore { lib.presence.ask([last.url]) { _, _ in } } // Asked only once the first answer is on its way.
+        drive.speak(missing: [last.url])
+        step(undo) { lib.change([last.id], editsOnly: true) { $0.edits.exposure = 2 } }
+        try waitFor("A confirmed edit goes with the next one: \(shown(lib))") { shown(lib) == [3, 1, 1] }
+        undo.undo()
+        try expect(lib, [3, 1, 0], "Undo of a confirmed edit")
         // Another project is open by the time the drive answers.
         drive.fallSilent()
         step(undo) { lib.change([lib.photos[1].id], editsOnly: true) { $0.edits.exposure = 2 } }

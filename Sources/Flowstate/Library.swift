@@ -866,12 +866,10 @@ final class Library {
 
     @ObservationIgnored var presence = OriginalPresence()
 
-    /// What a photo goes back to if its original is missing, however many edits it got while the drive was asked.
-    private struct Unconfirmed {
-        let before: Edits
-        var after = [Edits](), steps = [PhotoModel.Inverse](), questions = 0
-    }
-    @ObservationIgnored private var unconfirmed = [Photo.ID: Unconfirmed]()
+    /// An edit whose original hasn't been found yet.
+    private struct Unconfirmed { let question: UUID, before: Edits, after: Edits, step: PhotoModel.Inverse? }
+    /// Oldest first. If one original is missing, its photo goes back to before the first of them.
+    @ObservationIgnored private var unconfirmed = [Photo.ID: [Unconfirmed]]()
 
     /// A drive can go away while an open dialogue or slider pauses the monitor. Asking it can take for ever, so the
     /// edit is on screen and saved by then. A photo whose original turns out to be missing gets its earlier edits back,
@@ -879,33 +877,30 @@ final class Library {
     private func confirm(_ before: [Photo], undo step: PhotoModel.Inverse?, keeping kept: Photo.ID? = nil,
                          report: ((_ skipped: Set<Photo.ID>) -> Void)? = nil) {
         guard monitor != nil, error == nil else { return }
-        let asked = before.filter { $0.id != kept }
+        let asked = before.filter { $0.id != kept }, question = UUID()
         for old in asked {
             guard let slot = model.find(old.id) else { continue }
-            var open = unconfirmed[old.id] ?? Unconfirmed(before: old.edits)
-            open.after.append(photos[slot].edits)
-            if let step { open.steps.append(step) }
-            open.questions += 1
-            unconfirmed[old.id] = open
+            unconfirmed[old.id, default: []].append(Unconfirmed(question: question, before: old.edits, after: photos[slot].edits, step: step))
         }
         var skipped = Set<Photo.ID>()
         presence.ask(Set(asked.map(\.url))) { [weak self] urls, missing in
             guard let self else { return }
             var slots = [Int](), earlier = [Photo](), found = false
             for old in asked where urls.contains(old.url) {
-                guard var open = unconfirmed[old.id] else { continue }
-                open.questions -= 1
-                unconfirmed[old.id] = open.questions == 0 ? nil : open
+                // Gone if an earlier answer has already taken it back.
+                guard let open = unconfirmed[old.id], let answered = open.firstIndex(where: { $0.question == question }) else { continue }
+                let later = missing.contains(old.url) ? [] : Array(open[(answered + 1)...])
+                unconfirmed[old.id] = later.isEmpty ? nil : later
                 guard missing.contains(old.url), !closed, monitor != nil, let slot = model.find(old.id), photos[slot].url == old.url,
-                      draft?.id != old.id, open.after.contains(photos[slot].edits) else { continue }
+                      draft?.id != old.id, open.contains(where: { $0.after == photos[slot].edits }) else { continue }
                 found = true
                 skipped.insert(old.id)
-                guard photos[slot].edits != open.before else { continue }
+                guard photos[slot].edits != open[0].before else { continue }
                 var photo = photos[slot]
-                photo.edits = open.before
+                photo.edits = open[0].before
                 slots.append(slot)
                 earlier.append(photo)
-                for step in open.steps where model.discard([slot], from: step) { undo?.removeAllActions(withTarget: step) }
+                for step in open.compactMap(\.step) where model.discard([slot], from: step) { undo?.removeAllActions(withTarget: step) }
             }
             guard found else { return }
             saveChanges(at: slots, earlier, editsOnly: true, undoable: false)
