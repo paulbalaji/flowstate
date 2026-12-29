@@ -225,6 +225,8 @@ typedef struct {
     float neutral[3];
     uint8_t cfa[36];
     float transmission[9];
+    uint8_t neighbours[2][36][9][2];
+    uint8_t sites[2][36][8][2];
 } XTrans;
 
 bool sg_metal_xtrans(uint16_t *raw, uint16_t *rgb, const XTrans *sensor, const float *lateral) {

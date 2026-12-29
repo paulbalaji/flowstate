@@ -12,6 +12,35 @@ const Sensor = extern struct {
     neutral: [3]f32,
     cfa: [36]u8,
     transmission: [9]f32 = @splat(0),
+    neighbours: [2][36][9][2]u8 = @splat(@splat(@splat(.{ 0, 0 }))),
+    sites: [2][36][8][2]u8 = undefined,
+
+    // Keep the scalar accumulation order. Every X-Trans phase has eight
+    // sites of each colour in a tile and seven to nine in the disc. A
+    // zero-filled unused slot decodes to (-3,-3), outside the disc.
+    fn offsets(s: *Sensor) void {
+        for (0..36) |i| {
+            const row = i / 6;
+            for ([_]u8{ 0, 2 }, 0..) |c, plane| {
+                var n: usize = 0;
+                for (0..6) |y| for (0..6) |x| {
+                    if (s.cfa[(row + y) % 6 * 6 + (i + x) % 6] != c) continue;
+                    s.sites[plane][i][n] = .{ @intCast(x), @intCast(y) };
+                    n += 1;
+                };
+                n = 0;
+                for (0..7) |y| for (0..7) |x| {
+                    if (s.cfa[(row + y + 3) % 6 * 6 + (i + x + 3) % 6] != c) continue;
+                    const dx = @as(i32, @intCast(x)) - 3;
+                    const dy = @as(i32, @intCast(y)) - 3;
+                    const d = dx * dx + dy * dy;
+                    if (d == 0 or d > 10) continue;
+                    s.neighbours[plane][i][n] = .{ @intCast(x), @intCast(y) };
+                    n += 1;
+                };
+            }
+        }
+    }
 };
 
 pub const Lateral = [2][9]f32;
@@ -45,7 +74,8 @@ pub const Frame = struct {
     }
 
     fn metal(f: Frame, out: []Pixel) !void {
-        const sensor = Sensor{
+        if (!validPattern(f.cfa)) return error.InvalidFrame;
+        var sensor = Sensor{
             .width = @intCast(f.width),
             .height = @intCast(f.height),
             .black = f.black,
@@ -54,6 +84,7 @@ pub const Frame = struct {
             .cfa = f.cfa,
             .transmission = f.transmission,
         };
+        sensor.offsets();
         if (!sg_metal_xtrans(f.raw.ptr, out.ptr, &sensor, if (f.lateral) |*lens| lens else null)) return error.Metal;
     }
 
@@ -338,7 +369,22 @@ const Rows = struct {
     }
 };
 
-fn testPattern() [36]u8 {
+// The stored tile may start on any of the six rows and columns. Counts
+// alone also accept arrangements with no nearby green on a given axis.
+pub fn validPattern(cfa: [36]u8) bool {
+    const tile = comptime pattern();
+    for (0..6) |y| {
+        next: for (0..6) |x| {
+            for (cfa, 0..) |c, i| {
+                if (c != tile[(y + i / 6) % 6 * 6 + (x + i) % 6]) continue :next;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+fn pattern() [36]u8 {
     var cfa: [36]u8 = undefined;
     for (&cfa, 0..) |*v, i| {
         const x = i % 6;
@@ -363,7 +409,7 @@ fn checkDiagonal(slope: usize, thickness: usize) !void {
         const y = i / w;
         v.* = if ((slope * x + y) % 29 < thickness) 8192 else 49152;
     }
-    const frame = Frame{ .width = w, .height = h, .raw = &raw, .black = 0, .white = 65535, .neutral = .{ 1, 1, 1 }, .cfa = testPattern() };
+    const frame = Frame{ .width = w, .height = h, .raw = &raw, .black = 0, .white = 65535, .neutral = .{ 1, 1, 1 }, .cfa = pattern() };
     var pixels: [w * h]Pixel = undefined;
     try frame.render(std.testing.allocator, .relative, 1, &pixels);
     // RMS channel spread within 5% of the step, away from partial neighbourhoods.
@@ -398,7 +444,7 @@ test "Metal X-Trans agrees with the scalar reference across bands and partial ed
             .black = (white + 1) / 16,
             .white = white,
             .neutral = .{ 0.56, 1, 0.73 },
-            .cfa = testPattern(),
+            .cfa = pattern(),
         };
         try frame.render(alloc, .relative, 1, expected);
         try frame.metal(out);
@@ -411,7 +457,7 @@ test "Metal X-Trans agrees with the scalar reference across bands and partial ed
 test "X-Trans preserves captured sites and area means across band boundaries and partial cells" {
     const w = 37;
     const h = 139;
-    const cfa = testPattern();
+    const cfa = pattern();
     var src: [w * h]u16 = undefined;
     for (&src, 0..) |*v, i| v.* = @intCast(i * 137 % 65536);
     const frame = Frame{ .width = w, .height = h, .raw = &src, .black = 0, .white = 65535, .neutral = .{ 0.5, 1, 0.7 }, .cfa = cfa };

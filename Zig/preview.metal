@@ -1984,6 +1984,8 @@ struct Sensor {
     float neutral[3];
     uchar cfa[36];
     float transmission[9];
+    uchar2 neighbours[2][36][9];
+    uchar2 sites[2][36][8];
 };
 
 inline int channel(int2 p, constant Sensor &s) {
@@ -2000,23 +2002,33 @@ inline float interpolate(device const ushort *raw, device const float *plane,
                          int2 p, int top, int c, float centre, constant Sensor &s, bool repeat = false) {
     float measured = 0, green = 0, weight = 0, energy = 0;
     bool inverse = channel(p, s) == c;
-    for (int y = max(0, p.y - 3); y <= min(s.height - 1, p.y + 3); ++y) {
-        for (int x = max(0, p.x - 3); x <= min(s.width - 1, p.x + 3); ++x) {
-            int dx = x - p.x, dy = y - p.y, d = dx * dx + dy * dy;
-            if (d == 0 || d > 10 || channel(int2(x, y), s) != c) continue;
-            float w = 1.0f / float(c == 1 ? d * d : d);
-            float v = value(raw, y * s.width + x, c, s);
-            measured += w * v;
-            if (c != 1) {
-                float g = plane[(y - top) * s.width + x];
-                green += w * g;
-                if (inverse) energy += w * (v - g) * (v - g);
+    if (c == 1) {
+        for (int y = max(0, p.y - 3); y <= min(s.height - 1, p.y + 3); ++y) {
+            for (int x = max(0, p.x - 3); x <= min(s.width - 1, p.x + 3); ++x) {
+                int dx = x - p.x, dy = y - p.y, d = dx * dx + dy * dy;
+                if (d == 0 || d > 10 || channel(int2(x, y), s) != c) continue;
+                float w = 1.0f / float(d * d);
+                measured += w * value(raw, y * s.width + x, c, s);
+                weight += w;
             }
-            weight += w;
         }
+        return weight == 0 ? centre : measured / weight;
+    }
+    int phase = (p.y % 6) * 6 + p.x % 6;
+    for (int i = 0; i < 9; ++i) {
+        int2 offset = int2(s.neighbours[c / 2][phase][i]) - 3;
+        int2 q = p + offset;
+        int d = offset.x * offset.x + offset.y * offset.y;
+        if (d > 10 || any(q < 0) || q.x >= s.width || q.y >= s.height) continue;
+        float w = 1.0f / float(d);
+        float v = value(raw, q.y * s.width + q.x, c, s);
+        float g = plane[(q.y - top) * s.width + q.x];
+        measured += w * v;
+        green += w * g;
+        if (inverse) energy += w * (v - g) * (v - g);
+        weight += w;
     }
     if (weight == 0) return centre;
-    if (c == 1) return measured / weight;
     float base = (inverse ? measured : green) / weight;
     float target = (inverse ? green : measured) / weight;
     float detail = centre - base;
@@ -2091,18 +2103,17 @@ kernel void xtransAlign(device const ushort *raw [[buffer(0)]], device ushort *a
     float4 sum = 0;
     float3 moment = 0;
     float2 slope = 0;
-    for (int y = 0; y < 6; ++y) {
-        for (int x = 0; x < 6; ++x) {
-            int2 q = start + int2(x, y);
-            if (any(q < 0) || any(q >= size) || xtrans::channel(q, s) != c) continue;
-            float2 r = float2(q - p) - shift;
-            float rr = dot(r, r);
-            float w = exp(-0.45f * rr) / (rr + 0.0001f);
-            float z = raw[q.y * s.width + q.x];
-            sum += w * float4(1, r, z);
-            moment += w * r.xxy * r.xyy;
-            slope += w * r * z;
-        }
+    int2 phase = (start % 6 + 6) % 6;
+    for (int j = 0; j < 8; ++j) {
+        int2 q = start + int2(s.sites[c / 2][phase.y * 6 + phase.x][j]);
+        if (any(q < 0) || any(q >= size)) continue;
+        float2 r = float2(q - p) - shift;
+        float rr = dot(r, r);
+        float w = exp(-0.45f * rr) / (rr + 0.0001f);
+        float z = raw[q.y * s.width + q.x];
+        sum += w * float4(1, r, z);
+        moment += w * r.xxy * r.xyy;
+        slope += w * r * z;
     }
     float det = moment.x * moment.z - moment.y * moment.y;
     if (det <= 0) return;

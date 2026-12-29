@@ -175,13 +175,8 @@ pub const Sensor = struct {
         }
         const sites = pattern orelse return invalid;
         var cfa: [36]u8 = undefined;
-        var counts = [3]u8{ 0, 0, 0 };
-        for (&cfa, 0..) |*v, i| {
-            v.* = sites[35 - i];
-            if (v.* > 2) return invalid;
-            counts[v.*] += 1;
-        }
-        if (!std.mem.eql(u8, &counts, &.{ 8, 20, 8 })) return invalid;
+        for (&cfa, 0..) |*v, i| v.* = sites[35 - i];
+        if (!xtrans.validPattern(cfa)) return invalid;
         const white: u16 = if (file.mode == .packed12) 4095 else 16383;
         var sensor = Sensor{
             .width = file.width,
@@ -326,6 +321,10 @@ test "RAF keeps readable pixels without a usable crop, preview or colour setting
     try std.testing.expectEqual(6, sensor.width);
     try std.testing.expectEqual(0, sensor.baseline);
     try std.testing.expectEqual([3]f64{ 1, 1, 1 }, sensor.neutral);
+    // Swapping a green and a red leaves the totals unchanged.
+    std.mem.swap(u8, &meta[24], &meta[25]);
+    try std.testing.expectError(invalid, Sensor.read(file));
+    std.mem.swap(u8, &meta[24], &meta[25]);
     meta[24] = 3;
     try std.testing.expectError(invalid, Sensor.read(file));
 }
