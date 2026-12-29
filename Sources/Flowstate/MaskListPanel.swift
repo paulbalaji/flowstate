@@ -102,8 +102,8 @@ struct MaskListPanel: View {
 
     private func thumbnail(_ item: MaskItem, _ index: Int) -> some View {
         Group {
-            if let frame = session.frame, let record = session.photo?.edits.masks, !item.locked {
-                MaskThumbnail(frame: frame, record: record, mask: index, guide: session.guide)
+            if let frame = session.frame, let photo = session.photo, let record = photo.edits.masks, let shapes = session.shapes, !item.locked {
+                MaskThumbnail(frame: frame, record: record, mask: index, guide: session.guide, shapes: shapes, digest: photo.digest)
             } else {
                 Color.well.frame(width: 42, height: 28)
                     .overlay { Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(Color.restInk) }
