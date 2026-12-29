@@ -1984,25 +1984,35 @@ inline float value(device const ushort *raw, int i, int c, constant Sensor &s) {
 // site invert the local ratio to update green. Elsewhere fill that colour.
 inline float interpolate(device const ushort *raw, device const float *plane,
                          int2 p, int top, int c, float centre, constant Sensor &s) {
-    float measured = 0, green = 0, weight = 0;
+    float measured = 0, green = 0, weight = 0, energy = 0;
+    bool inverse = channel(p, s) == c;
     for (int y = max(0, p.y - 3); y <= min(s.height - 1, p.y + 3); ++y) {
         for (int x = max(0, p.x - 3); x <= min(s.width - 1, p.x + 3); ++x) {
             int dx = x - p.x, dy = y - p.y, d = dx * dx + dy * dy;
             if (d == 0 || d > 10 || channel(int2(x, y), s) != c) continue;
-            float w = 1.0f / float(d * d);
-            measured += w * value(raw, y * s.width + x, c, s);
-            if (c != 1) green += w * plane[(y - top) * s.width + x];
+            float w = 1.0f / float(c == 1 ? d * d : d);
+            float v = value(raw, y * s.width + x, c, s);
+            measured += w * v;
+            if (c != 1) {
+                float g = plane[(y - top) * s.width + x];
+                green += w * g;
+                if (inverse) energy += w * (v - g) * (v - g);
+            }
             weight += w;
         }
     }
     if (weight == 0) return centre;
     if (c == 1) return measured / weight;
-    bool inverse = channel(p, s) == c;
     float base = (inverse ? measured : green) / weight;
     float target = (inverse ? green : measured) / weight;
     float detail = centre - base;
-    float gain = 1 + (target - base) / (float(s.white - s.black) / 64 + abs(base) + 2 * abs(detail));
-    return target + detail * clamp(gain, 0.0f, 2.0f);
+    float lift = float(s.white - s.black) / 64;
+    float gain = 1 + (target - base) / (lift + abs(base) + 0.25f * abs(detail));
+    float estimate = target + detail * clamp(gain, 0.0f, 2.0f);
+    if (!inverse) return estimate;
+    float trust = min(1.0f, (abs(target - base) + lift) / (sqrt(energy / weight) + lift));
+    float seed = plane[(p.y - top) * s.width + p.x];
+    return centre + trust * (0.75f * (estimate - centre) + 0.25f * (seed - centre));
 }
 
 inline float guide(device const ushort *raw, int2 p, constant Sensor &s) {
@@ -2048,8 +2058,7 @@ kernel void xtransGreen(device const ushort *raw [[buffer(0)]], device const flo
     float g = seed[i];
     if (c != 1) {
         float sample = xtrans::value(raw, p.y * s.width + p.x, c, s);
-        float estimate = xtrans::interpolate(raw, seed, p, origin.y, c, sample, s);
-        g += 0.75f * (estimate - g);
+        g = xtrans::interpolate(raw, seed, p, origin.y, c, sample, s);
     }
     green[i] = g;
 }

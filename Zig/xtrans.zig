@@ -93,6 +93,8 @@ pub const Frame = struct {
         var measured: f32 = 0;
         var green: f32 = 0;
         var weight: f32 = 0;
+        var energy: f32 = 0;
+        const inverse = f.colour(x, y) == channel;
         for (y -| 3..@min(f.height, y + 4)) |b| {
             for (x -| 3..@min(f.width, x + 4)) |a| {
                 if (f.colour(a, b) != channel) continue;
@@ -100,15 +102,19 @@ pub const Frame = struct {
                 const dy = @max(y, b) - @min(y, b);
                 const d = dx * dx + dy * dy;
                 if (d == 0 or d > 10) continue;
-                const w = 1 / @as(f32, @floatFromInt(d * d));
-                measured += w * f.sample(b * f.width + a, channel);
-                if (plane) |p| green += w * p.at(f.width, a, b).*;
+                const w = 1 / @as(f32, @floatFromInt(if (method == .relative) d else d * d));
+                const v = f.sample(b * f.width + a, channel);
+                measured += w * v;
+                if (plane) |p| {
+                    const g = p.at(f.width, a, b).*;
+                    green += w * g;
+                    if (inverse) energy += w * (v - g) * (v - g);
+                }
                 weight += w;
             }
         }
         if (weight == 0) return centre;
         if (method == .distance) return measured / weight;
-        const inverse = f.colour(x, y) == channel;
         const base = (if (inverse) measured else green) / weight;
         const target = (if (inverse) green else measured) / weight;
         const detail = centre - base;
@@ -116,8 +122,14 @@ pub const Frame = struct {
         // As in bayer.relativePair, avoid division near black or crossing
         // an edge with an unsupported gain. The additive case has gain 1.
         const lift = @as(f32, @floatFromInt(f.white - f.black)) / 64;
-        const gain = 1 + (target - base) / (lift + @abs(base) + 2 * @abs(detail));
-        return target + detail * std.math.clamp(gain, 0, 2);
+        const gain = 1 + (target - base) / (lift + @abs(base) + 0.25 * @abs(detail));
+        const estimate = target + detail * std.math.clamp(gain, 0, 2);
+        if (!inverse) return estimate;
+        // Fine texture can alternate the sign of the colour difference.
+        // Trust it less when its mean is small compared with its RMS.
+        const trust = @min(1, (@abs(target - base) + lift) / (@sqrt(energy / weight) + lift));
+        const seed = plane.?.at(f.width, x, y).*;
+        return centre + trust * (0.75 * (estimate - centre) + 0.25 * (seed - centre));
     }
 
     fn pixel(f: Frame, x: usize, y: usize, plane: Rows, method: Method) Pixel {
@@ -163,13 +175,8 @@ pub const Frame = struct {
                 for (plane.top..@min(f.height, end + 3)) |y| {
                     for (0..f.width) |x| {
                         const c = f.colour(x, y);
-                        const initial = seed.at(f.width, x, y).*;
                         const v = plane.at(f.width, x, y);
-                        v.* = initial;
-                        if (c != 1) {
-                            const estimate = f.interpolate(x, y, c, seed, method, f.sample(y * f.width + x, c));
-                            v.* += 0.75 * (estimate - initial);
-                        }
+                        v.* = if (c == 1) seed.at(f.width, x, y).* else f.interpolate(x, y, c, seed, method, f.sample(y * f.width + x, c));
                     }
                 }
             }
