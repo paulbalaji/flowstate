@@ -13,7 +13,7 @@ final class OrientationReader: Sendable {
     init(found: @escaping @MainActor @Sendable ([Photo]) -> Void) { self.found = found }
 
     func ask(_ photos: [Photo], first: Bool) {
-        let drives = Dictionary(grouping: photos) { $0.url.pathComponents.prefix(3).joined(separator: "/") }
+        let drives = Dictionary(grouping: photos) { Photo.drive($0.url) }
         for (drive, photos) in drives {
             let idle = waiting.withLock { waiting in
                 let old = waiting[drive] ?? [], known = Set((first ? photos : old).map(\.id))

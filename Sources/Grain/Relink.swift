@@ -48,14 +48,16 @@ package struct FileStamp: Hashable, Codable {
 
     func verifiedDigest(_ url: URL) throws -> String {
         guard !placeholder else { throw Failure("The file is not available locally.") }
-        let handle = try FolderDiscovery.openLocal(url)
-        defer { try? handle.close() }
-        let opened = try FileStamp(descriptor: handle.fileDescriptor)
-        let changed = Failure("A file changed during verification. Search again.")
-        guard opened.identity == identity, opened.size == size, !opened.placeholder else { throw changed }
-        let digest = try Imaging.digest(handle)
-        guard try opened.refreshed(url, digest: digest, file: handle) != nil else { throw changed }
-        return digest
+        return try PhotoBudget.reading(url) {
+            let handle = try FolderDiscovery.openLocal(url)
+            defer { try? handle.close() }
+            let opened = try FileStamp(descriptor: handle.fileDescriptor)
+            let changed = Failure("A file changed during verification. Search again.")
+            guard opened.identity == identity, opened.size == size, !opened.placeholder else { throw changed }
+            let digest = try Imaging.digest(handle)
+            guard try opened.refreshed(url, digest: digest, file: handle) != nil else { throw changed }
+            return digest
+        }
     }
 
     package init?(_ url: URL) throws {
@@ -177,4 +179,10 @@ extension Photo {
         guard let stamp = try? FileStamp(url), !stamp.placeholder else { return nil }
         return stamp
     }
+
+    /// The same for a photo being drawn. A silent drive takes no place from other photos once this one is cancelled.
+    package func askStamp() throws -> FileStamp? { try PhotoBudget.reading(url) { localStamp } }
+
+    /// The part of the path that tells drives apart.
+    package static func drive(_ url: URL) -> String { url.pathComponents.prefix(3).joined(separator: "/") }
 }

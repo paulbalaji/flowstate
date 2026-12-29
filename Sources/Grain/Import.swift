@@ -66,9 +66,11 @@ extension Imaging {
     }
 
     static func digest(_ url: URL) throws -> String {
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        return try digest(handle)
+        try PhotoBudget.reading(url) {
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            return try digest(handle)
+        }
     }
 
     static func digest(_ handle: FileHandle) throws -> String {

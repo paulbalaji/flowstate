@@ -18,7 +18,7 @@ extension Imaging {
     }
 
     static func verifiedOriginal(_ photo: Photo) throws -> Data {
-        let raw = try readCameraFile(photo.url, limit: originalLimit)
+        let raw = try PhotoBudget.reading(photo.url) { try readCameraFile(photo.url, limit: originalLimit) }
         let digest = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
         guard digest == photo.digest else { throw Failure.changedOriginal }
         try Task.checkCancellation()

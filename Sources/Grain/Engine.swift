@@ -302,10 +302,43 @@ private final class NativeGuides: @unchecked Sendable {
     }
 }
 
+/// One read at a time from each drive. A drive that stops answering keeps one thread, and the others still get theirs.
+final class OriginalLine: Sendable {
+    private let busy = OSAllocatedUnfairLock(initialState: Set<String>())
+
+    func enter(_ url: URL) async throws {
+        let drive = Photo.drive(url)
+        while !busy.withLock({ $0.insert(drive).inserted }) { try await Task.sleep(for: .milliseconds(4)) }
+    }
+
+    func leave(_ url: URL) { busy.withLock { _ = $0.remove(Photo.drive(url)) } }
+
+    private let drives = OSAllocatedUnfairLock(initialState: [String: DispatchQueue]())
+
+    /// Until the drive says anything at all. A tile that waits here holds nothing that the others need.
+    func answers(_ url: URL) async {
+        let drive = Photo.drive(url)
+        let queue = drives.withLock { drives in
+            if let queue = drives[drive] { return queue }
+            let queue = DispatchQueue(label: "Tiles on " + drive, qos: .userInitiated)
+            drives[drive] = queue
+            return queue
+        }
+        await withCheckedContinuation { done in
+            queue.async {
+                PhotoBudget.asking(url)
+                _ = try? FileStamp(url)
+                done.resume()
+            }
+        }
+    }
+}
+
 // Prepare apart from the actor that draws previews. A cancelled request
 // leaves the queue before opening the original.
 package actor EngineQueue {
     nonisolated let reductions: RawPreviews
+    nonisolated let line = OriginalLine()
 
     init(previews: URL) { reductions = RawPreviews(previews) }
 
@@ -451,15 +484,33 @@ package actor EngineQueue {
 
     // A slider change cancels the old tile, but still needs the same
     // original. Let the zoom own its read until the photo changes.
-    func prepareOriginal(_ photo: Photo) throws {
+    func prepareOriginal(_ photo: Photo) async throws {
         try Task.checkCancellation()
-        _ = try native(photo)
+        _ = try native(photo, data: try await unread(photo))
     }
+
+    /// Asks the drive apart from this actor, so that one that says nothing leaves it to the other photos.
+    func open(_ photo: Photo, read: Bool) async throws -> (stamp: FileStamp, data: Data?)? {
+        try await line.enter(photo.url)
+        defer { line.leave(photo.url) }
+        guard let stamp = try await Self.stamp(photo) else { return nil }
+        return (stamp, read ? try await Self.read(photo) : nil)
+    }
+
+    private func unread(_ photo: Photo) async throws -> Data? {
+        photo.isRaw && decoded(photo.digest) == nil ? try await open(photo, read: true)?.data : nil
+    }
+
+    @concurrent static func stamp(_ photo: Photo) async throws -> FileStamp? { try photo.askStamp() }
+
+    @concurrent private static func read(_ photo: Photo) async throws -> Data { try Imaging.verifiedOriginal(photo) }
 
     // A brush may outlive the view. Check the file even on a hit, and let
     // the session retain the frame without changing the current zoom or pan.
-    func brushSource(_ photo: Photo) throws -> EngineFrame {
-        let data = try Imaging.verifiedOriginal(photo)
+    func brushSource(_ photo: Photo) async throws -> EngineFrame {
+        try await line.enter(photo.url)
+        defer { line.leave(photo.url) }
+        let data = try await Self.read(photo)
         if let original, original.digest == photo.digest { return original.frame }
         return try EngineFrame(data)
     }
@@ -486,7 +537,7 @@ package actor EngineQueue {
         return nil
     }
 
-    private func native(_ photo: Photo, keep: Bool = true) throws -> EngineFrame {
+    private func native(_ photo: Photo, keep: Bool = true, data: Data? = nil) throws -> EngineFrame {
         if keep { retainOnly(photo.digest) }
         let frame: EngineFrame
         if let source = decoded(photo.digest) {
@@ -497,7 +548,7 @@ package actor EngineQueue {
             if keep { endPan(); guides = nil; section = nil }
             frame = try source.applying(photo.edits)
         } else {
-            frame = try EngineFrame(Imaging.verifiedOriginal(photo)).applying(photo.edits)
+            frame = try EngineFrame(data ?? Imaging.verifiedOriginal(photo)).applying(photo.edits)
         }
         try Task.checkCancellation()
         if keep, frame.width * frame.height <= 65_000_000 { original = (photo.digest, frame, false) }
@@ -506,19 +557,18 @@ package actor EngineQueue {
 
     // Keep full-size work on the original's queue. The visible canvas
     // can still answer a new drag from its reduced frame.
-    func fit(_ photo: Photo, keep: Bool, imaging: Imaging, picture: CIImage?) throws -> CGImage? {
+    func fit(_ photo: Photo, keep: Bool, imaging: Imaging, picture: CIImage?) async throws -> CGImage? {
         try Task.checkCancellation()
         if let match = fits.last(where: { $0.digest == photo.digest && $0.edits == photo.edits }) {
             return match.image
         }
-        guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
+        guard photo.isRaw || photo.needsCropFit, let (stamp, data) = try await open(photo, read: photo.isRaw && decoded(photo.digest) == nil) else { return nil }
         let image: CGImage
         if photo.isRaw {
-            let frame = try native(photo, keep: keep)
+            let frame = try native(photo, keep: keep, data: data)
             guard let refined = try rawFit(photo, frame, imaging) else { return nil }
             image = refined
         } else {
-            guard photo.needsCropFit else { return nil }
             if keep { retainOnly(photo.digest) }
             guard let space = Imaging.proPhotoSpace() else { throw Failure("Could not read the image.") }
             let crop: CGImage
@@ -607,7 +657,12 @@ package actor EngineQueue {
         try Task.checkCancellation()
         if frame(photo) != nil { return (.ready, nil) }
         if unsupported(photo.digest), let reason = failure(photo.digest) { return (.failed(reason), nil) }
-        guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return (.offline, nil) }
+        // Until the frame is ready. Whoever wants the same photo finds it then.
+        try await line.enter(photo.url)
+        var waiting = true
+        defer { if waiting { line.leave(photo.url) } }
+        if frame(photo) != nil { return (.ready, nil) }
+        guard let stamp = try await Self.stamp(photo) else { return (.offline, nil) }
         do {
             let full: EngineFrame?
             let frame: EngineFrame
@@ -625,6 +680,8 @@ package actor EngineQueue {
                 // Once Grid has settled, let two admitted reads run alongside
                 // the current reduction. Keep the first tiles and Develop first.
                 if held == nil, (imaging?.memory ?? 0) >= 24 << 30, !underPressure, unpacking < 2 {
+                    line.leave(photo.url)
+                    waiting = false
                     unpacking += 1
                     defer { unpacking -= 1 }
                     source = try await Self.openForZoom(photo)
@@ -635,13 +692,13 @@ package actor EngineQueue {
                     // Only a settled or zoomed request needs a new native plane.
                     source = held
                 } else if imaging == nil, !keep {
-                    source = try EngineFrame(Imaging.verifiedOriginal(photo))
+                    source = try EngineFrame(await Self.read(photo))
                     if !underPressure, source.width * source.height <= 65_000_000 {
                         try Task.checkCancellation()
                         original = (photo.digest, source, true)
                     }
                 } else {
-                    source = try native(photo, keep: keep)
+                    source = try native(photo, keep: keep, data: held == nil ? await Self.read(photo) : nil)
                 }
                 full = imaging == nil ? nil : source
                 frame = try source.preview(plain)
@@ -957,8 +1014,9 @@ extension Imaging {
 extension EngineQueue {
     // Serial with decode, separate from the preview actor. New pointer
     // samples can keep moving the last drawable while a region is in flight.
-    func region(_ photo: Photo, rect: CGRect, imaging: Imaging, picture: CIImage?, panning: Bool) throws -> CGImage? {
+    func region(_ photo: Photo, rect: CGRect, imaging: Imaging, picture: CIImage?, panning: Bool) async throws -> CGImage? {
         try Task.checkCancellation()
+        let data = photo.edits.masks?.book == nil ? try await unread(photo) : nil
         retainOnly(photo.digest)
         if let pan, pan.id != photo.id || pan.edits != photo.edits || pan.edits.masks?.book !== photo.edits.masks?.book {
             endPan()
@@ -986,7 +1044,7 @@ extension EngineQueue {
         let camera: EngineFrame?
         let size: CGSize
         if photo.isRaw {
-            let source = try native(photo)
+            let source = try native(photo, data: data)
             camera = source
             size = source.originalSize
         } else {

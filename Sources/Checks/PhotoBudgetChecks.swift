@@ -9,7 +9,7 @@ extension Checks {
         PhotoBudget.memoryPressure(true)
         defer { PhotoBudget.memoryPressure(false) }
         let finish = await viewer.startPhoto(photo, .batch)
-        var screen: (@Sendable () -> Void)?
+        var screen: PhotoBudget.Turn?
         let visible = Task { screen = await viewer.startPhoto(photo, .screen) }
         let deadline = ContinuousClock.now + .seconds(2)
         while screen == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }

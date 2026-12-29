@@ -2347,7 +2347,7 @@ final class Library {
                         let photo = self.photos[i], worker = self.worker, viewer = self.viewer
                         group.addTask {
                             defer { release() }
-                            try? await worker.previewReader().saveAdmittedLoupe(photo)
+                            try? await release.hold { try await worker.previewReader().saveAdmittedLoupe(photo) }
                             viewer.discardLoupe(photo)
                         }
                     }

@@ -125,7 +125,11 @@ package actor Imaging {
         // Keep the gap between successive slider frames free. Otherwise
         // three full exports can start just as the next frame is due.
         let release = await startPhoto(photo, .screen)
-        defer { DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(16), execute: release) }
+        defer { DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(16)) { release() } }
+        return try await release.hold { try await drawCanvas(photo, revision: revision) }
+    }
+
+    private func drawCanvas(_ photo: Photo, revision: Int) async throws -> CanvasFrame {
         let masks = photo.edits.masks
         let native = masks?.needsOriginal == true
         // Coalesce cold requests with preparation for the inspector. The
@@ -135,6 +139,8 @@ package actor Imaging {
                 throw Failure(reason)
             }
         }
+        // Not on this actor, which also starts every tile.
+        let opened = photo.isRaw || native ? nil : try await openPicture(photo)
         try Task.checkCancellation()
         if let lastCanvas, lastCanvas.id == photo.id, lastCanvas.digest == photo.digest,
            lastCanvas.revision == revision, lastCanvas.edits == photo.edits { return lastCanvas.frame }
@@ -152,7 +158,7 @@ package actor Imaging {
                 } else {
                     livePicture = nil
                 }
-            } else if let source = try picturePreview(photo) {
+            } else if let source = try picturePreview(photo, opened: opened) {
                 if livePicture?.source !== source || livePicture?.repairs != photo.edits.repairs {
                     livePicture = nil
                     let width = Int(source.extent.width), height = Int(source.extent.height), edge = max(photo.width, photo.height)
@@ -256,6 +262,9 @@ package actor Imaging {
             keepTile(preview, for: photo, drawn: false)
             return preview
         }
+        // While its drive says nothing, a tile takes no reader from the others.
+        await engine.line.answers(photo.url)
+        try Task.checkCancellation()
         if drawingThumbnails == EngineQueue.limit {
             await withCheckedContinuation { waitingThumbnails.append($0) }
         } else {
@@ -288,9 +297,9 @@ package actor Imaging {
             if jpegReaders.count < 3 { jpegReaders.append(previewReader()) }
             let reader = jpegReaders[nextReader]
             nextReader = (nextReader + 1) % 3
-            preview = try await reader.loadThumbnail(photo, refine: refine)
+            preview = try await release.hold { try await reader.loadThumbnail(photo, refine: refine) }
         } else {
-            preview = try await thumbnails.loadThumbnail(photo, refine: refine)
+            preview = try await release.hold { try await thumbnails.loadThumbnail(photo, refine: refine) }
         }
         keepTile(preview, for: photo)
         return preview
@@ -368,11 +377,11 @@ package actor Imaging {
     }
 
     @concurrent package nonisolated func openTrial(_ photo: Photo) async throws -> TrialOriginal {
-        let release = await startPhoto(photo, .grid)
-        defer { release() }
-        try Task.checkCancellation()
-        return try autoreleasepool {
-            TrialOriginal(frame: try tileOriginal(photo), digest: photo.digest)
+        try await withPhoto(photo, .grid) {
+            try Task.checkCancellation()
+            return try autoreleasepool {
+                TrialOriginal(frame: try tileOriginal(photo), digest: photo.digest)
+            }
         }
     }
 
@@ -382,11 +391,11 @@ package actor Imaging {
 
     /// Everything else needs the whole original.
     @concurrent package nonisolated func trialRender(_ photo: Photo) async throws -> Preview {
-        let release = await startPhoto(photo, .grid, bytesPerPixel: 64)
-        defer { release() }
-        try Task.checkCancellation()
-        let image = try exportFrame(photo, edge: 640, format: .RGBA8).image
-        return Preview(try photo.mayHaveAlpha ? Self.onWhite(image) : image)
+        try await withPhoto(photo, .grid, bytesPerPixel: 64) {
+            try Task.checkCancellation()
+            let image = try exportFrame(photo, edge: 640, format: .RGBA8).image
+            return Preview(try photo.mayHaveAlpha ? Self.onWhite(image) : image)
+        }
     }
 
     // A Grid stop requests several independent small JPEGs. Only a miss
@@ -546,9 +555,7 @@ package actor Imaging {
     // Add can publish the catalogue and its thumbnails before making the
     // same profile previews as Copy. Never write edits under a neutral key.
     package func saveLoupe(_ photo: Photo) async throws {
-        let release = await startPhoto(photo, .preview)
-        defer { release() }
-        try await saveAdmittedLoupe(photo)
+        try await withPhoto(photo, .preview) { try await saveAdmittedLoupe(photo) }
     }
 
     package func saveAdmittedLoupe(_ photo: Photo) async throws {
@@ -613,19 +620,18 @@ package actor Imaging {
         guard photo.canPreviewInLoupe, native || photo.isRaw, !Task.isCancelled,
               photo.width > 0, photo.height > 0, Double(photo.width) * Double(photo.height) * 24 < Double(memory) / 3,
               !native || Double(photo.width) * Double(photo.height) * 4 <= 260_000_000 else { return }
-        let release = await startPhoto(photo, visible ? .screen : .preview, bytesPerPixel: 24)
-        defer { release() }
-        guard !Task.isCancelled, let image = await Self.focusImage(photo, native: native, on: engine), !Task.isCancelled else { return }
-        let frame = Frame(source: key, edits: photo.edits, image: image, kind: photo.isRaw ? .camera : .rendered)
-        remember(frame, at: native ? .native : .fit, limit: native ? 2 : 6)
+        await withPhoto(photo, visible ? .screen : .preview, bytesPerPixel: 24) {
+            guard !Task.isCancelled, let (stamp, data) = try? await engine.open(photo, read: true), let data,
+                  let image = await Self.focusImage(photo, data, stamp, native: native, on: engine), !Task.isCancelled else { return }
+            let frame = Frame(source: key, edits: photo.edits, image: image, kind: photo.isRaw ? .camera : .rendered)
+            remember(frame, at: native ? .native : .fit, limit: native ? 2 : 6)
+        }
     }
 
-    private static func focusImage(_ photo: Photo, native: Bool, on queue: isolated EngineQueue) -> CGImage? {
+    private static func focusImage(_ photo: Photo, _ data: Data, _ stamp: FileStamp, native: Bool, on queue: isolated EngineQueue) -> CGImage? {
         autoreleasepool {
             let edge = max(photo.width, photo.height)
-            guard !Task.isCancelled, let stamp = try? FileStamp(photo.url), !stamp.placeholder,
-                  let data = try? verifiedOriginal(photo), !Task.isCancelled,
-                  let image = loupeJPEG(photo, data: data, edge: native ? edge : 2048),
+            guard !Task.isCancelled, let image = loupeJPEG(photo, data: data, edge: native ? edge : 2048),
                   !Task.isCancelled, (try? FileStamp(photo.url)) == stamp else { return nil }
             // A small or digitally cropped preview cannot prove focus at 100%.
             if native && (max(image.width, image.height) != edge ||
@@ -800,13 +806,34 @@ package actor Imaging {
     }
 
     // Nil if the original is offline.
-    func picturePreview(_ photo: Photo) throws -> CIImage? {
-        guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
+    struct OpenPicture: Sendable {
+        let stamp: FileStamp?
+        /// Nil if it can't be read.
+        var digest: String?
+    }
+
+    private func openPicture(_ photo: Photo) async throws -> OpenPicture {
+        let open = activePicture.flatMap { $0.digest == photo.digest && $0.url == photo.url ? $0.stamp : nil }
+        try await engine.line.enter(photo.url)
+        defer { engine.line.leave(photo.url) }
+        return try await Self.openPicture(photo, open: open)
+    }
+
+    @concurrent private static func openPicture(_ photo: Photo, open: FileStamp?) async throws -> OpenPicture {
+        guard let stamp = try photo.askStamp() else { return OpenPicture(stamp: nil) }
+        if stamp == open { return OpenPicture(stamp: stamp, digest: photo.digest) }
+        let digest = try? stamp.verifiedDigest(photo.url)
+        try Task.checkCancellation()
+        return OpenPicture(stamp: stamp, digest: digest)
+    }
+
+    func picturePreview(_ photo: Photo, opened: OpenPicture? = nil) throws -> CIImage? {
+        guard let stamp = opened.map(\.stamp) ?? (try? FileStamp(photo.url)), !stamp.placeholder else { return nil }
         if let activePicture, activePicture.digest == photo.digest, activePicture.stamp == stamp, activePicture.url == photo.url {
             return activePicture.frame
         }
         activePicture = nil
-        guard let digest = try? stamp.verifiedDigest(photo.url) else {
+        guard let digest = opened.map(\.digest) ?? (try? stamp.verifiedDigest(photo.url)) else {
             try Task.checkCancellation()
             return nil
         }
@@ -1412,20 +1439,20 @@ extension Imaging {
 
     package func prepareOriginal(_ photo: Photo, rect: CGRect) async throws {
         guard let size = engine.frame(photo)?.originalSize, size.width * size.height <= 65_000_000 else { return }
-        let release = await startPhoto(photo, .screen)
-        defer { release() }
-        try Task.checkCancellation()
-        try checkDetailMemory(photo, rect: rect)
-        try await engine.prepareOriginal(photo)
+        try await withPhoto(photo, .screen) {
+            try Task.checkCancellation()
+            try checkDetailMemory(photo, rect: rect)
+            try await engine.prepareOriginal(photo)
+        }
     }
 
     package func nativeImage(_ photo: Photo, rect: CGRect, pan: Bool = false) async throws -> CGImage? {
-        let release = await startPhoto(photo, .screen, bytesPerPixel: 48)
-        defer { release() }
-        try checkDetailMemory(photo, rect: rect)
-        let image = try await engine.region(photo, rect: rect, imaging: self, picture: activeOriginal(photo), panning: pan)
-        try Task.checkCancellation()
-        return image
+        try await withPhoto(photo, .screen, bytesPerPixel: 48) {
+            try checkDetailMemory(photo, rect: rect)
+            let image = try await engine.region(photo, rect: rect, imaging: self, picture: activeOriginal(photo), panning: pan)
+            try Task.checkCancellation()
+            return image
+        }
     }
 
     package func detail(_ photo: Photo, rect: CGRect, pan: Bool = false) async throws -> CanvasFrame? {

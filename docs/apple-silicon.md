@@ -405,6 +405,8 @@ The process budget is 2.5 GB below 16 GiB of RAM, 5 GB from 16 GiB, 8 GB from 24
 Memory pressure, serious heat or Low Power Mode restrict queued work to one photo at a time.
 Export allows up to three originals at 64 bytes per pixel before resizing. Replacements stay serial. The worker gives back its memory allowance once it has flushed and verified the temporary file, before moving the previous file to the Trash.
 Release RGB scratch before converting the finished picture. TIFF and Find Original share the conversion.
+Leaving a photo while a drive still owes it the original gives up its place at once. Up to 256 MB stay counted until the drive answers, because that is the most a read can hold, and it never goes on to decode. Work that has the file already keeps its place until it notices.
+Develop asks one original per drive at a time, apart from the actors that draw. A drive that says nothing keeps one thread, and tiles from other drives go on.
 Below 16 GiB, a rendered export releases cached native samples. The canvas and visible tile stay on screen. A later pan can read the original again.
 
 Only Develop needs the unfiltered camera pixels to change colour noise reduction again. Export releases them and the file bytes before rendering.

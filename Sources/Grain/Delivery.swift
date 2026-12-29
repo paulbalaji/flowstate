@@ -310,7 +310,7 @@ package struct DeliveryReport: Sendable {
     }
 
     fileprivate mutating func finish(_ data: inout Data, picture: Data?, at url: URL, output: Delivery.Output, options: ExportOptions,
-                                        parent: DestinationDirectory, release: inout (@Sendable () -> Void)?,
+                                        parent: DestinationDirectory, release: inout PhotoBudget.Turn?,
                                         didPublish: (@Sendable (Int32) throws -> Void)?, journal: Catalogue.Journal?) async throws {
         guard !data.isEmpty else { throw Failure("The exported file is empty.") }
         var digest = Data(SHA256.hash(data: data))
@@ -805,7 +805,8 @@ extension Imaging {
                 report.skipped.append("\(output.name) · \(skip)")
                 continue
             }
-            var release: (@Sendable () -> Void)? = await startPhoto(output.source, .batch, bytesPerPixel: Int(Self.bytesPerPixel))
+            let turn = await startPhoto(output.source, .batch, bytesPerPixel: Int(Self.bytesPerPixel))
+            var release: PhotoBudget.Turn? = turn
             defer { release?() }
             await journal?.started(output.name)
             do {
@@ -826,7 +827,7 @@ extension Imaging {
                         continue
                     }
                 }
-                var (data, picture) = try render(output, options: options)
+                var (data, picture) = try await turn.hold { try render(output, options: options) }
                 guard !location.disconnected else { throw POSIXError(.ENODEV) }
                 try await report.finish(&data, picture: picture, at: destination, output: output, options: options,
                                         parent: parent, release: &release, didPublish: item.didPublish, journal: journal)
@@ -864,7 +865,7 @@ extension Imaging {
 
     private func render(_ output: Delivery.Output, options: ExportOptions) throws -> (Data, Data?) {
         let photo = output.source
-        if output.kind == .original { return (try Data(contentsOf: photo.url), nil) }
+        if output.kind == .original { return (try PhotoBudget.reading(photo.url) { try Data(contentsOf: photo.url) }, nil) }
         return try autoreleasepool {
             let (image, metadata) = try exportPicture(photo, options: options, includeCredit: options.includeCredit)
             try Task.checkCancellation()
