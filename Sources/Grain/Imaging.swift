@@ -221,7 +221,7 @@ package actor Imaging {
     private var activePreview: (file: URL, frame: CGImage)?
     private var listing: [String: [String]]?
     private nonisolated let unreadable: OSAllocatedUnfairLock<Set<Photo.ID>>
-    var additions = [String: Result<Photo, Error>]()
+    var additions = [String: Photo]()
     var readingReferences = [String: [UUID: CheckedContinuation<Void, Never>]]()
     private var savedPictures = [String: Data]()
 

@@ -197,7 +197,7 @@ extension Imaging {
 
     // Add and Grid can ask for the same provisional photo together.
     // Wait for that photo only, without reserving a second place.
-    package func prepareReference(_ photo: Photo, using reader: Imaging? = nil, priority: PhotoBudget.Work = .importing) async {
+    package func prepareReference(_ photo: Photo, using reader: Imaging? = nil, priority: PhotoBudget.Work = .importing) async throws {
         guard let pending = photo.pending, let stamp = pending.stamp else { return }
         let digest = photo.digest
         while !Task.isCancelled, readingReferences[digest] != nil {
@@ -218,19 +218,19 @@ extension Imaging {
         guard additions[photo.digest] == nil, !Task.isCancelled else { return }
         // A slow drive must not occupy the viewer or another tile's reader.
         let worker = reader ?? Imaging(sharingContextWith: self)
-        let result = await release.hold { await worker.readReference(photo.url, stamp: stamp, credit: pending.credit) }
+        let result = try await release.hold { try await worker.readReference(photo.url, stamp: stamp, credit: pending.credit) }
         if !Task.isCancelled, additions[photo.digest] == nil { additions[photo.digest] = result }
     }
 
     package func admitReference(_ photo: Photo, priority: PhotoBudget.Work = .importing) async throws -> Photo {
         if let stamp = photo.pendingStamp {
-            await prepareReference(photo, priority: priority)
+            try await prepareReference(photo, priority: priority)
             try Task.checkCancellation()
             if let result = additions[photo.digest] {
                 guard !stamp.placeholder, try await FileStamp.read(photo.url) == stamp else {
                     throw Failure("The original changed during import.")
                 }
-                return try result.get()
+                return result
             }
         }
         let release = await startPhoto(photo, priority)
@@ -245,33 +245,31 @@ extension Imaging {
             throw Failure("The original changed during import.")
         }
         if pending.stamp != nil, let result = additions[photo.digest] {
-            return try result.get()
+            return result
         }
         try Task.checkCancellation()
-        let result = await readReference(photo.url, stamp: stamp, credit: pending.credit)
+        let result = try await readReference(photo.url, stamp: stamp, credit: pending.credit)
         if !Task.isCancelled, pending.stamp != nil { additions[photo.digest] = result }
-        return try result.get()
+        return result
     }
 
-    private func readReference(_ url: URL, stamp: FileStamp, credit: String) async -> Result<Photo, Error> {
-        do {
-            guard stamp.size <= memory / 4 else { throw Failure("The original is too large to open on this Mac.") }
-            try Task.checkCancellation()
-            let bytes = try await PhotoBudget.reading(url) {
-                let handle = try FolderDiscovery.openLocal(url)
-                defer { try? handle.close() }
-                guard try FileStamp(descriptor: handle.fileDescriptor) == stamp else {
-                    throw Failure("The original changed during import.")
-                }
-                return try Self.readFile(handle, limit: Int(stamp.size))
-            }
-            guard bytes.count == stamp.size, try await FileStamp.read(url) == stamp else {
+    private func readReference(_ url: URL, stamp: FileStamp, credit: String) async throws -> Photo {
+        guard stamp.size <= memory / 4 else { throw Failure("The original is too large to open on this Mac.") }
+        try Task.checkCancellation()
+        let bytes = try await PhotoBudget.reading(url) {
+            let handle = try FolderDiscovery.openLocal(url)
+            defer { try? handle.close() }
+            guard try FileStamp(descriptor: handle.fileDescriptor) == stamp else {
                 throw Failure("The original changed during import.")
             }
-            let details = try autoreleasepool { try readSource(url, bytes: bytes, photographer: credit, embedded: true) }
-            guard try await FileStamp.read(url) == stamp else { throw Failure("The original changed during import.") }
-            return .success(details)
-        } catch { return .failure(error) }
+            return try Self.readFile(handle, limit: Int(stamp.size))
+        }
+        guard bytes.count == stamp.size, try await FileStamp.read(url) == stamp else {
+            throw Failure("The original changed during import.")
+        }
+        let details = try autoreleasepool { try readSource(url, bytes: bytes, photographer: credit, embedded: true) }
+        guard try await FileStamp.read(url) == stamp else { throw Failure("The original changed during import.") }
+        return details
     }
 
     package func finishAdding(_ abandoned: [Photo]? = nil) {

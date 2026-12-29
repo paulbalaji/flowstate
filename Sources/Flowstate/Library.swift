@@ -2411,7 +2411,8 @@ final class Library {
                         }
                         let index = next, reader = readers[next % readers.count], photo = listed[next]
                         group.addTask(priority: .utility) { [viewer] in
-                            await viewer.prepareReference(photo, using: reader)
+                            // A failed prefetch can be retried when this row is due.
+                            try? await viewer.prepareReference(photo, using: reader)
                             return index
                         }
                         next += 1

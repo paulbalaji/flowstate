@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- After you reconnect a drive, **Add** retries photos that it couldn’t read while the drive was away.
 - Restarting an interrupted project update reuses its backup if the project and backup still match.
 - Canon EOS 5D Mark IV Dual Pixel RAW photos taken at ISO 102400 can open without a false warning that the file is damaged. Dark areas can still look purple.
 - Apertures in photo information, filters and statistics now read ƒ/1.8 instead of ƒ/1.79986. Apertures below ƒ/1 keep up to two decimal places.
